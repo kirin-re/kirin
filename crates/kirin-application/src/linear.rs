@@ -1,0 +1,277 @@
+//! Conservative text extents without expanding sparse listing ranges.
+use crate::knowledge::{Knowledge, Property, annotation_preview};
+use kirin_domain::program::{Listing, ListingKind, Program};
+
+#[derive(Clone, Copy, Default)]
+pub struct WidthHint {
+    pub text_columns: usize,
+    pub raw_rows: bool,
+}
+pub(crate) fn columns(text: &str) -> usize {
+    // Reserve two cells for non-ASCII glyphs, including wide CJK/emoji labels.
+    text.chars()
+        .map(|ch| if ch.is_ascii() { 1 } else { 2 })
+        .sum()
+}
+pub fn width_hint(
+    program: &Program,
+    listing: &Listing,
+    knowledge: Option<&Knowledge>,
+    comments: bool,
+) -> WidthHint {
+    let mut symbol = program
+        .functions
+        .iter()
+        .map(|f| columns(&f.name))
+        .chain(program.data.iter().map(|d| columns(&d.label)))
+        .max()
+        .unwrap_or(0);
+    let mut user_label = 0;
+    let mut comment = 0;
+    if let Some(knowledge) = knowledge {
+        for (_, property, text) in knowledge.annotations(program) {
+            match property {
+                Property::Name => {
+                    user_label = user_label.max(columns(text) + 2);
+                    symbol = symbol.max(columns(text));
+                }
+                Property::Comment | Property::FunctionComment if comments => {
+                    comment = comment.max(columns(&annotation_preview(text)) + 4)
+                }
+                _ => {}
+            }
+        }
+    }
+    let code = program
+        .instructions
+        .iter()
+        .map(|i| {
+            let operand = columns(&i.operands);
+            i.mnemonic.chars().count().max(10)
+                + 1
+                + if i.target.is_some() {
+                    operand.max(symbol + 20)
+                } else {
+                    operand
+                }
+        })
+        .max()
+        .unwrap_or(0);
+    let data = program
+        .data
+        .iter()
+        .map(|d| symbol + 2 + columns(&d.display))
+        .max()
+        .unwrap_or(0);
+    let references = program
+        .instructions
+        .iter()
+        .map(|i| usize::from(i.target.is_some()) + i.memory_references.len())
+        .sum::<usize>();
+    let xrefs = if references > 0 {
+        references.to_string().len() + 10
+    } else {
+        0
+    };
+    WidthHint {
+        text_columns: code.max(data).max(symbol + 1) + user_label + comment + xrefs + 6,
+        raw_rows: listing
+            .runs()
+            .any(|(_, _, kind)| matches!(kind, ListingKind::Undefined | ListingKind::Unmapped)),
+    }
+}
+
+/// Function headings and their entry instructions have distinct comment anchors.
+pub fn row_comment<'a>(
+    program: &Program,
+    row: &kirin_domain::program::Row,
+    knowledge: Option<&'a Knowledge>,
+) -> Option<&'a str> {
+    let property = if matches!(row, kirin_domain::program::Row::Function { .. }) {
+        Property::FunctionComment
+    } else {
+        Property::Comment
+    };
+    knowledge?.value(&program.location(row.address()), property)
+}
+
+/// Selectable text runs in document order: inline label, body, and comment.
+/// Shared with virtualized character copying so unpainted rows remain copyable.
+pub fn selection_parts(
+    program: &Program,
+    row: &kirin_domain::program::Row,
+    knowledge: Option<&Knowledge>,
+    comments: bool,
+) -> [Option<String>; 3] {
+    use kirin_domain::program::Row;
+    let address = row.address();
+    let name = crate::symbols::name(program, knowledge, address);
+    let label = crate::symbols::user_name(program, knowledge, address)
+        .filter(|_| !matches!(row, Row::Function { .. } | Row::Data { .. }))
+        .filter(|_| !program.functions.iter().any(|f| f.start == address))
+        .map(|label| crate::assembly::label(label).text);
+    let body = match row {
+        Row::Function { name: original, .. } => {
+            crate::assembly::label(name.unwrap_or(original)).text
+        }
+        Row::Instruction {
+            mnemonic,
+            operands,
+            target,
+            ..
+        } => format!(
+            "{mnemonic:<10} {}",
+            crate::symbols::operands(program, knowledge, operands, *target)
+        ),
+        Row::Data { label, display, .. } => {
+            crate::assembly::data(name.unwrap_or(label), display).text
+        }
+        Row::Undefined { start, end } => {
+            let bytes = crate::bytes::row(program, *start, end - start);
+            let status = if bytes.unavailable == 0 {
+                "unclassified".to_owned()
+            } else {
+                format!("{} of {} bytes unavailable", bytes.unavailable, end - start)
+            };
+            format!("│{:<16}│  {status}", bytes.ascii)
+        }
+        Row::Unmapped { start, end } => format!("Unmapped to 0x{end:x} ({} bytes)", end - start),
+    };
+    let comment = comments
+        .then(|| row_comment(program, row, knowledge))
+        .flatten()
+        .map(|text| format!("  ; {}", annotation_preview(text)));
+    [label, Some(body), comment]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{columns, width_hint};
+    #[test]
+    fn function_comments_stay_on_headings_and_copy_with_the_function() {
+        use super::*;
+        use kirin_domain::{Selection, program::Row};
+        let program = kirin_domain::program::sample();
+        let listing = program.listing().unwrap();
+        let path = std::env::temp_dir().join(format!(
+            "kirin-function-heading-{}-{}.kirin",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let knowledge = Knowledge::load_at(&program, None, path.clone())
+            .unwrap()
+            .edit(
+                0,
+                &program,
+                program.location(0x1000),
+                Property::FunctionComment,
+                "Describe the whole function\nIncluding both branches".into(),
+            )
+            .unwrap()
+            .edit(
+                1,
+                &program,
+                program.location(0x1000),
+                Property::Comment,
+                "Save the frame".into(),
+            )
+            .unwrap();
+        let heading = Row::Function {
+            address: 0x1000,
+            name: "main".into(),
+        };
+        let index = listing.row_for_address(0x1000).unwrap();
+        let instruction = (index..listing.len())
+            .filter_map(|index| listing.row(index))
+            .find(|row| {
+                matches!(
+                    row,
+                    Row::Instruction {
+                        address: 0x1000,
+                        ..
+                    }
+                )
+            })
+            .unwrap();
+        assert_eq!(
+            row_comment(&program, &heading, Some(&knowledge)),
+            Some("Describe the whole function\nIncluding both branches")
+        );
+        assert_eq!(
+            row_comment(&program, &instruction, Some(&knowledge)),
+            Some("Save the frame")
+        );
+        assert!(
+            selection_parts(&program, &heading, Some(&knowledge), true)[2]
+                .as_ref()
+                .unwrap()
+                .contains("Describe the whole function")
+        );
+        assert!(selection_parts(&program, &heading, Some(&knowledge), false)[2].is_none());
+        assert!(
+            width_hint(&program, &listing, Some(&knowledge), true).text_columns
+                > width_hint(&program, &listing, Some(&knowledge), false).text_columns
+        );
+        let copied = crate::listing_copy::selected_rows(
+            &program,
+            &listing,
+            &Selection::Range {
+                start: program.location(0x1000),
+                length: 1,
+            },
+            Some(&knowledge),
+        )
+        .unwrap();
+        let lines: Vec<_> = copied.lines().collect();
+        assert!(lines[0].contains("FUNCTION main  ; Describe the whole function"));
+        assert!(!lines[0].contains("Save the frame"));
+        assert!(lines[1].contains("; Save the frame"));
+        let graph = crate::graph::Graph::layout_with_knowledge(
+            &program,
+            &program.functions[0],
+            Some(&knowledge),
+        );
+        let plain = crate::graph::Graph::layout(&program, &program.functions[0]);
+        let entry = graph.node_at(0x1000).unwrap();
+        assert!(
+            entry
+                .function_comment
+                .as_ref()
+                .unwrap()
+                .contains("Describe the whole function")
+        );
+        assert_eq!(
+            entry.lines[0].offset,
+            crate::graph::BLOCK_HEADER_HEIGHT + crate::graph::INSTRUCTION_HEIGHT
+        );
+        assert_eq!(
+            entry.size[1],
+            plain.node_at(0x1000).unwrap().size[1] + crate::graph::INSTRUCTION_HEIGHT
+        );
+        assert!(entry.lines[0].assembly.text.contains("Save the frame"));
+        assert!(
+            graph
+                .nodes
+                .iter()
+                .filter(|node| node.start != 0x1000)
+                .all(|node| node.function_comment.is_none())
+        );
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn long_labels_and_sparse_memory_have_bounded_width_work() {
+        let mut program = kirin_domain::program::sample();
+        program.functions[1].name = "関数".repeat(200);
+        program.regions.last_mut().unwrap().length = 1 << 40;
+        let listing = program.listing().unwrap();
+        let hint = width_hint(&program, &listing, None, true);
+        assert!(listing.len() > 1_000_000_000);
+        assert!(hint.raw_rows);
+        assert!(hint.text_columns >= columns(&program.functions[1].name));
+        assert!(hint.text_columns < 2000);
+    }
+}

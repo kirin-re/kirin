@@ -1,0 +1,58 @@
+{
+  "binary": "target/ui/identifier-languages/fixture",
+  "language": "c-language",
+  "count": 1,
+  "error": null,
+  "functions": [
+    {
+      "name": "read_line.part.0",
+      "address": 4198406,
+      "address_hex": "0x401006",
+      "aliases": [
+        "sub_401006"
+      ],
+      "object_location": null,
+      "size": 3,
+      "code": "unsigned int read_line.part.0(void)\n{\n  unsigned int v1; // eax | edi\n  \n  return v1;\n}",
+      "error": null,
+      "unstructured_gotos": 0,
+      "warnings": [],
+      "ranges": [
+        {
+          "start": 4198406,
+          "start_hex": "0x401006",
+          "end": 4198409,
+          "end_hex": "0x401009"
+        }
+      ],
+      "line_mappings": [
+        {
+          "line_number": 5,
+          "addresses": [
+            4198406,
+            4198408
+          ]
+        }
+      ],
+      "variables": [
+        {
+          "name": "v1",
+          "type": "unsigned int",
+          "kind": "register",
+          "arg_index": null,
+          "stack_offset": null,
+          "size": 4,
+          "line_numbers": [
+            5
+          ],
+          "addresses": [
+            4198406,
+            4198408
+          ]
+        }
+      ],
+      "types": []
+    }
+  ],
+  "assertions": []
+}

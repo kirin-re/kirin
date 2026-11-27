@@ -1,0 +1,525 @@
+{
+  "binary": "/usr/local/bin/keyd",
+  "language": "c-language",
+  "count": 1,
+  "error": null,
+  "functions": [
+    {
+      "name": "create_virtual_keyboard",
+      "address": 4263504,
+      "address_hex": "0x410e50",
+      "aliases": [
+        "sub_410e50"
+      ],
+      "object_location": null,
+      "size": 432,
+      "code": "int create_virtual_keyboard(char *a0)\n{\n  int fd; // eax | ebp\n  long v2; // rbx | rdx\n  struct_0 v3; // stack - 0x488\n  unsigned int v4; // edx | r12d\n  \n  memset(&v3,0,0x45c);\n  fd = open(\"/dev/uinput\",0x80801);\n  if (fd < 0) {\n    perror(\"open uinput\");\n    exit(-1); // no-return\n  }\n  if (!ioctl(fd,0x40045564,0x14)) {\n    if (!ioctl(fd,0x40045564,1)) {\n      if (!ioctl(fd,0x40045564,0x11)) {\n        if (!ioctl(fd,0x40045564,0)) {\n          v2 = 0;\n          while (v2 != 0x100) {\n            if (*(long *)&keycode_table[v2 * 0x18]) {\n              if (ioctl(fd,0x40045565,v2)) {\n                perror(\"ioctl set_keybit\"); // return-dupe\n                exit(-1); // no-return\n              }\n            }\n            v2 += 1;\n          }\n          v4 = 0;\n          while (v4 != 9) {\n            if (ioctl(fd,0x40045569,(unsigned long)v4)) {\n              perror(\"ioctl set_ledbit\");\n              exit(-1); // no-return\n            }\n            v4 += 1;\n          }\n          if (!ioctl(fd,0x40045565,0x174)) {\n            v3.field_0x54 = 0xade;\n            v3.field_0x50 = 0xfac0003;\n            snprintf((char *)&v3,0x50,\"%s\",a0);\n            if ((int)write(fd,&v3,0x45c) < 0) {\n              __fprintf_chk(stderr,1,\"failed to create uinput device\\n\");\n              exit(-1); // no-return\n            }\n            if (!ioctl(fd,0x5501))\n              return fd;\n            perror(\"ioctl dev_create\");\n            exit(-1); // no-return\n          }\n          perror(\"ioctl set_keybit\");\n          exit(-1);\n        }\n      }\n    }\n  }\n  perror(\"ioctl set_evbit\");\n  exit(-1); // no-return\n}",
+      "error": null,
+      "unstructured_gotos": 0,
+      "warnings": [
+        {
+          "kind": "no-return",
+          "message": "Subroutine does not return",
+          "line": 12,
+          "address": 4198434
+        },
+        {
+          "kind": "return-dupe",
+          "message": "taildup: duplicated return-call tail to remove goto",
+          "line": 22,
+          "address": 4198379
+        },
+        {
+          "kind": "no-return",
+          "message": "Subroutine does not return",
+          "line": 23,
+          "address": 4198394
+        },
+        {
+          "kind": "no-return",
+          "message": "Subroutine does not return",
+          "line": 32,
+          "address": 4198374
+        },
+        {
+          "kind": "no-return",
+          "message": "Subroutine does not return",
+          "line": 42,
+          "address": 4263931
+        },
+        {
+          "kind": "no-return",
+          "message": "Subroutine does not return",
+          "line": 47,
+          "address": 4198454
+        },
+        {
+          "kind": "no-return",
+          "message": "Subroutine does not return",
+          "line": 56,
+          "address": 4198414
+        }
+      ],
+      "ranges": [
+        {
+          "start": 4198359,
+          "start_hex": "0x400fd7",
+          "end": 4198459,
+          "end_hex": "0x40103b"
+        },
+        {
+          "start": 4263504,
+          "start_hex": "0x410e50",
+          "end": 4263936,
+          "end_hex": "0x411000"
+        }
+      ],
+      "line_mappings": [
+        {
+          "line_number": 8,
+          "addresses": [
+            4263520,
+            4263530
+          ]
+        },
+        {
+          "line_number": 9,
+          "addresses": [
+            4263547
+          ]
+        },
+        {
+          "line_number": 10,
+          "addresses": [
+            4263552
+          ]
+        },
+        {
+          "line_number": 11,
+          "addresses": [
+            4198424
+          ]
+        },
+        {
+          "line_number": 12,
+          "addresses": [
+            4198434
+          ]
+        },
+        {
+          "line_number": 14,
+          "addresses": [
+            4263576,
+            4263581
+          ]
+        },
+        {
+          "line_number": 15,
+          "addresses": [
+            4263603,
+            4263608
+          ]
+        },
+        {
+          "line_number": 16,
+          "addresses": [
+            4263628,
+            4263633
+          ]
+        },
+        {
+          "line_number": 17,
+          "addresses": [
+            4263650,
+            4263658
+          ]
+        },
+        {
+          "line_number": 18,
+          "addresses": [
+            4263666
+          ]
+        },
+        {
+          "line_number": 19,
+          "addresses": [
+            4263724
+          ]
+        },
+        {
+          "line_number": 20,
+          "addresses": [
+            4263684
+          ]
+        },
+        {
+          "line_number": 21,
+          "addresses": [
+            4263707
+          ]
+        },
+        {
+          "line_number": 22,
+          "addresses": [
+            4198384
+          ]
+        },
+        {
+          "line_number": 23,
+          "addresses": [
+            4198394
+          ]
+        },
+        {
+          "line_number": 26,
+          "addresses": [
+            4263720
+          ]
+        },
+        {
+          "line_number": 28,
+          "addresses": [
+            4263744
+          ]
+        },
+        {
+          "line_number": 29,
+          "addresses": [
+            4263773
+          ]
+        },
+        {
+          "line_number": 30,
+          "addresses": [
+            4263746,
+            4263756
+          ]
+        },
+        {
+          "line_number": 31,
+          "addresses": [
+            4198364
+          ]
+        },
+        {
+          "line_number": 32,
+          "addresses": [
+            4198374
+          ]
+        },
+        {
+          "line_number": 34,
+          "addresses": [
+            4263769
+          ]
+        },
+        {
+          "line_number": 36,
+          "addresses": [
+            4263793,
+            4263798
+          ]
+        },
+        {
+          "line_number": 37,
+          "addresses": [
+            4263822
+          ]
+        },
+        {
+          "line_number": 38,
+          "addresses": [
+            4263832
+          ]
+        },
+        {
+          "line_number": 39,
+          "addresses": [
+            4263520,
+            4263840
+          ]
+        },
+        {
+          "line_number": 40,
+          "addresses": [
+            4263520,
+            4263855,
+            4263860
+          ]
+        },
+        {
+          "line_number": 41,
+          "addresses": [
+            4263921
+          ]
+        },
+        {
+          "line_number": 42,
+          "addresses": [
+            4263931
+          ]
+        },
+        {
+          "line_number": 44,
+          "addresses": [
+            4263873,
+            4263878
+          ]
+        },
+        {
+          "line_number": 45,
+          "addresses": [
+            4263893,
+            4263901
+          ]
+        },
+        {
+          "line_number": 46,
+          "addresses": [
+            4198444
+          ]
+        },
+        {
+          "line_number": 47,
+          "addresses": [
+            4198454
+          ]
+        },
+        {
+          "line_number": 49,
+          "addresses": [
+            4198384
+          ]
+        },
+        {
+          "line_number": 50,
+          "addresses": [
+            4198394
+          ]
+        },
+        {
+          "line_number": 55,
+          "addresses": [
+            4198404
+          ]
+        },
+        {
+          "line_number": 56,
+          "addresses": [
+            4198414
+          ]
+        }
+      ],
+      "variables": [
+        {
+          "name": "param_1",
+          "type": "char *",
+          "kind": "arg",
+          "arg_index": 0,
+          "stack_offset": null,
+          "size": 8,
+          "line_numbers": [
+            39
+          ],
+          "addresses": [
+            4263520,
+            4263840
+          ]
+        },
+        {
+          "name": "v3",
+          "type": "struct_0",
+          "kind": "stack",
+          "arg_index": null,
+          "stack_offset": -1160,
+          "size": 1116,
+          "line_numbers": [
+            8,
+            37,
+            38,
+            39,
+            40
+          ],
+          "addresses": [
+            4263520,
+            4263530,
+            4263822,
+            4263832,
+            4263840,
+            4263855,
+            4263860
+          ]
+        },
+        {
+          "name": "local_490",
+          "type": "undefined8",
+          "kind": "stack",
+          "arg_index": null,
+          "stack_offset": -1168,
+          "size": 8,
+          "line_numbers": [],
+          "addresses": []
+        },
+        {
+          "name": "local_438",
+          "type": "undefined4",
+          "kind": "stack",
+          "arg_index": null,
+          "stack_offset": -1080,
+          "size": 4,
+          "line_numbers": [
+            38
+          ],
+          "addresses": [
+            4263832
+          ]
+        },
+        {
+          "name": "local_434",
+          "type": "undefined2",
+          "kind": "stack",
+          "arg_index": null,
+          "stack_offset": -1076,
+          "size": 2,
+          "line_numbers": [
+            37
+          ],
+          "addresses": [
+            4263822
+          ]
+        },
+        {
+          "name": "local_20",
+          "type": "undefined8",
+          "kind": "stack",
+          "arg_index": null,
+          "stack_offset": -32,
+          "size": 8,
+          "line_numbers": [],
+          "addresses": []
+        },
+        {
+          "name": "local_18",
+          "type": "undefined8",
+          "kind": "stack",
+          "arg_index": null,
+          "stack_offset": -24,
+          "size": 8,
+          "line_numbers": [],
+          "addresses": []
+        },
+        {
+          "name": "local_10",
+          "type": "undefined8",
+          "kind": "stack",
+          "arg_index": null,
+          "stack_offset": -16,
+          "size": 8,
+          "line_numbers": [],
+          "addresses": []
+        },
+        {
+          "name": "local_8",
+          "type": "undefined8",
+          "kind": "stack",
+          "arg_index": null,
+          "stack_offset": -8,
+          "size": 8,
+          "line_numbers": [],
+          "addresses": []
+        },
+        {
+          "name": "fd",
+          "type": "int",
+          "kind": "register",
+          "arg_index": null,
+          "stack_offset": null,
+          "size": 4,
+          "line_numbers": [
+            9,
+            10,
+            14,
+            15,
+            16,
+            17,
+            21,
+            30,
+            36,
+            40,
+            44,
+            45
+          ],
+          "addresses": [
+            4263520,
+            4263547,
+            4263552,
+            4263576,
+            4263581,
+            4263603,
+            4263608,
+            4263628,
+            4263633,
+            4263650,
+            4263658,
+            4263707,
+            4263746,
+            4263756,
+            4263793,
+            4263798,
+            4263855,
+            4263860,
+            4263873,
+            4263878,
+            4263893,
+            4263901
+          ]
+        },
+        {
+          "name": "v2",
+          "type": "long",
+          "kind": "register",
+          "arg_index": null,
+          "stack_offset": null,
+          "size": 8,
+          "line_numbers": [
+            18,
+            19,
+            20,
+            21,
+            26
+          ],
+          "addresses": [
+            4263666,
+            4263684,
+            4263707,
+            4263720,
+            4263724
+          ]
+        },
+        {
+          "name": "v4",
+          "type": "unsigned int",
+          "kind": "register",
+          "arg_index": null,
+          "stack_offset": null,
+          "size": 4,
+          "line_numbers": [
+            28,
+            29,
+            30,
+            34
+          ],
+          "addresses": [
+            4263744,
+            4263746,
+            4263756,
+            4263769,
+            4263773
+          ]
+        }
+      ],
+      "types": []
+    }
+  ],
+  "assertions": []
+}

@@ -1,0 +1,68 @@
+{
+  "binary": "target/ui/annotation-fixture",
+  "language": "go-language",
+  "count": 1,
+  "error": null,
+  "functions": [
+    {
+      "name": "helper",
+      "address": 4198438,
+      "address_hex": "0x401026",
+      "aliases": [
+        "sub_401026"
+      ],
+      "object_location": null,
+      "size": 13,
+      "code": "func helper(a0 int32) uint64 {\n  if uint32(a0) != 0x0 {\n    return 0x2a\n  }\n  return 0x0\n}",
+      "error": null,
+      "unstructured_gotos": 0,
+      "warnings": [],
+      "ranges": [
+        {
+          "start": 4198438,
+          "start_hex": "0x401026",
+          "end": 4198451,
+          "end_hex": "0x401033"
+        }
+      ],
+      "line_mappings": [
+        {
+          "line_number": 2,
+          "addresses": [
+            4198438
+          ]
+        },
+        {
+          "line_number": 3,
+          "addresses": [
+            4198447
+          ]
+        },
+        {
+          "line_number": 5,
+          "addresses": [
+            4198450
+          ]
+        }
+      ],
+      "variables": [
+        {
+          "name": "param_1",
+          "type": "int32",
+          "kind": "arg",
+          "arg_index": 0,
+          "stack_offset": null,
+          "size": 4,
+          "line_numbers": [
+            2
+          ],
+          "addresses": [
+            4198438
+          ]
+        }
+      ],
+      "types": []
+    }
+  ],
+  "assertions": []
+}

@@ -1,0 +1,105 @@
+//! Actions for a captured Explorer/Context location, independent of active focus.
+use gpui_kit::{
+    component::menu::{PopupMenu, PopupMenuItem},
+    *,
+};
+use kirin_application::{context::ProgramContext, knowledge::Property};
+
+pub fn build(
+    mut context: ProgramContext,
+    address: u64,
+    whole_function: bool,
+    mut menu: PopupMenu,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+    context.selection = kirin_domain::Selection::Object(context.program.location(address));
+    let source = crate::panel_hub::hub(cx)
+        .read(cx)
+        .views
+        .get(&context.source)
+        .cloned();
+    let mapped = context.program.regions.iter().any(|r| r.contains(address));
+    let available = mapped && source.as_ref().and_then(|v| v.upgrade()).is_some();
+    let view = source.clone();
+    menu = menu.item(
+        PopupMenuItem::new(if available {
+            "Show in program view"
+        } else {
+            "Show in program view (source unavailable)"
+        })
+        .disabled(!available)
+        .on_click(move |_, window, cx| {
+            if let Some(view) = &view {
+                let _ = view.update(cx, |panel, cx| {
+                    panel.navigate(address, cx);
+                    if whole_function {
+                        panel.select_function(address, cx);
+                    }
+                    window.focus(&panel.focus, cx);
+                });
+            }
+        }),
+    );
+    let view = source.clone();
+    menu = menu.item(
+        PopupMenuItem::new("Inspect bytes…")
+            .disabled(!available)
+            .on_click(move |_, window, cx| {
+                if let Some(view) = &view {
+                    let _ = view.update(cx, |panel, cx| panel.inspect_bytes(address, window, cx));
+                }
+            }),
+    );
+    let view = source;
+    menu = menu
+        .item(
+            PopupMenuItem::new("References…")
+                .disabled(!available)
+                .on_click(move |_, window, cx| {
+                    if let Some(view) = &view {
+                        let _ =
+                            view.update(cx, |panel, cx| panel.show_references(address, window, cx));
+                    }
+                }),
+        )
+        .separator();
+    let knowledge = crate::knowledge_ui::snapshot(&context.program.image, cx);
+    let name = kirin_application::symbols::name(&context.program, knowledge.as_deref(), address)
+        .map(str::to_owned)
+        .or_else(|| {
+            context
+                .program
+                .regions
+                .iter()
+                .find(|r| r.start == address)
+                .map(|r| r.name.clone())
+        });
+    for (label, value) in [
+        ("Copy address", Some(format!("0x{address:x}"))),
+        ("Copy name", name),
+    ] {
+        menu = menu.item(
+            PopupMenuItem::new(label)
+                .disabled(value.is_none())
+                .on_click(move |_, _, cx| {
+                    if let Some(value) = &value {
+                        cx.write_to_clipboard(ClipboardItem::new_string(value.clone()));
+                    }
+                }),
+        );
+    }
+    let ready = mapped && crate::knowledge_ui::ready(&context.program.image, cx);
+    menu = menu.separator();
+    for (label, property) in [
+        ("Rename…", Property::Name),
+        ("Edit comment…", Property::Comment),
+    ] {
+        let context = context.clone();
+        menu = menu.item(PopupMenuItem::new(label).disabled(!ready).on_click(
+            move |_, window, cx| {
+                crate::knowledge_ui::open_editor(context.clone(), property, window, cx)
+            },
+        ));
+    }
+    menu
+}

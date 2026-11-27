@@ -1,0 +1,56 @@
+CREATE TABLE project_meta (
+    singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+    revision INTEGER NOT NULL CHECK(revision>=0),
+    cursor INTEGER NOT NULL CHECK(cursor>=0)
+);
+INSERT INTO project_meta VALUES(1,0,0);
+CREATE TABLE images (
+    id TEXT PRIMARY KEY,
+    original_path TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    processor TEXT NOT NULL,
+    processor_version TEXT NOT NULL,
+    abi TEXT NOT NULL
+) STRICT;
+CREATE TABLE assertions (
+    image TEXT NOT NULL REFERENCES images(id),
+    address_space TEXT NOT NULL,
+    address BLOB NOT NULL CHECK(length(address)=8),
+    property TEXT NOT NULL,
+    value TEXT NOT NULL,
+    origin_kind TEXT NOT NULL CHECK(origin_kind IN ('user','extension','imported')),
+    origin_source TEXT NOT NULL,
+    PRIMARY KEY(image,address_space,address,property)
+) WITHOUT ROWID, STRICT;
+CREATE TABLE transactions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    label TEXT NOT NULL
+) STRICT;
+CREATE TABLE changes (
+    transaction_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+    ordinal INTEGER NOT NULL,
+    image TEXT NOT NULL REFERENCES images(id),
+    address_space TEXT NOT NULL,
+    address BLOB NOT NULL CHECK(length(address)=8),
+    property TEXT NOT NULL,
+    before_value TEXT,
+    before_kind TEXT CHECK(before_kind IN ('user','extension','imported')),
+    before_source TEXT,
+    after_value TEXT,
+    after_kind TEXT CHECK(after_kind IN ('user','extension','imported')),
+    after_source TEXT,
+    CHECK((before_value IS NULL AND before_kind IS NULL AND before_source IS NULL) OR
+          (before_value IS NOT NULL AND before_kind IS NOT NULL AND before_source IS NOT NULL)),
+    CHECK((after_value IS NULL AND after_kind IS NULL AND after_source IS NULL) OR
+          (after_value IS NOT NULL AND after_kind IS NOT NULL AND after_source IS NOT NULL)),
+    PRIMARY KEY(transaction_id,ordinal),
+    UNIQUE(transaction_id,image,address_space,address,property)
+) STRICT;
+CREATE INDEX changes_by_location ON changes(image,address_space,address,transaction_id);
+CREATE TABLE extension_data (
+    namespace TEXT PRIMARY KEY,
+    schema_version INTEGER NOT NULL CHECK(schema_version>=0),
+    payload TEXT NOT NULL
+) STRICT;
+PRAGMA application_id=1263096398;
+PRAGMA user_version=1;

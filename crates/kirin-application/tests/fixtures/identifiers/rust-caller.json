@@ -1,0 +1,52 @@
+{
+  "binary": "target/ui/identifier-languages/fixture",
+  "language": "rust-language",
+  "count": 1,
+  "error": null,
+  "functions": [
+    {
+      "name": "_start",
+      "address": 4198400,
+      "address_hex": "0x401000",
+      "aliases": [
+        "sub_401000"
+      ],
+      "object_location": null,
+      "size": 6,
+      "code": "#[allow(non_snake_case, unused_mut, unused_variables, unused_parens, dead_code)]\nunsafe fn _start()\n{\n  read_line_part_0();\n}",
+      "error": null,
+      "unstructured_gotos": 0,
+      "warnings": [],
+      "ranges": [
+        {
+          "start": 4198400,
+          "start_hex": "0x401000",
+          "end": 4198406,
+          "end_hex": "0x401006"
+        }
+      ],
+      "line_mappings": [
+        {
+          "line_number": 4,
+          "addresses": [
+            4198400
+          ]
+        }
+      ],
+      "variables": [
+        {
+          "name": "local_8",
+          "type": "undefined8",
+          "kind": "stack",
+          "arg_index": null,
+          "stack_offset": -8,
+          "size": 8,
+          "line_numbers": [],
+          "addresses": []
+        }
+      ],
+      "types": []
+    }
+  ],
+  "assertions": []
+}

@@ -1,0 +1,27 @@
+[workspace]
+members = [
+    "crates/kirin-domain",
+    "crates/kirin-project",
+    "crates/kirin-kuna",
+    "crates/kirin-application",
+    "crates/kirin-desktop",
+]
+default-members = ["crates/kirin-desktop"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+[workspace.dependencies]
+kirin-domain = { path = "crates/kirin-domain" }
+kirin-project = { path = "crates/kirin-project" }
+kirin-kuna = { path = "crates/kirin-kuna" }
+kirin-application = { path = "crates/kirin-application" }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+# Kit pins its GPUI snapshot to =0.3.14; do not add a second GPUI dependency.
+gpui-kit = { version = "=0.11.0", features = ["tree-sitter-c", "tree-sitter-rust", "tree-sitter-go"] }
+
+[profile.dev]
+debug = 0

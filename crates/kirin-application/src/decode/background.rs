@@ -1,0 +1,392 @@
+//! Per-image analysis policy. Commit batches only against their original baseline
+//! and manual assertions. Workers own parsing, indexing, and input verification.
+use super::automatic_target;
+use crate::{knowledge::ClassifiedRange, program_view::ProgramView};
+use kirin_domain::program::Program;
+use std::{
+    collections::BTreeSet,
+    path::Path,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+#[derive(Default)]
+struct Queue {
+    initialized: bool,
+    excluded: BTreeSet<u64>,
+    ranges: Vec<ClassifiedRange>,
+    instruction_budget: usize,
+    budget_pause: bool,
+    pending: BTreeSet<u64>,
+    attempted: BTreeSet<u64>,
+    priority: Option<u64>,
+    priority_streak: usize,
+    total: usize,
+    failed: BTreeSet<u64>,
+    in_flight: BTreeSet<u64>,
+    paused: bool,
+    stopped: bool,
+}
+#[derive(Clone, Default)]
+pub struct BackgroundAnalysis {
+    queue: Arc<Mutex<Queue>>,
+    session: Arc<Mutex<Option<kirin_kuna::DecodeSession>>>,
+    cancel: kirin_kuna::Cancellation,
+}
+#[derive(Clone, Copy, Default)]
+pub struct Progress {
+    pub completed: usize,
+    pub total: usize,
+    pub failed: usize,
+    pub paused: bool,
+    pub budget_paused: bool,
+    pub stopped: bool,
+}
+pub struct Batch {
+    pub view: ProgramView,
+    pub notes: Vec<String>,
+    pub attempted: Vec<u64>,
+    pub changed: bool,
+    pub snapshot_seconds: f64,
+}
+impl BackgroundAnalysis {
+    pub fn same_session(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.queue, &other.queue)
+    }
+    pub fn cancel(&self) {
+        self.cancel.cancel();
+    }
+    pub fn is_cancelled(&self) -> bool {
+        self.cancel.is_cancelled()
+    }
+    pub fn prioritize(&self, address: Option<u64>) {
+        self.queue.lock().unwrap().priority = address;
+    }
+    pub fn toggle_pause(&self) {
+        let mut q = self.queue.lock().unwrap();
+        if q.budget_pause {
+            q.instruction_budget = q.instruction_budget.saturating_add(1_000_000);
+            q.budget_pause = false;
+        }
+        q.paused = !q.paused;
+    }
+    pub fn progress(&self) -> Progress {
+        let q = self.queue.lock().unwrap();
+        Progress {
+            completed: q.attempted.len() - q.in_flight.len(),
+            total: q.total,
+            failed: q.failed.len(),
+            paused: q.paused,
+            budget_paused: q.budget_pause,
+            stopped: q.stopped,
+        }
+    }
+    pub fn attempted(&self, function: u64) -> bool {
+        {
+            let q = self.queue.lock().unwrap();
+            q.attempted.contains(&function) && !q.in_flight.contains(&function)
+        }
+    }
+    pub fn retry(&self, function: u64) {
+        let mut q = self.queue.lock().unwrap();
+        q.attempted.remove(&function);
+        q.failed.remove(&function);
+        q.pending.insert(function);
+        q.priority = Some(function);
+        q.stopped = false;
+    }
+    pub fn reject(&self, batch: &Batch) {
+        let mut q = self.queue.lock().unwrap();
+        for function in &batch.attempted {
+            q.attempted.remove(function);
+            q.failed.remove(function);
+            q.excluded.remove(function);
+            q.pending.insert(*function);
+        }
+    }
+    pub fn reconcile_assertions(&self, ranges: &[ClassifiedRange]) {
+        let mut q = self.queue.lock().unwrap();
+        if q.ranges != ranges {
+            let excluded = std::mem::take(&mut q.excluded);
+            for address in excluded {
+                q.attempted.remove(&address);
+                q.pending.insert(address);
+            }
+            q.ranges = ranges.to_vec();
+        }
+    }
+    pub fn stop(&self) {
+        self.queue.lock().unwrap().stopped = true;
+    }
+    pub fn idle(&self) -> bool {
+        let q = self.queue.lock().unwrap();
+        q.initialized && ((q.pending.is_empty() && q.in_flight.is_empty()) || q.stopped)
+    }
+    fn take(&self) -> Option<u64> {
+        let mut q = self.queue.lock().unwrap();
+        if q.paused || q.stopped {
+            return None;
+        }
+        let priority = q
+            .priority
+            .filter(|p| q.pending.contains(p) && q.priority_streak < 8);
+        let next = priority.or_else(|| q.pending.first().copied())?;
+        if priority.is_some() {
+            q.priority_streak += 1;
+        } else {
+            q.priority_streak = 0;
+        }
+        q.pending.remove(&next);
+        q.attempted.insert(next);
+        q.in_flight.insert(next);
+        Some(next)
+    }
+    /// Maximum sixteen jobs or 250ms per batch; each job is bounded to two seconds.
+    pub fn run_batch(
+        &self,
+        source: &Path,
+        baseline: &Program,
+        ranges: &[ClassifiedRange],
+    ) -> Result<Batch, String> {
+        self.reconcile_assertions(ranges);
+        {
+            let mut q = self.queue.lock().unwrap();
+            if !q.initialized {
+                q.pending = baseline
+                    .functions
+                    .iter()
+                    .filter(|f| !super::function_complete(baseline, f))
+                    .map(|f| f.start)
+                    .collect();
+                q.total = q.pending.len();
+                let excluded = baseline
+                    .functions
+                    .iter()
+                    .filter(|f| {
+                        q.pending.contains(&f.start)
+                            && ranges
+                                .iter()
+                                .any(|r| r.range.start < f.end && r.range.end > f.start)
+                    })
+                    .map(|f| f.start)
+                    .collect::<Vec<_>>();
+                for address in excluded {
+                    q.pending.remove(&address);
+                    q.attempted.insert(address);
+                    q.excluded.insert(address);
+                }
+                q.initialized = true;
+                q.instruction_budget = baseline.instructions.len().saturating_add(1_000_000);
+            }
+        }
+        let mut program = baseline.clone();
+        let mut attempted = Vec::new();
+        let mut notes = Vec::new();
+        {
+            let mut q = self.queue.lock().unwrap();
+            if baseline.instructions.len() >= q.instruction_budget && !q.pending.is_empty() {
+                q.paused = true;
+                q.budget_pause = true;
+                notes.push("Automatic analysis paused at its instruction budget to bound memory. Resume from the status bar to analyze another million instructions.".into());
+            }
+        }
+        let mut session = self.session.lock().unwrap();
+        let initializing = session.is_none();
+        if session.is_none() {
+            *session = Some(
+                kirin_kuna::DecodeSession::new(source, baseline, &self.cancel)
+                    .map_err(|e| e.to_string())?,
+            );
+        }
+        if let Some(session) = session.as_ref() {
+            session.verify(baseline).map_err(|e| e.to_string())?;
+        }
+        if initializing
+            && program.data.is_empty()
+            && let Err(error) = session
+                .as_ref()
+                .unwrap()
+                .discover_strings(&mut program, &self.cancel)
+        {
+            notes.push(format!("Strings unavailable: {error}"));
+        }
+        let started = Instant::now();
+        while !self.cancel.is_cancelled()
+            && attempted.len() < 16
+            && started.elapsed() < Duration::from_millis(250)
+        {
+            let Some(function) = self.take() else {
+                break;
+            };
+            if automatic_target(&program, function, ranges).is_err() {
+                attempted.push(function);
+                let mut q = self.queue.lock().unwrap();
+                q.in_flight.remove(&function);
+                q.excluded.insert(function);
+                continue;
+            }
+            let first = program.functions.partition_point(|f| f.start < function);
+            let mut end = program.functions[first].end;
+            let mut group = vec![function];
+            // Only join touching known functions. Never sweep an intervening gap,
+            // data object or manually classified range to save a process launch.
+            for f in &program.functions[first + 1..] {
+                if f.start != end
+                    || f.end - function > 64 * 1024
+                    || ranges
+                        .iter()
+                        .any(|r| r.range.start < f.end && r.range.end > f.start)
+                    || program
+                        .data
+                        .iter()
+                        .any(|d| d.address < f.end && d.address + d.bytes.len() as u64 > f.start)
+                {
+                    break;
+                }
+                let mut q = self.queue.lock().unwrap();
+                if !q.pending.remove(&f.start) {
+                    break;
+                }
+                q.attempted.insert(f.start);
+                q.in_flight.insert(f.start);
+                group.push(f.start);
+                end = f.end;
+            }
+            let result =
+                session
+                    .as_ref()
+                    .unwrap()
+                    .decode_range(&mut program, function..end, &self.cancel);
+            let successful = result.is_ok();
+            match result {
+                Ok(diagnostics) => notes.extend(diagnostics),
+                Err(error) => notes.push(format!("Automatic decoding at 0x{function:x}: {error}")),
+            }
+            let mut failed = false;
+            for address in group {
+                self.queue.lock().unwrap().in_flight.remove(&address);
+                if successful
+                    && program
+                        .functions
+                        .get(program.functions.partition_point(|f| f.start < address))
+                        .is_some_and(|f| super::function_complete(&program, f))
+                {
+                    attempted.push(address);
+                } else if !failed {
+                    failed = true;
+                    attempted.push(address);
+                    self.queue.lock().unwrap().failed.insert(address);
+                } else {
+                    let mut q = self.queue.lock().unwrap();
+                    q.attempted.remove(&address);
+                    q.pending.insert(address);
+                }
+            }
+        }
+        if self.cancel.is_cancelled() {
+            return Err("Analysis cancelled".into());
+        }
+        if let Some(session) = session.as_ref() {
+            session.verify(baseline).map_err(|e| e.to_string())?;
+        }
+        let changed = program.revision != baseline.revision;
+        let snapshot_started = Instant::now();
+        let view = ProgramView::new(program).map_err(str::to_owned)?;
+        let snapshot_seconds = snapshot_started.elapsed().as_secs_f64();
+        Ok(Batch {
+            view,
+            snapshot_seconds,
+            notes,
+            attempted,
+            changed,
+        })
+    }
+}
+/// Called after publication, serialized with subsequent decode batches.
+pub fn checkpoint(
+    program: &Program,
+    source: std::path::PathBuf,
+    notes: Vec<String>,
+) -> Result<(), String> {
+    let entry = crate::open::cached_entry(&program.image)
+        .unwrap_or_else(|| program.functions.first().map_or(0, |f| f.start));
+    crate::open::save_cache(&crate::open::OpenedProgram {
+        program: program.clone(),
+        source,
+        entry,
+        engine_version: kirin_kuna::TESTED_VERSION.into(),
+        notes,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn budget_resume_is_shared_but_reopened_sessions_have_independent_cancellation() {
+        let original = BackgroundAnalysis::default();
+        let second_view = original.clone();
+        {
+            let mut q = original.queue.lock().unwrap();
+            q.paused = true;
+            q.budget_pause = true;
+            q.instruction_budget = 1_000_000;
+        }
+        assert!(second_view.progress().budget_paused);
+        second_view.toggle_pause();
+        assert!(!original.progress().paused);
+        assert_eq!(original.queue.lock().unwrap().instruction_budget, 2_000_000);
+        original.cancel();
+        let reopened = BackgroundAnalysis::default();
+        assert!(second_view.is_cancelled());
+        assert!(!reopened.is_cancelled());
+        assert!(!original.same_session(&reopened));
+    }
+    #[test]
+    fn navigation_priority_has_fairness_and_pause_retry_work() {
+        let a = BackgroundAnalysis::default();
+        {
+            let mut q = a.queue.lock().unwrap();
+            q.initialized = true;
+            q.pending = (1..=20).collect();
+            q.total = 20;
+        }
+        for address in 10..18 {
+            a.prioritize(Some(address));
+            assert_eq!(a.take(), Some(address));
+        }
+        a.prioritize(Some(18));
+        assert_eq!(a.take(), Some(1));
+        a.toggle_pause();
+        assert_eq!(a.take(), None);
+        a.toggle_pause();
+        assert_eq!(a.take(), Some(18));
+        a.retry(10);
+        assert_eq!(a.take(), Some(10));
+        assert_eq!(a.progress().completed, 0);
+        a.queue.lock().unwrap().in_flight.clear();
+        assert_eq!(a.progress().completed, 10);
+    }
+    #[test]
+    fn rejected_completion_requeues_for_latest_assertions() {
+        let a = BackgroundAnalysis::default();
+        {
+            let mut q = a.queue.lock().unwrap();
+            q.pending.insert(0x1000);
+            q.total = 1;
+            q.initialized = true;
+        }
+        assert_eq!(a.take(), Some(0x1000));
+        let batch = Batch {
+            view: ProgramView::new(kirin_domain::program::sample()).unwrap(),
+            notes: vec![],
+            attempted: vec![0x1000],
+            changed: false,
+            snapshot_seconds: 0.,
+        };
+        a.queue.lock().unwrap().in_flight.clear();
+        a.reject(&batch);
+        assert!(!a.attempted(0x1000));
+        assert!(!a.idle());
+        assert_eq!(a.take(), Some(0x1000));
+    }
+}

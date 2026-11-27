@@ -1,0 +1,26 @@
+fn main() {
+    let path = std::env::args_os().nth(1).expect("binary path required");
+    match kirin_kuna::Kuna::discover().analyze(
+        std::path::Path::new(&path),
+        &kirin_kuna::Cancellation::default(),
+    ) {
+        Ok(analysis) => println!(
+            "{}: {} regions, {} functions, {} instructions, {} graphs; {:?}",
+            analysis.program.name,
+            analysis.program.regions.len(),
+            analysis.program.functions.len(),
+            analysis.program.instructions.len(),
+            analysis
+                .program
+                .functions
+                .iter()
+                .filter(|f| !f.blocks.is_empty())
+                .count(),
+            analysis.notes
+        ),
+        Err(error) => {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+    }
+}

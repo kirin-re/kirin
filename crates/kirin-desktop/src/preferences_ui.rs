@@ -1,0 +1,350 @@
+//! Toolkit settings window and observable application preferences.
+use gpui_kit::{
+    component::{
+        ActiveTheme, IconName, Sizable, TitleBar,
+        button::{Button, ButtonVariants},
+        setting::{SettingField, SettingGroup, SettingItem, SettingPage, Settings},
+    },
+    *,
+};
+use kirin_application::preferences::Preferences;
+use std::sync::Arc;
+
+actions!(preferences, [ClosePreferences]);
+
+pub struct State {
+    pub values: Preferences,
+    error: Option<String>,
+    writer: Arc<kirin_application::session::Writer>,
+}
+struct Shared {
+    state: Entity<State>,
+    window: Option<AnyWindowHandle>,
+}
+impl Global for Shared {}
+pub fn init(cx: &mut App) {
+    cx.bind_keys([KeyBinding::new(
+        "escape",
+        ClosePreferences,
+        Some("PreferencesWindow"),
+    )]);
+    let (values, error) = match kirin_application::preferences::load() {
+        Ok(values) => (values, None),
+        Err(error) => (Preferences::default(), Some(error)),
+    };
+    let state = cx.new(|_| State {
+        values,
+        error,
+        writer: Arc::new(kirin_application::session::Writer::new(
+            kirin_application::preferences::path(),
+        )),
+    });
+    cx.set_global(Shared {
+        state,
+        window: None,
+    });
+}
+pub fn state(cx: &App) -> Entity<State> {
+    cx.global::<Shared>().state.clone()
+}
+pub fn values(cx: &App) -> Preferences {
+    state(cx).read(cx).values.clone()
+}
+pub fn set_minimap_visible(visible: bool, cx: &mut App) {
+    update(cx, |values| values.linear_minimap = visible);
+}
+fn change(field: usize, value: bool, cx: &mut App) {
+    update(cx, |values| match field {
+        0 => values.linear_bytes = value,
+        1 => values.linear_comments = value,
+        _ => values.linear_minimap = value,
+    });
+}
+fn update(cx: &mut App, edit: impl FnOnce(&mut Preferences)) {
+    state(cx).update(cx, |state, cx| {
+        edit(&mut state.values);
+        let values = state.values.clone();
+        let writer = state.writer.clone();
+        let generation = writer.request();
+        let work = cx
+            .background_executor()
+            .spawn(async move { writer.write(generation, &values) });
+        cx.spawn(async move |this, cx| {
+            let result = work.await;
+            let _ = this.update(cx, |state, cx| {
+                if !matches!(result, Ok(false)) {
+                    state.error = result
+                        .err()
+                        .map(|error| format!("Preferences could not be saved: {error}"));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    });
+}
+pub fn open(cx: &mut App) {
+    if let Some(window) = cx.global::<Shared>().window
+        && window
+            .update(cx, |_, window, _| window.activate_window())
+            .is_ok()
+    {
+        return;
+    }
+    let result = gpui_kit::open_window(
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                None,
+                size(px(760.), px(400.)),
+                cx,
+            ))),
+            window_min_size: Some(size(px(360.), px(320.))),
+            kind: WindowKind::Dialog,
+            focus: true,
+            is_minimizable: false,
+            titlebar: None,
+            window_decorations: Some(WindowDecorations::Client),
+            window_background: WindowBackgroundAppearance::Transparent,
+            ..TitleBar::window_options()
+        },
+        cx,
+        |window, cx| {
+            cx.new(|cx| {
+                cx.observe(&state(cx), |_, _, cx| cx.notify()).detach();
+                let focus = cx.focus_handle();
+                window.focus(&focus, cx);
+                PreferencesWindow {
+                    focus,
+                    folder_error: None,
+                }
+            })
+        },
+    );
+    match result {
+        Ok((window, _)) => cx.global_mut::<Shared>().window = Some(window),
+        Err(error) => eprintln!("Could not open preferences: {error}"),
+    }
+}
+struct PreferencesWindow {
+    focus: FocusHandle,
+    folder_error: Option<String>,
+}
+impl PreferencesWindow {
+    fn open_themes_folder(&mut self, cx: &mut Context<Self>) {
+        self.folder_error = None;
+        let work = cx.background_executor().spawn(async {
+            let directory = crate::themes_ui::directory();
+            std::fs::create_dir_all(&directory).map_err(|error| {
+                format!(
+                    "Could not create themes folder {}: {error}",
+                    directory.display()
+                )
+            })?;
+            Ok::<_, String>(directory)
+        });
+        cx.spawn(async move |this, cx| {
+            let result = work.await;
+            let _ = this.update(cx, |this, cx| {
+                match result {
+                    Ok(directory) => cx.open_with_system(&directory),
+                    Err(error) => this.folder_error = Some(error),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+}
+impl Render for PreferencesWindow {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut group = SettingGroup::new().title("Linear listing");
+        for (index, title, description) in [
+            (0, "Show bytes", "Instruction and data byte previews."),
+            (1, "Show comments", "Comment previews in the listing."),
+            (2, "Show minimap", "Overview and scrollbar for the listing."),
+        ] {
+            group = group.item(
+                SettingItem::new(
+                    title,
+                    SettingField::switch(
+                        move |cx| {
+                            let values = values(cx);
+                            match index {
+                                0 => values.linear_bytes,
+                                1 => values.linear_comments,
+                                _ => values.linear_minimap,
+                            }
+                        },
+                        move |value, cx| change(index, value, cx),
+                    )
+                    .default_value(true),
+                )
+                .description(description),
+            );
+        }
+        let mut options = vec![("System".into(), "Follow system".into())];
+        options.extend(
+            cx.global::<crate::themes_ui::Catalog>()
+                .themes
+                .keys()
+                .map(|name| (name.clone().into(), name.clone().into())),
+        );
+        let current = values(cx).theme;
+        let missing = current != "System"
+            && !cx
+                .global::<crate::themes_ui::Catalog>()
+                .themes
+                .contains_key(&current);
+        if missing {
+            options.push((
+                current.clone().into(),
+                format!("{current} (unavailable)").into(),
+            ));
+        }
+        let preferences = cx.entity().downgrade();
+        let folder_error = self.folder_error.clone();
+        let appearance = SettingPage::new("Appearance")
+            .group(
+                SettingGroup::new()
+                    .title("Theme")
+                    .item(
+                        SettingItem::new(
+                            "Color theme",
+                            SettingField::scrollable_dropdown(
+                                options,
+                                |cx| values(cx).theme.into(),
+                                |name, cx| {
+                                    update(cx, |values| values.theme = name.to_string());
+                                    crate::themes_ui::apply(None, cx);
+                                },
+                            )
+                            .default_value("System"),
+                        )
+                        .description("Colors for the interface and syntax highlighting."),
+                    )
+                    .item(SettingItem::render(move |_, _, cx| {
+                        let preferences = preferences.clone();
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child("Add JSON theme files to this folder, then reload."),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .gap_2()
+                                    .child(
+                                        Button::new("open-themes-folder")
+                                            .icon(IconName::FolderOpen)
+                                            .label("Open themes folder")
+                                            .tooltip(
+                                                crate::themes_ui::directory().display().to_string(),
+                                            )
+                                            .on_click(move |_, _, cx| {
+                                                let _ = preferences.update(cx, |this, cx| {
+                                                    this.open_themes_folder(cx)
+                                                });
+                                            }),
+                                    )
+                                    .child(
+                                        Button::new("reload-themes")
+                                            .icon(IconName::RefreshCw)
+                                            .label("Reload themes")
+                                            .on_click(|_, _, cx| crate::themes_ui::reload(cx)),
+                                    ),
+                            )
+                            .children(folder_error.clone().map(|error| {
+                                div().text_sm().text_color(cx.theme().danger).child(error)
+                            }))
+                    })),
+            )
+            .description("Choose a built-in theme or load your own theme files.");
+        let mut theme_errors = cx.global::<crate::themes_ui::Catalog>().errors.clone();
+        if missing {
+            theme_errors.push(format!(
+                "Theme {current} is unavailable; using Default Dark until it is restored."
+            ));
+        }
+        let radii = gpui_kit::component::window_corner_radii(window, cx);
+        div()
+            .key_context("PreferencesWindow")
+            .track_focus(&self.focus)
+            .on_action(|_: &ClosePreferences, window, _| window.remove_window())
+            .size_full()
+            .flex()
+            .flex_col()
+            .rounded_tl(radii.top_left)
+            .rounded_tr(radii.top_right)
+            .rounded_bl(radii.bottom_left)
+            .rounded_br(radii.bottom_right)
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground)
+            .child(
+                div()
+                    .id("preferences-titlebar")
+                    .flex()
+                    .items_center()
+                    .h_8()
+                    .flex_shrink_0()
+                    .px_2()
+                    .border_b_1()
+                    .border_color(cx.theme().title_bar_border)
+                    .rounded_tl(radii.top_left)
+                    .rounded_tr(radii.top_right)
+                    .child(
+                        div()
+                            .id("preferences-drag-handle")
+                            .flex_1()
+                            .h_full()
+                            .flex()
+                            .items_center()
+                            .text_sm()
+                            .child("Preferences")
+                            .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                                window.start_window_move();
+                                cx.stop_propagation();
+                            }),
+                    )
+                    .child(
+                        Button::new("close-preferences")
+                            .small()
+                            .ghost()
+                            .icon(IconName::Close)
+                            .accessibility_label("Close preferences")
+                            .on_click(|_, window, _| window.remove_window()),
+                    ),
+            )
+            .child(
+                div().flex_1().min_h_0().child(
+                    Settings::new("preferences")
+                        .sidebar_width(px(180.))
+                        .page(appearance)
+                        .page(
+                            SettingPage::new("Program view")
+                                .description("Changes apply immediately to all program views.")
+                                .group(group),
+                        ),
+                ),
+            )
+            .children(
+                theme_errors
+                    .into_iter()
+                    .map(|error| div().p_2().text_sm().child(error)),
+            )
+            .children(
+                state(cx)
+                    .read(cx)
+                    .error
+                    .clone()
+                    .map(|error| div().p_3().text_sm().child(error)),
+            )
+    }
+}

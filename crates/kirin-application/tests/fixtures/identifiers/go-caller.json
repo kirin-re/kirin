@@ -1,0 +1,52 @@
+{
+  "binary": "target/ui/identifier-languages/fixture",
+  "language": "go-language",
+  "count": 1,
+  "error": null,
+  "functions": [
+    {
+      "name": "_start",
+      "address": 4198400,
+      "address_hex": "0x401000",
+      "aliases": [
+        "sub_401000"
+      ],
+      "object_location": null,
+      "size": 6,
+      "code": "func _start() {\n  read_line.part._kuna_ident_30()\n}",
+      "error": null,
+      "unstructured_gotos": 0,
+      "warnings": [],
+      "ranges": [
+        {
+          "start": 4198400,
+          "start_hex": "0x401000",
+          "end": 4198406,
+          "end_hex": "0x401006"
+        }
+      ],
+      "line_mappings": [
+        {
+          "line_number": 2,
+          "addresses": [
+            4198400
+          ]
+        }
+      ],
+      "variables": [
+        {
+          "name": "local_8",
+          "type": "undefined8",
+          "kind": "stack",
+          "arg_index": null,
+          "stack_offset": -8,
+          "size": 8,
+          "line_numbers": [],
+          "addresses": []
+        }
+      ],
+      "types": []
+    }
+  ],
+  "assertions": []
+}

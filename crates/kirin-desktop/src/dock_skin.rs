@@ -1,0 +1,289 @@
+//! Stock chrome with live-placeholder reuse during arrangement restoration.
+use gpui_kit::{
+    component::{
+        ActiveTheme, IconName, Sizable,
+        button::{Button, ButtonVariants},
+        dock::*,
+    },
+    prelude::FluentBuilder,
+    *,
+};
+use std::{rc::Rc, sync::Arc};
+
+/// Shared title typography for standalone headers, dock tabs, and drag previews.
+pub fn panel_title(
+    name: impl Into<SharedString>,
+    detail: impl Into<SharedString>,
+    cx: &App,
+) -> Div {
+    let detail = detail.into();
+    div()
+        .flex()
+        .items_center()
+        .min_w_0()
+        .text_xs()
+        .font_family(cx.theme().font_family.clone())
+        .font_weight(FontWeight::MEDIUM)
+        .child(div().min_w_0().text_ellipsis().child(name.into()))
+        .when(!detail.is_empty(), |title| {
+            title.child(
+                div()
+                    .min_w_0()
+                    .text_ellipsis()
+                    .font_weight(FontWeight::NORMAL)
+                    .text_color(cx.theme().muted_foreground)
+                    .child(detail),
+            )
+        })
+}
+
+pub fn dock_area(window: &mut Window, cx: &mut App) -> (Entity<DockArea>, Rc<DockSkin>) {
+    let mut skin = None;
+    let area = cx.new(|cx| {
+        let stock = DockSkin::new(cx);
+        skin = Some(stock.clone());
+        DockArea::new("kirin-workspace", Some(1), window, cx)
+            .with_renderer(Rc::new(RecoverySkin(stock, cx.weak_entity())))
+    });
+    let skin = skin.expect("skin constructed with dock");
+    skin.set_close_button_visible(true, cx);
+    (area, skin)
+}
+
+struct RecoverySkin(Rc<DockSkin>, WeakEntity<DockArea>);
+impl DockAreaRenderer for RecoverySkin {
+    fn frame(&self, window: &mut Window, cx: &mut App) -> Stateful<Div> {
+        self.0.frame(window, cx)
+    }
+    fn center_frame(&self, window: &mut Window, cx: &mut App) -> Stateful<Div> {
+        self.0.center_frame(window, cx)
+    }
+    fn split_frame(
+        &self,
+        node: NodeId,
+        axis: Axis,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Stateful<Div> {
+        self.0.split_frame(node, axis, window, cx)
+    }
+    fn render_split_handle(
+        &self,
+        handle: &gpui_kit::base::ResizeHandleContext,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<AnyElement> {
+        self.0.render_split_handle(handle, window, cx)
+    }
+    fn closed_dock_extent(&self, placement: DockPlacement) -> Pixels {
+        self.0.closed_dock_extent(placement)
+    }
+    fn render_dock(
+        &self,
+        dock: &DockContext,
+        content: AnyElement,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        self.0.render_dock(dock, content, window, cx)
+    }
+    fn build_placeholder(
+        &self,
+        state: &PanelState,
+        _: &mut Window,
+        cx: &mut App,
+    ) -> Option<Arc<dyn BasePanelView>> {
+        crate::layout::reuse_panel(state, cx).or_else(|| {
+            Some(panel_handle(cx.new(|cx| {
+                crate::unavailable_panel::UnavailablePanel::new(state.clone(), cx)
+            })))
+        })
+    }
+    fn tab_group_renderer(&self) -> Rc<dyn TabGroupRenderer> {
+        Rc::new(PanelHeaders {
+            stock: self.0.tab_group_renderer(),
+            area: self.1.clone(),
+        })
+    }
+}
+
+// Keep stock docking chrome and drop targets, adding affordances to single-panel headers.
+struct PanelHeaders {
+    stock: Rc<dyn TabGroupRenderer>,
+    area: WeakEntity<DockArea>,
+}
+impl TabGroupRenderer for PanelHeaders {
+    fn frame(&self, group: &TabGroupContext, window: &mut Window, cx: &mut App) -> Stateful<Div> {
+        self.stock.frame(group, window, cx)
+    }
+    fn content_frame(
+        &self,
+        group: &TabGroupContext,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Stateful<Div> {
+        self.stock.content_frame(group, window, cx)
+    }
+    fn render_tab_bar(
+        &self,
+        group: &TabGroupContext,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let bar = self.stock.render_tab_bar(group, window, cx);
+        let visible: Vec<_> = group
+            .panels()
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.visible(cx))
+            .collect();
+        let [(index, panel)] = visible.as_slice() else {
+            return bar;
+        };
+        if self
+            .area
+            .upgrade()
+            .is_none_or(|area| area.read(cx).is_locked())
+        {
+            return bar;
+        }
+        let movable = !group.is_locked();
+        let id = panel.panel_id(cx);
+        let drag = (movable && !group.is_draggable())
+            .then(|| group.drag_panel(*index, cx))
+            .flatten();
+        let area = self.area.clone();
+        let group = group.clone();
+        let drop_group = group.clone();
+        let preview_panel = (*panel).clone();
+        div()
+            .flex()
+            .items_center()
+            .w_full()
+            .child(
+                div()
+                    .id("standalone-panel-header")
+                    .flex_1()
+                    .min_w_0()
+                    .child(bar)
+                    .when(movable, |header| {
+                        header
+                            .drag_over::<DragPanel>(|header, _, _, cx| {
+                                header.bg(cx.theme().selection)
+                            })
+                            .on_drop(move |drag: &DragPanel, window, cx| {
+                                drop_group.drop_panel(drag.clone(), None, true, window, cx);
+                            })
+                    })
+                    .when_some(drag, |header, drag| {
+                        header
+                            .cursor_grab()
+                            .on_drag(drag, move |drag, offset, _, cx| {
+                                cx.stop_propagation();
+                                drag.set_drag_offset(offset);
+                                drag.set_preview_size(size(px(240.), px(30.)));
+                                cx.new(|_| PanelPreview(preview_panel.clone()))
+                            })
+                    }),
+            )
+            .when(panel.closable(cx), |header| {
+                header.child(
+                    Button::new("close-standalone-panel")
+                        .xsmall()
+                        .ghost()
+                        .icon(IconName::Close)
+                        .accessibility_label("Close panel")
+                        .tooltip("Close panel")
+                        .mr_1()
+                        .on_click(move |_, window, cx| {
+                            let handled = area.update(cx, |area, cx| {
+                                if area.is_locked()
+                                    || area.panel(id).is_none_or(|panel| !panel.closable(cx))
+                                {
+                                    return true;
+                                }
+                                if area.is_zoomed() {
+                                    area.set_zoomed_out(window, cx);
+                                }
+                                // Only replace a region when this is still its sole panel.
+                                let placement = [
+                                    DockPlacement::Center,
+                                    DockPlacement::Left,
+                                    DockPlacement::Right,
+                                    DockPlacement::Bottom,
+                                ]
+                                .into_iter()
+                                .find(|&p| {
+                                    area.layout(p).is_some_and(|tree| tree.panels().eq([id]))
+                                });
+                                if let Some(placement) = placement {
+                                    if placement == DockPlacement::Center {
+                                        area.set_dock(placement, DockLayout::tabs(), window, cx);
+                                    } else {
+                                        area.remove_dock(placement, window, cx);
+                                    }
+                                    return true;
+                                }
+                                false
+                            });
+                            if matches!(handled, Ok(false)) {
+                                group.close(id, window, cx);
+                            }
+                        }),
+                )
+            })
+            .into_any_element()
+    }
+    fn render_active_panel(
+        &self,
+        panel: AnyView,
+        group: &TabGroupContext,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        self.stock.render_active_panel(panel, group, window, cx)
+    }
+    fn render_drop_indicator(
+        &self,
+        indicator: DropIndicator,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<AnyElement> {
+        self.stock.render_drop_indicator(indicator, window, cx)
+    }
+    fn render_empty(
+        &self,
+        group: &TabGroupContext,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<AnyElement> {
+        self.stock.render_empty(group, window, cx)
+    }
+}
+struct PanelPreview(Arc<dyn BasePanelView>);
+impl Render for PanelPreview {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let title = PanelHandle::of(&self.0)
+            .map(|panel| panel.title(window, cx))
+            .unwrap_or_else(|| SharedString::from(self.0.panel_name(cx)).into_any_element());
+        // Drag previews render outside the workspace's inherited text styles.
+        div()
+            .flex()
+            .items_center()
+            .w(px(240.))
+            .h(px(30.))
+            .px_2()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .font_family(cx.theme().font_family.clone())
+            .text_xs()
+            .line_height(px(16.))
+            .text_color(cx.theme().foreground)
+            .bg(cx.theme().background)
+            .border_1()
+            .border_color(cx.theme().border)
+            .rounded(cx.theme().radius)
+            .shadow_sm()
+            .child(div().flex_1().min_w_0().overflow_hidden().child(title))
+    }
+}

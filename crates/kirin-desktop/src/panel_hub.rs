@@ -1,0 +1,69 @@
+//! GPUI handles for the headless binding model. Never exported to extensions.
+use crate::program_panel::ProgramPanel;
+use gpui_kit::*;
+use kirin_application::{
+    context::ProgramContext,
+    navigation::{PanelId, Sources},
+};
+use std::collections::BTreeMap;
+
+#[derive(Default)]
+pub struct PanelHub {
+    pub annotation_drafts: std::collections::BTreeSet<u64>,
+    /// Program source → pane owning the current selection gesture. Not persisted.
+    pub selection_owners: BTreeMap<PanelId, PanelId>,
+    pub activity: BTreeMap<u64, String>,
+    pub classifications: BTreeMap<String, crate::classification_ui::State>,
+    pub expanded: BTreeMap<String, (kirin_application::program_view::ProgramView, Vec<String>)>,
+    pub decoding: std::collections::BTreeSet<String>,
+    pub analysis: BTreeMap<String, crate::decode_ui::State>,
+    pub knowledge: BTreeMap<String, crate::knowledge_ui::State>,
+    pub sources: Sources,
+    pub contexts: BTreeMap<PanelId, ProgramContext>,
+    pub views: BTreeMap<PanelId, WeakEntity<ProgramPanel>>,
+}
+struct SharedHub(Entity<PanelHub>);
+impl Global for SharedHub {}
+pub fn init(cx: &mut App) {
+    let hub = cx.new(|_| PanelHub::default());
+    cx.set_global(SharedHub(hub));
+}
+pub fn hub(cx: &App) -> Entity<PanelHub> {
+    cx.global::<SharedHub>().0.clone()
+}
+
+pub fn allow_discarding_views(window: &mut Window, cx: &mut App) -> bool {
+    use gpui_kit::component::WindowExt;
+    if hub(cx).read(cx).annotation_drafts.is_empty() {
+        return true;
+    }
+    window.push_notification("Save or cancel the decompiler edit first.", cx);
+    false
+}
+
+/// View state (including presentation changes) must be saved even when selection is unchanged.
+pub fn notify_session(cx: &mut App) {
+    hub(cx).update(cx, |_, cx| cx.notify());
+}
+
+/// A companion asks the workspace to reveal its originating program view.
+pub struct RevealProgram {
+    pub source: PanelId,
+    pub address: u64,
+}
+impl EventEmitter<RevealProgram> for PanelHub {}
+
+/// One replaceable activity per panel; panel release clears its entry.
+pub fn activity(owner: u64, message: Option<String>, cx: &mut App) {
+    hub(cx).update(cx, |hub, cx| {
+        if hub.activity.get(&owner) == message.as_ref() {
+            return;
+        }
+        if let Some(message) = message {
+            hub.activity.insert(owner, message);
+        } else {
+            hub.activity.remove(&owner);
+        }
+        cx.notify();
+    });
+}

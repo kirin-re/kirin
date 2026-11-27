@@ -1,0 +1,483 @@
+//! Headless program-view behavior. GUI widgets provide input and viewport measurements.
+use crate::navigation::{Navigation, Presentation};
+use kirin_domain::{
+    Selection,
+    program::{Listing, Program, Row},
+};
+use std::sync::Arc;
+
+#[derive(Clone, Copy)]
+pub enum Jump {
+    FunctionStart,
+    NextFunction,
+    PreviousFunction,
+    NextBlock,
+    PreviousBlock,
+    Target,
+}
+
+#[derive(Clone)]
+pub struct ProgramView {
+    pub program: Arc<Program>,
+    pub references: Arc<crate::references::Index>,
+    pub listing: Arc<Listing>,
+    pub overview: Arc<crate::minimap::Overview>,
+    pub navigation: Navigation,
+}
+impl ProgramView {
+    pub fn new(program: Program) -> Result<Self, &'static str> {
+        let listing = program.listing()?;
+        let first = listing
+            .row(0)
+            .ok_or("Program has no mapped content")?
+            .address();
+        let navigation = Navigation::new(program.location(first));
+        Ok(Self {
+            references: Arc::new(crate::references::Index::new(&program)),
+            overview: Arc::new(crate::minimap::Overview::new(&listing, &program.regions)),
+            program: Arc::new(program),
+            listing: Arc::new(listing),
+            navigation,
+        })
+    }
+    pub fn restore_navigation(&mut self, mut navigation: Navigation) {
+        let valid = |visit: &crate::navigation::Visit| {
+            let selection = &visit.selection;
+            selection.location().image == self.program.image
+                && selection.location().address_space == self.program.address_space
+                && if selection.is_range() {
+                    selection
+                        .byte_ranges()
+                        .is_some_and(|ranges| ranges.iter().all(|r| self.program.contains_range(r)))
+                } else {
+                    self.program
+                        .regions
+                        .iter()
+                        .any(|r| r.contains(selection.location().virtual_address))
+                }
+        };
+        navigation.retain_history(valid);
+        if !valid(&navigation.current) {
+            let address = self.program.regions[0].start;
+            navigation.current.location = self.program.location(address);
+            navigation.current.selection = Selection::Object(self.program.location(address));
+            navigation.current.viewport.linear_top = address;
+            navigation.current.presentation = Presentation::Linear;
+        }
+        if navigation.current.presentation == Presentation::Graph
+            && self
+                .program
+                .function_at(navigation.current.selection.location().virtual_address)
+                .is_none_or(|function| function.blocks.is_empty())
+        {
+            navigation.current.presentation = Presentation::Linear;
+            navigation.current.viewport.linear_top =
+                navigation.current.selection.location().virtual_address;
+        }
+        self.navigation = navigation;
+    }
+    pub fn selected_address(&self) -> u64 {
+        self.navigation.current.selection.location().virtual_address
+    }
+    pub fn select(&mut self, address: u64) -> Result<(), &'static str> {
+        if !self.program.regions.iter().any(|r| r.contains(address)) {
+            return Err("Address is not mapped");
+        }
+        self.navigation
+            .select(Selection::Object(self.program.location(address)));
+        if self.navigation.current.presentation == Presentation::Graph
+            && self
+                .program
+                .function_at(address)
+                .is_none_or(|f| f.blocks.is_empty())
+        {
+            self.navigation.current.presentation = Presentation::Linear;
+            self.navigation.current.viewport.linear_top = address;
+        }
+        Ok(())
+    }
+    pub fn select_range(&mut self, range: std::ops::Range<u64>) -> Result<(), &'static str> {
+        if !self.program.contains_range(&range) {
+            return Err("Selection must be contained in contiguous mapped memory");
+        }
+        self.select(range.start)?;
+        self.navigation.select(Selection::Range {
+            start: self.program.location(range.start),
+            length: range.end - range.start,
+        });
+        Ok(())
+    }
+    pub fn select_selection(&mut self, selection: Selection) -> Result<(), &'static str> {
+        let location = selection.location();
+        if location.image != self.program.image
+            || location.address_space != self.program.address_space
+        {
+            return Err("Selection belongs to another image or address space");
+        }
+        if !selection.is_range() {
+            return self.select(location.virtual_address);
+        }
+        let ranges = selection.byte_ranges().ok_or("Invalid selection ranges")?;
+        if ranges
+            .iter()
+            .any(|range| !self.program.contains_range(range))
+        {
+            return Err("Each selection range must be mapped");
+        }
+        self.select(location.virtual_address)?;
+        self.navigation.select(selection);
+        Ok(())
+    }
+    /// Select the native half-open range of a known basic block, without a history visit.
+    pub fn select_block(&mut self, start: u64) -> Result<(), &'static str> {
+        let block = self
+            .program
+            .function_at(start)
+            .and_then(|function| function.blocks.iter().find(|block| block.start == start))
+            .ok_or("No basic block starts at this address")?;
+        self.select_range(block.start..block.end)
+    }
+    pub fn selection_contains(&self, address: u64) -> bool {
+        self.navigation.current.selection.contains(address)
+    }
+    pub fn navigate(&mut self, address: u64) -> Result<(), &'static str> {
+        if !self.program.regions.iter().any(|r| r.contains(address)) {
+            return Err("Address is not mapped");
+        }
+        let mut destination = self.navigation.current.clone();
+        destination.location = self.program.location(address);
+        destination.selection = Selection::Object(destination.location.clone());
+        if self
+            .program
+            .function_at(address)
+            .is_none_or(|f| f.blocks.is_empty())
+        {
+            destination.presentation = Presentation::Linear;
+        }
+        if destination.presentation == Presentation::Linear {
+            destination.viewport.linear_top = address;
+            destination.viewport.linear_left = 0.;
+        }
+        self.navigation.navigate(destination);
+        Ok(())
+    }
+    pub fn set_presentation(&mut self, mode: Presentation) -> Result<(), &'static str> {
+        self.navigation.set_presentation(
+            mode,
+            self.program
+                .function_at(self.selected_address())
+                .is_some_and(|function| !function.blocks.is_empty()),
+        )
+    }
+    /// Resolve navigation from analysis facts, independent of graph layout or rendering.
+    pub fn destination(&self, jump: Jump) -> Result<u64, &'static str> {
+        let address = self.selected_address();
+        let function = self.program.function_at(address);
+        let target = match jump {
+            Jump::FunctionStart => function.map(|f| f.start).filter(|start| *start != address),
+            Jump::NextFunction => self
+                .program
+                .functions
+                .iter()
+                .map(|f| f.start)
+                .filter(|start| *start > address)
+                .min(),
+            Jump::PreviousFunction => {
+                let before = function.map_or(address, |f| f.start);
+                self.program
+                    .functions
+                    .iter()
+                    .map(|f| f.start)
+                    .filter(|start| *start < before)
+                    .max()
+            }
+            Jump::NextBlock | Jump::PreviousBlock => function.and_then(|f| {
+                let current = f
+                    .blocks
+                    .iter()
+                    .find(|b| b.start <= address && address < b.end)
+                    .map_or(address, |b| b.start);
+                if matches!(jump, Jump::NextBlock) {
+                    f.blocks
+                        .iter()
+                        .map(|b| b.start)
+                        .filter(|start| *start > current)
+                        .min()
+                } else {
+                    f.blocks
+                        .iter()
+                        .map(|b| b.start)
+                        .filter(|start| *start < current)
+                        .max()
+                }
+            }),
+            Jump::Target => {
+                let targets = self.references.targets(&self.program, address);
+                if targets.len() > 1 {
+                    return Err("Multiple destinations; choose a reference");
+                }
+                targets.first().map(|reference| reference.target)
+            }
+        }
+        .ok_or("No navigation destination")?;
+        if !self
+            .program
+            .regions
+            .iter()
+            .any(|region| region.contains(target))
+        {
+            return Err("Destination is not mapped");
+        }
+        Ok(target)
+    }
+    pub fn follow_target(&mut self) -> Result<(), &'static str> {
+        let target = self.destination(Jump::Target)?;
+        self.navigate(target)
+    }
+    /// Returns the destination row so the frontend can reveal it without adding history.
+    pub fn step(&mut self, forward: bool) -> Option<u64> {
+        let current = self.listing.row_for_address(self.selected_address())? as i64;
+        let direction = if forward { 1 } else { -1 };
+        let mut next = current + direction;
+        while next >= 0 && next < self.listing.len() as i64 {
+            if let Some(row) = self.listing.row(next as u64)
+                && !matches!(row, Row::Function { .. } | Row::Unmapped { .. })
+                && row.address() != self.selected_address()
+            {
+                self.select(row.address()).ok()?;
+                return Some(next as u64);
+            }
+            next += direction;
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn disjoint_selection_roundtrips_and_rejects_invalid_ranges_atomically() {
+        let mut view = ProgramView::new(kirin_domain::program::sample()).unwrap();
+        let selection = Selection::from_ranges(
+            view.program.location(0x1001),
+            vec![0x1001..0x1004, 0x1045..0x1046],
+        )
+        .unwrap();
+        view.select_selection(selection.clone()).unwrap();
+        assert!(view.selection_contains(0x1002));
+        assert!(!view.selection_contains(0x1010));
+        assert!(view.selection_contains(0x1045));
+        let saved = serde_json::to_string(&view.navigation).unwrap();
+        let restored: Navigation = serde_json::from_str(&saved).unwrap();
+        assert_eq!(restored.current.selection, selection);
+        let invalid =
+            Selection::from_ranges(view.program.location(0), vec![0..1, 0x1001..0x1004]).unwrap();
+        assert!(view.select_selection(invalid).is_err());
+        assert_eq!(view.navigation, restored);
+    }
+    #[test]
+    fn block_selection_includes_the_last_instruction_and_preserves_history_and_camera() {
+        let mut view = ProgramView::new(kirin_domain::program::sample()).unwrap();
+        view.navigate(0x1040).unwrap();
+        view.navigate(0x1000).unwrap();
+        view.navigation.current.presentation = Presentation::Graph;
+        view.navigation.current.viewport.graph_center = [123., 456.];
+        view.navigation.current.viewport.graph_scale = 1.75;
+        let mut expected_navigation = view.navigation.clone();
+        view.select_block(0x1000).unwrap();
+        assert_eq!(
+            view.navigation.current.selection,
+            Selection::Range {
+                start: view.program.location(0x1000),
+                length: 9,
+            }
+        );
+        // The two-byte terminal JE occupies 0x1007 and 0x1008.
+        assert!(view.selection_contains(0x1007));
+        assert!(view.selection_contains(0x1008));
+        assert!(!view.selection_contains(0x1009));
+        view.select_block(0x1009).unwrap();
+        assert!(view.selection_contains(0x1011));
+        assert!(!view.selection_contains(0x1012));
+        view.select_block(0x1012).unwrap();
+        assert_eq!(
+            view.navigation.current.selection,
+            Selection::Range {
+                start: view.program.location(0x1012),
+                length: 1,
+            }
+        );
+        expected_navigation.current = view.navigation.current.clone();
+        assert_eq!(view.navigation, expected_navigation);
+        assert_eq!(view.navigation.current.viewport.graph_center, [123., 456.]);
+        assert_eq!(view.navigation.current.viewport.graph_scale, 1.75);
+        let selection = view.navigation.current.selection.clone();
+        assert!(view.select_block(0x1001).is_err());
+        assert!(view.select_block(0x2000).is_err());
+        assert_eq!(view.navigation.current.selection, selection);
+        view.select(0x1007).unwrap();
+        assert!(matches!(
+            view.navigation.current.selection,
+            Selection::Object(_)
+        ));
+    }
+
+    #[test]
+    fn range_selection_is_half_open_and_rejects_unmapped_spans() {
+        let mut view = ProgramView::new(kirin_domain::program::sample()).unwrap();
+        view.select_range(0x1000..0x1013).unwrap();
+        assert!(view.selection_contains(0x1000));
+        assert!(view.selection_contains(0x1012));
+        assert!(!view.selection_contains(0x1013));
+        let selection = view.navigation.current.selection.clone();
+        assert!(view.select_range(0x1070..0x2010).is_err());
+        assert!(view.select_range(0x1000..0x1000).is_err());
+        assert_eq!(view.navigation.current.selection, selection);
+        view.select(0x1040).unwrap();
+        assert!(!view.selection_contains(0x1000));
+        assert!(view.selection_contains(0x1040));
+    }
+    #[test]
+    fn follows_memory_references_and_rejects_ambiguous_destinations() {
+        use kirin_domain::program::{MemoryReference, ReferenceKind};
+        let mut program = kirin_domain::program::sample();
+        program.instructions[1].memory_references = vec![
+            MemoryReference {
+                address: 0x2000,
+                kind: ReferenceKind::Read,
+            },
+            MemoryReference {
+                address: 0x2000,
+                kind: ReferenceKind::Write,
+            },
+        ];
+        let mut view = ProgramView::new(program.clone()).unwrap();
+        view.select(0x1002).unwrap();
+        view.navigation.current.viewport.linear_left = 460.;
+        assert_eq!(view.destination(Jump::Target), Ok(0x2000));
+        view.follow_target().unwrap();
+        assert_eq!(view.selected_address(), 0x2000);
+        assert_eq!(view.navigation.current.viewport.linear_left, 0.);
+        assert!(view.navigation.can_go_back());
+        assert!(view.navigation.back());
+        assert_eq!(view.navigation.current.viewport.linear_left, 460.);
+        program.instructions[1]
+            .memory_references
+            .push(MemoryReference {
+                address: 0x1040,
+                kind: ReferenceKind::Read,
+            });
+        let mut view = ProgramView::new(program).unwrap();
+        view.select(0x1002).unwrap();
+        assert_eq!(
+            view.destination(Jump::Target),
+            Err("Multiple destinations; choose a reference")
+        );
+    }
+    #[test]
+    fn structural_navigation_handles_function_interiors_data_and_unmapped_targets() {
+        let mut program = kirin_domain::program::sample();
+        // Destination ordering must come from addresses, not engine vector order.
+        program.functions.reverse();
+        for function in &mut program.functions {
+            function.blocks.reverse();
+        }
+        let mut view = ProgramView::new(program).unwrap();
+        view.select(0x1009).unwrap();
+        assert_eq!(view.destination(Jump::FunctionStart), Ok(0x1000));
+        assert_eq!(view.destination(Jump::NextFunction), Ok(0x1040));
+        assert!(view.destination(Jump::PreviousFunction).is_err());
+        assert_eq!(view.destination(Jump::Target), Ok(0x1040));
+        assert_eq!(view.destination(Jump::NextBlock), Ok(0x1012));
+        assert_eq!(view.destination(Jump::PreviousBlock), Ok(0x1000));
+        view.navigate(view.destination(Jump::NextFunction).unwrap())
+            .unwrap();
+        assert_eq!(view.destination(Jump::PreviousFunction), Ok(0x1000));
+        assert!(view.destination(Jump::NextFunction).is_err());
+        assert!(view.navigation.back());
+        assert_eq!(view.selected_address(), 0x1009);
+        view.select(0x2000).unwrap();
+        assert_eq!(view.destination(Jump::PreviousFunction), Ok(0x1040));
+        assert!(view.destination(Jump::FunctionStart).is_err());
+        assert!(view.destination(Jump::NextBlock).is_err());
+        let mut program = kirin_domain::program::sample();
+        program
+            .instructions
+            .iter_mut()
+            .find(|i| i.address == 0x1009)
+            .unwrap()
+            .target = Some(0x1800);
+        let mut view = ProgramView::new(program).unwrap();
+        view.select(0x1009).unwrap();
+        assert_eq!(
+            view.destination(Jump::Target),
+            Err("Destination is not mapped")
+        );
+        assert!(!view.navigation.can_go_back());
+    }
+    #[test]
+    fn following_reference_and_data_navigation_preserve_history() {
+        let mut view = ProgramView::new(kirin_domain::program::sample()).unwrap();
+        view.select(0x1009).unwrap();
+        view.set_presentation(Presentation::Graph).unwrap();
+        let linear_top = view.navigation.current.viewport.linear_top;
+        view.follow_target().unwrap();
+        assert_eq!(view.selected_address(), 0x1040);
+        assert_eq!(view.navigation.current.viewport.linear_top, linear_top);
+        view.navigate(0x2000).unwrap();
+        assert_eq!(view.navigation.current.presentation, Presentation::Linear);
+        assert!(view.navigation.back());
+        assert_eq!(view.navigation.current.presentation, Presentation::Graph);
+        assert_eq!(view.selected_address(), 0x1040);
+        assert!(view.navigation.back());
+        assert_eq!(view.selected_address(), 0x1009);
+    }
+    #[test]
+    fn missing_control_flow_falls_back_to_linear_without_losing_the_destination() {
+        let mut program = kirin_domain::program::sample();
+        program
+            .functions
+            .iter_mut()
+            .find(|f| f.start == 0x1040)
+            .unwrap()
+            .blocks
+            .clear();
+        let mut view = ProgramView::new(program).unwrap();
+        view.set_presentation(Presentation::Graph).unwrap();
+        view.navigate(0x1040).unwrap();
+        assert_eq!(view.selected_address(), 0x1040);
+        assert_eq!(view.navigation.current.presentation, Presentation::Linear);
+        assert!(view.set_presentation(Presentation::Graph).is_err());
+        assert!(view.navigation.back());
+        view.select(0x2000).unwrap();
+        assert_eq!(view.navigation.current.presentation, Presentation::Linear);
+        assert_eq!(view.navigation.current.viewport.linear_top, 0x2000);
+    }
+    #[test]
+    fn keyboard_selection_skips_headings_and_does_not_create_history() {
+        let mut view = ProgramView::new(kirin_domain::program::sample()).unwrap();
+        assert!(view.step(true).is_some());
+        assert_eq!(view.selected_address(), 0x1001);
+        assert!(view.step(false).is_some());
+        assert_eq!(view.selected_address(), 0x1000);
+        assert!(!view.navigation.back());
+        assert!(view.navigate(0x1800).is_err());
+        assert_eq!(view.selected_address(), 0x1000);
+    }
+    #[test]
+    fn removed_mapping_reselects_surviving_memory_and_prunes_history() {
+        let baseline = kirin_domain::program::sample();
+        let mut old = ProgramView::new(baseline.clone()).unwrap();
+        old.navigate(0x2000).unwrap();
+        old.navigate(0x1040).unwrap();
+        let mut layout = crate::memory_layout::Layout::from_program(&baseline);
+        layout.blocks.retain(|b| b.start >= 0x2000);
+        let mut view = ProgramView::new(layout.apply(&baseline, None).unwrap()).unwrap();
+        view.restore_navigation(old.navigation);
+        assert_eq!(view.selected_address(), 0x2000);
+        assert!(view.navigation.back());
+        assert_eq!(view.selected_address(), 0x2000);
+        assert!(!view.navigation.back());
+    }
+}

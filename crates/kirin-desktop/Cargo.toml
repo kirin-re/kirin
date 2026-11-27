@@ -1,0 +1,12 @@
+[package]
+name = "kirin"
+version.workspace = true
+edition.workspace = true
+description = "Kirin native reverse-engineering workbench"
+
+[dependencies]
+kirin-domain.workspace = true
+kirin-application.workspace = true
+gpui-kit.workspace = true
+serde_json.workspace = true
+serde.workspace = true

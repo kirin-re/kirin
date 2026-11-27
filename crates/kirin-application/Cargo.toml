@@ -1,0 +1,16 @@
+[package]
+name = "kirin-application"
+version.workspace = true
+edition.workspace = true
+description = "Headless workspace and application behavior"
+
+[dependencies]
+kirin-domain.workspace = true
+kirin-project.workspace = true
+kirin-kuna.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tree-sitter = "0.26.13"
+tree-sitter-c = "0.24.2"
+tree-sitter-rust = "0.24.2"
+tree-sitter-go = "0.23.4"

@@ -1,0 +1,16 @@
+[package]
+name = "kirin-kuna"
+version.workspace = true
+edition.workspace = true
+description = "Kuna process adapter and conversion to Kirin domain data"
+
+[dependencies]
+kirin-domain.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+object = { version = "0.39", default-features = false, features = ["read", "std"] }
+sha2 = "0.10"
+tempfile = "3"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

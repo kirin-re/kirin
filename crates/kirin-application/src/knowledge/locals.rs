@@ -1,0 +1,477 @@
+//! Function-scoped names with evidence from the unannotated decompiler result.
+//! An unresolved record remains durable and is never rebound by spelling alone.
+use super::*;
+use kirin_domain::pseudocode::{Pseudocode, Variable};
+use serde::{Deserialize, Serialize};
+
+const PREFIX: &str = "annotation.local-name.";
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LocalName {
+    version: u32,
+    engine: String,
+    pub selector: String,
+    pub name: String,
+    pub evidence: Variable,
+}
+
+#[derive(Default)]
+pub struct ResolvedNames {
+    pub names: Vec<LocalName>,
+    /// Retained project records that require explicit reconciliation.
+    pub unresolved: Vec<LocalName>,
+}
+
+pub(super) fn identifier(name: &str) -> bool {
+    crate::decompile::labels::validate_local_label(name).is_ok()
+}
+
+pub(crate) fn evidence(variable: &Variable) -> Variable {
+    let mut variable = variable.clone();
+    // Lines move when comments are inserted; native uses do not.
+    variable.line_numbers.clear();
+    variable.addresses.sort_unstable();
+    variable.addresses.dedup();
+    variable
+}
+
+impl Knowledge {
+    pub fn local_names(&self, function: &Location) -> Result<Vec<LocalName>, String> {
+        self.project
+            .assertions()
+            .filter_map(|(key, assertion)| {
+                (key.location == *function)
+                    .then(|| {
+                        key.property.strip_prefix(PREFIX).map(|selector| {
+                            let record: LocalName = serde_json::from_str(&assertion.value)
+                                .map_err(|_| "Invalid saved local-name annotation".to_owned())?;
+                            if record.version != 1
+                                || record.selector != selector
+                                || !identifier(selector)
+                                || crate::decompile::labels::validate_label(&record.name).is_err()
+                            {
+                                return Err("Invalid saved local-name annotation".into());
+                            }
+                            Ok(record)
+                        })
+                    })
+                    .flatten()
+            })
+            .collect()
+    }
+
+    /// Resolve against a fresh, unannotated result, before applying any renames.
+    pub fn resolve_local_names(&self, baseline: &Pseudocode) -> Result<ResolvedNames, String> {
+        let mut result = ResolvedNames::default();
+        for record in self.local_names(&baseline.function)? {
+            let matches = baseline
+                .variables
+                .iter()
+                .filter(|v| evidence(v) == record.evidence)
+                .count();
+            if record.engine == kirin_kuna::TESTED_VERSION && matches == 1 {
+                result.names.push(record);
+            } else {
+                result.unresolved.push(record);
+            }
+        }
+        Ok(result)
+    }
+
+    /// Validate names against the effective names of the other variables before
+    /// asking the engine to regenerate output or committing a project edit.
+    pub fn validate_local_name(
+        &self,
+        baseline: &Pseudocode,
+        variable: &Variable,
+        selector: &str,
+        name: &str,
+    ) -> Result<(), String> {
+        if !identifier(selector) {
+            return Err("Invalid local selector".into());
+        }
+        if !name.is_empty() {
+            crate::decompile::labels::validate_local_label(name)?;
+        }
+        let wanted = evidence(variable);
+        let mut matching = baseline
+            .variables
+            .iter()
+            .enumerate()
+            .filter(|(_, variable)| evidence(variable) == wanted);
+        let (index, _) = matching
+            .next()
+            .ok_or("Local variable is absent in this result")?;
+        if matching.next().is_some() {
+            return Err("Local variable is ambiguous in this result".into());
+        }
+        let fields = crate::decompile::fields::local_fields(baseline)?;
+        if !fields
+            .iter()
+            .any(|field| field.variable == index && field.selector == selector)
+        {
+            return Err("Local selector does not identify this variable".into());
+        }
+        let records = self.local_names(&baseline.function)?;
+        let effective_name = if name.is_empty() { selector } else { name };
+        if fields.iter().any(|field| {
+            if field.variable == index {
+                return false;
+            }
+            let original = evidence(&baseline.variables[field.variable]);
+            let effective = records
+                .iter()
+                .find(|record| {
+                    record.engine == kirin_kuna::TESTED_VERSION
+                        && record.evidence == original
+                        && crate::decompile::labels::validate_local_label(&record.name).is_ok()
+                })
+                .map_or(field.selector.as_str(), |record| record.name.as_str());
+            effective == effective_name
+        }) {
+            return Err("This name is already used by another local or argument".into());
+        }
+        Ok(())
+    }
+
+    /// Save after resolving the proposed presentation label. `baseline` must be the
+    /// unannotated result used to resolve the edited token; never a renamed result.
+    /// `selector` can differ from inventory spelling (e.g. a0 versus param_1).
+    pub fn edit_local_name(
+        &self,
+        expected_revision: u64,
+        program: &Program,
+        baseline: &Pseudocode,
+        variable: &Variable,
+        selector: &str,
+        name: &str,
+    ) -> Result<Self, String> {
+        if baseline.function.image != program.image
+            || baseline.function.address_space != program.address_space
+            || baseline.revision != program.revision
+            || !program
+                .functions
+                .iter()
+                .any(|f| f.start == baseline.function.virtual_address)
+        {
+            return Err("Local name belongs to a stale or different function".into());
+        }
+        self.validate_local_name(baseline, variable, selector, name)?;
+        let evidence = evidence(variable);
+        if baseline
+            .variables
+            .iter()
+            .filter(|v| self::evidence(v) == evidence)
+            .count()
+            != 1
+        {
+            return Err("Local variable is absent or ambiguous in this result".into());
+        }
+        let records = self.local_names(&baseline.function)?;
+        let existing: Vec<_> = records
+            .iter()
+            .filter(|record| record.evidence == evidence)
+            .collect();
+        if existing.len() > 1 {
+            return Err("Multiple saved names identify this variable".into());
+        }
+        // Keep the durable record key if a different output-language printer
+        // gives the original variable a different selector spelling.
+        let selector = existing
+            .first()
+            .map_or(selector, |record| record.selector.as_str());
+        let key = AssertionKey {
+            location: baseline.function.clone(),
+            property: format!("{PREFIX}{selector}"),
+        };
+        let before = self.project.assertion(&key).cloned();
+        if let Some(before) = &before {
+            let previous: LocalName = serde_json::from_str(&before.value)
+                .map_err(|_| "Invalid saved local-name annotation")?;
+            if previous.engine != kirin_kuna::TESTED_VERSION || previous.evidence != evidence {
+                return Err("Saved local name needs reconciliation before editing".into());
+            }
+        }
+        let after = if name.is_empty() {
+            None
+        } else {
+            let record = LocalName {
+                version: 1,
+                engine: kirin_kuna::TESTED_VERSION.into(),
+                selector: selector.into(),
+                name: name.into(),
+                evidence,
+            };
+            let value = serde_json::to_string(&record).map_err(|e| e.to_string())?;
+            if value.len() > 65536 {
+                return Err("Local-name evidence exceeds 64 KiB".into());
+            }
+            Some(Assertion {
+                value,
+                origin: Origin::User,
+            })
+        };
+        let changes = if before == after {
+            vec![]
+        } else {
+            vec![Change { key, before, after }]
+        };
+        self.commit_changes(expected_revision, "Rename local variable".into(), changes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn conflicting_argument_and_local_names_never_commit() {
+        let program = kirin_domain::program::sample();
+        let path = std::env::temp_dir().join(format!(
+            "kirin-local-collisions-{}-{}.kirin",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let empty = Knowledge::load_at(&program, None, path.clone()).unwrap();
+        let argument = |index| Variable {
+            name: format!("param_{}", index + 1),
+            kind: "arg".into(),
+            arg_index: Some(index),
+            stack_offset: None,
+            size: 8,
+            line_numbers: vec![3],
+            addresses: vec![0x1000 + index],
+        };
+        let baseline = Pseudocode {
+            body: Vec::new(),
+            identifiers: Default::default(),
+            function: program.location(0x1000),
+            revision: program.revision,
+            name: "main".into(),
+            language: "c".into(),
+            code: "long main(long a0, long a1) { long v1 = a0; return v1 + a1; }".into(),
+            mappings: vec![],
+            warnings: vec![],
+            comments: vec![],
+            variables: vec![
+                argument(0),
+                argument(1),
+                Variable {
+                    name: "v1".into(),
+                    kind: "register".into(),
+                    arg_index: None,
+                    stack_offset: None,
+                    size: 8,
+                    line_numbers: vec![3],
+                    addresses: vec![0x1002],
+                },
+            ],
+        };
+        for invalid in ["a1", "v1", "bad\nname", "not a name"] {
+            assert!(
+                empty
+                    .edit_local_name(
+                        0,
+                        &program,
+                        &baseline,
+                        &baseline.variables[0],
+                        "a0",
+                        invalid
+                    )
+                    .is_err()
+            );
+        }
+        assert!(
+            empty
+                .edit_local_name(
+                    0,
+                    &program,
+                    &baseline,
+                    &baseline.variables[0],
+                    "a1",
+                    "wrong_target"
+                )
+                .is_err()
+        );
+        assert_eq!(
+            Knowledge::load_at(&program, None, path.clone())
+                .unwrap()
+                .revision(),
+            0
+        );
+        let saved = empty
+            .edit_local_name(
+                0,
+                &program,
+                &baseline,
+                &baseline.variables[1],
+                "a1",
+                "right",
+            )
+            .unwrap();
+        assert!(
+            saved
+                .edit_local_name(
+                    1,
+                    &program,
+                    &baseline,
+                    &baseline.variables[0],
+                    "a0",
+                    "right"
+                )
+                .is_err()
+        );
+        assert_eq!(
+            Knowledge::load_at(&program, None, path.clone())
+                .unwrap()
+                .revision(),
+            1
+        );
+        assert!(
+            saved
+                .validate_local_name(&baseline, &baseline.variables[1], "a1", "right")
+                .is_ok()
+        );
+        assert!(
+            saved
+                .validate_local_name(&baseline, &baseline.variables[0], "a0", "left")
+                .is_ok()
+        );
+        assert!(
+            saved
+                .validate_local_name(&baseline, &baseline.variables[0], "a0", "a1")
+                .is_ok(),
+            "a renamed-away name can be reused after ordering its original selector first"
+        );
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn names_reopen_undo_and_resolve_only_the_original_variable() {
+        let program = kirin_domain::program::sample();
+        let path = std::env::temp_dir().join(format!(
+            "kirin-local-name-{}-{}.kirin",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let empty = Knowledge::load_at(&program, None, path.clone()).unwrap();
+        let variable = Variable {
+            name: "param_1".into(),
+            kind: "arg".into(),
+            arg_index: Some(0),
+            stack_offset: None,
+            size: 8,
+            line_numbers: vec![3],
+            addresses: vec![0x1001],
+        };
+        let baseline = Pseudocode {
+            body: Vec::new(),
+            identifiers: Default::default(),
+            function: program.location(0x1000),
+            revision: program.revision,
+            name: "main".into(),
+            language: "c".into(),
+            code: "void main(long a0) {}".into(),
+            mappings: vec![],
+            warnings: vec![],
+            comments: vec![],
+            variables: vec![variable.clone()],
+        };
+        let saved = empty
+            .edit_local_name(0, &program, &baseline, &variable, "a0", "count")
+            .unwrap();
+        let loaded = Knowledge::load_at(&program, None, path.clone()).unwrap();
+        assert_eq!(
+            loaded
+                .edit_local_name(1, &program, &baseline, &variable, "a0", "count")
+                .unwrap()
+                .revision(),
+            1,
+            "no-op edits must not add undo entries"
+        );
+        assert!(
+            loaded
+                .edit_local_name(1, &program, &baseline, &variable, "param_1", "duplicate")
+                .is_err()
+        );
+        assert_eq!(
+            loaded.local_names(&baseline.function).unwrap()[0].name,
+            "count"
+        );
+        assert_eq!(
+            loaded
+                .resolve_local_names(&baseline)
+                .unwrap()
+                .names
+                .iter()
+                .map(|record| (record.selector.as_str(), record.name.as_str()))
+                .collect::<Vec<_>>(),
+            vec![("a0", "count")]
+        );
+        assert!(
+            empty
+                .edit_local_name(0, &program, &baseline, &variable, "a0", "stale")
+                .is_err()
+        );
+        let mut changed = baseline.clone();
+        changed.variables[0].line_numbers = vec![20];
+        assert_eq!(loaded.resolve_local_names(&changed).unwrap().names.len(), 1);
+        changed.variables[0].addresses = vec![0x1008];
+        let resolved = loaded.resolve_local_names(&changed).unwrap();
+        assert!(resolved.names.is_empty());
+        assert_eq!(resolved.unresolved.len(), 1);
+        assert!(
+            loaded
+                .edit_local_name(1, &program, &changed, &changed.variables[0], "a0", "other")
+                .is_err()
+        );
+        changed = baseline.clone();
+        changed.variables.push(variable.clone());
+        assert_eq!(
+            loaded
+                .resolve_local_names(&changed)
+                .unwrap()
+                .unresolved
+                .len(),
+            1
+        );
+        assert!(
+            loaded
+                .edit_local_name(1, &program, &changed, &variable, "a0", "other")
+                .is_err()
+        );
+        changed = baseline.clone();
+        changed.function = program.location(0x1040);
+        assert!(
+            loaded
+                .resolve_local_names(&changed)
+                .unwrap()
+                .names
+                .is_empty()
+        );
+        changed = baseline.clone();
+        changed.revision += 1;
+        assert!(
+            loaded
+                .edit_local_name(1, &program, &changed, &variable, "a0", "other")
+                .is_err()
+        );
+        let undone = saved.undo(1).unwrap();
+        assert!(undone.local_names(&baseline.function).unwrap().is_empty());
+        let redone = undone.redo(2).unwrap();
+        assert_eq!(
+            redone.local_names(&baseline.function).unwrap()[0].name,
+            "count"
+        );
+        let removed = redone
+            .edit_local_name(3, &program, &baseline, &variable, "a0", "")
+            .unwrap();
+        assert!(removed.local_names(&baseline.function).unwrap().is_empty());
+        let _ = std::fs::remove_file(path);
+    }
+}

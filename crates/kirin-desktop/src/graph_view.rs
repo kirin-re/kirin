@@ -1,0 +1,768 @@
+//! GPUI rendering and input for the application-owned graph geometry.
+use crate::{panel_hub, program_panel::ProgramPanel};
+use gpui_kit::assets::IconName;
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::{
+    component::{
+        ActiveTheme, Disableable, Sizable,
+        button::{Button, ButtonVariants},
+        menu::ContextMenuExt,
+        toolbar::Toolbar,
+    },
+    *,
+};
+use kirin_application::graph::{BLOCK_HEADER_HEIGHT, Graph, INSTRUCTION_HEIGHT};
+use std::sync::Arc;
+
+#[derive(Clone, Copy)]
+pub(super) enum CameraAction {
+    Center,
+    Reveal,
+}
+
+pub(super) struct Overview {
+    visible: bool,
+    position: Option<[f32; 2]>,
+    bounds: Bounds<Pixels>,
+    drag: Option<(Point<Pixels>, [f32; 2])>,
+    navigating: bool,
+}
+impl Default for Overview {
+    fn default() -> Self {
+        Self {
+            visible: true,
+            position: None,
+            bounds: Bounds::default(),
+            drag: None,
+            navigating: false,
+        }
+    }
+}
+const OVERVIEW_SIZE: [f32; 2] = [152., 112.];
+const OVERVIEW_HEADER: f32 = 24.;
+
+impl ProgramPanel {
+    fn navigate_graph_overview(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        let Some(graph) = &self.graph else {
+            return;
+        };
+        let map_scale = ((OVERVIEW_SIZE[0] - 16.) / graph.size[0])
+            .min((OVERVIEW_SIZE[1] - OVERVIEW_HEADER - 16.) / graph.size[1]);
+        let local = position - self.graph_overview.bounds.origin - point(px(8.), px(8.));
+        self.view.navigation.current.viewport.graph_center = [
+            (f32::from(local.x) / map_scale).clamp(0., graph.size[0]),
+            (f32::from(local.y) / map_scale).clamp(0., graph.size[1]),
+        ];
+        self.graph_changed(cx);
+    }
+
+    pub(super) fn ensure_graph(&mut self, cx: &mut Context<Self>) -> Option<Arc<Graph>> {
+        let Some(function) = self.view.program.function_at(self.view.selected_address()) else {
+            self.graph_task.take();
+            self.graph = None;
+            self.graph_key = None;
+            self.graph_camera_pending = None;
+            return None;
+        };
+        let knowledge = crate::knowledge_ui::snapshot(&self.view.program.image, cx);
+        let key = (
+            function.start,
+            self.view.program.revision,
+            knowledge.as_ref().map(|knowledge| knowledge.revision()),
+        );
+        if self.graph_key != Some(key) {
+            self.graph_selection = Default::default();
+            self.graph_task.take();
+            self.graph = None;
+            self.graph_key = Some(key);
+            self.graph_camera_pending = None;
+            let program = self.view.program.clone();
+            let work = cx.background_executor().spawn(async move {
+                // The immutable program owns the function for the lifetime of this job.
+                let function = program.function_at(key.0).expect("requested function");
+                Arc::new(Graph::layout_with_knowledge(
+                    &program,
+                    function,
+                    knowledge.as_deref(),
+                ))
+            });
+            self.graph_task = Some(cx.spawn(async move |this, cx| {
+                let graph = work.await;
+                let _ = this.update(cx, |this, cx| {
+                    let revision = crate::knowledge_ui::snapshot(&this.view.program.image, cx)
+                        .as_ref()
+                        .map(|knowledge| knowledge.revision());
+                    let current = this
+                        .view
+                        .program
+                        .function_at(this.view.selected_address())
+                        .map(|function| (function.start, this.view.program.revision, revision));
+                    if this.graph_key != Some(key) {
+                        return;
+                    }
+                    if current != Some(key) {
+                        this.graph_task = None;
+                        this.graph_key = None;
+                        this.graph_camera_pending = None;
+                        cx.notify();
+                        return;
+                    }
+                    this.graph_task = None;
+                    this.graph = Some(graph);
+                    let camera = this.graph_camera_pending.take();
+                    if this.view.navigation.current.presentation
+                        == kirin_application::navigation::Presentation::Graph
+                    {
+                        match camera {
+                            Some(CameraAction::Center) => this.center_graph(cx),
+                            Some(CameraAction::Reveal) => this.reveal_graph_selection(cx),
+                            None => {}
+                        }
+                    }
+                    this.graph_changed(cx);
+                });
+            }));
+        }
+        self.graph.clone()
+    }
+    pub(super) fn center_graph(&mut self, cx: &mut Context<Self>) {
+        if let Some(graph) = self.ensure_graph(cx) {
+            if let Some(node) = graph.node_at(self.view.selected_address()) {
+                self.view.navigation.current.viewport.graph_center = node.center();
+                self.view.navigation.current.viewport.graph_function =
+                    self.graph_key.map(|key| key.0);
+            }
+        } else if self.graph_task.is_some() {
+            self.graph_camera_pending = Some(CameraAction::Center);
+        }
+    }
+    pub(super) fn reveal_graph_selection(&mut self, cx: &mut Context<Self>) {
+        if let Some(graph) = self.ensure_graph(cx) {
+            let address = self.view.selected_address();
+            let viewport = &mut self.view.navigation.current.viewport;
+            viewport.graph_center = graph.reveal_instruction(
+                &self.view.program,
+                address,
+                viewport.graph_center,
+                viewport.graph_scale,
+                [
+                    f32::from(self.graph_bounds.size.width),
+                    f32::from(self.graph_bounds.size.height),
+                ],
+            );
+            viewport.graph_function = self.graph_key.map(|key| key.0);
+        } else if self.graph_task.is_some() {
+            self.graph_camera_pending = Some(CameraAction::Reveal);
+        }
+    }
+    pub(super) fn graph_changed(&mut self, cx: &mut Context<Self>) {
+        panel_hub::notify_session(cx);
+        cx.notify();
+    }
+    pub(super) fn render_graph(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(graph) = self.ensure_graph(cx) else {
+            return div()
+                .p_3()
+                .text_color(cx.theme().muted_foreground)
+                .child(if self.graph_task.is_some() {
+                    "Laying out control flow…"
+                } else {
+                    "No control-flow graph for this location."
+                })
+                .into_any_element();
+        };
+        if self.view.navigation.current.viewport.graph_center == [0., 0.] {
+            self.center_graph(cx);
+        }
+        self.view.navigation.current.viewport.graph_function = self.graph_key.map(|key| key.0);
+        let viewport = &self.view.navigation.current.viewport;
+        let center = viewport.graph_center;
+        let scale = if viewport.graph_scale.is_finite() {
+            viewport.graph_scale.clamp(0.15, 3.)
+        } else {
+            1.
+        };
+        let dimensions = [
+            f32::from(self.graph_bounds.size.width),
+            f32::from(self.graph_bounds.size.height),
+        ];
+        let project = move |p: [f32; 2]| {
+            [
+                (p[0] - center[0]) * scale + dimensions[0] / 2.,
+                (p[1] - center[1]) * scale + dimensions[1] / 2.,
+            ]
+        };
+        let address_digits = if self
+            .view
+            .program
+            .regions
+            .iter()
+            .any(|r| r.end().unwrap_or(r.start) > u32::MAX as u64)
+        {
+            16
+        } else {
+            8
+        };
+        let border = cx.theme().border;
+        let selection = cx.theme().selection;
+        let muted = cx.theme().muted_foreground;
+        let positive = cx.theme().success;
+        let negative = cx.theme().danger;
+        let selected_block = graph
+            .node_at(self.view.selected_address())
+            .map(|node| node.start);
+        let overview_position = self.graph_overview.position.unwrap_or([
+            dimensions[0] - OVERVIEW_SIZE[0] - 12.,
+            dimensions[1] - OVERVIEW_SIZE[1] - 12.,
+        ]);
+        let overview_position = [
+            overview_position[0].clamp(8., (dimensions[0] - OVERVIEW_SIZE[0] - 8.).max(8.)),
+            overview_position[1].clamp(8., (dimensions[1] - OVERVIEW_SIZE[1] - 8.).max(8.)),
+        ];
+        let weak = cx.entity().downgrade();
+        let drawing = graph.clone();
+        let mut surface = div()
+            .id("graph-surface")
+            .relative()
+            .size_full()
+            .overflow_hidden()
+            .child(
+                canvas(
+                    move |bounds, _, cx| {
+                        let _ = weak.update(cx, |this, cx| {
+                            if this.graph_fit_pending
+                                && bounds.size.width > px(0.)
+                                && bounds.size.height > px(0.)
+                            {
+                                this.graph_fit_pending = false;
+                                if let Some(graph) = this.ensure_graph(cx) {
+                                    let (center, scale) = graph.fit([
+                                        f32::from(bounds.size.width),
+                                        f32::from(bounds.size.height),
+                                    ]);
+                                    this.view.navigation.current.viewport.graph_center = center;
+                                    this.view.navigation.current.viewport.graph_scale = scale;
+                                    this.graph_changed(cx);
+                                }
+                            }
+                            if this.graph_bounds != bounds {
+                                this.graph_bounds = bounds;
+                                cx.notify();
+                            }
+                        });
+                    },
+                    move |bounds, _, window, _| {
+                        for edge in &drawing.edges {
+                            let active = selected_block == Some(edge.source)
+                                || selected_block == Some(edge.destination);
+                            let color = match edge.label.as_str() {
+                                "true" => positive.opacity(if active { 0.8 } else { 0.45 }),
+                                "false" => negative.opacity(if active { 0.8 } else { 0.45 }),
+                                _ => muted.opacity(if active { 0.65 } else { 0.32 }),
+                            };
+                            let mut path = PathBuilder::stroke(px(if active { 1.5 } else { 1. }));
+                            for (i, p) in edge.points.iter().enumerate() {
+                                let p = project(*p);
+                                let p = bounds.origin + point(px(p[0]), px(p[1]));
+                                if i == 0 {
+                                    path.move_to(p);
+                                } else {
+                                    path.line_to(p);
+                                }
+                            }
+                            if let Some(end) = edge.points.last() {
+                                let end = project(*end);
+                                let tip = bounds.origin + point(px(end[0]), px(end[1]));
+                                let arrow = (5. * scale).clamp(1.5, 5.);
+                                path.move_to(tip + point(px(-arrow), px(-arrow * 1.6)));
+                                path.line_to(tip);
+                                path.line_to(tip + point(px(arrow), px(-arrow * 1.6)));
+                            }
+                            if let Ok(path) = path.build() {
+                                window.paint_path(path, color);
+                            }
+                        }
+                    },
+                )
+                .absolute()
+                .size_full(),
+            )
+            .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
+                let delta = event.delta.pixel_delta(px(24.));
+                let viewport = &mut this.view.navigation.current.viewport;
+                if event.modifiers.control {
+                    let previous_scale = viewport.graph_scale;
+                    viewport.graph_scale =
+                        (previous_scale * (f32::from(delta.y) * 0.002).exp()).clamp(0.15, 3.);
+                    let anchor = event.position - this.graph_bounds.center();
+                    viewport.graph_center[0] +=
+                        f32::from(anchor.x) * (1. / previous_scale - 1. / viewport.graph_scale);
+                    viewport.graph_center[1] +=
+                        f32::from(anchor.y) * (1. / previous_scale - 1. / viewport.graph_scale);
+                } else {
+                    viewport.graph_center[0] -= f32::from(delta.x) / viewport.graph_scale;
+                    viewport.graph_center[1] -= f32::from(delta.y) / viewport.graph_scale;
+                }
+                this.graph_changed(cx);
+                cx.stop_propagation();
+            }))
+            .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    this.graph_drag = Some(event.position);
+                    window.focus(&this.focus, cx);
+                }),
+            )
+            .on_mouse_up(
+                MouseButton::Middle,
+                cx.listener(|this, _, _, _| this.graph_drag = None),
+            )
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| {
+                    this.graph_overview.drag = None;
+                    this.graph_overview.navigating = false;
+                }),
+            )
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+                if event.pressed_button == Some(MouseButton::Left) {
+                    if let Some((start, origin)) = this.graph_overview.drag {
+                        let delta = event.position - start;
+                        this.graph_overview.position = Some([
+                            origin[0] + f32::from(delta.x),
+                            origin[1] + f32::from(delta.y),
+                        ]);
+                        cx.notify();
+                        return;
+                    }
+                    if this.graph_overview.navigating {
+                        this.navigate_graph_overview(event.position, cx);
+                        return;
+                    }
+                } else {
+                    this.graph_overview.drag = None;
+                    this.graph_overview.navigating = false;
+                }
+                if event.pressed_button != Some(MouseButton::Middle) {
+                    this.graph_drag = None;
+                    return;
+                }
+                if let Some(previous) = this.graph_drag.replace(event.position) {
+                    let delta = event.position - previous;
+                    let viewport = &mut this.view.navigation.current.viewport;
+                    viewport.graph_center[0] -= f32::from(delta.x) / viewport.graph_scale;
+                    viewport.graph_center[1] -= f32::from(delta.y) / viewport.graph_scale;
+                    this.graph_changed(cx);
+                }
+            }));
+        let knowledge = crate::knowledge_ui::snapshot(&self.view.program.image, cx);
+        for node in &graph.nodes {
+            let p = project(node.origin);
+            if p[0] > dimensions[0]
+                || p[1] > dimensions[1]
+                || p[0] + node.size[0] * scale < 0.
+                || p[1] + node.size[1] * scale < 0.
+            {
+                continue;
+            }
+            let block_start = node.start;
+            let mut body = div()
+                .absolute()
+                .left(px(p[0]))
+                .top(px(p[1]))
+                .w(px(node.size[0] * scale))
+                .h(px(node.size[1] * scale))
+                .overflow_hidden()
+                .border_1()
+                .border_color(if selected_block == Some(node.start) {
+                    cx.theme().primary.opacity(0.65)
+                } else {
+                    border
+                })
+                .rounded_sm()
+                .bg(cx.theme().background)
+                .font_family("Noto Sans Mono")
+                .text_size(px(14. * scale))
+                .child(
+                    div()
+                        .id(("graph-block-header", block_start))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _, window, cx| {
+                                window.focus(&this.focus, cx);
+                                this.select_block(block_start, cx);
+                                cx.stop_propagation();
+                            }),
+                        )
+                        .h(px(BLOCK_HEADER_HEIGHT * scale))
+                        .px(px(8. * scale))
+                        .flex()
+                        .items_center()
+                        .bg(cx.theme().muted.opacity(0.5))
+                        .border_b_1()
+                        .border_color(border)
+                        .text_size(px(12. * scale))
+                        .text_color(cx.theme().muted_foreground)
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .child(
+                            kirin_application::symbols::name(
+                                &self.view.program,
+                                knowledge.as_deref(),
+                                node.start,
+                            )
+                            .map(|name| format!("{name} · 0x{:x}", node.start))
+                            .unwrap_or_else(|| format!("Block 0x{:x}", node.start)),
+                        ),
+                );
+            if let Some(comment) = &node.function_comment {
+                let address = node.start;
+                let view = cx.entity().downgrade();
+                body = body.child(
+                    div()
+                        .id(("graph-function-comment", address))
+                        .h(px(INSTRUCTION_HEIGHT * scale))
+                        .px(px(8. * scale))
+                        .text_color(cx.theme().muted_foreground)
+                        .child(comment.clone())
+                        .context_menu(move |menu, window, cx| {
+                            crate::program_menu::build(&view, address, menu, window, cx)
+                        }),
+                );
+            }
+            for line in &node.lines {
+                let index = line.index;
+                let instruction = &self.view.program.instructions[index];
+                let address = instruction.address;
+                let menu_view = cx.entity().downgrade();
+                if let Some(label) = &line.label {
+                    let label_view = menu_view.clone();
+                    body = body.child(
+                        div()
+                            .id(("graph-label", address))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, _, window, cx| {
+                                    window.focus(&this.focus, cx);
+                                    this.select_address(address, cx);
+                                }),
+                            )
+                            .context_menu(move |menu, window, cx| {
+                                crate::program_menu::build(&label_view, address, menu, window, cx)
+                            })
+                            .h(px(INSTRUCTION_HEIGHT * scale))
+                            .px(px(8. * scale))
+                            .child(crate::assembly_style::render(
+                                kirin_application::assembly::label(label),
+                                cx,
+                            )),
+                    );
+                }
+                body = body.child(
+                    div()
+                        .id(("graph-instruction", address))
+                        .font_family(cx.theme().font_family.clone())
+                        .h(px(INSTRUCTION_HEIGHT * scale))
+                        .px(px(8. * scale))
+                        .when(
+                            self.view.selection_contains(address)
+                                || self
+                                    .view
+                                    .selected_address()
+                                    .checked_sub(address)
+                                    .is_some_and(|offset| offset < instruction.bytes.len() as u64),
+                            |row| row.bg(selection),
+                        )
+                        .flex()
+                        .gap(px(12. * scale))
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .text_color(cx.theme().muted_foreground.opacity(0.65))
+                                .font_family("Noto Sans Mono")
+                                .child(format!("{address:0address_digits$x}"))
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                                        if event.click_count == 2 {
+                                            this.follow_at(address, window, cx);
+                                            cx.stop_propagation();
+                                        }
+                                    }),
+                                ),
+                        )
+                        .child(div().font_family("Noto Sans Mono").child(
+                            self.graph_selection.linked_text(
+                                address,
+                                line.assembly.text.clone(),
+                                crate::assembly_style::highlights(&line.assembly, cx),
+                                self.scroll.clone(),
+                                {
+                                    let ranges = kirin_application::symbols::reference_ranges(
+                                        &self.view.program,
+                                        knowledge.as_deref(),
+                                        instruction,
+                                        &line.assembly,
+                                    );
+                                    let view = cx.entity().downgrade();
+                                    (!ranges.is_empty()).then(|| crate::listing_selection::Links {
+                                        ranges,
+                                        follow: std::rc::Rc::new(move |target, window, cx| {
+                                            let _ = view.update(cx, |panel, cx| {
+                                                window.focus(&panel.focus, cx);
+                                                panel.navigate(target, cx);
+                                            });
+                                        }),
+                                    })
+                                },
+                                cx,
+                            ),
+                        ))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                                window.focus(&this.focus, cx);
+                                if event.modifiers.shift {
+                                    this.extend_selection(address, cx);
+                                } else {
+                                    this.select_address(address, cx);
+                                }
+                            }),
+                        )
+                        .context_menu(move |menu, window, cx| {
+                            crate::program_menu::build(&menu_view, address, menu, window, cx)
+                        }),
+                );
+            }
+            surface = surface.child(body);
+        }
+        for (index, edge) in graph.edges.iter().enumerate() {
+            // At overview scales labels become larger than the blocks themselves.
+            if scale < 0.55 {
+                continue;
+            }
+            let p = project(edge.points[0]);
+            if p[0] < -40. || p[0] > dimensions[0] || p[1] < -24. || p[1] > dimensions[1] {
+                continue;
+            }
+            let address = edge.destination;
+            surface = surface.child(
+                Button::new(("graph-edge", index))
+                    .xsmall()
+                    .ghost()
+                    .absolute()
+                    .left(px(p[0]))
+                    .top(px(p[1] + 4.))
+                    .text_color(muted)
+                    .label(match edge.label.as_str() {
+                        "true" => "T",
+                        "false" => "F",
+                        _ => "↳",
+                    })
+                    .tooltip(format!("{} → 0x{:x}", edge.label, address))
+                    .accessibility_label(format!("Follow {} edge to 0x{:x}", edge.label, address))
+                    .on_click(cx.listener(move |this, _, _, cx| this.navigate(address, cx))),
+            );
+        }
+        let map_size = OVERVIEW_SIZE;
+        let map_graph = graph.clone();
+        let map_scale = ((map_size[0] - 16.) / graph.size[0])
+            .min((map_size[1] - OVERVIEW_HEADER - 16.) / graph.size[1]);
+        let weak = cx.entity().downgrade();
+        let minimap = div()
+            .id("graph-minimap")
+            .flex()
+            .flex_col()
+            .absolute()
+            .left(px(overview_position[0]))
+            .top(px(overview_position[1]))
+            .overflow_hidden()
+            .rounded_md()
+            .w(px(map_size[0]))
+            .h(px(map_size[1]))
+            .border_1()
+            .border_color(border)
+            .bg(cx.theme().background.opacity(0.94))
+            .child(
+                div()
+                    .id("graph-minimap-handle")
+                    .flex_shrink_0()
+                    .w_full()
+                    .h(px(OVERVIEW_HEADER))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .px_1()
+                    .text_xs()
+                    .text_color(muted)
+                    .cursor_move()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                            this.graph_overview.drag = Some((event.position, overview_position));
+                            cx.stop_propagation();
+                        }),
+                    )
+                    .child("Overview")
+                    .child(
+                        Button::new("hide-graph-overview")
+                            .xsmall()
+                            .ghost()
+                            .icon(IconName::Close)
+                            .size(px(20.))
+                            .flex_shrink_0()
+                            .tooltip("Hide overview")
+                            .accessibility_label("Hide overview")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.graph_overview.visible = false;
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .child(
+                div()
+                    .id("graph-overview-map")
+                    .overflow_hidden()
+                    .h(px(map_size[1] - OVERVIEW_HEADER))
+                    .w_full()
+                    .cursor_pointer()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                            this.graph_overview.navigating = true;
+                            this.navigate_graph_overview(event.position, cx);
+                            cx.stop_propagation();
+                        }),
+                    )
+                    .child(
+                        canvas(
+                            move |bounds, _, cx| {
+                                let _ =
+                                    weak.update(cx, |this, _| this.graph_overview.bounds = bounds);
+                            },
+                            move |bounds, _, window, _| {
+                                let origin = bounds.origin + point(px(8.), px(8.));
+                                for node in &map_graph.nodes {
+                                    window.paint_quad(fill(
+                                        Bounds::new(
+                                            origin
+                                                + point(
+                                                    px(node.origin[0] * map_scale),
+                                                    px(node.origin[1] * map_scale),
+                                                ),
+                                            size(
+                                                px((node.size[0] * map_scale).max(1.)),
+                                                px((node.size[1] * map_scale).max(1.)),
+                                            ),
+                                        ),
+                                        if selected_block == Some(node.start) {
+                                            selection
+                                        } else {
+                                            muted.opacity(0.3)
+                                        },
+                                    ));
+                                }
+                                let visible = Bounds::new(
+                                    origin
+                                        + point(
+                                            px((center[0] - dimensions[0] / scale / 2.)
+                                                * map_scale),
+                                            px((center[1] - dimensions[1] / scale / 2.)
+                                                * map_scale),
+                                        ),
+                                    size(
+                                        px(dimensions[0] / scale * map_scale),
+                                        px(dimensions[1] / scale * map_scale),
+                                    ),
+                                );
+                                window.paint_quad(fill(visible, selection.opacity(0.2)));
+                                window.paint_quad(outline(
+                                    visible,
+                                    muted.opacity(0.7),
+                                    BorderStyle::Solid,
+                                ));
+                            },
+                        )
+                        .size_full(),
+                    ),
+            );
+        if self.graph_overview.visible {
+            surface = surface.child(minimap);
+        }
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(
+                div().key_context("ProgramControls").child(
+                Toolbar::new(SharedString::from(format!("graph-toolbar-{}", cx.entity_id())))
+                    .xsmall()
+                    .flex_wrap()
+                    .px_2()
+                    .child(
+                        Button::new("fit-graph")
+                            .xsmall()
+                            .ghost()
+                            .label("Fit function").icon(IconName::Scan)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if let Some(graph) = this.ensure_graph(cx) {
+                                    let (center, scale) = graph.fit([
+                                        f32::from(this.graph_bounds.size.width),
+                                        f32::from(this.graph_bounds.size.height),
+                                    ]);
+                                    this.view.navigation.current.viewport.graph_center = center;
+                                    this.view.navigation.current.viewport.graph_scale = scale;
+                                    this.graph_changed(cx);
+                                }
+                            })),
+                    )
+                    .child(
+                        Button::new("center-graph")
+                            .xsmall()
+                            .ghost()
+                            .label("Center selection").icon(IconName::Focus)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.center_graph(cx);
+                                this.graph_changed(cx);
+                            })),
+                    )
+                    .child(
+                        Button::new("zoom-out")
+                            .xsmall()
+                            .ghost()
+                            .icon(IconName::ZoomOut)
+                            .accessibility_label("Zoom out")
+                            .tooltip("Zoom out (Ctrl+-)")
+                            .disabled(scale <= 0.15)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.view.navigation.current.viewport.graph_scale =
+                                    (this.view.navigation.current.viewport.graph_scale / 1.2)
+                                        .max(0.15);
+                                this.graph_changed(cx);
+                            })),
+                    )
+                    .content(div().font_family("Noto Sans Mono").child(format!("{:.0}%", scale * 100.)))
+                    .child(Button::new("zoom-in").xsmall().ghost().icon(IconName::ZoomIn)
+                        .accessibility_label("Zoom in").tooltip("Zoom in (Ctrl++)").disabled(scale >= 3.).on_click(
+                        cx.listener(|this, _, _, cx| {
+                            this.view.navigation.current.viewport.graph_scale =
+                                (this.view.navigation.current.viewport.graph_scale * 1.2).min(3.);
+                            this.graph_changed(cx);
+                        }),
+                    ))
+                    .child(Button::new("graph-overview-toggle").xsmall().ghost().icon(IconName::Map)
+                        .tooltip("Toggle overview · drag its header to move; click or drag inside to navigate")
+                        .accessibility_label("Toggle graph overview")
+                        .on_click(cx.listener(|this, _, _, cx| { this.graph_overview.visible = !this.graph_overview.visible; cx.notify(); })))
+                    .child(Button::new("graph-help").xsmall().ghost().icon(IconName::Info)
+                        .accessibility_label("Graph navigation help")
+                        .tooltip("Pan: wheel or middle drag. Zoom at pointer: Ctrl+wheel. Blocks: Alt+Up/Down. Follow edge: Ctrl+Enter. T: taken branch; F: not taken."))),
+            )
+            .child(div().flex_1().min_h_0().child(surface))
+            .into_any_element()
+    }
+}

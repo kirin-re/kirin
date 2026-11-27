@@ -1,0 +1,340 @@
+//! A field draft over an immutable decompiler document. The UI resolves semantic
+//! identity before opening a draft; this module never guesses identity from text.
+use std::ops::Range;
+mod history;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FieldKind {
+    Name,
+    Label,
+    Comment,
+}
+
+#[derive(Clone, Debug)]
+pub struct Draft {
+    kind: FieldKind,
+    prefix: String,
+    suffix: String,
+    original: String,
+    value: String,
+    history: history::History,
+}
+
+impl Draft {
+    pub fn new(document: &str, field: Range<usize>, kind: FieldKind) -> Result<Self, &'static str> {
+        let original = document
+            .get(field.clone())
+            .ok_or("Invalid editable field")?;
+        Ok(Self {
+            kind,
+            prefix: document[..field.start].into(),
+            suffix: document[field.end..].into(),
+            original: original.into(),
+            value: original.into(),
+            history: Default::default(),
+        })
+    }
+
+    pub fn range(&self) -> Range<usize> {
+        self.prefix.len()..self.prefix.len() + self.value.len()
+    }
+
+    /// The resolved field text when this draft began, unchanged while editing.
+    pub fn original_value(&self) -> &str {
+        &self.original
+    }
+
+    pub fn value(&self) -> &str {
+        &self.value
+    }
+
+    pub fn changed(&self) -> bool {
+        self.original != self.value
+    }
+
+    /// Translate a protected span from the original document into the draft.
+    /// A span touching the replaced text cannot be treated as unchanged.
+    pub fn unchanged_range(&self, range: Range<usize>) -> Option<Range<usize>> {
+        if range.start > range.end {
+            return None;
+        }
+        let start = self.prefix.len();
+        let end = start + self.original.len();
+        if range.end <= start {
+            self.prefix.get(range.clone()).map(|_| range)
+        } else if range.start >= end {
+            let suffix = range.start - end..range.end - end;
+            self.suffix.get(suffix.clone())?;
+            let shifted = self.range().end;
+            Some(shifted + suffix.start..shifted + suffix.end)
+        } else {
+            None
+        }
+    }
+
+    /// Translate a displayed UTF-8 cursor to the immutable engine document.
+    /// Every position inside the edited field refers to that field's original
+    /// anchor; positions after it retain their exact original offsets.
+    pub fn original_offset(&self, offset: usize) -> Option<usize> {
+        let range = self.range();
+        if offset < range.start {
+            self.prefix.is_char_boundary(offset).then_some(offset)
+        } else if offset < range.end {
+            self.value
+                .is_char_boundary(offset - range.start)
+                .then_some(range.start)
+        } else {
+            let suffix_offset = offset - range.end;
+            self.suffix
+                .is_char_boundary(suffix_offset)
+                .then_some(self.prefix.len() + self.original.len() + suffix_offset)
+        }
+    }
+
+    pub fn document(&self) -> String {
+        format!("{}{}{}", self.prefix, self.value, self.suffix)
+    }
+
+    /// A native edit can move its caret across a protected boundary even when
+    /// repeated whitespace makes the resulting document look like a field edit.
+    pub fn contains_proposed_selection(&self, document: &str, selection: Range<usize>) -> bool {
+        let Some(value) = document
+            .strip_prefix(&self.prefix)
+            .and_then(|text| text.strip_suffix(&self.suffix))
+        else {
+            return false;
+        };
+        let start = self.prefix.len();
+        let end = start + value.len();
+        selection.start <= selection.end
+            && selection.start >= start
+            && selection.end <= end
+            && document.is_char_boundary(selection.start)
+            && document.is_char_boundary(selection.end)
+    }
+
+    /// Accept only changes confined to this field, including whole-document
+    /// proposals from paste, IME replacement and native undo. Rejected proposals
+    /// leave the draft unchanged; the UI must restore or reject its buffer edit.
+    pub fn accept_document(&mut self, document: &str) -> Result<(), &'static str> {
+        let value = document
+            .strip_prefix(&self.prefix)
+            .and_then(|s| s.strip_suffix(&self.suffix))
+            .ok_or("Only the active name or comment can be edited")?;
+        if value.len() > 65536 {
+            return Err("Annotation exceeds 64 KiB");
+        }
+        if self.kind != FieldKind::Comment && value.chars().any(char::is_control) {
+            return Err("A name must stay on one line");
+        }
+        self.history.record(&self.value, value);
+        self.value = value.into();
+        Ok(())
+    }
+
+    /// Replay a field transaction, returning the selection in document offsets.
+    pub fn undo(&mut self) -> Option<Range<usize>> {
+        let (value, selection) = self.history.undo()?;
+        self.value = value;
+        Some(self.prefix.len() + selection.start..self.prefix.len() + selection.end)
+    }
+
+    pub fn redo(&mut self) -> Option<Range<usize>> {
+        let (value, selection) = self.history.redo()?;
+        self.value = value;
+        Some(self.prefix.len() + selection.start..self.prefix.len() + selection.end)
+    }
+
+    /// An incomplete or invalid spelling may remain a draft. Commit validation
+    /// must not discard it; the engine can still reject an otherwise valid name.
+    pub fn validate_commit(&self) -> Result<(), &'static str> {
+        match self.kind {
+            FieldKind::Name => super::labels::validate_local_label(&self.value)?,
+            FieldKind::Label => super::labels::validate_label(&self.value)?,
+            FieldKind::Comment => {}
+        }
+        Ok(())
+    }
+
+    pub fn cancel(&self) -> String {
+        format!("{}{}{}", self.prefix, self.original, self.suffix)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn symbol_label_drafts_do_not_use_local_directive_syntax() {
+        for label in [
+            "read_line.part.0",
+            "pkg::読み込み",
+            "operator new",
+            "return",
+        ] {
+            let mut draft = Draft::new("helper()", 0..6, FieldKind::Label).unwrap();
+            draft.accept_document(&format!("{label}()")).unwrap();
+            assert!(draft.validate_commit().is_ok());
+            assert_eq!(draft.value(), label);
+            draft.undo().unwrap();
+            assert_eq!(draft.value(), "helper");
+            draft.redo().unwrap();
+            assert_eq!(draft.value(), label);
+        }
+        let mut draft = Draft::new("helper()", 0..6, FieldKind::Label).unwrap();
+        assert!(draft.accept_document("bad\nlabel()").is_err());
+        draft.accept_document("()").unwrap();
+        assert!(draft.validate_commit().is_err());
+    }
+
+    #[test]
+    fn draft_changes_one_occurrence_and_preserves_protected_text() {
+        let code = "// λ\nvalue = value + 1;";
+        let start = code.find("value").unwrap();
+        let mut draft = Draft::new(code, start..start + 5, FieldKind::Name).unwrap();
+        draft.accept_document("// λ\ncount = value + 1;").unwrap();
+        assert_eq!(draft.value(), "count");
+        assert_eq!(draft.original_value(), "value");
+        assert!(draft.changed());
+        assert!(draft.validate_commit().is_ok());
+        assert!(draft.accept_document("// λ\ncount = count + 2;").is_err());
+        assert_eq!(draft.document(), "// λ\ncount = value + 1;");
+        assert_eq!(draft.cancel(), code);
+        // Native undo can restore the draft without changing semantic history.
+        draft.accept_document(code).unwrap();
+        assert!(!draft.changed());
+    }
+
+    #[test]
+    fn invalid_name_drafts_show_a_consistent_error_without_losing_text() {
+        for name in ["", "two words", " leading", "trailing "] {
+            let document = format!("return {name};");
+            let mut draft = Draft::new("return value;", 7..12, FieldKind::Name).unwrap();
+            draft.accept_document(&document).unwrap();
+            assert_eq!(draft.validate_commit(), Err("Enter a valid identifier"));
+            assert_eq!(draft.document(), document);
+        }
+    }
+
+    #[test]
+    fn invalid_drafts_survive_failed_commit_and_can_be_repaired() {
+        let mut draft = Draft::new("return v1;", 7..9, FieldKind::Name).unwrap();
+        draft.accept_document("return ;").unwrap();
+        assert!(draft.validate_commit().is_err());
+        assert_eq!(draft.document(), "return ;");
+        draft.accept_document("return 2 words;").unwrap();
+        assert!(draft.validate_commit().is_err());
+        assert!(draft.accept_document("return text\ncode;").is_err());
+        assert_eq!(draft.value(), "2 words");
+        draft.accept_document("return result;").unwrap();
+        assert!(draft.validate_commit().is_ok());
+        assert_eq!(draft.range(), 7..13);
+    }
+
+    #[test]
+    fn protected_edits_do_not_erase_undo_and_redo() {
+        let mut draft = Draft::new("return value;", 7..12, FieldKind::Name).unwrap();
+        draft.accept_document("return renamed;").unwrap();
+        assert!(draft.accept_document("return renamed").is_err());
+        assert_eq!(draft.undo(), Some(7..12));
+        assert_eq!(draft.document(), "return value;");
+        assert_eq!(draft.redo(), Some(14..14));
+        assert_eq!(draft.document(), "return renamed;");
+        draft.undo();
+        draft.accept_document("return alternative;").unwrap();
+        assert!(draft.redo().is_none());
+        assert_eq!(draft.cancel(), "return value;");
+    }
+
+    #[test]
+    fn multiline_comment_edit_preserves_utf8_and_rejects_cross_field_paste() {
+        let code = "call(); /* old */\nreturn;";
+        let mut draft = Draft::new(code, 11..14, FieldKind::Comment).unwrap();
+        draft
+            .accept_document("call(); /* α\nβ */\nreturn;")
+            .unwrap();
+        assert_eq!(draft.value(), "α\nβ");
+        assert!(draft.validate_commit().is_ok());
+        assert!(draft.accept_document("other(); /* α */\nreturn;").is_err());
+        assert_eq!(draft.cancel(), code);
+        assert!(Draft::new("λ", 1..2, FieldKind::Name).is_err());
+    }
+
+    #[test]
+    fn cursor_mapping_stays_on_original_statements_as_a_draft_grows_or_shrinks() {
+        let code = "x();\nnext();";
+        let mut draft = Draft::new(code, 0..1, FieldKind::Name).unwrap();
+        draft.accept_document("long_name();\nnext();").unwrap();
+        assert_eq!(draft.original_offset(4), Some(0));
+        assert_eq!(draft.original_offset(9), Some(1));
+        assert_eq!(draft.original_offset(13), Some(5));
+        assert_eq!(
+            draft.original_offset(draft.document().len()),
+            Some(code.len())
+        );
+        assert_eq!(draft.original_offset(draft.document().len() + 1), None);
+        draft.accept_document("();\nnext();").unwrap();
+        assert_eq!(draft.original_offset(4), Some(5));
+
+        let mut comment = Draft::new("/* x */ λ", 3..4, FieldKind::Comment).unwrap();
+        comment.accept_document("/* αβ */ λ").unwrap();
+        assert_eq!(comment.original_offset(3), Some(3));
+        assert_eq!(comment.original_offset(4), None);
+        assert_eq!(comment.original_offset(5), Some(3));
+    }
+
+    #[test]
+    fn unchanged_occurrences_follow_growing_shrinking_and_unicode_drafts() {
+        let code = "v = v + v; // λ";
+        let mut draft = Draft::new(code, 4..5, FieldKind::Name).unwrap();
+        draft.accept_document("v = counter + v; // λ").unwrap();
+        assert_eq!(draft.unchanged_range(0..1), Some(0..1));
+        assert_eq!(draft.unchanged_range(8..9), Some(14..15));
+        assert_eq!(draft.unchanged_range(4..5), None);
+        assert_eq!(draft.unchanged_range(3..6), None);
+        assert_eq!(draft.unchanged_range(14..15), None); // mid-codepoint
+        assert_eq!(draft.unchanged_range(0..99), None);
+        draft.accept_document("v =  + v; // λ").unwrap();
+        assert_eq!(draft.unchanged_range(8..9), Some(7..8));
+        let mut comment = Draft::new("/* x */ v", 3..4, FieldKind::Comment).unwrap();
+        comment.accept_document("/* α\nβ */ v").unwrap();
+        assert_eq!(comment.unchanged_range(8..9), Some(12..13));
+    }
+}
+
+#[cfg(test)]
+mod boundary_tests {
+    use super::*;
+    #[test]
+    fn repeated_deletion_cannot_move_into_identical_protected_whitespace() {
+        let mut draft = Draft::new(
+            "generated();  \n    note\nnext();",
+            14..23,
+            FieldKind::Comment,
+        )
+        .unwrap();
+        while !draft.value().is_empty() {
+            let mut proposed = draft.document();
+            let end = draft.range().end;
+            proposed.remove(end - 1);
+            assert!(draft.contains_proposed_selection(&proposed, end - 1..end - 1));
+            draft.accept_document(&proposed).unwrap();
+        }
+        let start = draft.range().start;
+        for _ in 0..100 {
+            let mut proposed = draft.document();
+            proposed.remove(start - 1);
+            assert!(!draft.contains_proposed_selection(&proposed, start - 1..start - 1));
+            assert_eq!(draft.document(), "generated();  \nnext();");
+        }
+        let draft = Draft::new("prefix  note suffix", 7..12, FieldKind::Comment).unwrap();
+        // The text-only check cannot distinguish deleting a prefix space from
+        // deleting the identical first field space. The actual caret does.
+        assert!(!draft.contains_proposed_selection("prefix note suffix", 6..6));
+        assert!(draft.contains_proposed_selection("prefix note suffix", 7..7));
+        let draft = Draft::new("a   z", 1..2, FieldKind::Comment).unwrap();
+        assert!(!draft.contains_proposed_selection("a  z", 2..2));
+        assert!(draft.contains_proposed_selection("a  z", 1..1));
+    }
+}

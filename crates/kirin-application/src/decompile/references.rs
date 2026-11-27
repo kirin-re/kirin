@@ -1,0 +1,398 @@
+//! Clickable pseudocode references backed by syntax and native analysis evidence.
+use crate::{knowledge::Knowledge, symbols};
+use kirin_domain::{
+    program::{Program, ReferenceKind},
+    pseudocode::Pseudocode,
+};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub use kirin_domain::pseudocode::identifiers::{Reference, Target};
+
+pub fn resolve(
+    result: &Pseudocode,
+    program: &Program,
+    knowledge: Option<&Knowledge>,
+) -> Vec<Reference> {
+    if result.function.image != program.image
+        || result.function.address_space != program.address_space
+        || result.revision != program.revision
+    {
+        return vec![];
+    }
+    if let Some(references) = &result.identifiers.references {
+        return references.clone();
+    }
+    let calls = super::calls::resolve(result, program, |address| {
+        symbols::user_name(program, knowledge, address).map(str::to_owned)
+    });
+    let mut references: Vec<_> = calls
+        .calls
+        .into_iter()
+        .map(|(range, address)| Reference {
+            range,
+            target: Target::Address(address),
+        })
+        .collect();
+    if let Ok(fields) = super::fields::local_fields(result) {
+        let mut declarations = BTreeMap::new();
+        // local_fields returns the declaration first, then uses, for each unique
+        // lexical binding. Parameter names are declarations too.
+        for field in fields {
+            let declaration = declarations
+                .entry((field.variable, field.selector))
+                .or_insert_with(|| field.range.clone());
+            if *declaration != field.range {
+                references.push(Reference {
+                    range: field.range,
+                    target: Target::Declaration(declaration.clone()),
+                });
+            }
+        }
+    }
+    let Ok(tree) = super::syntax::parse(
+        result,
+        program
+            .functions
+            .iter()
+            .map(|function| function.name.as_str()),
+    ) else {
+        return references;
+    };
+    let instructions: BTreeMap<_, _> = program
+        .instructions
+        .iter()
+        .map(|instruction| (instruction.address, instruction))
+        .collect();
+    let mut targets: BTreeMap<usize, BTreeSet<u64>> = BTreeMap::new();
+    for mapping in &result.mappings {
+        for address in &mapping.addresses {
+            let Some(instruction) = instructions.get(address) else {
+                continue;
+            };
+            let line = targets.entry(mapping.line).or_default();
+            line.extend(
+                instruction
+                    .memory_references
+                    .iter()
+                    .filter(|reference| {
+                        matches!(
+                            reference.kind,
+                            ReferenceKind::Read | ReferenceKind::Write | ReferenceKind::Address
+                        )
+                    })
+                    .map(|reference| reference.address),
+            );
+            if matches!(
+                instruction.reference_kind,
+                ReferenceKind::Read | ReferenceKind::Write | ReferenceKind::Address
+            ) {
+                line.extend(instruction.target);
+            }
+        }
+    }
+    let function_targets: BTreeSet<_> = program
+        .functions
+        .iter()
+        .find(|function| function.start == result.function.virtual_address)
+        .into_iter()
+        .flat_map(|function| {
+            program.instructions.iter().filter(move |instruction| {
+                if result.body.is_empty() {
+                    instruction.address >= function.start && instruction.address < function.end
+                } else {
+                    result.contains_address(instruction.address)
+                }
+            })
+        })
+        .flat_map(|instruction| {
+            instruction
+                .memory_references
+                .iter()
+                .filter(|reference| {
+                    matches!(
+                        reference.kind,
+                        ReferenceKind::Read | ReferenceKind::Write | ReferenceKind::Address
+                    )
+                })
+                .map(|reference| reference.address)
+                .chain(instruction.target.filter(|_| {
+                    matches!(
+                        instruction.reference_kind,
+                        ReferenceKind::Read | ReferenceKind::Write | ReferenceKind::Address
+                    )
+                }))
+        })
+        .collect();
+    let mut nodes = vec![tree.root_node()];
+    while let Some(node) = nodes.pop() {
+        if let Some(root) = super::syntax::reference_root(&result.language, node)
+            && !node.parent().is_some_and(|parent| {
+                matches!(parent.kind(), "scoped_identifier" | "selector_expression")
+            })
+        {
+            let printed = &result.code[node.byte_range()];
+            if !calls.bindings.contains(printed)
+                && !calls.bindings.contains(&result.code[root.byte_range()])
+                && !references.iter().any(|reference| {
+                    reference.range.start <= node.start_byte()
+                        && node.end_byte() <= reference.range.end
+                })
+            {
+                let mut candidates_on_line = targets
+                    .get(&(node.start_position().row + 1))
+                    .cloned()
+                    .unwrap_or_default();
+                if let Some(address) =
+                    generated_address(printed).filter(|address| function_targets.contains(address))
+                {
+                    candidates_on_line.insert(address);
+                }
+                candidates_on_line.extend(function_targets.iter().copied().filter(|address| {
+                    symbols::user_name(program, knowledge, *address) == Some(printed)
+                }));
+                let mut candidates = candidates_on_line.iter().copied().filter(|address| {
+                    program
+                        .regions
+                        .iter()
+                        .any(|region| region.contains(*address))
+                        && (symbols::name(program, None, *address).is_some_and(|name| {
+                            kirin_kuna::identifier::reference_matches(
+                                &result.language,
+                                name,
+                                &result.name,
+                                printed,
+                            )
+                        }) || symbols::user_name(program, knowledge, *address) == Some(printed)
+                            || generated_address(printed) == Some(*address))
+                });
+                if let Some(address) = candidates.next()
+                    && candidates.next().is_none()
+                {
+                    references.push(Reference {
+                        range: node.byte_range(),
+                        target: Target::Address(address),
+                    });
+                }
+            }
+        }
+        let mut cursor = node.walk();
+        nodes.extend(node.named_children(&mut cursor));
+    }
+    references.sort_by_key(|reference| reference.range.start);
+    references
+}
+
+// Kuna emits these identifiers for unnamed data/string storage. Require a full
+// hexadecimal suffix and an independent native reference inside the owning
+// function. Kuna may omit a folded load from the enclosing statement mapping.
+// The apparent address in an arbitrary identifier is never sufficient.
+fn generated_address(name: &str) -> Option<u64> {
+    let suffix = name
+        .strip_prefix("dat_")
+        .or_else(|| name.strip_prefix("s_"))?;
+    if suffix.is_empty() || !suffix.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    u64::from_str_radix(suffix, 16).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kirin_domain::{
+        program::MemoryReference,
+        pseudocode::{LineMapping, Variable},
+    };
+
+    fn output(program: &Program, code: &str) -> Pseudocode {
+        Pseudocode {
+            body: Vec::new(),
+            identifiers: Default::default(),
+            function: program.location(0x1000),
+            revision: program.revision,
+            name: "main".into(),
+            language: "c".into(),
+            code: code.into(),
+            mappings: vec![LineMapping {
+                line: 2,
+                addresses: vec![0x1009],
+            }],
+            warnings: vec![],
+            comments: vec![],
+            variables: vec![],
+        }
+    }
+
+    #[test]
+    fn native_references_require_matching_syntax_names_and_unambiguous_evidence() {
+        let mut program = kirin_domain::program::sample();
+        program
+            .instructions
+            .iter_mut()
+            .find(|instruction| instruction.address == 0x1009)
+            .unwrap()
+            .memory_references
+            .push(MemoryReference {
+                address: 0x2000,
+                kind: ReferenceKind::Read,
+            });
+        let result = output(
+            &program,
+            "long main() {\n return helper() + greeting + unknown; /* helper greeting */\n}",
+        );
+        let references = resolve(&result, &program, None);
+        assert_eq!(
+            references
+                .iter()
+                .map(|reference| (&result.code[reference.range.clone()], &reference.target))
+                .collect::<Vec<_>>(),
+            [
+                ("helper", &Target::Address(0x1040)),
+                ("greeting", &Target::Address(0x2000)),
+            ]
+        );
+        let generated = output(
+            &program,
+            "long main() {\n return dat_2000 + s_2000 + dat_2001 + dat_2000_tail;\n}",
+        );
+        let links = resolve(&generated, &program, None);
+        assert_eq!(
+            links
+                .iter()
+                .map(|link| &generated.code[link.range.clone()])
+                .collect::<Vec<_>>(),
+            ["dat_2000", "s_2000"]
+        );
+        assert!(
+            links
+                .iter()
+                .all(|link| link.target == Target::Address(0x2000))
+        );
+        let mut folded = generated.clone();
+        folded.mappings.clear();
+        assert_eq!(resolve(&folded, &program, None).len(), 2);
+        let mut outside = program.clone();
+        outside
+            .functions
+            .iter_mut()
+            .find(|function| function.start == 0x1000)
+            .unwrap()
+            .end = 0x1009;
+        assert!(resolve(&folded, &outside, None).is_empty());
+        let shadowed_generated = output(&program, "long main(long s_2000) {\n return s_2000;\n}");
+        assert!(resolve(&shadowed_generated, &program, None).is_empty());
+        let mut result = result.clone();
+        result.mappings.clear();
+        assert!(resolve(&result, &program, None).is_empty());
+        let shadowed = output(&program, "long main(long greeting) {\n return greeting;\n}");
+        assert!(resolve(&shadowed, &program, None).is_empty());
+        let member = output(
+            &program,
+            "long main() {\n return obj.greeting + obj->greeting;\n}",
+        );
+        assert!(resolve(&member, &program, None).is_empty());
+        let mut duplicate = program.data[0].clone();
+        duplicate.address = 0x2001;
+        program.data.push(duplicate);
+        program
+            .instructions
+            .iter_mut()
+            .find(|instruction| instruction.address == 0x1009)
+            .unwrap()
+            .memory_references
+            .push(MemoryReference {
+                address: 0x2001,
+                kind: ReferenceKind::Read,
+            });
+        let ambiguous = output(&program, "long main() {\n return greeting;\n}");
+        assert!(resolve(&ambiguous, &program, None).is_empty());
+    }
+
+    #[test]
+    fn rust_and_go_globals_use_native_memory_evidence_and_ignore_members() {
+        let mut program = kirin_domain::program::sample();
+        program
+            .instructions
+            .iter_mut()
+            .find(|i| i.address == 0x1009)
+            .unwrap()
+            .memory_references
+            .push(MemoryReference {
+                address: 0x2000,
+                kind: ReferenceKind::Read,
+            });
+        for (language, code, shadowed, member) in [
+            (
+                "rust",
+                "fn main() -> i64 {\n greeting + dat_2000\n}",
+                "fn main(greeting: i64) -> i64 {\n greeting\n}",
+                "fn main() -> i64 {\n obj.greeting\n}",
+            ),
+            (
+                "go",
+                "func main() int64 {\n return greeting + dat_2000\n}",
+                "func main(greeting int64) int64 {\n return greeting\n}",
+                "func main() int64 {\n return obj.greeting\n}",
+            ),
+        ] {
+            let mut result = output(&program, code);
+            result.language = language.into();
+            let references = resolve(&result, &program, None);
+            assert_eq!(references.len(), 2, "{language}");
+            assert!(
+                references
+                    .iter()
+                    .all(|r| r.target == Target::Address(0x2000))
+            );
+            result.code = shadowed.into();
+            assert!(resolve(&result, &program, None).is_empty(), "{language}");
+            result.code = member.into();
+            assert!(resolve(&result, &program, None).is_empty(), "{language}");
+        }
+    }
+
+    #[test]
+    fn local_uses_go_to_the_resolved_declaration_and_stale_results_do_not_navigate() {
+        let program = kirin_domain::program::sample();
+        let mut result = output(
+            &program,
+            "long main(long a0) {\nlong v1 = a0;\nreturn v1;\n}",
+        );
+        result.variables = vec![
+            Variable {
+                name: "param_1".into(),
+                kind: "arg".into(),
+                arg_index: Some(0),
+                stack_offset: None,
+                size: 8,
+                line_numbers: vec![],
+                addresses: vec![0x1000],
+            },
+            Variable {
+                name: "v1".into(),
+                kind: "register".into(),
+                arg_index: None,
+                stack_offset: None,
+                size: 8,
+                line_numbers: vec![],
+                addresses: vec![0x1009],
+            },
+        ];
+        let references = resolve(&result, &program, None);
+        assert_eq!(references.len(), 2);
+        for reference in references {
+            let Target::Declaration(declaration) = reference.target else {
+                panic!("Expected local declaration");
+            };
+            assert!(declaration.start < reference.range.start);
+            assert_eq!(result.code[declaration], result.code[reference.range]);
+        }
+        result.revision += 1;
+        assert!(resolve(&result, &program, None).is_empty());
+        result.revision = program.revision;
+        result.variables.push(result.variables[1].clone());
+        let references = resolve(&result, &program, None);
+        assert_eq!(references.len(), 1);
+        assert_eq!(&result.code[references[0].range.clone()], "a0");
+    }
+}

@@ -1,0 +1,68 @@
+{
+  "binary": "target/ui/annotation-fixture",
+  "language": "rust-language",
+  "count": 1,
+  "error": null,
+  "functions": [
+    {
+      "name": "helper",
+      "address": 4198438,
+      "address_hex": "0x401026",
+      "aliases": [
+        "sub_401026"
+      ],
+      "object_location": null,
+      "size": 13,
+      "code": "#[allow(non_snake_case, unused_mut, unused_variables, unused_parens, dead_code)]\nunsafe fn helper(mut a0: i32) -> u64\n{\n  if a0 != 0 {\n    return 0x2a;\n  }\n  return 0;\n}",
+      "error": null,
+      "unstructured_gotos": 0,
+      "warnings": [],
+      "ranges": [
+        {
+          "start": 4198438,
+          "start_hex": "0x401026",
+          "end": 4198451,
+          "end_hex": "0x401033"
+        }
+      ],
+      "line_mappings": [
+        {
+          "line_number": 4,
+          "addresses": [
+            4198438
+          ]
+        },
+        {
+          "line_number": 5,
+          "addresses": [
+            4198447
+          ]
+        },
+        {
+          "line_number": 7,
+          "addresses": [
+            4198450
+          ]
+        }
+      ],
+      "variables": [
+        {
+          "name": "param_1",
+          "type": "i32",
+          "kind": "arg",
+          "arg_index": 0,
+          "stack_offset": null,
+          "size": 4,
+          "line_numbers": [
+            4
+          ],
+          "addresses": [
+            4198438
+          ]
+        }
+      ],
+      "types": []
+    }
+  ],
+  "assertions": []
+}

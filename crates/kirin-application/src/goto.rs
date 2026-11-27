@@ -1,0 +1,130 @@
+//! Exact navigation expressions; all addresses and offsets are hexadecimal.
+use crate::knowledge::{Knowledge, Property};
+use kirin_domain::program::Program;
+use std::collections::BTreeSet;
+
+fn symbol(
+    program: &Program,
+    knowledge: Option<&Knowledge>,
+    query: &str,
+) -> Result<Option<u64>, String> {
+    let mut addresses = BTreeSet::new();
+    for function in &program.functions {
+        if function.name == query {
+            addresses.insert(function.start);
+        }
+    }
+    for data in &program.data {
+        if data.label == query {
+            addresses.insert(data.address);
+        }
+    }
+    if let Some(knowledge) = knowledge {
+        for (location, property, value) in knowledge.annotations(program) {
+            if property == Property::Name && value == query {
+                addresses.insert(location.virtual_address);
+            }
+        }
+    }
+    if addresses.len() > 1 {
+        return Err(format!("Symbol {query:?} is ambiguous; enter an address"));
+    }
+    Ok(addresses.into_iter().next())
+}
+fn hex(text: &str) -> Result<u64, String> {
+    let text = text.trim();
+    u64::from_str_radix(
+        text.strip_prefix("0x")
+            .or_else(|| text.strip_prefix("0X"))
+            .unwrap_or(text),
+        16,
+    )
+    .map_err(|_| "Enter a hexadecimal address or exact symbol name".into())
+}
+fn base(program: &Program, knowledge: Option<&Knowledge>, text: &str) -> Result<u64, String> {
+    let text = text.trim();
+    if text.starts_with("0x") || text.starts_with("0X") {
+        return hex(text);
+    }
+    symbol(program, knowledge, text)?.map_or_else(|| hex(text), Ok)
+}
+
+pub fn resolve(
+    program: &Program,
+    knowledge: Option<&Knowledge>,
+    origin: u64,
+    query: &str,
+) -> Result<u64, String> {
+    let query = query.trim();
+    if query.is_empty() {
+        return Err("Enter an address or symbol".into());
+    }
+    // A symbol may itself contain '+' or '-'. Resolve its exact spelling first.
+    let exact = if query.starts_with("0x") || query.starts_with("0X") {
+        None
+    } else {
+        symbol(program, knowledge, query)?
+    };
+    let address = if let Some(address) = exact {
+        address
+    } else if let Some(index) = query.rfind(['+', '-']) {
+        let (left, right) = query.split_at(index);
+        let start = if left.trim().is_empty() {
+            origin
+        } else {
+            base(program, knowledge, left)?
+        };
+        let offset = hex(&right[1..])?;
+        if right.starts_with('+') {
+            start.checked_add(offset)
+        } else {
+            start.checked_sub(offset)
+        }
+        .ok_or("Address arithmetic exceeds the 64-bit address space")?
+    } else {
+        base(program, knowledge, query)?
+    };
+    if !program
+        .regions
+        .iter()
+        .any(|region| region.contains(address))
+    {
+        return Err(format!("Address 0x{address:x} is not mapped in this image"));
+    }
+    Ok(address)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn resolves_exact_symbols_hex_offsets_relative_addresses_and_rejects_ambiguity() {
+        let mut program = kirin_domain::program::sample();
+        assert_eq!(resolve(&program, None, 0x1000, "helper"), Ok(0x1040));
+        assert_eq!(resolve(&program, None, 0x1000, " main + 12 "), Ok(0x1012));
+        assert_eq!(resolve(&program, None, 0x1000, "+40"), Ok(0x1040));
+        assert_eq!(resolve(&program, None, 0x1040, "-40"), Ok(0x1000));
+        assert_eq!(resolve(&program, None, 0x1000, "0X2000"), Ok(0x2000));
+        assert_eq!(resolve(&program, None, 0x1000, "2000"), Ok(0x2000));
+        for query in [
+            "",
+            "help",
+            "0x1800",
+            "-1001",
+            "0xffffffffffffffff+1",
+            "0x10000000000000000",
+        ] {
+            assert!(resolve(&program, None, 0x1000, query).is_err(), "{query}");
+        }
+        program.data[0].label = "helper".into();
+        assert!(
+            resolve(&program, None, 0x1000, "helper")
+                .unwrap_err()
+                .contains("ambiguous")
+        );
+        program.data[0].label = "dead".into();
+        assert_eq!(resolve(&program, None, 0x1000, "dead"), Ok(0x2000));
+        program.data[0].label = "main+12".into();
+        assert_eq!(resolve(&program, None, 0x1000, "main+12"), Ok(0x2000));
+    }
+}

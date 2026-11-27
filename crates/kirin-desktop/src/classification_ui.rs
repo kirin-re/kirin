@@ -1,0 +1,255 @@
+//! Publish classification snapshots separately from replaceable automatic analysis.
+use crate::{knowledge_ui, panel_hub, program_panel::ProgramPanel};
+use gpui_kit::*;
+use kirin_application::{
+    classification::ClassificationRequest, knowledge::ClassifiedRange, program_view::ProgramView,
+};
+
+#[derive(Default)]
+pub struct State {
+    key: Option<(u64, u64)>,
+    ranges: Vec<ClassifiedRange>,
+    layout: Option<kirin_application::memory_layout::Layout>,
+    revision: u64,
+    pub running: bool,
+    result: Option<(ProgramView, Vec<String>)>,
+}
+impl State {
+    pub fn view_for_revision(&self, revision: u64) -> Option<&ProgramView> {
+        if self.running || self.key.is_none_or(|key| key.1 != revision) {
+            return None;
+        }
+        self.result.as_ref().map(|(view, _)| view)
+    }
+
+    fn reuse(
+        &mut self,
+        key: (u64, u64),
+        ranges: &[ClassifiedRange],
+        layout: &Option<kirin_application::memory_layout::Layout>,
+    ) -> bool {
+        if !self.running
+            && self.result.is_some()
+            && self.key.is_some_and(|old| old.0 == key.0)
+            && self.ranges == ranges
+            && &self.layout == layout
+        {
+            self.key = Some(key);
+            true
+        } else {
+            false
+        }
+    }
+}
+impl ProgramPanel {
+    pub(super) fn refresh_classification(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let hub = panel_hub::hub(cx);
+        let image = self.view.program.image.clone();
+        let Some(document) = knowledge_ui::snapshot(&image, cx) else {
+            return false;
+        };
+        let baseline = hub.read(cx).expanded[&image].0.program.clone();
+        let key = (baseline.revision, document.revision());
+        // The common case shares the worker-built view directly. Rebuilding
+        // an identical listing/index on every publication is expensive on large images.
+        let layout = document.memory_layout(&baseline);
+        if layout.as_ref().is_ok_and(|layout| layout.is_none())
+            && document
+                .classifications(&baseline)
+                .is_ok_and(|ranges| ranges.is_empty())
+        {
+            let (mut view, notes) = hub.read(cx).expanded[&image].clone();
+            let changed = !std::sync::Arc::ptr_eq(&self.view.program, &view.program);
+            hub.update(cx, |hub, _| {
+                let state = hub.classifications.entry(image.clone()).or_default();
+                if !state.running {
+                    state.key = Some(key);
+                    state.ranges.clear();
+                    state.layout = None;
+                    state.result = Some((view.clone(), notes.clone()));
+                }
+                for context in hub
+                    .contexts
+                    .values_mut()
+                    .filter(|context| context.program.image == image)
+                {
+                    context.program = view.program.clone();
+                    context.references = view.references.clone();
+                }
+            });
+            if changed {
+                view.restore_navigation(self.snapshot());
+                self.view = view;
+                self.record_decode_notes(notes);
+                self.restore_scroll();
+                cx.notify();
+            }
+            return true;
+        }
+        if hub
+            .read(cx)
+            .classifications
+            .get(&image)
+            .is_some_and(|state| !state.running && state.key != Some(key))
+            && layout.is_ok()
+            && let Ok(ranges) = document.classifications(&baseline)
+        {
+            hub.update(cx, |hub, _| {
+                hub.classifications.get_mut(&image).unwrap().reuse(
+                    key,
+                    &ranges,
+                    &layout.clone().unwrap_or_default(),
+                );
+            });
+        }
+        let state = hub.read(cx).classifications.get(&image);
+        if let Some(state) = state {
+            if state.running {
+                return false;
+            }
+            if state.key == Some(key) {
+                if let Some((mut view, notes)) = state.result.clone() {
+                    if view.program.revision != self.view.program.revision {
+                        view.restore_navigation(self.snapshot());
+                        self.view = view;
+                        self.record_decode_notes(notes);
+                        self.restore_scroll();
+                        cx.notify();
+                    }
+                    return true;
+                }
+                return false;
+            }
+        }
+        hub.update(cx, |hub, cx| {
+            let state = hub.classifications.entry(image.clone()).or_default();
+            state.running = true;
+            cx.notify();
+        });
+        let source = self.source().cloned();
+        let request = ClassificationRequest::default();
+        let work = cx.background_executor().spawn(async move {
+            let ranges = document.classifications(&baseline)?;
+            let (program, notes) = request.run(source.as_deref(), &baseline, &document)?;
+            Ok::<_, String>((program, notes, ranges, document.memory_layout(&baseline)?))
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = work.await;
+            hub.update(cx, |hub, cx| {
+                let baseline_revision = hub
+                    .expanded
+                    .get(&image)
+                    .map(|(view, _)| view.program.revision);
+                let knowledge_revision = hub
+                    .knowledge
+                    .get(&image)
+                    .and_then(|s| s.document.as_ref())
+                    .map(|d| d.revision());
+                let state = hub.classifications.entry(image.clone()).or_default();
+                state.running = false;
+                if baseline_revision != Some(key.0) || knowledge_revision != Some(key.1) {
+                    cx.notify();
+                    return;
+                }
+                state.key = Some(key);
+                let result = result.and_then(|(mut program, mut notes, ranges, layout)| {
+                    program.revision = state
+                        .revision
+                        .max(key.0)
+                        .checked_add(1)
+                        .ok_or("Analysis revision overflow")?;
+                    if let Some((_, initial_notes)) = hub.expanded.get(&image) {
+                        notes.extend(initial_notes.clone());
+                    }
+                    Ok((
+                        ProgramView::new(program).map_err(str::to_owned)?,
+                        notes,
+                        ranges,
+                        layout,
+                    ))
+                });
+                match result {
+                    Ok((view, notes, ranges, layout)) => {
+                        state.layout = layout;
+                        state.revision = view.program.revision;
+                        state.ranges = ranges;
+                        let result = (view, notes);
+                        for context in hub
+                            .contexts
+                            .values_mut()
+                            .filter(|context| context.program.image == image)
+                        {
+                            context.program = result.0.program.clone();
+                            context.references = result.0.references.clone();
+                        }
+                        state.result = Some(result);
+                    }
+                    Err(error) => {
+                        state.result = None;
+                        if let Some(panel) = this.upgrade() {
+                            panel.update(cx, |panel, cx| panel.record_decode_error(0, error, cx));
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::State;
+    use kirin_application::{
+        knowledge::{Classification, ClassifiedRange},
+        program_view::ProgramView,
+    };
+    #[test]
+    fn annotation_revisions_reuse_analysis_but_classification_and_baseline_changes_do_not() {
+        let view = ProgramView::new(kirin_domain::program::sample()).unwrap();
+        let snapshot = view.program.clone();
+        let ranges = vec![ClassifiedRange {
+            range: 0x1000..0x1004,
+            classification: Classification::Code,
+        }];
+        let mut state = State {
+            key: Some((1, 2)),
+            ranges: ranges.clone(),
+            layout: None,
+            revision: 7,
+            running: false,
+            result: Some((view, vec![])),
+        };
+        assert!(state.reuse((1, 3), &ranges, &None));
+        assert_eq!(state.key, Some((1, 3)));
+        assert_eq!(state.revision, 7);
+        assert!(std::sync::Arc::ptr_eq(
+            &snapshot,
+            &state.result.as_ref().unwrap().0.program
+        ));
+        assert!(!state.reuse(
+            (1, 3),
+            &ranges,
+            &Some(kirin_application::memory_layout::Layout::from_program(
+                &kirin_domain::program::sample()
+            ))
+        ));
+        assert!(!state.reuse((2, 3), &ranges, &None));
+        assert!(!state.reuse((1, 4), &[], &None)); // Undo removes the code override.
+        let mut changed = ranges.clone();
+        changed[0].classification = Classification::Undefined;
+        assert!(!state.reuse((1, 4), &changed, &None));
+        state.running = true;
+        assert!(!state.reuse((1, 4), &ranges, &None));
+        state.running = false;
+        state.result = None;
+        assert!(!state.reuse((1, 4), &ranges, &None)); // Failed analysis must not be reused.
+        assert_eq!(state.revision, 7); // Failure does not reset publication history.
+    }
+}
