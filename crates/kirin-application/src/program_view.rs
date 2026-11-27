@@ -346,10 +346,12 @@ mod tests {
             MemoryReference {
                 address: 0x2000,
                 kind: ReferenceKind::Read,
+                size: 0,
             },
             MemoryReference {
                 address: 0x2000,
                 kind: ReferenceKind::Write,
+                size: 0,
             },
         ];
         let mut view = ProgramView::new(program.clone()).unwrap();
@@ -367,6 +369,7 @@ mod tests {
             .push(MemoryReference {
                 address: 0x1040,
                 kind: ReferenceKind::Read,
+                size: 0,
             });
         let mut view = ProgramView::new(program).unwrap();
         view.select(0x1002).unwrap();

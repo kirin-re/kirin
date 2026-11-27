@@ -125,6 +125,24 @@ pub fn resolve(
         .collect();
     let mut nodes = vec![tree.root_node()];
     while let Some(node) = nodes.pop() {
+        // Goto targets and label definitions name a code address inside this
+        // function. The engine spells them `label_<hex>`; the address must be a
+        // decoded instruction in the decompiled body before it is trusted.
+        if matches!(node.kind(), "statement_identifier" | "label_name") {
+            if let Some(address) = label_address(&result.code[node.byte_range()])
+                && program
+                    .instructions
+                    .binary_search_by_key(&address, |instruction| instruction.address)
+                    .is_ok()
+                && in_function(result, program, address)
+            {
+                references.push(Reference {
+                    range: node.byte_range(),
+                    target: Target::Address(address),
+                });
+            }
+            continue;
+        }
         if let Some(root) = super::syntax::reference_root(&result.language, node)
             && !node.parent().is_some_and(|parent| {
                 matches!(parent.kind(), "scoped_identifier" | "selector_expression")
@@ -182,6 +200,24 @@ pub fn resolve(
     references
 }
 
+fn label_address(name: &str) -> Option<u64> {
+    let suffix = name.strip_prefix("label_")?;
+    if suffix.is_empty() || !suffix.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    u64::from_str_radix(suffix, 16).ok()
+}
+
+fn in_function(result: &Pseudocode, program: &Program, address: u64) -> bool {
+    if result.body.is_empty() {
+        program
+            .function_at(result.function.virtual_address)
+            .is_some_and(|function| function.start <= address && address < function.end)
+    } else {
+        result.contains_address(address)
+    }
+}
+
 // Kuna emits these identifiers for unnamed data/string storage. Require a full
 // hexadecimal suffix and an independent native reference inside the owning
 // function. Kuna may omit a folded load from the enclosing statement mapping.
@@ -235,6 +271,7 @@ mod tests {
             .push(MemoryReference {
                 address: 0x2000,
                 kind: ReferenceKind::Read,
+                size: 0,
             });
         let result = output(
             &program,
@@ -303,6 +340,7 @@ mod tests {
             .push(MemoryReference {
                 address: 0x2001,
                 kind: ReferenceKind::Read,
+                size: 0,
             });
         let ambiguous = output(&program, "long main() {\n return greeting;\n}");
         assert!(resolve(&ambiguous, &program, None).is_empty());
@@ -320,6 +358,7 @@ mod tests {
             .push(MemoryReference {
                 address: 0x2000,
                 kind: ReferenceKind::Read,
+                size: 0,
             });
         for (language, code, shadowed, member) in [
             (
@@ -394,5 +433,57 @@ mod tests {
         let references = resolve(&result, &program, None);
         assert_eq!(references.len(), 1);
         assert_eq!(&result.code[references[0].range.clone()], "a0");
+    }
+
+    #[test]
+    fn goto_labels_resolve_to_instructions_in_this_function_and_rename_together() {
+        let program = kirin_domain::program::sample();
+        let code = "long main(long a0) {\n  if (a0) goto label_1004;\n  goto label_1003;\nlabel_1004:\n  goto label_1040;\n  return a0;\n}";
+        let result = output(&program, code);
+        let labels: Vec<_> = resolve(&result, &program, None)
+            .into_iter()
+            .filter_map(|reference| match reference.target {
+                Target::Address(address) => Some((&code[reference.range], address)),
+                _ => None,
+            })
+            .collect();
+        // label_1003 is not an instruction start; label_1040 is another function.
+        assert_eq!(labels, [("label_1004", 0x1004), ("label_1004", 0x1004)]);
+
+        let path = std::env::temp_dir().join(format!(
+            "kirin-goto-labels-{}-{}.kirin",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let knowledge = Knowledge::load_at(&program, None, path.clone()).unwrap();
+        assert!(
+            super::super::symbols::validate(&result, &program, &knowledge, 0x1004, "a0").is_err()
+        );
+        assert!(
+            super::super::symbols::validate(&result, &program, &knowledge, 0x1004, "retry").is_ok()
+        );
+        let mut renamed = result.clone();
+        super::super::symbols::apply(&mut renamed, &program, &knowledge, Some((0x1004, "retry")));
+        assert_eq!(
+            renamed.code,
+            "long main(long a0) {\n  if (a0) goto retry;\n  goto label_1003;\nretry:\n  goto label_1040;\n  return a0;\n}"
+        );
+        // Saved names apply the same way on the next decompilation.
+        let saved = knowledge
+            .edit(
+                0,
+                &program,
+                program.location(0x1004),
+                crate::knowledge::Property::Name,
+                "retry".into(),
+            )
+            .unwrap();
+        let mut reopened = result.clone();
+        super::super::symbols::apply(&mut reopened, &program, &saved, None);
+        assert_eq!(reopened.code, renamed.code);
+        let _ = std::fs::remove_file(path);
     }
 }

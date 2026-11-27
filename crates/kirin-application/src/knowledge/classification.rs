@@ -1,5 +1,6 @@
 //! User classification intent is durable; decoded instruction facts are replaceable.
 use super::*;
+use kirin_domain::data::DataType;
 use std::{collections::BTreeMap, ops::Range};
 
 const KIND: &str = "analysis.classification";
@@ -9,12 +10,64 @@ const END: &str = "analysis.range-end";
 pub enum Classification {
     Code,
     Undefined,
+    /// Items of this type tile the range; a string occupies all of it.
+    Data(DataType),
 }
+/// Most items one edit may create. Larger tables belong in an array, which
+/// costs one object instead of one per element.
+pub const MAX_ITEMS_PER_RANGE: u64 = 0x1_0000;
 impl Classification {
-    fn value(self) -> &'static str {
+    fn value(self) -> String {
         match self {
-            Self::Code => "code",
-            Self::Undefined => "undefined",
+            Self::Code => "code".into(),
+            Self::Undefined => "undefined".into(),
+            Self::Data(kind) => format!("data:{kind}"),
+        }
+    }
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "code" => Some(Self::Code),
+            "undefined" => Some(Self::Undefined),
+            _ => value.strip_prefix("data:")?.parse().ok().map(Self::Data),
+        }
+    }
+    /// Size of one item; `None` when the classification has no item structure
+    /// or (for strings) one item takes the whole range.
+    fn unit(self, program: &Program) -> Option<u64> {
+        match self {
+            Self::Data(kind) => kind.unit(program.layout),
+            _ => None,
+        }
+    }
+    /// Parts of `existing` left after `cut` replaces some of it. A partly
+    /// replaced item is released whole rather than reinterpreted from its middle.
+    fn remainder(
+        self,
+        program: &Program,
+        existing: &Range<u64>,
+        cut: &Range<u64>,
+    ) -> [Range<u64>; 2] {
+        let (before, after) = match self {
+            Self::Data(_) => match self.unit(program) {
+                Some(unit) => (
+                    existing.start + (cut.start.saturating_sub(existing.start)) / unit * unit,
+                    existing.start
+                        + (cut.end.min(existing.end) - existing.start).div_ceil(unit) * unit,
+                ),
+                None => (existing.start, existing.end),
+            },
+            _ => (cut.start, cut.end),
+        };
+        [
+            existing.start..before.clamp(existing.start, existing.end),
+            after.clamp(existing.start, existing.end)..existing.end,
+        ]
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Code => "Disassemble bytes",
+            Self::Undefined => "Undefine bytes",
+            Self::Data(_) => "Define data",
         }
     }
 }
@@ -44,11 +97,9 @@ impl Knowledge {
         }
         let mut ranges: Vec<ClassifiedRange> = Vec::new();
         for (start, (kind, end)) in fields {
-            let classification = match kind {
-                Some("code") => Classification::Code,
-                Some("undefined") => Classification::Undefined,
-                _ => return Err("Invalid project classification".into()),
-            };
+            let classification = kind
+                .and_then(Classification::parse)
+                .ok_or("Invalid project classification")?;
             let end = end
                 .and_then(|s| s.parse().ok())
                 .ok_or("Invalid classification end")?;
@@ -100,6 +151,9 @@ impl Knowledge {
         }
         for range in ranges {
             validate_range(program, range)?;
+            if let Some(Classification::Data(kind)) = classification {
+                validate_data(program, range, kind)?;
+            }
         }
         let previous = self.classifications(program)?;
         let mut next = previous.clone();
@@ -110,17 +164,16 @@ impl Knowledge {
                     updated.push(existing.clone());
                     continue;
                 }
-                if existing.range.start < range.start {
-                    updated.push(ClassifiedRange {
-                        range: existing.range.start..range.start,
-                        classification: existing.classification,
-                    });
-                }
-                if existing.range.end > range.end {
-                    updated.push(ClassifiedRange {
-                        range: range.end..existing.range.end,
-                        classification: existing.classification,
-                    });
+                for range in existing
+                    .classification
+                    .remainder(program, &existing.range, range)
+                {
+                    if !range.is_empty() {
+                        updated.push(ClassifiedRange {
+                            range,
+                            classification: existing.classification,
+                        });
+                    }
                 }
             }
             if let Some(classification) = classification {
@@ -139,6 +192,8 @@ impl Knowledge {
             if let Some(last) = normalized.last_mut()
                 && last.range.end == current.range.start
                 && last.classification == current.classification
+                // Each string is one object; adjacent strings stay separate.
+                && !matches!(current.classification, Classification::Data(DataType::String(_)))
                 && validate_range(program, &(last.range.start..current.range.end)).is_ok()
             {
                 last.range.end = current.range.end;
@@ -162,11 +217,8 @@ impl Knowledge {
                 })
             })
             .collect();
-        let label = match classification {
-            Some(Classification::Code) => "Disassemble bytes",
-            Some(Classification::Undefined) => "Undefine bytes",
-            None => "Restore automatic classification",
-        };
+        let label =
+            classification.map_or("Restore automatic classification", Classification::label);
         self.commit_changes(expected_revision, label.into(), changes)
     }
 }
@@ -179,12 +231,44 @@ fn validate_range(program: &Program, range: &Range<u64>) -> Result<(), String> {
     }
     Ok(())
 }
+fn validate_data(program: &Program, range: &Range<u64>, kind: DataType) -> Result<(), String> {
+    let length = range.end - range.start;
+    match kind.unit(program.layout) {
+        Some(unit) if !length.is_multiple_of(unit) => Err(format!(
+            "0x{length:x} bytes cannot be divided into {unit}-byte {kind} items"
+        )),
+        Some(unit) if length / unit > MAX_ITEMS_PER_RANGE => Err(format!(
+            "This would create {} separate items. Define an array such as {}[{}] instead.",
+            length / unit,
+            match kind {
+                DataType::Array { element, .. } => element.to_string(),
+                _ => kind.to_string(),
+            },
+            length
+                / match kind {
+                    DataType::Array { element, .. } => element.size(program.layout),
+                    _ => unit,
+                }
+        )),
+        None if matches!(kind, DataType::Array { .. }) => Err("Array is too large".into()),
+        None if !length.is_multiple_of(string_unit(kind)) => {
+            Err("A UTF-16 string needs an even number of bytes".into())
+        }
+        _ => Ok(()),
+    }
+}
+fn string_unit(kind: DataType) -> u64 {
+    match kind {
+        DataType::String(encoding) => encoding.unit(),
+        _ => 1,
+    }
+}
 fn assertions(program: &Program, ranges: &[ClassifiedRange]) -> BTreeMap<AssertionKey, Assertion> {
     ranges
         .iter()
         .flat_map(|entry| {
             [
-                (KIND, entry.classification.value().into()),
+                (KIND, entry.classification.value()),
                 (END, entry.range.end.to_string()),
             ]
             .map(|(property, value)| {

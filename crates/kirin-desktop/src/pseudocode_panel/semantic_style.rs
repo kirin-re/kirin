@@ -36,6 +36,9 @@ pub(super) fn spans(result: &Pseudocode, program: Option<&Program>) -> Vec<Span>
                 range: reference.range.clone(),
                 token: if functions.contains(&address) {
                     "function"
+                } else if program.is_some_and(|program| program.function_at(address).is_some()) {
+                    // A code address inside a function is a goto label.
+                    "label"
                 } else {
                     "variable"
                 },

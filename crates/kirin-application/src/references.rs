@@ -1,13 +1,25 @@
-//! Direct references reported by analysis; no operand-text inference or invented data references.
-use kirin_domain::program::Program;
+//! Direct references reported by analysis and pointer values stored in typed
+//! data; no operand-text inference.
+use kirin_domain::{
+    data::{DataType, Scalar},
+    program::Program,
+};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Reference {
     pub source: u64,
     pub target: u64,
-    pub instruction: usize,
+    pub origin: Origin,
+    /// Bytes of the referring object starting at `source`.
+    pub length: u64,
     pub kind: kirin_domain::program::ReferenceKind,
+}
+/// Index of the referring object in its program inventory.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Origin {
+    Instruction(usize),
+    Data(usize),
 }
 
 impl Reference {
@@ -17,13 +29,29 @@ impl Reference {
             ReferenceKind::Read => "Read".into(),
             ReferenceKind::Write => "Write".into(),
             ReferenceKind::Address => "Address".into(),
+            ReferenceKind::Pointer => "Pointer".into(),
             ReferenceKind::Call => "Call".into(),
             ReferenceKind::Branch => "Branch".into(),
             ReferenceKind::ConditionalBranch => "Conditional branch".into(),
-            ReferenceKind::Unknown => format!(
-                "Direct target · {}",
-                program.instructions[self.instruction].mnemonic
-            ),
+            ReferenceKind::Unknown => match self.origin {
+                Origin::Instruction(index) => {
+                    format!("Direct target · {}", program.instructions[index].mnemonic)
+                }
+                Origin::Data(_) => "Direct target".into(),
+            },
+        }
+    }
+    /// Text of the referring object, without symbol substitution.
+    pub fn source_text(&self, program: &Program) -> String {
+        match self.origin {
+            Origin::Instruction(index) => {
+                let instruction = &program.instructions[index];
+                format!("{} {}", instruction.mnemonic, instruction.operands)
+            }
+            Origin::Data(index) => {
+                let data = &program.data[index];
+                format!("{}: {}", data.label, data.kind)
+            }
         }
     }
 }
@@ -43,18 +71,46 @@ impl Index {
                     .iter()
                     .map(|reference| (reference.address, reference.kind)),
             ) {
-                let reference = Reference {
+                index.insert(Reference {
                     source: item.address,
                     target,
-                    instruction,
+                    origin: Origin::Instruction(instruction),
+                    length: item.bytes.len() as u64,
                     kind,
+                });
+            }
+        }
+        // Stored pointers become references only when they point into mapped
+        // memory; null and sentinel words are ordinary values.
+        let size = Scalar::Pointer.size(program.layout);
+        for (position, data) in program.data.iter().enumerate() {
+            let count = match data.kind {
+                DataType::Scalar(Scalar::Pointer) => 1,
+                DataType::Array {
+                    element: Scalar::Pointer,
+                    count,
+                } => u64::from(count),
+                _ => continue,
+            };
+            for element in 0..count {
+                let offset = (element * size) as usize;
+                let Some(target) = data
+                    .bytes
+                    .get(offset..)
+                    .and_then(|bytes| Scalar::Pointer.read(bytes, program.layout))
+                    .filter(|target| {
+                        *target != 0 && program.regions.iter().any(|r| r.contains(*target))
+                    })
+                else {
+                    continue;
                 };
-                index.incoming.entry(target).or_default().push(reference);
-                index
-                    .outgoing
-                    .entry(item.address)
-                    .or_default()
-                    .push(reference);
+                index.insert(Reference {
+                    source: data.address + element * size,
+                    target,
+                    origin: Origin::Data(position),
+                    length: size,
+                    kind: kirin_domain::program::ReferenceKind::Pointer,
+                });
             }
         }
         for references in index.incoming.values_mut() {
@@ -62,15 +118,28 @@ impl Index {
         }
         index
     }
-    /// Distinct destinations from the instruction containing this byte address.
-    pub fn targets(&self, program: &Program, address: u64) -> Vec<Reference> {
-        let Some((source, references)) = self.outgoing.range(..=address).next_back() else {
-            return Vec::new();
-        };
-        let instruction = &program.instructions[references[0].instruction];
-        if address - source >= instruction.bytes.len() as u64 {
-            return Vec::new();
-        }
+    fn insert(&mut self, reference: Reference) {
+        self.incoming
+            .entry(reference.target)
+            .or_default()
+            .push(reference);
+        self.outgoing
+            .entry(reference.source)
+            .or_default()
+            .push(reference);
+    }
+    /// Outgoing references of the object (instruction or pointer element)
+    /// containing this byte address.
+    pub fn containing(&self, address: u64) -> &[Reference] {
+        self.outgoing
+            .range(..=address)
+            .next_back()
+            .filter(|(source, references)| address - **source < references[0].length)
+            .map_or(&[], |(_, references)| references.as_slice())
+    }
+    /// Distinct destinations from the object containing this byte address.
+    pub fn targets(&self, _program: &Program, address: u64) -> Vec<Reference> {
+        let references = self.containing(address);
         let mut seen = std::collections::BTreeSet::new();
         references
             .iter()
@@ -97,10 +166,12 @@ mod tests {
             MemoryReference {
                 address: 0x2000,
                 kind: ReferenceKind::Read,
+                size: 0,
             },
             MemoryReference {
                 address: 0x2000,
                 kind: ReferenceKind::Write,
+                size: 0,
             },
         ];
         let index = Index::new(&program);

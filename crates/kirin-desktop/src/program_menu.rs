@@ -303,5 +303,48 @@ pub fn build(
             },
         ));
     }
-    menu
+    let define_context = context.clone();
+    menu.submenu(
+        if ready {
+            "Define data"
+        } else {
+            "Define data (annotations unavailable)"
+        },
+        window,
+        cx,
+        move |mut menu, _, _| {
+            use kirin_domain::data::{DataType, Encoding, Scalar};
+            for (label, kind) in [
+                ("Byte (u8)", DataType::Scalar(Scalar::Unsigned(1))),
+                ("Word (u16)", DataType::Scalar(Scalar::Unsigned(2))),
+                ("Dword (u32)", DataType::Scalar(Scalar::Unsigned(4))),
+                ("Qword (u64)", DataType::Scalar(Scalar::Unsigned(8))),
+                ("Pointer", DataType::Scalar(Scalar::Pointer)),
+                ("String", DataType::String(Encoding::Ascii)),
+                ("UTF-16 string", DataType::String(Encoding::Utf16)),
+            ] {
+                let context = define_context.clone();
+                menu = menu.item(PopupMenuItem::new(label).disabled(!ready).on_click(
+                    move |_, window, cx| {
+                        crate::classification_form::define(context.clone(), kind, window, cx);
+                    },
+                ));
+            }
+            let context = define_context.clone();
+            menu.separator()
+                .item(PopupMenuItem::new("Other type…").disabled(!ready).on_click(
+                    move |_, window, cx| {
+                        crate::classification_form::open(
+                            context.clone(),
+                            Some(kirin_application::knowledge::Classification::Data(
+                                DataType::Scalar(Scalar::Unsigned(4)),
+                            )),
+                            None,
+                            window,
+                            cx,
+                        );
+                    },
+                ))
+        },
+    )
 }

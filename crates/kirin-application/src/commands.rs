@@ -75,6 +75,7 @@ pub const MENUS: &[Menu] = &[
         title: "Analysis",
         commands: &[
             "kirin.disassemble",
+            "kirin.define-data",
             "kirin.undefine",
             "kirin.restore-classification",
             "",
@@ -122,6 +123,13 @@ pub fn builtins() -> Registry {
             "kirin.disassemble",
             "Disassemble range",
             "Interpret a hexadecimal address range as code",
+            None,
+            Some("knowledge"),
+        ),
+        (
+            "kirin.define-data",
+            "Define data",
+            "Interpret bytes as integers, pointers, strings or arrays",
             None,
             Some("knowledge"),
         ),

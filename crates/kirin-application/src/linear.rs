@@ -60,7 +60,19 @@ pub fn width_hint(
     let data = program
         .data
         .iter()
-        .map(|d| symbol + 2 + columns(&d.display))
+        .map(|d| {
+            symbol
+                + 2
+                + match d.kind {
+                    kirin_domain::data::DataType::Array { element, .. } => {
+                        array_row_columns(element, program.layout)
+                    }
+                    kirin_domain::data::DataType::Scalar(kirin_domain::data::Scalar::Pointer) => {
+                        columns(&d.display) + symbol + 4
+                    }
+                    _ => columns(&d.display),
+                }
+        })
         .max()
         .unwrap_or(0);
     let references = program
@@ -78,6 +90,39 @@ pub fn width_hint(
         raw_rows: listing
             .runs()
             .any(|(_, _, kind)| matches!(kind, ListingKind::Undefined | ListingKind::Unmapped)),
+    }
+}
+
+/// Widest text of one array row, without rendering every element.
+fn array_row_columns(
+    element: kirin_domain::data::Scalar,
+    layout: kirin_domain::data::DataLayout,
+) -> usize {
+    use kirin_domain::data::Scalar;
+    let size = element.size(layout) as usize;
+    let value = match element {
+        Scalar::Unsigned(_) | Scalar::Pointer => 2 + 2 * size,
+        Scalar::Signed(_) => [4, 6, 11, 20][size.trailing_zeros().min(3) as usize],
+        Scalar::Float(_) => 24,
+    };
+    let per_row = element.per_row(layout) as usize;
+    6 + per_row * (value + 2)
+}
+
+/// Data row text. A pointer into mapped memory also names its destination.
+pub fn data_text(
+    program: &Program,
+    knowledge: Option<&Knowledge>,
+    display: &str,
+    target: Option<u64>,
+) -> String {
+    // Null is a sentinel even when an image maps its headers at zero.
+    match target.filter(|t| *t != 0 && program.regions.iter().any(|r| r.contains(*t))) {
+        Some(target) => format!(
+            "{display}  ; → {}",
+            crate::symbols::destination(program, knowledge, target)
+        ),
+        None => display.to_owned(),
     }
 }
 
@@ -123,8 +168,17 @@ pub fn selection_parts(
             "{mnemonic:<10} {}",
             crate::symbols::operands(program, knowledge, operands, *target)
         ),
-        Row::Data { label, display, .. } => {
-            crate::assembly::data(name.unwrap_or(label), display).text
+        Row::Data {
+            label,
+            display,
+            target,
+            ..
+        } => {
+            crate::assembly::data(
+                name.unwrap_or(label),
+                &data_text(program, knowledge, display, *target),
+            )
+            .text
         }
         Row::Undefined { start, end } => {
             let bytes = crate::bytes::row(program, *start, end - start);

@@ -1,5 +1,8 @@
 //! Immutable analysis snapshots. Addresses are virtual addresses in one named space.
-use crate::Location;
+use crate::{
+    Location,
+    data::{DataLayout, DataType, Scalar},
+};
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
 
@@ -47,11 +50,16 @@ pub enum ReferenceKind {
     Write,
     /// An address is formed without dereferencing its contents.
     Address,
+    /// Defined data stores the address as a pointer value.
+    Pointer,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemoryReference {
     pub address: u64,
     pub kind: ReferenceKind,
+    /// Bytes accessed; zero when unknown or when only an address is formed.
+    #[serde(default)]
+    pub size: u8,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Instruction {
@@ -90,6 +98,8 @@ pub struct DefinedData {
     pub bytes: Vec<u8>,
     pub label: String,
     pub display: String,
+    #[serde(default)]
+    pub kind: DataType,
 }
 /// Alternative loader description. Analysis facts in Program belong only to its
 /// primary address space; overlays preserve inspectable bytes without rebinding them.
@@ -108,6 +118,9 @@ pub struct Program {
     pub name: String,
     pub address_space: String,
     pub architecture: String,
+    /// Pointer width and byte order used to interpret data.
+    #[serde(default)]
+    pub layout: DataLayout,
     pub revision: u64,
     /// Primary ranges whose backing differs from the original loader mapping.
     #[serde(default)]
@@ -117,6 +130,8 @@ pub struct Program {
     pub overlays: Vec<MemoryOverlay>,
     #[serde(default)]
     pub memory: Vec<MemoryBlock>,
+    #[serde(default)]
+    pub evidence: crate::data::DataEvidence,
     pub functions: Vec<Function>,
     pub instructions: Vec<Instruction>,
     pub data: Vec<DefinedData>,
@@ -139,6 +154,8 @@ pub enum Row {
         length: u64,
         label: String,
         display: String,
+        /// Value of a pointer item; it may not be a mapped address.
+        target: Option<u64>,
     },
     Undefined {
         start: u64,
@@ -176,7 +193,19 @@ impl Row {
 #[derive(Clone, Debug)]
 enum Span {
     Single(Row),
-    Undefined { start: u64, length: u64 },
+    Undefined {
+        start: u64,
+        length: u64,
+    },
+    /// Elements are rendered per visible row instead of once per element.
+    Array {
+        address: u64,
+        label: String,
+        element: Scalar,
+        count: u64,
+        layout: DataLayout,
+        bytes: std::sync::Arc<[u8]>,
+    },
 }
 
 /// Sort lightweight references; allocate display rows only when publishing spans.
@@ -197,7 +226,26 @@ impl ListingObject<'_> {
             Self::Data(value) => value.bytes.len() as u64,
         }
     }
-    fn row(self) -> Row {
+    fn span(self, layout: DataLayout) -> Span {
+        match self {
+            Self::Data(DefinedData {
+                address,
+                bytes,
+                label,
+                kind: DataType::Array { element, count },
+                ..
+            }) => Span::Array {
+                address: *address,
+                label: label.clone(),
+                element: *element,
+                count: (*count).into(),
+                layout,
+                bytes: bytes.as_slice().into(),
+            },
+            object => Span::Single(object.row(layout)),
+        }
+    }
+    fn row(self, layout: DataLayout) -> Row {
         match self {
             Self::Instruction(value) => Row::Instruction {
                 address: value.address,
@@ -211,6 +259,10 @@ impl ListingObject<'_> {
                 length: value.bytes.len() as u64,
                 label: value.label.clone(),
                 display: value.display.clone(),
+                target: match value.kind {
+                    DataType::Scalar(Scalar::Pointer) => Scalar::Pointer.read(&value.bytes, layout),
+                    _ => None,
+                },
             },
         }
     }
@@ -220,17 +272,54 @@ impl Span {
         match self {
             Self::Single(row) => row.address(),
             Self::Undefined { start, .. } => *start,
+            Self::Array { address, .. } => *address,
         }
     }
     fn rows(&self) -> u64 {
         match self {
             Self::Single(_) => 1,
             Self::Undefined { length, .. } => length.div_ceil(16),
+            Self::Array {
+                element,
+                count,
+                layout,
+                ..
+            } => count.div_ceil(element.per_row(*layout)),
         }
     }
     fn row(&self, offset: u64) -> Row {
         match self {
             Self::Single(row) => row.clone(),
+            Self::Array {
+                address,
+                label,
+                element,
+                count,
+                layout,
+                bytes,
+            } => {
+                let size = element.size(*layout);
+                let first = offset * element.per_row(*layout);
+                let shown = element.per_row(*layout).min(count - first);
+                let bytes = &bytes[(first * size) as usize..((first + shown) * size) as usize];
+                let values: Vec<_> = bytes
+                    .chunks_exact(size as usize)
+                    .map(|bytes| element.value_text(bytes, *layout))
+                    .collect();
+                Row::Data {
+                    address: address + first * size,
+                    length: shown * size,
+                    label: if first == 0 {
+                        label.clone()
+                    } else {
+                        format!("[{first}]")
+                    },
+                    display: format!("{element} {}", values.join(", ")),
+                    target: (*element == Scalar::Pointer)
+                        .then(|| element.read(bytes, *layout))
+                        .flatten(),
+                }
+            }
             Self::Undefined { start, length } => Row::Undefined {
                 start: start + offset * 16,
                 end: (start + offset * 16).saturating_add(16).min(start + length),
@@ -258,6 +347,7 @@ impl Listing {
         self.spans.iter().map(|(start, span)| {
             let kind = match span {
                 Span::Undefined { .. } => ListingKind::Undefined,
+                Span::Array { .. } => ListingKind::Data,
                 Span::Single(row) => match row {
                     Row::Function { .. } => ListingKind::Function,
                     Row::Instruction { .. } => ListingKind::Instruction,
@@ -312,6 +402,15 @@ impl Listing {
         match span {
             Span::Undefined { start, length } if address - start < *length => {
                 Some(index + (address - start) / 16)
+            }
+            Span::Array {
+                address: start,
+                element,
+                count,
+                layout,
+                ..
+            } if address - start < count * element.size(*layout) => {
+                Some(index + (address - start) / (element.per_row(*layout) * element.size(*layout)))
             }
             Span::Single(Row::Unmapped { .. }) => None,
             Span::Single(row) if row.address() == address => Some(*index),
@@ -368,6 +467,37 @@ impl Program {
                         .copied()
                 })
             })
+    }
+
+    /// Copy a mapped range, including loader-defined zero fill. `None` when any
+    /// byte is unmapped or has no retained backing.
+    pub fn read(&self, range: Range<u64>) -> Option<Vec<u8>> {
+        let mut result =
+            Vec::with_capacity(usize::try_from(range.end.checked_sub(range.start)?).ok()?);
+        let mut cursor = range.start;
+        let mut index = self
+            .memory
+            .partition_point(|block| block.start <= cursor)
+            .checked_sub(1)?;
+        while cursor < range.end {
+            let block = self.memory.get(index)?;
+            let offset = cursor
+                .checked_sub(block.start)
+                .filter(|o| *o < block.length)?;
+            let end = range.end.min(block.start + block.length);
+            let stored = usize::try_from(offset).ok()?.min(block.bytes.len());
+            let stored_end = usize::try_from(end - block.start)
+                .ok()?
+                .min(block.bytes.len());
+            result.extend_from_slice(&block.bytes[stored..stored_end]);
+            result.resize(
+                result.len() + (end - cursor) as usize - (stored_end - stored),
+                0,
+            );
+            cursor = end;
+            index += 1;
+        }
+        Some(result)
     }
 
     pub fn location(&self, address: u64) -> Location {
@@ -473,6 +603,11 @@ impl Program {
             if data.bytes.is_empty() {
                 return Err("Empty data object");
             }
+            if let DataType::Array { .. } = data.kind
+                && data.kind.unit(self.layout) != Some(data.bytes.len() as u64)
+            {
+                return Err("Array data does not match its type");
+            }
             objects.push(ListingObject::Data(data));
         }
         objects.sort_unstable_by_key(ListingObject::address);
@@ -522,7 +657,7 @@ impl Program {
                         name: function.name.clone(),
                     }));
                 }
-                listing.push(Span::Single(object.row()));
+                listing.push(object.span(self.layout));
                 cursor = next;
                 object_end = next;
             }
@@ -559,9 +694,11 @@ pub fn sample() -> Program {
         name: "Sample program".into(),
         address_space: "ram".into(),
         architecture: "x86-64 (fixture)".into(),
+        layout: DataLayout::default(),
         revision: 1,
         analysis_exclusions: vec![],
         memory: vec![],
+        evidence: Default::default(),
         overlays: vec![],
         regions: vec![
             Region {
@@ -652,6 +789,7 @@ pub fn sample() -> Program {
             bytes: b"Hello, Kirin!\0".to_vec(),
             label: "greeting".into(),
             display: "\"Hello, Kirin!\"".into(),
+            kind: DataType::default(),
         }],
     }
 }

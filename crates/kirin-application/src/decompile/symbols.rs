@@ -194,6 +194,7 @@ mod tests {
         instruction.memory_references.push(MemoryReference {
             address: 0x2000,
             kind: ReferenceKind::Read,
+            size: 0,
         });
         let path = std::env::temp_dir().join(format!(
             "kirin-symbol-fields-{}-{}.kirin",

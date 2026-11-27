@@ -56,8 +56,18 @@ pub(crate) fn inspect(path: &Path, bytes: &[u8], raw: &RawImage) -> Result<(Prog
                 .into_owned(),
             address_space: "ram".into(),
             architecture: architecture.into(),
+            // Language identifiers are `processor:endian:bits:variant:compiler`.
+            layout: kirin_domain::data::DataLayout {
+                pointer_bytes: if target.split(':').nth(2) == Some("64") {
+                    8
+                } else {
+                    4
+                },
+                big_endian: target.split(':').nth(1) == Some("BE"),
+            },
             revision: 1,
             analysis_exclusions: vec![],
+            evidence: Default::default(),
             overlays: vec![],
             regions: vec![Region {
                 name: raw.block_name.clone(),

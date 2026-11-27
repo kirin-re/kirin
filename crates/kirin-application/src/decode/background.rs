@@ -31,6 +31,8 @@ pub struct BackgroundAnalysis {
     queue: Arc<Mutex<Queue>>,
     session: Arc<Mutex<Option<kirin_kuna::DecodeSession>>>,
     cancel: kirin_kuna::Cancellation,
+    /// Data inference rescans every instruction reference; bound how often.
+    inferred: Arc<Mutex<Option<Instant>>>,
 }
 #[derive(Clone, Copy, Default)]
 pub struct Progress {
@@ -201,7 +203,7 @@ impl BackgroundAnalysis {
             session.verify(baseline).map_err(|e| e.to_string())?;
         }
         if initializing
-            && program.data.is_empty()
+            && program.evidence.strings.is_empty()
             && let Err(error) = session
                 .as_ref()
                 .unwrap()
@@ -289,6 +291,17 @@ impl BackgroundAnalysis {
             session.verify(baseline).map_err(|e| e.to_string())?;
         }
         let changed = program.revision != baseline.revision;
+        if changed {
+            let finished = self.queue.lock().unwrap().pending.is_empty();
+            let mut inferred = self.inferred.lock().unwrap();
+            if initializing
+                || finished
+                || inferred.is_none_or(|at| at.elapsed() >= Duration::from_secs(2))
+            {
+                crate::data_analysis::infer(&mut program);
+                *inferred = Some(Instant::now());
+            }
+        }
         let snapshot_started = Instant::now();
         let view = ProgramView::new(program).map_err(str::to_owned)?;
         let snapshot_seconds = snapshot_started.elapsed().as_secs_f64();

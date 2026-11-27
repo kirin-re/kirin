@@ -12,7 +12,8 @@ use kirin_application::{
     context::ProgramContext,
     knowledge::{Classification, Knowledge},
 };
-use std::sync::Arc;
+use kirin_domain::data::DataType;
+use std::{ops::Range, sync::Arc};
 struct Form {
     context: ProgramContext,
     document: Arc<Knowledge>,
@@ -20,6 +21,10 @@ struct Form {
     kind: Option<Classification>,
     start: Entity<InputState>,
     end: Entity<InputState>,
+    /// Present when defining data. Without a range selection the item's own
+    /// size (or a string's terminator) determines the end address.
+    data_type: Option<Entity<InputState>>,
+    explicit_end: bool,
     ranges: Option<Vec<std::ops::Range<u64>>>,
     busy: bool,
     error: Option<String>,
@@ -71,6 +76,27 @@ pub fn open(
         kirin_domain::Selection::Ranges { .. } => context.selection.byte_ranges(),
         _ => None,
     };
+    let data_type = match kind {
+        Some(Classification::Data(default)) => {
+            let existing = context
+                .program
+                .data
+                .iter()
+                .find(|d| d.address == address)
+                .map_or(default, |d| d.kind);
+            Some(cx.new(|cx| {
+                InputState::new(window, cx)
+                    .default_value(existing.to_string())
+                    .placeholder("u32, ptr, string, utf16, u8[16]…")
+            }))
+        }
+        _ => None,
+    };
+    let explicit_end = data_type.is_none() || context.selection.is_range();
+    let submit_fields: Vec<_> = [Some(start.clone()), Some(end.clone()), data_type.clone()]
+        .into_iter()
+        .flatten()
+        .collect();
     let form = cx.new(|_| Form {
         context,
         document,
@@ -78,22 +104,42 @@ pub fn open(
         kind,
         start,
         end,
+        data_type,
+        explicit_end,
         ranges,
         busy: false,
         error: None,
     });
+    for field in submit_fields {
+        let form = form.clone();
+        window
+            .subscribe(&field, cx, move |_, event, window, cx| {
+                if matches!(
+                    event,
+                    gpui_kit::component::input::InputEvent::PressEnter { .. }
+                ) {
+                    form.update(cx, |form, cx| form.submit(window, cx));
+                }
+            })
+            .detach();
+    }
     let first = std::cell::Cell::new(true);
     window.open_dialog(cx, move |dialog, window, cx| {
-        if first.replace(false) && form.read(cx).ranges.is_none() {
-            form.read(cx)
-                .start
+        if first.replace(false) {
+            let form = form.read(cx);
+            let field = form
+                .data_type
                 .clone()
-                .update(cx, |field, cx| field.focus(window, cx));
+                .or_else(|| form.ranges.is_none().then(|| form.start.clone()));
+            if let Some(field) = field {
+                field.update(cx, |field, cx| field.focus(window, cx));
+            }
         }
         dialog
             .title(match kind {
                 Some(Classification::Code) => "Disassemble range",
                 Some(Classification::Undefined) => "Undefine range",
+                Some(Classification::Data(_)) => "Define data",
                 None => "Restore automatic classification",
             })
             .keyboard(!form.read(cx).busy)
@@ -122,8 +168,33 @@ impl Form {
             let value = value.trim().strip_prefix("0x").unwrap_or(value.trim());
             u64::from_str_radix(value, 16).map_err(|_| "Enter hexadecimal addresses".to_owned())
         };
+        let kind = match &self.data_type {
+            Some(field) => match field.read(cx).value().parse::<DataType>() {
+                Ok(data) => Some(Classification::Data(data)),
+                Err(error) => {
+                    self.error = Some(error);
+                    cx.notify();
+                    return;
+                }
+            },
+            None => self.kind,
+        };
         let ranges = if let Some(ranges) = &self.ranges {
             ranges.clone()
+        } else if !self.explicit_end
+            && let Some(Classification::Data(data)) = kind
+        {
+            let range = parse(&self.start).and_then(|start| {
+                kirin_application::classification::item_range(&self.context.program, start, data)
+            });
+            match range {
+                Ok(range) => vec![range],
+                Err(error) => {
+                    self.error = Some(error);
+                    cx.notify();
+                    return;
+                }
+            }
         } else {
             let range = match (parse(&self.start), parse(&self.end)) {
                 (Ok(start), Ok(end)) if start < end => start..end,
@@ -140,30 +211,15 @@ impl Form {
         let document = self.document.clone();
         let program = self.context.program.clone();
         let source = self.source.clone();
-        let kind = self.kind;
         self.busy = true;
         self.error = None;
         panel_hub::hub(cx).update(cx, |hub, cx| {
             hub.knowledge.get_mut(&image).unwrap().busy = true;
             cx.notify();
         });
-        let work = cx.background_executor().spawn(async move {
-            for range in &ranges {
-                if kind == Some(Classification::Code) {
-                    let source = source
-                        .as_deref()
-                        .ok_or("Disassembly requires the original binary")?;
-                    kirin_application::classification::validate_decode(
-                        source,
-                        &program,
-                        range.clone(),
-                    )?;
-                } else if kind == Some(Classification::Undefined) {
-                    kirin_application::classification::validate_undefine(&program, range.clone())?;
-                }
-            }
-            document.classify_ranges(document.revision(), &program, &ranges, kind)
-        });
+        let work = cx
+            .background_executor()
+            .spawn(async move { apply(&document, &program, source.as_deref(), &ranges, kind) });
         cx.spawn_in(window, async move |this, cx| {
             let result = work.await;
             let _ = cx.update(|window, cx| {
@@ -182,12 +238,103 @@ impl Form {
         cx.notify();
     }
 }
+fn apply(
+    document: &Knowledge,
+    program: &kirin_domain::program::Program,
+    source: Option<&std::path::Path>,
+    ranges: &[Range<u64>],
+    kind: Option<Classification>,
+) -> Result<Knowledge, String> {
+    for range in ranges {
+        match kind {
+            Some(Classification::Code) => {
+                let source = source.ok_or("Disassembly requires the original binary")?;
+                kirin_application::classification::validate_decode(source, program, range.clone())?;
+            }
+            Some(Classification::Undefined | Classification::Data(_)) => {
+                kirin_application::classification::validate_undefine(program, range.clone())?;
+            }
+            None => {}
+        }
+    }
+    document.classify_ranges(document.revision(), program, ranges, kind)
+}
+
+/// Define data immediately: each selected range is tiled with the type, or
+/// without a range selection one item is placed at the selected address.
+pub fn define(context: ProgramContext, kind: DataType, window: &mut Window, cx: &mut App) {
+    let image = context.program.image.clone();
+    if !knowledge_ui::ready(&image, cx) {
+        window.push_notification("Project knowledge is busy or unavailable.", cx);
+        return;
+    }
+    let Some(document) = knowledge_ui::snapshot(&image, cx) else {
+        return;
+    };
+    let ranges = match context.selection.byte_ranges() {
+        Some(ranges) => Ok(ranges),
+        None => {
+            kirin_application::classification::item_range(&context.program, context.address(), kind)
+                .map(|range| vec![range])
+        }
+    };
+    let ranges = match ranges {
+        Ok(ranges) => ranges,
+        Err(error) => {
+            window.push_notification(error, cx);
+            return;
+        }
+    };
+    panel_hub::hub(cx).update(cx, |hub, cx| {
+        hub.knowledge.get_mut(&image).unwrap().busy = true;
+        cx.notify();
+    });
+    let program = context.program.clone();
+    let work = cx.background_executor().spawn(async move {
+        apply(
+            &document,
+            &program,
+            None,
+            &ranges,
+            Some(Classification::Data(kind)),
+        )
+    });
+    window
+        .spawn(cx, async move |cx| {
+            let result = work.await;
+            let _ = cx.update(|window, cx| {
+                if let Some(error) = knowledge_ui::finish(&image, result, false, cx) {
+                    window.push_notification(error, cx);
+                }
+            });
+        })
+        .detach();
+}
+
 impl Render for Form {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .flex()
             .flex_col()
             .gap_3()
+            .children(self.data_type.as_ref().map(|field| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(div().text_sm().child("Type"))
+                    .child(Input::new(field).disabled(self.busy))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(if self.explicit_end || self.ranges.is_some() {
+                                "Items of this type fill the range. A string fills it as one item."
+                            } else {
+                                "Defines one item. A string extends through its terminator."
+                            }),
+                    )
+            }))
             .children(if let Some(ranges) = &self.ranges {
                 let bytes = self.context.selection.byte_len().unwrap_or(0);
                 vec![
@@ -219,12 +366,23 @@ impl Render for Form {
                     Input::new(&self.start)
                         .disabled(self.busy)
                         .into_any_element(),
-                    div()
-                        .text_sm()
-                        .child("End address, exclusive (hex)")
-                        .into_any_element(),
-                    Input::new(&self.end).disabled(self.busy).into_any_element(),
                 ]
+                .into_iter()
+                .chain(
+                    self.explicit_end
+                        .then(|| {
+                            [
+                                div()
+                                    .text_sm()
+                                    .child("End address, exclusive (hex)")
+                                    .into_any_element(),
+                                Input::new(&self.end).disabled(self.busy).into_any_element(),
+                            ]
+                        })
+                        .into_iter()
+                        .flatten(),
+                )
+                .collect()
             })
             .child(
                 div()

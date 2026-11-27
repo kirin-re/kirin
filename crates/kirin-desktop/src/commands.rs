@@ -337,6 +337,7 @@ impl Workspace {
             | "kirin.goto"
             | "kirin.retry-decoding"
             | "kirin.disassemble"
+            | "kirin.define-data"
             | "kirin.undefine"
             | "kirin.restore-classification" => {
                 let hub = panel_hub::hub(cx).read(cx);
@@ -360,9 +361,19 @@ impl Workspace {
                         }
                         if matches!(
                             id,
-                            "kirin.disassemble" | "kirin.undefine" | "kirin.restore-classification"
+                            "kirin.disassemble"
+                                | "kirin.define-data"
+                                | "kirin.undefine"
+                                | "kirin.restore-classification"
                         ) {
                             let kind = match id {
+                                "kirin.define-data" => {
+                                    Some(kirin_application::knowledge::Classification::Data(
+                                        kirin_domain::data::DataType::Scalar(
+                                            kirin_domain::data::Scalar::Unsigned(4),
+                                        ),
+                                    ))
+                                }
                                 "kirin.disassemble" => {
                                     Some(kirin_application::knowledge::Classification::Code)
                                 }

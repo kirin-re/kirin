@@ -58,6 +58,8 @@ pub struct Op {
 pub struct Varnode {
     pub space: String,
     pub offset: u64,
+    #[serde(default)]
+    pub size: u64,
 }
 impl Instruction {
     /// Explicit RAM varnodes are memory accesses. Constants are not assumed to be pointers.
@@ -66,7 +68,21 @@ impl Instruction {
         architecture: &str,
     ) -> Vec<kirin_domain::program::MemoryReference> {
         use kirin_domain::program::{MemoryReference, ReferenceKind};
-        let mut references = Vec::new();
+        let mut references: Vec<MemoryReference> = Vec::new();
+        let mut push = |address: u64, kind: ReferenceKind, size: u64| {
+            let size = u8::try_from(size).unwrap_or(0);
+            match references
+                .iter_mut()
+                .find(|r| r.address == address && r.kind == kind)
+            {
+                Some(existing) => existing.size = existing.size.max(size),
+                None => references.push(MemoryReference {
+                    address,
+                    kind,
+                    size,
+                }),
+            }
+        };
         for op in &self.ops {
             // x86 LEA forms an address. Use the lifted constant, not the display
             // operand or a scalar immediate from an unrelated instruction.
@@ -80,37 +96,19 @@ impl Instruction {
                 && let [input] = op.inputs.as_slice()
                 && input.space == "const"
             {
-                let reference = MemoryReference {
-                    address: input.offset,
-                    kind: ReferenceKind::Address,
-                };
-                if !references.contains(&reference) {
-                    references.push(reference);
-                }
+                push(input.offset, ReferenceKind::Address, 0);
             }
             for (index, input) in op.inputs.iter().enumerate() {
                 let control_target =
                     index == 0 && matches!(op.opcode.as_str(), "CALL" | "BRANCH" | "CBRANCH");
                 if input.space == "ram" && !control_target {
-                    let reference = MemoryReference {
-                        address: input.offset,
-                        kind: ReferenceKind::Read,
-                    };
-                    if !references.contains(&reference) {
-                        references.push(reference);
-                    }
+                    push(input.offset, ReferenceKind::Read, input.size);
                 }
             }
             if let Some(output) = &op.output
                 && output.space == "ram"
             {
-                let reference = MemoryReference {
-                    address: output.offset,
-                    kind: ReferenceKind::Write,
-                };
-                if !references.contains(&reference) {
-                    references.push(reference);
-                }
+                push(output.offset, ReferenceKind::Write, output.size);
             }
         }
         references
@@ -151,8 +149,11 @@ pub struct Strings {
 #[derive(Deserialize)]
 pub struct StringEntry {
     pub address: u64,
-    pub text: String,
     pub byte_length: u64,
+    #[serde(default)]
+    pub encoding: String,
+    #[serde(default)]
+    pub nul_terminated: bool,
 }
 
 #[cfg(test)]
@@ -166,8 +167,8 @@ mod tests {
             "ops":[
                 {"opcode":"COPY","inputs":[{"space":"const","offset":8192}],"output":{"space":"register","offset":0}},
                 {"opcode":"CALL","inputs":[{"space":"ram","offset":12288}]},
-                {"opcode":"COPY","inputs":[{"space":"ram","offset":8192}],"output":{"space":"register","offset":0}},
-                {"opcode":"INT_ADD","inputs":[{"space":"ram","offset":8192},{"space":"const","offset":1}],"output":{"space":"ram","offset":8192}}
+                {"opcode":"COPY","inputs":[{"space":"ram","offset":8192,"size":2}],"output":{"space":"register","offset":0}},
+                {"opcode":"INT_ADD","inputs":[{"space":"ram","offset":8192,"size":4},{"space":"const","offset":1}],"output":{"space":"ram","offset":8192,"size":4}}
             ]
         })).unwrap();
         assert_eq!(
@@ -175,11 +176,13 @@ mod tests {
             vec![
                 MemoryReference {
                     address: 8192,
-                    kind: ReferenceKind::Read
+                    kind: ReferenceKind::Read,
+                    size: 4,
                 },
                 MemoryReference {
                     address: 8192,
-                    kind: ReferenceKind::Write
+                    kind: ReferenceKind::Write,
+                    size: 4,
                 },
             ]
         );

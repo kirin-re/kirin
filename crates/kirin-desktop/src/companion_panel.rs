@@ -1,3 +1,4 @@
+mod rename;
 use crate::panel_hub;
 use gpui_kit::component::{
     ActiveTheme, Disableable, Icon, IconName, Selectable, Sizable,
@@ -37,6 +38,7 @@ pub struct CompanionPanel {
     loading: bool,
     references_tab: bool,
     group_scroll: BTreeMap<Category, UniformListScrollHandle>,
+    renaming: Option<rename::InlineRename>,
 }
 impl CompanionPanel {
     pub fn new(role: Companion, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -77,6 +79,7 @@ impl CompanionPanel {
             loading: false,
             references_tab: false,
             group_scroll: BTreeMap::new(),
+            renaming: None,
             role,
             state: BoundContext::default(),
             focus: cx.focus_handle(),
@@ -293,6 +296,11 @@ impl CompanionPanel {
                 let rows = self.rows.clone();
                 let menu_context = self.state.retained.clone();
                 let weak = cx.entity().downgrade();
+                let renaming = self
+                    .renaming
+                    .as_ref()
+                    .filter(|r| r.category == category)
+                    .map(|r| (r.address, r.input.clone(), r.busy));
                 let scroll = self.group_scroll.entry(category).or_default();
                 section = section.flex_1().max_h(px(24. + count as f32 * 24.))
                     .child(div().id(("explorer-scroll", section_index)).relative().flex_1().min_h_0().pr_3().overflow_hidden().child(
@@ -303,6 +311,32 @@ impl CompanionPanel {
                                 let address = row.address.expect("section entries have addresses");
                                 let function = row.category == Category::Functions;
                                 let weak = weak.clone();
+                                if let Some((_, input, busy)) =
+                                    renaming.as_ref().filter(|(editing, ..)| *editing == address)
+                                {
+                                    let weak = weak.clone();
+                                    return div()
+                                        .id(("inventory-rename", index))
+                                        .h(px(24.))
+                                        .w_full()
+                                        .flex()
+                                        .items_center()
+                                        .on_action(move |_: &gpui_kit::component::input::Escape, window, cx| {
+                                            let _ = weak.update(cx, |this, cx| this.cancel_rename(window, cx));
+                                        })
+                                        .child(
+                                            Input::new(input)
+                                                .xsmall()
+                                                .w_full()
+                                                .font_family("Noto Sans Mono")
+                                                .disabled(*busy),
+                                        )
+                                        .into_any_element();
+                                }
+                                let renamable = !source_closed
+                                    && matches!(row.category, Category::Functions | Category::Data);
+                                let category = row.category;
+                                let rename_view = weak.clone();
                                 let button = Button::new(("inventory", index))
                                     .accessibility_label(format!("Go to {} at 0x{address:x}{}", row.label,
                                         if row.contains(selected) { ", contains current selection" } else { "" }))
@@ -316,14 +350,30 @@ impl CompanionPanel {
                                         .child(div().flex_shrink_0().font_family("Noto Sans Mono").text_xs()
                                             .text_color(cx.theme().muted_foreground).child(format!("{address:x}"))))
                                     .tooltip(if source_closed { "Source closed; reconnect this panel to navigate.".to_owned() } else { row.detail.clone() })
-                                    .on_click(move |_, _, cx| { let _ = weak.update(cx, |this, cx| this.navigate(address, function, cx)); });
+                                    .on_click(move |event, window, cx| {
+                                        let _ = weak.update(cx, |this, cx| {
+                                            if renamable && event.click_count() >= 2 {
+                                                this.start_rename(category, address, window, cx);
+                                            } else {
+                                                this.navigate(address, function, cx);
+                                            }
+                                        });
+                                    });
                                 let menu_context = menu_context.clone();
                                 div().id(("inventory-context", index)).h(px(24.)).child(button)
                                     .context_menu(move |menu, _, cx| {
+                                        let rename = renamable.then(|| {
+                                            let view = rename_view.clone();
+                                            std::rc::Rc::new(move |window: &mut Window, cx: &mut App| {
+                                                let _ = view.update(cx, |this, cx| {
+                                                    this.start_rename(category, address, window, cx)
+                                                });
+                                            }) as crate::location_menu::InlineRename
+                                        });
                                         if let Some(context) = &menu_context {
-                                            crate::location_menu::build(context.clone(), address, function, menu, cx)
+                                            crate::location_menu::build(context.clone(), address, function, rename, menu, cx)
                                         } else { menu }
-                                    })
+                                    }).into_any_element()
                             }).collect::<Vec<_>>()
                         }).track_scroll(scroll).size_full()
                     ).vertical_scrollbar(scroll));
@@ -657,6 +707,7 @@ impl Render for CompanionPanel {
                                                 row_context.clone(),
                                                 destination,
                                                 false,
+                                                None,
                                                 menu,
                                                 cx,
                                             )
@@ -680,6 +731,7 @@ impl Render for CompanionPanel {
                                 selection_context.clone(),
                                 address,
                                 false,
+                                None,
                                 menu,
                                 cx,
                             )

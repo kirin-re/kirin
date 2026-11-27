@@ -61,9 +61,10 @@ impl OpenRequest {
             crate::knowledge::Knowledge::load(&cached.program, Some(&cached.source))?;
             return Ok(cached);
         }
-        let result = kirin_kuna::Kuna::discover()
+        let mut result = kirin_kuna::Kuna::discover()
             .analyze_raw(path, raw, &self.cancellation)
             .map_err(|e| e.to_string())?;
+        crate::data_analysis::infer(&mut result.program);
         let mut opened = OpenedProgram {
             program: result.program,
             source: result.input,
@@ -109,9 +110,10 @@ impl OpenRequest {
             cached.source = path.canonicalize().map_err(|e| e.to_string())?;
             return Ok(cached);
         }
-        let result = kirin_kuna::Kuna::discover()
+        let mut result = kirin_kuna::Kuna::discover()
             .analyze_initial(path, &self.cancellation)
             .map_err(|e| e.to_string())?;
+        crate::data_analysis::infer(&mut result.program);
         let mut opened = OpenedProgram {
             program: result.program,
             source: result.input,
@@ -139,7 +141,7 @@ fn cache_path(image: &str) -> Result<PathBuf, String> {
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))
         .unwrap_or_else(std::env::temp_dir);
-    Ok(base.join("kirin/analysis-v2").join(format!("{hash}.json")))
+    Ok(base.join("kirin/analysis-v4").join(format!("{hash}.json")))
 }
 pub fn restore(image: &str) -> Result<OpenedProgram, String> {
     match restore_at(image, None) {

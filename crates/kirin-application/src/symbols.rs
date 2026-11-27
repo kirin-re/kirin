@@ -158,6 +158,7 @@ mod tests {
         instruction.memory_references = vec![MemoryReference {
             address: 0x2000,
             kind: ReferenceKind::Read,
+            size: 0,
         }];
         assert!(reference_ranges(&program, None, &instruction, &render(&instruction)).is_empty());
         instruction.operands = "rax, [0x2000] ; 0x2000".into();

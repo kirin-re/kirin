@@ -5,10 +5,14 @@ use gpui_kit::{
 };
 use kirin_application::{context::ProgramContext, knowledge::Property};
 
+/// Starts renaming in place, for panels that can edit a name inline.
+pub type InlineRename = std::rc::Rc<dyn Fn(&mut Window, &mut App)>;
+
 pub fn build(
     mut context: ProgramContext,
     address: u64,
     whole_function: bool,
+    rename: Option<InlineRename>,
     mut menu: PopupMenu,
     cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
@@ -89,11 +93,22 @@ pub fn build(
         );
     }
     let ready = mapped && crate::knowledge_ui::ready(&context.program.image, cx);
+    let has_inline = rename.is_some();
     menu = menu.separator();
+    if let Some(rename) = rename {
+        menu = menu.item(
+            PopupMenuItem::new("Rename")
+                .disabled(!ready)
+                .on_click(move |_, window, cx| rename(window, cx)),
+        );
+    }
     for (label, property) in [
         ("Rename…", Property::Name),
         ("Edit comment…", Property::Comment),
-    ] {
+    ]
+    .into_iter()
+    .filter(|(_, property)| *property != Property::Name || !has_inline)
+    {
         let context = context.clone();
         menu = menu.item(PopupMenuItem::new(label).disabled(!ready).on_click(
             move |_, window, cx| {

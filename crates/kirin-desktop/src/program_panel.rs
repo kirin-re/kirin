@@ -961,12 +961,20 @@ impl Render for ProgramPanel {
                                         effective_name.unwrap_or(name),
                                     ))
                                 }
-                                Row::Data { label, display, .. } => {
-                                    Some(kirin_application::assembly::data(
-                                        effective_name.unwrap_or(label),
+                                Row::Data {
+                                    label,
+                                    display,
+                                    target,
+                                    ..
+                                } => Some(kirin_application::assembly::data(
+                                    effective_name.unwrap_or(label),
+                                    &kirin_application::linear::data_text(
+                                        &program,
+                                        knowledge.as_deref(),
                                         display,
-                                    ))
-                                }
+                                        *target,
+                                    ),
+                                )),
                                 _ => None,
                             };
                             let heading = matches!(&row, Row::Function { .. });
@@ -988,9 +996,12 @@ impl Render for ProgramPanel {
                                     target,
                                     ..
                                 } => (format!("{mnemonic:<10} {operands}"), target, true),
-                                Row::Data { label, display, .. } => {
-                                    (format!("{label}: {display}"), None, true)
-                                }
+                                Row::Data {
+                                    label,
+                                    display,
+                                    target,
+                                    ..
+                                } => (format!("{label}: {display}"), target, true),
                                 Row::Undefined { start, end } => {
                                     let status = if bytes.unavailable == 0 {
                                         "unclassified".to_owned()

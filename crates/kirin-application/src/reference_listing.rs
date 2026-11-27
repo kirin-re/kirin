@@ -31,13 +31,7 @@ pub fn rows(
     targets_only: bool,
     knowledge: Option<&Knowledge>,
 ) -> Vec<Row> {
-    let instruction = program
-        .instructions
-        .partition_point(|i| i.address <= address)
-        .checked_sub(1)
-        .and_then(|i| program.instructions.get(i))
-        .filter(|i| address - i.address < i.bytes.len() as u64);
-    let outgoing = instruction.map_or(&[][..], |i| index.outgoing(i.address));
+    let outgoing = index.containing(address);
     index
         .incoming(address)
         .iter()
@@ -60,24 +54,28 @@ pub fn rows(
                     })
                 })
                 .unwrap_or_default();
-            let instruction = &program.instructions[reference.instruction];
+            let instruction = match reference.origin {
+                crate::references::Origin::Instruction(index) => {
+                    let instruction = &program.instructions[index];
+                    format!(
+                        "{} {}",
+                        instruction.mnemonic,
+                        symbols::operands(
+                            program,
+                            knowledge,
+                            &instruction.operands,
+                            instruction.target
+                        )
+                    )
+                }
+                crate::references::Origin::Data(_) => reference.source_text(program),
+            };
             Row {
                 incoming,
                 address,
                 kind: reference.label(program),
                 symbol,
-                instruction: format!(
-                    "{} {}",
-                    instruction.mnemonic,
-                    symbols::operands(
-                        program,
-                        knowledge,
-                        &instruction.operands,
-                        instruction.target
-                    )
-                )
-                .trim_end()
-                .into(),
+                instruction: instruction.trim_end().into(),
                 mapped: program.regions.iter().any(|r| r.contains(address)),
             }
         })
@@ -115,10 +113,12 @@ mod tests {
             MemoryReference {
                 address: 0xdeadbeef,
                 kind: ReferenceKind::Read,
+                size: 0,
             },
             MemoryReference {
                 address: 0xdeadbeef,
                 kind: ReferenceKind::Write,
+                size: 0,
             },
         ];
         let index = Index::new(&program);

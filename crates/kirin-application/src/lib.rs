@@ -3,6 +3,7 @@
 //! Owns navigation, panel bindings, command registration, and workspace persistence.
 //! GUI entities and Kuna types must not appear in these contracts. The public
 //! extension contract is provisional until findings and visualization plugins prove it.
+pub mod data_analysis;
 pub mod navigation;
 pub mod recent;
 pub mod registry;

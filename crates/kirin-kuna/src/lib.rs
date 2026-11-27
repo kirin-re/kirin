@@ -2,6 +2,7 @@
 //! The process boundary provides cancellation and crash isolation, not a sandbox.
 mod decode;
 pub use decode::DecodeSession;
+mod data_evidence;
 mod elf_memory;
 mod flow;
 pub mod identifier;
@@ -349,7 +350,7 @@ impl Kuna {
                     OsStr::new("strings"),
                     input.as_os_str(),
                     OsStr::new("--encoding"),
-                    OsStr::new("ascii"),
+                    OsStr::new("all"),
                     OsStr::new("--no-xrefs"),
                     OsStr::new("--json"),
                 ],

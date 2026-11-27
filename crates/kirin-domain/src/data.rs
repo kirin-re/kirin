@@ -1,0 +1,387 @@
+//! Data interpretation of mapped bytes. Types describe how bytes are read and
+//! displayed; they never own or modify the bytes themselves.
+use serde::{Deserialize, Serialize};
+use std::{fmt, str::FromStr};
+
+/// Target facts needed to read multi-byte values. Supplied by the loader.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DataLayout {
+    pub pointer_bytes: u8,
+    pub big_endian: bool,
+}
+impl Default for DataLayout {
+    fn default() -> Self {
+        Self {
+            pointer_bytes: 8,
+            big_endian: false,
+        }
+    }
+}
+
+/// Loader facts about data, kept so automatic data can be rebuilt as
+/// instruction references accumulate. Never contains user knowledge.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DataEvidence {
+    /// Named objects from the image's symbol tables, sorted by address.
+    pub symbols: Vec<DataSymbol>,
+    /// Pointer-sized words the loader relocates, sorted and unique.
+    pub pointers: Vec<u64>,
+    /// Engine-reported strings, sorted and non-overlapping.
+    pub strings: Vec<StringEvidence>,
+    /// Where pointer evidence could not be read completely.
+    #[serde(default)]
+    pub notes: Vec<String>,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DataSymbol {
+    pub address: u64,
+    /// Zero when the symbol table records no size.
+    pub size: u64,
+    pub name: String,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StringEvidence {
+    pub address: u64,
+    /// Bytes including the terminator.
+    pub length: u64,
+    pub encoding: Encoding,
+}
+
+/// A fixed-size value. Integer and float widths are in bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Scalar {
+    Unsigned(u8),
+    Signed(u8),
+    Float(u8),
+    Pointer,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Encoding {
+    /// Byte string; printable ASCII is shown directly and other bytes escaped.
+    #[default]
+    Ascii,
+    Utf16,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DataType {
+    Scalar(Scalar),
+    Array {
+        element: Scalar,
+        count: u32,
+    },
+    /// One string occupying its whole range, terminator included when present.
+    String(Encoding),
+}
+impl Default for DataType {
+    // Snapshots written before typed data only contained ASCII strings.
+    fn default() -> Self {
+        Self::String(Encoding::Ascii)
+    }
+}
+
+/// Longest text rendered for one string row; the bytes remain fully selectable.
+const STRING_PREVIEW_CHARS: usize = 240;
+/// Bound for locating a terminator when a string is defined at a single address.
+pub const STRING_SCAN_BYTES: u64 = 64 * 1024;
+
+impl Scalar {
+    pub fn size(self, layout: DataLayout) -> u64 {
+        match self {
+            Self::Unsigned(width) | Self::Signed(width) | Self::Float(width) => width.into(),
+            Self::Pointer => layout.pointer_bytes.into(),
+        }
+    }
+    /// Zero-extended value of the leading element; `None` when bytes are short.
+    pub fn read(self, bytes: &[u8], layout: DataLayout) -> Option<u64> {
+        let bytes = bytes.get(..usize::try_from(self.size(layout)).ok()?)?;
+        let fold = |value: u64, byte: &u8| (value << 8) | u64::from(*byte);
+        Some(if layout.big_endian {
+            bytes.iter().fold(0, fold)
+        } else {
+            bytes.iter().rev().fold(0, fold)
+        })
+    }
+    /// Value text without the type keyword.
+    pub fn value_text(self, bytes: &[u8], layout: DataLayout) -> String {
+        let Some(value) = self.read(bytes, layout) else {
+            return "?".into();
+        };
+        match self {
+            Self::Unsigned(_) | Self::Pointer => format!("0x{value:x}"),
+            Self::Signed(width) => {
+                let shift = 64 - 8 * u32::from(width);
+                (((value << shift) as i64) >> shift).to_string()
+            }
+            Self::Float(4) => format!("{:?}", f32::from_bits(value as u32)),
+            Self::Float(_) => format!("{:?}", f64::from_bits(value)),
+        }
+    }
+    /// Elements shown on one listing row of an array.
+    pub fn per_row(self, layout: DataLayout) -> u64 {
+        match self {
+            Self::Pointer => 1,
+            _ => (16 / self.size(layout)).max(1),
+        }
+    }
+}
+
+impl DataType {
+    /// Size of one item, or `None` when the item takes its whole range.
+    pub fn unit(self, layout: DataLayout) -> Option<u64> {
+        match self {
+            Self::Scalar(scalar) => Some(scalar.size(layout)),
+            Self::Array { element, count } => element.size(layout).checked_mul(count.into()),
+            Self::String(_) => None,
+        }
+    }
+    /// Listing text for a whole item. Arrays are summarized by their type; their
+    /// elements are rendered per row by the listing.
+    pub fn display(self, bytes: &[u8], layout: DataLayout) -> String {
+        match self {
+            Self::Scalar(scalar) => format!("{scalar} {}", scalar.value_text(bytes, layout)),
+            Self::Array { .. } => self.to_string(),
+            Self::String(encoding) => encoding.display(bytes, layout),
+        }
+    }
+    /// Default label prefix, matching the engine's spelling for unnamed globals.
+    pub fn label(self, address: u64) -> String {
+        match self {
+            Self::String(_) => format!("str_{address:x}"),
+            _ => format!("dat_{address:x}"),
+        }
+    }
+    pub fn description(self) -> String {
+        match self {
+            Self::Scalar(Scalar::Pointer) => "pointer".into(),
+            Self::Scalar(Scalar::Float(4)) => "float".into(),
+            Self::Scalar(Scalar::Float(_)) => "double".into(),
+            Self::Scalar(Scalar::Unsigned(width)) => format!("unsigned {}-bit integer", width * 8),
+            Self::Scalar(Scalar::Signed(width)) => format!("signed {}-bit integer", width * 8),
+            Self::Array { element, count } => format!("array of {count} × {element}"),
+            Self::String(Encoding::Ascii) => "string".into(),
+            Self::String(Encoding::Utf16) => "UTF-16 string".into(),
+        }
+    }
+}
+
+impl Encoding {
+    pub fn unit(self) -> u64 {
+        match self {
+            Self::Ascii => 1,
+            Self::Utf16 => 2,
+        }
+    }
+    /// Length in bytes through the first terminator, or `None` if none is present.
+    pub fn terminated_len(self, bytes: &[u8]) -> Option<u64> {
+        let unit = self.unit() as usize;
+        bytes
+            .chunks_exact(unit)
+            .position(|unit| unit.iter().all(|byte| *byte == 0))
+            .map(|index| ((index + 1) * unit) as u64)
+    }
+    fn display(self, bytes: &[u8], layout: DataLayout) -> String {
+        let mut text = String::from(match self {
+            Self::Ascii => "\"",
+            Self::Utf16 => "u\"",
+        });
+        let content = match self.terminated_len(bytes) {
+            Some(length) => &bytes[..length as usize - self.unit() as usize],
+            None => bytes,
+        };
+        let mut shown = 0;
+        let mut push = |text: &mut String, ch: Option<char>, raw: u32| {
+            match ch {
+                Some('"') => text.push_str("\\\""),
+                Some('\\') => text.push_str("\\\\"),
+                Some('\n') => text.push_str("\\n"),
+                Some('\r') => text.push_str("\\r"),
+                Some('\t') => text.push_str("\\t"),
+                Some(ch) if !ch.is_control() => text.push(ch),
+                _ if raw <= 0xff => text.push_str(&format!("\\x{raw:02x}")),
+                _ => text.push_str(&format!("\\u{raw:04x}")),
+            }
+            shown += 1;
+            shown < STRING_PREVIEW_CHARS
+        };
+        let mut complete = true;
+        match self {
+            Self::Ascii => {
+                for byte in content {
+                    let ch = byte.is_ascii().then_some(*byte as char);
+                    if !push(&mut text, ch, (*byte).into()) {
+                        complete = false;
+                        break;
+                    }
+                }
+            }
+            Self::Utf16 => {
+                let units = content.as_chunks::<2>().0.iter().map(|pair| {
+                    if layout.big_endian {
+                        u16::from_be_bytes(*pair)
+                    } else {
+                        u16::from_le_bytes(*pair)
+                    }
+                });
+                for decoded in char::decode_utf16(units) {
+                    let (ch, raw) = match decoded {
+                        Ok(ch) => (Some(ch), ch as u32),
+                        Err(error) => (None, error.unpaired_surrogate().into()),
+                    };
+                    if !push(&mut text, ch, raw) {
+                        complete = false;
+                        break;
+                    }
+                }
+            }
+        }
+        text.push_str(if complete { "\"" } else { "…\"" });
+        text
+    }
+}
+
+impl fmt::Display for Scalar {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unsigned(width) => write!(f, "u{}", u32::from(*width) * 8),
+            Self::Signed(width) => write!(f, "i{}", u32::from(*width) * 8),
+            Self::Float(width) => write!(f, "f{}", u32::from(*width) * 8),
+            Self::Pointer => f.write_str("ptr"),
+        }
+    }
+}
+impl FromStr for Scalar {
+    type Err = String;
+    fn from_str(text: &str) -> Result<Self, String> {
+        Ok(match text {
+            "u8" | "byte" => Self::Unsigned(1),
+            "u16" | "word" => Self::Unsigned(2),
+            "u32" | "dword" => Self::Unsigned(4),
+            "u64" | "qword" => Self::Unsigned(8),
+            "i8" => Self::Signed(1),
+            "i16" => Self::Signed(2),
+            "i32" => Self::Signed(4),
+            "i64" => Self::Signed(8),
+            "f32" | "float" => Self::Float(4),
+            "f64" | "double" => Self::Float(8),
+            "ptr" | "pointer" => Self::Pointer,
+            _ => {
+                return Err(format!(
+                    "Unknown type “{text}”. Use u8–u64, i8–i64, f32, f64, ptr, string or utf16; add [N] for an array."
+                ));
+            }
+        })
+    }
+}
+/// Stable spelling used for persistence and typed entry, such as `u32`,
+/// `ptr[8]`, `string` or `utf16`.
+impl fmt::Display for DataType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Scalar(scalar) => scalar.fmt(f),
+            Self::Array { element, count } => write!(f, "{element}[{count}]"),
+            Self::String(Encoding::Ascii) => f.write_str("string"),
+            Self::String(Encoding::Utf16) => f.write_str("utf16"),
+        }
+    }
+}
+impl FromStr for DataType {
+    type Err = String;
+    fn from_str(text: &str) -> Result<Self, String> {
+        let text = text.trim().to_ascii_lowercase();
+        match text.as_str() {
+            "string" | "str" | "cstr" | "ascii" => return Ok(Self::String(Encoding::Ascii)),
+            "utf16" | "utf-16" | "wstr" => return Ok(Self::String(Encoding::Utf16)),
+            _ => {}
+        }
+        let Some((element, rest)) = text.split_once('[') else {
+            return text.parse().map(Self::Scalar);
+        };
+        let element = element.trim().parse()?;
+        let count = rest
+            .strip_suffix(']')
+            .map(str::trim)
+            .and_then(|count| {
+                count.strip_prefix("0x").map_or_else(
+                    || count.parse().ok(),
+                    |hex| u32::from_str_radix(hex, 16).ok(),
+                )
+            })
+            .filter(|count| *count > 0)
+            .ok_or("Array length must be a positive number, such as u32[16]")?;
+        Ok(Self::Array { element, count })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const LE: DataLayout = DataLayout {
+        pointer_bytes: 8,
+        big_endian: false,
+    };
+    const BE32: DataLayout = DataLayout {
+        pointer_bytes: 4,
+        big_endian: true,
+    };
+    #[test]
+    fn type_spelling_round_trips_and_rejects_malformed_input() {
+        for text in [
+            "u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "f32", "f64", "ptr", "string",
+            "utf16", "u32[16]", "ptr[3]",
+        ] {
+            assert_eq!(text.parse::<DataType>().unwrap().to_string(), text);
+        }
+        assert_eq!(
+            " DWORD[0x10] ".parse::<DataType>().unwrap().to_string(),
+            "u32[16]"
+        );
+        for text in ["", "u24", "u8[0]", "u8[", "u8[x]", "string[4]", "u8[4][2]"] {
+            assert!(text.parse::<DataType>().is_err(), "{text}");
+        }
+    }
+    #[test]
+    fn scalars_honor_width_sign_endianness_and_pointer_size() {
+        let bytes = [0xfe, 0xff, 0xff, 0xff, 0, 0, 0x80, 0x3f];
+        assert_eq!(Scalar::Unsigned(2).value_text(&bytes, LE), "0xfffe");
+        assert_eq!(Scalar::Signed(4).value_text(&bytes, LE), "-2");
+        assert_eq!(Scalar::Signed(1).value_text(&bytes, LE), "-2");
+        assert_eq!(Scalar::Unsigned(4).value_text(&bytes, BE32), "0xfeffffff");
+        assert_eq!(Scalar::Float(4).value_text(&bytes[4..], LE), "1.0");
+        assert_eq!(Scalar::Pointer.read(&bytes, BE32), Some(0xfeff_ffff));
+        assert_eq!(Scalar::Pointer.size(LE), 8);
+        assert_eq!(Scalar::Unsigned(8).value_text(&bytes[..4], LE), "?");
+        assert_eq!(
+            DataType::Scalar(Scalar::Signed(4)).display(&bytes, LE),
+            "i32 -2"
+        );
+        assert_eq!(
+            DataType::Array {
+                element: Scalar::Unsigned(2),
+                count: 4
+            }
+            .unit(LE),
+            Some(8)
+        );
+    }
+    #[test]
+    fn strings_stop_at_the_terminator_escape_and_truncate() {
+        let ascii = Encoding::Ascii;
+        assert_eq!(ascii.terminated_len(b"hi\0rest"), Some(3));
+        assert_eq!(ascii.terminated_len(b"hi"), None);
+        assert_eq!(
+            DataType::String(ascii).display(b"a\"b\\\n\x01\xff\0junk", LE),
+            "\"a\\\"b\\\\\\n\\x01\\xff\""
+        );
+        let wide = [b'h', 0, b'i', 0, 0x3d, 0xd8, 0, 0, b'x', 0];
+        assert_eq!(Encoding::Utf16.terminated_len(&wide), Some(8));
+        assert_eq!(
+            DataType::String(Encoding::Utf16).display(&wide, LE),
+            "u\"hi\\ud83d\""
+        );
+        let long = vec![b'a'; 1000];
+        let shown = DataType::String(ascii).display(&long, LE);
+        assert!(shown.ends_with("…\"") && shown.chars().count() < 260);
+    }
+}

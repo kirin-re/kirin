@@ -77,6 +77,8 @@ pub fn inspect(path: &Path, bytes: &[u8]) -> Result<(Program, u64)> {
         }
     }
     regions.sort_by_key(|r| r.start);
+    let pointer_bytes = if object.is_64() { 8 } else { 4 };
+    let evidence = crate::data_evidence::collect(&object, bytes, pointer_bytes);
     let program = Program {
         raw_image: None,
         image: format!("sha256:{:x}", Sha256::digest(bytes)),
@@ -87,11 +89,16 @@ pub fn inspect(path: &Path, bytes: &[u8]) -> Result<(Program, u64)> {
             .into_owned(),
         address_space: "ram".into(),
         architecture: format!("{:?}", object.architecture()),
+        layout: kirin_domain::data::DataLayout {
+            pointer_bytes: pointer_bytes as u8,
+            big_endian: !object.is_little_endian(),
+        },
         revision: 1,
         analysis_exclusions: vec![],
         regions,
         overlays,
         memory,
+        evidence,
         functions: vec![],
         instructions: vec![],
         data: vec![],
@@ -112,13 +119,22 @@ pub fn add_strings(
     bytes: &[u8],
     mut strings: Vec<crate::wire::StringEntry>,
 ) -> Result<()> {
-    use kirin_domain::program::DefinedData;
+    use kirin_domain::{
+        data::{Encoding, StringEvidence},
+        program::DefinedData,
+    };
     let object = object::File::parse(bytes).map_err(|e| Error::Protocol(e.to_string()))?;
     strings.sort_by_key(|s| s.address);
     let mut previous_end = 0;
     for string in strings {
         let Some(end) = string.address.checked_add(string.byte_length) else {
             continue;
+        };
+        let encoding = match string.encoding.as_str() {
+            "ascii" | "" => Encoding::Ascii,
+            // Short unterminated wide runs are mostly byte tables.
+            "utf16" if string.nul_terminated => Encoding::Utf16,
+            _ => continue,
         };
         if string.byte_length == 0 || string.address < previous_end {
             continue;
@@ -136,11 +152,18 @@ pub fn add_strings(
                 .flatten()
         });
         if let Some(raw) = raw {
+            let kind = kirin_domain::data::DataType::String(encoding);
             program.data.push(DefinedData {
                 address: string.address,
                 bytes: raw.to_vec(),
-                label: format!("str_{:x}", string.address),
-                display: serde_json::to_string(&string.text)?,
+                label: kind.label(string.address),
+                display: kind.display(raw, program.layout),
+                kind,
+            });
+            program.evidence.strings.push(StringEvidence {
+                address: string.address,
+                length: string.byte_length,
+                encoding,
             });
             previous_end = end;
         }

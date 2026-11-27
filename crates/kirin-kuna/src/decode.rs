@@ -362,7 +362,7 @@ impl DecodeSession {
                 OsStr::new("strings"),
                 self.input.path().as_os_str(),
                 OsStr::new("--encoding"),
-                OsStr::new("ascii"),
+                OsStr::new("all"),
                 OsStr::new("--no-xrefs"),
                 OsStr::new("--json"),
             ],
