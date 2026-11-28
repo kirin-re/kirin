@@ -15,6 +15,7 @@ use kirin_application::{context::BoundContext, decompile::DecompileRequest, navi
 use kirin_domain::pseudocode::Pseudocode;
 mod editing;
 mod identifier_menu;
+mod output_language;
 mod reference_navigation;
 mod semantic_style;
 mod structure_from_uses;
@@ -827,47 +828,7 @@ impl Render for PseudocodePanel {
                 .and_then(|view| view.upgrade())
                 .is_some_and(|view| view.read(cx).source().is_some())
         });
-        let addresses = if current && self.edit_state.is_none() {
-            self.result
-                .as_ref()
-                .map(|result| result.addresses_for_selection(self.editor.read(cx).selected_range()))
-                .unwrap_or_default()
-        } else {
-            vec![]
-        };
-        let has_addresses = !addresses.is_empty();
-        let source_open = !self.state.source_closed;
-        let weak = cx.entity().downgrade();
-        let address_menu = Button::new("mapped-instructions")
-            .small()
-            .ghost()
-            .label(format!("Instructions ({})", addresses.len()))
-            .child(Icon::new(IconName::ChevronDown).size_3())
-            .disabled(!has_addresses || !source_open)
-            .tooltip("Instructions for the selected line")
-            .dropdown_menu(move |mut menu, _, _| {
-                for &address in &addresses {
-                    let weak = weak.clone();
-                    menu = menu.item(PopupMenuItem::new(format!("0x{address:x}")).on_click(
-                        move |_, _, cx| {
-                            let _ = weak.update(cx, |this, cx| {
-                                if !this.is_current() {
-                                    return;
-                                }
-                                if let Some(context) = &this.state.retained {
-                                    panel_hub::hub(cx).update(cx, |_, cx| {
-                                        cx.emit(panel_hub::RevealProgram {
-                                            source: context.source,
-                                            address,
-                                        })
-                                    });
-                                }
-                            });
-                        },
-                    ));
-                }
-                menu
-            });
+        let language_menu = self.language_menu(current, cx);
         let suggestions = self.suggestions_menu(cx);
         let warning_count = self
             .result
@@ -1009,7 +970,7 @@ impl Render for PseudocodePanel {
                                 cx.notify();
                             })),
                     )
-                    .content(address_menu)
+                    .content(language_menu)
                     .when_some(suggestions, |toolbar, menu| toolbar.content(menu))
                     .child(
                         Button::new("decompiler-comment")

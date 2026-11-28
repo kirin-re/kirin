@@ -51,6 +51,25 @@ pub fn signature(code: &str) -> Option<String> {
         }
         text.replace_range(start..end, " ");
     }
+    // Rust output opens with `#[allow(…)]` lines, attributes too.
+    while let Some(start) = text.find("#[") {
+        let mut depth = 0;
+        let mut end = text.len();
+        for (offset, c) in text[start..].char_indices() {
+            match c {
+                '[' => depth += 1,
+                ']' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = start + offset + 1;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        text.replace_range(start..end, " ");
+    }
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     (!line.is_empty()).then_some(line)
 }
@@ -65,6 +84,13 @@ mod signature_tests {
             Some("undefined8 main(int argc, char **argv)")
         );
         assert_eq!(super::signature("/* no body */"), None);
+        assert_eq!(
+            super::signature(
+                "#[allow(non_snake_case, unused_mut)]\nunsafe fn main(mut a: i32) -> i32\n{"
+            )
+            .as_deref(),
+            Some("unsafe fn main(mut a: i32) -> i32")
+        );
         assert_eq!(
             super::signature("__attribute__((noinline)) void f(void)\n{").as_deref(),
             Some("void f(void)")
@@ -162,8 +188,24 @@ pub fn rebase(result: &mut Pseudocode, revision: u64) {
 #[derive(Clone, Default)]
 pub struct DecompileRequest {
     cancellation: kirin_kuna::Cancellation,
+    /// The output language; none lets the engine follow the binary.
+    language: Option<kirin_domain::pseudocode::OutputLanguage>,
 }
 impl DecompileRequest {
+    /// The same request (sharing its cancellation) in `language`.
+    pub fn in_language(&self, language: Option<kirin_domain::pseudocode::OutputLanguage>) -> Self {
+        Self {
+            cancellation: self.cancellation.clone(),
+            language,
+        }
+    }
+    /// The same request in the language `result` was printed in, so an edit
+    /// re-runs in the language the user is reading.
+    pub fn like(&self, result: &Pseudocode) -> Self {
+        self.in_language(kirin_domain::pseudocode::OutputLanguage::parse(
+            &result.language,
+        ))
+    }
     pub fn edit_local_comment(
         &self,
         source: &Path,
@@ -171,7 +213,8 @@ impl DecompileRequest {
         knowledge: &crate::knowledge::Knowledge,
         edit: LocalCommentEdit<'_>,
     ) -> Result<(crate::knowledge::Knowledge, Decompilation), String> {
-        let baseline = self.run(source, program, edit.baseline.function.virtual_address)?;
+        let this = self.like(edit.baseline);
+        let baseline = this.run(source, program, edit.baseline.function.virtual_address)?;
         let original = crate::knowledge::locals::evidence(edit.variable);
         if baseline
             .variables
@@ -186,7 +229,7 @@ impl DecompileRequest {
         let mut display = if annotations.is_empty() {
             baseline.clone()
         } else {
-            self.run_with_annotations(
+            this.run_with_annotations(
                 source,
                 program,
                 baseline.function.virtual_address,
@@ -410,7 +453,7 @@ impl DecompileRequest {
                 text: edit.text.into(),
             });
         }
-        let mut display = self.run_with_annotations(
+        let mut display = self.like(edit.baseline).run_with_annotations(
             source,
             program,
             edit.baseline.function.virtual_address,
@@ -652,7 +695,14 @@ impl DecompileRequest {
         annotations: &[kirin_domain::pseudocode::Annotation],
     ) -> Result<Pseudocode, String> {
         let mut result = kirin_kuna::Kuna::discover()
-            .decompile_with_annotations(source, program, function, annotations, &self.cancellation)
+            .decompile_in(
+                source,
+                program,
+                function,
+                annotations,
+                self.language,
+                &self.cancellation,
+            )
             .map_err(|e| explain_engine_error(&e.to_string(), program, function))?;
         // Declined type knowledge leaves a correct but less specific result.
         let declined: Vec<_> = result
@@ -700,7 +750,10 @@ impl DecompileRequest {
         knowledge: Option<&crate::knowledge::Knowledge>,
         comment: Option<&str>,
     ) -> Result<Decompilation, String> {
-        let baseline = self.run(source, program, function)?;
+        let language = knowledge
+            .and_then(|knowledge| knowledge.decompiler_language(&program.location(function)));
+        let this = self.in_language(language);
+        let baseline = this.run(source, program, function)?;
         let Some(knowledge) = knowledge else {
             return Ok(Decompilation {
                 display: baseline.clone(),
@@ -711,7 +764,7 @@ impl DecompileRequest {
         let mut display = if annotations.is_empty() {
             baseline.clone()
         } else {
-            match self.run_with_annotations(source, program, function, &annotations) {
+            match this.run_with_annotations(source, program, function, &annotations) {
                 Ok(display) => display,
                 Err(error) => {
                     if self.cancellation.is_cancelled() {

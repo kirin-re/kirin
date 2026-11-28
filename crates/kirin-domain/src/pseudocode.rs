@@ -133,6 +133,37 @@ fn default_language() -> String {
     "c".into()
 }
 
+/// The language the decompiler prints a function in. The engine follows
+/// the binary when none is chosen: Rust for an image with Rust in it, C
+/// otherwise (C++ prints as C).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum OutputLanguage {
+    C,
+    Rust,
+    Go,
+}
+impl OutputLanguage {
+    pub const ALL: [Self; 3] = [Self::C, Self::Rust, Self::Go];
+    /// The engine's name, also stored in projects and reported in results.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::C => "c",
+            Self::Rust => "rust",
+            Self::Go => "go",
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::C => "C",
+            Self::Rust => "Rust",
+            Self::Go => "Go",
+        }
+    }
+    pub fn parse(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|language| language.id() == id)
+    }
+}
+
 impl Pseudocode {
     pub fn contains_address(&self, address: u64) -> bool {
         if self.body.is_empty() {

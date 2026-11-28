@@ -177,13 +177,22 @@ fn change_history(
     operation: fn(&Knowledge, u64) -> Result<Knowledge, String>,
     cx: &mut App,
 ) {
-    if !ready(&context.program.image, cx) {
+    change(&context.program.image, operation, cx);
+}
+/// Applies `operation` to the image's current knowledge on a worker, at its
+/// current revision; errors appear where knowledge errors do.
+pub fn change(
+    image: &str,
+    operation: impl FnOnce(&Knowledge, u64) -> Result<Knowledge, String> + Send + 'static,
+    cx: &mut App,
+) {
+    if !ready(image, cx) {
         return;
     }
-    let Some(document) = snapshot(&context.program.image, cx) else {
+    let Some(document) = snapshot(image, cx) else {
         return;
     };
-    let image = context.program.image.clone();
+    let image = image.to_owned();
     panel_hub::hub(cx).update(cx, |hub, cx| {
         hub.knowledge.get_mut(&image).unwrap().busy = true;
         let work = cx

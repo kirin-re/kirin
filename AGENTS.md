@@ -445,6 +445,13 @@ ARM and Thumb stay distinguishable.
 - Direct identifier/comment editing is intentional. Preserve cursor position when
   saving drafts. Enter submits; Shift+Enter inserts comment newlines. Keep errors
   actionable and avoid strict C-identifier assumptions for compiler-generated names.
+- The decompiler toolbar's language menu (Automatic, C, Rust, Go) replaced
+  the per-line Instructions dropdown. Kuna has no C++ printer and picks one
+  language per image (Rust whenever it finds Rust in it, so C++ with Rust
+  linked in prints as Rust). A choice is a per-function assertion
+  (`annotation.decompiler-language`, `Knowledge::edit_decompiler_language`),
+  passed as `--language`; edits re-run in the language of the result being
+  edited (`DecompileRequest::like`).
 - Decompiler warnings belong in a discreet warning affordance. Warning icons use
   warning colors. Do not reintroduce large disruptive banners/modals casually.
 - Strings are listed in a nonmodal window per program view

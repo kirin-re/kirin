@@ -981,3 +981,13 @@ Edits still land at once in a private working copy (crash safety, durable
 undo). Project files embed their binaries, so they open after the original
 moves. See `docs/project-management-plan.md`. Open: crash recovery of
 leftover working copies.
+
+## Decompiler language per function (2026-11-28)
+
+Kuna prints a whole image in one language; `adb` (C++ with a Rust component)
+came out entirely as Rust. The decompiler toolbar's language menu replaces
+the Instructions dropdown (the program view already follows the decompiler
+selection) and stores a per-function, undoable choice. Rust prototypes in
+listing headings no longer show the `#[allow(…)]` line. Verified in fakeland
+with `target/debug/kirin` on `/usr/bin/append2simg`: Automatic → Rust →
+Ctrl+Z back to C (`target/ui/lang/`).

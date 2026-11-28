@@ -110,7 +110,7 @@ pub fn measure(
     selector: &str,
     table: &TypeTable,
 ) -> Result<Vec<Access>, String> {
-    let probe = request.run_with_annotations(
+    let probe = request.like(baseline).run_with_annotations(
         source,
         program,
         baseline.function.virtual_address,

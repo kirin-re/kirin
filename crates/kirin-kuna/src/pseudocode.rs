@@ -3,7 +3,8 @@ use kirin_domain::{
     Location,
     program::Program,
     pseudocode::{
-        Annotation, CommentSpan, EngineType, LineMapping, Pseudocode, Rejection, Variable,
+        Annotation, CommentSpan, EngineType, LineMapping, OutputLanguage, Pseudocode, Rejection,
+        Variable,
     },
 };
 use serde::Deserialize;
@@ -336,6 +337,20 @@ impl Kuna {
         annotations: &[Annotation],
         cancel: &Cancellation,
     ) -> Result<Pseudocode> {
+        self.decompile_in(input, program, address, annotations, None, cancel)
+    }
+
+    /// Decompiles in `language`, or with none the language the engine
+    /// picks for the image.
+    pub fn decompile_in(
+        &self,
+        input: &Path,
+        program: &Program,
+        address: u64,
+        annotations: &[Annotation],
+        language: Option<OutputLanguage>,
+        cancel: &Cancellation,
+    ) -> Result<Pseudocode> {
         if !program.analysis_exclusions.is_empty() {
             return Err(Error::Unsupported("Decompiler unavailable while primary memory backing differs from the binary; restore the loader layout first".into()));
         }
@@ -368,6 +383,9 @@ impl Kuna {
             OsStr::new("on"),
         ];
         arguments.extend(engine.args());
+        if let Some(language) = language {
+            arguments.extend([OsStr::new("--language"), OsStr::new(language.id())]);
+        }
         let isa = crate::isa::args(crate::isa::at(program, address).as_deref());
         arguments.extend(isa.iter().map(|arg| arg.as_os_str()));
         for directive in &directives {
