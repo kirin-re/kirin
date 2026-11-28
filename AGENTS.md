@@ -376,7 +376,8 @@ ARM and Thumb stay distinguishable.
   imports and exports marked wherever they are listed. Imports and exports
   are loader facts (`Program::linkage`, read in `kirin-kuna/src/linkage.rs`:
   ELF undefined dynamic symbols with `verneed` libraries and relocation
-  slots; PE import descriptors with IAT slots; Mach-O names only).
+  slots; PE import and delay-load descriptors with IAT slots; Mach-O names
+  only). Data inference places a pointer at each slot named `__imp_<name>`.
   `kirin_application::linkage::resolve` shows each import at the function the
   engine names after it (PLT entry, PE jump thunk), else at its slot; an
   import with neither is not listed. `linkage::at` says what one address is
@@ -404,6 +405,12 @@ ARM and Thumb stay distinguishable.
   actionable and avoid strict C-identifier assumptions for compiler-generated names.
 - Decompiler warnings belong in a discreet warning affordance. Warning icons use
   warning colors. Do not reintroduce large disruptive banners/modals casually.
+- Strings are listed in a nonmodal window per program view
+  (`strings_ui.rs`, `kirin.strings`, Shift+F12), built from the composed
+  program's string data items (`kirin_application::strings`), so user
+  classifications appear and the table rebuilds when analysis or knowledge
+  change, keeping sort, filter and the selected string. Selecting a row
+  navigates. Strings are not an Inventory group, at the user's request.
 - References use one `reference_ui::ReferenceTable` component, both in the Context
   panel's References tab (compact; navigates on double-click/Enter) and in a
   persistent nonmodal table window, preserving selected reference

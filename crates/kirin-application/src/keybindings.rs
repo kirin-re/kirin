@@ -33,6 +33,7 @@ pub const DEFAULTS: &[(&str, &str, Scope)] = &[
     ("kirin.redo-knowledge", "ctrl-shift-z", Scope::Workspace),
     ("kirin.redo-knowledge", "ctrl-y", Scope::Workspace),
     ("kirin.references", "x", Scope::Program),
+    ("kirin.strings", "shift-f12", Scope::Workspace),
     ("kirin.disassemble", "c", Scope::Program),
     ("kirin.undefine", "u", Scope::Program),
     ("kirin.edit-name", "n", Scope::Program),

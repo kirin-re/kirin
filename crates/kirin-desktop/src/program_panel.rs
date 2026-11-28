@@ -1630,6 +1630,9 @@ impl Render for ProgramPanel {
                                     ))
                                 })
                                 .child({
+                                    // Operands that name an import's stub or
+                                    // slot, coloured as the Inventory's imports.
+                                    let mut imported: Vec<std::ops::Range<usize>> = Vec::new();
                                     let links = syntax.as_ref().and_then(|line| {
                                         if heading {
                                             return None;
@@ -1656,6 +1659,20 @@ impl Render for ProgramPanel {
                                         if ranges.is_empty() {
                                             return None;
                                         }
+                                        imported = ranges
+                                            .iter()
+                                            .filter(|(_, target)| {
+                                                matches!(
+                                                    kirin_application::linkage::at(
+                                                        &program, *target
+                                                    ),
+                                                    Some(kirin_application::linkage::Link::Import(
+                                                        _
+                                                    ))
+                                                )
+                                            })
+                                            .map(|(range, _)| range.clone())
+                                            .collect();
                                         let view = weak.clone();
                                         let hover_view = weak.clone();
                                         Some(crate::listing_selection::Links {
@@ -1686,8 +1703,16 @@ impl Render for ProgramPanel {
                                     });
                                     let (text, styles) = match syntax {
                                         Some(line) => {
-                                            let styles =
+                                            let mut styles =
                                                 crate::assembly_style::highlights(&line, cx);
+                                            for (range, style) in &mut styles {
+                                                if imported.iter().any(|import| {
+                                                    import.start <= range.start
+                                                        && range.end <= import.end
+                                                }) {
+                                                    style.color = Some(cx.theme().magenta);
+                                                }
+                                            }
                                             (line.text, styles)
                                         }
                                         None => (text, vec![]),

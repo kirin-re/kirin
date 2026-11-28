@@ -26,6 +26,7 @@ pub mod graph;
 
 pub mod commands;
 pub mod search;
+pub mod strings;
 
 pub mod inventory;
 pub mod linkage;

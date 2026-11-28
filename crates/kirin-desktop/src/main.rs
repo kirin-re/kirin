@@ -34,6 +34,7 @@ mod sidebar_row;
 mod signature_ui;
 mod source_menu;
 mod status_activity;
+mod strings_ui;
 mod themes_ui;
 mod type_complete;
 mod types_ui;
@@ -1033,6 +1034,7 @@ fn main() {
             memory_ui::init(cx);
             types_ui::init(cx);
             reference_ui::init(cx);
+            strings_ui::init(cx);
             about_ui::init(cx);
             dialog_window::init(cx);
             // Last: command shortcuts replace any earlier command bindings.

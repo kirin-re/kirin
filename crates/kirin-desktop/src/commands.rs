@@ -298,6 +298,7 @@ impl Workspace {
             "kirin.preferences" => preferences_ui::open(cx),
             "kirin.memory-blocks"
             | "kirin.types"
+            | "kirin.strings"
             | "kirin.references"
             | "kirin.retry-decoding"
             | "kirin.disassemble"
@@ -326,6 +327,11 @@ impl Workspace {
                                 None,
                                 cx,
                             );
+                            return;
+                        }
+                        if id == "kirin.strings" {
+                            let context = panel.context_at(panel.view.selected_address(), cx);
+                            crate::strings_ui::open(context, cx.entity().downgrade(), cx);
                             return;
                         }
                         if id == "kirin.memory-blocks" {

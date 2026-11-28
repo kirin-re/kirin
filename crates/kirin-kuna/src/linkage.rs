@@ -116,7 +116,50 @@ fn pe_imports<'data, Pe: ImageNtHeaders, R: ReadRef<'data>>(
             position += 1;
         }
     }
+    delay_imports(file, &mut imports)?;
     Ok(imports)
+}
+
+/// Delay-loaded imports: the IAT slot a helper fills on first call. Only the
+/// RVA-based descriptors every current linker writes; the old VC6 form
+/// (attribute bit 0 clear) holds virtual addresses and is skipped.
+fn delay_imports<'data, Pe: ImageNtHeaders, R: ReadRef<'data>>(
+    file: &PeFile<'data, Pe, R>,
+    imports: &mut Vec<Import>,
+) -> object::Result<()> {
+    let Some(table) = file
+        .data_directories()
+        .delay_load_import_table(file.data(), &file.section_table())?
+    else {
+        return Ok(());
+    };
+    let base = file.relative_address_base();
+    let width = std::mem::size_of::<Pe::ImageThunkData>() as u64;
+    let mut descriptors = table.descriptors()?;
+    while let Some(descriptor) = descriptors.next()? {
+        if descriptor.attributes.get(LE) & 1 == 0 {
+            continue;
+        }
+        let library =
+            String::from_utf8_lossy(table.name(descriptor.dll_name_rva.get(LE))?).into_owned();
+        let slots = descriptor.import_address_table_rva.get(LE);
+        let mut thunks = table.thunks(descriptor.import_name_table_rva.get(LE))?;
+        let mut position = 0u64;
+        while let Some(thunk) = thunks.next::<Pe>()? {
+            let name = match table.import::<Pe>(thunk)? {
+                pe::Import::Ordinal(ordinal) => format!("#{ordinal}"),
+                pe::Import::Name(_, name) => String::from_utf8_lossy(name).into_owned(),
+            };
+            imports.push(Import {
+                name,
+                library: Some(library.clone()),
+                kind: SymbolKind::Unknown,
+                slot: Some(base + u64::from(slots) + position * width),
+            });
+            position += 1;
+        }
+    }
+    Ok(())
 }
 
 /// Mach-O and other formats: names and libraries only.

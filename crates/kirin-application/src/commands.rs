@@ -36,6 +36,7 @@ pub const MENUS: &[Menu] = &[
             "kirin.pseudocode",
             "kirin.memory-blocks",
             "kirin.types",
+            "kirin.strings",
             "",
             "kirin.duplicate-program",
             "kirin.move-panel",
@@ -143,6 +144,13 @@ pub fn builtins() -> Registry {
             "View and edit the program's memory regions",
             None,
             Some("knowledge"),
+        ),
+        (
+            "kirin.strings",
+            "Strings…",
+            "List every string in the program, filterable and sortable",
+            None,
+            Some("program"),
         ),
         (
             "kirin.types",

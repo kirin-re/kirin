@@ -948,3 +948,16 @@ section lists what landed. These findings came from fakeland checks against
   Linkage row with the Inventory's icon, and pseudocode calls and uses of
   imports are coloured like the import icon. Captures:
   `target/ui/imports-code/`.
+- **Strings window (2026-11-28).** View → Strings… (Shift+F12) opens a
+  nonmodal table of every string data item of the program view: address,
+  name, region, length, xref count and text, filterable by all words and
+  sortable by any column. Selecting a row navigates the view; the table
+  follows reanalysis and knowledge edits, keeping its sort, filter and
+  selected string. Unreferenced counts are muted. Captures:
+  `target/ui/strings/`.
+- **Import follow-ups (2026-11-28).** Import slots are each their own pointer
+  named `__imp_<name>` (analysis version 3); PE delay-load imports are read
+  (checked on a Wine DLL: 215 imports including NInput.dll and
+  `ext-ms-win-*`); listing operands that name an import's stub or slot use
+  the import colour. The graph view's operands are not coloured yet.
+  Captures: `target/ui/imports-follow/`.

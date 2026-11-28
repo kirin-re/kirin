@@ -29,6 +29,7 @@ const MAX_SCANNED_WORDS: u64 = 1 << 20;
 pub fn infer(program: &mut Program) {
     let mut inference = Inference::new(program);
     inference.symbols();
+    inference.import_slots();
     inference.pointers();
     inference.strings();
     inference.referenced_strings();
@@ -54,7 +55,7 @@ struct Inference<'a> {
     functions: BTreeMap<u64, u64>,
     /// Addresses whose contents code reads or whose address it forms.
     string_candidates: BTreeSet<u64>,
-    names: BTreeMap<u64, &'a str>,
+    names: BTreeMap<u64, std::borrow::Cow<'a, str>>,
     occupied: BTreeMap<u64, u64>,
     items: Vec<DefinedData>,
 }
@@ -107,7 +108,23 @@ impl<'a> Inference<'a> {
             if let Some(end) = symbol.address.checked_add(symbol.size) {
                 boundaries.insert(end);
             }
-            names.insert(symbol.address, symbol.name.as_str());
+            names.insert(symbol.address, symbol.name.as_str().into());
+        }
+        // Each import's slot is its own pointer, named after the import as
+        // toolchains name such pointers (`__imp_getenv`), unless a symbol
+        // already names it.
+        let pointer_bytes = Scalar::Pointer.size(program.layout);
+        for import in &program.linkage.imports {
+            let Some(slot) = import.slot else {
+                continue;
+            };
+            boundaries.insert(slot);
+            if let Some(end) = slot.checked_add(pointer_bytes) {
+                boundaries.insert(end);
+            }
+            names
+                .entry(slot)
+                .or_insert_with(|| format!("__imp_{}", import.name).into());
         }
         let mut functions = BTreeMap::<u64, u64>::new();
         for function in &program.functions {
@@ -201,7 +218,7 @@ impl<'a> Inference<'a> {
             label: self
                 .names
                 .get(&address)
-                .map_or_else(|| kind.label(address), |name| (*name).to_owned()),
+                .map_or_else(|| kind.label(address), |name| name.to_string()),
             display: kind.display(&bytes, self.program.layout, &self.program.types),
             bytes,
             kind,
@@ -266,6 +283,18 @@ impl<'a> Inference<'a> {
         let pointers = &self.program.evidence.pointers;
         &pointers[pointers.partition_point(|p| *p < range.start)
             ..pointers.partition_point(|p| *p < range.end)]
+    }
+
+    /// The pointer the loader fills for each import, named after it. PE
+    /// import tables are not relocated, so relocations alone miss them.
+    fn import_slots(&mut self) {
+        for import in &self.program.linkage.imports {
+            if let Some(slot) = import.slot
+                && let Some(end) = slot.checked_add(self.pointer)
+            {
+                self.place(slot..end, DataType::Scalar(Scalar::Pointer));
+            }
+        }
     }
 
     /// Symbols give an object's name and extent; inner evidence gives its type.
@@ -700,6 +729,31 @@ mod tests {
             .map(|d| (d.address, d.label.clone(), d.kind.to_string()))
             .collect()
     }
+    #[test]
+    fn import_slots_are_separate_pointers_named_after_their_imports() {
+        use kirin_domain::linkage::{Import, SymbolKind};
+        let mut program = fixture();
+        let (first, second) = (0x2000, 0x2008);
+        // Relocated neighbours would otherwise form one table.
+        program.evidence = Default::default();
+        program.evidence.pointers = vec![first, second];
+        program.linkage.imports = ["getenv", "abort"]
+            .iter()
+            .zip([first, second])
+            .map(|(name, slot)| Import {
+                name: (*name).into(),
+                library: None,
+                kind: SymbolKind::Function,
+                slot: Some(slot),
+            })
+            .collect();
+        infer(&mut program);
+        let item = |address| program.data.iter().find(|d| d.address == address).unwrap();
+        assert_eq!(item(first).label, "__imp_getenv");
+        assert_eq!(item(first).kind, DataType::Scalar(Scalar::Pointer));
+        assert_eq!(item(second).label, "__imp_abort");
+    }
+
     #[test]
     fn symbols_relocations_strings_and_access_widths_type_data() {
         let mut program = fixture();
