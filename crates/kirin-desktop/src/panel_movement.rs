@@ -67,8 +67,8 @@ impl Workspace {
                         })
                         .unwrap_or_else(|| "Program".into()),
                     "kirin.companion" => {
-                        if value["role"] == "explorer" {
-                            "Explorer".into()
+                        if value["role"] == "inventory" {
+                            "Inventory".into()
                         } else {
                             "Context".into()
                         }

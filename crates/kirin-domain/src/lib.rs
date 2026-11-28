@@ -4,6 +4,7 @@
 //! Virtual addresses stay qualified by image identity and address space.
 pub mod bytes;
 pub mod data;
+pub mod linkage;
 mod location;
 pub mod program;
 pub mod pseudocode;

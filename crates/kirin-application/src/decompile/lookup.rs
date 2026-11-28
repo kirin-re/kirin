@@ -179,7 +179,7 @@ fn integer(text: &str) -> Option<u64> {
     }
 }
 
-/// Every name a place in the program has, as Explorer lists them.
+/// Every name a place in the program has, as Inventory lists them.
 struct Names {
     by_name: BTreeMap<String, BTreeSet<u64>>,
     user: Vec<String>,

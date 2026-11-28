@@ -17,7 +17,11 @@ gpui_kit::assets::icon_assets!(
         Hash,
         SquareFunction,
         Database,
-        Braces
+        Braces,
+        SquareArrowRightEnter,
+        SquareArrowRightExit,
+        Variable,
+        Quote
     ]
 );
 

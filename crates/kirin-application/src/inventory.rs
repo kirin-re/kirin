@@ -1,4 +1,4 @@
-//! Explorer rows are data; rendering can virtualize them without owning analysis objects.
+//! Inventory rows are data; rendering can virtualize them without owning analysis objects.
 use kirin_domain::program::Program;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -11,6 +11,23 @@ pub enum Category {
     Regions,
     /// User types; a row's `address` is its type identity, not an address.
     Types,
+    /// Inventory's parent group of Functions, Imports, Exports and Data; it
+    /// has no rows of its own.
+    Symbols,
+    Imports,
+    Exports,
+}
+
+/// The kind of symbol an inventory row names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Symbol {
+    Function,
+    /// A function or variable another module provides.
+    Import,
+    /// A symbol this module provides to others.
+    Export,
+    Data,
+    String,
 }
 
 pub fn visible_indices(rows: &[Row], collapsed: &BTreeSet<Category>) -> Vec<usize> {
@@ -25,8 +42,15 @@ pub fn visible_indices(rows: &[Row], collapsed: &BTreeSet<Category>) -> Vec<usiz
 #[derive(Clone, Debug)]
 pub struct Row {
     pub category: Category,
+    /// What kind of symbol the row names, for its icon; `None` for rows
+    /// that are not symbols (annotations, types, regions, group titles).
+    pub symbol: Option<Symbol>,
     pub label: String,
     pub detail: String,
+    /// Shown in place of the address: an import's library.
+    pub aside: Option<String>,
+    /// Whether the address starts a function, so going there selects it.
+    pub function: bool,
     pub address: Option<u64>,
     pub length: u64,
 }
@@ -54,10 +78,26 @@ pub fn rows_with_knowledge(
             || detail.to_lowercase().contains(&query)
             || format!("0x{address:x}").contains(&query)
     };
+    let linkage = crate::linkage::resolve(program);
+    // Imports and exports are marked wherever they are listed.
+    let mark = |address: u64, otherwise: Symbol| {
+        if linkage.import_addresses.contains(&address) {
+            Symbol::Import
+        } else if linkage.exports.contains(&address) {
+            Symbol::Export
+        } else {
+            otherwise
+        }
+    };
+    let function_ends: std::collections::HashMap<u64, u64> =
+        program.functions.iter().map(|f| (f.start, f.end)).collect();
     let mut result = Vec::new();
     let mut section = |category: Category, title: &str, entries: Vec<Row>| {
         if !entries.is_empty() {
             result.push(Row {
+                symbol: None,
+                aside: None,
+                function: false,
                 category,
                 label: format!("{title} ({})", entries.len()),
                 detail: String::new(),
@@ -67,6 +107,63 @@ pub fn rows_with_knowledge(
             result.extend(entries);
         }
     };
+    section(
+        Category::Imports,
+        "Imports",
+        linkage
+            .imports
+            .iter()
+            .filter_map(|reached| {
+                let import = &program.linkage.imports[reached.import];
+                let library = import.library.as_deref().unwrap_or("");
+                matches(&import.name, library, reached.address).then(|| Row {
+                    symbol: Some(Symbol::Import),
+                    aside: import.library.as_deref().map(crate::linkage::short_library),
+                    function: reached.function,
+                    category: Category::Imports,
+                    label: import.name.clone(),
+                    detail: format!(
+                        "Imported{}; {} at 0x{:x}",
+                        import
+                            .library
+                            .as_ref()
+                            .map(|library| format!(" from {library}"))
+                            .unwrap_or_default(),
+                        if reached.function { "stub" } else { "slot" },
+                        reached.address
+                    ),
+                    address: Some(reached.address),
+                    length: match function_ends.get(&reached.address) {
+                        Some(end) => end.saturating_sub(reached.address),
+                        None => program.layout.pointer_bytes.into(),
+                    },
+                })
+            })
+            .collect(),
+    );
+    section(
+        Category::Exports,
+        "Exports",
+        program
+            .linkage
+            .exports
+            .iter()
+            .filter(|export| matches(&export.name, "", export.address))
+            .map(|export| {
+                let end = function_ends.get(&export.address);
+                Row {
+                    symbol: Some(Symbol::Export),
+                    aside: None,
+                    function: end.is_some(),
+                    category: Category::Exports,
+                    label: export.name.clone(),
+                    detail: format!("Exported as {} at 0x{:x}", export.name, export.address),
+                    address: Some(export.address),
+                    length: end.map_or(1, |end| end.saturating_sub(export.address)),
+                }
+            })
+            .collect(),
+    );
     section(
         Category::Functions,
         "Functions",
@@ -81,6 +178,9 @@ pub fn rows_with_knowledge(
                 )
             })
             .map(|f| Row {
+                symbol: Some(mark(f.start, Symbol::Function)),
+                aside: None,
+                function: true,
                 category: Category::Functions,
                 label: crate::symbols::user_name(program, knowledge, f.start)
                     .unwrap_or(&f.name)
@@ -105,6 +205,16 @@ pub fn rows_with_knowledge(
                 ) || matches(&d.label, "", d.address)
             })
             .map(|d| Row {
+                symbol: Some(mark(
+                    d.address,
+                    if matches!(d.kind, kirin_domain::data::DataType::String(_)) {
+                        Symbol::String
+                    } else {
+                        Symbol::Data
+                    },
+                )),
+                aside: None,
+                function: false,
                 category: Category::Data,
                 label: crate::symbols::user_name(program, knowledge, d.address)
                     .unwrap_or(&d.label)
@@ -124,6 +234,9 @@ pub fn rows_with_knowledge(
             .into_iter()
             .filter(|(_, def)| query.is_empty() || def.name.to_lowercase().contains(&query))
             .map(|(id, def)| Row {
+                symbol: None,
+                aside: None,
+                function: false,
                 category: Category::Types,
                 label: def.name.clone(),
                 detail: match program.types.def_size(id, program.layout) {
@@ -145,6 +258,9 @@ pub fn rows_with_knowledge(
                     matches(value, property.label(), location.virtual_address)
                 })
                 .map(|(location, property, value)| Row {
+                    symbol: None,
+                    aside: None,
+                    function: false,
                     category: Category::Annotations,
                     label: crate::knowledge::annotation_preview(value),
                     detail: format!(
@@ -166,13 +282,16 @@ pub fn rows_with_knowledge(
     );
     section(
         Category::Regions,
-        "Memory regions",
+        "Regions",
         program
             .regions
             .iter()
             .enumerate()
             .filter(|(i, r)| matches(&region_labels[*i], "", r.start))
             .map(|(i, r)| Row {
+                symbol: None,
+                aside: None,
+                function: false,
                 category: Category::Regions,
                 label: region_labels[i].clone(),
                 detail: format!("0x{:x}..0x{:x}", r.start, r.end().unwrap_or(r.start)),
@@ -225,6 +344,9 @@ mod tests {
             );
         }
         let high = Row {
+            symbol: None,
+            aside: None,
+            function: false,
             category: Category::Regions,
             label: String::new(),
             detail: String::new(),
@@ -233,6 +355,56 @@ mod tests {
         };
         assert!(high.contains(u64::MAX));
         assert!(!high.contains(0));
+    }
+    #[test]
+    fn imports_and_exports_are_listed_and_marked_among_functions() {
+        use kirin_domain::linkage::{Export, Import, Linkage, SymbolKind};
+        let mut program = kirin_domain::program::sample();
+        let stub = program.functions[0].clone();
+        let exported = program.functions[1].start;
+        program.linkage = Linkage {
+            imports: vec![Import {
+                name: stub.name.clone(),
+                library: Some("libc.so.6".into()),
+                kind: SymbolKind::Function,
+                slot: Some(0x9000),
+            }],
+            exports: vec![Export {
+                name: "entry_point".into(),
+                address: exported,
+                kind: SymbolKind::Function,
+            }],
+            notes: vec![],
+        };
+        let all = rows(&program, "");
+        let import = all
+            .iter()
+            .find(|row| row.category == Category::Imports && row.address.is_some())
+            .unwrap();
+        assert_eq!(import.address, Some(stub.start));
+        assert_eq!(import.aside.as_deref(), Some("libc"));
+        assert!(import.function);
+        let export = all
+            .iter()
+            .find(|row| row.category == Category::Exports && row.address.is_some())
+            .unwrap();
+        assert_eq!(
+            (export.label.as_str(), export.address),
+            ("entry_point", Some(exported))
+        );
+        let symbol_at = |address| {
+            all.iter()
+                .find(|row| row.category == Category::Functions && row.address == Some(address))
+                .and_then(|row| row.symbol)
+        };
+        assert_eq!(symbol_at(stub.start), Some(Symbol::Import));
+        assert_eq!(symbol_at(exported), Some(Symbol::Export));
+        // Library names match the filter.
+        assert!(
+            rows(&program, "libc")
+                .iter()
+                .any(|row| row.category == Category::Imports)
+        );
     }
     #[test]
     fn filters_content_and_addresses_and_removes_empty_categories() {

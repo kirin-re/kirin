@@ -903,3 +903,41 @@ section lists what landed. These findings came from fakeland checks against
   A copy of the removed sources is in the session scratchpad
   (`removed-bytes-ui/`); git history also has them. Older plan and review
   entries that describe the inspector are historical.
+- **Explorer renamed Inventory; nested Symbols (2026-11-28).** The panel,
+  command (`kirin.inventory`; old overrides of `kirin.explorer` migrate) and
+  saved role (`inventory`; `explorer` still restores) are renamed. Symbols
+  nests Imports, Exports, Functions and Data; symbol rows have coloured icons
+  (function, import, export, data, string) coloured from the theme's base
+  palette (blue, magenta, yellow, cyan, green), which stays distinct in every
+  theme; syntax colours did not (keyword and function are both blue in the
+  default light theme). Imports and exports are a design
+  mockup derived from function names (`mockup_symbols`). Group animation was
+  rebuilt: flex-grow factors barely moved Symbols' share (about four open lists
+  against one), squashed subgroups so rows overlapped, and lists toggled their
+  measured scrollbar gutter mid-animation (rows jumped 12 px). Heights are now
+  computed (`companion_panel/layout.rs`, tested): lists share equally up to
+  their rows, an animating group interpolates linearly between its before and
+  after layouts with its content laid out open and clipped, and the gutter is
+  decided from the layout. The shared height is measured each frame, so a
+  window resize is followed one frame late. Verified with a 10× slowed
+  animation in fakeland (`target/ui/explorer-nesting/anim2/`).
+- **Symbols as one list (2026-11-28).** At the user's request the subgroups
+  share one scroller instead of one list each, so Symbols takes a single
+  share of the height and small subgroups do not sit in their own scroll
+  areas. Subgroup headers are list rows; the current one is pinned at the top
+  and pushed up by the next (`SubgroupSticky`). Collapsing from the pinned
+  header scrolls the subgroup's header back to the top. Captures:
+  `target/ui/explorer-nesting/single/`.
+- **Real imports and exports (2026-11-28).** `kirin_domain::linkage::Linkage`
+  on `Program` (analysis version 2) holds imports (name, library, kind, the
+  slot the loader fills) and exports (name, address, kind), read with
+  `object`: ELF from dynamic symbols, symbol versioning and dynamic
+  relocations; PE from the import descriptors and IAT; Mach-O names and
+  libraries without slots. An import is shown at its stub (the function Kuna
+  names after it) or else its slot, and stubs, slots and exported addresses
+  carry their mark among Functions and Data. Libraries are shown short
+  (`libc`, `KERNEL32`), full in the tooltip; the trailing column truncates at
+  45% of the row. Opening a PE with an uninitialized section crashed
+  (`image.rs` subtracted pointers of an empty slice); fixed. Captures:
+  `target/ui/imports/`. Known gaps: PE delay-load imports are not read;
+  Mach-O imports have no slot, so only those Kuna names a stub for appear.

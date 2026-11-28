@@ -28,6 +28,7 @@ pub mod commands;
 pub mod search;
 
 pub mod inventory;
+pub mod linkage;
 
 pub mod identity;
 

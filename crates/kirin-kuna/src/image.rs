@@ -45,8 +45,15 @@ pub fn inspect(path: &Path, bytes: &Bytes) -> Result<(Program, u64)> {
             let initialized = data
                 .len()
                 .min(usize::try_from(segment.size()).unwrap_or(usize::MAX));
-            // A window into the shared source rather than a copy of it.
-            let offset = data.as_ptr() as usize - bytes.as_ptr() as usize;
+            // A window into the shared source rather than a copy of it. A
+            // segment without file data (zero-filled) has an empty slice that
+            // need not point into the file, so take the offset from its file
+            // range rather than from the slice's pointer.
+            let offset = if initialized == 0 {
+                0
+            } else {
+                data.as_ptr() as usize - bytes.as_ptr() as usize
+            };
             memory.push(MemoryBlock {
                 start: segment.address(),
                 length: segment.size(),
@@ -84,6 +91,7 @@ pub fn inspect(path: &Path, bytes: &Bytes) -> Result<(Program, u64)> {
     regions.sort_by_key(|r| r.start);
     let pointer_bytes = if object.is_64() { 8 } else { 4 };
     let evidence = crate::data_evidence::collect(&object, bytes, pointer_bytes);
+    let linkage = crate::linkage::collect(&object);
     let program = Program {
         types: Default::default(),
         raw_image: None,
@@ -105,6 +113,7 @@ pub fn inspect(path: &Path, bytes: &Bytes) -> Result<(Program, u64)> {
         overlays,
         memory,
         evidence,
+        linkage,
         functions: vec![],
         instructions: vec![],
         data: vec![],

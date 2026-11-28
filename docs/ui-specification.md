@@ -93,7 +93,7 @@ Opening a recognized binary starts analysis and opens the program listing direct
 
 The initial layout contains:
 
-- **Explorer on the left:** searchable functions and symbols; categories for strings, imports, memory regions, and bookmarks.
+- **Inventory on the left:** searchable symbols (imports, exports, functions and data, nested under Symbols), annotations, types and memory regions. Strings get their own window.
 - **Program in the center:** a binary tab with a global linear listing and a Linear / Graph control.
 - **Decompiler and Context on the right:** a shared tab group, initially showing Decompiler. Context contains selection details and references. Collapse this region first when space becomes constrained.
 - **Status bar:** analysis state, active image architecture, selected address, and access to background jobs.
@@ -108,7 +108,7 @@ On first use, a dismissible contextual hint may identify navigation, references,
 
 ### Every working view is a panel
 
-All persistent working surfaces must participate in the same docking system: Program, Pseudocode, Hex, Explorer, Context, References, Search Results, Types, Notes, Bookmarks, File Overview, Image Overview, Graph Minimap, Console, Scripts, Jobs, Diagnostics, Settings, Extensions, and extension-provided views.
+All persistent working surfaces must participate in the same docking system: Program, Pseudocode, Hex, Inventory, Context, References, Search Results, Types, Notes, Bookmarks, File Overview, Image Overview, Graph Minimap, Console, Scripts, Jobs, Diagnostics, Settings, Extensions, and extension-provided views.
 
 No working view is permanently tied to a sidebar or central region. Default positions are recommendations, not restrictions. A panel can be moved to a tab group, split horizontally or vertically, resized, collapsed through an edge dock, maximized temporarily, closed, and reopened.
 
@@ -294,15 +294,15 @@ Hex and future intermediate-representation panels use the same location, binding
 | Follow definition or Enter on a target | Navigate the active program view |
 | Peek definition | Open a temporary preview without replacing the current location |
 | Open beside | Create a dockable view adjacent to the source |
-| Explorer item activation | Navigate the bound program view to its address |
+| Inventory item activation | Navigate the bound program view to its address |
 | Search or reference result selection | Preview context within the result panel |
 | Open a result or press Enter | Commit navigation to its destination |
 | Back or Forward | Restore location, presentation, selection, and viewport |
 | Escape | Dismiss the nearest temporary interaction |
 
-A single click in the Explorer is a deliberate navigation action. A single click in a result list is a preview action; distinguish these surfaces visually and document their activation behavior.
+A single click in the Inventory is a deliberate navigation action. A single click in a result list is a preview action; distinguish these surfaces visually and document their activation behavior.
 
-Each program panel owns navigation history. Scrolling, selection highlighting, docking, and background refresh do not create history entries. Following references, jumps, and Explorer activation do. New navigation after Back discards the forward branch. Duplicate view begins at the source location with its own subsequent history.
+Each program panel owns navigation history. Scrolling, selection highlighting, docking, and background refresh do not create history entries. Following references, jumps, and Inventory activation do. New navigation after Back discards the forward branch. Duplicate view begins at the source location with its own subsequent history.
 
 A context menu targets the visibly indicated object, even if it differs from the earlier selection. Text-selection copy remains ordinary text copy. Copy address and Copy bytes are separate commands.
 

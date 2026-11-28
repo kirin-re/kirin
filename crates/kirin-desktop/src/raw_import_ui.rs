@@ -575,7 +575,7 @@ impl Render for ImportWizard {
                 .flex_col()
                 .gap_2()
                 .child(hint(
-                    "Split the file into named regions, add RAM, or leave parts of the file unmapped. You can change them later from the Explorer.",
+                    "Split the file into named regions, add RAM, or leave parts of the file unmapped. You can change them later from the Inventory.",
                     cx,
                 ))
                 .child(

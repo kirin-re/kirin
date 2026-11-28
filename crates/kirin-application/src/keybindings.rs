@@ -185,9 +185,13 @@ impl Keybindings {
 
     /// Carry overrides of retired commands over to what replaced them: Go to
     /// (`kirin.goto`) merged into Find in program. Removed commands lose
-    /// theirs: Inspect bytes (`kirin.inspect-bytes`).
+    /// theirs: Inspect bytes (`kirin.inspect-bytes`). Explorer was renamed
+    /// Inventory (`kirin.explorer` is now `kirin.inventory`).
     fn migrate(&mut self) {
         self.overrides.remove("kirin.inspect-bytes");
+        if let Some(keys) = self.overrides.remove("kirin.explorer") {
+            self.overrides.insert("kirin.inventory".into(), keys);
+        }
         if let Some(goto) = self.overrides.remove("kirin.goto") {
             let mut keys: Vec<String> = self
                 .keys("kirin.find")
@@ -413,6 +417,14 @@ mod tests {
         bindings.overrides.insert("kirin.goto".into(), vec![]);
         bindings.migrate();
         assert_eq!(bindings.keys("kirin.find"), ["ctrl-p"]);
+        // Explorer's overrides follow its rename to Inventory.
+        let mut bindings = Keybindings::default();
+        bindings
+            .overrides
+            .insert("kirin.explorer".into(), vec!["ctrl-e".into()]);
+        bindings.migrate();
+        assert_eq!(bindings.keys("kirin.inventory"), vec!["ctrl-e".to_owned()]);
+        assert!(!bindings.overrides.contains_key("kirin.explorer"));
         // Overrides of the removed Inspect bytes are dropped.
         let mut bindings = Keybindings::default();
         bindings

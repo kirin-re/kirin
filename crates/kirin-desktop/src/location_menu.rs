@@ -1,4 +1,4 @@
-//! Actions for a captured Explorer/Context location, independent of active focus.
+//! Actions for a captured Inventory/Context location, independent of active focus.
 use gpui_kit::{
     component::menu::{PopupMenu, PopupMenuItem},
     *,

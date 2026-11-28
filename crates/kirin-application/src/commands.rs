@@ -31,7 +31,7 @@ pub const MENUS: &[Menu] = &[
     Menu {
         title: "View",
         commands: &[
-            "kirin.explorer",
+            "kirin.inventory",
             "kirin.context",
             "kirin.pseudocode",
             "kirin.memory-blocks",
@@ -397,8 +397,8 @@ pub fn builtins() -> Registry {
             Some("program"),
         ),
         (
-            "kirin.explorer",
-            "Open Explorer",
+            "kirin.inventory",
+            "Open Inventory",
             "Browse functions, data, and memory regions",
             None,
             None,
@@ -500,8 +500,8 @@ pub fn builtins() -> Registry {
         ),
         (
             "kirin.companion",
-            "Explorer / Context",
-            "kirin.explorer",
+            "Inventory / Context",
+            "kirin.inventory",
             "left",
             [180., 160.],
         ),

@@ -142,6 +142,9 @@ pub struct Program {
     pub memory: Vec<MemoryBlock>,
     #[serde(default)]
     pub evidence: crate::data::DataEvidence,
+    /// Imports and exports from the loader's metadata.
+    #[serde(default)]
+    pub linkage: crate::linkage::Linkage,
     pub functions: Vec<Function>,
     pub instructions: Vec<Instruction>,
     pub data: Vec<DefinedData>,
@@ -1332,6 +1335,7 @@ pub fn sample() -> Program {
         analysis_exclusions: vec![],
         memory: vec![],
         evidence: Default::default(),
+        linkage: Default::default(),
         overlays: vec![],
         regions: vec![
             Region {

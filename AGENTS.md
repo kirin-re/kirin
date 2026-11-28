@@ -22,7 +22,7 @@ Do not interpret a pause or a new conversation as permission to resume old work.
 - Agents share the working directory. Assign narrow file ownership, communicate
   overlapping edits, and coordinate builds and screenshot captures.
 - Preserve user edits. In particular, the main-window minimum was changed by the
-  user to **400 × 320**, and Explorer's memory-management button to **Edit**.
+  user to **400 × 320**, and the Inventory's (formerly Explorer's) memory-management button to **Edit**.
 - Do not revert unfamiliar changes merely because they differ from a previous
   screenshot, plan, or agent's assumptions.
 - Use short, concrete progress updates during sustained work. Explain actual
@@ -361,8 +361,26 @@ ARM and Thumb stay distinguishable.
   appears to its left. Do not reserve empty space. Never put errors there.
 - Program toolbar controls use a fixed nonshrinking, centered row in Linear and
   Graph modes. Avoid arbitrary icon offsets without measuring control line boxes.
-- Explorer groups are independently expandable with sticky headers. Selection can
-  highlight both the containing function and region. Use consistent, compact
+- The Inventory (named Explorer before 2026-11-28; `Companion::Inventory`,
+  `kirin.inventory`, saved role `inventory`, still reading `explorer`) has
+  top-level groups Symbols, Annotations, Types and Memory regions. Symbols
+  is one virtualized list holding subgroups Imports, Exports, Functions and
+  Data: their headers are rows (`Item::Header`), the current one pinned by
+  `SubgroupSticky`, a list decoration; collapsing from the pinned copy
+  scrolls that header back to the top. Subgroups toggle without animation. Heights are computed, not flexed
+  (`companion_panel/layout.rs`): each open list gets an equal share of the
+  height, up to its rows; an animating group's height moves linearly between
+  its layouts before and after, with its content laid out open and clipped.
+  The scrollbar gutter follows the computed layout, never a measurement.
+  Symbol rows carry a coloured icon by kind (`inventory::Symbol`), with
+  imports and exports marked wherever they are listed. Imports and exports
+  are loader facts (`Program::linkage`, read in `kirin-kuna/src/linkage.rs`:
+  ELF undefined dynamic symbols with `verneed` libraries and relocation
+  slots; PE import descriptors with IAT slots; Mach-O names only).
+  `kirin_application::linkage::resolve` shows each import at the function the
+  engine names after it (PLT entry, PE jump thunk), else at its slot; an
+  import with neither is not listed. Selection
+  can highlight both the containing function and region. Use consistent, compact
   typography/padding and the same selection color as the program listing.
 - Program panels are closable. Closing all programs returns to onboarding.
   Individual program views belong to specific open binaries.

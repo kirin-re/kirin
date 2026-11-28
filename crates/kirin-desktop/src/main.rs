@@ -559,7 +559,7 @@ impl Workspace {
         cx.notify();
     }
     fn default_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let explorer = cx.new(|cx| CompanionPanel::new(Companion::Explorer, window, cx));
+        let inventory = cx.new(|cx| CompanionPanel::new(Companion::Inventory, window, cx));
         let program = if std::env::args().any(|arg| arg == "--sample") {
             panel_handle(cx.new(program_panel::ProgramPanel::sample))
         } else {
@@ -577,7 +577,7 @@ impl Workspace {
             dock.set_center(DockLayout::tabs().panel_view(program, cx), window, cx);
             dock.set_dock(
                 DockPlacement::Left,
-                DockLayout::tabs().panel_view(panel_handle(explorer), cx),
+                DockLayout::tabs().panel_view(panel_handle(inventory), cx),
                 window,
                 cx,
             );

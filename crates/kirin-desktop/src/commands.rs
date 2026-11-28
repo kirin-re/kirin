@@ -455,13 +455,13 @@ impl Workspace {
                 // default layout; Move panel… puts it anywhere else.
                 self.open_in_sidebar(panel_handle(panel), DockPlacement::Right, window, cx);
             }
-            "kirin.explorer" | "kirin.context" => {
-                let role = if id == "kirin.explorer" {
-                    Companion::Explorer
+            "kirin.inventory" | "kirin.context" => {
+                let role = if id == "kirin.inventory" {
+                    Companion::Inventory
                 } else {
                     Companion::Context
                 };
-                let placement = if role == Companion::Explorer {
+                let placement = if role == Companion::Inventory {
                     DockPlacement::Left
                 } else {
                     DockPlacement::Right

@@ -44,6 +44,7 @@ impl TypesWindow {
                 .when(selected, |b| b.bg(theme.selection))
                 .accessibility_label(format!("{} {}", kind_label(def), def.name))
                 .child(crate::sidebar_row::content(
+                    None,
                     Some(kind_label(def).into()),
                     def.name.clone(),
                     true,

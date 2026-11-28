@@ -34,7 +34,7 @@ impl Workspace {
                         };
                         let role = data.and_then(|value| value["role"].as_str());
                         let group = match (state.panel_name.as_str(), role) {
-                            ("kirin.companion", Some("explorer")) => 1,
+                            ("kirin.companion", Some("inventory")) => 1,
                             ("kirin.companion", _) => {
                                 has_context = true;
                                 2
@@ -58,7 +58,7 @@ impl Workspace {
         // Only missing default roles get new entities. Existing filters and bindings survive.
         if groups[1].is_empty() {
             let panel =
-                panel_handle(cx.new(|cx| CompanionPanel::new(Companion::Explorer, window, cx)));
+                panel_handle(cx.new(|cx| CompanionPanel::new(Companion::Inventory, window, cx)));
             let id = panel.panel_id(cx);
             self.dock.update(cx, |dock, cx| {
                 dock.add_panel_view(panel, DockPlacement::Left, None, window, cx)

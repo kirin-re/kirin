@@ -1,3 +1,4 @@
+mod layout;
 mod rename;
 use crate::panel_hub;
 use crate::panel_state::{self, Tone};
@@ -19,9 +20,206 @@ use std::{
     sync::Arc,
 };
 
+/// Inventory's top-level groups, in order.
+const GROUPS: [(Category, &str); 4] = [
+    (Category::Symbols, "Symbols"),
+    (Category::Annotations, "Annotations"),
+    (Category::Types, "Types"),
+    (Category::Regions, "Regions"),
+];
+/// The groups inside Symbols.
+const SYMBOLS: [(Category, &str); 4] = [
+    (Category::Imports, "Imports"),
+    (Category::Exports, "Exports"),
+    (Category::Functions, "Functions"),
+    (Category::Data, "Data"),
+];
+/// A symbol row's icon and colour, Ghidra-style: imports and exports are
+/// marked wherever they are listed, including among Functions. Colours come
+/// from the theme's base palette, whose hues stay distinct in every theme
+/// (syntax colours often coincide, such as keyword and function).
+fn symbol_icon(
+    symbol: kirin_application::inventory::Symbol,
+    cx: &App,
+) -> (gpui_kit::assets::IconName, Hsla) {
+    use gpui_kit::assets::IconName as I;
+    use kirin_application::inventory::Symbol;
+    let theme = cx.theme();
+    match symbol {
+        Symbol::Function => (I::SquareFunction, theme.blue),
+        Symbol::Import => (I::SquareArrowRightEnter, theme.magenta),
+        Symbol::Export => (I::SquareArrowRightExit, theme.yellow),
+        Symbol::Data => (I::Variable, theme.cyan),
+        Symbol::String => (I::Quote, theme.green),
+    }
+}
+
+/// One row of a group's list.
+#[derive(Clone)]
+enum Item {
+    /// An index into the panel's rows.
+    Entry(usize),
+    /// A subgroup's header, in Symbols' list.
+    Header {
+        category: Category,
+        title: &'static str,
+        count: usize,
+        closed: bool,
+    },
+}
+/// Symbols' current subgroup header, pinned to the top of its list and
+/// pushed up by the next one, drawn as a decoration of the list so it
+/// follows the same scroll offset as the rows in every frame.
+struct SubgroupSticky {
+    items: std::rc::Rc<Vec<Item>>,
+    view: WeakEntity<CompanionPanel>,
+}
+impl UniformListDecoration for SubgroupSticky {
+    fn compute(
+        &self,
+        _visible: std::ops::Range<usize>,
+        bounds: Bounds<Pixels>,
+        scroll_offset: Point<Pixels>,
+        item_height: Pixels,
+        _count: usize,
+        _window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let height = f32::from(item_height);
+        let scroll_top = -f32::from(scroll_offset.y);
+        if scroll_top <= 0. || height <= 0. {
+            return div().into_any_element();
+        }
+        let top = (scroll_top / height).floor() as usize;
+        let Some(header) = (0..=top.min(self.items.len().saturating_sub(1)))
+            .rev()
+            .find(|&i| matches!(self.items[i], Item::Header { .. }))
+        else {
+            return div().into_any_element();
+        };
+        // The next header ends this subgroup's run.
+        let end = (header + 1..self.items.len())
+            .find(|&i| matches!(self.items[i], Item::Header { .. }))
+            .unwrap_or(self.items.len());
+        let y = scroll_top + (end as f32 * height - scroll_top - height).min(0.);
+        div()
+            .child(
+                div()
+                    .absolute()
+                    .top(px(y))
+                    .left_0()
+                    .w(bounds.size.width)
+                    .h(item_height)
+                    .bg(cx.theme().background)
+                    // Clicks belong to the header; the wheel still scrolls.
+                    .block_mouse_except_scroll()
+                    .child(subgroup_row(
+                        self.view.clone(),
+                        &self.items[header],
+                        true,
+                        cx,
+                    )),
+            )
+            .into_any_element()
+    }
+}
+/// A subgroup's header row in Symbols' list: collapses or expands it.
+fn subgroup_row(
+    view: WeakEntity<CompanionPanel>,
+    item: &Item,
+    sticky: bool,
+    cx: &App,
+) -> AnyElement {
+    let Item::Header {
+        category,
+        title,
+        count,
+        closed,
+    } = *item
+    else {
+        return div().into_any_element();
+    };
+    let label = format!("{title} ({count})");
+    let id = if sticky {
+        "inventory-subgroup-sticky"
+    } else {
+        "inventory-subgroup"
+    };
+    let menu_view = view.clone();
+    div()
+        .id((id, category as usize))
+        // Full width, so the whole header is its hit target.
+        .w_full()
+        .h(px(ROW_HEIGHT))
+        .flex()
+        .items_center()
+        .pt(px(3.))
+        .child(
+            Button::new((id, category as usize))
+                .xsmall()
+                .ghost()
+                .flex_1()
+                .min_w_0()
+                .accessibility_label(format!(
+                    "{} {label}",
+                    if closed { "Expand" } else { "Collapse" }
+                ))
+                .icon(if closed {
+                    IconName::ChevronRight
+                } else {
+                    IconName::ChevronDown
+                })
+                .child(
+                    div()
+                        .flex_1()
+                        .text_left()
+                        .text_xs()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(cx.theme().foreground)
+                        .child(label),
+                )
+                .on_click(move |_, _, cx| {
+                    let _ = view.update(cx, |panel, cx| {
+                        panel.toggle_group(category);
+                        // From the pinned copy, the header itself is scrolled
+                        // away: bring it back to the top, where it was seen.
+                        if sticky {
+                            panel.reveal_subgroup(category);
+                        }
+                        panel_hub::notify_session(cx);
+                        cx.notify();
+                    });
+                }),
+        )
+        .context_menu(move |menu, _, _| {
+            let view = menu_view.clone();
+            menu.item(
+                PopupMenuItem::new(if closed {
+                    "Expand section"
+                } else {
+                    "Collapse section"
+                })
+                .on_click(move |_, _, cx| {
+                    let _ = view.update(cx, |panel, cx| {
+                        panel.toggle_group(category);
+                        panel_hub::notify_session(cx);
+                        cx.notify();
+                    });
+                }),
+            )
+        })
+        .into_any_element()
+}
+/// Inventory rows and group headers.
+const ROW_HEIGHT: f32 = 24.;
+/// Space between top-level groups.
+const GROUP_GAP: f32 = 4.;
+/// How far a subgroup's header and rows sit inside its parent's.
+const SUBGROUP_INDENT: f32 = 12.;
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum Companion {
-    Explorer,
+    Inventory,
     Context,
 }
 pub struct CompanionPanel {
@@ -43,6 +241,8 @@ pub struct CompanionPanel {
     group_scroll: BTreeMap<Category, UniformListScrollHandle>,
     /// Groups opening (`true`) or closing, and when they started.
     group_motion: BTreeMap<Category, (std::time::Instant, bool)>,
+    /// The height the groups share, as last laid out.
+    sections_height: std::rc::Rc<std::cell::Cell<f32>>,
     renaming: Option<rename::InlineRename>,
 }
 impl CompanionPanel {
@@ -51,7 +251,7 @@ impl CompanionPanel {
             .detach();
         cx.on_release(|this, cx| panel_hub::activity(this.id, None, cx))
             .detach();
-        let query = cx.new(|cx| InputState::new(window, cx).placeholder("Filter Explorer…"));
+        let query = cx.new(|cx| InputState::new(window, cx).placeholder("Filter Inventory…"));
         cx.subscribe_in(&query, window, |this, _, event: &InputEvent, _, cx| {
             if matches!(event, InputEvent::PressEnter { .. })
                 && !this.loading
@@ -67,9 +267,9 @@ impl CompanionPanel {
             {
                 this.navigate(
                     address,
-                    this.rows.iter().any(|row| {
-                        row.address == Some(address) && row.category == Category::Functions
-                    }),
+                    this.rows
+                        .iter()
+                        .any(|row| row.address == Some(address) && row.function),
                     cx,
                 );
             }
@@ -90,6 +290,7 @@ impl CompanionPanel {
             reference_table: None,
             group_scroll: BTreeMap::new(),
             group_motion: BTreeMap::new(),
+            sections_height: Default::default(),
             renaming: None,
             role,
             state: BoundContext::default(),
@@ -97,8 +298,9 @@ impl CompanionPanel {
         }
     }
     pub fn restore(value: &serde_json::Value, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let role = if value["role"] == "explorer" {
-            Companion::Explorer
+        // "explorer" is the panel's name before it became Inventory.
+        let role = if matches!(value["role"].as_str(), Some("inventory" | "explorer")) {
+            Companion::Inventory
         } else {
             Companion::Context
         };
@@ -142,8 +344,11 @@ impl CompanionPanel {
         if !opening {
             groups.insert(category);
         }
-        self.group_motion
-            .insert(category, (std::time::Instant::now(), opening));
+        // Subgroups share Symbols' list: their rows appear and disappear.
+        if !SYMBOLS.iter().any(|(child, _)| *child == category) {
+            self.group_motion
+                .insert(category, (std::time::Instant::now(), opening));
+        }
         self.visible_rows = Arc::new(visible_indices(&self.rows, self.active_collapsed()));
     }
     /// Open Memory regions, on the region at `edit` when given.
@@ -181,360 +386,524 @@ impl CompanionPanel {
             crate::types_ui::open(context.clone(), select, cx);
         }
     }
-    fn explorer_sections(
+    fn inventory_sections(
         &mut self,
+        selected: u64,
+        source_closed: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        self.group_motion
+            .retain(|_, (start, _)| start.elapsed() < GROUP_MOTION);
+        // Symbols is one list: each subgroup's header, then its entries
+        // unless it is collapsed.
+        let symbol_items: Vec<Item> = SYMBOLS
+            .iter()
+            .flat_map(|&(category, title)| {
+                let entries = self.group_entries(category);
+                let closed = self.active_collapsed().contains(&category);
+                let header = Item::Header {
+                    category,
+                    title,
+                    count: entries.len(),
+                    closed,
+                };
+                let shown = if closed { Vec::new() } else { entries };
+                std::iter::once(header).chain(shown.into_iter().map(Item::Entry))
+            })
+            .collect();
+        let items = |this: &Self, category: Category| {
+            if category == Category::Symbols {
+                symbol_items.clone()
+            } else {
+                this.group_entries(category)
+                    .into_iter()
+                    .map(Item::Entry)
+                    .collect()
+            }
+        };
+        let nodes: Vec<layout::Node> = GROUPS
+            .iter()
+            .map(|&(category, _)| {
+                let (closed, openness) = self.group_state(category);
+                layout::Node {
+                    demand: items(self, category).len() as f32 * ROW_HEIGHT,
+                    open: !closed,
+                    // Openness is how open it is; progress is toward its state.
+                    progress: openness.map(|open| if closed { 1. - open } else { open }),
+                }
+            })
+            .collect();
+        // Heights come from the last measured size; the first frame guesses.
+        let measured = self.sections_height.get();
+        let available = if measured > 0. {
+            measured
+        } else {
+            f32::from(window.viewport_size().height) - 120.
+        };
+        let placed = layout::layout(
+            &nodes,
+            available,
+            &layout::Metrics {
+                header: ROW_HEIGHT,
+                gap: GROUP_GAP,
+            },
+        );
+        let cell = self.sections_height.clone();
+        let view = cx.entity().downgrade();
+        let mut sections = div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .gap(px(GROUP_GAP))
+            .overflow_hidden()
+            // Measure the space the groups share; lay out again if it changed.
+            .child(
+                canvas(
+                    move |bounds, _, cx| {
+                        let height = f32::from(bounds.size.height);
+                        if (cell.get() - height).abs() > 0.5 {
+                            cell.set(height);
+                            let _ = view.update(cx, |_, cx| cx.notify());
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .size_full(),
+            );
+        for (index, (((category, title), node), place)) in
+            GROUPS.into_iter().zip(&nodes).zip(placed).enumerate()
+        {
+            let items = items(self, category);
+            sections = sections.child(self.group(
+                category,
+                title,
+                items,
+                node,
+                &place,
+                index,
+                selected,
+                source_closed,
+                cx,
+            ));
+        }
+        sections
+    }
+    /// Scroll Symbols' list so `category`'s header is at its top.
+    fn reveal_subgroup(&mut self, category: Category) {
+        let mut position = 0;
+        for &(child, _) in &SYMBOLS {
+            if child == category {
+                break;
+            }
+            position += 1;
+            if !self.active_collapsed().contains(&child) {
+                position += self.group_entries(child).len();
+            }
+        }
+        self.group_scroll
+            .entry(Category::Symbols)
+            .or_default()
+            .scroll_to_item(position, ScrollStrategy::Top);
+    }
+    fn group_entries(&self, category: Category) -> Vec<usize> {
+        self.rows
+            .iter()
+            .enumerate()
+            .filter_map(|(index, row)| {
+                (row.category == category && row.address.is_some()).then_some(index)
+            })
+            .collect()
+    }
+    /// Whether `category` is collapsed, and how open it is (0 to 1) while
+    /// it opens or closes.
+    fn group_state(&self, category: Category) -> (bool, Option<f32>) {
+        let closed = self.active_collapsed().contains(&category);
+        let openness = self.group_motion.get(&category).map(|(start, opening)| {
+            let t = start.elapsed().as_secs_f32() / GROUP_MOTION.as_secs_f32();
+            let eased = ease_in_out(t.min(1.));
+            if *opening { eased } else { 1. - eased }
+        });
+        (closed, openness)
+    }
+    /// A group: its header, and its list when it has one, at the heights
+    /// `place` gives; content past its height is clipped.
+    #[allow(clippy::too_many_arguments)]
+    fn group(
+        &mut self,
+        category: Category,
+        title: &str,
+        items: Vec<Item>,
+        node: &layout::Node,
+        place: &layout::Placed,
+        section_index: usize,
         selected: u64,
         source_closed: bool,
         cx: &mut Context<Self>,
     ) -> Div {
-        let mut sections = div().flex_1().min_h_0().flex().flex_col().gap(px(4.));
-        self.group_motion
-            .retain(|_, (start, _)| start.elapsed() < GROUP_MOTION);
-        for (section_index, (category, title)) in [
-            (Category::Functions, "Functions"),
-            (Category::Data, "Data"),
-            (Category::Annotations, "Annotations"),
-            (Category::Types, "Types"),
-            (Category::Regions, "Memory regions"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let entries: Vec<_> = self
-                .rows
-                .iter()
-                .enumerate()
-                .filter_map(|(index, row)| {
-                    (row.category == category && row.address.is_some()).then_some(index)
-                })
-                .collect();
-            let count = entries.len();
-            let closed = self.active_collapsed().contains(&category);
-            // How open the group is, 0 to 1, while it opens or closes.
-            let openness = self.group_motion.get(&category).map(|(start, opening)| {
-                let t = start.elapsed().as_secs_f32() / GROUP_MOTION.as_secs_f32();
-                let eased = ease_in_out(t.min(1.));
-                if *opening { eased } else { 1. - eased }
-            });
-            let label = format!("{title} ({count})");
-            let header = div()
-                .flex()
-                .items_center()
-                .h(px(24.))
-                .flex_shrink_0()
-                .pt(px(3.))
-                .when(section_index > 0, |header| {
-                    header.border_t_1().border_color(cx.theme().border)
-                })
-                .child(
-                    Button::new(("inventory-group", section_index))
-                        .xsmall()
-                        .ghost()
-                        .flex_1()
-                        .min_w_0()
-                        .accessibility_label(format!(
-                            "{} {label}",
-                            if closed { "Expand" } else { "Collapse" }
-                        ))
-                        .icon(if closed {
-                            IconName::ChevronRight
-                        } else {
-                            IconName::ChevronDown
-                        })
-                        .child(
-                            div()
-                                .flex_1()
-                                .text_left()
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(label),
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.toggle_group(category);
-                            panel_hub::notify_session(cx);
-                            cx.notify();
-                        })),
-                );
-            let header = header.when(category == Category::Regions, |header| {
-                header.child(
-                    Button::new("manage-explorer-memory")
-                        .xsmall()
-                        .ghost()
-                        .icon(IconName::Map)
-                        .label("Edit")
-                        .tooltip("Edit memory regions")
-                        .accessibility_label("Edit memory regions")
-                        .disabled(source_closed)
-                        .flex_shrink_0()
-                        .on_click(cx.listener(|this, _, _, cx| this.manage_memory(None, cx))),
-                )
-            });
-            let header = header.when(category == Category::Types, |header| {
-                header.child(
-                    Button::new("manage-explorer-types")
-                        .xsmall()
-                        .ghost()
-                        .icon(gpui_kit::assets::IconName::Braces)
-                        .label("Edit")
-                        .tooltip("Edit types")
-                        .accessibility_label("Edit types")
-                        .disabled(source_closed)
-                        .flex_shrink_0()
-                        .on_click(cx.listener(|this, _, _, cx| this.manage_types(None, cx))),
-                )
-            });
-            let group_view = cx.entity().downgrade();
-            let header = div()
-                .id(("explorer-group-menu", section_index))
-                .child(header)
-                .context_menu(move |mut menu, _, _| {
-                    if category == Category::Types {
-                        for (kind, label) in crate::types_ui::NewKind::ALL {
-                            let view = group_view.clone();
-                            menu = menu.item(
-                                PopupMenuItem::new(format!("New {}", label.to_lowercase()))
-                                    .disabled(source_closed)
-                                    .on_click(move |_, _, cx| {
-                                        let _ = view.update(cx, |panel, cx| {
-                                            if let Some(context) = panel.state.retained.clone() {
-                                                crate::types_ui::create(context, kind, cx);
-                                            }
-                                        });
-                                    }),
-                            );
-                        }
-                        menu = menu.separator();
+        let count = items.len();
+        let header = self.group_header(category, title, count, section_index, source_closed, cx);
+        let section = div()
+            .h(px(place.height))
+            .flex_shrink_0()
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .child(header);
+        if count == 0 || place.list <= 0. {
+            return section;
+        }
+        // Decided from the layout, not measured, so it cannot flip while
+        // the group animates.
+        let gutter = place.list + 0.5 < node.demand;
+        section.child(self.group_list(
+            items,
+            category,
+            section_index,
+            place.list,
+            gutter,
+            selected,
+            source_closed,
+            cx,
+        ))
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn group_header(
+        &self,
+        category: Category,
+        title: &str,
+        count: usize,
+        section_index: usize,
+        source_closed: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let (closed, _) = self.group_state(category);
+        let label = if category == Category::Symbols {
+            title.to_owned()
+        } else {
+            format!("{title} ({count})")
+        };
+        let header = div()
+            .flex()
+            .items_center()
+            .h(px(24.))
+            .flex_shrink_0()
+            .pt(px(3.))
+            .when(section_index > 0, |header| {
+                header.border_t_1().border_color(cx.theme().border)
+            })
+            .child(
+                Button::new(("inventory-group", section_index))
+                    .xsmall()
+                    .ghost()
+                    .flex_1()
+                    .min_w_0()
+                    .accessibility_label(format!(
+                        "{} {label}",
+                        if closed { "Expand" } else { "Collapse" }
+                    ))
+                    .icon(if closed {
+                        IconName::ChevronRight
+                    } else {
+                        IconName::ChevronDown
+                    })
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_left()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(label),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.toggle_group(category);
+                        panel_hub::notify_session(cx);
+                        cx.notify();
+                    })),
+            );
+        let header = header.when(category == Category::Regions, |header| {
+            header.child(
+                Button::new("manage-inventory-memory")
+                    .xsmall()
+                    .ghost()
+                    .icon(IconName::Map)
+                    .label("Edit")
+                    .tooltip("Edit memory regions")
+                    .accessibility_label("Edit memory regions")
+                    .disabled(source_closed)
+                    .flex_shrink_0()
+                    .on_click(cx.listener(|this, _, _, cx| this.manage_memory(None, cx))),
+            )
+        });
+        let header = header.when(category == Category::Types, |header| {
+            header.child(
+                Button::new("manage-inventory-types")
+                    .xsmall()
+                    .ghost()
+                    .icon(gpui_kit::assets::IconName::Braces)
+                    .label("Edit")
+                    .tooltip("Edit types")
+                    .accessibility_label("Edit types")
+                    .disabled(source_closed)
+                    .flex_shrink_0()
+                    .on_click(cx.listener(|this, _, _, cx| this.manage_types(None, cx))),
+            )
+        });
+        let group_view = cx.entity().downgrade();
+        div()
+            .id(("inventory-group-menu", section_index))
+            .child(header)
+            .context_menu(move |mut menu, _, _| {
+                if category == Category::Types {
+                    for (kind, label) in crate::types_ui::NewKind::ALL {
                         let view = group_view.clone();
-                        menu = menu
-                            .item(
-                                PopupMenuItem::new("Edit types…")
-                                    .disabled(source_closed)
-                                    .on_click(move |_, _, cx| {
-                                        let _ = view
-                                            .update(cx, |panel, cx| panel.manage_types(None, cx));
-                                    }),
-                            )
-                            .separator();
-                    }
-                    if category == Category::Regions {
-                        let view = group_view.clone();
-                        menu = menu
-                            .item(
-                                PopupMenuItem::new("Edit memory regions…")
-                                    .disabled(source_closed)
-                                    .on_click(move |_, _, cx| {
-                                        let _ = view
-                                            .update(cx, |panel, cx| panel.manage_memory(None, cx));
-                                    }),
-                            )
-                            .separator();
-                    }
-                    for (label, action) in [
-                        (
-                            if closed {
-                                "Expand section"
-                            } else {
-                                "Collapse section"
-                            },
-                            0,
-                        ),
-                        ("Expand all sections", 1),
-                        ("Collapse all sections", 2),
-                    ] {
-                        let view = group_view.clone();
-                        menu = menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
-                            let _ = view.update(cx, |panel, cx| {
-                                if action == 0 {
-                                    panel.toggle_group(category);
-                                } else {
-                                    for group in [
-                                        Category::Functions,
-                                        Category::Data,
-                                        Category::Types,
-                                        Category::Annotations,
-                                        Category::Regions,
-                                    ] {
-                                        if panel.active_collapsed().contains(&group)
-                                            != (action == 2)
-                                        {
-                                            panel.toggle_group(group);
+                        menu = menu.item(
+                            PopupMenuItem::new(format!("New {}", label.to_lowercase()))
+                                .disabled(source_closed)
+                                .on_click(move |_, _, cx| {
+                                    let _ = view.update(cx, |panel, cx| {
+                                        if let Some(context) = panel.state.retained.clone() {
+                                            crate::types_ui::create(context, kind, cx);
                                         }
+                                    });
+                                }),
+                        );
+                    }
+                    menu = menu.separator();
+                    let view = group_view.clone();
+                    menu = menu
+                        .item(
+                            PopupMenuItem::new("Edit types…")
+                                .disabled(source_closed)
+                                .on_click(move |_, _, cx| {
+                                    let _ =
+                                        view.update(cx, |panel, cx| panel.manage_types(None, cx));
+                                }),
+                        )
+                        .separator();
+                }
+                if category == Category::Regions {
+                    let view = group_view.clone();
+                    menu = menu
+                        .item(
+                            PopupMenuItem::new("Edit memory regions…")
+                                .disabled(source_closed)
+                                .on_click(move |_, _, cx| {
+                                    let _ =
+                                        view.update(cx, |panel, cx| panel.manage_memory(None, cx));
+                                }),
+                        )
+                        .separator();
+                }
+                for (label, action) in [
+                    (
+                        if closed {
+                            "Expand section"
+                        } else {
+                            "Collapse section"
+                        },
+                        0,
+                    ),
+                    ("Expand all sections", 1),
+                    ("Collapse all sections", 2),
+                ] {
+                    let view = group_view.clone();
+                    menu = menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
+                        let _ = view.update(cx, |panel, cx| {
+                            if action == 0 {
+                                panel.toggle_group(category);
+                            } else {
+                                for group in
+                                    GROUPS.iter().chain(SYMBOLS.iter()).map(|(group, _)| *group)
+                                {
+                                    if panel.active_collapsed().contains(&group) != (action == 2) {
+                                        panel.toggle_group(group);
                                     }
                                 }
-                                panel_hub::notify_session(cx);
-                                cx.notify();
-                            });
-                        }));
-                    }
-                    menu
-                });
-            let mut section = div().flex().flex_col().min_h(px(24.)).child(header);
-            if (closed && openness.is_none()) || count == 0 {
-                section = section.h(px(24.)).flex_shrink_0();
-            } else {
-                let rows = self.rows.clone();
-                let menu_context = self.state.retained.clone();
-                let weak = cx.entity().downgrade();
-                let renaming = self
-                    .renaming
-                    .as_ref()
-                    .filter(|r| r.category == category)
-                    .map(|r| (r.address, r.input.clone(), r.busy));
-                let scroll = self.group_scroll.entry(category).or_default();
-                // Reserve the scrollbar's gutter only when this group overflows,
-                // as measured by the list's last layout; re-render if that changes.
-                let overflowing = |scroll: &UniformListScrollHandle| {
-                    scroll
-                        .0
-                        .borrow()
-                        .last_item_size
-                        .is_some_and(|size| size.contents.height > size.item.height + px(0.5))
-                };
-                let gutter = overflowing(scroll);
-                let measured = scroll.clone();
-                let gutter_view = cx.entity().downgrade();
-                section = section.flex_1().max_h(px(24. + count as f32 * 24.));
-                // Growing from nothing: with grow factors summing below 1,
-                // flex layout hands out only that share of the free space.
-                if let Some(openness) = openness {
-                    section.style().flex_grow = Some(openness);
+                            }
+                            panel_hub::notify_session(cx);
+                            cx.notify();
+                        });
+                    }));
                 }
-                section = section
-                    .child(div().id(("explorer-scroll", section_index)).relative().flex_1().min_h_0().when(gutter, |list| list.pr_3()).overflow_hidden().child(
-                        uniform_list(("explorer-section", section_index), count, move |range, _, cx| {
-                            range.map(|position| {
-                                let index = entries[position];
-                                let row = &rows[index];
-                                let address = row.address.expect("section entries have addresses");
-                                let function = row.category == Category::Functions;
-                                let weak = weak.clone();
-                                if let Some((_, input, busy)) =
-                                    renaming.as_ref().filter(|(editing, ..)| *editing == address)
-                                {
+                menu
+            })
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn group_list(
+        &mut self,
+        items: Vec<Item>,
+        category: Category,
+        section_index: usize,
+        height: f32,
+        gutter: bool,
+        selected: u64,
+        source_closed: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let count = items.len();
+        let items = std::rc::Rc::new(items);
+
+        let rows = self.rows.clone();
+        let menu_context = self.state.retained.clone();
+        let weak = cx.entity().downgrade();
+        let renaming = self
+            .renaming
+            .as_ref()
+            .filter(|r| {
+                r.category == category
+                    || (category == Category::Symbols
+                        && SYMBOLS.iter().any(|(child, _)| *child == r.category))
+            })
+            .map(|r| (r.category, r.address, r.input.clone(), r.busy));
+        let sticky = (category == Category::Symbols).then(|| SubgroupSticky {
+            items: items.clone(),
+            view: cx.entity().downgrade(),
+        });
+        let scroll = self.group_scroll.entry(category).or_default();
+        div()
+            .h(px(height))
+            .flex_shrink_0()
+            .flex()
+            .flex_col()
+            // Symbols' subgroups sit inside it, indented as a whole.
+            .when(category == Category::Symbols, |list| list.pl(px(SUBGROUP_INDENT)))
+            .child(div().id(("inventory-scroll", section_index)).relative().flex_1().min_h_0().when(gutter, |list| list.pr_3()).overflow_hidden().child(
+                uniform_list(("inventory-section", section_index), count, move |range, _, cx| {
+                    range.map(|position| {
+                        let index = match &items[position] {
+                            Item::Entry(index) => *index,
+                            header => return subgroup_row(weak.clone(), header, false, cx),
+                        };
+                        let row = &rows[index];
+                        let address = row.address.expect("section entries have addresses");
+                        let function = row.function;
+                        let weak = weak.clone();
+                        if let Some((_, _, input, busy)) = renaming
+                            .as_ref()
+                            .filter(|(kind, editing, ..)| *kind == row.category && *editing == address)
+                        {
+                            let weak = weak.clone();
+                            // Mirror the row button's box (small ghost: 24px, px_2,
+                            // inner pl_1, `sidebar_row`) so only a caret distinguishes editing.
+                            return div()
+                                .id(("inventory-rename", index))
+                                .h(px(24.))
+                                .w_full()
+                                .px_2()
+                                .rounded(cx.theme().radius)
+                                .when(row.contains(selected), |row| row.bg(cx.theme().selection))
+                                .flex()
+                                .items_center()
+                                .on_mouse_down_out({
+                                    // Pressing on another row, a gap or another panel
+                                    // need not move keyboard focus, so blur alone
+                                    // would leave the editor open.
                                     let weak = weak.clone();
-                                    // Mirror the row button's box (small ghost: 24px, px_2,
-                                    // inner pl_1, `sidebar_row`) so only a caret distinguishes editing.
-                                    return div()
-                                        .id(("inventory-rename", index))
-                                        .h(px(24.))
-                                        .w_full()
-                                        .px_2()
-                                        .rounded(cx.theme().radius)
-                                        .when(row.contains(selected), |row| row.bg(cx.theme().selection))
-                                        .flex()
-                                        .items_center()
-                                        .on_mouse_down_out({
-                                            // Pressing on another row, a gap or another panel
-                                            // need not move keyboard focus, so blur alone
-                                            // would leave the editor open.
-                                            let weak = weak.clone();
-                                            move |_, window, cx| {
-                                                let _ = weak.update(cx, |this, cx| this.commit_rename(false, window, cx));
-                                            }
-                                        })
-                                        .on_action(move |_: &gpui_kit::component::input::Escape, window, cx| {
-                                            let _ = weak.update(cx, |this, cx| this.cancel_rename(window, cx));
-                                        })
-                                        .child(div().w_full().h_full().flex().items_center().gap_2().pl_1().text_xs().overflow_hidden()
-                                            .child(
-                                                Input::new(input)
-                                                    .appearance(false)
-                                                    .flex_1()
-                                                    .min_w_0()
-                                                    .h(rems(1.))
-                                                    .p_0()
-                                                    .text_xs()
-                                                    .line_height(rems(1.))
-                                                    // Measured in captures: the input's text
-                                                    // element paints glyphs 1px below the row
-                                                    // label at the same box and line height.
-                                                    .mt(px(-1.))
-                                                    .font_family("Noto Sans Mono")
-                                                    .disabled(*busy),
-                                            )
-                                            .child(div().flex_shrink_0().font_family("Noto Sans Mono").text_xs()
-                                                .text_color(cx.theme().muted_foreground).child(format!("{address:x}"))))
-                                        .into_any_element();
-                                }
-                                let renamable = !source_closed
-                                    && matches!(row.category, Category::Functions | Category::Data);
-                                let category = row.category;
-                                let rename_view = weak.clone();
-                                let button = Button::new(("inventory", index))
-                                    .accessibility_label(format!("Go to {} at 0x{address:x}{}", row.label,
-                                        if row.contains(selected) { ", contains current selection" } else { "" }))
-                                    .small().ghost().selected(row.contains(selected))
-                                    .when(row.contains(selected) && !source_closed, |button| button.bg(cx.theme().selection))
-                                    .disabled(source_closed).w_full()
-                                    .child({
-                                        // Types read as in the Types window: kind, name, size.
-                                        let (kind, trailing) = match row.detail.split_once(" · ") {
-                                            Some((kind, size)) if row.category == Category::Types => {
-                                                (Some(SharedString::from(kind.to_owned())), size.to_owned())
-                                            }
-                                            _ => (None, format!("{address:x}")),
-                                        };
-                                        crate::sidebar_row::content(
-                                            kind,
-                                            row.label.clone(),
-                                            row.category != Category::Annotations,
-                                            trailing,
-                                            cx,
-                                        )
-                                    })
-                                    .tooltip(if source_closed { "Source closed; reconnect this panel to navigate.".to_owned() } else { row.detail.clone() })
-                                    .on_click(move |event, window, cx| {
-                                        let _ = weak.update(cx, |this, cx| {
-                                            if category == Category::Types {
-                                                this.manage_types(Some(address), cx);
-                                            } else if category == Category::Regions && event.click_count() >= 2 {
-                                                this.manage_memory(Some(address), cx);
-                                            } else if renamable && event.click_count() >= 2 {
-                                                this.start_rename(category, address, window, cx);
-                                            } else {
-                                                this.navigate(address, function, cx);
-                                            }
-                                        });
-                                    });
-                                let menu_context = menu_context.clone();
-                                let row_detail = row.detail.clone();
-                                div().id(("inventory-context", index)).h(px(24.)).child(button)
-                                    .context_menu(move |menu, _, cx| {
-                                        if category == Category::Types {
-                                            let kind = row_detail.split_once(" · ").map_or("type", |(kind, _)| kind);
-                                            return types_menu(menu, rename_view.clone(), menu_context.clone(), address, kind);
-                                        }
-                                        let rename = renamable.then(|| {
-                                            let view = rename_view.clone();
-                                            std::rc::Rc::new(move |window: &mut Window, cx: &mut App| {
-                                                let _ = view.update(cx, |this, cx| {
-                                                    this.start_rename(category, address, window, cx)
-                                                });
-                                            }) as crate::location_menu::InlineRename
-                                        });
-                                        let edit_region = (category == Category::Regions).then(|| {
-                                            let view = rename_view.clone();
-                                            std::rc::Rc::new(move |_: &mut Window, cx: &mut App| {
-                                                let _ = view.update(cx, |this, cx| this.manage_memory(Some(address), cx));
-                                            }) as crate::location_menu::InlineRename
-                                        });
-                                        if let Some(context) = &menu_context {
-                                            crate::location_menu::build(context.clone(), address, function, rename, edit_region, menu, cx)
-                                        } else { menu }
-                                    }).into_any_element()
-                            }).collect::<Vec<_>>()
-                        }).track_scroll(scroll).size_full()
-                    ).vertical_scrollbar(scroll))
-                    // Prepaints after the list has measured itself.
-                    .child(canvas(move |_, _, cx| {
-                        if overflowing(&measured) != gutter {
-                            let _ = gutter_view.update(cx, |_, cx| cx.notify());
+                                    move |_, window, cx| {
+                                        let _ = weak.update(cx, |this, cx| this.commit_rename(false, window, cx));
+                                    }
+                                })
+                                .on_action(move |_: &gpui_kit::component::input::Escape, window, cx| {
+                                    let _ = weak.update(cx, |this, cx| this.cancel_rename(window, cx));
+                                })
+                                .child(div().w_full().h_full().flex().items_center().gap_2().pl_1().text_xs().overflow_hidden()
+                                    .child(
+                                        Input::new(input)
+                                            .appearance(false)
+                                            .flex_1()
+                                            .min_w_0()
+                                            .h(rems(1.))
+                                            .p_0()
+                                            .text_xs()
+                                            .line_height(rems(1.))
+                                            // Measured in captures: the input's text
+                                            // element paints glyphs 1px below the row
+                                            // label at the same box and line height.
+                                            .mt(px(-1.))
+                                            .font_family("Noto Sans Mono")
+                                            .disabled(*busy),
+                                    )
+                                    .child(div().flex_shrink_0().font_family("Noto Sans Mono").text_xs()
+                                        .text_color(cx.theme().muted_foreground).child(format!("{address:x}"))))
+                                .into_any_element();
                         }
-                    }, |_, _, _, _| {}).absolute().size_0());
-            }
-            sections = sections.child(section);
-        }
-        sections
+                        let renamable = !source_closed
+                            && matches!(row.category, Category::Functions | Category::Data);
+                        let category = row.category;
+                        let rename_view = weak.clone();
+                        let button = Button::new(("inventory", index))
+                            .accessibility_label(format!("Go to {} at 0x{address:x}{}", row.label,
+                                if row.contains(selected) { ", contains current selection" } else { "" }))
+                            .small().ghost().selected(row.contains(selected))
+                            .when(row.contains(selected) && !source_closed, |button| button.bg(cx.theme().selection))
+                            .disabled(source_closed).w_full()
+                            .child({
+                                // Types read as in the Types window: kind, name, size.
+                                let (kind, trailing) = match row.detail.split_once(" · ") {
+                                    Some((kind, size)) if row.category == Category::Types => {
+                                        (Some(SharedString::from(kind.to_owned())), size.to_owned())
+                                    }
+                                    // Imports name their library instead of an address.
+                                    _ if row.aside.is_some() => (None, row.aside.clone().unwrap_or_default()),
+                                    _ => (None, format!("{address:x}")),
+                                };
+                                crate::sidebar_row::content(
+                                    row.symbol.map(|symbol| symbol_icon(symbol, cx)),
+                                    kind,
+                                    row.label.clone(),
+                                    row.category != Category::Annotations,
+                                    trailing,
+                                    cx,
+                                )
+                            })
+                            .tooltip(if source_closed { "Source closed; reconnect this panel to navigate.".to_owned() } else { row.detail.clone() })
+                            .on_click(move |event, window, cx| {
+                                let _ = weak.update(cx, |this, cx| {
+                                    if category == Category::Types {
+                                        this.manage_types(Some(address), cx);
+                                    } else if category == Category::Regions && event.click_count() >= 2 {
+                                        this.manage_memory(Some(address), cx);
+                                    } else if renamable && event.click_count() >= 2 {
+                                        this.start_rename(category, address, window, cx);
+                                    } else {
+                                        this.navigate(address, function, cx);
+                                    }
+                                });
+                            });
+                        let menu_context = menu_context.clone();
+                        let row_detail = row.detail.clone();
+                        div().id(("inventory-context", index)).h(px(24.)).child(button)
+                            .context_menu(move |menu, _, cx| {
+                                if category == Category::Types {
+                                    let kind = row_detail.split_once(" · ").map_or("type", |(kind, _)| kind);
+                                    return types_menu(menu, rename_view.clone(), menu_context.clone(), address, kind);
+                                }
+                                let rename = renamable.then(|| {
+                                    let view = rename_view.clone();
+                                    std::rc::Rc::new(move |window: &mut Window, cx: &mut App| {
+                                        let _ = view.update(cx, |this, cx| {
+                                            this.start_rename(category, address, window, cx)
+                                        });
+                                    }) as crate::location_menu::InlineRename
+                                });
+                                let edit_region = (category == Category::Regions).then(|| {
+                                    let view = rename_view.clone();
+                                    std::rc::Rc::new(move |_: &mut Window, cx: &mut App| {
+                                        let _ = view.update(cx, |this, cx| this.manage_memory(Some(address), cx));
+                                    }) as crate::location_menu::InlineRename
+                                });
+                                if let Some(context) = &menu_context {
+                                    crate::location_menu::build(context.clone(), address, function, rename, edit_region, menu, cx)
+                                } else { menu }
+                            }).into_any_element()
+                    }).collect::<Vec<_>>()
+                }).track_scroll(scroll).size_full()
+                .when_some(sticky, |list, sticky| list.with_decoration(sticky))
+            ).vertical_scrollbar(scroll))
     }
     /// The Details tab: what is selected, then what it is, then the program.
     fn details(
@@ -923,7 +1292,7 @@ impl BasePanel for CompanionPanel {
     fn dump(&self, cx: &App) -> PanelState {
         let mut state = PanelState::new("kirin.companion");
         state.info = PanelInfo::panel(
-            serde_json::json!({"version":1,"id":self.id,"role": if self.role == Companion::Explorer { "explorer" } else { "context" }, "binding":self.state.binding,"query":self.query.read(cx).value().to_string(),"collapsed_groups":self.collapsed,"context_tab":if self.references_tab { "references" } else { "details" }}),
+            serde_json::json!({"version":1,"id":self.id,"role": if self.role == Companion::Inventory { "inventory" } else { "context" }, "binding":self.state.binding,"query":self.query.read(cx).value().to_string(),"collapsed_groups":self.collapsed,"context_tab":if self.references_tab { "references" } else { "details" }}),
         );
         state
     }
@@ -944,8 +1313,8 @@ impl Panel for CompanionPanel {
     }
 
     fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let role = if self.role == Companion::Explorer {
-            "Explorer"
+        let role = if self.role == Companion::Inventory {
+            "Inventory"
         } else {
             "Context"
         };
@@ -978,8 +1347,8 @@ impl Render for CompanionPanel {
             .when(self.role == Companion::Context && !table_tab, |body| {
                 body.overflow_y_scroll()
             })
-            .when(self.role == Companion::Explorer, |panel| panel.p_1())
-            .when(self.role != Companion::Explorer, |panel| panel.p_3())
+            .when(self.role == Companion::Inventory, |panel| panel.p_1())
+            .when(self.role != Companion::Inventory, |panel| panel.p_3())
             .flex()
             .flex_col()
             .gap_2()
@@ -1016,7 +1385,7 @@ impl Render for CompanionPanel {
                 cx,
             ));
         }
-        if self.role == Companion::Explorer {
+        if self.role == Companion::Inventory {
             let query = self.query.read(cx).value().to_string();
             let filtering = !query.trim().is_empty();
             let knowledge = crate::knowledge_ui::snapshot(&context.program.image, cx);
@@ -1038,7 +1407,7 @@ impl Render for CompanionPanel {
                 self.inventory_generation += 1;
                 let generation = self.inventory_generation;
                 self.loading = true;
-                panel_hub::activity(self.id, Some("Updating Explorer…".into()), cx);
+                panel_hub::activity(self.id, Some("Updating Inventory…".into()), cx);
                 let program = context.program.clone();
                 let work = cx.background_executor().spawn(async move {
                     kirin_application::inventory::rows_with_knowledge(
@@ -1085,8 +1454,12 @@ impl Render for CompanionPanel {
                     cx,
                 ))
             } else {
-                let sections =
-                    self.explorer_sections(context.address(), self.state.source_closed, cx);
+                let sections = self.inventory_sections(
+                    context.address(),
+                    self.state.source_closed,
+                    window,
+                    cx,
+                );
                 if !self.group_motion.is_empty() {
                     window.request_animation_frame();
                 }

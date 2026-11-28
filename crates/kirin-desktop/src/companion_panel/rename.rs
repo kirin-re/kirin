@@ -1,4 +1,4 @@
-//! Inline renaming of Explorer entries. Saves through project history like the
+//! Inline renaming of Inventory entries. Saves through project history like the
 //! annotation form, without a modal: Enter or leaving the field saves, Escape
 //! cancels, and clearing the field restores the analysis name.
 use super::CompanionPanel;

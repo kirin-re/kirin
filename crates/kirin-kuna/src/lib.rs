@@ -9,6 +9,7 @@ mod flow;
 pub mod identifier;
 mod image;
 pub mod isa;
+mod linkage;
 mod process;
 mod pseudocode;
 mod raw_image;

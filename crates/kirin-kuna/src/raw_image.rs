@@ -56,6 +56,7 @@ pub(crate) fn inspect(
             revision: 1,
             analysis_exclusions: vec![],
             evidence: Default::default(),
+            linkage: Default::default(),
             overlays: vec![],
             regions: regions
                 .iter()
