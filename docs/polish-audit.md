@@ -849,3 +849,10 @@ section lists what landed. These findings came from fakeland checks against
   heading (`Listing::region_heading`) whenever the target is a region's first
   address, from Explorer or any other navigation; the cursor stays on the
   byte. Verified in fakeland (`target/ui/region-reveal/`, `target/debug/kirin`).
+- **Explorer groups animate (2026-11-28).** Expanding or collapsing an
+  Explorer group (header click or the expand/collapse-all menu) eases its
+  flex grow factor between 0 and 1 over 160 ms (`GROUP_MOTION`); neighbouring
+  open groups give up or take back the space at the same time. A closing
+  group keeps rendering its list until the motion ends. Frames requested only
+  while a group moves. Checked in fakeland with the duration temporarily
+  raised to 2 s (`target/ui/explorer-motion/`, `target/debug/kirin`).

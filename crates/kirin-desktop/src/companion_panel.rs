@@ -41,6 +41,8 @@ pub struct CompanionPanel {
     /// Created when the References tab is first shown.
     reference_table: Option<Entity<crate::reference_ui::ReferenceTable>>,
     group_scroll: BTreeMap<Category, UniformListScrollHandle>,
+    /// Groups opening (`true`) or closing, and when they started.
+    group_motion: BTreeMap<Category, (std::time::Instant, bool)>,
     renaming: Option<rename::InlineRename>,
 }
 impl CompanionPanel {
@@ -87,6 +89,7 @@ impl CompanionPanel {
             references_tab: false,
             reference_table: None,
             group_scroll: BTreeMap::new(),
+            group_motion: BTreeMap::new(),
             renaming: None,
             role,
             state: BoundContext::default(),
@@ -135,9 +138,12 @@ impl CompanionPanel {
         } else {
             &mut self.collapsed
         };
-        if !groups.remove(&category) {
+        let opening = groups.remove(&category);
+        if !opening {
             groups.insert(category);
         }
+        self.group_motion
+            .insert(category, (std::time::Instant::now(), opening));
         self.visible_rows = Arc::new(visible_indices(&self.rows, self.active_collapsed()));
     }
     /// Open Memory regions, on the region at `edit` when given.
@@ -182,6 +188,8 @@ impl CompanionPanel {
         cx: &mut Context<Self>,
     ) -> Div {
         let mut sections = div().flex_1().min_h_0().flex().flex_col().gap(px(4.));
+        self.group_motion
+            .retain(|_, (start, _)| start.elapsed() < GROUP_MOTION);
         for (section_index, (category, title)) in [
             (Category::Functions, "Functions"),
             (Category::Data, "Data"),
@@ -202,6 +210,12 @@ impl CompanionPanel {
                 .collect();
             let count = entries.len();
             let closed = self.active_collapsed().contains(&category);
+            // How open the group is, 0 to 1, while it opens or closes.
+            let openness = self.group_motion.get(&category).map(|(start, opening)| {
+                let t = start.elapsed().as_secs_f32() / GROUP_MOTION.as_secs_f32();
+                let eased = ease_in_out(t.min(1.));
+                if *opening { eased } else { 1. - eased }
+            });
             let label = format!("{title} ({count})");
             let header = div()
                 .flex()
@@ -355,7 +369,7 @@ impl CompanionPanel {
                     menu
                 });
             let mut section = div().flex().flex_col().min_h(px(24.)).child(header);
-            if closed || count == 0 {
+            if (closed && openness.is_none()) || count == 0 {
                 section = section.h(px(24.)).flex_shrink_0();
             } else {
                 let rows = self.rows.clone();
@@ -379,7 +393,13 @@ impl CompanionPanel {
                 let gutter = overflowing(scroll);
                 let measured = scroll.clone();
                 let gutter_view = cx.entity().downgrade();
-                section = section.flex_1().max_h(px(24. + count as f32 * 24.))
+                section = section.flex_1().max_h(px(24. + count as f32 * 24.));
+                // Growing from nothing: with grow factors summing below 1,
+                // flex layout hands out only that share of the free space.
+                if let Some(openness) = openness {
+                    section.style().flex_grow = Some(openness);
+                }
+                section = section
                     .child(div().id(("explorer-scroll", section_index)).relative().flex_1().min_h_0().when(gutter, |list| list.pr_3()).overflow_hidden().child(
                         uniform_list(("explorer-section", section_index), count, move |range, _, cx| {
                             range.map(|position| {
@@ -941,6 +961,8 @@ impl Panel for CompanionPanel {
         ))
     }
 }
+const GROUP_MOTION: std::time::Duration = std::time::Duration::from_millis(160);
+
 impl Render for CompanionPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let hub = panel_hub::hub(cx);
@@ -1063,11 +1085,12 @@ impl Render for CompanionPanel {
                     cx,
                 ))
             } else {
-                content.child(self.explorer_sections(
-                    context.address(),
-                    self.state.source_closed,
-                    cx,
-                ))
+                let sections =
+                    self.explorer_sections(context.address(), self.state.source_closed, cx);
+                if !self.group_motion.is_empty() {
+                    window.request_animation_frame();
+                }
+                content.child(sections)
             };
         } else {
             let address = context.address();
