@@ -545,7 +545,20 @@ impl CompanionPanel {
         cx: &mut Context<Self>,
     ) -> Div {
         let count = items.len();
-        let header = self.group_header(category, title, count, section_index, source_closed, cx);
+        // Symbols lists subgroup headers among its rows, collapsed subgroups
+        // hide theirs, and an import's stub or an export is also a function
+        // or data: its total counts each address once.
+        let total = if category == Category::Symbols {
+            SYMBOLS
+                .iter()
+                .flat_map(|&(category, _)| self.group_entries(category))
+                .filter_map(|index| self.rows[index].address)
+                .collect::<std::collections::BTreeSet<_>>()
+                .len()
+        } else {
+            count
+        };
+        let header = self.group_header(category, title, total, section_index, source_closed, cx);
         let section = div()
             .h(px(place.height))
             .flex_shrink_0()
@@ -581,11 +594,7 @@ impl CompanionPanel {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let (closed, _) = self.group_state(category);
-        let label = if category == Category::Symbols {
-            title.to_owned()
-        } else {
-            format!("{title} ({count})")
-        };
+        let label = format!("{title} ({count})");
         let header = div()
             .flex()
             .items_center()

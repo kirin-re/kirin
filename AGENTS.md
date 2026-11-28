@@ -408,7 +408,9 @@ ARM and Thumb stay distinguishable.
   top-level groups Symbols, Annotations, Types and Memory regions. Symbols
   is one virtualized list holding subgroups Imports, Exports, Functions and
   Data: their headers are rows (`Item::Header`), the current one pinned by
-  `SubgroupSticky`, a list decoration; collapsing from the pinned copy
+  `SubgroupSticky`, a list decoration; the Symbols header counts distinct
+    symbol addresses (stubs and exports also appear under Functions/Data),
+    collapsed or not; collapsing from the pinned copy
   scrolls that header back to the top. Subgroups toggle without animation. Heights are computed, not flexed
   (`companion_panel/layout.rs`): each open list gets an equal share of the
   height, up to its rows; an animating group's height moves linearly between
