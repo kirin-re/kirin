@@ -222,7 +222,7 @@ fn in_function(result: &Pseudocode, program: &Program, address: u64) -> bool {
 // hexadecimal suffix and an independent native reference inside the owning
 // function. Kuna may omit a folded load from the enclosing statement mapping.
 // The apparent address in an arbitrary identifier is never sufficient.
-fn generated_address(name: &str) -> Option<u64> {
+pub(super) fn generated_address(name: &str) -> Option<u64> {
     let suffix = name
         .strip_prefix("dat_")
         .or_else(|| name.strip_prefix("s_"))?;

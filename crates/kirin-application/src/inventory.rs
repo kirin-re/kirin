@@ -22,10 +22,6 @@ pub enum Category {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Symbol {
     Function,
-    /// A function or variable another module provides.
-    Import,
-    /// A symbol this module provides to others.
-    Export,
     Data,
     String,
 }
@@ -79,14 +75,20 @@ pub fn rows_with_knowledge(
             || format!("0x{address:x}").contains(&query)
     };
     let linkage = crate::linkage::resolve(program);
-    // Imports and exports are marked wherever they are listed.
-    let mark = |address: u64, otherwise: Symbol| {
-        if linkage.import_addresses.contains(&address) {
-            Symbol::Import
-        } else if linkage.exports.contains(&address) {
-            Symbol::Export
-        } else {
-            otherwise
+    // Imports and exports keep the icon of what they are (a stub is a
+    // function, a slot data), so functions and data stay distinct; their
+    // subgroup and the library name say how they are linked.
+    let data_symbol = |address: u64| {
+        let index = program.data.partition_point(|data| data.address < address);
+        match program
+            .data
+            .get(index)
+            .filter(|data| data.address == address)
+        {
+            Some(data) if matches!(data.kind, kirin_domain::data::DataType::String(_)) => {
+                Symbol::String
+            }
+            _ => Symbol::Data,
         }
     };
     let function_ends: std::collections::HashMap<u64, u64> =
@@ -117,7 +119,11 @@ pub fn rows_with_knowledge(
                 let import = &program.linkage.imports[reached.import];
                 let library = import.library.as_deref().unwrap_or("");
                 matches(&import.name, library, reached.address).then(|| Row {
-                    symbol: Some(Symbol::Import),
+                    symbol: Some(if reached.function {
+                        Symbol::Function
+                    } else {
+                        Symbol::Data
+                    }),
                     aside: import.library.as_deref().map(crate::linkage::short_library),
                     function: reached.function,
                     category: Category::Imports,
@@ -152,7 +158,11 @@ pub fn rows_with_knowledge(
             .map(|export| {
                 let end = function_ends.get(&export.address);
                 Row {
-                    symbol: Some(Symbol::Export),
+                    symbol: Some(if end.is_some() {
+                        Symbol::Function
+                    } else {
+                        data_symbol(export.address)
+                    }),
                     aside: None,
                     function: end.is_some(),
                     category: Category::Exports,
@@ -178,7 +188,7 @@ pub fn rows_with_knowledge(
                 )
             })
             .map(|f| Row {
-                symbol: Some(mark(f.start, Symbol::Function)),
+                symbol: Some(Symbol::Function),
                 aside: None,
                 function: true,
                 category: Category::Functions,
@@ -205,14 +215,13 @@ pub fn rows_with_knowledge(
                 ) || matches(&d.label, "", d.address)
             })
             .map(|d| Row {
-                symbol: Some(mark(
-                    d.address,
+                symbol: Some(
                     if matches!(d.kind, kirin_domain::data::DataType::String(_)) {
                         Symbol::String
                     } else {
                         Symbol::Data
                     },
-                )),
+                ),
                 aside: None,
                 function: false,
                 category: Category::Data,
@@ -397,8 +406,10 @@ mod tests {
                 .find(|row| row.category == Category::Functions && row.address == Some(address))
                 .and_then(|row| row.symbol)
         };
-        assert_eq!(symbol_at(stub.start), Some(Symbol::Import));
-        assert_eq!(symbol_at(exported), Some(Symbol::Export));
+        assert_eq!(symbol_at(stub.start), Some(Symbol::Function));
+        assert_eq!(import.symbol, Some(Symbol::Function));
+        assert_eq!(symbol_at(exported), Some(Symbol::Function));
+        assert_eq!(export.symbol, Some(Symbol::Function));
         // Library names match the filter.
         assert!(
             rows(&program, "libc")

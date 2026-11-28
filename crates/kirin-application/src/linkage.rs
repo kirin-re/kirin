@@ -22,9 +22,6 @@ pub struct Reached {
 #[derive(Default)]
 pub struct Resolved {
     pub imports: Vec<Reached>,
-    /// Stubs and slots of imports.
-    pub import_addresses: HashSet<u64>,
-    pub exports: HashSet<u64>,
 }
 
 pub fn resolve(program: &Program) -> Resolved {
@@ -55,16 +52,7 @@ pub fn resolve(program: &Program) -> Resolved {
             })
         })
         .collect();
-    let import_addresses = imports
-        .iter()
-        .map(|reached| reached.address)
-        .chain(slots)
-        .collect();
-    Resolved {
-        imports,
-        import_addresses,
-        exports: linkage.exports.iter().map(|e| e.address).collect(),
-    }
+    Resolved { imports }
 }
 
 /// What an address is to the image's linkage.
@@ -186,9 +174,6 @@ mod tests {
             .map(|r| (r.import, r.address, r.function))
             .collect();
         assert_eq!(shown, vec![(0, stub, true), (1, 0x9008, false)]);
-        assert!(resolved.import_addresses.contains(&stub));
-        assert!(resolved.import_addresses.contains(&0x9000));
-        assert!(resolved.exports.contains(&0x1234));
         assert_eq!(
             at(&program, stub).map(|link| link.describe()).as_deref(),
             Some("imported from libc.so.6")

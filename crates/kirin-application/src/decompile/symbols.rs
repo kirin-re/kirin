@@ -125,11 +125,11 @@ pub(super) fn apply(
     result.identifiers.bindings = Some(bindings.clone());
     let mut replacements = Vec::new();
     for field in &fields {
-        let Some(name) = proposed
+        let saved = proposed
             .filter(|(address, _)| *address == field.address)
             .map(|(_, name)| name)
-            .or_else(|| knowledge.value(&program.location(field.address), Property::Name))
-        else {
+            .or_else(|| knowledge.value(&program.location(field.address), Property::Name));
+        let Some(name) = saved.or_else(|| derived_label(result, program, field)) else {
             continue;
         };
         if result.code[field.range.clone()] == *name {
@@ -144,6 +144,11 @@ pub(super) fn apply(
             &fields,
             &bindings,
         ) {
+            // A label analysis made is only a better spelling; keep the
+            // engine's quietly when it would collide.
+            if saved.is_none() {
+                continue;
+            }
             let warning = format!(
                 "Saved symbol label at 0x{:x} was not applied: {error}",
                 field.address
@@ -173,6 +178,29 @@ pub(super) fn apply(
             }
         }
     }
+}
+
+/// Kirin's label for data the engine printed under a placeholder
+/// (`dat_7ee0`), when analysis gave it a real name: an import's slot reads
+/// as `__imp_write`, as the listing shows it. Kirin's own placeholders
+/// (`dat_…`, `str_…`) are not names.
+fn derived_label<'a>(result: &Pseudocode, program: &'a Program, field: &Field) -> Option<&'a str> {
+    super::references::generated_address(&result.code[field.range.clone()])?;
+    let index = program
+        .data
+        .partition_point(|data| data.address < field.address);
+    let label = program
+        .data
+        .get(index)
+        .filter(|data| data.address == field.address)?
+        .label
+        .as_str();
+    let placeholder = ["dat_", "str_"].iter().any(|prefix| {
+        label
+            .strip_prefix(prefix)
+            .is_some_and(|hex| !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+    });
+    (!label.is_empty() && !placeholder).then_some(label)
 }
 
 #[cfg(test)]
@@ -278,6 +306,33 @@ mod tests {
         let mut result = baseline.clone();
         apply(&mut result, &program, &knowledge, None);
         assert!(result.code.contains("calculate() + message"));
+        // Without a saved name, a real label analysis gave the data replaces
+        // the engine's placeholder; Kirin's own placeholders do not.
+        let mut named = program.clone();
+        let data = |label: &str| kirin_domain::program::DefinedData {
+            address: 0x2000,
+            bytes: vec![0; 8],
+            label: label.into(),
+            display: String::new(),
+            kind: Default::default(),
+        };
+        named.data.retain(|data| data.address != 0x2000);
+        named.data.push(data("__imp_write"));
+        named.data.sort_by_key(|data| data.address);
+        let plain = Knowledge::load_at(&named, None, path.with_extension("plain")).unwrap();
+        let mut derived = baseline.clone();
+        apply(&mut derived, &named, &plain, None);
+        assert!(
+            derived.code.contains("helper() + __imp_write"),
+            "{}",
+            derived.code
+        );
+        let index = named.data.iter().position(|d| d.address == 0x2000).unwrap();
+        named.data[index] = data("dat_2000");
+        let mut kept = baseline.clone();
+        named.data[index].label = "str_2000".into();
+        apply(&mut kept, &named, &plain, None);
+        assert!(kept.code.contains("helper() + dat_2000"));
         assert_eq!(&result.code[result.comments[0].range.clone()], "note");
         assert_eq!(
             result

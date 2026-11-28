@@ -416,12 +416,17 @@ ARM and Thumb stay distinguishable.
   height, up to its rows; an animating group's height moves linearly between
   its layouts before and after, with its content laid out open and clipped.
   The scrollbar gutter follows the computed layout, never a measurement.
-  Symbol rows carry a coloured icon by kind (`inventory::Symbol`), with
-  imports and exports marked wherever they are listed. Imports and exports
+  Symbol rows carry a coloured icon by kind (`inventory::Symbol`):
+  function, data or string. Imports and exports have no icon of their own,
+  at the user's request, so linked functions and data stay distinct (a
+  stub is a function, a slot data). Imports and exports
   are loader facts (`Program::linkage`, read in `kirin-kuna/src/linkage.rs`:
   ELF undefined dynamic symbols with `verneed` libraries and relocation
   slots; PE import and delay-load descriptors with IAT slots; Mach-O names
-  only). Data inference places a pointer at each slot named `__imp_<name>`.
+  only). Data inference places a pointer at each slot named `__imp_<name>`;
+  the decompiler shows such analysis labels in place of the engine's
+  placeholders (`dat_7ee0`), never Kirin's own `dat_`/`str_` ones, and
+  without warnings when one would collide (`decompile/symbols.rs`).
   `kirin_application::linkage::resolve` shows each import at the function the
   engine names after it (PLT entry, PE jump thunk), else at its slot; an
   import with neither is not listed. `linkage::at` says what one address is

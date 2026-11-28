@@ -47,8 +47,6 @@ fn symbol_icon(
     let theme = cx.theme();
     match symbol {
         Symbol::Function => (I::SquareFunction, theme.blue),
-        Symbol::Import => (I::SquareArrowRightEnter, theme.magenta),
-        Symbol::Export => (I::SquareArrowRightExit, theme.yellow),
         Symbol::Data => (I::Variable, theme.cyan),
         Symbol::String => (I::Quote, theme.green),
     }
@@ -1013,11 +1011,13 @@ impl CompanionPanel {
             .and_then(|function| kirin_application::linkage::at(program, function.start))
             .or_else(|| kirin_application::linkage::at(program, address));
         if let Some(link) = link {
-            use kirin_application::{inventory::Symbol, linkage::Link};
+            use kirin_application::inventory::Symbol;
             let (icon, color) = symbol_icon(
-                match link {
-                    Link::Import(_) => Symbol::Import,
-                    Link::Export(_) => Symbol::Export,
+                // What it is, as the Inventory shows imports and exports.
+                if program.function_at(address).is_some() {
+                    Symbol::Function
+                } else {
+                    Symbol::Data
                 },
                 cx,
             );
