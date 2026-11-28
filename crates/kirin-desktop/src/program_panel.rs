@@ -1000,22 +1000,15 @@ impl ProgramPanel {
         else {
             return (self.view.program.name.clone(), None);
         };
-        let mark = |title: String| {
-            if project.modified() {
-                format!("{title} •")
-            } else {
-                title
-            }
-        };
         // A project of several files (a static library's members): the tab
         // names the file, the tooltip the project as well.
         if project.images.len() > 1 {
             (
-                mark(self.view.program.name.clone()),
+                self.view.program.name.clone(),
                 Some(format!("{} › {}", project.title(), self.view.program.name)),
             )
         } else {
-            (mark(project.title()), None)
+            (project.title(), None)
         }
     }
 }
@@ -1025,10 +1018,17 @@ impl Panel for ProgramPanel {
     }
     fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (label, tooltip) = self.tab_label(cx);
+        let modified = panel_hub::hub(cx)
+            .read(cx)
+            .knowledge
+            .get(&self.view.program.image)
+            .is_some_and(|project| project.modified());
         crate::dock_skin::tab_title(
             cx.entity_id(),
             crate::dock_skin::panel_title(label, "", cx),
             tooltip.map(Into::into),
+            modified,
+            cx,
         )
     }
 }

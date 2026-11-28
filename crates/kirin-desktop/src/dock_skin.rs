@@ -24,12 +24,19 @@ pub fn panel_title(
         .text_xs()
         .font_family(cx.theme().font_family.clone())
         .font_weight(FontWeight::MEDIUM)
-        .child(div().min_w_0().text_ellipsis().child(name.into()))
+        // With a detail ("Decompiler: name"), the detail gives way first.
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .when(!detail.is_empty(), |name| name.flex_shrink_0())
+                .child(name.into()),
+        )
         .when(!detail.is_empty(), |title| {
             title.child(
                 div()
                     .min_w_0()
-                    .text_ellipsis()
+                    .truncate()
                     .font_weight(FontWeight::NORMAL)
                     .text_color(cx.theme().muted_foreground)
                     .child(detail),
@@ -37,26 +44,49 @@ pub fn panel_title(
         })
 }
 
-/// A tab's title that also closes the tab on a middle click, and explains
-/// itself in a tooltip when `tooltip` is given.
+/// The widest a tab's title gets; longer names are cut at the end.
+const TAB_TITLE_MAX: f32 = 220.;
+
+/// A tab's title, with the tab's close button after it, as in VS Code: the
+/// active tab always shows it, others on hover. Unsaved changes show a dot
+/// in its place, which turns into the close button on hover. A middle click
+/// anywhere on the tab closes it, and `tooltip`, when given, explains it.
 pub fn tab_title(
     panel: EntityId,
     title: impl IntoElement,
     tooltip: Option<SharedString>,
+    modified: bool,
+    cx: &App,
 ) -> Stateful<Div> {
+    let (active, closable) = crate::tabs::tab_state(panel, cx);
+    let hover: SharedString = format!("tab-{}", panel.as_u64()).into();
+    let slot = closable || modified;
     // Reaches into the tab's padding (12px across, the rest of its height),
-    // so a middle click anywhere on the tab closes it. The tab clips it, and
-    // its close button, drawn later, stays on top.
+    // so a middle click or hover anywhere on the tab counts. The close slot
+    // sits nearer the end, as the kit's own close button did.
     div()
         .id(("tab-title", panel))
+        .group(hover.clone())
         .flex()
         .items_center()
+        .gap_1()
         .min_w_0()
         .mx(px(-12.))
-        .px(px(12.))
+        .pl(px(12.))
+        .pr(px(if slot { 6. } else { 12. }))
         .my(px(-8.))
         .py(px(8.))
-        .child(title)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .min_w_0()
+                .max_w(px(TAB_TITLE_MAX))
+                .child(title),
+        )
+        .when(slot, |tab| {
+            tab.child(close_slot(panel, hover, active, closable, modified, cx))
+        })
         .on_mouse_up(MouseButton::Middle, move |_, window, cx| {
             cx.stop_propagation();
             crate::tabs::close(PanelId::from(panel), window, cx);
@@ -68,6 +98,114 @@ pub fn tab_title(
         })
 }
 
+/// The close button's place: the button, an unsaved dot, or both in turn.
+fn close_slot(
+    panel: EntityId,
+    hover: SharedString,
+    active: bool,
+    closable: bool,
+    modified: bool,
+    cx: &App,
+) -> Div {
+    use gpui_kit::component::{
+        IconName, Sizable,
+        button::{Button, ButtonCustomVariant, ButtonVariants},
+    };
+    // Shown at rest only on an active tab without unsaved changes, where
+    // no dot takes its place.
+    let at_rest = active && !modified;
+    div()
+        .relative()
+        .flex_shrink_0()
+        .size(px(20.))
+        .when(modified, |slot| {
+            slot.child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    // A closable tab's dot gives way to its button on hover.
+                    .when(closable, |dot| {
+                        dot.group_hover(hover.clone(), |dot| dot.invisible())
+                    })
+                    .child(
+                        div()
+                            .size(px(8.))
+                            .rounded_full()
+                            .bg(cx.theme().foreground.opacity(0.7)),
+                    ),
+            )
+        })
+        .when(closable, |slot| {
+            slot.child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .when(!at_rest, |button| {
+                        button
+                            .invisible()
+                            .group_hover(hover, |button| button.visible())
+                    })
+                    .child(
+                        Button::new(("close-tab", panel.as_u64()))
+                            .icon(IconName::Close)
+                            .xsmall()
+                            // As the kit's close button: a stronger hover than
+                            // ghost, which matches the inactive tab bar.
+                            .custom(
+                                ButtonCustomVariant::new(cx)
+                                    .foreground(cx.theme().secondary_foreground)
+                                    .hover(*cx.theme().tokens.secondary_hover)
+                                    .active(*cx.theme().tokens.secondary_active),
+                            )
+                            .tab_stop(false)
+                            .tooltip("Close")
+                            .on_click(move |_, window, cx| {
+                                cx.stop_propagation();
+                                crate::tabs::close(PanelId::from(panel), window, cx);
+                            }),
+                    ),
+            )
+        })
+}
+
+/// Closes a panel that its group will not, being the last of its dock
+/// region: the region goes (the center becomes empty tabs). True when the
+/// panel was closed, or may not be; false when its group should close it.
+pub fn close_sole_panel(
+    area: &mut DockArea,
+    id: PanelId,
+    window: &mut Window,
+    cx: &mut Context<DockArea>,
+) -> bool {
+    if area.is_locked() || area.panel(id).is_none_or(|panel| !panel.closable(cx)) {
+        return true;
+    }
+    if area.is_zoomed() {
+        area.set_zoomed_out(window, cx);
+    }
+    // Only replace a region when this is still its sole panel.
+    let placement = [
+        DockPlacement::Center,
+        DockPlacement::Left,
+        DockPlacement::Right,
+        DockPlacement::Bottom,
+    ]
+    .into_iter()
+    .find(|&p| area.layout(p).is_some_and(|tree| tree.panels().eq([id])));
+    let Some(placement) = placement else {
+        return false;
+    };
+    if placement == DockPlacement::Center {
+        area.set_dock(placement, DockLayout::tabs(), window, cx);
+    } else {
+        area.remove_dock(placement, window, cx);
+    }
+    true
+}
+
 pub fn dock_area(window: &mut Window, cx: &mut App) -> (Entity<DockArea>, Rc<DockSkin>) {
     let mut skin = None;
     let area = cx.new(|cx| {
@@ -77,7 +215,8 @@ pub fn dock_area(window: &mut Window, cx: &mut App) -> (Entity<DockArea>, Rc<Doc
             .with_renderer(Rc::new(RecoverySkin(stock, cx.weak_entity())))
     });
     let skin = skin.expect("skin constructed with dock");
-    skin.set_close_button_visible(true, cx);
+    // Tabs draw their own close button (`tab_title`).
+    skin.set_close_button_visible(false, cx);
     (area, skin)
 }
 
@@ -229,36 +368,8 @@ impl TabGroupRenderer for PanelHeaders {
                         .tooltip("Close panel")
                         .mr_1()
                         .on_click(move |_, window, cx| {
-                            let handled = area.update(cx, |area, cx| {
-                                if area.is_locked()
-                                    || area.panel(id).is_none_or(|panel| !panel.closable(cx))
-                                {
-                                    return true;
-                                }
-                                if area.is_zoomed() {
-                                    area.set_zoomed_out(window, cx);
-                                }
-                                // Only replace a region when this is still its sole panel.
-                                let placement = [
-                                    DockPlacement::Center,
-                                    DockPlacement::Left,
-                                    DockPlacement::Right,
-                                    DockPlacement::Bottom,
-                                ]
-                                .into_iter()
-                                .find(|&p| {
-                                    area.layout(p).is_some_and(|tree| tree.panels().eq([id]))
-                                });
-                                if let Some(placement) = placement {
-                                    if placement == DockPlacement::Center {
-                                        area.set_dock(placement, DockLayout::tabs(), window, cx);
-                                    } else {
-                                        area.remove_dock(placement, window, cx);
-                                    }
-                                    return true;
-                                }
-                                false
-                            });
+                            let handled =
+                                area.update(cx, |area, cx| close_sole_panel(area, id, window, cx));
                             if matches!(handled, Ok(false)) {
                                 group.close(id, window, cx);
                             }

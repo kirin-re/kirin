@@ -15,6 +15,8 @@ struct Tabs {
     groups: HashMap<PanelId, TabGroupContext>,
     /// The active panel of each group, as last rendered.
     active: HashMap<NodeId, PanelId>,
+    /// Panels whose tab may be closed, as last rendered.
+    closable: std::collections::HashSet<PanelId>,
     /// Panels by when they were last active, most recent first.
     recent: Vec<PanelId>,
     /// The tab search built for a group's active panel, until that panel's
@@ -121,9 +123,24 @@ pub fn record(group: &TabGroupContext, cx: &mut App) {
     cx.default_global::<Tabs>();
     let ids: Vec<PanelId> = group.panels().iter().map(|p| p.panel_id(cx)).collect();
     let active = group.active_panel().map(|p| p.panel_id(cx));
+    // Read here, not while a tab's title renders: the dock renders a title
+    // while updating its panel, which closability may read.
+    let closable: Vec<bool> = group
+        .panels()
+        .iter()
+        .zip(&ids)
+        .map(|(panel, id)| {
+            !group.is_collapsed() && (group.is_panel_closable(*id, cx) || is_program(panel))
+        })
+        .collect();
     let tabs = cx.global_mut::<Tabs>();
-    for id in &ids {
+    for (id, closable) in ids.iter().zip(closable) {
         tabs.groups.insert(*id, group.clone());
+        if closable {
+            tabs.closable.insert(*id);
+        } else {
+            tabs.closable.remove(id);
+        }
     }
     if let Some(active) = active
         && tabs.active.insert(group.node(), active) != Some(active)
@@ -131,6 +148,20 @@ pub fn record(group: &TabGroupContext, cx: &mut App) {
         tabs.recent.retain(|id| *id != active);
         tabs.recent.insert(0, active);
     }
+}
+
+/// Whether a panel's tab is its group's active one, and whether it may be
+/// closed, as its tab bar last recorded.
+pub fn tab_state(panel: EntityId, cx: &App) -> (bool, bool) {
+    let Some(tabs) = cx.try_global::<Tabs>() else {
+        return (false, false);
+    };
+    let id = PanelId::from(panel);
+    let active = tabs
+        .groups
+        .get(&id)
+        .is_some_and(|group| tabs.active.get(&group.node()) == Some(&id));
+    (active, tabs.closable.contains(&id))
 }
 
 /// The group of the focused panel, with that panel's id.
@@ -182,20 +213,59 @@ pub fn activate(group: &TabGroupContext, ix: usize, window: &mut Window, cx: &mu
     window.focus(&focus, cx);
 }
 
-/// Closes a panel through its group, as its tab's close button does, so a
-/// program's last view still asks about unsaved changes.
+/// Whether a panel is a program view, which closes even as the last tab of
+/// its dock (where the dock keeps any other panel).
+fn is_program(panel: &std::sync::Arc<dyn BasePanelView>) -> bool {
+    panel
+        .view()
+        .downcast::<crate::program_panel::ProgramPanel>()
+        .is_ok()
+}
+
+/// Closes a panel from its tab (close button, middle click): through the
+/// workspace of its window. Not for use while that workspace updates.
 pub fn close(panel: PanelId, window: &mut Window, cx: &mut App) {
-    let group = cx
-        .try_global::<Tabs>()
-        .and_then(|tabs| tabs.groups.get(&panel).cloned());
-    if let Some(group) = group
-        && group.is_panel_closable(panel, cx)
-    {
-        group.close(panel, window, cx);
+    if let Some((_, workspace)) = crate::workspaces::by_id(crate::workspaces::id(window), cx) {
+        workspace.update(cx, |workspace, cx| workspace.close_panel(panel, window, cx));
     }
 }
 
 impl Workspace {
+    /// Closes a panel as its tab's or title bar's close button does: a
+    /// program's last view still asks about unsaved changes, then the window
+    /// shows the welcome screen.
+    pub(crate) fn close_panel(
+        &mut self,
+        panel: PanelId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let group = cx
+            .try_global::<Tabs>()
+            .and_then(|tabs| tabs.groups.get(&panel).cloned());
+        let Some(group) = group else {
+            return;
+        };
+        if group.is_panel_closable(panel, cx) {
+            group.close(panel, window, cx);
+            return;
+        }
+        // A dock's last panel, which its group keeps: closed as its
+        // title bar's close button does. A program view's unsaved edits
+        // are settled first.
+        let program = group
+            .panels()
+            .iter()
+            .any(|candidate| candidate.panel_id(cx) == panel && is_program(candidate));
+        if program && !crate::panel_hub::allow_discarding_views(window, cx) {
+            return;
+        }
+        self.dock.update(cx, |dock, cx| {
+            crate::dock_skin::close_sole_panel(dock, panel, window, cx)
+        });
+        self.save(cx);
+    }
+
     /// Names the active program's project in the window title ("libfoo ›
     /// util.o • — Kirin"), as tabs of a multi-file project show only the file.
     pub(crate) fn update_window_title(&mut self, window: &mut Window, cx: &App) {
@@ -224,7 +294,12 @@ impl Workspace {
     }
 
     /// Runs a tab command; returns whether `id` was one.
-    pub(crate) fn tab_command(&mut self, id: &str, window: &mut Window, cx: &mut App) -> bool {
+    pub(crate) fn tab_command(
+        &mut self,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let step = match id {
             "kirin.next-tab" => Some(1isize),
             "kirin.previous-tab" => Some(-1),
@@ -260,10 +335,17 @@ impl Workspace {
         }
         match id {
             "kirin.close-tab" => {
-                if let Some(group) = current_group(window, cx)
-                    && let Some(panel) = group.active_panel()
-                {
-                    close(panel.panel_id(cx), window, cx);
+                // The focused panel, else the program views' active tab. A
+                // program view closes as from its tab: its project's last
+                // view asks about unsaved changes.
+                let panel = focused_group(window, cx)
+                    .map(|(panel, _)| panel)
+                    .or_else(|| {
+                        current_group(window, cx)
+                            .and_then(|group| Some(group.active_panel()?.panel_id(cx)))
+                    });
+                if let Some(panel) = panel {
+                    self.close_panel(panel, window, cx);
                 }
                 true
             }

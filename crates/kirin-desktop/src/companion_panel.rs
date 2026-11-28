@@ -1386,6 +1386,8 @@ impl Panel for CompanionPanel {
                 },
             )),
             None,
+            false,
+            cx,
         )
     }
 }
@@ -1402,6 +1404,13 @@ impl Render for CompanionPanel {
         let mut content = div()
             .id("companion")
             .track_focus(&self.focus)
+            // A click makes this the focused panel (Ctrl+W, tab keys act on
+            // it), unless something inside, such as the filter, took focus.
+            .on_any_mouse_down(cx.listener(|this, _, window, cx| {
+                if !this.focus.contains_focused(window, cx) {
+                    window.focus(&this.focus, cx);
+                }
+            }))
             .size_full()
             .min_h_0()
             .when(self.role == Companion::Context && !table_tab, |body| {

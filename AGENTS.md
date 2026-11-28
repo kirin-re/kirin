@@ -463,11 +463,20 @@ ARM and Thumb stay distinguishable.
 - Tabs: Ctrl+Tab/Ctrl+Shift+Tab (also Ctrl+PgDn/PgUp) cycle in bar order,
   not by recent use, at the user's request; Alt+1…8 and Alt+9 (last) and
   Ctrl+W are commands in `DEFAULTS` acting on the focused
-  group, else the program views' (`tabs.rs`). The dock tells only its tab-bar
+  group, else the program views' (`tabs.rs`). Ctrl+W closes the focused
+  panel as its close button would (`Workspace::close_panel`), including a
+  dock's last panel (`dock_skin::close_sole_panel`, shared with the
+  standalone title bar's ×); a program's last view asks about unsaved
+  changes and leaves the welcome screen. Panels focus themselves on click. The dock tells only its tab-bar
   renderer which group holds a panel, so `dock_skin::render_tab_bar` records
   groups (`tabs::record`). Every panel's tab title is `dock_skin::tab_title`,
   which reaches into the tab's padding so a middle click anywhere closes it
-  through the group (unsaved-changes prompt included). Groups of 2+ tabs show a
+  through the group (unsaved-changes prompt included). It also draws the
+  tab's close button (the kit's is turned off), as VS Code does: always on
+  the active tab, on hover elsewhere, and an unsaved project's tabs show a
+  dot in its place that turns into it on hover; names are cut at the end
+  past `TAB_TITLE_MAX`. Active and closable state come from `tabs::record`,
+  read as the bar renders, because a title renders while its panel updates. Groups of 2+ tabs show a
   chevron left of the group's controls (built in `render_tab_bar`, handed
   over by each panel's `title_suffix` via `tabs::take_search`, since the
   dock renders that suffix while updating the panel) opening the tab search (`tab_search.rs`, most recent first,

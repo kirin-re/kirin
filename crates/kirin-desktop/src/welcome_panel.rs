@@ -69,6 +69,8 @@ impl Panel for WelcomePanel {
             cx.entity_id(),
             crate::dock_skin::panel_title("Welcome", "", cx),
             None,
+            false,
+            cx,
         )
     }
 }

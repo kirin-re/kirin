@@ -45,6 +45,8 @@ impl Panel for UnavailablePanel {
             cx.entity_id(),
             crate::dock_skin::panel_title(self.state.panel_name.clone(), " (unavailable)", cx),
             None,
+            false,
+            cx,
         )
     }
 }

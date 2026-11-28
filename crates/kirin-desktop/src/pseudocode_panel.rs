@@ -701,6 +701,8 @@ impl Panel for PseudocodePanel {
                 },
             )),
             None,
+            false,
+            cx,
         )
     }
 }
