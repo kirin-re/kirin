@@ -219,6 +219,26 @@ impl Names {
                     .insert(data.address);
             }
         }
+        // Exports by their link names. An import's name means the one place
+        // the Inventory shows it at (its stub, else its slot), even where the
+        // engine also named the slot after it.
+        for export in &program.linkage.exports {
+            by_name
+                .entry(export.name.clone())
+                .or_default()
+                .insert(export.address);
+        }
+        for reached in crate::linkage::resolve(program).imports {
+            let name = &program.linkage.imports[reached.import].name;
+            if user.contains(name) {
+                by_name
+                    .entry(name.clone())
+                    .or_default()
+                    .insert(reached.address);
+            } else {
+                by_name.insert(name.clone(), BTreeSet::from([reached.address]));
+            }
+        }
         Self { by_name, user }
     }
 
@@ -343,6 +363,65 @@ mod tests {
         assert!(explained.contains("No function or data"), "{explained}");
     }
 
+    #[test]
+    fn imports_and_exports_resolve_where_the_inventory_shows_them() {
+        use kirin_domain::linkage::{Export, Import, Linkage, SymbolKind};
+        let mut program = sample();
+        let own = program.functions[0].name.clone();
+        let stub = program.functions[1].start;
+        let region = &program.regions[0];
+        let slot = region.start + 8;
+        // The engine also named an entry at the slot after the import, which
+        // alone would make the name ambiguous.
+        let mut at_slot = program.functions[1].clone();
+        at_slot.start = slot;
+        at_slot.end = slot + 8;
+        at_slot.name = program.functions[1].name.clone();
+        program.functions.push(at_slot);
+        program.functions.sort_by_key(|f| f.start);
+        let import = |name: &str, slot| Import {
+            name: name.into(),
+            library: None,
+            kind: SymbolKind::Unknown,
+            slot: Some(slot),
+        };
+        program.linkage = Linkage {
+            imports: vec![
+                import(
+                    &program
+                        .functions
+                        .iter()
+                        .find(|f| f.start == stub)
+                        .unwrap()
+                        .name
+                        .clone(),
+                    slot,
+                ),
+                import("environ", region.start + 16),
+            ],
+            exports: vec![Export {
+                name: "visible".into(),
+                address: region.start + 24,
+                kind: SymbolKind::Data,
+            }],
+            notes: vec![],
+        };
+        let called = program.linkage.imports[0].name.clone();
+        let code = format!(
+            "void {own}(void)\n{{\n  long v1;\n\n  {called}();\n  v1 = environ + visible;\n  return;\n}}\n"
+        );
+        let result = result(&program, &code);
+        let tokens = tokens(&result, &program, None, &[]);
+        let find = |text: &str| {
+            tokens
+                .iter()
+                .find(|t| t.text == text)
+                .map(|t| t.outcome.clone())
+        };
+        assert_eq!(find(&called), Some(Outcome::Address(stub)));
+        assert_eq!(find("environ"), Some(Outcome::Address(region.start + 16)));
+        assert_eq!(find("visible"), Some(Outcome::Address(region.start + 24)));
+    }
     #[test]
     fn literals_parse_with_suffixes() {
         assert_eq!(integer("0x10U"), Some(16));

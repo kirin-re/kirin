@@ -1365,6 +1365,9 @@ impl Render for ProgramPanel {
                             if function.noreturn {
                                 facts.push_str(" · does not return");
                             }
+                            if let Some(link) = kirin_application::linkage::at(&program, address) {
+                                facts = format!("{facts} · {}", link.describe());
+                            }
                             facts
                         });
                     let muted = matches!(

@@ -941,3 +941,10 @@ section lists what landed. These findings came from fakeland checks against
   (`image.rs` subtracted pointers of an empty slice); fixed. Captures:
   `target/ui/imports/`. Known gaps: PE delay-load imports are not read;
   Mach-O imports have no slot, so only those Kuna names a stub for appear.
+- **Imports in the code views (2026-11-28).** Ctrl+click in the decompiler
+  follows every listed import (to its stub, else its slot, even where the
+  engine also named the slot) and export names. Import stubs say "imported
+  from …" in listing headings and hover titles, the Context details show a
+  Linkage row with the Inventory's icon, and pseudocode calls and uses of
+  imports are coloured like the import icon. Captures:
+  `target/ui/imports-code/`.

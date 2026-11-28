@@ -379,7 +379,12 @@ ARM and Thumb stay distinguishable.
   slots; PE import descriptors with IAT slots; Mach-O names only).
   `kirin_application::linkage::resolve` shows each import at the function the
   engine names after it (PLT entry, PE jump thunk), else at its slot; an
-  import with neither is not listed. Selection
+  import with neither is not listed. `linkage::at` says what one address is
+  (stub, slot or export): listing function headings and hover titles add
+  "imported from libc.so.6", the Context details show a Linkage row, and
+  pseudocode references to imports use the theme's magenta. Decompiler
+  Ctrl+click (`decompile/lookup.rs`) resolves import names where the
+  Inventory shows them and export names at their addresses. Selection
   can highlight both the containing function and region. Use consistent, compact
   typography/padding and the same selection color as the program listing.
 - Program panels are closable. Closing all programs returns to onboarding.

@@ -4,7 +4,10 @@
 //! An import is reached through code the engine names after it (an ELF PLT
 //! entry, a PE jump thunk) or, without one, through the slot the loader
 //! fills with its address.
-use kirin_domain::program::Program;
+use kirin_domain::{
+    linkage::{Export, Import},
+    program::Program,
+};
 use std::collections::{HashMap, HashSet};
 
 /// An import and the address it is shown at.
@@ -62,6 +65,52 @@ pub fn resolve(program: &Program) -> Resolved {
         import_addresses,
         exports: linkage.exports.iter().map(|e| e.address).collect(),
     }
+}
+
+/// What an address is to the image's linkage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Link<'a> {
+    /// The stub the engine names after an import, or the slot it fills.
+    Import(&'a Import),
+    Export(&'a Export),
+}
+
+impl Link<'_> {
+    /// A lowercase phrase: "imported from libc.so.6", "exported as main".
+    pub fn describe(&self) -> String {
+        match self {
+            Link::Import(import) => match &import.library {
+                Some(library) => format!("imported from {library}"),
+                None => "imported".into(),
+            },
+            Link::Export(export) => format!("exported as {}", export.name),
+        }
+    }
+}
+
+/// What `address` is to the linkage, as `resolve` would show it: an import's
+/// slot, a function named after an import (its stub), or an export. Scans
+/// only the import and export lists, so it is cheap enough per row.
+pub fn at(program: &Program, address: u64) -> Option<Link<'_>> {
+    let imports = &program.linkage.imports;
+    if let Some(import) = imports.iter().find(|import| import.slot == Some(address)) {
+        return Some(Link::Import(import));
+    }
+    if let Some(function) = program
+        .functions
+        .binary_search_by_key(&address, |function| function.start)
+        .ok()
+        .map(|index| &program.functions[index])
+        && let Some(import) = imports.iter().find(|import| import.name == function.name)
+    {
+        return Some(Link::Import(import));
+    }
+    program
+        .linkage
+        .exports
+        .iter()
+        .find(|export| export.address == address)
+        .map(Link::Export)
 }
 
 /// A library's name without its file extension and version, for a narrow
@@ -140,5 +189,15 @@ mod tests {
         assert!(resolved.import_addresses.contains(&stub));
         assert!(resolved.import_addresses.contains(&0x9000));
         assert!(resolved.exports.contains(&0x1234));
+        assert_eq!(
+            at(&program, stub).map(|link| link.describe()).as_deref(),
+            Some("imported from libc.so.6")
+        );
+        assert!(matches!(at(&program, 0x9008), Some(Link::Import(i)) if i.name == "environ"));
+        assert_eq!(
+            at(&program, 0x1234).map(|link| link.describe()).as_deref(),
+            Some("exported as main")
+        );
+        assert_eq!(at(&program, 0x4321), None);
     }
 }

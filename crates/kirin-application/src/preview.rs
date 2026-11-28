@@ -126,7 +126,10 @@ pub fn target(
     address: u64,
     limit: usize,
 ) -> Preview {
-    let title = crate::symbols::destination(program, knowledge, address);
+    let mut title = crate::symbols::destination(program, knowledge, address);
+    if let Some(link) = crate::linkage::at(program, address) {
+        title = format!("{title} · {}", link.describe());
+    }
     let Some(first) = listing.row_for_address(address) else {
         return Preview {
             title,

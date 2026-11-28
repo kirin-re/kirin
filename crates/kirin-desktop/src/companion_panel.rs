@@ -997,6 +997,42 @@ impl CompanionPanel {
                 cx,
             ));
         }
+        // An import's stub or slot, or an export: the function's start or the
+        // address itself.
+        let link = program
+            .function_at(address)
+            .and_then(|function| kirin_application::linkage::at(program, function.start))
+            .or_else(|| kirin_application::linkage::at(program, address));
+        if let Some(link) = link {
+            use kirin_application::{inventory::Symbol, linkage::Link};
+            let (icon, color) = symbol_icon(
+                match link {
+                    Link::Import(_) => Symbol::Import,
+                    Link::Export(_) => Symbol::Export,
+                },
+                cx,
+            );
+            let mut text = link.describe();
+            if let Some(first) = text.get_mut(..1) {
+                first.make_ascii_uppercase();
+            }
+            details = details.child(detail(
+                "Linkage",
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .min_w_0()
+                    .child(
+                        gpui_kit::component::Icon::new(icon)
+                            .xsmall()
+                            .flex_shrink_0()
+                            .text_color(color),
+                    )
+                    .child(div().min_w_0().text_ellipsis().child(text)),
+                cx,
+            ));
+        }
         let region = program
             .regions
             .partition_point(|region| region.start <= address)

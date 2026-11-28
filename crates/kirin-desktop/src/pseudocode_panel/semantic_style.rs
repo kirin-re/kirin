@@ -32,9 +32,18 @@ pub(super) fn spans(result: &Pseudocode, program: Option<&Program>) -> Vec<Span>
             let Target::Address(address) = reference.target else {
                 return None;
             };
+            let import = program.is_some_and(|program| {
+                matches!(
+                    kirin_application::linkage::at(program, address),
+                    Some(kirin_application::linkage::Link::Import(_))
+                )
+            });
             Some(Span {
                 range: reference.range.clone(),
-                token: if functions.contains(&address) {
+                // Calls and uses of imports take the Inventory's import colour.
+                token: if import {
+                    IMPORT
+                } else if functions.contains(&address) {
                     "function"
                 } else if program.is_some_and(|program| program.function_at(address).is_some()) {
                     // A code address inside a function is a goto label.
@@ -47,6 +56,10 @@ pub(super) fn spans(result: &Pseudocode, program: Option<&Program>) -> Vec<Span>
     }
     spans
 }
+
+/// Not a syntax-theme token: imports use the theme's base palette, as the
+/// Inventory's import icon does.
+const IMPORT: &str = "import";
 
 pub(super) fn decorations(
     spans: &[Span],
@@ -72,7 +85,11 @@ pub(super) fn decorations(
                 .highlight_theme
                 .style(span.token)
                 .unwrap_or_default();
-            style.color = Some(style.color.unwrap_or(cx.theme().foreground));
+            style.color = Some(if span.token == IMPORT {
+                cx.theme().magenta
+            } else {
+                style.color.unwrap_or(cx.theme().foreground)
+            });
             style.font_style = Some(style.font_style.unwrap_or(FontStyle::Normal));
             style.font_weight = Some(style.font_weight.unwrap_or(FontWeight::NORMAL));
             style.background_color = None;
