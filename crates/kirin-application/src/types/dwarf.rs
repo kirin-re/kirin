@@ -1,0 +1,941 @@
+//! Types from debug info: a program's DWARF written as C declarations, for
+//! the Types window's import page. The text goes through the same parser,
+//! preview and undo step as a pasted header, so what is imported is what the
+//! user saw. Record layouts are stated, not recomputed: every member carries
+//! its offset (`/* 0x10 */`) and every record its size (`// 0x48 bytes`).
+//!
+//! Only types with C names are written (C++ templates and the like are not
+//! identifiers); a member of such a type becomes a byte array of its size,
+//! and a pointer to one `void *`. Types of one name are written once, the
+//! first definition winning.
+use gimli::{AttributeValue, EndianSlice, Reader as _, RunTimeEndian};
+use object::{Object, ObjectSection};
+use std::{
+    borrow::Cow,
+    collections::{HashMap, HashSet},
+    fmt::Write as _,
+};
+
+/// C declarations of the types an object's debug info defines.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Declarations {
+    pub text: String,
+    /// Types written.
+    pub count: usize,
+    /// Definitions skipped because an earlier one had the same name.
+    pub duplicates: usize,
+}
+
+/// Deepest nesting followed while spelling a type.
+const DEPTH: usize = 32;
+
+type Reader<'a> = gimli::RelocateReader<EndianSlice<'a, RunTimeEndian>, &'a Relocations>;
+
+#[derive(Debug, Default)]
+struct Relocations(object::read::RelocationMap);
+impl gimli::read::Relocate<usize> for &Relocations {
+    fn relocate_address(&self, offset: usize, value: u64) -> gimli::Result<u64> {
+        Ok(self.0.relocate(offset as u64, value))
+    }
+    fn relocate_offset(&self, offset: usize, value: usize) -> gimli::Result<usize> {
+        <usize as gimli::ReaderOffset>::from_u64(self.0.relocate(offset as u64, value as u64))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Tag {
+    Base,
+    Struct,
+    Union,
+    Enum,
+    Typedef,
+    Pointer,
+    Array,
+    Function,
+    /// const, volatile, restrict, atomic: the type behind it.
+    Qualifier,
+    Member,
+    /// A C++ base class: a member holding the base's fields.
+    Inheritance,
+    /// A C++ pointer to member: an offset, or a function pointer and an
+    /// adjustment.
+    MemberPointer,
+    Enumerator,
+    Parameter,
+    Variadic,
+    Subrange,
+    Other,
+}
+
+#[derive(Debug)]
+struct Die {
+    tag: Tag,
+    name: Option<String>,
+    size: Option<u64>,
+    ty: Option<usize>,
+    declaration: bool,
+    encoding: Option<gimli::DwAte>,
+    /// A member's byte offset; an enumerator's value.
+    location: Option<i64>,
+    bit_size: Option<u64>,
+    /// DWARF 4+: from the start of the containing record, in bits.
+    data_bit_offset: Option<u64>,
+    /// A subrange's element count.
+    count: Option<u64>,
+    /// A function type without a prototype takes any arguments.
+    prototyped: bool,
+    children: Vec<usize>,
+}
+
+/// The types `object` (an ELF, Mach-O or PE file with embedded DWARF)
+/// defines, as C. An object without debug info is an error saying so.
+pub fn declarations(object: &[u8]) -> Result<Declarations, String> {
+    let file = object::File::parse(object).map_err(|e| format!("Not an object file: {e}"))?;
+    let endian = if file.is_little_endian() {
+        RunTimeEndian::Little
+    } else {
+        RunTimeEndian::Big
+    };
+    let mut sections: HashMap<&'static str, (Cow<[u8]>, Relocations)> = HashMap::new();
+    let mut load = |id: gimli::SectionId| -> Result<(), String> {
+        if let Some(section) = file.section_by_name(id.name()) {
+            let data = section
+                .uncompressed_data()
+                .map_err(|_| format!("{} is compressed, which is not supported yet", id.name()))?;
+            let relocations = section.relocation_map().unwrap_or_default();
+            sections.insert(id.name(), (data, Relocations(relocations)));
+        }
+        Ok(())
+    };
+    for id in [
+        gimli::SectionId::DebugAbbrev,
+        gimli::SectionId::DebugInfo,
+        gimli::SectionId::DebugStr,
+        gimli::SectionId::DebugStrOffsets,
+        gimli::SectionId::DebugLine,
+        gimli::SectionId::DebugLineStr,
+        gimli::SectionId::DebugAddr,
+        gimli::SectionId::DebugRngLists,
+        gimli::SectionId::DebugRanges,
+    ] {
+        load(id)?;
+    }
+    if !sections.contains_key(".debug_info") {
+        return Err("This file has no debug info (DWARF)".into());
+    }
+    let empty = Relocations::default();
+    let dwarf = gimli::Dwarf::load(|id| -> Result<Reader<'_>, gimli::Error> {
+        let (data, relocations) = sections
+            .get(id.name())
+            .map_or((&[][..], &empty), |(d, r)| (&**d, r));
+        Ok(gimli::RelocateReader::new(
+            EndianSlice::new(data, endian),
+            relocations,
+        ))
+    })
+    .map_err(|e| e.to_string())?;
+    let mut dies = Dies::default();
+    let mut units = dwarf.units();
+    while let Some(header) = units.next().map_err(|e| e.to_string())? {
+        let unit = dwarf.unit(header).map_err(|e| e.to_string())?;
+        dies.read_unit(&dwarf, &unit)
+            .map_err(|e| format!("Invalid debug info: {e}"))?;
+    }
+    Ok(Writer::new(&dies.dies, file.is_64() as usize * 4 + 4).write())
+}
+
+#[derive(Default)]
+struct Dies {
+    /// By `.debug_info` offset.
+    dies: HashMap<usize, Die>,
+}
+impl Dies {
+    fn read_unit(
+        &mut self,
+        dwarf: &gimli::Dwarf<Reader<'_>>,
+        unit: &gimli::Unit<Reader<'_>>,
+    ) -> gimli::Result<()> {
+        let mut tree = unit.entries_tree(None)?;
+        let root = tree.root()?;
+        self.read_node(dwarf, unit, root)?;
+        Ok(())
+    }
+    fn read_node(
+        &mut self,
+        dwarf: &gimli::Dwarf<Reader<'_>>,
+        unit: &gimli::Unit<Reader<'_>>,
+        node: gimli::EntriesTreeNode<'_, '_, Reader<'_>>,
+    ) -> gimli::Result<Option<usize>> {
+        let entry = node.entry();
+        let offset = global(unit, entry.offset());
+        let tag = match entry.tag() {
+            gimli::DW_TAG_base_type => Tag::Base,
+            gimli::DW_TAG_structure_type | gimli::DW_TAG_class_type => Tag::Struct,
+            gimli::DW_TAG_union_type => Tag::Union,
+            gimli::DW_TAG_enumeration_type => Tag::Enum,
+            gimli::DW_TAG_typedef => Tag::Typedef,
+            gimli::DW_TAG_pointer_type
+            | gimli::DW_TAG_reference_type
+            | gimli::DW_TAG_rvalue_reference_type => Tag::Pointer,
+            gimli::DW_TAG_array_type => Tag::Array,
+            gimli::DW_TAG_subroutine_type => Tag::Function,
+            gimli::DW_TAG_const_type
+            | gimli::DW_TAG_volatile_type
+            | gimli::DW_TAG_restrict_type
+            | gimli::DW_TAG_atomic_type => Tag::Qualifier,
+            gimli::DW_TAG_member => Tag::Member,
+            gimli::DW_TAG_inheritance => Tag::Inheritance,
+            gimli::DW_TAG_ptr_to_member_type => Tag::MemberPointer,
+            gimli::DW_TAG_enumerator => Tag::Enumerator,
+            gimli::DW_TAG_formal_parameter => Tag::Parameter,
+            gimli::DW_TAG_unspecified_parameters => Tag::Variadic,
+            gimli::DW_TAG_subrange_type => Tag::Subrange,
+            _ => Tag::Other,
+        };
+        let mut die = Die {
+            tag,
+            name: None,
+            size: None,
+            ty: None,
+            declaration: false,
+            encoding: None,
+            location: None,
+            bit_size: None,
+            data_bit_offset: None,
+            count: None,
+            prototyped: false,
+            children: Vec::new(),
+        };
+        let mut upper = None;
+        let mut lower = 0i64;
+        if tag != Tag::Other {
+            for attribute in entry.attrs() {
+                let value = attribute.value();
+                match attribute.name() {
+                    gimli::DW_AT_name => {
+                        die.name = dwarf
+                            .attr_string(unit, value)
+                            .ok()
+                            .and_then(|s| s.to_string_lossy().ok().map(|s| s.into_owned()));
+                    }
+                    gimli::DW_AT_byte_size => die.size = attribute.udata_value(),
+                    gimli::DW_AT_type => die.ty = reference(unit, value),
+                    gimli::DW_AT_declaration => die.declaration = true,
+                    gimli::DW_AT_prototyped => die.prototyped = true,
+                    gimli::DW_AT_encoding => {
+                        if let AttributeValue::Encoding(encoding) = value {
+                            die.encoding = Some(encoding);
+                        }
+                    }
+                    gimli::DW_AT_data_member_location => {
+                        die.location = attribute.udata_value().map(|v| v as i64)
+                    }
+                    gimli::DW_AT_const_value => {
+                        die.location = match value {
+                            AttributeValue::Sdata(v) => Some(v),
+                            AttributeValue::Udata(v) => Some(v as i64),
+                            AttributeValue::Data1(v) => Some(v.into()),
+                            AttributeValue::Data2(v) => Some(v.into()),
+                            AttributeValue::Data4(v) => Some(v.into()),
+                            AttributeValue::Data8(v) => Some(v as i64),
+                            _ => None,
+                        }
+                    }
+                    gimli::DW_AT_bit_size => die.bit_size = attribute.udata_value(),
+                    gimli::DW_AT_data_bit_offset => die.data_bit_offset = attribute.udata_value(),
+                    gimli::DW_AT_count => die.count = attribute.udata_value(),
+                    gimli::DW_AT_upper_bound => upper = attribute.sdata_value(),
+                    gimli::DW_AT_lower_bound => lower = attribute.sdata_value().unwrap_or(0),
+                    _ => {}
+                }
+            }
+        }
+        if tag == Tag::Subrange && die.count.is_none() {
+            die.count = upper.and_then(|upper| u64::try_from(upper - lower + 1).ok());
+        }
+        // Enumerators' signed data forms read as unsigned through `udata`;
+        // keep what the form says.
+        let mut children = node.children();
+        while let Some(child) = children.next()? {
+            if let Some(child) = self.read_node(dwarf, unit, child)? {
+                die.children.push(child);
+            }
+        }
+        if tag == Tag::Other {
+            // Types nested in functions, namespaces and the unit stay
+            // reachable through their own entries.
+            return Ok(None);
+        }
+        self.dies.insert(offset, die);
+        Ok(Some(offset))
+    }
+}
+
+fn global(unit: &gimli::Unit<Reader<'_>>, offset: gimli::UnitOffset) -> usize {
+    offset.to_unit_section_offset(unit).0
+}
+
+fn reference(unit: &gimli::Unit<Reader<'_>>, value: AttributeValue<Reader<'_>>) -> Option<usize> {
+    match value {
+        AttributeValue::UnitRef(offset) => Some(global(unit, offset)),
+        AttributeValue::DebugInfoRef(offset) => Some(offset.0),
+        _ => None,
+    }
+}
+
+/// Builtin names the parser knows; a typedef of one is not written again.
+const BUILTIN: &[&str] = &[
+    "int8_t",
+    "int16_t",
+    "int32_t",
+    "int64_t",
+    "uint8_t",
+    "uint16_t",
+    "uint32_t",
+    "uint64_t",
+    "size_t",
+    "ssize_t",
+    "intptr_t",
+    "uintptr_t",
+    "ptrdiff_t",
+    "off_t",
+    "wchar_t",
+    "char16_t",
+    "bool",
+    "u8",
+    "u16",
+    "u32",
+    "u64",
+    "i8",
+    "i16",
+    "i32",
+    "i64",
+    "f32",
+    "f64",
+    "byte",
+    "word",
+    "dword",
+    "qword",
+    "uint",
+    "ulong",
+    "uchar",
+    "ushort",
+    "ptr",
+    "pointer",
+    "BYTE",
+    "WORD",
+    "DWORD",
+    "QWORD",
+    "BOOL",
+    "INT",
+    "LONG",
+    "UINT",
+    "ULONG",
+    "UCHAR",
+    "USHORT",
+    "SHORT",
+    "CHAR",
+    "WCHAR",
+    "PVOID",
+    "LPVOID",
+    "SIZE_T",
+    "LONGLONG",
+    "ULONGLONG",
+    "ULONG_PTR",
+    "LONG_PTR",
+    "DWORD_PTR",
+    "undefined",
+    "undefined1",
+    "undefined2",
+    "undefined4",
+    "undefined8",
+    "float4",
+    "float8",
+];
+
+struct Writer<'a> {
+    dies: &'a HashMap<usize, Die>,
+    pointer: u64,
+    /// The die written for each name, and whether it is done.
+    chosen: HashMap<String, usize>,
+    /// Unnamed records and the typedef naming them (`typedef struct { } T;`).
+    named_by: HashMap<usize, String>,
+    done: HashSet<usize>,
+    writing: HashSet<usize>,
+    text: String,
+    count: usize,
+    duplicates: usize,
+}
+
+impl<'a> Writer<'a> {
+    fn new(dies: &'a HashMap<usize, Die>, pointer: usize) -> Self {
+        let mut named_by = HashMap::new();
+        let mut typedefs: Vec<(&usize, &Die)> =
+            dies.iter().filter(|(_, d)| d.tag == Tag::Typedef).collect();
+        typedefs.sort_unstable_by_key(|(offset, _)| **offset);
+        for (_, typedef) in typedefs {
+            if let (Some(target), Some(name)) = (typedef.ty, &typedef.name)
+                && dies.get(&target).is_some_and(|t| t.name.is_none())
+            {
+                named_by.entry(target).or_insert_with(|| name.clone());
+            }
+        }
+        Self {
+            dies,
+            pointer: pointer as u64,
+            chosen: HashMap::new(),
+            named_by,
+            done: HashSet::new(),
+            writing: HashSet::new(),
+            text: String::new(),
+            count: 0,
+            duplicates: 0,
+        }
+    }
+    fn write(mut self) -> Declarations {
+        // Candidates in a stable order: by offset, so the first unit wins.
+        let mut offsets: Vec<usize> = self.dies.keys().copied().collect();
+        offsets.sort_unstable();
+        for offset in &offsets {
+            let die = &self.dies[offset];
+            let Some(name) = self.writable_name(*offset) else {
+                continue;
+            };
+            if die.tag == Tag::Typedef && BUILTIN.contains(&name.as_str()) {
+                continue;
+            }
+            match self.chosen.get(&name) {
+                Some(&first) if first != *offset => {
+                    if !self.same(first, *offset) {
+                        self.duplicates += 1;
+                    }
+                }
+                Some(_) => {}
+                None => {
+                    self.chosen.insert(name, *offset);
+                }
+            }
+        }
+        // Names reserved to the implementation (`__uint8_t`, `_IO_FILE`)
+        // are written only when a type uses them.
+        let mut chosen: Vec<usize> = self
+            .chosen
+            .iter()
+            .filter(|(name, _)| !reserved(name))
+            .map(|(_, offset)| *offset)
+            .collect();
+        chosen.sort_unstable();
+        for offset in chosen {
+            self.emit(offset);
+        }
+        Declarations {
+            text: self.text,
+            count: self.count,
+            duplicates: self.duplicates,
+        }
+    }
+
+    /// The name `offset` is written under, if it is a named type definition
+    /// with a C name.
+    fn writable_name(&self, offset: usize) -> Option<String> {
+        let die = &self.dies[&offset];
+        let name = match die.tag {
+            Tag::Struct | Tag::Union | Tag::Enum if !die.declaration => {
+                return self.record_name(offset);
+            }
+            Tag::Typedef => {
+                let name = die.name.clone()?;
+                // `typedef struct node node;` and `typedef struct { } T;`:
+                // the record holds the name (one namespace in Kirin).
+                if let Some(target) = die.ty.and_then(|t| self.dies.get(&t))
+                    && matches!(target.tag, Tag::Struct | Tag::Union | Tag::Enum)
+                    && (target.name.is_none() || target.name.as_deref() == Some(&name))
+                {
+                    return None;
+                }
+                name
+            }
+            _ => return None,
+        };
+        kirin_domain::types::identifier(&name).then_some(name)
+    }
+    /// The name a record is known by: its own, or the typedef naming it
+    /// when it has none (`typedef struct { } T;`).
+    fn record_name(&self, offset: usize) -> Option<String> {
+        let die = &self.dies[&offset];
+        if let Some(name) = &die.name {
+            return kirin_domain::types::identifier(name).then(|| name.clone());
+        }
+        let name = self.named_by.get(&offset)?;
+        kirin_domain::types::identifier(name).then(|| name.clone())
+    }
+    /// Two definitions of one name with the same layout (one header seen by
+    /// several units) are not conflicts.
+    fn same(&self, a: usize, b: usize) -> bool {
+        let (a, b) = (&self.dies[&a], &self.dies[&b]);
+        a.tag == b.tag
+            && a.size == b.size
+            && a.children.len() == b.children.len()
+            && a.children.iter().zip(&b.children).all(|(x, y)| {
+                let (x, y) = (&self.dies[x], &self.dies[y]);
+                x.name == y.name && x.location == y.location
+            })
+    }
+
+    fn emit(&mut self, offset: usize) {
+        if self.done.contains(&offset) || !self.writing.insert(offset) {
+            return;
+        }
+        let die = &self.dies[&offset];
+        // What it uses by name comes first.
+        let mut uses = Vec::new();
+        match die.tag {
+            Tag::Typedef => uses.extend(die.ty),
+            Tag::Struct | Tag::Union => {
+                uses.extend(die.children.iter().filter_map(|c| self.dies[c].ty));
+            }
+            _ => {}
+        }
+        for used in uses {
+            self.prepare(used, 0);
+        }
+        let mut text = String::new();
+        match die.tag {
+            Tag::Struct | Tag::Union => {
+                let name = self.record_name(offset).unwrap_or_default();
+                text.push_str(&self.record(offset, &name, 0));
+                text.push_str(";\n\n");
+            }
+            Tag::Enum => {
+                let name = self.record_name(offset).unwrap_or_default();
+                text.push_str(&self.enumeration(offset, &name));
+                text.push_str(";\n\n");
+            }
+            Tag::Typedef => {
+                let name = die.name.clone().unwrap_or_default();
+                let _ = writeln!(text, "typedef {};\n", self.declare(die.ty, &name, 0));
+            }
+            _ => {}
+        }
+        self.writing.remove(&offset);
+        self.done.insert(offset);
+        self.text.push_str(&text);
+        self.count += 1;
+    }
+    /// Writes the named types `ty` reaches, so its spelling can use them.
+    fn prepare(&mut self, ty: usize, depth: usize) {
+        if depth > DEPTH {
+            return;
+        }
+        let Some(die) = self.dies.get(&ty) else {
+            return;
+        };
+        match die.tag {
+            // Behind a pointer a record is named by its tag, and a typedef
+            // not written yet by what it stands for: nothing need come first.
+            Tag::Pointer => {}
+            Tag::Array | Tag::Qualifier => {
+                if let Some(next) = die.ty {
+                    self.prepare(next, depth + 1)
+                }
+            }
+            Tag::Function => {
+                let mut uses: Vec<usize> = die.ty.into_iter().collect();
+                uses.extend(die.children.iter().filter_map(|c| self.dies[c].ty));
+                for used in uses {
+                    self.prepare(used, depth + 1);
+                }
+            }
+            Tag::Struct | Tag::Union | Tag::Enum | Tag::Typedef => {
+                if let Some(name) = self.writable_name(ty)
+                    && self.chosen.get(&name) == Some(&ty)
+                {
+                    self.emit(ty);
+                } else if die.tag == Tag::Typedef
+                    && !die.name.as_deref().is_some_and(|n| BUILTIN.contains(&n))
+                {
+                    // One naming a record: the record holds the name.
+                    if let Some(target) = die.ty {
+                        self.prepare(target, depth + 1);
+                    }
+                } else if die.name.is_none() && die.tag != Tag::Typedef {
+                    // Anonymous records are written inline; their members'
+                    // types come first.
+                    let uses: Vec<usize> = die
+                        .children
+                        .iter()
+                        .filter_map(|c| self.dies[c].ty)
+                        .collect();
+                    for used in uses {
+                        self.prepare(used, depth + 1);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn record(&self, offset: usize, name: &str, depth: usize) -> String {
+        let die = &self.dies[&offset];
+        let keyword = if die.tag == Tag::Union {
+            "union"
+        } else {
+            "struct"
+        };
+        let indent = "    ".repeat(depth + 1);
+        let mut text = if name.is_empty() {
+            format!("{keyword} {{")
+        } else {
+            format!("{keyword} {name} {{")
+        };
+        if let Some(size) = die.size {
+            let _ = write!(text, " // {size:#x} bytes");
+        }
+        text.push('\n');
+        let mut unnamed = 0;
+        for child in &die.children {
+            let member = &self.dies[child];
+            if !matches!(member.tag, Tag::Member | Tag::Inheritance) {
+                continue;
+            }
+            // A member whose type the debug info does not give leaves its
+            // bytes undefined.
+            if member.ty.is_none_or(|t| !self.dies.contains_key(&t)) {
+                continue;
+            }
+            let (byte, width) = match (member.bit_size, member.data_bit_offset) {
+                (Some(width), Some(bits)) => {
+                    let unit = member
+                        .ty
+                        .and_then(|t| self.size_of(t, 0))
+                        .filter(|&s| s > 0)
+                        .unwrap_or(4);
+                    (Some(bits / (unit * 8) * unit), Some(width))
+                }
+                (Some(width), None) => (member.location.map(|l| l as u64), Some(width)),
+                _ => (member.location.map(|l| l as u64), None),
+            };
+            let field = match &member.name {
+                _ if member.tag == Tag::Inheritance => {
+                    unnamed += 1;
+                    if unnamed == 1 {
+                        "_base".into()
+                    } else {
+                        format!("_base_{unnamed}")
+                    }
+                }
+                Some(n) if kirin_domain::types::identifier(n) => n.clone(),
+                _ => {
+                    unnamed += 1;
+                    format!("_field_{unnamed}")
+                }
+            };
+            text.push_str(&indent);
+            if die.tag == Tag::Struct
+                && let Some(byte) = byte
+            {
+                let _ = write!(text, "/* {byte:#x} */ ");
+            }
+            text.push_str(&self.declare(member.ty, &field, depth + 1));
+            if let Some(width) = width {
+                let _ = write!(text, " : {width}");
+            }
+            text.push_str(";\n");
+        }
+        text.push_str(&"    ".repeat(depth));
+        text.push('}');
+        text
+    }
+
+    fn enumeration(&self, offset: usize, name: &str) -> String {
+        let die = &self.dies[&offset];
+        let values: Vec<(String, i64)> = die
+            .children
+            .iter()
+            .map(|c| &self.dies[c])
+            .filter(|c| c.tag == Tag::Enumerator)
+            .filter_map(|c| Some((c.name.clone()?, c.location?)))
+            .filter(|(n, _)| kirin_domain::types::identifier(n))
+            .collect();
+        let size = die.size.unwrap_or(4);
+        let signed = values.iter().any(|(_, v)| *v < 0)
+            || die
+                .ty
+                .and_then(|t| self.dies.get(&t))
+                .and_then(|t| t.encoding)
+                .is_some_and(|e| e == gimli::DW_ATE_signed || e == gimli::DW_ATE_signed_char);
+        let underlying = match (size, signed) {
+            (1, false) => "unsigned char",
+            (1, true) => "signed char",
+            (2, false) => "unsigned short",
+            (2, true) => "short",
+            (8, false) => "unsigned long long",
+            (8, true) => "long long",
+            (_, false) => "unsigned int",
+            (_, true) => "int",
+        };
+        let mut text = if name.is_empty() {
+            format!("enum : {underlying} {{")
+        } else {
+            format!("enum {name} : {underlying} {{")
+        };
+        for (i, (member, value)) in values.iter().enumerate() {
+            let separator = if i == 0 { " " } else { ", " };
+            let _ = write!(text, "{separator}{member} = {value}");
+        }
+        text.push_str(" }");
+        text
+    }
+
+    fn size_of(&self, ty: usize, depth: usize) -> Option<u64> {
+        if depth > DEPTH {
+            return None;
+        }
+        let die = self.dies.get(&ty)?;
+        match die.tag {
+            Tag::Pointer => Some(die.size.unwrap_or(self.pointer)),
+            Tag::MemberPointer => Some(die.size.unwrap_or_else(|| self.member_pointer(die))),
+            Tag::Typedef | Tag::Qualifier => self.size_of(die.ty?, depth + 1),
+            Tag::Array => {
+                let element = self.size_of(die.ty?, depth + 1)?;
+                let count: u64 = die
+                    .children
+                    .iter()
+                    .map(|c| self.dies[c].count.unwrap_or(0))
+                    .product();
+                Some(element * count)
+            }
+            _ => die.size,
+        }
+    }
+
+    /// `ty` declaring `inner` (a name, or a declarator built around it).
+    fn declare(&self, ty: Option<usize>, inner: &str, depth: usize) -> String {
+        let join = |base: &str, inner: &str| {
+            if inner.is_empty() {
+                base.to_owned()
+            } else {
+                format!("{base} {inner}")
+            }
+        };
+        let Some(ty) = ty else {
+            return join("void", inner);
+        };
+        let Some(die) = self.dies.get(&ty) else {
+            return join("void", inner);
+        };
+        if depth > DEPTH {
+            return join("void", inner);
+        }
+        match die.tag {
+            Tag::Qualifier => self.declare(die.ty, inner, depth + 1),
+            Tag::MemberPointer => self.bytes(ty, inner),
+            Tag::Base => match base(die) {
+                Some(base) => join(&base, inner),
+                None => self.bytes(ty, inner),
+            },
+            Tag::Pointer => {
+                let target = die.ty.and_then(|t| self.dies.get(&t));
+                // A pointer to a type that cannot be written is `void *`.
+                if target.is_some_and(|t| !self.spellable(t, die.ty.unwrap(), depth + 1)) {
+                    return join("void", &format!("*{inner}"));
+                }
+                let wrapped = match target.map(|t| t.tag) {
+                    Some(Tag::Array | Tag::Function) => format!("(*{inner})"),
+                    _ => format!("*{inner}"),
+                };
+                self.declare(die.ty, &wrapped, depth + 1)
+            }
+            Tag::Array => {
+                let counts: String = die
+                    .children
+                    .iter()
+                    .map(|c| &self.dies[c])
+                    .filter(|c| c.tag == Tag::Subrange)
+                    .map(|c| format!("[{}]", c.count.unwrap_or(0)))
+                    .collect();
+                let counts = if counts.is_empty() {
+                    "[0]".into()
+                } else {
+                    counts
+                };
+                self.declare(die.ty, &format!("{inner}{counts}"), depth + 1)
+            }
+            Tag::Function => {
+                let mut params: Vec<String> = die
+                    .children
+                    .iter()
+                    .map(|c| &self.dies[c])
+                    .filter(|c| c.tag == Tag::Parameter)
+                    .map(|c| self.declare(c.ty, "", depth + 1))
+                    .collect();
+                if die
+                    .children
+                    .iter()
+                    .any(|c| self.dies[c].tag == Tag::Variadic)
+                    || (!die.prototyped && params.is_empty())
+                {
+                    params.push("...".into());
+                }
+                if params.is_empty() {
+                    params.push("void".into());
+                }
+                if params == ["..."] {
+                    // C needs a named parameter before `...`.
+                    params = vec!["void".into()];
+                }
+                self.declare(
+                    die.ty,
+                    &format!("{inner}({})", params.join(", ")),
+                    depth + 1,
+                )
+            }
+            Tag::Struct | Tag::Union | Tag::Enum => {
+                let keyword = match die.tag {
+                    Tag::Struct => "struct",
+                    Tag::Union => "union",
+                    _ => "enum",
+                };
+                match self.record_name(ty) {
+                    // A record's tag may come before its definition; an
+                    // enumeration is named only when it is written.
+                    Some(name)
+                        if self.chosen.contains_key(&name)
+                            || die.declaration
+                            || die.tag != Tag::Enum =>
+                    {
+                        join(&format!("{keyword} {name}"), inner)
+                    }
+                    None if die.name.is_none() && die.tag != Tag::Enum => {
+                        join(&self.record(ty, "", depth), inner)
+                    }
+                    None if die.name.is_none() => join(&self.enumeration(ty, ""), inner),
+                    _ => self.bytes(ty, inner),
+                }
+            }
+            Tag::Typedef => match &die.name {
+                Some(name)
+                    if BUILTIN.contains(&name.as_str())
+                        || (self.chosen.get(name) == Some(&ty) && self.done.contains(&ty)) =>
+                {
+                    join(name, inner)
+                }
+                // The record a typedef names holds that name.
+                _ if die
+                    .ty
+                    .and_then(|t| self.dies.get(&t))
+                    .is_some_and(|t| matches!(t.tag, Tag::Struct | Tag::Union | Tag::Enum)) =>
+                {
+                    self.declare(die.ty, inner, depth + 1)
+                }
+                _ => self.declare(die.ty, inner, depth + 1),
+            },
+            _ => join("void", inner),
+        }
+    }
+    /// Whether a pointer's target can be spelled (named records always can,
+    /// as a tag; unnamed C++ things cannot).
+    fn spellable(&self, die: &Die, ty: usize, depth: usize) -> bool {
+        if depth > DEPTH {
+            return false;
+        }
+        match die.tag {
+            Tag::Struct | Tag::Union | Tag::Enum => {
+                self.record_name(ty).is_some() || die.name.is_none()
+            }
+            Tag::Qualifier | Tag::Typedef => die
+                .ty
+                .and_then(|t| Some((self.dies.get(&t)?, t)))
+                .is_none_or(|(d, t)| {
+                    (die.tag == Tag::Typedef
+                        && die
+                            .name
+                            .as_deref()
+                            .is_some_and(kirin_domain::types::identifier))
+                        || self.spellable(d, t, depth + 1)
+                }),
+            // A pointer to bytes would read as an array of pointers.
+            Tag::Base => base(die).is_some(),
+            Tag::MemberPointer => false,
+            Tag::Other
+            | Tag::Member
+            | Tag::Inheritance
+            | Tag::Enumerator
+            | Tag::Parameter
+            | Tag::Variadic
+            | Tag::Subrange => false,
+            _ => true,
+        }
+    }
+    /// Itanium ABI: a data member pointer is an offset, a member function
+    /// pointer a function pointer and an adjustment.
+    fn member_pointer(&self, die: &Die) -> u64 {
+        let function = die
+            .ty
+            .and_then(|t| self.dies.get(&t))
+            .is_some_and(|t| t.tag == Tag::Function);
+        if function {
+            self.pointer * 2
+        } else {
+            self.pointer
+        }
+    }
+    /// A type that cannot be written, as bytes of its size.
+    fn bytes(&self, ty: usize, inner: &str) -> String {
+        match self.size_of(ty, 0) {
+            Some(size) if size > 0 => format!("u8 {inner}[{size}]"),
+            _ => format!("u8 {inner}[1]"),
+        }
+    }
+}
+
+/// A C name reserved to the implementation: `__x` or `_X`.
+fn reserved(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next() == Some('_')
+        && chars
+            .next()
+            .is_some_and(|c| c == '_' || c.is_ascii_uppercase())
+}
+
+/// A base type in Kirin's short names, which say the size outright; `None`
+/// for one only bytes can hold.
+fn base(die: &Die) -> Option<String> {
+    let size = die.size.unwrap_or(4);
+    Some(match die.encoding {
+        Some(gimli::DW_ATE_boolean) if size == 1 => "bool".into(),
+        Some(gimli::DW_ATE_float) if size == 4 => "f32".into(),
+        Some(gimli::DW_ATE_float) if size == 8 => "f64".into(),
+        Some(gimli::DW_ATE_signed_char | gimli::DW_ATE_unsigned_char)
+            if size == 1 && die.name.as_deref() == Some("char") =>
+        {
+            "char".into()
+        }
+        Some(gimli::DW_ATE_signed | gimli::DW_ATE_signed_char) if matches!(size, 1 | 2 | 4 | 8) => {
+            format!("i{}", size * 8)
+        }
+        Some(
+            gimli::DW_ATE_unsigned
+            | gimli::DW_ATE_unsigned_char
+            | gimli::DW_ATE_boolean
+            | gimli::DW_ATE_UTF,
+        ) if matches!(size, 1 | 2 | 4 | 8) => format!("u{}", size * 8),
+        // long double, __int128, complex: their bytes.
+        _ => return None,
+    })
+}
+
+/// The types of the program read from `path` (the member `member` of an
+/// archive there), as C. Reads the file; belongs on a worker.
+pub fn from_source(path: &std::path::Path, member: Option<&str>) -> Result<Declarations, String> {
+    let source = kirin_kuna::source::open(path, &kirin_kuna::Cancellation::default())
+        .map_err(|e| e.to_string())?;
+    match member {
+        Some(selector) => {
+            let (bytes, _) = kirin_kuna::archive::member_bytes(&source.bytes, selector)
+                .map_err(|e| e.to_string())?;
+            declarations(&bytes)
+        }
+        None => declarations(&source.bytes),
+    }
+}

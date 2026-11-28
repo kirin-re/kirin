@@ -16,7 +16,7 @@ pub const SUPPORTED_ENGINE_VERSION: &str = kirin_kuna::TESTED_VERSION;
 /// keeps being reloaded and saved again, so results from older analysis code
 /// would otherwise survive every later fix (bogus functions crawled into a
 /// string table did).
-pub const ANALYSIS_VERSION: u32 = 5;
+pub const ANALYSIS_VERSION: u32 = 7;
 
 #[derive(Serialize, Deserialize)]
 pub struct OpenedProgram {
@@ -109,6 +109,16 @@ impl OpenRequest {
                 .push(format!("Analysis cache could not be saved: {error}"));
         }
         Ok(opened)
+    }
+    /// The member `selector` of the static library at `path`, as it is
+    /// imported: a thin archive's member is the file it names, imported as
+    /// that file (the project embeds it, not the archive). Must be executed
+    /// on a worker.
+    pub fn import_member(&self, path: &Path, selector: &str) -> Result<OpenedProgram, String> {
+        match kirin_kuna::archive::thin_member(path, selector).map_err(|e| e.to_string())? {
+            Some(file) => self.run(&file),
+            None => self.run_member(path, selector),
+        }
     }
     /// The member `selector` of the static library at `path`. Must be
     /// executed on a worker.

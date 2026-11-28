@@ -43,6 +43,11 @@ impl Workspace {
                     .collect()
             })
             .unwrap_or_default();
+        // The name the project gives it, which tells apart files of one name.
+        let name = programs
+            .iter()
+            .find(|(program, _)| program == image)
+            .map_or(name, |(_, label)| label.clone());
         let base = div()
             .h_full()
             .flex()

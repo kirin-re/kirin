@@ -1,6 +1,7 @@
 //! User types beyond the domain model: C text in and out, engine suggestions.
 pub mod c;
 pub mod complete;
+pub mod dwarf;
 pub mod suggest;
 
 use kirin_domain::{

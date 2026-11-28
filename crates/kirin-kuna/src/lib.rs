@@ -3,6 +3,7 @@
 pub mod archive;
 mod decode;
 pub use decode::DecodeSession;
+mod constprop;
 mod container;
 mod data_evidence;
 mod elf_memory;
@@ -354,7 +355,7 @@ impl Kuna {
             Some(range) => {
                 program.functions.sort_by_key(|f| f.start);
                 match self.decode_range_mut(&input, &mut program, range, cancel, false, true) {
-                    Ok(more) => notes.extend(more),
+                    Ok(more) => notes.extend(more.notes),
                     Err(Error::Cancelled) => return Err(Error::Cancelled),
                     Err(error) => notes.push(format!("Entry decoding unavailable: {error}")),
                 }
@@ -406,6 +407,11 @@ impl Kuna {
                 ]
                 .into_iter()
                 .chain(engine.args())
+                .chain(
+                    crate::isa::decode_mode(&program)
+                        .iter()
+                        .map(|arg| arg.as_os_str()),
+                )
                 .collect::<Vec<_>>(),
                 cancel,
                 Duration::from_secs(120),
@@ -424,12 +430,21 @@ impl Kuna {
                 ));
             }
             notes.extend(listing.notes);
+            let mut propagator = constprop::Propagator::new(program.layout.big_endian);
+            let mut decoded = Vec::with_capacity(listing.instructions.len());
+            let memory = decode::memory_reader(&program);
             for instruction in listing.instructions {
-                let (instruction, flow) = decode::convert(
+                let resolved = propagator.step(&instruction, &memory);
+                let (mut instruction, mut flow) = decode::convert(
                     instruction,
                     &program.architecture,
                     region.start..region.end().expect("validated region"),
                 )?;
+                decode::resolve_computed(&program, &mut instruction, &mut flow, resolved);
+                decoded.push((instruction, flow));
+            }
+            drop(memory);
+            for (instruction, flow) in self.unbundle(&engine, &program, None, decoded, cancel)? {
                 flows.insert(instruction.address, flow);
                 program.instructions.push(instruction);
             }

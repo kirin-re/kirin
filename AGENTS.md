@@ -254,21 +254,36 @@ rejected a project-per-member option. Members are named by the engine's
 selector (`name`, or `name#K` for duplicate names) and every engine call
 passes `--member` (`container::input`). A member's image is
 `archive::identity` (archive hash + selector); `Program::member` holds both,
-and `source_identity()` is the archive's. Thin archives are refused.
+and `source_identity()` is the archive's. A thin archive's members are the
+files it names (selector = path, resolved against the archive's directory):
+`OpenRequest::import_member` imports each as its own object file, so the
+project embeds those files and no member selector is stored. Files of one
+name are told apart by directory (`project::distinct_names`, at import and
+on open), and program tabs and the status file picker read those per-image
+names (`State::names`).
 
-Relocatable ELF objects (`.o`, standalone or members) load through
-`kirin-kuna/src/relocatable.rs`, which mirrors Kuna's layout: allocated
-sections with contents in section order from 0x400000, each aligned to its
-own alignment; every load checks it against the inventory's
+Relocatable objects, ELF `.o` and COFF `.obj` (standalone or members, so
+MSVC-style `.lib` static libraries too), load through
+`kirin-kuna/src/relocatable.rs`, which mirrors Kuna's layout: loaded
+sections with a size (ELF: allocated; COFF: all but discardable, removed
+and informational, so `.debug$S` takes no space; `.bss` does) in section
+order from 0x400000, each aligned to its own alignment; every load checks it
+against the inventory's
 `object_location`s and fails loudly on disagreement. Bytes are the
 engine's *relocated* ones (`kuna read 0x400000-END --addr --json`), also on
-cache restore (`loaded_memory`). Externals sit after the sections, 0x10
-apart, without bytes: `Import::address`, an "External symbols" region, and
+cache restore (`loaded_memory`). Externals sit after the sections (next 4
+KiB boundary plus 4 KiB), 0x10 apart, without bytes. Kuna lists an ELF
+object's externals as functions; a COFF object's it places silently, in
+symbol table order, so Kirin assigns those itself (`Layout::unlisted_externals`).
+They become `Import::address`, an "External symbols" region, and
 names in the listing (`symbols::name`), Inventory and decompiler. Their rows
 show `??` (no per-symbol labels there yet). Relocations are not read into
-data analysis. Non-ELF objects (COFF, Mach-O) are refused for now. Live
-tests: `kirin-kuna --test live` (archive layout) and `kirin-application
---test archive` (one project, save, reopen without cache or library).
+data analysis. Mach-O objects are refused: Kuna 1.1007 loads them at their
+own section addresses but applies no relocations (every call and data
+reference points at the next instruction) and reports no `object_location`. GNU, BSD (long names) and COFF archives list through Kuna.
+Live tests: `kirin-kuna --test live` (archive layout) and
+`kirin-application --test archive` (one project, save, reopen without cache
+or library; thin archives; COFF object and `.lib`).
 
 ## Raw import: implemented at this handoff
 
@@ -339,15 +354,34 @@ across architectures; ARM specifics live in `kirin-kuna/src/isa.rs`.
   function. The rest is crawled: the next non-padding address becomes a
   speculative function, accepted only if all its flow decodes, stays in
   executable memory, does not fall off its bound, claims nothing and is not
-  mostly known strings. The first rejection ends that crawl. Background jobs
-  extend into the gap after their group once per gap (`Queue::crawled`).
+  mostly known strings, does not fall into a known entry and is not a tiny
+  run ending in a computed jump. A crawl reads at most two windows past a
+  candidate's entry; on ARM a rejected candidate is retried, lifted afresh, in the other
+  mode and then its own, and accepted modes are kept (`Reach::crawled`). The first rejection
+  ends that crawl. Background jobs extend into the gap after their group once
+  per gap start (`Queue::crawled`); a crawl that runs out of resume budget
+  reports where (`Decoded::crawl_stop`) and the function before it is decoded
+  again to go on (`Queue::recrawl`, bypassing the "already complete" check).
+- Engine `sub_` functions in raw images are weak starts (`weak_starts`): not
+  the entry, a call target, an address reference or a data pointer. They enter
+  only by a jump or after a call, never by fall-through, and one inside another
+  accepted extent is absorbed (`Reach::absorbed`). Background also absorbs a
+  weak start reached only by the previous function's conditional branch
+  (`decode::absorb_branch_targets`).
 - Noreturn is inferred (no reachable return, tail call or computed jump) and
   stored in `Function::noreturn`; calls to such functions do not fall through.
   Flow never falls into a direct-call target.
-- Computed jumps: absolute pointer tables (read at or just before the jump) and
-  `tbb`/`tbh`-style halfword offset tables right after the jump are resolved;
-  other offset tables (AArch64 `adr`+`ldrb`, RISC-V) are not, so their case
-  blocks can appear as extra functions.
+- Computed targets come from a symbolic p-code propagator
+  (`kirin-kuna/src/constprop.rs`, over `raw-pcode` ops, reset at gaps and
+  transfers): constant `CALLIND`/`BRANCHIND` targets become calls/jumps
+  (RISC-V `auipc`+`jalr`), a branch while a register holds the return address
+  is a call (`LinkedJump`), and a jump bounded by remembered compare branches
+  is evaluated for every index into `Flow::Table` (targets as block leaders,
+  table bytes as data), covering pointer and offset tables on every
+  architecture (`decode::resolve_computed`). Targets must be executable.
+- Delay-slot ISAs (MIPS, SPARC, PA-RISC, SuperH): Kuna bundles branch and slot
+  into one instruction; `unbundle` splits them using `disassemble --as code`,
+  the branch falling through and the slot carrying the bundle's flow.
 - Background (`decode/background.rs`) adds functions at direct-call targets,
   splitting engine-named or raw extents (`call_targets`), and asks discovery
   about code pointers in data (`pointer_seeds`, `discover_functions`).
@@ -360,9 +394,27 @@ across architectures; ARM specifics live in `kirin-kuna/src/isa.rs`.
 Benchmarks: `target/benchmarks/arch/` (`gen.py` corpus, `build.sh` for nine
 targets with clang + rust-lld, `run.py BENCH TAG` scoring ELF, raw and regions
 imports against symbols/objdump, `table.py NEW OLD`), and
-`target/benchmarks/vexide/score.py`. RISC-V `auipc`+`jalr` calls are not
-resolved (needs constant propagation), and mixed ARM/Thumb raw images remain the
-weakest case.
+`target/benchmarks/vexide/score.py`. At `ANALYSIS_VERSION` 7 every corpus
+(nine targets; ELF, raw and regions imports) finds 163/163 functions with
+0-1 spurious; x86 raw instruction coverage is 97% (bytes between
+functions). ARM raw background (~11 s) is the slowest: `raw-pcode` stops at
+the first word that does not lift, so each literal pool costs one engine run
+(~0.07 s, mostly startup). Reading windows ahead in parallel was tried and
+rejected: the engine-process gate (`process.rs`: background runs alone, two
+engines at most, each capped at 40% of available memory) serializes it, and
+lifting the gate would break the memory cap or foreground latency. The fix
+belongs in Kuna (a way to lift past undecodable units in one run).
+
+Decoding runs (`raw-pcode`, `disassemble --as code`) pass `--mode fast`
+(`isa::decode_mode`), which skips load-time discovery (about 30% of a run)
+with an identical lift, except on 32-bit ARM, where that discovery sets the
+ARM/Thumb context the lift follows (fast mode there cost 84 spurious
+functions). Recent decoding windows' engine output is kept (`decode::windows`,
+16 MiB, keyed by engine, input file stamp and arguments), since every
+background job and recrawl starts with nothing decoded. A linear run can
+switch mode mid-way through mixed ARM/Thumb code, so a rejected ARM crawl
+candidate is lifted afresh from its own start in the other mode and then
+its own (`fresh`), replacing what the earlier run read there.
 
 Relevant files: `kirin-domain/src/raw_image.rs`, `kirin-kuna/src/raw_image.rs`,
 `kirin-application/src/open.rs`, `knowledge.rs`, `recent.rs`, and
@@ -433,6 +485,18 @@ ARM and Thumb stay distinguishable.
   edits apply before recomposition. Kuna's `data` directive takes no trailing
   semicolon; `type` needs the printed selector (`a0`). Engine `struct_N`
   suggestions match by layout and are applied only through Adopt.
+- Types from debug info: the Types window's Import C page has From debug
+  info…, which writes the program's DWARF (its file, or its archive member;
+  not raw images) as C (`kirin_application::types::dwarf`, gimli with
+  object relocations so `.o` files read right) into the import editor, so
+  the usual preview, replace-by-name and single undo step apply. Layouts are
+  stated (`/* 0x10 */` offsets, `// 0x48 bytes` sizes), not recomputed.
+  Only C names are written: C++ templates and other non-identifiers become
+  byte arrays (or `void *` behind a pointer); base classes are `_base`
+  members; names the parser already knows (`uint32_t`) are not redefined and
+  reserved names (`__x`, `_X`) appear only when used. Compressed debug
+  sections and split debug files are not read yet. Test:
+  `kirin-application --test debug_types` (ignored; needs cc).
 - Bookmarks were removed at the user's request. Do not reintroduce them until asked.
 
 - Single-purpose forms and reference sheets open as dialog windows through

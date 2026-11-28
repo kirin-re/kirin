@@ -41,6 +41,34 @@ pub fn is_archive(bytes: &[u8]) -> bool {
     bytes.starts_with(b"!<arch>\n") || bytes.starts_with(b"!<thin>\n")
 }
 
+/// The file a thin archive's member is, or `None` when `archive` holds its
+/// members itself. A thin archive stores only paths, and a member loads
+/// exactly as its own file does, so its file is imported in its place. The
+/// path is resolved against the archive's directory, as `ar` does; only a
+/// regular file is accepted. Reads the first bytes; belongs on a worker.
+pub fn thin_member(archive: &Path, selector: &str) -> Result<Option<std::path::PathBuf>> {
+    use std::io::Read;
+    let mut header = [0u8; 8];
+    std::fs::File::open(archive)
+        .and_then(|mut file| file.read_exact(&mut header))
+        .map_err(|e| Error::Unsupported(format!("{}: {e}", archive.display())))?;
+    if &header != b"!<thin>\n" {
+        return Ok(None);
+    }
+    let name = Path::new(member_name(selector));
+    let path = match archive.parent() {
+        Some(directory) if name.is_relative() => directory.join(name),
+        _ => name.to_path_buf(),
+    };
+    if !std::fs::metadata(&path).is_ok_and(|m| m.is_file()) {
+        return Err(Error::Unsupported(format!(
+            "The thin archive's member {} is missing",
+            path.display()
+        )));
+    }
+    Ok(Some(path))
+}
+
 /// The name a member's selector shows, without `#K`.
 pub fn member_name(selector: &str) -> &str {
     match selector.rsplit_once('#') {
@@ -68,7 +96,7 @@ impl Kuna {
 
 /// The bytes of the member `selector` within `archive`, a window into it,
 /// and where they start in the archive file.
-pub(crate) fn member_bytes(archive: &Bytes, selector: &str) -> Result<(Bytes, u64)> {
+pub fn member_bytes(archive: &Bytes, selector: &str) -> Result<(Bytes, u64)> {
     let file = object::read::archive::ArchiveFile::parse(&**archive)
         .map_err(|e| Error::Unsupported(format!("Invalid archive: {e}")))?;
     if file.is_thin() {
@@ -137,6 +165,24 @@ mod tests {
         assert!(identity(&one).starts_with("sha256:"));
         assert!(is_archive(b"!<arch>\nrest"));
         assert!(!is_archive(b"\x7fELF"));
+    }
+
+    #[test]
+    fn thin_members_are_their_own_files() {
+        let directory = std::env::temp_dir().join(format!("kirin-thin-{}", std::process::id()));
+        std::fs::create_dir_all(directory.join("sub")).unwrap();
+        std::fs::write(directory.join("sub/a.o"), b"\x7fELF").unwrap();
+        let thin = directory.join("thin.a");
+        std::fs::write(&thin, b"!<thin>\n").unwrap();
+        let fat = directory.join("fat.a");
+        std::fs::write(&fat, b"!<arch>\n").unwrap();
+        assert_eq!(
+            thin_member(&thin, "sub/a.o#2").unwrap(),
+            Some(directory.join("sub/a.o"))
+        );
+        assert!(thin_member(&thin, "gone.o").is_err());
+        assert_eq!(thin_member(&fat, "sub/a.o").unwrap(), None);
+        std::fs::remove_dir_all(&directory).unwrap();
     }
 
     #[test]

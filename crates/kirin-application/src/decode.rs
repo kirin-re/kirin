@@ -218,6 +218,81 @@ pub(crate) fn call_targets(program: &mut Program) -> CallTargets {
     }
     result
 }
+/// Raw-image functions that are really part of the function before them.
+/// Discovery starts a function after each return it walks past, so a block
+/// laid out after its function's return (a cold path, switch cases) reads
+/// as a function of its own. One is absorbed when the function before it
+/// branches conditionally to its start and nothing else marks it as an
+/// entry: no call, no pointer in data, no address loaded in code, not the
+/// image's entry. Returns the starts of the functions that grew, which
+/// must be decoded again.
+pub(crate) fn absorb_branch_targets(program: &mut Program) -> Vec<u64> {
+    use kirin_domain::data::{DataType, Scalar};
+    use kirin_domain::program::ReferenceKind;
+    let Some(raw) = program.raw_image.as_ref() else {
+        return vec![];
+    };
+    let mut entries: std::collections::BTreeSet<u64> = [raw.entry].into();
+    for instruction in &program.instructions {
+        if instruction.reference_kind == ReferenceKind::Call
+            && let Some(target) = instruction.target
+        {
+            entries.insert(target);
+        }
+        for reference in &instruction.memory_references {
+            if reference.kind == ReferenceKind::Address {
+                entries.insert(reference.address);
+            }
+        }
+    }
+    let arm = program.architecture.starts_with("ARM");
+    for item in &program.data {
+        if item.kind == DataType::Scalar(Scalar::Pointer)
+            && let Some(value) = Scalar::Pointer.read(&item.bytes, program.layout)
+        {
+            entries.insert(if arm { value & !1 } else { value });
+        }
+    }
+    let mut grown = Vec::new();
+    let mut index = 1;
+    while index < program.functions.len() {
+        let (before, after) = program.functions.split_at(index);
+        let (previous, function) = (&before[index - 1], &after[0]);
+        let absorbed = !entries.contains(&function.start)
+            && function.name == format!("sub_{:x}", function.start)
+            && previous.isa == function.isa
+            && {
+                let first = program
+                    .instructions
+                    .partition_point(|i| i.address < previous.start);
+                let last = program
+                    .instructions
+                    .partition_point(|i| i.address < previous.end);
+                program.instructions[first..last].iter().any(|i| {
+                    i.reference_kind == ReferenceKind::ConditionalBranch
+                        && i.target == Some(function.start)
+                })
+            };
+        if absorbed {
+            let end = function.end;
+            program.functions.remove(index);
+            let previous = &mut program.functions[index - 1];
+            previous.end = previous.end.max(end);
+            previous.blocks.clear();
+            previous.noreturn = false;
+            if grown.last() != Some(&previous.start) {
+                grown.push(previous.start);
+            }
+            // The grown function may reach the next one too.
+            continue;
+        }
+        index += 1;
+    }
+    if !grown.is_empty() {
+        program.revision += 1;
+    }
+    grown
+}
 /// Records evidence of the function at `start`'s instruction set, unless
 /// earlier evidence decided it. Returns whether it was decoded in another
 /// mode: then its decoded instructions are cleared to decode again.

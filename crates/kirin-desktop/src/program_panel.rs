@@ -1003,10 +1003,13 @@ impl ProgramPanel {
         // A project of several files (a static library's members): the tab
         // names the file, the tooltip the project as well.
         if project.images.len() > 1 {
-            (
-                self.view.program.name.clone(),
-                Some(format!("{} › {}", project.title(), self.view.program.name)),
-            )
+            let name = project
+                .names
+                .get(&self.view.program.image)
+                .unwrap_or(&self.view.program.name)
+                .clone();
+            let tooltip = format!("{} › {name}", project.title());
+            (name, Some(tooltip))
         } else {
             (project.title(), None)
         }

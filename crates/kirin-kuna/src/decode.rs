@@ -70,14 +70,16 @@ impl Kuna {
             .find(|f| f.start == address)
             .ok_or_else(|| Error::Protocol("No function starts at the requested address".into()))?;
         let mut updated = program.clone();
-        let notes = self.decode_range_mut(
-            input,
-            &mut updated,
-            function.start..function.end,
-            cancel,
-            false,
-            true,
-        )?;
+        let notes = self
+            .decode_range_mut(
+                input,
+                &mut updated,
+                function.start..function.end,
+                cancel,
+                false,
+                true,
+            )?
+            .notes;
         Ok((updated, notes))
     }
 
@@ -152,7 +154,9 @@ impl Kuna {
         cancel: &Cancellation,
     ) -> Result<(Program, Vec<String>)> {
         let mut updated = program.clone();
-        let notes = self.decode_range_mut(input, &mut updated, requested, cancel, false, false)?;
+        let notes = self
+            .decode_range_mut(input, &mut updated, requested, cancel, false, false)?
+            .notes;
         Ok((updated, notes))
     }
 
@@ -167,7 +171,8 @@ impl Kuna {
         // function start. Never set for a range the user asked to disassemble,
         // which is decoded linearly as asked.
         follow_flow: bool,
-    ) -> Result<Vec<String>> {
+    ) -> Result<Decoded> {
+        let mut crawl_stop = None;
         if program
             .analysis_exclusions
             .iter()
@@ -233,7 +238,8 @@ impl Kuna {
             verified,
             &mut notes,
         )?;
-        let (decoded, flows, extents, replaced, data, noreturn) = if follow_flow {
+        let (decoded, flows, extents, replaced, data, noreturn, absorbed, crawled) = if follow_flow
+        {
             let mut calls = 0;
             let started = std::time::Instant::now();
             let reach = descend(program, requested.clone(), &linear, |address, isa| {
@@ -257,6 +263,7 @@ impl Kuna {
                 .map(Some)
             })?;
             notes.extend(reach.notes);
+            crawl_stop = reach.crawl_stop;
             (
                 reach.instructions,
                 reach.flows,
@@ -264,9 +271,11 @@ impl Kuna {
                 requested.start..reach.end,
                 reach.data,
                 reach.noreturn,
+                reach.absorbed,
+                reach.crawled,
             )
         } else {
-            let flows = linear.iter().map(|(i, f)| (i.address, *f)).collect();
+            let flows = linear.iter().map(|(i, f)| (i.address, f.clone())).collect();
             let decoded: Vec<_> = linear.into_iter().map(|(i, _)| i).collect();
             let span = decoded.first().map_or(requested.start, |i| i.address)
                 ..decoded
@@ -279,6 +288,8 @@ impl Kuna {
                 span,
                 BTreeMap::new(),
                 BTreeSet::new(),
+                BTreeSet::new(),
+                BTreeMap::new(),
             )
         };
         if !verified {
@@ -308,13 +319,16 @@ impl Kuna {
         // this response supplies every instruction's flow semantics.
         let mut functions = std::mem::take(&mut updated.functions);
         if updated.raw_image.is_some() {
-            // Functions the gap crawl found, in their parent's mode.
+            functions.retain(|f| !absorbed.contains(&f.start));
+            // Functions the gap crawl found, in the mode they decoded in.
             for (start, end) in &extents {
                 if !functions.iter().any(|f| f.start == *start) {
-                    let isa = functions
-                        .iter()
-                        .find(|f| f.start < *start && *start < f.end)
-                        .and_then(|f| f.isa.clone());
+                    let isa = crawled.get(start).cloned().flatten().or_else(|| {
+                        functions
+                            .iter()
+                            .find(|f| f.start < *start && *start < f.end)
+                            .and_then(|f| f.isa.clone())
+                    });
                     functions.push(kirin_domain::program::Function {
                         name: format!("sub_{start:x}"),
                         start: *start,
@@ -368,7 +382,53 @@ impl Kuna {
         if cancel.is_cancelled() {
             return Err(Error::Cancelled);
         }
-        Ok(notes)
+        Ok(Decoded { notes, crawl_stop })
+    }
+
+    /// Splits each branch that p-code bundles with its delay slot into the
+    /// two instructions disassembly shows (`split_bundles`).
+    pub(crate) fn unbundle(
+        &self,
+        engine: &crate::container::Input,
+        program: &Program,
+        isa: Option<&str>,
+        decoded: Vec<(Instruction, flow::Flow)>,
+        cancel: &Cancellation,
+    ) -> Result<Vec<(Instruction, flow::Flow)>> {
+        if !has_delay_slots(&program.architecture) || decoded.is_empty() {
+            return Ok(decoded);
+        }
+        let start = decoded[0].0.address;
+        let last = &decoded[decoded.len() - 1].0;
+        let end = last.address + last.bytes.len() as u64;
+        let range = format!("0x{start:x}-0x{end:x}");
+        let limit = (end - start).to_string();
+        let isa = crate::isa::args(isa);
+        let listing: wire::PlainListing = self.query(
+            &[
+                OsStr::new("disassemble"),
+                engine.path.as_os_str(),
+                OsStr::new(&range),
+                OsStr::new("--as"),
+                OsStr::new("code"),
+                OsStr::new("--count"),
+                OsStr::new(&limit),
+                OsStr::new("--bytes"),
+                OsStr::new(&limit),
+                OsStr::new("--json"),
+            ]
+            .into_iter()
+            .chain(engine.args())
+            .chain(
+                crate::isa::decode_mode(program)
+                    .iter()
+                    .map(|arg| arg.as_os_str()),
+            )
+            .chain(isa.iter().map(|arg| arg.as_os_str()))
+            .collect::<Vec<_>>(),
+            cancel,
+        )?;
+        Ok(split_bundles(decoded, &listing.instructions))
     }
 
     /// One linear decode from `range.start`, stopping where Kuna stops.
@@ -382,28 +442,43 @@ impl Kuna {
         notes: &mut Vec<String>,
     ) -> Result<Vec<(Instruction, flow::Flow)>> {
         let range = format!("0x{:x}-0x{:x}", requested.start, requested.end);
+        let mode = isa;
         let isa = crate::isa::args(isa);
         let limit = (requested.end - requested.start).to_string();
-        let listing = decode_listing(process::run_output_with_priority(
-            &self.executable,
-            &[
-                OsStr::new("raw-pcode"),
-                engine.path.as_os_str(),
-                OsStr::new(&range),
-                OsStr::new("--count"),
-                OsStr::new(&limit),
-                OsStr::new("--bytes"),
-                OsStr::new(&limit),
-                OsStr::new("--json"),
-            ]
-            .into_iter()
-            .chain(engine.args())
-            .chain(isa.iter().map(|arg| arg.as_os_str()))
-            .collect::<Vec<_>>(),
-            cancel,
-            Duration::from_secs(if verified { 2 } else { 120 }),
-            verified,
-        )?)?;
+        let decode_mode = crate::isa::decode_mode(program);
+        let args: Vec<&OsStr> = [
+            OsStr::new("raw-pcode"),
+            engine.path.as_os_str(),
+            OsStr::new(&range),
+            OsStr::new("--count"),
+            OsStr::new(&limit),
+            OsStr::new("--bytes"),
+            OsStr::new(&limit),
+            OsStr::new("--json"),
+        ]
+        .into_iter()
+        .chain(engine.args())
+        .chain(decode_mode.iter().map(|arg| arg.as_os_str()))
+        .chain(isa.iter().map(|arg| arg.as_os_str()))
+        .collect();
+        let key = windows::key(&self.executable, &engine.path, &args);
+        let output = match key.as_ref().and_then(windows::get) {
+            Some(output) => output,
+            None => {
+                let output = process::run_output_with_priority(
+                    &self.executable,
+                    &args,
+                    cancel,
+                    Duration::from_secs(if verified { 2 } else { 120 }),
+                    verified,
+                )?;
+                if let Some(key) = key {
+                    windows::put(key, &output);
+                }
+                output
+            }
+        };
+        let listing = decode_listing(output)?;
         notes.extend(listing.notes);
         if let Some(error) = listing.error {
             notes.push(format!(
@@ -417,7 +492,10 @@ impl Kuna {
         let mut decoded = Vec::new();
         let mut cursor = requested.start;
         let raw = program.raw_image.is_some();
+        let mut propagator = crate::constprop::Propagator::new(program.layout.big_endian);
+        let memory = memory_reader(program);
         for instruction in listing.instructions {
+            let resolved = propagator.step(&instruction, &memory);
             let (indexed, constants) = if raw {
                 (
                     instruction.indexed_accesses(),
@@ -426,8 +504,9 @@ impl Kuna {
             } else {
                 (vec![], vec![])
             };
-            let (mut instruction, flow) =
+            let (mut instruction, mut flow) =
                 convert(instruction, &program.architecture, requested.clone())?;
+            resolve_computed(program, &mut instruction, &mut flow, resolved);
             // Without object metadata or position-independent code, an
             // immediate inside the mapped image is how code names its data;
             // an indexed access at one gives the table's element width.
@@ -480,8 +559,128 @@ impl Kuna {
             }
             decoded.push((instruction, flow));
         }
-        Ok(decoded)
+        self.unbundle(engine, program, mode, decoded, cancel)
     }
+}
+
+/// Instruction sets whose branches have delay slots: p-code lifts the
+/// branch with its slot as one instruction.
+pub(crate) fn has_delay_slots(architecture: &str) -> bool {
+    let architecture = architecture.to_ascii_lowercase();
+    ["mips", "sparc", "pa-risc", "superh"]
+        .iter()
+        .any(|prefix| architecture.starts_with(prefix))
+}
+
+/// Splits bundles in `decoded` where `plain` (disassembly of the same
+/// bytes) shows two instructions: the branch, then its delay slot. The
+/// transfer happens after the slot, so the slot takes the bundle's flow
+/// and the branch flows into it; the branch keeps its target, text and
+/// references.
+pub(crate) fn split_bundles(
+    decoded: Vec<(Instruction, flow::Flow)>,
+    plain: &[wire::PlainInstruction],
+) -> Vec<(Instruction, flow::Flow)> {
+    let at: std::collections::HashMap<u64, &wire::PlainInstruction> =
+        plain.iter().map(|i| (i.address, i)).collect();
+    let mut out = Vec::with_capacity(decoded.len());
+    for (mut instruction, flow) in decoded {
+        let size = instruction.bytes.len() as u64;
+        let first = at.get(&instruction.address).map(|i| i.size);
+        let slot = first.and_then(|first| at.get(&(instruction.address + first)));
+        match (first, slot) {
+            (Some(first), Some(slot)) if first < size && first + slot.size == size => {
+                let bytes = instruction.bytes.split_off(first as usize);
+                let slot = Instruction {
+                    address: instruction.address + first,
+                    bytes,
+                    mnemonic: slot.mnemonic.as_str().into(),
+                    operands: slot.operands.as_str().into(),
+                    target: None,
+                    reference_kind: ReferenceKind::Unknown,
+                    memory_references: Vec::new(),
+                };
+                out.push((instruction, flow::Flow::Next));
+                out.push((slot, flow));
+            }
+            _ => out.push((instruction, flow)),
+        }
+    }
+    out
+}
+
+/// Gives a call or jump through a register its target, where constants
+/// loaded just before it name an executable address (`constprop`).
+pub(crate) fn resolve_computed(
+    program: &Program,
+    instruction: &mut Instruction,
+    flow: &mut flow::Flow,
+    resolved: Option<crate::constprop::Resolved>,
+) {
+    use crate::constprop::Resolved;
+    let Some(resolved) = resolved else {
+        return;
+    };
+    // An ARM address's bit 0 selects Thumb; the instruction is at the even one.
+    let thumb_bit = program.architecture.starts_with("ARM");
+    let address = |target: u64| if thumb_bit { target & !1 } else { target };
+    let executable = |target: u64| program.mapped_end(target, true).is_some();
+    match (resolved, &*flow) {
+        (Resolved::Call(target), flow::Flow::Next) if executable(address(target)) => {
+            *flow = flow::Flow::Call(address(target));
+            instruction.target = Some(address(target));
+            instruction.reference_kind = ReferenceKind::Call;
+        }
+        (Resolved::LinkedJump(target), flow::Flow::Jump(jump)) if target == *jump => {
+            *flow = flow::Flow::Call(target);
+            instruction.reference_kind = ReferenceKind::Call;
+        }
+        // A branch to the next instruction reads as a skip within it, or as
+        // a predicated branch.
+        (Resolved::LinkedJump(target), flow::Flow::Next | flow::Flow::Conditional(_))
+            if target == instruction.address + instruction.bytes.len() as u64 =>
+        {
+            *flow = flow::Flow::Call(target);
+            instruction.target = Some(target);
+            instruction.reference_kind = ReferenceKind::Call;
+        }
+        (Resolved::Jump(target), flow::Flow::Indirect) if executable(address(target)) => {
+            *flow = flow::Flow::Jump(address(target));
+            instruction.target = Some(address(target));
+            instruction.reference_kind = ReferenceKind::Branch;
+        }
+        // A table is believed only when every entry names executable code.
+        (Resolved::Table { targets, bytes }, flow::Flow::Indirect)
+            if !targets.is_empty() && targets.iter().all(|t| executable(address(*t))) =>
+        {
+            let mut targets: Vec<u64> = targets.into_iter().map(address).collect();
+            targets.sort_unstable();
+            targets.dedup();
+            *flow = flow::Flow::Table(std::sync::Arc::new(flow::Table { targets, bytes }));
+        }
+        _ => {}
+    }
+}
+
+/// Reads the image's integers for `constprop`: `size` bytes at an address.
+pub(crate) fn memory_reader(program: &Program) -> impl Fn(u64, u64) -> Option<u64> + '_ {
+    move |address, size| {
+        if size == 0 || size > 8 {
+            return None;
+        }
+        let bytes: Option<Vec<u8>> = (0..size)
+            .map(|o| program.byte_at(address.checked_add(o)?))
+            .collect();
+        kirin_domain::data::Scalar::Unsigned(size as u8).read(&bytes?, program.layout)
+    }
+}
+
+/// What a decode produced besides the updated program.
+pub(crate) struct Decoded {
+    pub notes: Vec<String>,
+    /// Where a raw image's gap crawl ran out of budget: the rest of that gap
+    /// is still to be read.
+    pub crawl_stop: Option<u64>,
 }
 
 /// A computed jump's table: its bytes and the targets it names.
@@ -614,6 +813,63 @@ struct Reach {
     data: BTreeMap<u64, u64>,
     /// Functions known not to return.
     noreturn: BTreeSet<u64>,
+    /// Raw-image function starts that turned out to be inside another
+    /// function's flow (`weak_starts`).
+    absorbed: BTreeSet<u64>,
+    /// The instruction set each crawled function was accepted in.
+    crawled: BTreeMap<u64, Option<String>>,
+    /// A crawl candidate the resume budget did not reach.
+    crawl_stop: Option<u64>,
+}
+
+/// A raw image's function starts that only discovery's gap walk proposed:
+/// not the entry, no call or loaded address names them, no pointer in data
+/// holds them and no one named them. Discovery starts a function after each
+/// return it walks past, so blocks laid out after a function's return (cold
+/// paths, the rest of a predicated return) read as functions of their own.
+/// Flow falling or branching conditionally into one continues the
+/// function; a jump or a call still enters it.
+fn weak_starts(program: &Program, linear: &[(Instruction, flow::Flow)]) -> BTreeSet<u64> {
+    use kirin_domain::data::{DataType, Scalar};
+    let Some(raw) = program.raw_image.as_ref() else {
+        return BTreeSet::new();
+    };
+    let arm = program.architecture.starts_with("ARM");
+    let mut strong: BTreeSet<u64> = [raw.entry & if arm { !1 } else { !0 }].into();
+    for instruction in program
+        .instructions
+        .iter()
+        .chain(linear.iter().map(|(i, _)| i))
+    {
+        if instruction.reference_kind == ReferenceKind::Call
+            && let Some(target) = instruction.target
+        {
+            strong.insert(target);
+        }
+        for reference in &instruction.memory_references {
+            if reference.kind == ReferenceKind::Address {
+                strong.insert(reference.address);
+            }
+        }
+    }
+    for (_, flow) in linear {
+        if let flow::Flow::Call(target) = flow {
+            strong.insert(*target);
+        }
+    }
+    for item in &program.data {
+        if item.kind == DataType::Scalar(Scalar::Pointer)
+            && let Some(value) = Scalar::Pointer.read(&item.bytes, program.layout)
+        {
+            strong.insert(if arm { value & !1 } else { value });
+        }
+    }
+    program
+        .functions
+        .iter()
+        .filter(|f| f.name == format!("sub_{:x}", f.start) && !strong.contains(&f.start))
+        .map(|f| f.start)
+        .collect()
 }
 
 /// Recursive descent from each known function start in `range`, over linear
@@ -640,7 +896,7 @@ fn descend(
         pass_isa.clone(),
         linear
             .iter()
-            .map(|(i, f)| (i.address, (i.clone(), *f)))
+            .map(|(i, f)| (i.address, (i.clone(), f.clone())))
             .collect(),
     );
     let mut undecodable: BTreeSet<(Option<String>, u64)> = BTreeSet::new();
@@ -660,10 +916,17 @@ fn descend(
     if functions.is_empty() {
         functions.push((range.start, range.end, pass_isa.clone()));
     }
+    let weak = weak_starts(program, linear);
     // A raw image's extents are the engine's guesses or earlier flow, so each
-    // function may reach up to the next one; what it does not reach is crawled.
+    // function may reach up to the next one it cannot continue into; what it
+    // does not reach is crawled.
     if program.raw_image.is_some() {
-        let starts: Vec<u64> = program.functions.iter().map(|f| f.start).collect();
+        let starts: Vec<u64> = program
+            .functions
+            .iter()
+            .map(|f| f.start)
+            .filter(|s| !weak.contains(s))
+            .collect();
         for (start, bound, _) in &mut functions {
             let next = starts
                 .iter()
@@ -742,7 +1005,14 @@ fn descend(
     // Function starts, and the targets of direct calls seen so far: flow
     // reaching one of these from another function enters a different
     // function, as after a call that does not return.
-    let mut entries: BTreeSet<u64> = program.functions.iter().map(|f| f.start).collect();
+    let mut entries: BTreeSet<u64> = program
+        .functions
+        .iter()
+        .map(|f| f.start)
+        .filter(|s| !weak.contains(s))
+        .collect();
+    let mut crawled: BTreeMap<u64, Option<String>> = BTreeMap::new();
+    let mut crawl_stop = None;
     let (mut kept, mut flows, extents, notes) = 'settle: loop {
         let mut learned = false;
         let mut kept: BTreeMap<u64, Instruction> = BTreeMap::new();
@@ -757,6 +1027,9 @@ fn descend(
             .map(|(start, bound, isa)| (*start, *bound, isa.clone(), false))
             .collect();
         let mut index = 0;
+        // Crawled starts already tried in the other ARM mode.
+        // Candidates retried in the other mode, lifted from their own start.
+        let mut fresh: BTreeSet<(Option<String>, u64)> = BTreeSet::new();
         while index < work.len() {
             let (start, bound, isa, speculative) = work[index].clone();
             index += 1;
@@ -766,6 +1039,14 @@ fn descend(
             let decoded = candidates.entry(isa.clone()).or_default();
             let mut pending = vec![start];
             let mut seen = BTreeSet::new();
+            let mut crawl_resumes = 0;
+            // Weak starts reached by a jump or after a call, and by flow
+            // that continues into them.
+            let mut entered = BTreeSet::new();
+            let mut continued = BTreeSet::new();
+            // Flow falls or branches conditionally into another function's
+            // entry, which a crawled candidate's must not.
+            let mut falls_into = false;
             // Reachable bytes did not decode, or the job ran out of budget.
             let mut missing = false;
             let mut indirect = false;
@@ -776,10 +1057,12 @@ fn descend(
             let mut returns = false;
             let mut tables = Vec::new();
             while let Some(address) = pending.pop() {
-                if address != start
-                    && entries.contains(&address)
-                    && (start..bound).contains(&address)
-                {
+                let enters = entries.contains(&address)
+                    || (weak.contains(&address)
+                        && entered.contains(&address)
+                        && !continued.contains(&address));
+                if address != start && enters && (start..bound).contains(&address) {
+                    falls_into |= continued.contains(&address);
                     // Entering another function: it returns for this one
                     // unless it is known not to.
                     returns |= !noreturn.contains(&address);
@@ -794,12 +1077,15 @@ fn descend(
                 }
                 if !decoded.contains_key(&address) && !undecodable.contains(&(isa.clone(), address))
                 {
-                    // The crawl reads only what is already decoded, except at
-                    // a candidate's entry: one engine call, and a rejected
-                    // candidate ends the crawl.
+                    // The crawl reads little beyond what is already decoded: a
+                    // candidate's entry and two more windows its flow reaches,
+                    // and a rejected candidate ends the crawl.
                     if speculative && address != start {
-                        missing = true;
-                        break;
+                        if crawl_resumes == 2 {
+                            missing = true;
+                            break;
+                        }
+                        crawl_resumes += 1;
                     }
                     let more = match resume(address, isa.as_deref()) {
                         Err(Error::Cancelled) => return Err(Error::Cancelled),
@@ -809,10 +1095,17 @@ fn descend(
                     };
                     match more {
                         Some(more) if more.first().is_some_and(|(i, _)| i.address == address) => {
+                            // A retried candidate's own lift replaces what a
+                            // run from elsewhere read past it.
+                            let replace = fresh.contains(&(isa.clone(), address));
                             for (instruction, flow) in more {
-                                decoded
-                                    .entry(instruction.address)
-                                    .or_insert((instruction, flow));
+                                if replace {
+                                    decoded.insert(instruction.address, (instruction, flow));
+                                } else {
+                                    decoded
+                                        .entry(instruction.address)
+                                        .or_insert((instruction, flow));
+                                }
                             }
                         }
                         Some(_) => {
@@ -824,6 +1117,9 @@ fn descend(
                             break;
                         }
                         None => {
+                            if speculative {
+                                crawl_stop = Some(start);
+                            }
                             limit = start;
                             break;
                         }
@@ -864,16 +1160,33 @@ fn descend(
                 }
                 match flow {
                     flow::Flow::Stop => {}
-                    flow::Flow::Jump(target) => pending.push(*target),
-                    flow::Flow::Conditional(target) => pending.extend([*target, next]),
+                    flow::Flow::Jump(target) => {
+                        entered.insert(*target);
+                        pending.push(*target)
+                    }
+                    flow::Flow::Conditional(target) => {
+                        continued.extend([*target, next]);
+                        pending.extend([*target, next])
+                    }
                     flow::Flow::Call(target) if !falls => {
                         entries.insert(*target);
                     }
                     flow::Flow::Call(target) => {
                         entries.insert(*target);
+                        entered.insert(next);
                         pending.push(next)
                     }
-                    flow::Flow::Next | flow::Flow::ConditionalReturn => pending.push(next),
+                    flow::Flow::Next | flow::Flow::ConditionalReturn => {
+                        continued.insert(next);
+                        pending.push(next)
+                    }
+                    flow::Flow::Table(table) => {
+                        continued.extend(table.targets.iter().copied());
+                        pending.extend(table.targets.iter().copied());
+                        if !table.bytes.is_empty() {
+                            tables.push(table.bytes.clone());
+                        }
+                    }
                     // Other paths still show how far the function reaches.
                     flow::Flow::Indirect => {
                         indirect = true;
@@ -920,7 +1233,11 @@ fn descend(
                 !missing
                     && !overlapping
                     && !escaped
+                    && !falls_into
                     && !reached.is_empty()
+                    // A computed jump that is nearly all there is reads as
+                    // other bytes misread (a predicated write to the PC).
+                    && !(indirect && reached.len() < 3)
                     && text * 2 < size
                     && reached.iter().all(|(i, _)| !kept.contains_key(&i.address))
             } else {
@@ -933,6 +1250,9 @@ fn descend(
             }
             if accepted {
                 extents.push((start, end));
+                if speculative {
+                    crawled.insert(start, isa.clone());
+                }
                 // Code a computed jump reaches is not known: read the span
                 // linearly where that agrees with the reachable code.
                 let filled: Vec<_> = if indirect {
@@ -962,7 +1282,7 @@ fn descend(
                     reached.iter().map(|(i, f)| (i, f)).collect()
                 };
                 for (instruction, flow) in filled {
-                    flows.insert(instruction.address, *flow);
+                    flows.insert(instruction.address, flow.clone());
                     kept.insert(instruction.address, instruction.clone());
                 }
                 if raw && let Some(next) = gap(decoded, &data, &kept, end, bound) {
@@ -971,6 +1291,34 @@ fn descend(
                     let mode = crate::isa::guess_at(program, next, bound).or(isa.clone());
                     work.insert(index, (next, bound, mode, true));
                 }
+            } else if speculative
+                && program.architecture.starts_with("ARM")
+                && let Some(retry) = [
+                    Some(
+                        match isa.as_deref() {
+                            Some("thumb") => "arm",
+                            _ => "thumb",
+                        }
+                        .to_owned(),
+                    ),
+                    isa.clone(),
+                ]
+                .into_iter()
+                .find(|mode| !fresh.contains(&(mode.clone(), start)))
+            {
+                // Mixed images put ARM and Thumb functions side by side, and
+                // the bytes' guess reads across both: try the other mode
+                // before the crawl ends, then this one again. What either
+                // decoded here may come from a linear run that started
+                // elsewhere and read on through code of the other mode,
+                // where the engine's decode context can switch: lift the
+                // candidate afresh from its own start.
+                if let Some(stale) = candidates.get_mut(&retry) {
+                    stale.remove(&start);
+                }
+                undecodable.remove(&(retry.clone(), start));
+                fresh.insert((retry.clone(), start));
+                work.insert(index, (start, bound, retry, true));
             } else if !speculative {
                 if seen
                     .iter()
@@ -982,7 +1330,7 @@ fn descend(
                 }
                 if isa == pass_isa {
                     for (instruction, flow) in linear_in(start, bound) {
-                        flows.insert(instruction.address, *flow);
+                        flows.insert(instruction.address, flow.clone());
                         kept.insert(instruction.address, instruction.clone());
                     }
                 } else {
@@ -993,7 +1341,7 @@ fn descend(
                         if end > bound {
                             break;
                         }
-                        flows.insert(cursor, *flow);
+                        flows.insert(cursor, flow.clone());
                         kept.insert(cursor, instruction.clone());
                         cursor = end;
                     }
@@ -1043,7 +1391,7 @@ fn descend(
             let (instruction, flow) = entry;
             let address = instruction.address;
             if !covered(address) {
-                flows.insert(address, *flow);
+                flows.insert(address, flow.clone());
                 kept.insert(address, instruction.clone());
                 continue;
             }
@@ -1060,7 +1408,7 @@ fn descend(
                 let end = address + instruction.bytes.len() as u64;
                 if kept.contains_key(&end) || ends.contains(&end) {
                     for (instruction, flow) in run.drain(..) {
-                        flows.insert(instruction.address, *flow);
+                        flows.insert(instruction.address, flow.clone());
                         kept.insert(instruction.address, instruction.clone());
                     }
                 }
@@ -1081,6 +1429,16 @@ fn descend(
         }
         instructions.push(instruction);
     }
+    // A weak start inside another function's reachable code is part of it.
+    let absorbed: BTreeSet<u64> = weak
+        .iter()
+        .copied()
+        .filter(|s| extents.iter().any(|(a, e)| a < s && s < e))
+        .collect();
+    let extents = extents
+        .into_iter()
+        .filter(|(start, _)| !absorbed.contains(start))
+        .collect();
     Ok(Reach {
         instructions,
         flows,
@@ -1089,6 +1447,11 @@ fn descend(
         end: limit,
         data,
         noreturn,
+        absorbed,
+        crawled,
+        // Past the stop, nothing was decoded; only a candidate the budget cut
+        // short leaves its gap to read.
+        crawl_stop: crawl_stop.filter(|stop| *stop >= limit),
     })
 }
 
@@ -1115,6 +1478,7 @@ fn reachable(linear: &[(Instruction, flow::Flow)], start: u64) -> Vec<Range<u64>
             Flow::Next | Flow::Call(_) | Flow::ConditionalReturn => work.push(next),
             Flow::Jump(target) => work.push(target),
             Flow::Conditional(target) => work.extend([target, next]),
+            Flow::Table(ref table) => work.extend(table.targets.iter().copied()),
             Flow::Stop | Flow::Indirect => {}
         }
     }
@@ -1305,6 +1669,7 @@ impl DecodeSession {
         }
         let range = function.start..function.end;
         self.decode_functions(program, range, cancel)
+            .map(|(notes, _)| notes)
     }
     pub fn decode_range(
         &self,
@@ -1318,31 +1683,34 @@ impl DecodeSession {
         if range.end.saturating_sub(range.start) > 64 * 1024 {
             return Err(Error::Unsupported("Function exceeds the automatic 64 KiB job budget; disassemble a smaller range manually".into()));
         }
-        let notes =
-            self.kuna
-                .decode_range_mut(&self.source, program, range, cancel, true, false)?;
+        let notes = self
+            .kuna
+            .decode_range_mut(&self.source, program, range, cancel, true, false)?
+            .notes;
         self.unchanged()?;
         Ok(notes)
     }
     /// Decode adjacent known functions as one job. Unlike `decode_range`, raw
-    /// image function extents may shrink to their reachable code.
+    /// image function extents may shrink to their reachable code. Returns
+    /// the notes, and where a raw image's gap crawl ran out of budget: the
+    /// rest of that gap is for another job.
     pub fn decode_functions(
         &self,
         program: &mut Program,
         range: Range<u64>,
         cancel: &Cancellation,
-    ) -> Result<Vec<String>> {
+    ) -> Result<(Vec<String>, Option<u64>)> {
         if program.image != self.image {
             return Err(Error::Protocol("Different analysis image".into()));
         }
         if range.end.saturating_sub(range.start) > 64 * 1024 {
             return Err(Error::Unsupported("Function exceeds the automatic 64 KiB job budget; disassemble a smaller range manually".into()));
         }
-        let notes = self
-            .kuna
-            .decode_range_mut(&self.source, program, range, cancel, true, true)?;
+        let decoded =
+            self.kuna
+                .decode_range_mut(&self.source, program, range, cancel, true, true)?;
         self.unchanged()?;
-        Ok(notes)
+        Ok((decoded.notes, decoded.crawl_stop))
     }
 }
 
@@ -1431,7 +1799,7 @@ mod tests {
                 let mnemonic = if a == 0x100c { "nop" } else { "op" };
                 (
                     instruction(a, mnemonic),
-                    flows.get(&a).copied().unwrap_or(Next),
+                    flows.get(&a).cloned().unwrap_or(Next),
                 )
             })
             .collect();
@@ -1455,7 +1823,7 @@ mod tests {
         flows.insert(0x1014, Stop);
         let mut linear: Vec<_> = (0x1000..0x1080)
             .step_by(4)
-            .map(|a| (instruction(a, "op"), flows.get(&a).copied().unwrap_or(Next)))
+            .map(|a| (instruction(a, "op"), flows.get(&a).cloned().unwrap_or(Next)))
             .collect();
         linear[0].0.memory_references.push(MemoryReference {
             address: 0x1004,
@@ -1511,7 +1879,7 @@ mod tests {
         let linear = |flows: &BTreeMap<u64, flow::Flow>| -> Vec<_> {
             (0x1000..0x1040)
                 .step_by(4)
-                .map(|a| (instruction(a), flows.get(&a).copied().unwrap_or(Next)))
+                .map(|a| (instruction(a), flows.get(&a).cloned().unwrap_or(Next)))
                 .collect()
         };
         let addresses = |reach: &Reach| {
@@ -1579,6 +1947,86 @@ mod tests {
                 .unwrap_err();
             assert!(matches!(error, Error::Protocol(_)), "{error}");
             assert!(error.to_string().contains("undefine"), "{error}");
+        }
+    }
+}
+
+/// Engine output of recent decoding windows. Background jobs each begin with
+/// nothing decoded, so a function decoded again (a recrawl, or a job after
+/// the one that found it) would otherwise run the engine once more for every
+/// window it reads; the output depends only on the engine, its input file
+/// and the arguments.
+mod windows {
+    use std::{
+        collections::VecDeque,
+        ffi::{OsStr, OsString},
+        path::{Path, PathBuf},
+        process::Output,
+        sync::Mutex,
+        time::SystemTime,
+    };
+
+    /// The most output kept, in bytes: a 4 KiB window lifts to 0.2-0.5 MB.
+    const CAPACITY: usize = 16 << 20;
+
+    #[derive(PartialEq)]
+    pub struct Key {
+        executable: PathBuf,
+        input: PathBuf,
+        stamp: (u64, SystemTime),
+        args: Vec<OsString>,
+    }
+
+    struct Entry {
+        key: Key,
+        status: std::process::ExitStatus,
+        stdout: Vec<u8>,
+    }
+
+    static CACHE: Mutex<VecDeque<Entry>> = Mutex::new(VecDeque::new());
+
+    /// The key for a run reading `input`, unless its file cannot be stamped.
+    pub fn key(executable: &Path, input: &Path, args: &[&OsStr]) -> Option<Key> {
+        let metadata = std::fs::metadata(input).ok()?;
+        Some(Key {
+            executable: executable.to_owned(),
+            input: input.to_owned(),
+            stamp: (metadata.len(), metadata.modified().ok()?),
+            args: args.iter().map(|arg| (*arg).to_owned()).collect(),
+        })
+    }
+
+    pub fn get(key: &Key) -> Option<Output> {
+        let cache = CACHE.lock().unwrap();
+        let entry = cache.iter().find(|entry| entry.key == *key)?;
+        Some(Output {
+            status: entry.status,
+            stdout: entry.stdout.clone(),
+            stderr: Vec::new(),
+        })
+    }
+
+    /// Keeps a run's output when it decoded, completely or up to bytes that
+    /// do not (see `decode_listing`).
+    pub fn put(key: Key, output: &Output) {
+        if !(output.status.success() || output.status.code() == Some(1))
+            || output.stdout.len() > CAPACITY / 4
+        {
+            return;
+        }
+        let mut cache = CACHE.lock().unwrap();
+        cache.retain(|entry| entry.key != key);
+        cache.push_back(Entry {
+            key,
+            status: output.status,
+            stdout: output.stdout.clone(),
+        });
+        let mut total: usize = cache.iter().map(|entry| entry.stdout.len()).sum();
+        while total > CAPACITY {
+            let Some(oldest) = cache.pop_front() else {
+                break;
+            };
+            total -= oldest.stdout.len();
         }
     }
 }

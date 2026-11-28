@@ -1,12 +1,14 @@
-//! Relocatable ELF objects (`.o`), standalone or members of a static
-//! library. Their sections have no addresses; the engine loads them into a
+//! Relocatable objects (ELF `.o`, COFF `.obj`), standalone or members of a
+//! static library. Their sections have no addresses; the engine loads them into a
 //! layout of its own and applies their relocations. Kirin mirrors that
 //! layout, checks it against where the engine reports each function on every
 //! load, and reads the relocated bytes from the engine.
 //!
-//! The layout (Kuna 1.1007, every architecture it loads): allocated sections
-//! with contents, in section order, each aligned to its own alignment,
-//! from `BASE`. External symbols follow at the next 4 KiB boundary plus
+//! The layout (Kuna 1.1007, every architecture it loads): loaded sections
+//! (ELF: allocated; COFF: all but discardable, removed and informational
+//! ones) with a size, in section order, each aligned to its own alignment,
+//! from `BASE`; zero-filled ones (`.bss`) take their space too. Mach-O
+//! objects load elsewhere and are refused. External symbols follow at the next 4 KiB boundary plus
 //! 4 KiB, 16 bytes apart; they have addresses but no bytes.
 use crate::{Error, Result};
 use kirin_domain::{
@@ -31,6 +33,9 @@ pub(crate) struct Layout {
     pub sections: Vec<Placed>,
     /// The end of the last section.
     pub end: u64,
+    /// The engine places a COFF object's externals without listing them:
+    /// Kirin gives them their addresses itself.
+    pub unlisted_externals: bool,
 }
 impl Layout {
     pub fn start_of(&self, index: usize) -> Option<u64> {
@@ -45,15 +50,48 @@ pub(crate) fn is_relocatable(object: &object::File) -> bool {
     object.kind() == object::ObjectKind::Relocatable
 }
 
+/// Whether the engine loads `section`, and if so whether it is writable
+/// and executable.
+fn placement(section: &object::Section) -> Option<(bool, bool)> {
+    if section.size() == 0 {
+        return None;
+    }
+    match section.flags() {
+        SectionFlags::Elf { sh_flags } => {
+            let flag = |bit: u32| sh_flags & u64::from(bit) != 0;
+            flag(object::elf::SHF_ALLOC).then(|| {
+                (
+                    flag(object::elf::SHF_WRITE),
+                    flag(object::elf::SHF_EXECINSTR),
+                )
+            })
+        }
+        SectionFlags::Coff { characteristics } => {
+            use object::pe::*;
+            let flag = |bit: u32| characteristics & bit != 0;
+            (!flag(IMAGE_SCN_MEM_DISCARDABLE | IMAGE_SCN_LNK_REMOVE | IMAGE_SCN_LNK_INFO)).then(
+                || {
+                    (
+                        flag(IMAGE_SCN_MEM_WRITE),
+                        flag(IMAGE_SCN_MEM_EXECUTE | IMAGE_SCN_CNT_CODE),
+                    )
+                },
+            )
+        }
+        _ => None,
+    }
+}
 fn allocated(section: &object::Section) -> bool {
-    matches!(section.flags(), SectionFlags::Elf { sh_flags } if sh_flags & u64::from(object::elf::SHF_ALLOC) != 0)
-        && section.size() > 0
+    placement(section).is_some()
 }
 
 pub(crate) fn layout(object: &object::File) -> Result<Layout> {
-    if object.format() != object::BinaryFormat::Elf {
+    if !matches!(
+        object.format(),
+        object::BinaryFormat::Elf | object::BinaryFormat::Coff
+    ) {
         return Err(Error::Unsupported(format!(
-            "{:?} object files are not supported yet; only ELF objects load",
+            "{:?} object files are not supported yet; ELF and COFF objects load",
             object.format()
         )));
     }
@@ -80,7 +118,11 @@ pub(crate) fn layout(object: &object::File) -> Result<Layout> {
             "This object file has no allocated sections".into(),
         ));
     }
-    Ok(Layout { sections, end: at })
+    Ok(Layout {
+        sections,
+        end: at,
+        unlisted_externals: object.format() == object::BinaryFormat::Coff,
+    })
 }
 
 /// Regions, placeholder memory (the file's bytes, before relocation), data
@@ -98,10 +140,11 @@ pub(crate) fn inspect(
         let section = object
             .section_by_index(SectionIndex(placed.index))
             .map_err(|e| Error::Unsupported(e.to_string()))?;
-        let SectionFlags::Elf { sh_flags } = section.flags() else {
+        let Some((writable, executable)) = placement(&section) else {
             continue;
         };
-        if sh_flags & u64::from(object::elf::SHF_COMPRESSED) != 0 {
+        if matches!(section.flags(), SectionFlags::Elf { sh_flags } if sh_flags & u64::from(object::elf::SHF_COMPRESSED) != 0)
+        {
             return Err(Error::Unsupported(
                 "Compressed allocated ELF sections are not supported".into(),
             ));
@@ -116,8 +159,8 @@ pub(crate) fn inspect(
             start: placed.start,
             length: section.size(),
             readable: true,
-            writable: sh_flags & u64::from(object::elf::SHF_WRITE) != 0,
-            executable: sh_flags & u64::from(object::elf::SHF_EXECINSTR) != 0,
+            writable,
+            executable,
         });
         // NOBITS (.bss) reads as zero: a block without bytes.
         let (file_offset, file_size) = match section.kind() {
@@ -239,6 +282,7 @@ pub(crate) fn reconcile(
                     )));
                 }
             }
+            None if layout.unlisted_externals => {}
             None => {
                 if let Some(import) = linkage
                     .imports
@@ -253,7 +297,29 @@ pub(crate) fn reconcile(
             }
         }
     }
+    if layout.unlisted_externals
+        && let Some(start) = externals_start(layout)
+    {
+        // In symbol table order, as the engine places them.
+        for (index, import) in linkage
+            .imports
+            .iter_mut()
+            .filter(|import| import.address.is_none())
+            .enumerate()
+        {
+            import.address = start.checked_add(index as u64 * EXTERNAL_STRIDE);
+        }
+    }
     Ok(())
+}
+
+/// Where the engine puts the first external symbol: past the sections, at
+/// the next 4 KiB boundary plus 4 KiB.
+fn externals_start(layout: &Layout) -> Option<u64> {
+    layout
+        .end
+        .checked_next_multiple_of(0x1000)?
+        .checked_add(0x1000)
 }
 
 /// A region without bytes where the engine placed external symbols, so

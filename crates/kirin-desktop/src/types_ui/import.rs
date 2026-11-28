@@ -82,6 +82,55 @@ impl TypesWindow {
         })
         .detach();
     }
+    /// The program's own file, and its archive member, when it is one that
+    /// can carry debug info (not a raw image).
+    fn debug_source(&self, cx: &App) -> Option<(std::path::PathBuf, Option<String>)> {
+        let program = &self.context.program;
+        if program.raw_image.is_some() {
+            return None;
+        }
+        let path = panel_hub::hub(cx)
+            .read(cx)
+            .knowledge
+            .get(&self.image)?
+            .sources
+            .get(&self.image)?
+            .clone();
+        let member = program.member.as_ref().map(|m| m.selector.clone());
+        Some((path, member))
+    }
+    /// Fills the page with the types the program's debug info defines.
+    fn open_debug_info(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((path, member)) = self.debug_source(cx) else {
+            return;
+        };
+        let read = cx.background_executor().spawn(async move {
+            kirin_application::types::dwarf::from_source(&path, member.as_deref())
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = read.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                match result {
+                    Ok(found) if found.count == 0 => {
+                        this.error = Some("The debug info defines no types".into());
+                    }
+                    Ok(found) => {
+                        if let Some(import) = &mut this.import {
+                            import.source = "debug info".into();
+                            import
+                                .code
+                                .update(cx, |code, cx| code.set_value(found.text, window, cx));
+                        }
+                        this.error = None;
+                    }
+                    Err(error) => this.error = Some(error),
+                }
+                this.preview_import(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
     fn finish_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Import {
             preview: Ok(parsed),
@@ -178,6 +227,18 @@ impl TypesWindow {
                             .child(format!("from {}", import.source)),
                     )
                     .child(div().flex_1())
+                    .when(self.debug_source(cx).is_some(), |bar| {
+                        bar.child(
+                            Button::new("types-import-debug")
+                                .small()
+                                .ghost()
+                                .label("From debug info…")
+                                .tooltip("Import the types the program's debug info (DWARF) defines")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_debug_info(window, cx)
+                                })),
+                        )
+                    })
                     .child(
                         Button::new("types-import-open")
                             .small()

@@ -25,8 +25,11 @@ struct Queue {
     in_flight: BTreeSet<u64>,
     /// Code pointers already given to discovery, so each is tried once.
     seeded: BTreeSet<u64>,
-    /// Ends of raw-image gaps a job already crawled, so each is read once.
+    /// Starts of raw-image gaps a job already crawled, so each is read once.
+    /// A crawl that stops partway leaves a gap with a new start.
     crawled: BTreeSet<u64>,
+    /// Decoded functions queued again so a crawl goes on past them.
+    recrawl: BTreeSet<u64>,
     paused: bool,
     stopped: bool,
 }
@@ -214,6 +217,9 @@ impl BackgroundAnalysis {
             notes.push(format!("Strings unavailable: {error}"));
         }
         let started = Instant::now();
+        // Data a job cleared to rebuild, which inference must restore even
+        // when decoding changed nothing.
+        let mut cleared = false;
         while !self.cancel.is_cancelled()
             && attempted.len() < 16
             && started.elapsed() < Duration::from_millis(250)
@@ -221,7 +227,8 @@ impl BackgroundAnalysis {
             let Some(function) = self.take() else {
                 break;
             };
-            if automatic_target(&program, function, ranges).is_err() {
+            let recrawl = self.queue.lock().unwrap().recrawl.remove(&function);
+            if !recrawl && automatic_target(&program, function, ranges).is_err() {
                 attempted.push(function);
                 let mut q = self.queue.lock().unwrap();
                 q.in_flight.remove(&function);
@@ -270,7 +277,7 @@ impl BackgroundAnalysis {
                     .iter()
                     .any(|r| r.range.start < next && r.range.end > end);
                 let gap = next.min(mapped);
-                if !manual && gap > end && self.queue.lock().unwrap().crawled.insert(gap) {
+                if !manual && gap > end && self.queue.lock().unwrap().crawled.insert(end) {
                     end = gap.min(function.saturating_add(64 * 1024)).max(end);
                 }
             }
@@ -282,6 +289,7 @@ impl BackgroundAnalysis {
                 .iter()
                 .any(|d| d.address < end && d.address + d.bytes.len() as u64 > function);
             if overlapping {
+                cleared = true;
                 program
                     .data
                     .retain(|d| d.address >= end || d.address + d.bytes.len() as u64 <= function);
@@ -292,6 +300,22 @@ impl BackgroundAnalysis {
                 &self.cancel,
             );
             let successful = result.is_ok();
+            // A crawl that ran out of budget leaves the rest of its gap: the
+            // function before the stop is decoded again, crawling on from
+            // there (once per gap start, as every crawl).
+            let result = result.map(|(notes, stop)| {
+                if let Some(stop) = stop
+                    && let Some(before) = program.functions.iter().rev().find(|f| f.end <= stop)
+                {
+                    let mut q = self.queue.lock().unwrap();
+                    if !q.crawled.contains(&before.end) && !q.excluded.contains(&before.start) {
+                        q.attempted.remove(&before.start);
+                        q.recrawl.insert(before.start);
+                        q.pending.insert(before.start);
+                    }
+                }
+                notes
+            });
             match result {
                 Ok(diagnostics) => notes.extend(diagnostics),
                 Err(error) => notes.push(format!("Automatic decoding at 0x{function:x}: {error}")),
@@ -323,17 +347,24 @@ impl BackgroundAnalysis {
         if let Some(session) = session.as_ref() {
             session.verify(baseline).map_err(|e| e.to_string())?;
         }
-        let changed = program.revision != baseline.revision;
+        let changed = program.revision != baseline.revision || cleared;
         if changed {
             let calls = super::call_targets(&mut program);
             let remoded = super::pointer_modes(&mut program);
             if !remoded.is_empty() {
                 program.revision += 1;
             }
+            let grown = super::absorb_branch_targets(&mut program);
             {
                 let mut q = self.queue.lock().unwrap();
                 q.total += calls.added.len();
-                for address in calls.added.into_iter().chain(calls.changed).chain(remoded) {
+                for address in calls
+                    .added
+                    .into_iter()
+                    .chain(calls.changed)
+                    .chain(remoded)
+                    .chain(grown)
+                {
                     if !q.excluded.contains(&address) {
                         q.attempted.remove(&address);
                         q.failed.remove(&address);
@@ -349,6 +380,19 @@ impl BackgroundAnalysis {
             {
                 crate::data_analysis::infer(&mut program);
                 *inferred = Some(Instant::now());
+                // Pointers inference just typed may decide functions' modes.
+                let remoded = super::pointer_modes(&mut program);
+                if !remoded.is_empty() {
+                    program.revision += 1;
+                    let mut q = self.queue.lock().unwrap();
+                    for address in remoded {
+                        if !q.excluded.contains(&address) {
+                            q.attempted.remove(&address);
+                            q.failed.remove(&address);
+                            q.pending.insert(address);
+                        }
+                    }
+                }
             }
             // Once known functions are decoded and their extents settled, code
             // pointers in data name functions no call reaches.

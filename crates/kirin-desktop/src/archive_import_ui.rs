@@ -98,7 +98,7 @@ impl Workspace {
             let mut opened = Vec::new();
             for selector in &selectors {
                 let program = request
-                    .run_member(&source, selector)
+                    .import_member(&source, selector)
                     .map_err(|e| format!("{selector}: {e}"))?;
                 let prepared = program.prepare()?;
                 // Members open already (in any project) are not added twice.
@@ -113,12 +113,12 @@ impl Workspace {
                 return Err("Those members are open already".to_owned());
             };
             let mut knowledge =
-                kirin_application::project::create(&first.view.program, Some(&source))?;
+                kirin_application::project::create(&first.view.program, Some(&first.source))?;
             for program in rest {
                 match kirin_application::project::add_program(
                     &knowledge,
                     &program.view.program,
-                    &source,
+                    &program.source,
                 ) {
                     Ok(added) => knowledge = added,
                     Err(error) => {
@@ -156,12 +156,24 @@ impl Workspace {
                         let stem = path
                             .file_stem()
                             .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
+                        // A thin archive's members are files, which may
+                        // share a name in different directories.
+                        let names = kirin_application::project::distinct_names(
+                            &opened
+                                .iter()
+                                .map(|p| p.source.as_path())
+                                .collect::<Vec<_>>(),
+                        );
                         knowledge_ui::install(
                             opened
                                 .iter()
-                                .map(|p| kirin_application::project::ProjectProgram {
+                                .zip(names)
+                                .map(|(p, name)| kirin_application::project::ProjectProgram {
                                     image: p.view.program.image.clone(),
-                                    name: p.view.program.name.clone(),
+                                    name: match &p.view.program.member {
+                                        Some(_) => p.view.program.name.clone(),
+                                        None => name,
+                                    },
                                     source: p.source.clone(),
                                     raw: None,
                                     member: p

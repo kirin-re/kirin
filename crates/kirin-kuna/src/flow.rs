@@ -1,7 +1,7 @@
 //! Build basic blocks only from Kuna's decoded p-code flow operations.
 use kirin_domain::program::{Block, Edge, Program};
 use std::collections::{BTreeMap, BTreeSet};
-#[derive(Clone, Copy)]
+#[derive(Clone, Debug)]
 pub enum Flow {
     Next,
     Call(u64),
@@ -12,6 +12,15 @@ pub enum Flow {
     ConditionalReturn,
     /// A computed jump such as a switch dispatch; its successors are unknown.
     Indirect,
+    /// A computed jump through a table whose targets are known.
+    Table(std::sync::Arc<Table>),
+}
+
+/// A switch's dispatch: every target, and the bytes of its table.
+#[derive(Debug)]
+pub struct Table {
+    pub targets: Vec<u64>,
+    pub bytes: std::ops::Range<u64>,
 }
 /// Blocks cover a function's decoded instructions, which may leave gaps such
 /// as literal pools no flow reaches. A function gets no blocks when its flow
@@ -45,7 +54,7 @@ pub fn blocks(program: &mut Program, flows: &BTreeMap<u64, Flow>, data: &BTreeMa
             let next = instruction.address + instruction.bytes.len() as u64;
             let flow = flows
                 .get(&instruction.address)
-                .copied()
+                .cloned()
                 .unwrap_or(Flow::Next);
             // A call followed by bytes that are not code does not return.
             let falls_through = matches!(
@@ -64,9 +73,12 @@ pub fn blocks(program: &mut Program, flows: &BTreeMap<u64, Flow>, data: &BTreeMa
             {
                 leaders.insert(target);
             }
+            if let Flow::Table(table) = &flow {
+                leaders.extend(table.targets.iter().copied().filter(|t| inside(*t)));
+            }
             if matches!(
                 flow,
-                Flow::Jump(_) | Flow::Conditional(_) | Flow::Stop | Flow::Indirect
+                Flow::Jump(_) | Flow::Conditional(_) | Flow::Stop | Flow::Indirect | Flow::Table(_)
             ) && inside(next)
                 && decoded(next)
             {
@@ -103,13 +115,18 @@ pub fn blocks(program: &mut Program, flows: &BTreeMap<u64, Flow>, data: &BTreeMa
                     });
                 }
             };
-            match flows.get(&last.address).copied().unwrap_or(Flow::Next) {
+            match flows.get(&last.address).cloned().unwrap_or(Flow::Next) {
                 Flow::Jump(target) => add(target, "jump"),
                 Flow::Conditional(target) => {
                     add(target, "true");
                     add(end, "false");
                 }
                 Flow::ConditionalReturn => add(end, "false"),
+                Flow::Table(table) => {
+                    for target in &table.targets {
+                        add(*target, "case");
+                    }
+                }
                 Flow::Stop | Flow::Indirect => {}
                 _ => add(end, "fallthrough"),
             }

@@ -31,6 +31,18 @@ pub struct Disassembly {
     pub truncated: bool,
     pub notes: Vec<String>,
 }
+/// `kuna disassemble --json`: instructions without p-code.
+#[derive(Deserialize)]
+pub struct PlainListing {
+    pub instructions: Vec<PlainInstruction>,
+}
+#[derive(Deserialize)]
+pub struct PlainInstruction {
+    pub address: u64,
+    pub size: u64,
+    pub mnemonic: String,
+    pub operands: String,
+}
 #[derive(Deserialize)]
 pub struct DecodeError {
     pub address: u64,
@@ -65,7 +77,7 @@ pub struct Op {
     pub output: Option<Varnode>,
     pub inputs: Vec<Varnode>,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct Varnode {
     pub space: String,
     pub offset: u64,

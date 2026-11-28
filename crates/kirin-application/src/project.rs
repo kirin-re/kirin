@@ -72,6 +72,46 @@ fn new_working_path(directory: &Path) -> Result<PathBuf, String> {
     )))
 }
 
+/// Names for several files, as VS Code names editors: each its file name,
+/// with as many parent directories as tell apart files of the same name
+/// (`a.o` and `sub/a.o`).
+pub fn distinct_names(paths: &[&Path]) -> Vec<String> {
+    let parts: Vec<Vec<String>> = paths
+        .iter()
+        .map(|path| {
+            path.components()
+                .rev()
+                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                .collect()
+        })
+        .collect();
+    let name = |i: usize, depth: usize| {
+        let take = depth.min(parts[i].len()).max(1);
+        let mut shown: Vec<&str> = parts[i].iter().take(take).map(String::as_str).collect();
+        shown.reverse();
+        shown
+            .iter()
+            .collect::<PathBuf>()
+            .to_string_lossy()
+            .into_owned()
+    };
+    let mut depth = vec![1; paths.len()];
+    loop {
+        let names: Vec<String> = (0..paths.len()).map(|i| name(i, depth[i])).collect();
+        let mut grew = false;
+        for i in 0..paths.len() {
+            let clash = (0..paths.len()).any(|j| j != i && names[j] == names[i]);
+            if clash && depth[i] < parts[i].len() {
+                depth[i] += 1;
+                grew = true;
+            }
+        }
+        if !grew {
+            return names;
+        }
+    }
+}
+
 /// The display name of a file: its name without directories.
 fn file_name(path: &Path) -> String {
     path.file_name()
@@ -357,6 +397,23 @@ pub fn open_in(dirs: &Directories, file: &Path) -> Result<Opened, String> {
             );
         }
         let raws = raws_of(&snapshot.extensions)?;
+        // Files of one name (a thin archive's `a.o` and `sub/a.o`) are told
+        // apart by their directories.
+        let files: Vec<_> = snapshot
+            .images
+            .iter()
+            .filter(|image| !members.contains_key(&image.id))
+            .collect();
+        let file_names: std::collections::HashMap<&String, String> = files
+            .iter()
+            .map(|image| &image.id)
+            .zip(distinct_names(
+                &files
+                    .iter()
+                    .map(|image| Path::new(&image.original_path))
+                    .collect::<Vec<_>>(),
+            ))
+            .collect();
         let programs = snapshot
             .images
             .iter()
@@ -366,11 +423,10 @@ pub fn open_in(dirs: &Directories, file: &Path) -> Result<Opened, String> {
                     .as_ref()
                     .ok_or("The project has no embedded source file")?;
                 let member = members.get(&image.id).cloned();
-                let name = member.clone().unwrap_or_else(|| {
-                    Path::new(&image.original_path)
-                        .file_name()
-                        .map_or_else(|| "program".into(), |n| n.to_string_lossy().into_owned())
-                });
+                let name = member
+                    .clone()
+                    .or_else(|| file_names.get(&image.id).cloned())
+                    .unwrap_or_else(|| "program".into());
                 Ok(ProjectProgram {
                     image: image.id.clone(),
                     name,
@@ -674,6 +730,18 @@ mod tests {
             "adding a file is a change"
         );
         assert_eq!(file.name, "rom.bin");
+        assert_eq!(
+            distinct_names(&[
+                Path::new("/lib/a.o"),
+                Path::new("/lib/sub/a.o"),
+                Path::new("/lib/b.o"),
+            ]),
+            ["lib/a.o", "sub/a.o", "b.o"]
+        );
+        assert_eq!(
+            distinct_names(&[Path::new("/a"), Path::new("/a")]),
+            ["/a", "/a"]
+        );
         assert_eq!(added.sources().len(), 2);
         // Adding it again changes nothing.
         let (again, same) = add_source(&added, &rom).unwrap();
