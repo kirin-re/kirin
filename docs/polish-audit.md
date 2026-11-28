@@ -842,3 +842,10 @@ section lists what landed. These findings came from fakeland checks against
   `tab_bar.background`, as the Ayu themes already did; a test in
   `themes_ui.rs` enforces it. Checked in fakeland with Catppuccin Mocha and
   Solarized Light (`target/ui/theme-tabs/`, `target/debug/kirin`).
+- **Region navigation shows the region heading (2026-11-28).** Clicking a
+  memory region in Explorer scrolled to its first byte row, one row below the
+  `Row::Region` heading, because headings are not byte positions
+  (`row_for_address` skips them). `reveal_top` now starts at the region's
+  heading (`Listing::region_heading`) whenever the target is a region's first
+  address, from Explorer or any other navigation; the cursor stays on the
+  byte. Verified in fakeland (`target/ui/region-reveal/`, `target/debug/kirin`).

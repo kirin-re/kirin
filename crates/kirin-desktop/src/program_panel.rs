@@ -715,16 +715,20 @@ impl ProgramPanel {
         }
     }
     /// Scroll a navigation target to the top, one row lower when the
-    /// function's sticky heading would otherwise cover it. Saved viewports
-    /// use `restore_scroll`, which keeps their exact top row.
+    /// function's sticky heading would otherwise cover it, or from its
+    /// region's heading when it starts a region. Saved viewports use
+    /// `restore_scroll`, which keeps their exact top row.
     pub(super) fn reveal_top(&self) {
-        let Some(row) = self
-            .view
-            .listing
-            .row_for_address(self.view.navigation.current.viewport.linear_top)
-        else {
+        let address = self.view.navigation.current.viewport.linear_top;
+        let Some(row) = self.view.listing.row_for_address(address) else {
             return;
         };
+        if let Some(heading) = self.view.listing.region_heading(address) {
+            self.linear_left_pending.set(true);
+            self.scroll
+                .scroll_to_item_strict(heading as usize, ScrollStrategy::Top);
+            return;
+        }
         let covered =
             kirin_application::sticky::heading(&self.view.program, &self.view.listing, row)
                 .is_some_and(|(heading, _)| heading < row);

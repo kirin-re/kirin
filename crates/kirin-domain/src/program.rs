@@ -658,6 +658,18 @@ impl Listing {
             .filter_map(|i| self.row(i))
             .collect()
     }
+    /// The heading row of the memory region that starts at `address`.
+    pub fn region_heading(&self, address: u64) -> Option<u64> {
+        let first = self
+            .spans
+            .partition_point(|(_, span)| span.address() < address);
+        self.spans[first..]
+            .iter()
+            .take_while(|(_, span)| span.address() == address)
+            .find_map(|(index, span)| {
+                matches!(span, Span::Single(Row::Region { .. })).then_some(*index)
+            })
+    }
     pub fn row_for_address(&self, address: u64) -> Option<u64> {
         // Spans are built in address order. Lower-bound preserves the function
         // heading at an exact entry; the preceding instruction/data span owns
@@ -1495,6 +1507,8 @@ mod tests {
         // The heading is not a byte position; padding holds all its bytes.
         assert_eq!(listing.row_for_address(0x1000), Some(2));
         assert_eq!(listing.row_for_address(0x107f), Some(4));
+        assert_eq!(listing.region_heading(0x1000), Some(0));
+        assert_eq!(listing.region_heading(0x1010), None);
         let total = listing.len();
         assert!(listing.set_padding_expanded(0x1020, true));
         assert!(!listing.set_padding_expanded(0x1020, true));
