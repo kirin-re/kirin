@@ -300,6 +300,14 @@ ARM and Thumb stay distinguishable.
   key elsewhere. Panel keys that are not commands (cursor motion, zoom, copy)
   stay fixed and are listed in `commands::LISTING_KEYS`. A key without
   Ctrl/Alt/Super that types a character applies only in program views.
+- Manual classifications inside a function do not stop background decoding
+  of it; composition clears and re-applies them over the derived result.
+  Only a function whose start is manually non-code is skipped
+  (`decode::automatic_target`). Flow is not walled at undefined ranges, so
+  code reachable only through them stays decoded. The decompiler reads raw
+  bytes itself: it warns when a function includes manually unclassified
+  bytes (`decompile::unclassified_warning`) and shows "Marked unclassified"
+  instead of output when the selection itself is.
 - Function create, edit and delete are `FunctionEdit` assertions
   (`analysis.function`), applied in `compose` before code is decoded. Keep them out
   of derived analysis.

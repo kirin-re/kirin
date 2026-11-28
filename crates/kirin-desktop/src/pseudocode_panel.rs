@@ -475,7 +475,19 @@ impl PseudocodePanel {
             self.baseline = None;
             self.editor
                 .update(cx, |editor, cx| editor.set_value("", window, cx));
-            self.status = Some(Status::NoFunction);
+            // Bytes the user undefined are not code, even where a function
+            // began before; say so rather than "no function".
+            let unclassified = context
+                .as_ref()
+                .zip(knowledge.as_ref())
+                .is_some_and(|(c, k)| {
+                    kirin_application::decompile::manually_unclassified(&c.program, k, c.address())
+                });
+            self.status = Some(if unclassified {
+                Status::Unclassified(crate::keybindings::first_text("kirin.disassemble", cx))
+            } else {
+                Status::NoFunction
+            });
             return;
         };
         let context = context.expect("function requires context");
@@ -1411,6 +1423,9 @@ impl Render for PseudocodePanel {
 /// Why the decompiler has no current text.
 enum Status {
     NoFunction,
+    /// The selection is in bytes the user marked unclassified; the
+    /// disassemble shortcut, if bound.
+    Unclassified(Option<String>),
     SourceUnavailable,
     Failed(String),
 }
@@ -1418,6 +1433,7 @@ impl Status {
     fn title(&self) -> &'static str {
         match self {
             Self::NoFunction => "No function selected",
+            Self::Unclassified(_) => "Marked unclassified",
             Self::SourceUnavailable => "Source binary unavailable",
             Self::Failed(_) => "Decompilation failed",
         }
@@ -1425,6 +1441,12 @@ impl Status {
     fn detail(&self) -> Option<String> {
         match self {
             Self::NoFunction => Some("Select an address inside a function to decompile it.".into()),
+            Self::Unclassified(shortcut) => Some(format!(
+                "These bytes are marked unclassified, so they are not decompiled. Disassemble them{} to treat them as code again.",
+                shortcut
+                    .as_ref()
+                    .map_or_else(String::new, |key| format!(" ({key})"))
+            )),
             Self::SourceUnavailable => {
                 Some("Import the binary again to decompile this function.".into())
             }
@@ -1433,14 +1455,14 @@ impl Status {
     }
     fn icon(&self) -> IconName {
         match self {
-            Self::NoFunction => IconName::FileText,
+            Self::NoFunction | Self::Unclassified(_) => IconName::FileText,
             Self::SourceUnavailable => IconName::File,
             Self::Failed(_) => IconName::TriangleAlert,
         }
     }
     fn tone(&self) -> Tone {
         match self {
-            Self::NoFunction => Tone::Neutral,
+            Self::NoFunction | Self::Unclassified(_) => Tone::Neutral,
             Self::SourceUnavailable | Self::Failed(_) => Tone::Warning,
         }
     }

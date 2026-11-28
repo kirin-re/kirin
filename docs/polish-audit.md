@@ -961,3 +961,13 @@ section lists what landed. These findings came from fakeland checks against
   `ext-ms-win-*`); listing operands that name an import's stub or slot use
   the import colour. The graph view's operands are not coloured yet.
   Captures: `target/ui/imports-follow/`.
+- **Manual classifications no longer block decoding (2026-11-28).** Any
+  manual range overlapping a function made background decoding skip the
+  whole function: an 11-byte Disassemble inside wine64's `main` left all
+  1.5 KiB unclassified (and its heading missing) while the status bar said
+  analysis was complete and the decompiler, which decodes bytes itself,
+  still showed pseudocode. Now only a manually non-code function start
+  skips it. The decompiler warns "Includes N bytes marked unclassified…"
+  when a function contains undefined bytes, and shows "Marked unclassified"
+  with the Disassemble shortcut when the selection is undefined. Limit:
+  undefined ranges are not flow walls. Captures: `target/ui/wine-fix/`.

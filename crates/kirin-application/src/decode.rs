@@ -290,12 +290,14 @@ pub fn automatic_target(
 ) -> Result<u64, &'static str> {
     let start =
         undecoded_function(program, address).ok_or("No incomplete function at this location")?;
-    let end = program.function_at(start).unwrap().end;
-    if ranges
-        .iter()
-        .any(|entry| entry.range.start < end && entry.range.end > start)
-    {
-        return Err("Function has a manual classification override");
+    // Manual ranges inside the function do not stop it from being decoded:
+    // composition clears and re-applies them over the result. Only a start
+    // the user declared not to be code removes the function itself.
+    if ranges.iter().any(|entry| {
+        entry.classification != crate::knowledge::Classification::Code
+            && entry.range.contains(&start)
+    }) {
+        return Err("The function's start is manually classified as something other than code");
     }
     Ok(start)
 }
@@ -355,21 +357,23 @@ mod tests {
         assert_eq!(automatic_target(&program, 0x1009, &[]), Ok(0x1000));
         assert!(automatic_target(&program, 0x2000, &[]).is_err());
         let end = program.function_at(0x1000).unwrap().end;
+        let target = |range, classification| {
+            automatic_target(
+                &program,
+                0x1009,
+                &[ClassifiedRange {
+                    range,
+                    classification,
+                }],
+            )
+        };
+        // Only a start declared not to be code stops decoding.
+        for range in [0x1000..0x1001, 0xff0..end + 1] {
+            assert!(target(range.clone(), Classification::Undefined).is_err());
+            assert_eq!(target(range, Classification::Code), Ok(0x1000));
+        }
         for classification in [Classification::Code, Classification::Undefined] {
-            for range in [0x1000..0x1001, 0x1006..0x1007, 0xff0..end + 1] {
-                assert!(
-                    automatic_target(
-                        &program,
-                        0x1009,
-                        &[ClassifiedRange {
-                            range,
-                            classification
-                        }]
-                    )
-                    .is_err()
-                );
-            }
-            for range in [0xff0..0x1000, end..end + 1] {
+            for range in [0x1006..0x1007, 0xff0..0x1000, end..end + 1] {
                 assert_eq!(
                     automatic_target(
                         &program,

@@ -169,9 +169,7 @@ impl BackgroundAnalysis {
                     .iter()
                     .filter(|f| {
                         q.pending.contains(&f.start)
-                            && ranges
-                                .iter()
-                                .any(|r| r.range.start < f.end && r.range.end > f.start)
+                            && automatic_target(baseline, f.start, ranges).is_err()
                     })
                     .map(|f| f.start)
                     .collect::<Vec<_>>();

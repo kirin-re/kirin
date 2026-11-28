@@ -230,6 +230,12 @@ impl DecompileRequest {
             edit.text,
         )?;
         display.warnings.extend(warnings);
+        display.warnings.extend(unclassified_warning(
+            program,
+            &saved,
+            baseline.function.virtual_address,
+            &display.body,
+        ));
         labels::apply(&mut display, program, &saved);
         apply_local_labels(&mut display, &baseline, program, &saved);
         local_comments(&mut display, &baseline, &saved);
@@ -421,6 +427,12 @@ impl DecompileRequest {
             edit.text.into(),
         )?;
         display.warnings.extend(warnings);
+        display.warnings.extend(unclassified_warning(
+            program,
+            &saved,
+            edit.baseline.function.virtual_address,
+            &display.body,
+        ));
         labels::apply(&mut display, program, &saved);
         apply_local_labels(&mut display, edit.baseline, program, &saved);
         local_comments(&mut display, edit.baseline, &saved);
@@ -713,12 +725,72 @@ impl DecompileRequest {
             }
         };
         display.warnings.extend(warnings);
+        display.warnings.extend(unclassified_warning(
+            program,
+            knowledge,
+            function,
+            &display.body,
+        ));
         labels::apply(&mut display, program, knowledge);
         apply_local_labels(&mut display, &baseline, program, knowledge);
         local_comments(&mut display, &baseline, knowledge);
         function_comment(&mut display, knowledge, comment);
         Ok(Decompilation { baseline, display })
     }
+}
+
+/// Whether `address` is in bytes the user marked unclassified.
+pub fn manually_unclassified(
+    program: &Program,
+    knowledge: &crate::knowledge::Knowledge,
+    address: u64,
+) -> bool {
+    knowledge.classifications(program).is_ok_and(|ranges| {
+        ranges.iter().any(|entry| {
+            entry.classification == crate::knowledge::Classification::Undefined
+                && entry.range.contains(&address)
+        })
+    })
+}
+
+/// The decompiler reads a function's bytes itself, so it decodes bytes the
+/// user marked unclassified inside it. Say which, rather than hide them.
+fn unclassified_warning(
+    program: &Program,
+    knowledge: &crate::knowledge::Knowledge,
+    function: u64,
+    body: &[std::ops::Range<u64>],
+) -> Option<String> {
+    let ranges = knowledge.classifications(program).ok()?;
+    let extent = program
+        .functions
+        .binary_search_by_key(&function, |f| f.start)
+        .ok()
+        .map(|index| function..program.functions[index].end);
+    let covered: Vec<std::ops::Range<u64>> =
+        extent.into_iter().chain(body.iter().cloned()).collect();
+    let mut found: Vec<std::ops::Range<u64>> = ranges
+        .iter()
+        .filter(|entry| entry.classification == crate::knowledge::Classification::Undefined)
+        .filter_map(|entry| {
+            covered
+                .iter()
+                .filter(|range| range.start < entry.range.end && entry.range.start < range.end)
+                .map(|range| entry.range.start.max(range.start)..entry.range.end.min(range.end))
+                .reduce(|a, b| a.start.min(b.start)..a.end.max(b.end))
+        })
+        .collect();
+    found.sort_by_key(|range| range.start);
+    let first = found.first()?;
+    let bytes: u64 = found.iter().map(|range| range.end - range.start).sum();
+    let more = match found.len() {
+        1 => String::new(),
+        count => format!(" and {} more ranges", count - 1),
+    };
+    Some(format!(
+        "Includes {bytes} bytes marked unclassified, at 0x{:x}..0x{:x}{more}; the decompiler reads them as code",
+        first.start, first.end
+    ))
 }
 
 fn apply_local_labels(
@@ -1176,6 +1248,50 @@ mod selection_tests {
             super::function_for_address(&program, 0x401018, Some(&output), true),
             Some(0x400fd7)
         );
+    }
+
+    #[test]
+    fn unclassified_bytes_inside_a_function_are_reported() {
+        use crate::decompile::{manually_unclassified, unclassified_warning};
+        use crate::knowledge::{Classification, Knowledge};
+        let program = sample();
+        let path = std::env::temp_dir().join(format!(
+            "kirin-unclassified-{}-{}.kirin",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let knowledge = Knowledge::load_at(&program, None, path.clone()).unwrap();
+        let function = program.functions[0].clone();
+        assert_eq!(
+            unclassified_warning(&program, &knowledge, function.start, &[]),
+            None
+        );
+        let inside = function.start + 1..function.start + 3;
+        let knowledge = knowledge
+            .classify(
+                knowledge.revision(),
+                &program,
+                inside.clone(),
+                Some(Classification::Undefined),
+            )
+            .unwrap();
+        assert!(manually_unclassified(&program, &knowledge, inside.start));
+        assert!(!manually_unclassified(&program, &knowledge, function.start));
+        let warning = unclassified_warning(&program, &knowledge, function.start, &[]).unwrap();
+        assert!(
+            warning.contains(&format!(
+                "2 bytes marked unclassified, at 0x{:x}..0x{:x}",
+                inside.start, inside.end
+            )),
+            "{warning}"
+        );
+        // A range outside the function and its body is not reported.
+        let other = program.functions[1].start;
+        assert_eq!(unclassified_warning(&program, &knowledge, other, &[]), None);
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]
