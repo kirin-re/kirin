@@ -716,8 +716,12 @@ impl Workspace {
                     push_jump(&mut items, &mut rows);
                 }
                 if let Some(results) = &palette.results {
+                    // Search reads an address only as plain hex; the
+                    // resolver understands offsets, so it decides.
                     if let Some(diagnostic) = &results.diagnostic {
-                        notice = Some((alerts::Tone::Warning, diagnostic.clone()));
+                        if jump.is_none() && notice.is_none() {
+                            notice = Some((alerts::Tone::Warning, diagnostic.clone()));
+                        }
                     } else if results.truncated {
                         notice = Some((
                             alerts::Tone::Info,
@@ -1012,8 +1016,9 @@ fn keystroke(shortcut: &str, cx: &App) -> Option<Keystroke> {
 
 /// A find result: kind icon, name in listing colours, detail, address.
 /// The Go to expression in `query` (an address, symbol, `name+10` or `+20`
-/// from the cursor) as a result, and whether it should lead the list. An
-/// error is returned only for a query that can only be an offset.
+/// from the cursor, `0x50+0x10`) as a result, and whether it should lead the
+/// list. An error is returned only for a query that can only be an address
+/// expression: a leading offset, or `0x` with an offset.
 fn go_to(
     context: &kirin_application::context::ProgramContext,
     query: &str,
@@ -1031,13 +1036,19 @@ fn go_to(
     );
     let address = match resolved {
         Ok(address) => address,
-        Err(error) if query.starts_with(['+', '-']) => return Err(error),
+        Err(error)
+            if query.starts_with(['+', '-'])
+                || (query.to_ascii_lowercase().starts_with("0x") && query.contains(['+', '-'])) =>
+        {
+            return Err(error);
+        }
         Err(_) => return Ok(None),
     };
     let lower = query.to_ascii_lowercase();
     let bare_hex =
         !lower.starts_with("0x") && u64::from_str_radix(query, 16).is_ok_and(|v| v == address);
-    let description = if lower.starts_with("0x") || bare_hex {
+    let arithmetic = query.contains(['+', '-']);
+    let description = if (lower.starts_with("0x") || bare_hex) && !arithmetic {
         format!("Address in {}", context.program.address_space)
     } else {
         query.to_owned()

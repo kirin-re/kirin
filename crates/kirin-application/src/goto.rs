@@ -59,31 +59,7 @@ pub fn resolve(
     if query.is_empty() {
         return Err("Enter an address or symbol".into());
     }
-    // A symbol may itself contain '+' or '-'. Resolve its exact spelling first.
-    let exact = if query.starts_with("0x") || query.starts_with("0X") {
-        None
-    } else {
-        symbol(program, knowledge, query)?
-    };
-    let address = if let Some(address) = exact {
-        address
-    } else if let Some(index) = query.rfind(['+', '-']) {
-        let (left, right) = query.split_at(index);
-        let start = if left.trim().is_empty() {
-            origin
-        } else {
-            base(program, knowledge, left)?
-        };
-        let offset = hex(&right[1..])?;
-        if right.starts_with('+') {
-            start.checked_add(offset)
-        } else {
-            start.checked_sub(offset)
-        }
-        .ok_or("Address arithmetic exceeds the 64-bit address space")?
-    } else {
-        base(program, knowledge, query)?
-    };
+    let address = evaluate(program, knowledge, origin, query)?;
     if !program
         .regions
         .iter()
@@ -92,6 +68,40 @@ pub fn resolve(
         return Err(format!("Address 0x{address:x} is not mapped in this image"));
     }
     Ok(address)
+}
+
+/// `query` as an address: a symbol or hex address, then any number of
+/// `+hex`/`-hex` offsets applied left to right; a leading offset starts from
+/// `origin`. An exact symbol spelling wins, as names may contain `+` or `-`.
+fn evaluate(
+    program: &Program,
+    knowledge: Option<&Knowledge>,
+    origin: u64,
+    query: &str,
+) -> Result<u64, String> {
+    let query = query.trim();
+    if !query.starts_with("0x")
+        && !query.starts_with("0X")
+        && let Some(address) = symbol(program, knowledge, query)?
+    {
+        return Ok(address);
+    }
+    let Some(index) = query.rfind(['+', '-']) else {
+        return base(program, knowledge, query);
+    };
+    let (left, right) = query.split_at(index);
+    let start = if left.trim().is_empty() {
+        origin
+    } else {
+        evaluate(program, knowledge, origin, left)?
+    };
+    let offset = hex(&right[1..])?;
+    if right.starts_with('+') {
+        start.checked_add(offset)
+    } else {
+        start.checked_sub(offset)
+    }
+    .ok_or_else(|| "Address arithmetic exceeds the 64-bit address space".into())
 }
 
 #[cfg(test)]
@@ -106,6 +116,13 @@ mod tests {
         assert_eq!(resolve(&program, None, 0x1040, "-40"), Ok(0x1000));
         assert_eq!(resolve(&program, None, 0x1000, "0X2000"), Ok(0x2000));
         assert_eq!(resolve(&program, None, 0x1000, "2000"), Ok(0x2000));
+        assert_eq!(resolve(&program, None, 0x1000, "0x1000+0x10"), Ok(0x1010));
+        assert_eq!(
+            resolve(&program, None, 0x1000, "0x1000 + 10 + 0x20 - 8"),
+            Ok(0x1028)
+        );
+        assert_eq!(resolve(&program, None, 0x1000, "main+10-4"), Ok(0x100c));
+        assert_eq!(resolve(&program, None, 0x1000, "+10+10"), Ok(0x1020));
         for query in [
             "",
             "help",

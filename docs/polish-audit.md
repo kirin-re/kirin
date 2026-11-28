@@ -869,3 +869,28 @@ section lists what landed. These findings came from fakeland checks against
   the resolver's error. Verified in fakeland (`target/ui/goto-merge/`,
   `target/debug/kirin`): `main+4` with immediate Enter, `+20` from the cursor,
   `ab` ordering, `+zz` error.
+- **Offset chains in Go to (2026-11-28).** `goto::resolve` applies any number
+  of `+hex`/`-hex` offsets left to right after an address or symbol
+  (`0x50+0x10`, `main+10-4`, `+10+10`); it used to split only the last
+  operator, so `0x50+0x10+4` failed. The finder no longer shows search's
+  plain-hex warning when the resolver succeeds, shows the resolver's error for
+  a failing `0x…` expression, and labels arithmetic results with the typed
+  expression. Verified in fakeland (`target/ui/goto-offsets/`).
+- **Decompiler zoom anchors at the pointer (2026-11-28).** Ctrl+wheel and
+  pinch in the decompiler keep the code under the pointer still, like the
+  program view; keyboard zoom keeps the top-left. `zoom_by` rescales the
+  editor's scroll offset about the anchor, measured from the editor's own
+  bounds (`text_bounds`). Horizontally the gutter does not scroll and part
+  of it (the fold column) has a fixed width, and `text_bounds` moves with the
+  horizontal scroll, so proportional scaling veered right when zooming in.
+  The column under the pointer is kept in text sizes from the first column,
+  measured with `range_to_bounds` (`text_left`), and the scroll is set so that
+  column lands under the pointer; after the next layout `correct_zoom_anchor`
+  measures again and removes the gutter's growth. Vertically the content does
+  not scale with the font either: GPUI rounds the editor's line height,
+  round(1.5 × text size) (gpui-component's private `EDITOR_LINE_HEIGHT`,
+  mirrored here), so rows scale by the ratio of the rounded heights, falling
+  back to the zoom ratio if the laid-out height ever disagrees. Several wheel
+  events arrive per frame while the editor still reports its old offset, so
+  the requested offset (`zoom_scroll`) is carried until the next render.
+  Verified in fakeland on `main` scrolled to line 80 (`target/ui/decompiler-zoom/`).

@@ -38,6 +38,9 @@ pub(super) fn init(cx: &mut App) {
 }
 
 /// Decompiler zoom bounds, as a factor of the theme's code size.
+/// The kit editor's line height relative to its text size
+/// (`gpui_component::input::editor::EDITOR_LINE_HEIGHT`, private).
+const EDITOR_LINE_HEIGHT: f32 = 1.5;
 const ZOOM: std::ops::RangeInclusive<f32> = 0.6..=3.0;
 
 /// Give the listing's function heading this result's prototype.
@@ -60,6 +63,14 @@ fn publish_signature(result: &Pseudocode, cx: &mut App) {
 pub struct PseudocodePanel {
     /// The touchpad pinch in progress.
     pinch: crate::pinch::Pinch,
+    /// The editor scroll a zoom asked for, until the editor lays it out:
+    /// several wheel events can arrive before then, and the editor still
+    /// reports its previous offset.
+    zoom_scroll: Option<Point<Pixels>>,
+    /// The pointer's window x during a zoom and the code column under it, in
+    /// text sizes from the start of the text. Part of the gutter has a fixed
+    /// width, so the prediction drifts; the next layout corrects it.
+    zoom_anchor_x: Option<(Pixels, f32)>,
     semantic_spans: Vec<semantic_style::Span>,
     reference_navigation: reference_navigation::State,
     fields: Vec<kirin_application::decompile::fields::LocalField>,
@@ -223,6 +234,8 @@ impl PseudocodePanel {
         });
         Self {
             pinch: Default::default(),
+            zoom_scroll: None,
+            zoom_anchor_x: None,
             semantic_spans: vec![],
             reference_navigation: reference_navigation::State::default(),
             suggested: Default::default(),
@@ -263,13 +276,129 @@ impl PseudocodePanel {
             .map_or(1., |zoom| (zoom as f32).clamp(*ZOOM.start(), *ZOOM.end()));
         panel
     }
-    /// Scale the code by `factor`, or back to 100% for `None`.
-    fn zoom_by(&mut self, factor: Option<f32>, cx: &mut Context<Self>) {
+    fn text_size(&self, zoom: f32, cx: &App) -> f32 {
+        f32::from(cx.theme().mono_font_size) * zoom
+    }
+    /// The editor's line height at `zoom`: the kit rounds 1.5 × text size.
+    fn line_height(zoom: f32, cx: &App) -> f32 {
+        (EDITOR_LINE_HEIGHT * f32::from(cx.theme().mono_font_size) * zoom).round()
+    }
+    /// The window x where the text's first column is laid out (after the
+    /// gutter, with the horizontal scroll), from the editor's last layout.
+    fn text_left(&self, cx: &App) -> Option<Pixels> {
+        let editor = self.editor.read(cx);
+        let line = editor.visible_row_range()?.start;
+        let start = gpui_kit::component::input::RopeExt::line_start_offset(editor.text(), line);
+        editor.range_to_bounds(&(start..start)).map(|b| b.left())
+    }
+    /// After the editor has laid out a zoom, move the column that was under
+    /// the pointer back under it.
+    fn correct_zoom_anchor(&mut self, cx: &mut Context<Self>) {
+        let Some((anchor, column)) = self.zoom_anchor_x else {
+            return;
+        };
+        let laid_out = self.editor.read(cx).line_height();
+        if self.zoom_scroll.is_some()
+            || laid_out.is_none_or(|h| f32::from(h) != Self::line_height(self.zoom, cx))
+        {
+            return;
+        }
+        self.zoom_anchor_x = None;
+        if let Some(x) = self.anchored_scroll_x(anchor, column, cx) {
+            let offset = self.editor.read(cx).scroll_offset();
+            if (x - offset.x).abs() > px(0.5) {
+                self.editor.update(cx, |editor, cx| {
+                    editor.set_scroll_offset(point(x, offset.y), cx);
+                });
+            }
+        }
+    }
+    /// The horizontal scroll that puts `column` (in text sizes from the
+    /// first column) at window x `anchor` at the current zoom, from the
+    /// editor's last layout. The gutter does not scroll, so moving the
+    /// first column by some distance moves the scroll by the same distance.
+    fn anchored_scroll_x(&self, anchor: Pixels, column: f32, cx: &App) -> Option<Pixels> {
+        let left = self.text_left(cx)?;
+        let want = anchor - px(column * self.text_size(self.zoom, cx));
+        Some(self.editor.read(cx).scroll_offset().x + (want - left))
+    }
+    /// Scale the code by `factor`, or back to 100% for `None`, keeping the
+    /// code under the window point `anchor` (default the editor's top left)
+    /// still. Line height and gutter scale with the font, so the content
+    /// scales by exactly the zoom ratio.
+    fn zoom_by(
+        &mut self,
+        factor: Option<f32>,
+        anchor: Option<Point<Pixels>>,
+        cx: &mut Context<Self>,
+    ) {
         let zoom = factor.map_or(1., |factor| {
             (self.zoom * factor).clamp(*ZOOM.start(), *ZOOM.end())
         });
         if zoom != self.zoom {
+            // Keep the column under the pointer for the correction; measure
+            // it only from a layout at the current zoom.
+            match anchor {
+                Some(anchor)
+                    if self.zoom_scroll.is_none()
+                        && self
+                            .zoom_anchor_x
+                            .is_none_or(|(x, _)| (x - anchor.x).abs() > px(1.)) =>
+                {
+                    self.zoom_anchor_x = self.text_left(cx).map(|left| {
+                        (
+                            anchor.x,
+                            f32::from(anchor.x - left) / self.text_size(self.zoom, cx),
+                        )
+                    });
+                }
+                Some(_) => {}
+                None => self.zoom_anchor_x = None,
+            }
+            let ratio = zoom / self.zoom;
+            // Lines are whole pixels: the kit editor's line height is
+            // round(1.5 × text size), so rows scale by their own ratio.
+            let line = |zoom: f32| Self::line_height(zoom, cx);
+            let laid_out = self.editor.read(cx).line_height();
+            let ratio_y = if self.zoom_scroll.is_some()
+                || laid_out.is_none_or(|height| f32::from(height) == line(self.zoom))
+            {
+                line(zoom) / line(self.zoom)
+            } else {
+                ratio
+            };
+            let pending = self.zoom_scroll;
+            let target = self.editor.update(cx, |editor, cx| {
+                let origin = editor.text_bounds().map_or(Point::default(), |b| b.origin);
+                let anchor = anchor.map_or(point(0., 0.), |anchor| {
+                    point(
+                        f32::from(anchor.x - origin.x),
+                        f32::from(anchor.y - origin.y),
+                    )
+                });
+                let offset = pending.unwrap_or_else(|| editor.scroll_offset());
+                let scaled = |anchor: f32, offset: Pixels, ratio: f32| {
+                    px(anchor - (anchor - f32::from(offset)) * ratio)
+                };
+                let target = point(
+                    scaled(anchor.x, offset.x, ratio),
+                    scaled(anchor.y, offset.y, ratio_y),
+                );
+                editor.set_scroll_offset(target, cx);
+                target
+            });
             self.zoom = zoom;
+            // Horizontally, place the anchored column from the last layout
+            // (the gutter's growth is corrected after the next one).
+            let target = match self.zoom_anchor_x {
+                Some((anchor, column)) => self
+                    .anchored_scroll_x(anchor, column, cx)
+                    .map_or(target, |x| point(x, target.y)),
+                None => target,
+            };
+            self.editor
+                .update(cx, |editor, cx| editor.set_scroll_offset(target, cx));
+            self.zoom_scroll = Some(target);
             panel_hub::notify_session(cx);
             cx.notify();
         }
@@ -549,6 +678,13 @@ impl Panel for PseudocodePanel {
 }
 impl Render for PseudocodePanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.correct_zoom_anchor(cx);
+        // The editor lays out (and applies) any zoom scroll in this frame;
+        // the correction needs one more render after that.
+        self.zoom_scroll = None;
+        if self.zoom_anchor_x.is_some() {
+            window.request_animation_frame();
+        }
         // Type names are offered only in a declaration draft, or in a
         // declaration a keystroke is about to start one in.
         self.type_scope.borrow_mut().draft(
@@ -727,9 +863,11 @@ impl Render for PseudocodePanel {
             .map_or(0, |result| result.warnings.len());
         let mut body = div()
             .key_context("Decompiler")
-            .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.zoom_by(Some(1.1), cx)))
-            .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.zoom_by(Some(1. / 1.1), cx)))
-            .on_action(cx.listener(|this, _: &ResetZoom, _, cx| this.zoom_by(None, cx)))
+            .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.zoom_by(Some(1.1), None, cx)))
+            .on_action(
+                cx.listener(|this, _: &ZoomOut, _, cx| this.zoom_by(Some(1. / 1.1), None, cx)),
+            )
+            .on_action(cx.listener(|this, _: &ResetZoom, _, cx| this.zoom_by(None, None, cx)))
             .capture_action(cx.listener(
                 |this, action: &identifier_menu::RenameIdentifier, window, cx| {
                     this.rename_identifier(action, window, cx);
@@ -1082,8 +1220,9 @@ impl Render for PseudocodePanel {
                                     }
                                     let delta = event.delta.pixel_delta(px(24.));
                                     let factor = (f32::from(delta.y) * 0.002).exp();
-                                    let _ = zoom_view
-                                        .update(cx, |this, cx| this.zoom_by(Some(factor), cx));
+                                    let _ = zoom_view.update(cx, |this, cx| {
+                                        this.zoom_by(Some(factor), Some(event.position), cx)
+                                    });
                                     cx.stop_propagation();
                                 });
                                 // A touchpad pinch zooms the same way.
@@ -1095,7 +1234,7 @@ impl Render for PseudocodePanel {
                                     }
                                     let _ = pinch_view.update(cx, |this, cx| {
                                         if let Some(factor) = this.pinch.factor(event) {
-                                            this.zoom_by(Some(factor), cx)
+                                            this.zoom_by(Some(factor), Some(event.position), cx)
                                         }
                                     });
                                     cx.stop_propagation();
