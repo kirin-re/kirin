@@ -58,6 +58,8 @@ fn publish_signature(result: &Pseudocode, cx: &mut App) {
 }
 
 pub struct PseudocodePanel {
+    /// The touchpad pinch in progress.
+    pinch: crate::pinch::Pinch,
     semantic_spans: Vec<semantic_style::Span>,
     reference_navigation: reference_navigation::State,
     fields: Vec<kirin_application::decompile::fields::LocalField>,
@@ -220,6 +222,7 @@ impl PseudocodePanel {
             state.create_decorations_collection(vec![], cx)
         });
         Self {
+            pinch: Default::default(),
             semantic_spans: vec![],
             reference_navigation: reference_navigation::State::default(),
             suggested: Default::default(),
@@ -1069,6 +1072,7 @@ impl Render for PseudocodePanel {
                         canvas(
                             |_, _, _| {},
                             move |bounds, _, window, _| {
+                                let pinch_view = zoom_view.clone();
                                 window.on_mouse_event(move |event: &ScrollEvent, phase, _, cx| {
                                     if phase != DispatchPhase::Capture
                                         || !event.modifiers.control
@@ -1080,6 +1084,20 @@ impl Render for PseudocodePanel {
                                     let factor = (f32::from(delta.y) * 0.002).exp();
                                     let _ = zoom_view
                                         .update(cx, |this, cx| this.zoom_by(Some(factor), cx));
+                                    cx.stop_propagation();
+                                });
+                                // A touchpad pinch zooms the same way.
+                                window.on_mouse_event(move |event: &PinchEvent, phase, _, cx| {
+                                    if phase != DispatchPhase::Capture
+                                        || !bounds.contains(&event.position)
+                                    {
+                                        return;
+                                    }
+                                    let _ = pinch_view.update(cx, |this, cx| {
+                                        if let Some(factor) = this.pinch.factor(event) {
+                                            this.zoom_by(Some(factor), cx)
+                                        }
+                                    });
                                     cx.stop_propagation();
                                 });
                             },

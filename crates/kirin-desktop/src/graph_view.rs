@@ -155,6 +155,18 @@ impl ProgramPanel {
             self.graph_camera_pending = Some(CameraAction::Reveal);
         }
     }
+    /// Scale the graph by `factor`, keeping the point under `position` still.
+    fn zoom_graph_at(&mut self, factor: f32, position: Point<Pixels>, cx: &mut Context<Self>) {
+        let viewport = &mut self.view.navigation.current.viewport;
+        let previous_scale = viewport.graph_scale;
+        viewport.graph_scale = (previous_scale * factor).clamp(0.15, 3.);
+        let anchor = position - self.graph_bounds.center();
+        viewport.graph_center[0] +=
+            f32::from(anchor.x) * (1. / previous_scale - 1. / viewport.graph_scale);
+        viewport.graph_center[1] +=
+            f32::from(anchor.y) * (1. / previous_scale - 1. / viewport.graph_scale);
+        self.graph_changed(cx);
+    }
     pub(super) fn graph_changed(&mut self, cx: &mut Context<Self>) {
         panel_hub::notify_session(cx);
         cx.notify();
@@ -303,19 +315,20 @@ impl ProgramPanel {
                 let delta = event.delta.pixel_delta(px(24.));
                 let viewport = &mut this.view.navigation.current.viewport;
                 if event.modifiers.control {
-                    let previous_scale = viewport.graph_scale;
-                    viewport.graph_scale =
-                        (previous_scale * (f32::from(delta.y) * 0.002).exp()).clamp(0.15, 3.);
-                    let anchor = event.position - this.graph_bounds.center();
-                    viewport.graph_center[0] +=
-                        f32::from(anchor.x) * (1. / previous_scale - 1. / viewport.graph_scale);
-                    viewport.graph_center[1] +=
-                        f32::from(anchor.y) * (1. / previous_scale - 1. / viewport.graph_scale);
+                    this.zoom_graph_at((f32::from(delta.y) * 0.002).exp(), event.position, cx);
+                    cx.stop_propagation();
+                    return;
                 } else {
                     viewport.graph_center[0] -= f32::from(delta.x) / viewport.graph_scale;
                     viewport.graph_center[1] -= f32::from(delta.y) / viewport.graph_scale;
                 }
                 this.graph_changed(cx);
+                cx.stop_propagation();
+            }))
+            .on_pinch(cx.listener(|this, event: &PinchEvent, _, cx| {
+                if let Some(factor) = this.pinch.factor(event) {
+                    this.zoom_graph_at(factor, event.position, cx);
+                }
                 cx.stop_propagation();
             }))
             .on_mouse_down(

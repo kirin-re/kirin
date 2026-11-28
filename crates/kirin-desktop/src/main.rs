@@ -25,6 +25,7 @@ mod menubar_style;
 mod panel_hub;
 mod panel_movement;
 mod panel_state;
+mod pinch;
 mod preferences_ui;
 mod pseudocode_panel;
 mod raw_import_ui;

@@ -817,3 +817,21 @@ section lists what landed. These findings came from fakeland checks against
   bug in the linear listing (masked there by the row drag's repaints).
   Verified in fakeland at output scale 1.25 with `target/debug/kirin`
   (`target/ui/graph-fixes/`), including a screenshot taken mid-drag.
+- **Known upstream issue: title-bar control hover ignores the window corner
+  (2026-11-28, not fixed).** In the main window, GPUI Kit's window controls
+  (`gpui-component` 0.11.0 `title_bar.rs`, private `ControlIcon`) paint a
+  square hover background (`danger` for close, `secondary_hover` otherwise)
+  flush against the title bar, which only rounds itself (`rounded_tr`). The
+  outermost control therefore spills past the rounded window corner. GPUI clips
+  to rectangles and the kit exposes no hook, so a fix needs a kit change (the
+  outermost control taking `window_corner_radii`) or Kirin-drawn controls; the
+  user chose to leave it for now. Kirin's dialog and preferences windows are
+  unaffected: their close buttons are inset ghost buttons.
+- **Touchpad pinch zoom (2026-11-28).** The linear listing, the graph and the
+  decompiler zoom with a touchpad pinch (GPUI `PinchEvent`: Wayland pointer
+  gestures, XInput 2.4, macOS, Windows), about the pinch centre like
+  Ctrl+wheel. GPUI's `delta` is the change in the gesture's absolute scale, not
+  a ratio; `pinch::Pinch` turns it into per-event factors so a pinch to twice
+  the size zooms by exactly 2, and a cancelled gesture restores the zoom.
+  Verified with fakeland's synthetic pinch gestures (`target/ui/pinch/`,
+  `target/debug/kirin`); not tested on a physical touchpad.

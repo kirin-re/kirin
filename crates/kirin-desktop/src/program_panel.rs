@@ -133,6 +133,8 @@ pub struct ProgramPanel {
     row_drag: Option<Point<Pixels>>,
     /// Where a left-button drag over graph rows began.
     pub(super) graph_row_drag: Option<Point<Pixels>>,
+    /// The touchpad pinch in progress, for both presentations.
+    pub(super) pinch: crate::pinch::Pinch,
     row_drag_task: Option<Task<()>>,
     hover_preview: Option<hover::Hover>,
     linear_bounds: Bounds<Pixels>,
@@ -216,6 +218,7 @@ impl ProgramPanel {
             selection_anchor: None,
             row_drag: None,
             graph_row_drag: None,
+            pinch: Default::default(),
             row_drag_task: None,
             hover_preview: None,
             linear_bounds: Bounds::default(),
@@ -1903,6 +1906,7 @@ impl Render for ProgramPanel {
                                 move |bounds, _, window, _| {
                                     // Ctrl+wheel zooms about the pointer. Capture
                                     // phase, before the list scrolls.
+                                    let pinch_view = zoom_view.clone();
                                     window.on_mouse_event(
                                         move |event: &ScrollEvent, phase, _, cx| {
                                             if phase != DispatchPhase::Capture
@@ -1919,6 +1923,26 @@ impl Render for ProgramPanel {
                                             );
                                             let _ = zoom_view.update(cx, |this, cx| {
                                                 this.zoom_by(Some(factor), Some(anchor), cx)
+                                            });
+                                            cx.stop_propagation();
+                                        },
+                                    );
+                                    // A touchpad pinch zooms the same way.
+                                    window.on_mouse_event(
+                                        move |event: &PinchEvent, phase, _, cx| {
+                                            if phase != DispatchPhase::Capture
+                                                || !bounds.contains(&event.position)
+                                            {
+                                                return;
+                                            }
+                                            let anchor = point(
+                                                f32::from(event.position.x - bounds.left()),
+                                                f32::from(event.position.y - bounds.top()),
+                                            );
+                                            let _ = pinch_view.update(cx, |this, cx| {
+                                                if let Some(factor) = this.pinch.factor(event) {
+                                                    this.zoom_by(Some(factor), Some(anchor), cx)
+                                                }
                                             });
                                             cx.stop_propagation();
                                         },

@@ -311,6 +311,9 @@ ARM and Thumb stay distinguishable.
   convert listing pixels to rows with a height rounded only in logical pixels,
   or fractional display scaling drifts deep in a listing. Sizes inside listing
   rows scale with the zoom; avoid fixed-size kit controls there.
+- Touchpad pinch zooms every zoomable view through `pinch::Pinch`, which turns
+  GPUI's absolute-scale deltas into per-event factors. New zoomable views should
+  use it rather than multiplying by `1 + delta`.
 - The sticky function heading is drawn by the list itself (`sticky::heading`), not
   by an overlay. Use `reveal_top` for navigation targets, and keep `restore_scroll`
   exact for saved viewports so the top row does not creep.
