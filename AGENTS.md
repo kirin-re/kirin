@@ -340,8 +340,10 @@ ARM and Thumb stay distinguishable.
 
 - Single-purpose forms and reference sheets open as dialog windows through
   `dialog_window::open` (deferred to after the current update; forms close with
-  `window.remove_window()`). Keep confirmations, Go to, panel moves and the
-  raw-import wizard modal. Type fields use `type_complete::list` with
+  `window.remove_window()`). Keep confirmations, panel moves and the
+  raw-import wizard modal. Go to is part of the finder (`kirin.find`, G and
+  Ctrl+P): `commands::go_to` resolves `goto::resolve` expressions
+  synchronously, so Enter never waits for the background search. Type fields use `type_complete::list` with
   `Input::list`; the decompiler offers types in declaration drafts through
   `pseudocode_panel/type_completion.rs`.
 - The listing hover card (`program_panel/hover.rs`) is clickable: lines carry

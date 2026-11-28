@@ -856,3 +856,16 @@ section lists what landed. These findings came from fakeland checks against
   group keeps rendering its list until the motion ends. Frames requested only
   while a group moves. Checked in fakeland with the duration temporarily
   raised to 2 s (`target/ui/explorer-motion/`, `target/debug/kirin`).
+- **Go to merged into the finder (2026-11-28).** G opened a modal Go to
+  dialog with exact-name and offset resolution; Ctrl+P a fuzzy finder that
+  also took hex addresses. They are one finder now: `kirin.goto` is retired,
+  G is a second default key of `kirin.find` (saved Go to key overrides move
+  to it on load), and `goto_ui.rs` is gone. The finder resolves the query as
+  a Go to expression on every keystroke (`commands::go_to`), so Enter jumps
+  without waiting for the 100 ms search. An address with `0x`, an offset or an
+  exact name leads the list (an exact name shows as its search result once
+  found); a bare hex number such as `ab` follows the fuzzy matches, since it
+  may be the start of a name. A query starting with `+`/`-` that fails shows
+  the resolver's error. Verified in fakeland (`target/ui/goto-merge/`,
+  `target/debug/kirin`): `main+4` with immediate Enter, `+20` from the cursor,
+  `ab` ordering, `+zz` error.

@@ -121,7 +121,8 @@ Validation for keyboard and ASCII byte selection:
 - `byte-keyboard-range.clipboard.txt` and `byte-ascii-range.clipboard.txt` both contain exactly `e8 32 00 00 00`, obtained respectively through Shift+Right/Ctrl+C and an ASCII drag/Copy hex. Corresponding screenshots verify synchronized highlights.
 - Build and warnings-denied workspace Clippy pass. Drag auto-scroll, direct address input and additional copy formats remain open.
 
-Validation for dedicated Go To:
+Validation for dedicated Go To (historical: Go to was merged into the finder
+on 2026-11-28; G opens Find in program, which resolves the same expressions):
 
 - G in a program view, Navigate, or command search opens Go to address or symbol. It accepts hexadecimal addresses, exact case-sensitive engine/user symbols, symbol-plus/minus-hex offsets, and relative offsets from the captured selection. Explicit 0x syntax disambiguates numeric-looking symbols. Duplicate names require an address.
 - Resolution rejects unmapped destinations and overflow without navigation. The form retains its originating view and closes on a successful jump; ordinary view history records the jump.

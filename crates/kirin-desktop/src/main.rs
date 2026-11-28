@@ -12,7 +12,6 @@ mod dialog_window;
 mod dock_skin;
 mod field_ui;
 mod function_ui;
-mod goto_ui;
 mod graph_view;
 mod keybindings;
 mod knowledge_ui;

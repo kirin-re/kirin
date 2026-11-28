@@ -28,10 +28,10 @@ pub const DEFAULTS: &[(&str, &str, Scope)] = &[
     ("kirin.quit", "ctrl-q", Scope::Global),
     ("kirin.commands", "ctrl-shift-p", Scope::Global),
     ("kirin.find", "ctrl-p", Scope::Global),
+    ("kirin.find", "g", Scope::Program),
     ("kirin.undo-knowledge", "ctrl-z", Scope::Workspace),
     ("kirin.redo-knowledge", "ctrl-shift-z", Scope::Workspace),
     ("kirin.redo-knowledge", "ctrl-y", Scope::Workspace),
-    ("kirin.goto", "g", Scope::Program),
     ("kirin.inspect-bytes", "ctrl-h", Scope::Program),
     ("kirin.references", "x", Scope::Program),
     ("kirin.disassemble", "c", Scope::Program),
@@ -184,6 +184,24 @@ impl Keybindings {
         }
     }
 
+    /// Carry overrides of retired commands over to what replaced them: Go to
+    /// (`kirin.goto`) merged into Find in program.
+    fn migrate(&mut self) {
+        if let Some(goto) = self.overrides.remove("kirin.goto") {
+            let mut keys: Vec<String> = self
+                .keys("kirin.find")
+                .into_iter()
+                .filter(|key| key != "g")
+                .collect();
+            for key in goto {
+                if !keys.contains(&key) {
+                    keys.push(key);
+                }
+            }
+            self.set("kirin.find", keys);
+        }
+    }
+
     /// Overrides that cannot be used: unknown keys, as `(command, key)`.
     pub fn invalid(&self) -> Vec<(String, String)> {
         self.overrides
@@ -318,7 +336,11 @@ pub fn path() -> PathBuf {
 /// The saved overrides; none when the file does not exist.
 pub fn load() -> Result<Keybindings, String> {
     match std::fs::read(path()) {
-        Ok(bytes) => serde_json::from_slice(&bytes)
+        Ok(bytes) => serde_json::from_slice::<Keybindings>(&bytes)
+            .map(|mut bindings| {
+                bindings.migrate();
+                bindings
+            })
             .map_err(|error| format!("Could not read {}: {error}", path().display())),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Keybindings::default()),
         Err(error) => Err(format!("Could not read {}: {error}", path().display())),
@@ -362,18 +384,38 @@ mod tests {
     #[test]
     fn assigning_moves_a_key_and_matching_defaults_drop_the_override() {
         let mut bindings = Keybindings::default();
-        assert_eq!(bindings.keys("kirin.goto"), ["g"]);
-        // `g` moves from Go to to Types.
-        let taken = bindings.assign("kirin.types", "g").unwrap();
-        assert_eq!(taken, ["kirin.goto"]);
-        assert!(bindings.keys("kirin.goto").is_empty());
-        assert_eq!(bindings.keys("kirin.types"), ["g"]);
-        assert_eq!(bindings.users("g", ""), ["kirin.types"]);
+        assert_eq!(bindings.keys("kirin.references"), ["x"]);
+        // `x` moves from References to Types.
+        let taken = bindings.assign("kirin.types", "x").unwrap();
+        assert_eq!(taken, ["kirin.references"]);
+        assert!(bindings.keys("kirin.references").is_empty());
+        assert_eq!(bindings.keys("kirin.types"), ["x"]);
+        assert_eq!(bindings.users("x", ""), ["kirin.types"]);
         // Giving it back restores the default, which needs no override.
-        bindings.assign("kirin.goto", "g").unwrap();
-        assert!(bindings.is_default("kirin.goto"));
+        bindings.assign("kirin.references", "x").unwrap();
+        assert!(bindings.is_default("kirin.references"));
         bindings.reset("kirin.types");
         assert_eq!(bindings, Keybindings::default());
+    }
+
+    #[test]
+    fn go_to_overrides_move_to_find() {
+        let mut bindings = Keybindings::default();
+        assert_eq!(bindings.keys("kirin.find"), ["ctrl-p", "g"]);
+        bindings
+            .overrides
+            .insert("kirin.goto".into(), vec!["ctrl-g".into()]);
+        bindings.migrate();
+        assert_eq!(bindings.keys("kirin.find"), ["ctrl-p", "ctrl-g"]);
+        // A removed Go to key removes `g` from Find.
+        let mut bindings = Keybindings::default();
+        bindings.overrides.insert("kirin.goto".into(), vec![]);
+        bindings.migrate();
+        assert_eq!(bindings.keys("kirin.find"), ["ctrl-p"]);
+        // Untouched Go to keys leave Find's defaults.
+        let mut bindings = Keybindings::default();
+        bindings.migrate();
+        assert!(bindings.is_default("kirin.find"));
     }
 
     #[test]
@@ -398,10 +440,10 @@ mod tests {
         assert!(back.keys("kirin.undefine").is_empty());
         bindings
             .overrides
-            .insert("kirin.goto".into(), vec!["hyper-g".into()]);
+            .insert("kirin.find".into(), vec!["hyper-g".into()]);
         assert_eq!(
             bindings.invalid(),
-            [("kirin.goto".into(), "hyper-g".into())]
+            [("kirin.find".into(), "hyper-g".into())]
         );
     }
 }

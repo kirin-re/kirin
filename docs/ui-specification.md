@@ -69,7 +69,10 @@ function, names and comments, a type's field) and reference sheets (Bytes,
 Keyboard shortcuts) open in their own small windows, not modals over the
 workspace, so the program stays usable beside them. Escape or the title bar's
 close button closes them; a form cannot close while it saves. Confirmations,
-Go to, panel moves and the raw-import wizard stay modal. Every field a type is
+panel moves and the raw-import wizard stay modal. Go to has no dialog of its
+own: G and Ctrl+P open one finder that resolves addresses, exact symbols and
+offsets (`name+10`, `+20` from the cursor) as you type, above or beside the
+fuzzy search results. Every field a type is
 typed into offers type names in a scrollable list under it that follows the
 pointer and inserts on click; Down opens it, Enter inserts the chosen row and
 otherwise submits.

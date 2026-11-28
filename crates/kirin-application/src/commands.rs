@@ -53,7 +53,6 @@ pub const MENUS: &[Menu] = &[
             "kirin.back",
             "kirin.forward",
             "",
-            "kirin.goto",
             "kirin.find",
             "",
             "kirin.references",
@@ -266,13 +265,6 @@ pub fn builtins() -> Registry {
             Some("knowledge"),
         ),
         (
-            "kirin.goto",
-            "Go to address or symbol",
-            "Navigate to an exact symbol, hexadecimal address or offset",
-            None,
-            Some("program"),
-        ),
-        (
             "kirin.inspect-bytes",
             "Inspect bytes",
             "Inspect the containing memory region as hex and ASCII",
@@ -393,8 +385,8 @@ pub fn builtins() -> Registry {
         ),
         (
             "kirin.find",
-            "Find in program",
-            "Find functions, strings, annotations, or a hexadecimal virtual address",
+            "Go to or find in program…",
+            "Go to an address, symbol or offset (name+10, +20), or find functions, strings and annotations",
             None,
             Some("program"),
         ),

@@ -195,8 +195,7 @@ impl Render for WelcomePanel {
             )
             .children(
                 [
-                    ("kirin.goto", "Go to an address or symbol"),
-                    ("kirin.find", "Find in program"),
+                    ("kirin.find", "Go to or find in program"),
                     ("kirin.follow-target", "Follow the selected reference"),
                     ("kirin.back", "Go back"),
                     ("kirin.references", "Show references"),

@@ -28,7 +28,10 @@ struct SearchKey {
 #[derive(Clone)]
 enum Destination {
     Command(String),
+    /// A search result: valid only for the query that produced it.
     Address(kirin_domain::Location),
+    /// A Go to expression, resolved while typing; it needs no search.
+    Jump(kirin_domain::Location),
 }
 #[derive(Action, Clone, PartialEq, serde::Deserialize)]
 #[action(namespace = kirin, no_json)]
@@ -297,7 +300,6 @@ impl Workspace {
             | "kirin.types"
             | "kirin.references"
             | "kirin.inspect-bytes"
-            | "kirin.goto"
             | "kirin.retry-decoding"
             | "kirin.disassemble"
             | "kirin.define-data"
@@ -425,8 +427,6 @@ impl Workspace {
                             );
                         } else if id == "kirin.retry-decoding" {
                             panel.retry_decoding(panel.view.selected_address(), window, cx);
-                        } else if id == "kirin.goto" {
-                            panel.go_to(window, cx);
                         } else if id == "kirin.inspect-bytes" {
                             panel.inspect_bytes(panel.view.selected_address(), window, cx);
                         } else {
@@ -681,10 +681,40 @@ impl Workspace {
         if palette.find {
             let hub = panel_hub::hub(cx);
             let hub = hub.read(cx);
-            if palette
-                .source
-                .is_some_and(|id| hub.contexts.contains_key(&id))
-            {
+            if let Some(context) = palette.source.and_then(|id| hub.contexts.get(&id)) {
+                let query = palette.state.read(cx).query(cx).trim().to_owned();
+                let jump = go_to(context, &query, cx);
+                if let Err(error) = &jump {
+                    notice = Some((alerts::Tone::Warning, error.clone()));
+                }
+                let jump = jump.ok().flatten();
+                let mut items = Vec::new();
+                let mut rows = Vec::new();
+                // An address with 0x, an offset or an exact symbol is what the
+                // user means: first. A bare hex number may be the start of a
+                // name, so it follows the search results.
+                let jump_first = jump.as_ref().is_some_and(|(_, first)| *first);
+                // An exact name the search also found shows as that result.
+                let shown = jump.as_ref().map(|(jump, _)| {
+                    palette
+                        .results
+                        .as_ref()
+                        .and_then(|results| {
+                            results.matches.iter().find(|result| {
+                                result.destination == jump.destination && result.label == query
+                            })
+                        })
+                        .unwrap_or(jump)
+                });
+                let push_jump = |items: &mut Vec<CommandItem>, rows: &mut Vec<Destination>| {
+                    if let Some(result) = shown {
+                        items.push(find_item(result));
+                        rows.push(Destination::Jump(result.destination.clone()));
+                    }
+                };
+                if jump_first {
+                    push_jump(&mut items, &mut rows);
+                }
                 if let Some(results) = &palette.results {
                     if let Some(diagnostic) = &results.diagnostic {
                         notice = Some((alerts::Tone::Warning, diagnostic.clone()));
@@ -697,13 +727,24 @@ impl Workspace {
                             ),
                         ));
                     }
-                    let mut items = Vec::new();
-                    let mut rows = Vec::new();
                     for result in &results.matches {
+                        // The jump already covers this address.
+                        if jump.as_ref().is_some_and(|(jump, _)| {
+                            jump.destination == result.destination
+                                && (result.kind == kirin_application::search::MatchKind::Address
+                                    || result.label == query)
+                        }) {
+                            continue;
+                        }
                         items.push(find_item(result));
                         rows.push(Destination::Address(result.destination.clone()));
                     }
-                    total = items.len();
+                }
+                if !jump_first {
+                    push_jump(&mut items, &mut rows);
+                }
+                total = items.len();
+                if !items.is_empty() {
                     groups.push(CommandGroup::new().items(items));
                     destinations.push(rows);
                 }
@@ -753,7 +794,7 @@ impl Workspace {
                     .iter()
                     .position(|recent| recent == id)
                     .unwrap_or(usize::MAX),
-                Destination::Address(_) => usize::MAX,
+                Destination::Address(_) | Destination::Jump(_) => usize::MAX,
             };
             let mut paired: Vec<_> = recent.0.into_iter().zip(recent.1).collect();
             paired.sort_by_key(|(_, destination)| order(destination));
@@ -801,7 +842,7 @@ impl Workspace {
                     .child(if searching {
                         "Searching…"
                     } else if find && empty_query {
-                        "Type a name, a value, an annotation or a hexadecimal address."
+                        "Type a name, a value, an annotation, an address, or an offset such as main+10 or +20."
                     } else if find {
                         "Nothing in this program matches."
                     } else {
@@ -810,7 +851,7 @@ impl Workspace {
             })
             .filterable(!palette.find)
             .placeholder(if palette.find {
-                "Find a symbol, value, annotation or address…"
+                "Go to an address or offset, or find a symbol, value or annotation…"
             } else {
                 "Run a command…"
             })
@@ -837,11 +878,14 @@ impl Workspace {
                     return;
                 };
                 let _ = weak.update(cx, |this, cx| {
+                    // Search results must belong to the current query; a jump
+                    // was resolved from it directly.
+                    let jump = matches!(destination, Destination::Jump(_));
                     if find
                         && !this.palette.as_ref().is_some_and(|palette| {
                             palette.state.entity_id() == identity
                                 && palette.state.read(cx).query(cx).as_ref() == rendered_query
-                                && palette.results.is_some()
+                                && (jump || palette.results.is_some())
                         })
                     {
                         return;
@@ -854,7 +898,7 @@ impl Workspace {
                             this.recent_commands.truncate(5);
                             this.execute_command(&id, window, cx)
                         }
-                        Destination::Address(location) => {
+                        Destination::Address(location) | Destination::Jump(location) => {
                             let hub = panel_hub::hub(cx);
                             let hub = hub.read(cx);
                             if let Some(context) = source.and_then(|id| hub.contexts.get(&id))
@@ -967,6 +1011,47 @@ fn keystroke(shortcut: &str, cx: &App) -> Option<Keystroke> {
 }
 
 /// A find result: kind icon, name in listing colours, detail, address.
+/// The Go to expression in `query` (an address, symbol, `name+10` or `+20`
+/// from the cursor) as a result, and whether it should lead the list. An
+/// error is returned only for a query that can only be an offset.
+fn go_to(
+    context: &kirin_application::context::ProgramContext,
+    query: &str,
+    cx: &App,
+) -> Result<Option<(kirin_application::search::Match, bool)>, String> {
+    if query.is_empty() {
+        return Ok(None);
+    }
+    let knowledge = crate::knowledge_ui::snapshot(&context.program.image, cx);
+    let resolved = kirin_application::goto::resolve(
+        &context.program,
+        knowledge.as_deref(),
+        context.address(),
+        query,
+    );
+    let address = match resolved {
+        Ok(address) => address,
+        Err(error) if query.starts_with(['+', '-']) => return Err(error),
+        Err(_) => return Ok(None),
+    };
+    let lower = query.to_ascii_lowercase();
+    let bare_hex =
+        !lower.starts_with("0x") && u64::from_str_radix(query, 16).is_ok_and(|v| v == address);
+    let description = if lower.starts_with("0x") || bare_hex {
+        format!("Address in {}", context.program.address_space)
+    } else {
+        query.to_owned()
+    };
+    Ok(Some((
+        kirin_application::search::Match {
+            label: format!("Go to 0x{address:x}"),
+            description,
+            kind: kirin_application::search::MatchKind::Address,
+            destination: context.program.location(address),
+        },
+        !bare_hex,
+    )))
+}
 fn find_item(result: &kirin_application::search::Match) -> CommandItem {
     use kirin_application::search::MatchKind;
     let label = result.label.clone();

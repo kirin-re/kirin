@@ -808,10 +808,6 @@ impl ProgramPanel {
         panel_hub::notify_session(cx);
         cx.notify();
     }
-    pub(super) fn go_to(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let context = self.context_at(self.selected_address(), cx);
-        crate::goto_ui::open(cx.entity().downgrade(), context, window, cx);
-    }
     pub(super) fn inspect_bytes(
         &mut self,
         address: u64,
