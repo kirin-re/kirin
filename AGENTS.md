@@ -105,6 +105,23 @@ format and did not request migration from the discarded format. Separate cache,
 workspace-layout, preferences and recent-file JSON are not the project database.
 Structured extension payloads can live inside SQLite.
 
+Projects are saved explicitly (`docs/project-management-plan.md`). Import binary
+(`kirin.import`, Ctrl+I) makes an untitled project; Open project
+(`kirin.open-project`, Ctrl+O) opens a file; Save / Save As / Close project and
+Quit act on it, asking Save / Don't save / Cancel when it changed. Each open
+project edits a private working copy under `$XDG_STATE_HOME/kirin/working`
+(`kirin_application::project`), so edits and undo history are durable at once
+while the project file changes only on Save (`Store::save_to`, atomic `VACUUM
+INTO`). The file embeds every backing file in the `sources` table
+(content-addressed, deduplicated; a project may hold several, and memory
+regions will name theirs). The engine reads the original file while it still
+hashes the same, else a copy unpacked to `$XDG_CACHE_HOME/kirin/sources`.
+Desktop project state (file, saved revision, modified) is `knowledge_ui::State`
+keyed by image; `project_ui.rs` holds the commands and prompts. Session restore
+reopens saved projects only. The old hidden per-binary projects under
+`$XDG_DATA_HOME/kirin/projects` are ignored: never read, move or delete them.
+Leftover working copies (after a crash) are not yet offered for recovery.
+
 Preserve these distinctions:
 
 - Immutable source bytes and their content hash.
@@ -188,7 +205,7 @@ decompilation until the original mapping is restored. Do not conceal this limit.
 
 ## Raw import: implemented at this handoff
 
-Entry point: one Import binary action (File menu, Ctrl+O, welcome screen, or a
+Entry point: one Import binary action (File menu, Ctrl+I, welcome screen, or a
 path on the command line). `open::needs_raw_import` sniffs the header with the
 `object` crate's `FileKind` (first bytes only, on the worker): a recognized
 container (ELF, PE, Mach-O, COFF, archives, ...) loads directly, anything else
@@ -235,9 +252,9 @@ container cache is never pruned. Kuna's object discovery on such an ELF follows
 calls only on x86; elsewhere it gap-walks into extents spanning many functions, so
 Kirin's own analysis (below) treats raw extents as guesses.
 
-Raw provenance is persisted in SQLite extension `kirin.raw-import`, including the
-source path and settings. Recent raw entries reopen that project and display the
-source name. Cache-free reopening rebuilds from SQLite. Failed function discovery
+Raw import settings are persisted in the project's SQLite extension
+`kirin.raw-import`; the bytes are the project's primary source. Opening a saved
+raw project reruns the import from those settings when the cache is gone. Failed function discovery
 can leave the raw bytes mapped for inspection. Strings come from Kuna's strings
 command on the container; pointers are typed by a relocation-free scan.
 
@@ -285,7 +302,7 @@ Relevant files: `kirin-domain/src/raw_image.rs`, `kirin-kuna/src/raw_image.rs`,
 presets, rebasing identity isolation, source changes, background decoding,
 undecodable input, SQLite cache-loss recovery, and preserved memory edits.
 
-Raw recent entries show the interpretation before the path ("Generic ARM/Thumb
+Recent entries of saved raw projects show the interpretation before the path ("Generic ARM/Thumb
 v7 little endian · Thumb at 0x8000000, /path"), so long paths truncate first and
 ARM and Thumb stay distinguishable.
 

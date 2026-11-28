@@ -10,7 +10,18 @@ pub struct Menu {
 pub const MENUS: &[Menu] = &[
     Menu {
         title: "File",
-        commands: &["kirin.open", "kirin.cancel-analysis", "", "kirin.quit"],
+        commands: &[
+            "kirin.open-project",
+            "kirin.import",
+            "",
+            "kirin.save",
+            "kirin.save-as",
+            "kirin.close-project",
+            "",
+            "kirin.cancel-analysis",
+            "",
+            "kirin.quit",
+        ],
     },
     Menu {
         title: "Edit",
@@ -22,8 +33,6 @@ pub const MENUS: &[Menu] = &[
             "kirin.edit-comment",
             "kirin.edit-function-comment",
             "kirin.copy-address",
-            "",
-            "kirin.reload-knowledge",
             "",
             "kirin.preferences",
         ],
@@ -335,11 +344,39 @@ pub fn builtins() -> Registry {
             Some("program"),
         ),
         (
-            "kirin.open",
+            "kirin.open-project",
+            "Open project…",
+            "Open a saved Kirin project",
+            None,
+            None,
+        ),
+        (
+            "kirin.import",
             "Import binary…",
-            "Analyze an executable, object file or headerless firmware image",
+            "Analyze an executable, object file or headerless firmware image in a new project",
             None,
             None,
+        ),
+        (
+            "kirin.save",
+            "Save project",
+            "Save the active program's project",
+            None,
+            Some("program"),
+        ),
+        (
+            "kirin.save-as",
+            "Save project as…",
+            "Save the active program's project to a new file",
+            None,
+            Some("program"),
+        ),
+        (
+            "kirin.close-project",
+            "Close project",
+            "Close every view of the active program's project",
+            None,
+            Some("program"),
         ),
         (
             "kirin.import-raw",
@@ -428,7 +465,7 @@ pub fn builtins() -> Registry {
         (
             "kirin.quit",
             "Quit",
-            "Save the workspace and close Kirin",
+            "Close Kirin, asking about unsaved projects",
             None,
             None,
         ),
@@ -467,13 +504,6 @@ pub fn builtins() -> Registry {
             None,
             Some("redo-knowledge"),
         ),
-        (
-            "kirin.reload-knowledge",
-            "Reload project annotations",
-            "Reload annotations after an external change or storage error",
-            None,
-            Some("program"),
-        ),
     ] {
         registry
             .register_command(Command {
@@ -495,7 +525,7 @@ pub fn builtins() -> Registry {
         (
             "kirin.program",
             "Program",
-            "kirin.open",
+            "kirin.import",
             "center",
             [320., 240.],
         ),

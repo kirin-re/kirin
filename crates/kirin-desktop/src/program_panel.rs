@@ -287,23 +287,66 @@ impl ProgramPanel {
             cx,
         )
     }
+    /// Rebuilds a saved program view: reopens its project (unless another
+    /// view already did) and restores the cached analysis.
     pub fn prepare_restore(
         value: &serde_json::Value,
-    ) -> Result<(ProgramView, Vec<String>), String> {
-        let (program, notes) = match value["image"].as_str() {
+        cx: &mut App,
+    ) -> Result<(ProgramView, Vec<String>, Option<std::path::PathBuf>), String> {
+        let (program, notes, source) = match value["image"].as_str() {
             Some(image) if image != "kirin.sample.v1" => {
-                let source = value["source"]
+                let file = value["project"]
                     .as_str()
-                    .filter(|source| !source.is_empty())
-                    .ok_or("This program has no source binary. Import it again.")?;
-                if !std::path::Path::new(source).is_file() {
-                    return Err(format!("The source binary is unavailable: {source}"));
+                    .filter(|file| !file.is_empty())
+                    .map(std::path::PathBuf::from)
+                    .ok_or("This program's project was never saved. Import the binary again.")?;
+                let open = panel_hub::hub(cx)
+                    .read(cx)
+                    .knowledge
+                    .get(image)
+                    .filter(|project| project.file.as_ref() == Some(&file))
+                    .and_then(|project| project.source.clone());
+                let (source, installed) = match open {
+                    Some(source) => (source, false),
+                    None => {
+                        let opened = kirin_application::project::open(&file)?;
+                        if opened.image != image {
+                            kirin_application::project::discard(&opened.knowledge);
+                            return Err(format!(
+                                "{} now holds a different program.",
+                                file.display()
+                            ));
+                        }
+                        let name = file
+                            .file_stem()
+                            .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
+                        let source = opened.source.clone();
+                        crate::knowledge_ui::install(
+                            image.into(),
+                            name,
+                            opened.knowledge,
+                            file.clone(),
+                            source.clone(),
+                            cx,
+                        );
+                        (source, true)
+                    }
+                };
+                match kirin_application::open::restore_from(image, &source) {
+                    Ok(opened) => (opened.program, opened.notes, Some(source)),
+                    Err(error) => {
+                        if installed {
+                            crate::knowledge_ui::close(image, cx);
+                        }
+                        return Err(format!(
+                            "{error} Open {} again with File → Open project….",
+                            file.display()
+                        ));
+                    }
                 }
-                let opened = kirin_application::open::restore(image)?;
-                (opened.program, opened.notes)
             }
             Some("kirin.sample.v1") if std::env::args().any(|arg| arg == "--sample") => {
-                (kirin_domain::program::sample(), vec![])
+                (kirin_domain::program::sample(), vec![], None)
             }
             _ => return Err("Import a binary to create a program view.".into()),
         };
@@ -313,12 +356,13 @@ impl ProgramPanel {
         {
             view.navigation = navigation;
         }
-        Ok((view, notes))
+        Ok((view, notes, source))
     }
     pub fn restore(
         value: &serde_json::Value,
         view: ProgramView,
         notes: Vec<String>,
+        source: Option<std::path::PathBuf>,
         cx: &mut Context<Self>,
     ) -> Self {
         let mut panel = Self::from_view(view, notes, cx);
@@ -326,7 +370,7 @@ impl ProgramPanel {
             panel.id = id;
             kirin_application::identity::reserve(id);
         }
-        panel.source = serde_json::from_value(value["source"].clone()).ok();
+        panel.source = source;
         panel.restore_scroll();
         panel
     }
@@ -363,7 +407,7 @@ impl ProgramPanel {
                 cx.notify();
             }
         });
-        crate::knowledge_ui::ensure(self.view.program.clone(), self.source.clone(), false, cx);
+        crate::knowledge_ui::ensure(self.view.program.clone(), self.source.clone(), cx);
     }
     /// Where the sticky function heading goes, as CSS `position: sticky`
     /// would put it: the heading row of the function at the top of the
@@ -900,7 +944,7 @@ impl BasePanel for ProgramPanel {
     fn set_active(&mut self, active: bool, _: &mut Window, cx: &mut Context<Self>) {
         self.publish_context(active, false, cx);
     }
-    fn on_removed(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+    fn on_removed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let id = self.id;
         panel_hub::hub(cx).update(cx, |hub, cx| {
             hub.sources.close(id);
@@ -910,22 +954,45 @@ impl BasePanel for ProgramPanel {
             cx.notify();
         });
         crate::decode_ui::cancel_unused(&self.view.program.image, cx);
+        crate::project_ui::view_removed(self.view.program.image.clone(), cx.entity(), window, cx);
     }
 
     fn panel_name(&self) -> &'static str {
         "kirin.program"
     }
-    fn dump(&self, _: &App) -> PanelState {
+    fn dump(&self, cx: &App) -> PanelState {
         let mut state = PanelState::new("kirin.program");
+        // Only a saved project can be reopened in a later session.
+        let project = panel_hub::hub(cx)
+            .read(cx)
+            .knowledge
+            .get(&self.view.program.image)
+            .and_then(|project| project.file.clone());
         state.info = PanelInfo::panel(
-            serde_json::json!({"version":1,"id":self.id,"image":self.view.program.image,"source":self.source,"navigation":self.snapshot()}),
+            serde_json::json!({"version":2,"id":self.id,"image":self.view.program.image,"project":project,"navigation":self.snapshot()}),
         );
         state
     }
 }
 impl Panel for ProgramPanel {
     fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        crate::dock_skin::panel_title(self.view.program.name.clone(), "", cx)
+        let project = panel_hub::hub(cx)
+            .read(cx)
+            .knowledge
+            .get(&self.view.program.image)
+            .map(|project| (project.title(), project.modified()));
+        match project {
+            Some((title, modified)) => crate::dock_skin::panel_title(
+                if modified {
+                    format!("{title} •")
+                } else {
+                    title
+                },
+                "",
+                cx,
+            ),
+            None => crate::dock_skin::panel_title(self.view.program.name.clone(), "", cx),
+        }
     }
 }
 impl Render for ProgramPanel {

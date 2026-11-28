@@ -23,7 +23,10 @@ pub enum Scope {
 
 /// Built-in bindings: command, key, scope. A command may have several.
 pub const DEFAULTS: &[(&str, &str, Scope)] = &[
-    ("kirin.open", "ctrl-o", Scope::Global),
+    ("kirin.open-project", "ctrl-o", Scope::Global),
+    ("kirin.import", "ctrl-i", Scope::Global),
+    ("kirin.save", "ctrl-s", Scope::Global),
+    ("kirin.save-as", "ctrl-shift-s", Scope::Global),
     ("kirin.preferences", "ctrl-,", Scope::Global),
     ("kirin.quit", "ctrl-q", Scope::Global),
     ("kirin.commands", "ctrl-shift-p", Scope::Global),
@@ -445,8 +448,8 @@ mod tests {
         assert_eq!(scope("kirin.types", "shift-t"), Scope::Program);
         assert_eq!(scope("kirin.types", "ctrl-t"), Scope::Workspace);
         assert_eq!(scope("kirin.types", "f2"), Scope::Workspace);
-        assert_eq!(scope("kirin.open", "ctrl-o"), Scope::Global);
-        assert_eq!(scope("kirin.open", "o"), Scope::Program);
+        assert_eq!(scope("kirin.import", "ctrl-i"), Scope::Global);
+        assert_eq!(scope("kirin.import", "i"), Scope::Program);
     }
 
     #[test]

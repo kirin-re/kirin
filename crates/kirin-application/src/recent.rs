@@ -1,4 +1,5 @@
-//! Recent source paths are workspace history, separate from project knowledge.
+//! Recently saved or opened project files: workspace history, separate
+//! from the projects themselves. Only `.kirin` paths are kept.
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -53,7 +54,7 @@ impl RecentFiles {
         &self.files
     }
     pub fn opened(&mut self, path: PathBuf) {
-        if path.as_os_str().is_empty() {
+        if path.extension().is_none_or(|ext| ext != "kirin") {
             return;
         }
         self.files.retain(|old| old != &path);
@@ -74,22 +75,22 @@ mod tests {
     fn recency_is_bounded_deduplicated_and_survives_reopen() {
         let mut recent = RecentFiles::default();
         for index in 0..20 {
-            recent.opened(PathBuf::from(format!("/binaries/{index}")));
+            recent.opened(PathBuf::from(format!("/projects/{index}.kirin")));
         }
-        recent.opened(PathBuf::from("/binaries/10"));
+        recent.opened(PathBuf::from("/projects/10.kirin"));
         assert_eq!(recent.files.len(), LIMIT);
-        assert_eq!(recent.files[0], Path::new("/binaries/10"));
+        assert_eq!(recent.files[0], Path::new("/projects/10.kirin"));
         assert_eq!(
             recent
                 .files
                 .iter()
-                .filter(|file| **file == Path::new("/binaries/10"))
+                .filter(|file| **file == Path::new("/projects/10.kirin"))
                 .count(),
             1
         );
         let path = std::env::temp_dir().join(format!("kirin-recents-{}.json", std::process::id()));
         recent.set_label(
-            PathBuf::from("/binaries/10"),
+            PathBuf::from("/projects/10.kirin"),
             "firmware.bin".into(),
             "x86-64 at 0x4000".into(),
         );
@@ -97,10 +98,13 @@ mod tests {
         assert_eq!(
             RecentFiles::load(&path)
                 .unwrap()
-                .label(Path::new("/binaries/10")),
-            recent.label(Path::new("/binaries/10"))
+                .label(Path::new("/projects/10.kirin")),
+            recent.label(Path::new("/projects/10.kirin"))
         );
         assert_eq!(RecentFiles::load(&path).unwrap().files, recent.files);
+        // Binaries are imported, not reopened: they are never listed.
+        recent.opened(PathBuf::from("/binaries/tool"));
+        assert_eq!(recent.files[0], Path::new("/projects/10.kirin"));
         std::fs::remove_file(path).unwrap();
     }
 }

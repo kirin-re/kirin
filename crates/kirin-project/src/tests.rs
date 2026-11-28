@@ -27,6 +27,7 @@ fn image(id: &str) -> ImageIdentity {
         processor: "test".into(),
         processor_version: "1".into(),
         abi: "unknown".into(),
+        primary_source: None,
     }
 }
 fn change(image: &str, address: u64, before: Option<&str>, after: Option<&str>) -> Change {
@@ -56,7 +57,7 @@ fn transaction(label: &str, changes: Vec<Change>) -> Transaction {
 #[test]
 fn file_is_sqlite_and_unsigned_addresses_are_qualified_by_image() {
     let path = Database::new();
-    let mut store = Store::create(&path.0, &[image("a"), image("b")]).unwrap();
+    let mut store = Store::create(&path.0, &[], &[image("a"), image("b")]).unwrap();
     let a = change("a", u64::MAX, None, Some("high_a"));
     let b = change("b", u64::MAX, None, Some("high_b"));
     store
@@ -76,7 +77,7 @@ fn file_is_sqlite_and_unsigned_addresses_are_qualified_by_image() {
 #[test]
 fn late_constraint_failure_rolls_back_changes_history_and_revision() {
     let path = Database::new();
-    let mut store = Store::create(&path.0, &[image("a")]).unwrap();
+    let mut store = Store::create(&path.0, &[], &[image("a")]).unwrap();
     let valid = change("a", 1, None, Some("valid"));
     let bad = change("missing", 2, None, Some("invalid"));
     assert!(
@@ -100,7 +101,7 @@ fn late_constraint_failure_rolls_back_changes_history_and_revision() {
 #[test]
 fn independent_connections_cannot_both_commit_the_same_revision() {
     let path = Database::new();
-    drop(Store::create(&path.0, &[image("a")]).unwrap());
+    drop(Store::create(&path.0, &[], &[image("a")]).unwrap());
     let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
     let handles: Vec<_> = (0..2)
         .map(|i| {
@@ -130,7 +131,7 @@ fn independent_connections_cannot_both_commit_the_same_revision() {
 #[test]
 fn history_survives_reopen_and_new_edits_discard_the_redo_branch() {
     let path = Database::new();
-    let mut store = Store::create(&path.0, &[image("a")]).unwrap();
+    let mut store = Store::create(&path.0, &[], &[image("a")]).unwrap();
     store
         .commit(
             0,
@@ -164,7 +165,7 @@ fn history_survives_reopen_and_new_edits_discard_the_redo_branch() {
 #[test]
 fn extension_payloads_are_namespaced_versioned_and_revision_checked() {
     let path = Database::new();
-    let mut store = Store::create(&path.0, &[image("a")]).unwrap();
+    let mut store = Store::create(&path.0, &[], &[image("a")]).unwrap();
     let data = ExtensionData {
         schema: 7,
         value: serde_json::json!({"unknown_field":[1,"retained"]}),
@@ -181,12 +182,19 @@ fn json_and_future_schemas_are_rejected_without_rewriting() {
     let path = Database::new();
     std::fs::write(&path.0, b"{\"schema\":1}").unwrap();
     assert!(Store::open(&path.0).is_err());
-    assert!(Store::create(&path.0, &[]).is_err());
+    assert!(Store::create(&path.0, &[], &[]).is_err());
     assert_eq!(std::fs::read(&path.0).unwrap(), b"{\"schema\":1}");
     std::fs::remove_file(&path.0).unwrap();
-    drop(Store::create(&path.0, &[]).unwrap());
+    drop(Store::create(&path.0, &[], &[]).unwrap());
     let connection = rusqlite::Connection::open(&path.0).unwrap();
     connection.pragma_update(None, "user_version", 999).unwrap();
+    drop(connection);
+    let before = std::fs::read(&path.0).unwrap();
+    assert!(Store::open(&path.0).is_err());
+    assert_eq!(std::fs::read(&path.0).unwrap(), before);
+    // Earlier schemas are refused too: Kirin is prerelease, without migrations.
+    let connection = rusqlite::Connection::open(&path.0).unwrap();
+    connection.pragma_update(None, "user_version", 1).unwrap();
     drop(connection);
     let before = std::fs::read(&path.0).unwrap();
     assert!(Store::open(&path.0).is_err());
@@ -196,7 +204,7 @@ fn json_and_future_schemas_are_rejected_without_rewriting() {
 #[test]
 fn indexed_pages_preserve_unsigned_order_and_detect_revision_changes() {
     let path = Database::new();
-    let mut store = Store::create(&path.0, &[image("a")]).unwrap();
+    let mut store = Store::create(&path.0, &[], &[image("a")]).unwrap();
     let mut second_property = change("a", 0, None, Some("comment"));
     second_property.key.property = "comment".into();
     store
@@ -236,4 +244,105 @@ fn indexed_pages_preserve_unsigned_order_and_detect_revision_changes() {
             .assertions_page(1, "a", "ram", Some(&first[0].0), 10)
             .is_err()
     );
+}
+
+fn source(bytes: &[u8], name: &str) -> SourceFile {
+    SourceFile {
+        id: format!("sha256:{name}"),
+        name: name.into(),
+        original_path: format!("/files/{name}"),
+        size: bytes.len() as u64,
+    }
+}
+
+#[test]
+fn sources_are_embedded_deduplicated_and_streamed_back() {
+    let path = Database::new();
+    let firmware = vec![0x5au8; 3 << 20];
+    let main = source(&firmware, "firmware");
+    let mut primary = image("a");
+    primary.primary_source = Some(main.id.clone());
+    let mut store = Store::create(&path.0, &[(main.clone(), &firmware)], &[primary]).unwrap();
+    assert_eq!(store.revision().unwrap(), 0);
+    // The same file again changes nothing.
+    assert_eq!(store.add_source(0, &main, &firmware).unwrap(), 0);
+    let overlay = b"second file";
+    let second = source(overlay, "overlay");
+    assert_eq!(store.add_source(0, &second, overlay).unwrap(), 1);
+    assert!(
+        store.add_source(0, &second, overlay).is_err(),
+        "stale revision"
+    );
+    let wrong = SourceFile {
+        size: 3,
+        ..source(b"x", "bad")
+    };
+    assert!(store.add_source(1, &wrong, b"x").is_err());
+    let snapshot = Store::open(&path.0).unwrap().snapshot().unwrap();
+    assert_eq!(snapshot.sources, vec![main.clone(), second.clone()]);
+    assert_eq!(
+        snapshot.images[0].primary_source.as_deref(),
+        Some(main.id.as_str())
+    );
+    let mut read = Vec::new();
+    assert_eq!(
+        store.read_source(&main.id, &mut read).unwrap(),
+        firmware.len() as u64
+    );
+    assert_eq!(read, firmware);
+    assert!(
+        store
+            .read_source("sha256:missing", &mut Vec::new())
+            .is_err()
+    );
+    // A primary source must exist.
+    let other = Database::new();
+    let mut orphan = image("b");
+    orphan.primary_source = Some("sha256:missing".into());
+    assert!(Store::create(&other.0, &[], &[orphan]).is_err());
+    assert!(!other.0.exists());
+}
+
+#[test]
+fn saving_writes_a_complete_copy_atomically() {
+    let path = Database::new();
+    let bytes = b"binary bytes".to_vec();
+    let main = source(&bytes, "main");
+    let mut store = Store::create(&path.0, &[(main.clone(), &bytes)], &[image("a")]).unwrap();
+    store
+        .commit(
+            0,
+            transaction("Name", vec![change("a", 0x10, None, Some("entry"))]),
+        )
+        .unwrap();
+    let saved = Database::new();
+    std::fs::write(&saved.0, b"previous project").unwrap();
+    store.save_to(&saved.0).unwrap();
+    let copy = Store::open(&saved.0).unwrap();
+    let snapshot = copy.snapshot().unwrap();
+    assert_eq!(snapshot.revision, 1);
+    assert_eq!(snapshot.undo_label(), Some("Name"));
+    let mut read = Vec::new();
+    copy.read_source(&main.id, &mut read).unwrap();
+    assert_eq!(read, bytes);
+    // No temporary file is left beside it.
+    let directory = saved.0.parent().unwrap();
+    let name = saved.0.file_name().unwrap().to_string_lossy().into_owned();
+    assert!(
+        std::fs::read_dir(directory)
+            .unwrap()
+            .flatten()
+            .all(|entry| !entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(&format!(".{name}.saving")))
+    );
+    // Editing the working copy afterwards leaves the saved file unchanged.
+    store
+        .commit(
+            1,
+            transaction("Comment", vec![change("a", 0x20, None, Some("later"))]),
+        )
+        .unwrap();
+    assert_eq!(Store::open(&saved.0).unwrap().revision().unwrap(), 1);
 }

@@ -53,12 +53,13 @@ impl OpenedProgram {
 pub struct OpenRequest {
     cancellation: kirin_kuna::Cancellation,
 }
-/// Whether opening `path` first needs a raw-image interpretation: the file has
-/// no container header for the loader to read. Projects never do. Reads only
-/// the file's first bytes, but still belongs on a worker.
+/// Whether importing `path` first needs a raw-image interpretation: the file
+/// has no container header for the loader to read. Reads only the file's
+/// first bytes, but still belongs on a worker. Project files are refused:
+/// they are opened, not imported.
 pub fn needs_raw_import(path: &Path) -> Result<bool, String> {
-    if path.extension().is_some_and(|ext| ext == "kirin") {
-        return Ok(false);
+    if crate::project::is_project(path) {
+        return Err("This is a Kirin project. Open it with File → Open project…".into());
     }
     kirin_kuna::Kuna::has_container_header(path)
         .map(|header| !header)
@@ -81,7 +82,6 @@ impl OpenRequest {
             kirin_kuna::Kuna::discover()
                 .version(&self.cancellation)
                 .map_err(|e| e.to_string())?;
-            crate::knowledge::Knowledge::load(&cached.program, Some(&cached.source))?;
             return Ok(cached);
         }
         let mut result = kirin_kuna::Kuna::discover()
@@ -101,7 +101,6 @@ impl OpenRequest {
         if self.cancellation.is_cancelled() {
             return Err("Analysis cancelled".into());
         }
-        crate::knowledge::Knowledge::load(&opened.program, Some(&opened.source))?;
         if let Err(error) = save_cache(&opened) {
             opened
                 .notes
@@ -111,23 +110,6 @@ impl OpenRequest {
     }
     /// Must be executed on a worker; this never calls GUI code.
     pub fn run(&self, path: &Path) -> Result<OpenedProgram, String> {
-        if path.extension().is_some_and(|ext| ext == "kirin") {
-            let project = kirin_project::Store::open(path)
-                .and_then(|store| store.snapshot())
-                .map_err(|e| e.to_string())?;
-            let data = project
-                .extensions
-                .get("kirin.raw-import")
-                .ok_or("This project has no raw import settings")?;
-            #[derive(Deserialize)]
-            struct Import {
-                source: PathBuf,
-                settings: kirin_domain::raw_image::RawImage,
-            }
-            let import: Import =
-                serde_json::from_value(data.value.clone()).map_err(|e| e.to_string())?;
-            return self.run_raw(&import.source, &import.settings);
-        }
         let image = kirin_kuna::Kuna::image_identity(path).map_err(|e| e.to_string())?;
         if let Ok(mut cached) = restore_at(&image, Some(path)) {
             kirin_kuna::Kuna::discover()
@@ -170,18 +152,13 @@ fn cache_path(image: &str) -> Result<PathBuf, String> {
         .unwrap_or_else(std::env::temp_dir);
     Ok(base.join("kirin/analysis-v5").join(format!("{hash}.json")))
 }
+/// The cached analysis of `image`, read from its original input.
 pub fn restore(image: &str) -> Result<OpenedProgram, String> {
-    match restore_at(image, None) {
-        Ok(opened) => Ok(opened),
-        Err(error) => {
-            let path = crate::knowledge::Knowledge::storage_path(image)?;
-            let reopened = OpenRequest::default().run(&path).map_err(|_| error)?;
-            if reopened.program.image != image {
-                return Err("Project import settings do not match this view".into());
-            }
-            Ok(reopened)
-        }
-    }
+    restore_at(image, None)
+}
+/// The cached analysis of `image`, reading mapped bytes from `source`.
+pub fn restore_from(image: &str, source: &Path) -> Result<OpenedProgram, String> {
+    restore_at(image, Some(source))
 }
 fn restore_at(image: &str, source: Option<&Path>) -> Result<OpenedProgram, String> {
     let data = std::fs::read(cache_path(image)?).map_err(|e| {

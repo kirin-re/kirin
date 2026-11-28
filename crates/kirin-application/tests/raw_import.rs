@@ -1,7 +1,7 @@
 //! Exercise durable import provenance with isolated project/cache directories.
 use kirin_application::{
-    knowledge::Knowledge,
     open::{self, OpenRequest},
+    project,
 };
 use kirin_domain::raw_image::RawImage;
 
@@ -20,6 +20,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
             ])
             .env("KIRIN_RAW_TEST_ROOT", &root)
             .env("XDG_DATA_HOME", root.join("data"))
+            .env("XDG_STATE_HOME", root.join("state"))
             .env("XDG_CACHE_HOME", root.join("cache"))
             .status()
             .unwrap();
@@ -41,19 +42,22 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
         regions: vec![],
     };
     let opened = OpenRequest::default().run_raw(&input, &raw).unwrap();
-    let knowledge = Knowledge::load(&opened.program, Some(&input)).unwrap();
-    let project_path = knowledge.project_path().to_owned();
-    let project = kirin_project::Store::open(&project_path)
+    let knowledge = project::create(&opened.program, Some(&input)).unwrap();
+    let snapshot = kirin_project::Store::open(knowledge.project_path())
         .unwrap()
         .snapshot()
         .unwrap();
     assert_eq!(
-        project.images[0].sha256,
+        snapshot.images[0].sha256,
         raw.source_identity.strip_prefix("sha256:").unwrap()
     );
-    assert_ne!(project.images[0].id, raw.source_identity);
+    assert_ne!(snapshot.images[0].id, raw.source_identity);
     assert_eq!(
-        project.extensions["kirin.raw-import"].value["settings"]["base"],
+        snapshot.images[0].primary_source.as_deref(),
+        Some(raw.source_identity.as_str())
+    );
+    assert_eq!(
+        snapshot.extensions["kirin.raw-import"].value["settings"]["base"],
         0x4000
     );
     let mut layout = kirin_application::memory_layout::Layout::from_program(&opened.program);
@@ -67,15 +71,28 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
         )
         .unwrap();
     assert!(updated.revision() > knowledge.revision());
+    let file = root.join("firmware.kirin");
+    project::save(&updated, &file).unwrap();
+    project::discard(&updated);
+
+    // Without the cache or the original file, the project still opens: its
+    // embedded bytes are unpacked for the engine.
     std::fs::remove_dir_all(root.join("cache")).unwrap();
-    let reopened = OpenRequest::default().run(&project_path).unwrap();
+    std::fs::rename(&input, root.join("moved.bin")).unwrap();
+    let reloaded = project::open(&file).unwrap();
+    assert_eq!(reloaded.image, opened.program.image);
+    assert_ne!(reloaded.source, input);
+    let settings = reloaded.raw.clone().unwrap();
+    assert_eq!(settings, raw);
+    let reopened = OpenRequest::default()
+        .run_raw(&reloaded.source, &settings)
+        .unwrap();
     assert_eq!(reopened.program.image, opened.program.image);
-    assert_eq!(reopened.program.raw_image.as_ref(), Some(&raw));
     assert_eq!(
         reopened.program.memory[0].bytes.as_ref(),
         [0xb8, 42, 0, 0, 0, 0xc3]
     );
-    let saved = Knowledge::load(&reopened.program, Some(&input)).unwrap();
+    let saved = &reloaded.knowledge;
     assert_eq!(saved.revision(), updated.revision());
     assert_eq!(
         saved
@@ -86,14 +103,14 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
             .name,
         "Code"
     );
-    std::fs::remove_dir_all(root.join("cache")).unwrap();
-    let restored = open::restore(&opened.program.image).unwrap();
+    project::discard(saved);
+    let restored = open::restore_from(&opened.program.image, &reloaded.source).unwrap();
     assert_eq!(restored.program.raw_image.as_ref(), Some(&raw));
     let mut second = raw.clone();
     second.base = 0x8000;
     second.entry = 0x8000;
-    let other = OpenRequest::default().run_raw(&input, &second).unwrap();
+    let other = OpenRequest::default()
+        .run_raw(&reloaded.source, &second)
+        .unwrap();
     assert_ne!(other.program.image, opened.program.image);
-    std::fs::write(&input, [0x90; 6]).unwrap();
-    assert!(OpenRequest::default().run(&project_path).is_err());
 }

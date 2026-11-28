@@ -14,11 +14,38 @@ use kirin_application::{
 };
 use kirin_domain::program::Program;
 use std::{path::PathBuf, sync::Arc};
+/// An open project: its knowledge, where it is saved and whether it changed.
 #[derive(Default)]
 pub struct State {
     pub document: Option<Arc<Knowledge>>,
     pub busy: bool,
     pub error: Option<String>,
+    /// The project file; `None` until an untitled project is saved.
+    pub file: Option<PathBuf>,
+    /// The revision last saved or opened.
+    pub saved: u64,
+    /// The program's name, for prompts and suggested file names.
+    pub name: String,
+    /// The binary it was imported from, for the Save As dialog.
+    pub source: Option<PathBuf>,
+}
+impl State {
+    /// Whether the project has changes that are not in its file.
+    pub fn modified(&self) -> bool {
+        self.document
+            .as_ref()
+            .is_some_and(|document| document.revision() != self.saved)
+    }
+    /// The name shown in tabs, titles and prompts.
+    pub fn title(&self) -> String {
+        self.file
+            .as_ref()
+            .and_then(|file| file.file_stem())
+            .map_or_else(
+                || self.name.clone(),
+                |stem| stem.to_string_lossy().into_owned(),
+            )
+    }
 }
 pub fn snapshot(image: &str, cx: &App) -> Option<Arc<Knowledge>> {
     panel_hub::hub(cx)
@@ -27,34 +54,87 @@ pub fn snapshot(image: &str, cx: &App) -> Option<Arc<Knowledge>> {
         .get(image)
         .and_then(|s| s.document.clone())
 }
-pub fn ensure(program: Arc<Program>, source: Option<PathBuf>, reload: bool, cx: &mut App) {
+/// Starts an untitled project for a program that has none yet: a program
+/// just imported from `source`.
+pub fn ensure(program: Arc<Program>, source: Option<PathBuf>, cx: &mut App) {
     let hub = panel_hub::hub(cx);
-    if let Some(state) = hub.read(cx).knowledge.get(&program.image)
-        && (!reload || state.busy)
-    {
+    if hub.read(cx).knowledge.contains_key(&program.image) {
         return;
     }
     let image = program.image.clone();
     hub.update(cx, |hub, cx| {
-        let state = hub.knowledge.entry(image.clone()).or_default();
-        state.busy = true;
-        state.error = None;
+        hub.knowledge.insert(
+            image.clone(),
+            State {
+                busy: true,
+                name: program.name.clone(),
+                source: source.clone(),
+                ..State::default()
+            },
+        );
         let work = cx
             .background_executor()
-            .spawn(async move { Knowledge::load(&program, source.as_deref()) });
+            .spawn(async move { kirin_application::project::create(&program, source.as_deref()) });
         cx.spawn(async move |this, cx| {
             let result = work.await;
             let _ = this.update(cx, |hub, cx| {
-                let state = hub.knowledge.entry(image).or_default();
+                let Some(state) = hub.knowledge.get_mut(&image) else {
+                    // Closed while it was created.
+                    if let Ok(document) = &result {
+                        kirin_application::project::discard(document);
+                    }
+                    return;
+                };
                 state.busy = false;
                 match result {
-                    Ok(document) => state.document = Some(Arc::new(document)),
+                    Ok(document) => {
+                        state.saved = document.revision();
+                        state.document = Some(Arc::new(document));
+                    }
                     Err(error) => state.error = Some(error),
                 }
                 cx.notify();
             });
         })
         .detach();
+        cx.notify();
+    });
+}
+/// Adopts a project opened from `file`.
+pub fn install(
+    image: String,
+    name: String,
+    document: Knowledge,
+    file: PathBuf,
+    source: PathBuf,
+    cx: &mut App,
+) {
+    panel_hub::hub(cx).update(cx, |hub, cx| {
+        if let Some(old) = hub.knowledge.get(&image).and_then(|s| s.document.clone()) {
+            kirin_application::project::discard(&old);
+        }
+        hub.knowledge.insert(
+            image,
+            State {
+                saved: document.revision(),
+                document: Some(Arc::new(document)),
+                file: Some(file),
+                name,
+                source: Some(source),
+                ..State::default()
+            },
+        );
+        cx.notify();
+    });
+}
+/// Forgets a closed project and deletes its working copy.
+pub fn close(image: &str, cx: &mut App) {
+    panel_hub::hub(cx).update(cx, |hub, cx| {
+        if let Some(state) = hub.knowledge.remove(image)
+            && let Some(document) = state.document
+        {
+            kirin_application::project::discard(&document);
+        }
         cx.notify();
     });
 }

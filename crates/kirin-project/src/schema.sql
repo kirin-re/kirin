@@ -4,13 +4,24 @@ CREATE TABLE project_meta (
     cursor INTEGER NOT NULL CHECK(cursor>=0)
 );
 INSERT INTO project_meta VALUES(1,0,0);
+-- Files whose bytes back the project's memory, embedded so the project opens
+-- on its own. Content-addressed ("sha256:<hex>"); a project may hold several.
+CREATE TABLE sources (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    original_path TEXT NOT NULL,
+    size INTEGER NOT NULL CHECK(size>=0),
+    bytes BLOB NOT NULL CHECK(length(bytes)=size)
+) STRICT;
 CREATE TABLE images (
     id TEXT PRIMARY KEY,
     original_path TEXT NOT NULL,
     sha256 TEXT NOT NULL,
     processor TEXT NOT NULL,
     processor_version TEXT NOT NULL,
-    abi TEXT NOT NULL
+    abi TEXT NOT NULL,
+    -- The source its loader interpretation reads; absent for built-in samples.
+    primary_source TEXT REFERENCES sources(id)
 ) STRICT;
 CREATE TABLE assertions (
     image TEXT NOT NULL REFERENCES images(id),
@@ -53,4 +64,4 @@ CREATE TABLE extension_data (
     payload TEXT NOT NULL
 ) STRICT;
 PRAGMA application_id=1263096398;
-PRAGMA user_version=1;
+PRAGMA user_version=2;

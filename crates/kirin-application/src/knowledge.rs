@@ -60,26 +60,25 @@ impl Knowledge {
     pub fn project_path(&self) -> &Path {
         &self.path
     }
-    pub fn storage_path(image: &str) -> Result<PathBuf, String> {
-        let filename = if image == "kirin.sample.v1" {
-            "sample-v1"
-        } else {
-            image
-                .strip_prefix("sha256:")
-                .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
-                .ok_or("Invalid image identity")?
-        };
-        let base = std::env::var_os("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
-            .ok_or("No persistent data directory is configured")?;
-        Ok(base
-            .join("kirin/projects")
-            .join(format!("{filename}.kirin")))
+    /// Opens an existing project database: a project's working copy.
+    pub fn open_working(path: &Path) -> Result<Self, String> {
+        let project = Store::open(path)
+            .and_then(|store| store.snapshot())
+            .map_err(|e| format!("Project knowledge unavailable: {e}"))?;
+        if project.images.is_empty() {
+            return Err("The project describes no program".into());
+        }
+        Ok(Self {
+            project,
+            path: path.to_owned(),
+        })
     }
-    pub fn load(program: &Program, source: Option<&Path>) -> Result<Self, String> {
-        Self::load_at(program, source, Self::storage_path(&program.image)?)
+    /// The project's embedded files.
+    pub fn sources(&self) -> &[kirin_project::SourceFile] {
+        &self.project.sources
     }
+    /// Opens the database at `path`, creating it without sources if absent.
+    /// Tests and tools use this; the application goes through `project`.
     pub fn load_at(
         program: &Program,
         source: Option<&Path>,
@@ -98,11 +97,12 @@ impl Knowledge {
             processor: program.architecture.clone(),
             processor_version: kirin_kuna::TESTED_VERSION.into(),
             abi: "unknown".into(),
+            primary_source: None,
         };
-        let mut store = if path.try_exists().map_err(|e| e.to_string())? {
+        let store = if path.try_exists().map_err(|e| e.to_string())? {
             Store::open(&path)
         } else {
-            match Store::create(&path, &[image]) {
+            match Store::create(&path, &[], &[image]) {
                 Err(kirin_project::Error::Io(error))
                     if error.kind() == std::io::ErrorKind::AlreadyExists =>
                 {
@@ -112,26 +112,9 @@ impl Knowledge {
             }
         }
         .map_err(|e| format!("Project knowledge unavailable: {e}"))?;
-        let mut project = store.snapshot().map_err(|e| e.to_string())?;
+        let project = store.snapshot().map_err(|e| e.to_string())?;
         if !project.images.iter().any(|i| i.id == program.image) {
             return Err("Project knowledge belongs to a different image".into());
-        }
-        if let (Some(raw), Some(source)) = (&program.raw_image, source) {
-            let value = serde_json::json!({"source": source, "settings": raw});
-            if !project
-                .extensions
-                .get("kirin.raw-import")
-                .is_some_and(|data| data.value == value)
-            {
-                store
-                    .set_extension(
-                        project.revision,
-                        "kirin.raw-import",
-                        &kirin_project::ExtensionData { schema: 1, value },
-                    )
-                    .map_err(|e| e.to_string())?;
-                project = store.snapshot().map_err(|e| e.to_string())?;
-            }
         }
         Ok(Self { project, path })
     }

@@ -313,7 +313,8 @@ impl Render for Editor {
             .collect();
         sections.push(("Other commands", others));
 
-        let mut body = div().flex().flex_col().gap_4();
+        // Bottom padding keeps the last section clear of the footer.
+        let mut body = div().flex().flex_col().gap_4().pb_4();
         if let Some(problem) = keybindings::problem(cx) {
             body = body.child(crate::alerts::strip(
                 crate::alerts::Tone::Warning,
@@ -386,15 +387,17 @@ impl Render for Editor {
                         .gap_3()
                         .text_sm()
                         .child(
+                            // Narrows with the window, so descriptions keep room to wrap.
                             div()
-                                .w(px(220.))
+                                .w(relative(0.4))
+                                .max_w(px(220.))
                                 .flex_shrink_0()
                                 .font_family("Noto Sans Mono")
                                 .text_xs()
                                 .text_color(theme.muted_foreground)
                                 .child(*keys),
                         )
-                        .child(*what),
+                        .child(div().flex_1().min_w_0().child(*what)),
                 );
             }
             body = body.child(section);

@@ -3,7 +3,7 @@
 //! Analysis snapshots and workspace layouts do not belong in this crate.
 //! Only application services commit edits; renderers and runtimes submit requests.
 //! `Store` persists a normalized SQLite database, identified by application_id KIRN
-//! and user_version 1. `Project` is an explicitly materialized read snapshot, not a
+//! and user_version 2. `Project` is an explicitly materialized read snapshot, not a
 //! serialized project file. There is no JSON project reader or migration path.
 use kirin_domain::Location;
 use serde::{Deserialize, Serialize};
@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 mod store;
 pub use store::{Error, Result, Store};
 
-pub const PROJECT_VERSION: u32 = 1;
+pub const PROJECT_VERSION: u32 = 2;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Origin {
     User,
@@ -47,6 +47,18 @@ pub struct ImageIdentity {
     pub processor: String,
     pub processor_version: String,
     pub abi: String,
+    /// The source this image's loader interpretation reads.
+    #[serde(default)]
+    pub primary_source: Option<String>,
+}
+/// An embedded file, without its bytes. `id` is `sha256:<hex>` of the bytes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceFile {
+    pub id: String,
+    pub name: String,
+    /// Where the file was when it was added: a hint for relinking only.
+    pub original_path: String,
+    pub size: u64,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ExtensionData {
@@ -58,6 +70,8 @@ pub struct Project {
     pub schema: u32,
     pub revision: u64,
     pub images: Vec<ImageIdentity>,
+    #[serde(default)]
+    pub sources: Vec<SourceFile>,
     // Materialized snapshot order is independent of the SQLite storage layout.
     assertions: Vec<(AssertionKey, Assertion)>,
     undo: Vec<Transaction>,
@@ -70,6 +84,7 @@ impl Default for Project {
             schema: PROJECT_VERSION,
             revision: 0,
             images: vec![],
+            sources: vec![],
             assertions: vec![],
             undo: vec![],
             redo: vec![],

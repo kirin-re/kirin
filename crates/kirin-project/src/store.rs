@@ -37,8 +37,13 @@ pub struct Store {
     connection: Connection,
 }
 impl Store {
-    /// Creates a new database; never replaces an existing file.
-    pub fn create(path: &Path, images: &[ImageIdentity]) -> Result<Self> {
+    /// Creates a new database holding `sources` and `images`; never replaces
+    /// an existing file. Each image's primary source must be among `sources`.
+    pub fn create(
+        path: &Path,
+        sources: &[(SourceFile, &[u8])],
+        images: &[ImageIdentity],
+    ) -> Result<Self> {
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             std::fs::create_dir_all(parent)?;
         }
@@ -52,16 +57,20 @@ impl Store {
             configure(&connection)?;
             let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
             tx.execute_batch(include_str!("schema.sql"))?;
+            for (source, bytes) in sources {
+                insert_source(&tx, source, bytes)?;
+            }
             for image in images {
                 tx.execute(
-                    "INSERT INTO images VALUES(?1,?2,?3,?4,?5,?6)",
+                    "INSERT INTO images VALUES(?1,?2,?3,?4,?5,?6,?7)",
                     params![
                         image.id,
                         image.original_path,
                         image.sha256,
                         image.processor,
                         image.processor_version,
-                        image.abi
+                        image.abi,
+                        image.primary_source
                     ],
                 )?;
             }
@@ -256,7 +265,8 @@ impl Store {
     pub fn snapshot(&self) -> Result<Project> {
         let tx = self.connection.unchecked_transaction()?;
         let (revision, cursor) = meta(&tx)?;
-        let images=tx.prepare("SELECT id,original_path,sha256,processor,processor_version,abi FROM images ORDER BY id")?.query_map([],|r|Ok(ImageIdentity {id:r.get(0)?,original_path:r.get(1)?,sha256:r.get(2)?,processor:r.get(3)?,processor_version:r.get(4)?,abi:r.get(5)?}))?.collect::<std::result::Result<Vec<_>,_>>()?;
+        let images=tx.prepare("SELECT id,original_path,sha256,processor,processor_version,abi,primary_source FROM images ORDER BY id")?.query_map([],|r|Ok(ImageIdentity {id:r.get(0)?,original_path:r.get(1)?,sha256:r.get(2)?,processor:r.get(3)?,processor_version:r.get(4)?,abi:r.get(5)?,primary_source:r.get(6)?}))?.collect::<std::result::Result<Vec<_>,_>>()?;
+        let sources = sources(&tx)?;
         let assertions=tx.prepare("SELECT image,address_space,address,property,value,origin_kind,origin_source FROM assertions ORDER BY image,address_space,address,property")?.query_map([],|r|Ok((read_key(r,0)?, read_assertion(r,4)?.ok_or(rusqlite::Error::InvalidQuery)?)))?.collect::<std::result::Result<Vec<_>,_>>()?;
         let ids = tx
             .prepare("SELECT id FROM transactions ORDER BY id")?
@@ -293,11 +303,75 @@ impl Store {
             schema: PROJECT_VERSION,
             revision,
             images,
+            sources,
             assertions,
             undo,
             redo,
             extensions,
         })
+    }
+    /// The embedded files, without their bytes.
+    pub fn sources(&self) -> Result<Vec<SourceFile>> {
+        sources(&self.connection)
+    }
+    /// Embeds a file. Adding bytes already present changes nothing; adding
+    /// different bytes under an existing id is refused.
+    pub fn add_source(&mut self, expected: u64, source: &SourceFile, bytes: &[u8]) -> Result<u64> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (revision, cursor) = meta(&tx)?;
+        check_revision(revision, expected)?;
+        if sources(&tx)?.iter().any(|s| s.id == source.id) {
+            return Ok(revision);
+        }
+        insert_source(&tx, source, bytes)?;
+        let next = advance(&tx, revision, cursor)?;
+        tx.commit()?;
+        Ok(next)
+    }
+    /// Streams an embedded file's bytes to `out`.
+    pub fn read_source(&self, id: &str, out: &mut impl std::io::Write) -> Result<u64> {
+        let row: i64 = self
+            .connection
+            .query_row("SELECT rowid FROM sources WHERE id=?1", [id], |r| r.get(0))
+            .optional()?
+            .ok_or_else(|| Error::Invalid(format!("The project has no source {id}")))?;
+        let mut blob =
+            self.connection
+                .blob_open(rusqlite::MAIN_DB, "sources", "bytes", row, true)?;
+        Ok(std::io::copy(&mut blob, out)?)
+    }
+    /// Writes a complete, compacted copy of the project to `path`, replacing
+    /// it atomically: a reader sees the old file or the new one, never part.
+    pub fn save_to(&self, path: &Path) -> Result<()> {
+        let directory = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let name = path
+            .file_name()
+            .ok_or_else(|| Error::Invalid("A project file needs a name".into()))?;
+        let temporary = directory.join(format!(
+            ".{}.saving-{}",
+            name.to_string_lossy(),
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&temporary);
+        let result = (|| {
+            self.connection
+                .execute("VACUUM INTO ?1", [temporary.to_string_lossy()])?;
+            std::fs::File::open(&temporary)?.sync_all()?;
+            std::fs::rename(&temporary, path)?;
+            if let Ok(directory) = std::fs::File::open(directory) {
+                let _ = directory.sync_all();
+            }
+            Ok(())
+        })();
+        if result.is_err() {
+            let _ = std::fs::remove_file(&temporary);
+        }
+        result
     }
     pub fn set_extension(
         &mut self,
@@ -322,6 +396,42 @@ impl Store {
         tx.commit()?;
         Ok(next)
     }
+}
+/// Writes a source through incremental blob I/O, so a large file is not
+/// copied into SQLite's memory whole.
+fn insert_source(c: &Connection, source: &SourceFile, bytes: &[u8]) -> Result<()> {
+    if bytes.len() as u64 != source.size {
+        return Err(Error::Invalid(
+            "Source size does not match its bytes".into(),
+        ));
+    }
+    let size =
+        i64::try_from(source.size).map_err(|_| Error::Invalid("Source is too large".into()))?;
+    c.execute(
+        "INSERT INTO sources VALUES(?1,?2,?3,?4,zeroblob(?4))",
+        params![source.id, source.name, source.original_path, size],
+    )?;
+    let row = c.last_insert_rowid();
+    let mut blob = c.blob_open(rusqlite::MAIN_DB, "sources", "bytes", row, false)?;
+    for chunk in bytes.chunks(1 << 20) {
+        std::io::Write::write_all(&mut blob, chunk)?;
+    }
+    Ok(())
+}
+fn sources(c: &Connection) -> Result<Vec<SourceFile>> {
+    Ok(
+        c.prepare("SELECT id,name,original_path,size FROM sources ORDER BY id")?
+            .query_map([], |r| {
+                Ok(SourceFile {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    original_path: r.get(2)?,
+                    size: u64::try_from(r.get::<_, i64>(3)?)
+                        .map_err(|_| rusqlite::Error::InvalidQuery)?,
+                })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?,
+    )
 }
 fn configure(c: &Connection) -> Result<()> {
     c.busy_timeout(Duration::from_secs(3))?;

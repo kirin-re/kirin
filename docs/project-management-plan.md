@@ -1,6 +1,8 @@
 # Project management plan
 
-Status: accepted (2026-11-28); opening and importing are separate commands. Replaces the hidden, autosaved per-binary
+Status: phases 1–3 implemented (2026-11-28); phase 4 (recovery) is open.
+Opening (`kirin.open-project`, Ctrl+O) and importing (`kirin.import`, Ctrl+I)
+are separate commands. Replaces the hidden, autosaved per-binary
 projects under `$XDG_DATA_HOME/kirin/projects/<hash>.kirin`, which are
 ignored from now on (not read, moved or deleted).
 
@@ -76,7 +78,7 @@ CREATE TABLE sources (
 | **Save (Ctrl+S)** / **Save As… (Ctrl+Shift+S)** | Act on the active program view's project. |
 | **Close project** | Closes every view of that project after the unsaved-changes prompt. Closing its last program view does the same. |
 | **Quit / window close** | One prompt listing every modified project. |
-| **Recent** | Lists saved projects (by project name, with the source name as detail) and untitled imports (reopening imports again, fresh). Raw imports keep their interpretation label. |
+| **Recent** | The welcome screen lists recent *projects* only (`.kirin` files saved or opened); imported binaries are not listed until saved. Raw projects show their interpretation. |
 | **Session restore** | Restores views of saved projects; untitled ones were either saved or discarded at quit. |
 
 Opening a project or binary whose program is already open focuses the
@@ -103,3 +105,20 @@ projects of one binary must be open at once).
 5. Docs (AGENTS.md storage section, ui-specification, status), fakeland
    checks of import → edit → save → reopen, discard, crash recovery and a
    moved original binary.
+
+## Implementation notes (2026-11-28)
+
+- Session restore needs the analysis cache; without it the view says to open
+  the project again (opening reruns analysis off the GUI thread).
+- Closing a project's last tab with changes asks; Cancel puts the same view
+  back. Window close and Quit share one prompt.
+- Untitled projects are closed at quit, so the session never restores a
+  view it cannot reopen. Leftover working copies (crashes) remain on disk
+  until phase 4 offers recovery.
+- The modified mark compares revisions, so undoing back to the saved state
+  still shows `•`.
+- Verified in fakeland with `target/debug/kirin`: import → rename → `•` →
+  Quit prompt → portal Save dialog → saved file; restart restored the view
+  with the original binary moved (unpacked source); close-tab prompt with
+  Cancel; Ctrl+S on a saved project clears `•`. Screenshots:
+  `target/ui/proj/`.

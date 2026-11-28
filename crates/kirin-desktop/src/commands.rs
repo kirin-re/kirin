@@ -436,7 +436,18 @@ impl Workspace {
                     });
                 }
             }
-            "kirin.open" => self.choose_file(&OpenBinary, window, cx),
+            "kirin.import" => self.choose_file(&ImportBinary, window, cx),
+            "kirin.open-project" => self.choose_project(window, cx),
+            "kirin.save" | "kirin.save-as" => {
+                if let Some(image) = crate::project_ui::active_image(cx) {
+                    self.save_project(image, id == "kirin.save-as", |_, _, _, _| {}, window, cx);
+                }
+            }
+            "kirin.close-project" => {
+                if let Some(image) = crate::project_ui::active_image(cx) {
+                    self.close_project(image, window, cx);
+                }
+            }
             "kirin.import-raw" => self.choose_raw(window, cx),
             "kirin.cancel-analysis" => self.cancel_analysis(&CancelAnalysis, window, cx),
             "kirin.move-panel" => self.open_panel_movement(window, cx),
@@ -508,8 +519,7 @@ impl Workspace {
             | "kirin.edit-comment"
             | "kirin.edit-function-comment"
             | "kirin.undo-knowledge"
-            | "kirin.redo-knowledge"
-            | "kirin.reload-knowledge" => {
+            | "kirin.redo-knowledge" => {
                 let hub = panel_hub::hub(cx);
                 let hub = hub.read(cx);
                 let context = hub
@@ -536,9 +546,6 @@ impl Workspace {
                         }
                         "kirin.undo-knowledge" => crate::knowledge_ui::undo(context, cx),
                         "kirin.redo-knowledge" => crate::knowledge_ui::redo(context, cx),
-                        "kirin.reload-knowledge" => {
-                            crate::knowledge_ui::ensure(context.program, None, true, cx)
-                        }
                         _ => crate::knowledge_ui::open_editor(
                             context,
                             if id == "kirin.edit-name" {
@@ -552,7 +559,7 @@ impl Workspace {
                     }
                 }
             }
-            "kirin.quit" => cx.quit(),
+            "kirin.quit" => self.quit(window, cx),
             "kirin.commands" => self.open_palette(false, window, cx),
             "kirin.find" => self.open_palette(true, window, cx),
             "kirin.copy-address" => {

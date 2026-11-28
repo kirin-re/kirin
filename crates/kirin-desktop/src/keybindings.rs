@@ -77,7 +77,8 @@ pub fn keystroke(key: &str, cx: &App) -> Option<Keystroke> {
 /// The action a command runs, the same for keys, menus and the palette.
 pub fn command_action(id: &str) -> Box<dyn Action> {
     match id {
-        "kirin.open" => Box::new(crate::OpenBinary),
+        "kirin.import" => Box::new(crate::ImportBinary),
+        "kirin.open-project" => Box::new(crate::OpenProject),
         "kirin.find" => Box::new(crate::FindProgram),
         "kirin.commands" => Box::new(crate::RunCommand),
         "kirin.quit" => Box::new(crate::QuitKirin),
@@ -89,7 +90,8 @@ pub fn command_action(id: &str) -> Box<dyn Action> {
 fn managed(action: &dyn Action) -> bool {
     let any = action.as_any();
     any.is::<InvokeCommand>()
-        || any.is::<crate::OpenBinary>()
+        || any.is::<crate::ImportBinary>()
+        || any.is::<crate::OpenProject>()
         || any.is::<crate::FindProgram>()
         || any.is::<crate::RunCommand>()
         || any.is::<crate::QuitKirin>()

@@ -44,6 +44,7 @@ use companion_panel::{Companion, CompanionPanel};
 mod location_menu;
 mod program_menu;
 mod program_panel;
+mod project_ui;
 use gpui_kit::component::{
     ActiveTheme, Disableable, Sizable, TitleBar,
     button::{Button, ButtonVariants},
@@ -61,7 +62,8 @@ use std::{path::PathBuf, rc::Rc};
 actions!(
     kirin,
     [
-        OpenBinary,
+        ImportBinary,
+        OpenProject,
         CancelAnalysis,
         RunCommand,
         FindProgram,
@@ -327,7 +329,22 @@ impl Workspace {
             },
         )
         .detach();
-        window.on_window_should_close(cx, panel_hub::allow_discarding_views);
+        cx.subscribe_in(
+            &panel_hub::hub(cx),
+            window,
+            |this, _, event: &project_ui::ViewsClosed, window, cx| {
+                this.views_closed(event, window, cx)
+            },
+        )
+        .detach();
+        let workspace = cx.entity().downgrade();
+        // Closing the window quits, once unsaved projects are dealt with.
+        window.on_window_should_close(cx, move |window, cx| {
+            if panel_hub::allow_discarding_views(window, cx) {
+                let _ = workspace.update(cx, |this, cx| this.quit(window, cx));
+            }
+            false
+        });
         cx.on_app_quit(|this, cx| {
             let analysis_save = crate::decode_ui::shutdown(cx);
             this.pending_save.take();
@@ -389,7 +406,7 @@ impl Workspace {
         window.focus(&this.focus, cx);
         this
     }
-    fn choose_file(&mut self, _: &OpenBinary, window: &mut Window, cx: &mut Context<Self>) {
+    fn choose_file(&mut self, _: &ImportBinary, window: &mut Window, cx: &mut Context<Self>) {
         let selection = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
@@ -474,7 +491,7 @@ impl Workspace {
                 this.pending = None;
                 this.opening_name = None;
                 match result {
-                    Ok(Some(opened)) => this.open_analyzed(opened, window, cx),
+                    Ok(Some(opened)) => this.open_analyzed(opened, None, window, cx),
                     Ok(None) => this.raw_import_form(retry_path, true, window, cx),
                     Err(error) => {
                         let name = retry_path
@@ -499,42 +516,14 @@ impl Workspace {
     fn open_analyzed(
         &mut self,
         opened: PreparedProgram,
+        project: Option<PathBuf>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let recent = if opened.view.program.raw_image.is_some() {
-            kirin_application::knowledge::Knowledge::load(
-                &opened.view.program,
-                Some(&opened.source),
-            )
-            .ok()
-            .map(|k| k.project_path().to_owned())
-            .unwrap_or_else(|| opened.source.clone())
-        } else {
-            opened.source.clone()
-        };
-        self.recent.opened(recent.clone());
-        if let Some(raw) = &opened.view.program.raw_image {
-            self.recent
-                .set_label(recent, opened.view.program.name.clone(), {
-                    // Interpretation first, so long paths truncate rather than it.
-                    let processor = kirin_domain::raw_image::target_index(&raw.target)
-                        .map(|i| kirin_domain::raw_image::TARGETS[i].0)
-                        .map_or(raw.target.as_str(), |label| {
-                            label.split_once(" — ").map_or(label, |(name, _)| name)
-                        });
-                    // ARM and Thumb share a processor entry; keep them apart.
-                    let mode = match raw.isa.as_deref() {
-                        Some("thumb") => " · Thumb",
-                        Some("arm") => " · ARM",
-                        _ => "",
-                    };
-                    format!(
-                        "{processor}{mode} at 0x{:x}, {}",
-                        raw.base,
-                        opened.source.display()
-                    )
-                });
+        // Untitled imports are listed once they are saved.
+        if let Some(file) = &project {
+            let image = opened.view.program.image.clone();
+            self.remember_project(&image, file, Some(opened.source.clone()), cx);
         }
         self.persist_recent(cx);
         let panel = cx.new(|cx| {
@@ -791,12 +780,15 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &QuitKirin, window, cx| {
                 this.execute_command("kirin.quit", window, cx)
             }))
-            .on_action(cx.listener(|this, _: &OpenBinary, window, cx| {
-                this.execute_command("kirin.open", window, cx)
+            .on_action(cx.listener(|this, _: &ImportBinary, window, cx| {
+                this.execute_command("kirin.import", window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &OpenProject, window, cx| {
+                this.execute_command("kirin.open-project", window, cx)
             }))
             .on_action(
                 cx.listener(|this, action: &welcome_panel::OpenRecent, window, cx| {
-                    this.open_path(action.path.clone(), window, cx);
+                    this.open_project(action.path.clone(), window, cx);
                 }),
             )
             .on_action(cx.listener(|this, _: &welcome_panel::ClearRecent, _, cx| {
@@ -996,7 +988,7 @@ fn session_path() -> PathBuf {
 fn session_sources(value: &serde_json::Value) -> Vec<PathBuf> {
     fn collect(value: &serde_json::Value, paths: &mut Vec<PathBuf>) {
         if value["panel_name"] == "kirin.program"
-            && let Some(source) = value["info"]["panel"]["source"].as_str()
+            && let Some(source) = value["info"]["panel"]["project"].as_str()
             && !source.is_empty()
         {
             let path = PathBuf::from(source);
@@ -1081,9 +1073,9 @@ fn main() {
                         PanelInfo::Panel(value) => value.clone(),
                         _ => serde_json::Value::Null,
                     };
-                    match program_panel::ProgramPanel::prepare_restore(&value) {
-                        Ok((view, notes)) => panel_handle(cx.new(|cx| {
-                            program_panel::ProgramPanel::restore(&value, view, notes, cx)
+                    match program_panel::ProgramPanel::prepare_restore(&value, cx) {
+                        Ok((view, notes, source)) => panel_handle(cx.new(|cx| {
+                            program_panel::ProgramPanel::restore(&value, view, notes, source, cx)
                         })),
                         Err(error) => panel_handle(cx.new(|cx| {
                             let mut panel =
@@ -1139,28 +1131,39 @@ fn main() {
         });
 }
 
+/// A raw import's interpretation, before its path so long paths truncate
+/// first: "Generic ARM/Thumb v7 little endian · Thumb at 0x8000000, /path".
+fn raw_label(raw: &kirin_domain::raw_image::RawImage, source: &std::path::Path) -> String {
+    let processor = kirin_domain::raw_image::target_index(&raw.target)
+        .map(|i| kirin_domain::raw_image::TARGETS[i].0)
+        .map_or(raw.target.as_str(), |label| {
+            label.split_once(" — ").map_or(label, |(name, _)| name)
+        });
+    // ARM and Thumb share a processor entry; keep them apart.
+    let mode = match raw.isa.as_deref() {
+        Some("thumb") => " · Thumb",
+        Some("arm") => " · ARM",
+        _ => "",
+    };
+    format!(
+        "{processor}{mode} at 0x{:x}, {}",
+        raw.base,
+        source.display()
+    )
+}
+
 #[cfg(test)]
 mod session_tests {
     #[test]
     fn recent_sources_only_come_from_program_panels_and_are_deduplicated() {
-        let panel = serde_json::json!({"panel_name":"kirin.program","info":{"panel":{"source":"/binary/one"}}});
+        let panel = serde_json::json!({"panel_name":"kirin.program","info":{"panel":{"project":"/binary/one"}}});
         let layout = serde_json::json!({"children":[panel.clone(), panel,
-            {"panel_name":"kirin.companion","info":{"panel":{"source":"/ignore"}}},
-            {"panel_name":"kirin.program","info":{"panel":{"source":null}}}]});
+            {"panel_name":"kirin.companion","info":{"panel":{"project":"/ignore"}}},
+            {"panel_name":"kirin.program","info":{"panel":{"project":null}}}]});
         assert_eq!(
             super::session_sources(&layout),
             [std::path::PathBuf::from("/binary/one")]
         );
-    }
-
-    #[test]
-    fn a_restored_program_without_a_source_never_becomes_a_sample() {
-        use crate::program_panel::ProgramPanel;
-        assert!(ProgramPanel::prepare_restore(&serde_json::json!({})).is_err());
-        assert!(
-            ProgramPanel::prepare_restore(&serde_json::json!({"image":"sha256:missing"})).is_err()
-        );
-        assert!(ProgramPanel::prepare_restore(&serde_json::json!({"image":"sha256:missing", "source":"/missing/kirin-test-binary"})).is_err());
     }
 
     #[test]

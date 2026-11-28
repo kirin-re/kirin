@@ -78,7 +78,7 @@ impl Render for WelcomePanel {
                     div()
                         .text_sm()
                         .font_weight(FontWeight::MEDIUM)
-                        .child("Recent files"),
+                        .child("Recent projects"),
                 )
                 .when(!self.recent.files().is_empty(), |row| {
                     row.child(
@@ -86,7 +86,7 @@ impl Render for WelcomePanel {
                             .ghost()
                             .small()
                             .label("Clear")
-                            .tooltip("Clear recent files; your files and annotations are kept")
+                            .tooltip("Clear this list; the project files are kept")
                             .on_click(|_, window, cx| {
                                 window.dispatch_action(Box::new(ClearRecent), cx)
                             }),
@@ -111,12 +111,12 @@ impl Render for WelcomePanel {
                             .size_6()
                             .text_color(cx.theme().muted_foreground),
                     )
-                    .child(div().text_sm().child("No recent files"))
+                    .child(div().text_sm().child("No recent projects"))
                     .child(
                         div()
                             .text_sm()
                             .text_color(cx.theme().muted_foreground)
-                            .child("Files you import appear here."),
+                            .child("Projects you save or open appear here."),
                     ),
             );
         } else {
@@ -188,10 +188,28 @@ impl Render for WelcomePanel {
             .when(!narrow, |this| this.w(px(330.)).flex_shrink_0())
             .child(
                 div()
-                    .text_sm()
-                    .font_weight(FontWeight::MEDIUM)
-                    .mb_1()
-                    .child("Shortcuts"),
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child("Shortcuts"),
+                    )
+                    .child(
+                        Button::new("all-shortcuts")
+                            .ghost()
+                            .small()
+                            .label("All shortcuts")
+                            .tooltip("Show and edit every keyboard shortcut")
+                            .on_click(|_, window, cx| {
+                                window.dispatch_action(
+                                    crate::keybindings::command_action("kirin.shortcuts"),
+                                    cx,
+                                )
+                            }),
+                    ),
             )
             .children(
                 [
@@ -225,7 +243,12 @@ impl Render for WelcomePanel {
                     .mt_2()
                     .text_sm()
                     .text_color(cx.theme().muted_foreground)
-                    .child("Names and comments you add are saved to the project automatically."),
+                    .child(match crate::keybindings::first_text("kirin.save", cx) {
+                        Some(key) => format!(
+                            "Projects keep your names, comments and types. Save one ({key}) to reopen it later."
+                        ),
+                        None => "Projects keep your names, comments and types. Save one to reopen it later.".into(),
+                    }),
             );
         let action = |id: &'static str,
                       icon: IconName,
@@ -289,11 +312,24 @@ impl Render for WelcomePanel {
                     "welcome-open",
                     IconName::FolderOpen,
                     "Import binary…",
-                    "Executables and object files load directly. For firmware without headers, choose the processor and memory layout.",
-                    crate::keybindings::first_text("kirin.open", cx),
+                    "Import executables, object files, and raw binaries for analysis.",
+                    crate::keybindings::first_text("kirin.import", cx),
                     cx,
                 )
-                .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::OpenBinary), cx)),
+                .on_click(|_, window, cx| {
+                    window.dispatch_action(Box::new(crate::ImportBinary), cx)
+                }),
+            )
+            .child(
+                action(
+                    "welcome-open-project",
+                    IconName::File,
+                    "Open project…",
+                    "Continue a saved Kirin project. It holds its binaries, so it opens anywhere.",
+                    crate::keybindings::first_text("kirin.open-project", cx),
+                    cx,
+                )
+                .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::OpenProject), cx)),
             );
         let header = div()
             .flex()
@@ -306,6 +342,10 @@ impl Render for WelcomePanel {
                     .flex()
                     .flex_col()
                     .gap_2()
+                    // Shrinks so the tagline wraps instead of pushing
+                    // Preferences out of the window.
+                    .flex_1()
+                    .min_w_0()
                     .child(
                         div()
                             .text_xl()
@@ -316,16 +356,24 @@ impl Render for WelcomePanel {
                         div()
                             .text_sm()
                             .text_color(cx.theme().muted_foreground)
-                            .child("Explore binaries, understand code, and keep track of what you find."),
+                            .child(
+                                "Import a binary or open a project to start reverse-engineering.",
+                            ),
                     ),
             )
             .child(
                 Button::new("welcome-preferences")
                     .ghost()
                     .small()
+                    .flex_shrink_0()
                     .icon(IconName::Settings)
                     .label("Preferences")
-                    .tooltip("Preferences (Ctrl+,)")
+                    .tooltip(
+                        match crate::keybindings::first_text("kirin.preferences", cx) {
+                            Some(key) => format!("Preferences ({key})"),
+                            None => "Preferences".into(),
+                        },
+                    )
                     .on_click(|_, window, cx| {
                         window.dispatch_action(Box::new(crate::OpenPreferences), cx)
                     }),

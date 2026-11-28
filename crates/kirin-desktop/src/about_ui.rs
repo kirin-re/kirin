@@ -27,10 +27,10 @@ pub fn open(cx: &mut App) {
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                 None,
-                size(px(420.), px(270.)),
+                size(px(360.), px(220.)),
                 cx,
             ))),
-            window_min_size: Some(size(px(360.), px(250.))),
+            window_min_size: Some(size(px(360.), px(220.))),
             kind: WindowKind::Dialog,
             focus: true,
             is_resizable: false,

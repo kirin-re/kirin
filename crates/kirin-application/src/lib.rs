@@ -34,6 +34,7 @@ pub mod linkage;
 pub mod identity;
 
 pub mod knowledge;
+pub mod project;
 
 pub mod assembly;
 
