@@ -6,9 +6,10 @@ mod map;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     component::{
-        ActiveTheme, Disableable, Icon, IconName, Selectable, Sizable,
+        ActiveTheme, Disableable, Icon, IconName, IndexPath, Selectable, Sizable,
         button::{Button, ButtonVariants},
         input::{Input, InputEvent, InputState},
+        select::{SearchableVec, Select, SelectState},
         tab::{Tab, TabBar},
     },
     *,
@@ -31,6 +32,17 @@ pub struct Options {
 
 pub enum RegionEvent {
     Commit(Layout),
+    /// The user asked to add a file to back regions with. The host chooses
+    /// and embeds it, then calls `set_files` with it selected.
+    AddFile,
+}
+
+/// A file regions can read. The first is the program's own file.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FileChoice {
+    /// Absent for the program's own file, else its content identity.
+    pub id: Option<String>,
+    pub name: String,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -47,6 +59,8 @@ struct Form {
     fields: Vec<Entity<InputState>>,
     permissions: [bool; 3],
     backing: usize,
+    /// Which of the editor's files backs the region.
+    file: Entity<SelectState<SearchableVec<String>>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -64,6 +78,8 @@ pub struct RegionEditor {
     form: Option<Form>,
     /// Selection to restore once the host publishes a committed layout.
     pending: Option<(String, u64)>,
+    /// Files regions can read; never empty.
+    files: Vec<FileChoice>,
     busy: bool,
     ready: bool,
     error: Option<String>,
@@ -93,10 +109,53 @@ impl RegionEditor {
             reveal_selection: true,
             form: None,
             pending: None,
+            files: vec![FileChoice {
+                id: None,
+                name: "Original file".into(),
+            }],
             busy: false,
             ready: true,
             error: None,
         }
+    }
+    /// Replaces the files regions can read (the program's own first). An open
+    /// form keeps its choice, or switches to `select` when given.
+    pub fn set_files(
+        &mut self,
+        files: Vec<FileChoice>,
+        select: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if files.is_empty() {
+            return;
+        }
+        let current = self.form.as_ref().and_then(|form| {
+            let row = form.file.read(cx).selected_index(cx)?.row;
+            self.files.get(row).map(|file| file.id.clone())
+        });
+        self.files = files;
+        if let Some(form) = &mut self.form {
+            if select.is_some() {
+                form.backing = 0;
+            }
+            let wanted = select.map(Some).or(current).unwrap_or(None);
+            let row = self.files.iter().position(|f| f.id == wanted).unwrap_or(0);
+            form.file = file_picker(&self.files, row, window, cx);
+        }
+        cx.notify();
+    }
+    fn file_name(&self, id: &Option<String>) -> String {
+        self.files.iter().find(|file| &file.id == id).map_or_else(
+            || match id {
+                Some(id) => format!("Missing file {}", short_id(id)),
+                None => "Original file".into(),
+            },
+            |file| file.name.clone(),
+        )
+    }
+    pub fn files(&self) -> &[FileChoice] {
+        &self.files
     }
     pub fn layout(&self) -> &Arc<Layout> {
         &self.layout
@@ -221,14 +280,17 @@ impl RegionEditor {
                 executable: false,
                 backing: Backing::Zero,
             });
-        let (backing, offset, initialized) = match block.backing {
+        let (backing, offset, initialized, file) = match &block.backing {
             Backing::File {
+                source,
                 offset,
                 initialized,
-            } => (0, offset, initialized),
-            Backing::Zero => (1, 0, 0),
-            Backing::Unavailable => (2, 0, 0),
+            } => (0, *offset, *initialized, source.clone()),
+            Backing::Zero => (1, 0, 0, None),
+            Backing::Unavailable => (2, 0, 0, None),
         };
+        let row = self.files.iter().position(|f| f.id == file).unwrap_or(0);
+        let file = file_picker(&self.files, row, window, cx);
         let values = if page == Page::Split {
             vec![format!("{:x}", block.start + block.length / 2)]
         } else {
@@ -262,6 +324,7 @@ impl RegionEditor {
             fields,
             permissions: [block.readable, block.writable, block.executable],
             backing,
+            file,
             _subscriptions: subscriptions,
         });
         self.error = None;
@@ -331,6 +394,12 @@ impl RegionEditor {
                 block.length = hex(3, "length")?;
                 block.backing = match form.backing {
                     0 => Backing::File {
+                        source: form
+                            .file
+                            .read(cx)
+                            .selected_index(cx)
+                            .and_then(|i| self.files.get(i.row))
+                            .and_then(|file| file.id.clone()),
                         offset: hex(4, "file offset")?,
                         initialized: hex(5, "initialized length")?,
                     },
@@ -588,11 +657,12 @@ impl RegionEditor {
         detail = detail.child(divider(cx));
         match block.backing {
             Backing::File {
+                ref source,
                 offset,
                 initialized,
             } => {
                 detail = detail
-                    .child(property("Backing", "Original file".into(), false, cx))
+                    .child(property("Backing", self.file_name(source), false, cx))
                     .child(property("File offset", format!("0x{offset:x}"), true, cx));
                 if initialized < block.length {
                     detail = detail
@@ -687,7 +757,7 @@ impl RegionEditor {
                                 .segmented()
                                 .selected_index(form.backing)
                                 .children(
-                                    ["Original file", "Zero-filled", "Unavailable"]
+                                    ["File", "Zero-filled", "Unavailable"]
                                         .into_iter()
                                         .take(if self.options.spaces { 3 } else { 2 })
                                         .map(|label| Tab::new().label(label)),
@@ -702,6 +772,34 @@ impl RegionEditor {
                 );
                 if form.backing == 0 {
                     body = body
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_3()
+                                .child(property_label("File", cx))
+                                .child(
+                                    div().flex_1().min_w_0().child(
+                                        Select::new(&form.file)
+                                            .small()
+                                            .accessibility_label("File")
+                                            .disabled(self.busy)
+                                            .w_full(),
+                                    ),
+                                )
+                                .child(
+                                    Button::new("memory-region-add-file")
+                                        .small()
+                                        .ghost()
+                                        .icon(IconName::Plus)
+                                        .label("Add file…")
+                                        .tooltip("Embed another file in the project to read regions from")
+                                        .disabled(self.busy || !self.ready)
+                                        .on_click(cx.listener(|_, _, _, cx| {
+                                            cx.emit(RegionEvent::AddFile)
+                                        })),
+                                ),
+                        )
                         .child(field("File offset (hex)", 4, cx))
                         .child(field("From file (hex)", 5, cx))
                         .child(
@@ -946,4 +1044,27 @@ fn permission_chips(
             None => chip.into_any_element(),
         }
     }))
+}
+
+fn file_picker(
+    files: &[FileChoice],
+    row: usize,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<SelectState<SearchableVec<String>>> {
+    let names: Vec<String> = files.iter().map(|file| file.name.clone()).collect();
+    cx.new(|cx| {
+        SelectState::new(
+            SearchableVec::new(names),
+            Some(IndexPath::new(row)),
+            window,
+            cx,
+        )
+    })
+}
+
+/// The start of a content identity, enough to tell files apart.
+fn short_id(id: &str) -> &str {
+    let hash = id.strip_prefix("sha256:").unwrap_or(id);
+    &hash[..hash.len().min(12)]
 }

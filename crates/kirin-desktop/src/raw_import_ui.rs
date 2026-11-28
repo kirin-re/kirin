@@ -1,7 +1,7 @@
 //! Import wizard for headerless images: processor, load address, then the
 //! file's memory regions, all stored as the image's loader interpretation.
 use crate::{
-    region_editor::{Options, RegionEditor, RegionEvent},
+    region_editor::{FileChoice, Options, RegionEditor, RegionEvent},
     *,
 };
 use gpui_kit::component::{
@@ -102,6 +102,7 @@ impl Workspace {
             workspace,
             step: 0,
             regions: None,
+            others: Vec::new(),
             error: None,
         });
         let title = format!(
@@ -161,6 +162,9 @@ struct ImportWizard {
     step: usize,
     /// The regions draft and the base it was laid out at.
     regions: Option<(Entity<RegionEditor>, u64, Subscription)>,
+    /// Other files regions read, with their lengths. Registered by identity,
+    /// and embedded in the project the import creates.
+    others: Vec<(FileChoice, u64)>,
     error: Option<String>,
 }
 fn address(text: &str, what: &str) -> Result<u64, String> {
@@ -195,12 +199,17 @@ impl ImportWizard {
                 .blocks
                 .iter()
                 .map(|block| {
-                    let (offset, initialized) = match block.backing {
+                    let (source, offset, initialized) = match &block.backing {
                         Backing::File {
+                            source,
                             offset,
                             initialized,
-                        } => (offset, (initialized != block.length).then_some(initialized)),
-                        Backing::Zero | Backing::Unavailable => (0, Some(0)),
+                        } => (
+                            source.clone(),
+                            *offset,
+                            (*initialized != block.length).then_some(*initialized),
+                        ),
+                        Backing::Zero | Backing::Unavailable => (None, 0, Some(0)),
                     };
                     RawRegion {
                         name: block.name.clone(),
@@ -211,8 +220,11 @@ impl ImportWizard {
                         executable: block.executable,
                         // File-relative regions follow the base; stored this
                         // way, a plain partition keeps its identity.
-                        address: (block.start != base.wrapping_add(offset)).then_some(block.start),
+                        // Another file's regions always have their own address.
+                        address: (source.is_some() || block.start != base.wrapping_add(offset))
+                            .then_some(block.start),
                         initialized,
+                        source,
                     }
                 })
                 .collect();
@@ -227,7 +239,12 @@ impl ImportWizard {
             0 => Some(self.automatic_mode(&raw).into()),
             mode => sets.get(mode - 1).map(|set| (*set).into()),
         };
-        raw.validate(self.length)?;
+        raw.validate_with(self.length, &|id| {
+            self.others
+                .iter()
+                .find(|(file, _)| file.id.as_deref() == Some(id))
+                .map(|(_, length)| *length)
+        })?;
         Ok(raw)
     }
     /// The instruction set the bytes at the entry point look like, else the
@@ -272,7 +289,11 @@ impl ImportWizard {
                 editor.update(cx, |editor, cx| {
                     let mut layout = (**editor.layout()).clone();
                     for block in &mut layout.blocks {
-                        if let Backing::File { offset, .. } = block.backing
+                        if let Backing::File {
+                            source: None,
+                            offset,
+                            ..
+                        } = block.backing
                             && block.start == old.wrapping_add(offset)
                         {
                             block.start = base.wrapping_add(offset);
@@ -295,6 +316,7 @@ impl ImportWizard {
                         writable: false,
                         executable: true,
                         backing: Backing::File {
+                            source: None,
                             offset: 0,
                             initialized: self.length,
                         },
@@ -311,19 +333,100 @@ impl ImportWizard {
                         },
                     )
                 });
+                let name = self
+                    .path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned();
+                editor.update(cx, |editor, cx| {
+                    editor.set_files(
+                        vec![FileChoice {
+                            id: None,
+                            name: format!("{name} (imported)"),
+                        }],
+                        None,
+                        window,
+                        cx,
+                    )
+                });
                 // A local draft: accept each change at once.
-                let subscription =
-                    cx.subscribe_in(&editor, window, |_, editor, event, window, cx| {
-                        let RegionEvent::Commit(layout) = event;
-                        let layout = layout.clone();
-                        editor.update(cx, |editor, cx| {
-                            editor.set_layout(layout, cx);
-                            editor.finished(Ok(()), window, cx);
-                        });
-                    });
+                let subscription = cx.subscribe_in(
+                    &editor,
+                    window,
+                    |this: &mut Self, editor, event, window, cx| match event {
+                        RegionEvent::Commit(layout) => {
+                            let layout = layout.clone();
+                            editor.update(cx, |editor, cx| {
+                                editor.set_layout(layout, cx);
+                                editor.finished(Ok(()), window, cx);
+                            });
+                        }
+                        RegionEvent::AddFile => this.add_file(window, cx),
+                    },
+                );
                 self.regions = Some((editor, base, subscription));
             }
         }
+    }
+    /// Asks for another file for regions to read, hashing it on a worker.
+    fn add_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let selection = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Add file".into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = selection.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let Ok(work) = this.update(cx, |_, cx| {
+                cx.background_executor().spawn(async move {
+                    kirin_application::project::identify(&path)
+                        .map(|file| (file.id, file.name, file.size))
+                })
+            }) else {
+                return;
+            };
+            let result = work.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                let Some((editor, _, _)) = &this.regions else {
+                    return;
+                };
+                let editor = editor.clone();
+                match result {
+                    Ok((id, name, length)) => {
+                        if !this
+                            .others
+                            .iter()
+                            .any(|(f, _)| f.id.as_deref() == Some(&id))
+                        {
+                            this.others.push((
+                                FileChoice {
+                                    id: Some(id.clone()),
+                                    name,
+                                },
+                                length,
+                            ));
+                        }
+                        let mut files = vec![editor.read(cx).files()[0].clone()];
+                        files.extend(this.others.iter().map(|(file, _)| file.clone()));
+                        editor.update(cx, |editor, cx| {
+                            editor.show_error(None, cx);
+                            editor.set_files(files, Some(id), window, cx)
+                        });
+                    }
+                    Err(error) => {
+                        editor.update(cx, |editor, cx| editor.show_error(Some(error), cx))
+                    }
+                }
+            });
+        })
+        .detach();
     }
     fn next(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Enter in a region's form belongs to that form.

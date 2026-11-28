@@ -6,7 +6,7 @@ use kirin_domain::{
     raw_image::{RawImage, RawRegion},
 };
 use sha2::{Digest, Sha256};
-use std::path::Path;
+use std::{collections::BTreeMap, path::Path};
 
 pub(crate) fn inspect(
     path: &Path,
@@ -14,8 +14,11 @@ pub(crate) fn inspect(
     source_identity: &str,
     raw: &RawImage,
 ) -> Result<(Program, u64)> {
-    raw.validate(bytes.len() as u64)
-        .map_err(|e| Error::Unsupported(e.into()))?;
+    let others = other_files(raw)?;
+    raw.validate_with(bytes.len() as u64, &|id| {
+        others.get(id).map(|bytes| bytes.len() as u64)
+    })
+    .map_err(|e| Error::Unsupported(e.into()))?;
     if raw.source_identity != source_identity {
         return Err(Error::Engine(
             "Raw image source changed; import the file again".into(),
@@ -69,7 +72,7 @@ pub(crate) fn inspect(
                     executable: region.executable,
                 })
                 .collect(),
-            memory: memory(raw, &regions, bytes)?,
+            memory: memory(raw, &regions, bytes, &others)?,
             functions: vec![],
             instructions: vec![],
             data: vec![],
@@ -81,11 +84,35 @@ pub(crate) fn inspect(
 /// Byte backing for each region: a window into the source, zero beyond its
 /// file bytes. Regions that continue each other in memory and in the file
 /// share one block, so a file partition keeps one mapping.
-fn memory(raw: &RawImage, regions: &[RawRegion], bytes: &Bytes) -> Result<Vec<MemoryBlock>> {
+/// The bytes of every other file the image's regions read, verified.
+pub(crate) fn other_files(raw: &RawImage) -> Result<BTreeMap<String, Bytes>> {
+    raw.other_sources()
+        .into_iter()
+        .map(|id| {
+            let source = crate::source::by_identity(id, &crate::Cancellation::default())?;
+            Ok((id.to_owned(), source.bytes))
+        })
+        .collect()
+}
+
+fn memory(
+    raw: &RawImage,
+    regions: &[RawRegion],
+    primary: &Bytes,
+    others: &BTreeMap<String, Bytes>,
+) -> Result<Vec<MemoryBlock>> {
     let mut blocks: Vec<MemoryBlock> = Vec::new();
     let mut ordered: Vec<_> = regions.iter().collect();
     ordered.sort_by_key(|r| r.start(raw.base));
     for region in ordered {
+        let source = region.other_source(raw);
+        let bytes = match source {
+            None => primary,
+            Some(id) => others.get(id).ok_or_else(|| {
+                Error::Unsupported("A region reads a file that is unavailable".into())
+            })?,
+        };
+        let source = source.map(str::to_owned);
         let start = region.start(raw.base);
         let offset = usize::try_from(region.offset).ok();
         let loaded = usize::try_from(region.file_length()).ok();
@@ -94,6 +121,7 @@ fn memory(raw: &RawImage, regions: &[RawRegion], bytes: &Bytes) -> Result<Vec<Me
             .and_then(|(offset, loaded)| bytes.slice(offset..offset.checked_add(loaded)?))
             .ok_or_else(|| Error::Unsupported("Region lies outside the file".into()))?;
         if let Some(last) = blocks.last_mut()
+            && last.source == source
             && last.bytes.len() as u64 == last.length
             && last.start + last.length == start
             && last.file_offset + last.length == region.offset
@@ -110,6 +138,7 @@ fn memory(raw: &RawImage, regions: &[RawRegion], bytes: &Bytes) -> Result<Vec<Me
             start,
             length: region.length,
             file_offset: if window.is_empty() { 0 } else { region.offset },
+            source: if window.is_empty() { None } else { source },
             bytes: window,
         });
     }
@@ -138,6 +167,7 @@ mod tests {
             executable,
             address: None,
             initialized: None,
+            source: None,
         };
         let raw = RawImage {
             target: "x86:LE:64:default:gcc".into(),
@@ -176,5 +206,63 @@ mod tests {
         let mut legacy = raw.clone();
         legacy.regions.clear();
         assert_ne!(identity(&legacy).unwrap(), identity(&raw).unwrap());
+    }
+
+    #[test]
+    fn regions_from_other_files_need_those_files_and_change_identity() {
+        let dir = tempfile::tempdir().unwrap();
+        let primary = [0x90u8; 0x20];
+        let second_path = dir.path().join("rom.bin");
+        std::fs::write(&second_path, [0x11u8, 0x22, 0x33, 0x44]).unwrap();
+        let cancel = crate::Cancellation::default();
+        let second = crate::source::identity(&second_path, &cancel).unwrap();
+        let region = |name: &str, offset, length, address, source: Option<&str>| RawRegion {
+            name: name.into(),
+            offset,
+            length,
+            readable: true,
+            writable: false,
+            executable: source.is_none(),
+            address,
+            initialized: None,
+            source: source.map(str::to_owned),
+        };
+        let raw = RawImage {
+            target: "x86:LE:64:default:gcc".into(),
+            isa: None,
+            base: 0x8000,
+            entry: 0x8000,
+            block_name: "code".into(),
+            writable: false,
+            source_identity: format!("sha256:{:x}", Sha256::digest(primary)),
+            regions: vec![
+                region("code", 0, 0x20, None, None),
+                region("rom", 1, 2, Some(0x9000), Some(&second)),
+            ],
+        };
+        let bytes: Bytes = primary.to_vec().into();
+        // Unregistered (in this test's identity), the second file is unavailable.
+        let unknown = {
+            let mut raw = raw.clone();
+            raw.regions[1].source = Some(format!("sha256:{}", "0".repeat(64)));
+            raw
+        };
+        assert!(inspect(Path::new("fw"), &bytes, &raw.source_identity, &unknown).is_err());
+        crate::source::register(&second, &second_path);
+        let (program, _) = inspect(Path::new("fw"), &bytes, &raw.source_identity, &raw).unwrap();
+        let rom = program.memory.iter().find(|m| m.start == 0x9000).unwrap();
+        assert_eq!(rom.bytes.as_ref(), [0x22, 0x33]);
+        assert_eq!(rom.source.as_deref(), Some(second.as_str()));
+        assert_eq!(rom.file_offset, 1);
+        let code = program.memory.iter().find(|m| m.start == 0x8000).unwrap();
+        assert_eq!(code.source, None);
+        // The same layout over the imported file is a different image.
+        let mut same_file = raw.clone();
+        same_file.regions[1].source = None;
+        assert_ne!(identity(&same_file).unwrap(), identity(&raw).unwrap());
+        // Bytes past the second file's end are refused.
+        let mut beyond = raw.clone();
+        beyond.regions[1].length = 8;
+        assert!(inspect(Path::new("fw"), &bytes, &raw.source_identity, &beyond).is_err());
     }
 }

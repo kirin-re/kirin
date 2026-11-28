@@ -292,6 +292,7 @@ fn materialize(
             start: piece.start,
             length: piece.end - piece.start,
             file_offset: piece.file_offset,
+            source: None,
             bytes: initialized,
         });
     }

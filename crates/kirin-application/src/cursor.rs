@@ -227,6 +227,7 @@ mod tests {
             start: 0x1000,
             length: 0x40,
             file_offset: 0,
+            source: None,
             bytes: vec![0; 0x40].into(),
         }];
         program.instructions = vec![Instruction {

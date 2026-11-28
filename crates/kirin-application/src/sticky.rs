@@ -78,6 +78,7 @@ mod tests {
             start: 0x1000,
             length: 0x80,
             file_offset: 0,
+            source: None,
             bytes: bytes.into(),
         }];
         let listing = program.listing().unwrap();

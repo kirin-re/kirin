@@ -78,6 +78,7 @@ mod tests {
         let knowledge = Knowledge::load_at(&program, None, database).unwrap();
         let mut layout = Layout::from_program(&program);
         layout.blocks[0].backing = crate::memory_layout::Backing::File {
+            source: None,
             offset: 3,
             initialized: 2,
         };
@@ -86,7 +87,7 @@ mod tests {
                 .edit_memory_layout(0, &program, Some(&source), Some(layout.clone()))
                 .err()
                 .unwrap()
-                .contains("beyond")
+                .contains("but this region reads up to offset")
         );
         assert_eq!(knowledge.revision(), 0);
         std::fs::write(&source, [9_u8, 2, 3, 4]).unwrap();

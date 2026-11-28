@@ -5,7 +5,14 @@ use std::{collections::BTreeMap, ops::Range, path::Path};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Backing {
-    File { offset: u64, initialized: u64 },
+    /// Bytes from a file: `source` is absent for the program's primary file,
+    /// else another file's content identity (`sha256:<hex>`) in the project.
+    File {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source: Option<String>,
+        offset: u64,
+        initialized: u64,
+    },
     Zero,
     Unavailable,
 }
@@ -28,12 +35,13 @@ impl Block {
         if address < self.start || address - self.start >= self.length {
             return None;
         }
-        Some(match self.backing {
+        Some(match &self.backing {
             Backing::File {
+                source,
                 offset,
                 initialized,
-            } if address - self.start < initialized => {
-                ByteSource::File(offset + address - self.start)
+            } if address - self.start < *initialized => {
+                ByteSource::File(source.clone(), offset + address - self.start)
             }
             Backing::File { .. } | Backing::Zero => ByteSource::Zero,
             Backing::Unavailable => ByteSource::Unavailable,
@@ -51,16 +59,20 @@ impl Block {
         right.length = end - address;
         right.name = format!("{} (2)", self.name);
         if let Backing::File {
+            source,
             offset,
             initialized,
-        } = self.backing
+        } = &self.backing
         {
+            let (offset, initialized) = (*offset, *initialized);
             left.backing = Backing::File {
+                source: source.clone(),
                 offset,
                 initialized: initialized.min(left.length),
             };
             right.backing = if initialized > left.length {
                 Backing::File {
+                    source: source.clone(),
                     offset: offset + left.length,
                     initialized: initialized - left.length,
                 }
@@ -83,28 +95,34 @@ impl Block {
         let backing = match (&self.backing, &next.backing) {
             (
                 Backing::File {
+                    source,
                     offset,
                     initialized,
                 },
                 Backing::File {
+                    source: next_source,
                     offset: next_offset,
                     initialized: next_initialized,
                 },
-            ) if *initialized == self.length
+            ) if source == next_source
+                && *initialized == self.length
                 && offset.checked_add(self.length) == Some(*next_offset) =>
             {
                 Backing::File {
+                    source: source.clone(),
                     offset: *offset,
                     initialized: initialized + next_initialized,
                 }
             }
             (
                 Backing::File {
+                    source,
                     offset,
                     initialized,
                 },
                 Backing::Zero,
             ) => Backing::File {
+                source: source.clone(),
                 offset: *offset,
                 initialized: *initialized,
             },
@@ -128,9 +146,9 @@ pub struct Layout {
     pub version: u32,
     pub blocks: Vec<Block>,
 }
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 enum ByteSource {
-    File(u64),
+    File(Option<String>, u64),
     Zero,
     Unavailable,
 }
@@ -192,6 +210,7 @@ impl Layout {
             if let Backing::File {
                 offset,
                 initialized,
+                ..
             } = block.backing
                 && (initialized > block.length || offset.checked_add(initialized).is_none())
             {
@@ -221,7 +240,8 @@ impl Layout {
             .iter()
             .map(|overlay| (overlay.address_space.as_str(), overlay.memory.as_slice()))
             .collect();
-        let mut file = None;
+        let mut primary: Option<kirin_domain::bytes::Bytes> = None;
+        let mut others: BTreeMap<String, kirin_domain::bytes::Bytes> = BTreeMap::new();
         let mut sorted = self.blocks.clone();
         sorted.sort_by(|a, b| (&a.space, a.start).cmp(&(&b.space, b.start)));
         for block in sorted {
@@ -247,9 +267,11 @@ impl Layout {
                     start: block.start,
                     length: block.length,
                     file_offset: 0,
+                    source: None,
                     bytes: Default::default(),
                 }),
                 Backing::File {
+                    source: file_source,
                     offset,
                     initialized,
                 } => {
@@ -259,23 +281,41 @@ impl Layout {
                             m.start == block.start
                                 && m.length == block.length
                                 && m.file_offset == offset
+                                && m.source == file_source
                                 && m.bytes.len() as u64 == initialized
                         })
                     {
                         Some(existing.clone())
                     } else {
-                        if file.is_none() {
-                            file = Some(
-                                kirin_kuna::Kuna::verified_image_bytes(
-                                    source.ok_or(
-                                        "The original binary is required for this file mapping",
-                                    )?,
-                                    baseline.source_identity(),
-                                )
-                                .map_err(|e| e.to_string())?,
-                            );
-                        }
-                        let bytes = file.as_ref().unwrap();
+                        let bytes = match &file_source {
+                            None => {
+                                if primary.is_none() {
+                                    primary = Some(
+                                        kirin_kuna::Kuna::verified_image_bytes(
+                                            source.ok_or(
+                                                "The original binary is required for this file mapping",
+                                            )?,
+                                            baseline.source_identity(),
+                                        )
+                                        .map_err(|e| e.to_string())?,
+                                    );
+                                }
+                                primary.clone().unwrap()
+                            }
+                            Some(id) => match others.get(id) {
+                                Some(bytes) => bytes.clone(),
+                                None => {
+                                    let bytes = kirin_kuna::source::by_identity(
+                                        id,
+                                        &kirin_kuna::Cancellation::default(),
+                                    )
+                                    .map_err(|e| e.to_string())?
+                                    .bytes;
+                                    others.insert(id.clone(), bytes.clone());
+                                    bytes
+                                }
+                            },
+                        };
                         let end = offset
                             .checked_add(initialized)
                             .ok_or("File offset overflow")?;
@@ -285,11 +325,17 @@ impl Layout {
                                     ..usize::try_from(end)
                                         .map_err(|_| "File range is too large")?,
                             )
-                            .ok_or("File mapping extends beyond the original binary")?;
+                            .ok_or_else(|| {
+                                format!(
+                                    "The file holds 0x{:x} bytes, but this region reads up to offset 0x{end:x}",
+                                    bytes.len()
+                                )
+                            })?;
                         Some(MemoryBlock {
                             start: block.start,
                             length: block.length,
                             file_offset: offset,
+                            source: file_source,
                             bytes: data,
                         })
                     }
@@ -356,6 +402,7 @@ fn describe(space: &str, regions: &[Region], memory: &[MemoryBlock]) -> Vec<Bloc
                         Backing::Zero
                     } else {
                         Backing::File {
+                            source: memory.source.clone(),
                             offset: memory.file_offset + offset,
                             initialized,
                         }
@@ -435,6 +482,7 @@ mod tests {
             writable: false,
             executable: true,
             backing: Backing::File {
+                source: None,
                 offset: 0x40,
                 initialized: 0xc0,
             },
@@ -455,6 +503,7 @@ mod tests {
             start: 0x1000,
             length: 0x80,
             file_offset: 0,
+            source: None,
             bytes: vec![0x90; 0x80].into(),
         });
         program
@@ -506,6 +555,7 @@ mod tests {
     fn split_preserves_file_prefix_zero_tail_and_primary_removal_is_rejected() {
         let mut layout = Layout::from_program(&backed());
         layout.blocks[0].backing = Backing::File {
+            source: None,
             offset: 7,
             initialized: 0x20,
         };
@@ -513,6 +563,7 @@ mod tests {
         assert_eq!(
             left.backing,
             Backing::File {
+                source: None,
                 offset: 7,
                 initialized: 0x20
             }
@@ -547,6 +598,7 @@ mod tests {
         assert!(layout.validate("ram").is_err());
         layout.blocks[0].length = 1;
         layout.blocks[0].backing = Backing::File {
+            source: None,
             offset: 0,
             initialized: 2,
         };

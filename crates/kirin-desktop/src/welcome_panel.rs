@@ -325,7 +325,7 @@ impl Render for WelcomePanel {
                     "welcome-open-project",
                     IconName::File,
                     "Open project…",
-                    "Continue a saved Kirin project. It holds its binaries, so it opens anywhere.",
+                    "Continue working on a previously saved Kirin project.",
                     crate::keybindings::first_text("kirin.open-project", cx),
                     cx,
                 )

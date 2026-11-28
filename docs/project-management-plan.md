@@ -122,3 +122,15 @@ projects of one binary must be open at once).
   with the original binary moved (unpacked source); close-tab prompt with
   Cancel; Ctrl+S on a saved project clears `•`. Screenshots:
   `target/ui/proj/`.
+
+## Several files per project (2026-11-28)
+
+Done. Regions in the Memory regions window and the raw-import wizard choose
+their file (the program's own, or one added with Add file…), which the
+project embeds. Verified with the live raw-import test (a raw image whose
+second region reads another file, through Kuna, saved and reopened with
+both originals deleted) and in fakeland with `target/debug/kirin`: a
+region added from `rom.bin`, saved, `rom.bin` deleted, the session restored
+the region's bytes from the unpacked copy (`target/ui/proj/2*-*.png`,
+`3*-*.png`). The wizard's Add file… is covered by the shared editor and the
+live test, not yet clicked through in fakeland.

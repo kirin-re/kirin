@@ -83,6 +83,7 @@ mod tests {
             start: 0x1000,
             length: 8,
             file_offset: 0,
+            source: None,
             bytes: vec![b'A', 0xc3, 0xa9, b'\n', b'\t', 0, 0xff, b'Z'].into(),
         }];
         let selection = ByteSelection {
@@ -180,6 +181,7 @@ mod tests {
             start: 0x1000,
             length: 5,
             file_offset: 0,
+            source: None,
             bytes: vec![b'A', b' ', 0xff].into(),
         }];
         let bytes = row(&program, 0x1000, 5);

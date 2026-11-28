@@ -76,6 +76,42 @@ fn recall(path: &Path, stamp: Stamp) -> Option<String> {
         .map(|(_, identity)| identity.clone())
 }
 
+/// Where the bytes of each known content identity can be read. Identities
+/// are content hashes, so any path that still verifies is right, whichever
+/// project registered it. Projects register every file they embed.
+static LOCATIONS: Mutex<Option<HashMap<String, PathBuf>>> = Mutex::new(None);
+
+/// Records that `path` holds the bytes of `identity` (checked when read).
+pub fn register(identity: &str, path: &Path) {
+    LOCATIONS
+        .lock()
+        .unwrap()
+        .get_or_insert_with(HashMap::new)
+        .insert(identity.to_owned(), path.to_path_buf());
+}
+/// Where the bytes of `identity` were registered, if anywhere.
+pub fn location(identity: &str) -> Option<PathBuf> {
+    LOCATIONS.lock().unwrap().as_ref()?.get(identity).cloned()
+}
+/// The registered file holding `identity`, verified to still hold it.
+pub fn by_identity(identity: &str, cancel: &Cancellation) -> Result<Source> {
+    let path = location(identity).ok_or_else(|| {
+        Error::Engine(format!(
+            "The file {} is not available; open the project that holds it",
+            short(identity)
+        ))
+    })?;
+    verified(&path, identity, cancel)
+}
+/// The length of the registered file holding `identity`, if it is there.
+pub fn registered_length(identity: &str) -> Option<u64> {
+    std::fs::metadata(location(identity)?).ok().map(|m| m.len())
+}
+fn short(identity: &str) -> &str {
+    let hash = identity.strip_prefix("sha256:").unwrap_or(identity);
+    &hash[..hash.len().min(12)]
+}
+
 pub(crate) fn load(path: &Path) -> Result<(Bytes, Stamp)> {
     let mut file = std::fs::File::open(path)?;
     let stamp = Stamp::of(&file.metadata()?);

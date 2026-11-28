@@ -135,6 +135,7 @@ mod tests {
             start: 0x4000,
             length: 32,
             file_offset: 0,
+            source: None,
             bytes: [words(&arm), words(&thumb)].concat().into(),
         }];
         program.regions[0].start = 0x4000;

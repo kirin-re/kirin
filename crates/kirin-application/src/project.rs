@@ -129,8 +129,35 @@ pub fn create_in(
     if embedded.is_none() {
         identity.primary_source = None;
     }
+    // Other files a raw import's regions read, chosen in the import wizard.
+    let others = program
+        .raw_image
+        .iter()
+        .flat_map(|raw| raw.other_sources())
+        .map(|id| {
+            let path = kirin_kuna::source::location(id)
+                .ok_or_else(|| format!("A region reads a file that is unavailable ({id})"))?;
+            let file = kirin_kuna::source::verified(&path, id, &cancel)
+                .map_err(|e| format!("{} changed: {e}", path.display()))?;
+            Ok((
+                SourceFile {
+                    id: id.to_owned(),
+                    name: file_name(&path),
+                    original_path: path.to_string_lossy().into_owned(),
+                    size: file.bytes.len() as u64,
+                },
+                file.bytes,
+            ))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let mut sources: Vec<(SourceFile, &[u8])> = embedded.into_iter().collect();
+    sources.extend(
+        others
+            .iter()
+            .map(|(file, bytes)| (file.clone(), &bytes[..])),
+    );
     let working = new_working_path(&dirs.working)?;
-    let mut store = Store::create(&working, embedded.as_slice(), &[identity])
+    let mut store = Store::create(&working, &sources, &[identity])
         .map_err(|e| format!("The project could not be created: {e}"))?;
     if let Some(raw) = &program.raw_image {
         let value = serde_json::json!({ "settings": raw });
@@ -143,6 +170,9 @@ pub fn create_in(
             .map_err(|e| e.to_string())?;
     }
     drop(store);
+    if let Some((path, file)) = &file {
+        kirin_kuna::source::register(&file.identity, path);
+    }
     Knowledge::open_working(&working)
 }
 
@@ -197,6 +227,10 @@ pub fn open_in(dirs: &Directories, file: &Path) -> Result<Opened, String> {
         let knowledge = Knowledge::open_working(&working)?;
         let store = Store::open(&working).map_err(|e| e.to_string())?;
         let source = locate(&store, &snapshot.sources, &primary, &dirs.unpacked)?;
+        // Every other embedded file too: memory regions may read any of them.
+        for other in snapshot.sources.iter().filter(|s| s.id != primary) {
+            locate(&store, &snapshot.sources, &other.id, &dirs.unpacked)?;
+        }
         let raw = match snapshot.extensions.get(RAW_IMPORT) {
             Some(data) => Some(
                 serde_json::from_value::<RawImage>(data.value["settings"].clone())
@@ -218,8 +252,19 @@ pub fn open_in(dirs: &Directories, file: &Path) -> Result<Opened, String> {
 }
 
 /// A path with `id`'s bytes: the original file if it still holds them, else
-/// a copy unpacked from the project (reused while it verifies).
+/// a copy unpacked from the project (reused while it verifies). Registered,
+/// so the engine and memory regions can read the file by its identity.
 fn locate(
+    store: &Store,
+    sources: &[SourceFile],
+    id: &str,
+    unpacked: &Path,
+) -> Result<PathBuf, String> {
+    let path = find(store, sources, id, unpacked)?;
+    kirin_kuna::source::register(id, &path);
+    Ok(path)
+}
+fn find(
     store: &Store,
     sources: &[SourceFile],
     id: &str,
@@ -263,6 +308,52 @@ fn locate(
     kirin_kuna::source::verify(&unpacked, id, &cancel)
         .map_err(|e| format!("The project's embedded source is damaged: {e}"))?;
     Ok(unpacked)
+}
+
+/// Identifies a file regions may read before a project holds it (the raw
+/// import wizard): its content identity, name and length. Registered, so the
+/// import can read it and the new project embeds it.
+pub fn identify(path: &Path) -> Result<SourceFile, String> {
+    let file = kirin_kuna::source::open(path, &kirin_kuna::Cancellation::default())
+        .map_err(|e| format!("{} could not be read: {e}", path.display()))?;
+    if file.bytes.is_empty() {
+        return Err(format!("{} is empty", path.display()));
+    }
+    kirin_kuna::source::register(&file.identity, path);
+    Ok(SourceFile {
+        id: file.identity,
+        name: file_name(path),
+        original_path: path.to_string_lossy().into_owned(),
+        size: file.bytes.len() as u64,
+    })
+}
+
+/// Embeds the file at `path` in the project, so memory regions can read it.
+/// Adding a file already embedded changes nothing.
+pub fn add_source(knowledge: &Knowledge, path: &Path) -> Result<(Knowledge, SourceFile), String> {
+    let cancel = kirin_kuna::Cancellation::default();
+    let file = kirin_kuna::source::open(path, &cancel)
+        .map_err(|e| format!("{} could not be read: {e}", path.display()))?;
+    if file.bytes.is_empty() {
+        return Err(format!("{} is empty", path.display()));
+    }
+    let source = SourceFile {
+        id: file.identity.clone(),
+        name: file_name(path),
+        original_path: path.to_string_lossy().into_owned(),
+        size: file.bytes.len() as u64,
+    };
+    if let Some(existing) = knowledge.sources().iter().find(|s| s.id == source.id) {
+        kirin_kuna::source::register(&existing.id, path);
+        return Ok((knowledge.clone(), existing.clone()));
+    }
+    let mut store = Store::open(knowledge.project_path()).map_err(|e| e.to_string())?;
+    store
+        .add_source(knowledge.revision(), &source, &file.bytes)
+        .map_err(|e| format!("The file could not be added: {e}"))?;
+    drop(store);
+    kirin_kuna::source::register(&source.id, path);
+    Ok((Knowledge::open_working(knowledge.project_path())?, source))
 }
 
 /// Writes the project to `file`, replacing it atomically.
@@ -415,5 +506,75 @@ mod tests {
             .unwrap()
             .count();
         assert_eq!(left, 0);
+    }
+
+    #[test]
+    fn regions_read_other_files_embedded_in_the_project() {
+        use crate::memory_layout::{Backing, Layout};
+        let dir = scratch();
+        let dirs = Directories {
+            working: dir.0.join("state"),
+            unpacked: dir.0.join("unpacked"),
+        };
+        let binary = dir.0.join("tool");
+        let program = imported(&binary);
+        let rom = dir.0.join("rom.bin");
+        std::fs::write(&rom, b"ROM-CONTENTS").unwrap();
+        let created = create_in(&dirs, &program, Some(&binary)).unwrap();
+        let (added, file) = add_source(&created, &rom).unwrap();
+        assert!(
+            added.revision() > created.revision(),
+            "adding a file is a change"
+        );
+        assert_eq!(file.name, "rom.bin");
+        assert_eq!(added.sources().len(), 2);
+        // Adding it again changes nothing.
+        let (again, same) = add_source(&added, &rom).unwrap();
+        assert_eq!(
+            (again.revision(), same.id.clone()),
+            (added.revision(), file.id.clone())
+        );
+
+        // A region backed by the second file reads its bytes.
+        let mut layout = Layout::from_program(&program);
+        let block = &mut layout.blocks[0];
+        block.length = block.length.max(4);
+        block.backing = Backing::File {
+            source: Some(file.id.clone()),
+            offset: 4,
+            initialized: 4,
+        };
+        let edited = added
+            .edit_memory_layout(
+                added.revision(),
+                &program,
+                Some(&binary),
+                Some(layout.clone()),
+            )
+            .unwrap();
+        let mapped = layout.apply(&program, Some(&binary)).unwrap();
+        let memory = &mapped.memory[0];
+        assert_eq!(memory.bytes.as_ref(), b"CONT");
+        assert_eq!(memory.source.as_deref(), Some(file.id.as_str()));
+        // The layout survives a round trip through the editor's model.
+        assert_eq!(
+            Layout::from_program(&mapped).blocks[0].backing,
+            layout.blocks[0].backing
+        );
+
+        // Saved and reopened without the original: the copy is unpacked.
+        let saved = dir.0.join("fw.kirin");
+        save(&edited, &saved).unwrap();
+        discard(&edited);
+        std::fs::remove_file(&rom).unwrap();
+        let opened = open_in(&dirs, &saved).unwrap();
+        let location = kirin_kuna::source::location(&file.id).unwrap();
+        assert!(location.starts_with(&dirs.unpacked));
+        assert_eq!(std::fs::read(&location).unwrap(), b"ROM-CONTENTS");
+        let layout = opened.knowledge.memory_layout(&program).unwrap().unwrap();
+        let mapped = layout.apply(&program, Some(&binary)).unwrap();
+        assert_eq!(mapped.memory[0].bytes.as_ref(), b"CONT");
+        discard(&opened.knowledge);
+        assert!(add_source(&opened.knowledge, &dir.0.join("missing")).is_err());
     }
 }

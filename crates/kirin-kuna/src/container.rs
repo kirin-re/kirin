@@ -54,7 +54,7 @@ pub(crate) fn raw_input(
         .target_settings()
         .map_err(|e| Error::Unsupported(e.into()))?;
     let length = std::fs::metadata(source)?.len();
-    raw.validate(length)
+    raw.validate_with(length, &crate::source::registered_length)
         .map_err(|e| Error::Unsupported(e.into()))?;
     let plan = Plan::new(raw, length)?;
     let hash = image
@@ -65,11 +65,12 @@ pub(crate) fn raw_input(
     let path = directory.join(format!("{hash}.elf"));
     if !plan.matches(&path) {
         let source = crate::source::verified(source, &raw.source_identity, cancel)?;
+        let others = crate::raw_image::other_files(raw)?;
         std::fs::create_dir_all(&directory)?;
         let mut file = tempfile::NamedTempFile::new_in(&directory)?;
         {
             let mut out = std::io::BufWriter::new(file.as_file_mut());
-            plan.write(&source.bytes, &mut out)?;
+            plan.write(&source.bytes, &others, &mut out)?;
             out.flush()?;
         }
         if cancel.is_cancelled() {
@@ -182,6 +183,10 @@ impl Plan {
             if wide { (64, 56, 64) } else { (52, 32, 40) };
         let mut regions = raw.mapped_regions(length);
         regions.sort_by_key(|r| r.start(raw.base));
+        // Absent means the imported file, however the region names it.
+        for region in &mut regions {
+            region.source = region.other_source(raw).map(str::to_owned);
+        }
         let mut names = vec![0u8];
         let mut name = |text: &str| {
             let at = names.len() as u32;
@@ -396,7 +401,14 @@ impl Plan {
         out.buffer
     }
 
-    fn write(&self, source: &[u8], out: &mut impl Write) -> Result<()> {
+    /// Writes the container: `primary` is the imported file, `others` every
+    /// other file a region reads.
+    fn write(
+        &self,
+        primary: &[u8],
+        others: &std::collections::BTreeMap<String, kirin_domain::bytes::Bytes>,
+        out: &mut impl Write,
+    ) -> Result<()> {
         let mut written = 0u64;
         let mut emit = |out: &mut dyn Write, bytes: &[u8], at: u64| -> Result<()> {
             if at < written {
@@ -414,6 +426,12 @@ impl Plan {
             let end = start
                 + usize::try_from(segment.region.file_length())
                     .map_err(|_| Error::Unsupported("Region exceeds this platform".into()))?;
+            let source: &[u8] = match &segment.region.source {
+                None => primary,
+                Some(id) => others.get(id).ok_or_else(|| {
+                    Error::Protocol("A region reads a file that is unavailable".into())
+                })?,
+            };
             let bytes = source
                 .get(start..end)
                 .ok_or_else(|| Error::Protocol("Region lies outside the file".into()))?;
@@ -538,12 +556,13 @@ mod tests {
             executable,
             address: None,
             initialized: None,
+            source: None,
         }
     }
     fn build(raw: &RawImage, source: &[u8]) -> Vec<u8> {
         let plan = Plan::new(raw, source.len() as u64).unwrap();
         let mut out = Vec::new();
-        plan.write(source, &mut out).unwrap();
+        plan.write(source, &Default::default(), &mut out).unwrap();
         assert_eq!(out.len() as u64, plan.length);
         out
     }
@@ -563,6 +582,7 @@ mod tests {
                     RawRegion {
                         address: Some(0x2_0000),
                         initialized: Some(0x8),
+                        source: None,
                         ..region("data", 0x30, 0x100, false)
                     },
                 ],
@@ -627,5 +647,36 @@ mod tests {
         std::fs::write(&source_path, [0xc3u8; 0x20]).unwrap();
         std::fs::remove_file(&again.path).unwrap();
         assert!(raw_input(&source_path, &raw, &image, &Cancellation::default()).is_err());
+    }
+
+    #[test]
+    fn regions_read_bytes_from_their_own_files() {
+        let primary: Vec<u8> = (0..0x20).collect();
+        let second = vec![0xaa_u8; 0x10];
+        let mut other = region("rom", 4, 8, false);
+        other.address = Some(0x9000);
+        other.source = Some("sha256:second".into());
+        let mut raw = raw(
+            "x86:LE:32:default:gcc",
+            None,
+            vec![region("code", 0, 0x20, true), other],
+        );
+        raw.source_identity = "sha256:primary".into();
+        let plan = Plan::new(&raw, primary.len() as u64).unwrap();
+        let mut missing = Vec::new();
+        assert!(
+            plan.write(&primary, &Default::default(), &mut missing)
+                .is_err()
+        );
+        let others = [("sha256:second".to_owned(), second.clone().into())].into();
+        let mut out = Vec::new();
+        plan.write(&primary, &others, &mut out).unwrap();
+        let file = object::File::parse(&*out).unwrap();
+        use object::{Object, ObjectSection};
+        let rom = file.section_by_name("rom").unwrap();
+        assert_eq!(rom.address(), 0x9000);
+        assert_eq!(rom.data().unwrap(), &second[4..12]);
+        let code = file.section_by_name("code").unwrap();
+        assert_eq!(code.data().unwrap(), &primary[..]);
     }
 }

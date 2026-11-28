@@ -1,7 +1,7 @@
 //! Memory regions window: project edits compose over immutable loader facts.
 use crate::{
     knowledge_ui, panel_hub,
-    region_editor::{Options, RegionEditor, RegionEvent},
+    region_editor::{FileChoice, Options, RegionEditor, RegionEvent},
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
@@ -96,8 +96,13 @@ pub fn open(context: ProgramContext, source: Option<PathBuf>, edit: bool, cx: &m
                         RegionEvent::Commit(layout) => {
                             this.commit(Some(layout.clone()), window, cx)
                         }
+                        RegionEvent::AddFile => this.add_file(window, cx),
                     },
                 );
+                if let Some(document) = knowledge_ui::snapshot(&image, cx) {
+                    let files = files(&document, &context.program);
+                    editor.update(cx, |editor, cx| editor.set_files(files, None, window, cx));
+                }
                 if edit {
                     editor.update(cx, |editor, cx| {
                         editor.reveal(&primary, address, true, window, cx)
@@ -137,7 +142,103 @@ struct Manager {
     revision: u64,
     _subscription: Subscription,
 }
+/// The files regions can read: the program's own, then the others the
+/// project embeds.
+fn files(
+    document: &kirin_application::knowledge::Knowledge,
+    program: &kirin_domain::program::Program,
+) -> Vec<FileChoice> {
+    let primary = program.source_identity();
+    let own = document
+        .sources()
+        .iter()
+        .find(|source| source.id == primary)
+        .map_or_else(|| program.name.clone(), |source| source.name.clone());
+    let mut files = vec![FileChoice {
+        id: None,
+        name: format!("{own} (program)"),
+    }];
+    files.extend(
+        document
+            .sources()
+            .iter()
+            .filter(|source| source.id != primary)
+            .map(|source| FileChoice {
+                id: Some(source.id.clone()),
+                name: source.name.clone(),
+            }),
+    );
+    files
+}
 impl Manager {
+    /// Asks for a file and embeds it in the project, then offers it.
+    fn add_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy || !knowledge_ui::ready(&self.image, cx) {
+            return;
+        }
+        let selection = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Add file".into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = selection.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let _ = this.update_in(cx, |this, window, cx| this.embed(path, window, cx));
+        })
+        .detach();
+    }
+    fn embed(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(document) = knowledge_ui::snapshot(&self.image, cx) else {
+            return;
+        };
+        if self.busy || !knowledge_ui::ready(&self.image, cx) {
+            return;
+        }
+        self.busy = true;
+        let image = self.image.clone();
+        let before = document.revision();
+        panel_hub::hub(cx).update(cx, |hub, cx| {
+            hub.knowledge.get_mut(&image).unwrap().busy = true;
+            cx.notify();
+        });
+        let work = cx
+            .background_executor()
+            .spawn(async move { kirin_application::project::add_source(&document, &path) });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = work.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.busy = false;
+                let (document, added) = match result {
+                    Ok(done) => done,
+                    Err(error) => {
+                        knowledge_ui::finish(&image, Err(error.clone()), false, cx);
+                        this.editor
+                            .update(cx, |editor, cx| editor.show_error(Some(error), cx));
+                        return;
+                    }
+                };
+                let files = files(&document, &this.context.program);
+                // Adding a file is not a layout change the form must reload for.
+                if this.revision == before {
+                    this.revision = document.revision();
+                }
+                knowledge_ui::finish(&image, Ok(document), false, cx);
+                this.editor.update(cx, |editor, cx| {
+                    editor.show_error(None, cx);
+                    editor.set_files(files, Some(added.id), window, cx)
+                });
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
     fn source_open(&self, cx: &App) -> bool {
         panel_hub::hub(cx)
             .read(cx)

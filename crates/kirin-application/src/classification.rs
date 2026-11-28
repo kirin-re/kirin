@@ -372,6 +372,7 @@ mod tests {
                 start,
                 length: bytes.len() as u64,
                 file_offset: 0,
+                source: None,
                 bytes: bytes.into(),
             })
             .collect();
@@ -706,6 +707,7 @@ mod tests {
             start: 0x2000,
             length: 0x40,
             file_offset: 0,
+            source: None,
             bytes: rodata.into(),
         });
         (program, knowledge, database)

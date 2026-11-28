@@ -113,4 +113,67 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
         .run_raw(&reloaded.source, &second)
         .unwrap();
     assert_ne!(other.program.image, opened.program.image);
+
+    // A second file backs a region of the same import.
+    let rom = root.join("rom.bin");
+    std::fs::write(&rom, [0x90, 0xb8, 7, 0, 0, 0, 0xc3]).unwrap();
+    let rom_file = project::identify(&rom).unwrap();
+    let mut two = settings.clone();
+    two.regions = vec![
+        kirin_domain::raw_image::RawRegion {
+            name: "code".into(),
+            offset: 0,
+            length: 6,
+            readable: true,
+            writable: false,
+            executable: true,
+            address: None,
+            initialized: None,
+            source: None,
+        },
+        kirin_domain::raw_image::RawRegion {
+            name: "rom".into(),
+            offset: 1,
+            length: 6,
+            readable: true,
+            writable: false,
+            executable: true,
+            address: Some(0x9000),
+            initialized: None,
+            source: Some(rom_file.id.clone()),
+        },
+    ];
+    let both = OpenRequest::default()
+        .run_raw(&reloaded.source, &two)
+        .unwrap();
+    assert_ne!(both.program.image, opened.program.image);
+    let block = both
+        .program
+        .memory
+        .iter()
+        .find(|block| block.start == 0x9000)
+        .unwrap();
+    assert_eq!(block.bytes.as_ref(), [0xb8, 7, 0, 0, 0, 0xc3]);
+    assert_eq!(block.source.as_deref(), Some(rom_file.id.as_str()));
+    // The project embeds both files and reopens without either original.
+    let knowledge = project::create(&both.program, Some(&reloaded.source)).unwrap();
+    assert_eq!(knowledge.sources().len(), 2);
+    let file = root.join("two.kirin");
+    project::save(&knowledge, &file).unwrap();
+    project::discard(&knowledge);
+    std::fs::remove_file(&rom).unwrap();
+    std::fs::remove_dir_all(root.join("cache")).unwrap();
+    let again = project::open(&file).unwrap();
+    let rerun = OpenRequest::default()
+        .run_raw(&again.source, again.raw.as_ref().unwrap())
+        .unwrap();
+    assert_eq!(rerun.program.image, both.program.image);
+    let block = rerun
+        .program
+        .memory
+        .iter()
+        .find(|block| block.start == 0x9000)
+        .unwrap();
+    assert_eq!(block.bytes.as_ref(), [0xb8, 7, 0, 0, 0, 0xc3]);
+    project::discard(&again.knowledge);
 }

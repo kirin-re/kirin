@@ -37,6 +37,11 @@ pub struct RawRegion {
     /// Absent, the whole region comes from the file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub initialized: Option<u64>,
+    /// The file `offset` points into: absent for the imported file, else
+    /// another file's content identity (`sha256:<hex>`). Part of the image's
+    /// identity, so the same layout over different files never collides.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 impl RawRegion {
@@ -47,6 +52,12 @@ impl RawRegion {
     /// Bytes this region reads from the file.
     pub fn file_length(&self) -> u64 {
         self.initialized.unwrap_or(self.length)
+    }
+    /// The other file this region reads, if not the imported one.
+    pub fn other_source<'a>(&'a self, raw: &RawImage) -> Option<&'a str> {
+        self.source
+            .as_deref()
+            .filter(|source| *source != raw.source_identity)
     }
 }
 
@@ -65,6 +76,7 @@ impl RawImage {
             executable: true,
             address: None,
             initialized: None,
+            source: None,
         }]
     }
 }
@@ -250,7 +262,29 @@ impl RawImage {
         let (target, _) = self.target_settings().ok()?;
         target.split(':').nth(2)?.parse().ok()
     }
+    /// Files other than the imported one that regions read, in order.
+    pub fn other_sources(&self) -> Vec<&str> {
+        let mut sources: Vec<&str> = self
+            .regions
+            .iter()
+            .filter_map(|region| region.other_source(self))
+            .collect();
+        sources.sort_unstable();
+        sources.dedup();
+        sources
+    }
+    /// Checks the image against the imported file's length, for an image
+    /// that reads no other file.
     pub fn validate(&self, length: u64) -> Result<(), &'static str> {
+        self.validate_with(length, &|_| None)
+    }
+    /// Checks the image; `lengths` gives each other file's length, or `None`
+    /// when that file is unavailable.
+    pub fn validate_with(
+        &self,
+        length: u64,
+        lengths: &dyn Fn(&str) -> Option<u64>,
+    ) -> Result<(), &'static str> {
         let (language, _) = self.target_settings()?;
         if length == 0 {
             return Err("The file is empty");
@@ -286,10 +320,17 @@ impl RawImage {
             if region.file_length() > region.length {
                 return Err("A region cannot read more bytes from the file than it holds");
             }
+            let file = match region.other_source(self) {
+                None => length,
+                Some(source) if region.file_length() == 0 => lengths(source).unwrap_or(0),
+                Some(source) => {
+                    lengths(source).ok_or("A region reads a file that is unavailable")?
+                }
+            };
             if region
                 .offset
                 .checked_add(region.file_length())
-                .is_none_or(|end| end > length)
+                .is_none_or(|end| end > file)
             {
                 return Err("Region bytes must lie within the file");
             }
@@ -328,6 +369,51 @@ impl RawImage {
 mod tests {
     use super::*;
     #[test]
+    fn regions_from_other_files_are_checked_against_those_files() {
+        let region = |name: &str, length, address, source: Option<&str>| RawRegion {
+            name: name.into(),
+            offset: 0,
+            length,
+            readable: true,
+            writable: false,
+            executable: source.is_none(),
+            address,
+            initialized: None,
+            source: source.map(str::to_owned),
+        };
+        let mut raw = RawImage {
+            target: "x86:LE:64:default:gcc".into(),
+            isa: None,
+            base: 0x1000,
+            entry: 0x1000,
+            block_name: "code".into(),
+            writable: false,
+            source_identity: "sha256:own".into(),
+            regions: vec![
+                region("code", 0x10, None, None),
+                region("rom", 0x40, Some(0x9000), Some("sha256:rom")),
+            ],
+        };
+        assert_eq!(raw.other_sources(), ["sha256:rom"]);
+        assert_eq!(
+            raw.validate(0x10),
+            Err("A region reads a file that is unavailable")
+        );
+        let lengths = |length| move |id: &str| (id == "sha256:rom").then_some(length);
+        assert!(raw.validate_with(0x10, &lengths(0x40)).is_ok());
+        assert_eq!(
+            raw.validate_with(0x10, &lengths(0x3f)),
+            Err("Region bytes must lie within the file")
+        );
+        // Naming the imported file is the same as naming none.
+        raw.regions[1].source = Some("sha256:own".into());
+        assert!(raw.other_sources().is_empty());
+        assert_eq!(
+            raw.validate(0x10),
+            Err("Region bytes must lie within the file")
+        );
+    }
+    #[test]
     fn regions_place_file_bytes_freely_and_legacy_imports_map_one() {
         let region = |name: &str, offset, length| RawRegion {
             name: name.into(),
@@ -338,6 +424,7 @@ mod tests {
             executable: offset == 0,
             address: None,
             initialized: None,
+            source: None,
         };
         let mut raw = RawImage {
             target: "x86:LE:64:default:gcc".into(),
@@ -370,6 +457,7 @@ mod tests {
         raw.regions[1] = RawRegion {
             address: Some(0x2000_0000),
             initialized: Some(0),
+            source: None,
             writable: true,
             ..region("ram", 0, 0x1000)
         };

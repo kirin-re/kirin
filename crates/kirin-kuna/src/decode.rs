@@ -1472,6 +1472,7 @@ mod tests {
             start: 0x1000,
             length: 0x80,
             file_offset: 0,
+            source: None,
             // Entries 4 and 6: 0x1004 + 2 * entry.
             bytes: [vec![0; 4], vec![4, 0, 6, 0], vec![0; 0x78]]
                 .concat()

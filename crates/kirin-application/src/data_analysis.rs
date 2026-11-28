@@ -677,12 +677,14 @@ mod tests {
                 start: 0x1000,
                 length: 0x80,
                 file_offset: 0,
+                source: None,
                 bytes: vec![0x90; 0x80].into(),
             },
             MemoryBlock {
                 start: 0x2000,
                 length: 0x80,
                 file_offset: 0x80,
+                source: None,
                 bytes: bytes.into(),
             },
         ];
@@ -852,6 +854,7 @@ mod tests {
             start: 0x2000,
             length: 0x40,
             file_offset: 0,
+            source: None,
             bytes: bytes.into(),
         }];
         let found: Vec<_> = scan_strings(&program)

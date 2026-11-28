@@ -90,6 +90,7 @@ fn raw_images_type_data_from_instruction_references() {
                 executable: true,
                 address: None,
                 initialized: None,
+                source: None,
             },
             kirin_domain::raw_image::RawRegion {
                 name: "rodata".into(),
@@ -100,6 +101,7 @@ fn raw_images_type_data_from_instruction_references() {
                 executable: false,
                 address: None,
                 initialized: None,
+                source: None,
             },
         ],
     };

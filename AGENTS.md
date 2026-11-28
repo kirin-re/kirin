@@ -113,9 +113,22 @@ project edits a private working copy under `$XDG_STATE_HOME/kirin/working`
 (`kirin_application::project`), so edits and undo history are durable at once
 while the project file changes only on Save (`Store::save_to`, atomic `VACUUM
 INTO`). The file embeds every backing file in the `sources` table
-(content-addressed, deduplicated; a project may hold several, and memory
-regions will name theirs). The engine reads the original file while it still
-hashes the same, else a copy unpacked to `$XDG_CACHE_HOME/kirin/sources`.
+(content-addressed, deduplicated; a project may hold several). The engine
+reads the original file while it still hashes the same, else a copy unpacked
+to `$XDG_CACHE_HOME/kirin/sources`. Every embedded file is registered by
+identity (`kirin_kuna::source::register`/`by_identity`) when a project opens
+or a file is added, so anything can read a file by its hash.
+
+Memory regions may read any embedded file. `MemoryBlock::source`,
+`RawRegion::source` and `memory_layout::Backing::File::source` name the file
+by identity; absent means the program's own file (keep that the default so
+plain layouts are unchanged). A raw image's identity hashes its settings, so
+the files its regions read are part of it. The raw-import ELF wrapper and
+`raw_image::inspect` read each region from its own file. The region editor's
+File choice and Add file… embed files (`project::add_source`; the import
+wizard uses `project::identify`, and `project::create` embeds what the
+import's regions read). Remapping an object's region to another file excludes
+that range from native analysis, like any other remapping.
 Desktop project state (file, saved revision, modified) is `knowledge_ui::State`
 keyed by image; `project_ui.rs` holds the commands and prompts. Session restore
 reopens saved projects only. The old hidden per-binary projects under

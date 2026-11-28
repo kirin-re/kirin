@@ -35,6 +35,10 @@ pub struct MemoryBlock {
     pub start: u64,
     pub length: u64,
     pub file_offset: u64,
+    /// The file `file_offset` points into: absent for the program's primary
+    /// source, else another file's content identity (`sha256:<hex>`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
     /// Usually a zero-copy window into the mapped source file.
     pub bytes: crate::bytes::Bytes,
 }
@@ -1486,6 +1490,7 @@ mod tests {
             start: 0x1000,
             length: 0x80,
             file_offset: 0,
+            source: None,
             bytes: bytes.into(),
         }];
         let mut listing = program.listing().unwrap();
@@ -1755,6 +1760,7 @@ mod tests {
                 start: 0x100000,
                 length: length as u64,
                 file_offset: 0,
+                source: None,
                 bytes: bytes.clone().into(),
             });
             program.regions.push(Region {
@@ -1844,6 +1850,7 @@ mod tests {
             start: 0x1000,
             length: 0x80,
             file_offset: 0x200,
+            source: None,
             bytes: vec![0xaa, 0xbb].into(),
         }];
         assert!(program.listing().is_ok());
@@ -1968,6 +1975,7 @@ mod tests {
             start: 0x1000,
             length: 0x80,
             file_offset: 0,
+            source: None,
             bytes: vec![0x90; 0x80].into(),
         });
         // Listing accepts unordered metadata and resolves it in address order.
@@ -2029,6 +2037,7 @@ mod tests {
             start: 0x1000,
             length: 1 << 40,
             file_offset: 0,
+            source: None,
             bytes: vec![1; 16].into(),
         }];
         let mut listing = program.listing().unwrap();

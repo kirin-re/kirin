@@ -58,6 +58,7 @@ pub fn inspect(path: &Path, bytes: &Bytes) -> Result<(Program, u64)> {
                 start: segment.address(),
                 length: segment.size(),
                 file_offset: segment.file_range().0,
+                source: None,
                 bytes: bytes
                     .slice(offset..offset + initialized)
                     .ok_or_else(|| Error::Unsupported("Invalid segment bytes".into()))?,
