@@ -96,6 +96,10 @@ speculative multi-backend abstraction.
 
 ## Storage, identity and history
 
+Kirin is prerelease software. Do not add migration or compatibility code
+for earlier project, cache, layout or preference formats: raise the version
+and reject older files with a clear message instead.
+
 Projects are SQLite `.kirin` files. The user explicitly rejected a JSON project
 format and did not request migration from the discarded format. Separate cache,
 workspace-layout, preferences and recent-file JSON are not the project database.

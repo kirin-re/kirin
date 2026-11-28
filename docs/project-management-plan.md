@@ -1,0 +1,105 @@
+# Project management plan
+
+Status: accepted (2026-11-28); opening and importing are separate commands. Replaces the hidden, autosaved per-binary
+projects under `$XDG_DATA_HOME/kirin/projects/<hash>.kirin`, which are
+ignored from now on (not read, moved or deleted).
+
+## Decisions
+
+- **Explicit save.** Importing a binary creates an *untitled* project.
+  Edits mark it modified; Save / Save As write a `.kirin` file the user
+  chooses; closing or quitting with unsaved changes asks Save / Don't Save /
+  Cancel.
+- **Sources are embedded.** A project file contains the bytes of every file
+  it uses, so it opens anywhere on its own. Original paths are remembered as
+  hints only.
+- **Several file backings per project.** One program (one interpretation:
+  processor, base, regions) per project for now, but storage, identities and
+  APIs assume a project holds a *set* of sources and that memory regions
+  name the source they are backed by.
+
+## Storage (project schema 2)
+
+```sql
+CREATE TABLE sources (
+    id TEXT PRIMARY KEY,            -- "sha256:<hex>" of the bytes
+    name TEXT NOT NULL,             -- display name ("wine64", "boot.bin")
+    original_path TEXT NOT NULL,    -- hint for relinking; may be stale
+    size INTEGER NOT NULL,
+    bytes BLOB NOT NULL
+) STRICT;
+-- images gain: primary_source TEXT NOT NULL REFERENCES sources(id)
+```
+
+- Sources are content-addressed and deduplicated: adding the same bytes
+  twice is one row. Identity is the hash, never the path.
+- The program's loader interpretation keeps referring to its primary source.
+  Memory-layout backings become `Backing::File { source, offset,
+  initialized }`; `source` is optional in stored JSON and defaults to the
+  primary source, so today's layouts stay valid. Adding a second file to a
+  project is "add source" plus regions that name it; nothing else in the
+  schema changes.
+- Engine access: Kuna needs a path. Each source is used from its original
+  path when that file still hashes the same, otherwise materialized once to
+  `$XDG_CACHE_HOME/kirin/sources/<hash>` (atomic write, verified). The raw
+  container generator (`kirin-kuna/src/container.rs`) already assembles an
+  ELF from regions; with several sources it reads each region's bytes from
+  its own source.
+- The analysis cache stays outside the project (derived, rebuildable, keyed
+  by image identity). Workspace layout stays in the session file.
+- Schema 1 files are refused with a clear message, unchanged on disk. No
+  migration: Kirin is prerelease (see AGENTS.md).
+
+## Working copy and saving
+
+- Every open project has a private working database,
+  `$XDG_STATE_HOME/kirin/working/<random>.kirin`. Edits, undo and redo
+  commit there immediately, exactly as today, so a crash loses nothing.
+- **Save** writes the working copy to the project file atomically
+  (`VACUUM INTO` a temporary file beside the target, fsync, rename). Untitled
+  projects go through Save As.
+- **Modified** means the working revision differs from the revision last
+  saved or opened. Shown as `•` on program tabs and in the window title.
+- The working copy is deleted when its project is closed (saved or
+  discarded). A leftover working copy at startup means a crash: the welcome
+  screen offers *Recover unsaved work* (open it as modified, or discard).
+  An index file beside the working copies records each one's project path
+  and display name.
+
+## Flow
+
+| Action | Behavior |
+| --- | --- |
+| **Open project… (Ctrl+O)** | Opens a `.kirin` project, as saved. Only project files are offered. |
+| **Import binary… (Ctrl+I)** | Imports a binary into a new untitled project (headerless files go through the raw-import wizard). Never opens a project file. |
+| **Import as raw binary…** | Unchanged entry point; result is an untitled project. |
+| **Save (Ctrl+S)** / **Save As… (Ctrl+Shift+S)** | Act on the active program view's project. |
+| **Close project** | Closes every view of that project after the unsaved-changes prompt. Closing its last program view does the same. |
+| **Quit / window close** | One prompt listing every modified project. |
+| **Recent** | Lists saved projects (by project name, with the source name as detail) and untitled imports (reopening imports again, fresh). Raw imports keep their interpretation label. |
+| **Session restore** | Restores views of saved projects; untitled ones were either saved or discarded at quit. |
+
+Opening a project or binary whose program is already open focuses the
+existing project instead of opening a second copy (panels and knowledge are
+keyed by image identity; keying them by project is a later step if two
+projects of one binary must be open at once).
+
+## Phases
+
+1. `kirin-project`: schema 2 with `sources`; create with sources, add and
+   read sources, atomic save-to; tests for dedup, atomic save and schema 1
+   refusal.
+2. `kirin-application::project`: working copies, create from import, open
+   from file, save, modified state, source materialization, recovery index.
+   `Knowledge` is given its working path; `Knowledge::storage_path` and the
+   hidden-project fallbacks in `open.rs` go away. Raw-import settings move
+   from the `kirin.raw-import` extension lookup by hidden path to the
+   project itself.
+3. `kirin-desktop`: Open project…, Import binary…, Save, Save As, Close
+   project commands and
+   bindings; modified markers; prompts on closing a last view, Quit and
+   window close; recent entries; session restore; welcome screen.
+4. Recovery of leftover working copies on the welcome screen.
+5. Docs (AGENTS.md storage section, ui-specification, status), fakeland
+   checks of import → edit → save → reopen, discard, crash recovery and a
+   moved original binary.
