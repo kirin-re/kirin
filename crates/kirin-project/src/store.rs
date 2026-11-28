@@ -265,7 +265,7 @@ impl Store {
     pub fn snapshot(&self) -> Result<Project> {
         let tx = self.connection.unchecked_transaction()?;
         let (revision, cursor) = meta(&tx)?;
-        let images=tx.prepare("SELECT id,original_path,sha256,processor,processor_version,abi,primary_source FROM images ORDER BY id")?.query_map([],|r|Ok(ImageIdentity {id:r.get(0)?,original_path:r.get(1)?,sha256:r.get(2)?,processor:r.get(3)?,processor_version:r.get(4)?,abi:r.get(5)?,primary_source:r.get(6)?}))?.collect::<std::result::Result<Vec<_>,_>>()?;
+        let images=tx.prepare("SELECT id,original_path,sha256,processor,processor_version,abi,primary_source FROM images ORDER BY rowid")?.query_map([],|r|Ok(ImageIdentity {id:r.get(0)?,original_path:r.get(1)?,sha256:r.get(2)?,processor:r.get(3)?,processor_version:r.get(4)?,abi:r.get(5)?,primary_source:r.get(6)?}))?.collect::<std::result::Result<Vec<_>,_>>()?;
         let sources = sources(&tx)?;
         let assertions=tx.prepare("SELECT image,address_space,address,property,value,origin_kind,origin_source FROM assertions ORDER BY image,address_space,address,property")?.query_map([],|r|Ok((read_key(r,0)?, read_assertion(r,4)?.ok_or(rusqlite::Error::InvalidQuery)?)))?.collect::<std::result::Result<Vec<_>,_>>()?;
         let ids = tx
@@ -326,6 +326,47 @@ impl Store {
             return Ok(revision);
         }
         insert_source(&tx, source, bytes)?;
+        let next = advance(&tx, revision, cursor)?;
+        tx.commit()?;
+        Ok(next)
+    }
+    /// Adds a program to the project in one step: its image, the file it
+    /// reads when the project does not hold it yet, and an extension
+    /// payload describing it. Adding an image already present is refused.
+    pub fn add_image(
+        &mut self,
+        expected: u64,
+        image: &ImageIdentity,
+        source: Option<(&SourceFile, &[u8])>,
+        extension: Option<(&str, &ExtensionData)>,
+    ) -> Result<u64> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (revision, cursor) = meta(&tx)?;
+        check_revision(revision, expected)?;
+        if let Some((source, bytes)) = source
+            && !sources(&tx)?.iter().any(|s| s.id == source.id)
+        {
+            insert_source(&tx, source, bytes)?;
+        }
+        tx.execute(
+            "INSERT INTO images VALUES(?1,?2,?3,?4,?5,?6,?7)",
+            params![
+                image.id,
+                image.original_path,
+                image.sha256,
+                image.processor,
+                image.processor_version,
+                image.abi,
+                image.primary_source
+            ],
+        )?;
+        if let Some((namespace, data)) = extension {
+            let payload =
+                serde_json::to_string(&data.value).map_err(|e| Error::Invalid(e.to_string()))?;
+            tx.execute("INSERT INTO extension_data VALUES(?1,?2,?3) ON CONFLICT(namespace) DO UPDATE SET schema_version=excluded.schema_version,payload=excluded.payload",params![namespace,data.schema,payload])?;
+        }
         let next = advance(&tx, revision, cursor)?;
         tx.commit()?;
         Ok(next)

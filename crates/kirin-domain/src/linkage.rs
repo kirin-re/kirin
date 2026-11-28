@@ -27,6 +27,11 @@ pub struct Import {
     /// table slot), when known.
     #[serde(default)]
     pub slot: Option<u64>,
+    /// Where references to it point when the image gives it an address but
+    /// no bytes: a relocatable object's external symbols, which the engine
+    /// places after the object's sections.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

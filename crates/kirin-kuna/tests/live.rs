@@ -676,3 +676,130 @@ fn user_types_are_accepted_and_name_fields() {
         .unwrap();
     assert_eq!(refused.rejected.len(), 1);
 }
+
+/// Two C objects in a static library, one name twice.
+fn archive() -> (Fixture, PathBuf) {
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("kirin-archive-{}-{unique}", std::process::id()));
+    std::fs::create_dir_all(dir.join("a")).unwrap();
+    std::fs::create_dir_all(dir.join("b")).unwrap();
+    let fixture = Fixture(dir.clone());
+    std::fs::write(
+        dir.join("a/util.c"),
+        "extern int puts(const char *);\nint counter = 7;\nint greet(int n) { puts(\"hello from util\"); return n + counter; }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("b/util.c"),
+        "int twice(int n) { return n * 2; }\nint big(int n) { return twice(n) + 1; }\n",
+    )
+    .unwrap();
+    for part in ["a", "b"] {
+        let status = Command::new("cc")
+            .args(["-c", "-O1", "-fno-asynchronous-unwind-tables"])
+            .arg(dir.join(part).join("util.c"))
+            .arg("-o")
+            .arg(dir.join(part).join("util.o"))
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+    let library = dir.join("libdemo.a");
+    let status = Command::new("ar")
+        .current_dir(&dir)
+        .args(["q", "libdemo.a", "a/util.o", "b/util.o"])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    (fixture, library)
+}
+
+#[test]
+#[ignore = "requires the pinned Kuna executable and an x86-64 C toolchain"]
+fn archive_members_load_in_the_engine_layout_with_relocated_bytes() {
+    let (fixture, library) = archive();
+    let engine = Kuna::discover();
+    let cancel = Cancellation::default();
+    let members = engine.archive_members(&library, &cancel).unwrap();
+    let selectors: Vec<_> = members.iter().map(|m| m.selector.as_str()).collect();
+    assert_eq!(selectors, ["util.o#1", "util.o#2"]);
+    assert!(members.iter().all(|m| m.object));
+
+    let first = engine
+        .analyze_member(&library, "util.o#1", &cancel)
+        .unwrap();
+    let program = &first.program;
+    let member = program.member.as_ref().unwrap();
+    assert_eq!(member.selector, "util.o#1");
+    assert_eq!(
+        program.source_identity(),
+        Kuna::image_identity(&library).unwrap()
+    );
+    assert_eq!(
+        program.image,
+        Kuna::member_identity(&library, "util.o#1").unwrap()
+    );
+    let greet = program
+        .functions
+        .iter()
+        .find(|f| f.name == "greet")
+        .unwrap();
+    // The external is placed by the engine and named by its import.
+    let puts = program
+        .linkage
+        .imports
+        .iter()
+        .find(|i| i.name == "puts")
+        .unwrap();
+    let target = puts.address.expect("external address");
+    assert!(target > greet.end);
+    // The call's relocated displacement reaches the external.
+    let (decoded, _) = engine
+        .decode_range(&library, program, greet.start..greet.end, &cancel)
+        .unwrap();
+    let calls: Vec<_> = decoded
+        .instructions
+        .iter()
+        .filter(|i| &*i.mnemonic == "CALL")
+        .map(|i| i.target)
+        .collect();
+    assert!(calls.contains(&Some(target)), "{calls:x?}");
+    // Data symbols and exports are at their section's place.
+    assert!(program.evidence.symbols.iter().any(|s| s.name == "counter"));
+    assert!(
+        program
+            .linkage
+            .exports
+            .iter()
+            .any(|e| e.name == "greet" && e.address == greet.start)
+    );
+    // Decompiling goes through the member.
+    let code = engine
+        .decompile(&library, program, greet.start, &cancel)
+        .unwrap();
+    assert!(code.code.contains("puts"), "{}", code.code);
+    // Restoring reads the same relocated bytes again.
+    let memory = Kuna::loaded_memory(&library, program).unwrap();
+    assert_eq!(memory.len(), program.memory.len());
+    for (a, b) in memory.iter().zip(&program.memory) {
+        assert_eq!((a.start, &a.bytes[..]), (b.start, &b.bytes[..]));
+    }
+
+    let second = engine
+        .analyze_member(&library, "util.o#2", &cancel)
+        .unwrap();
+    assert_ne!(second.program.image, program.image);
+    assert!(second.program.functions.iter().any(|f| f.name == "twice"));
+    assert!(engine.analyze_member(&library, "util.o", &cancel).is_err());
+    // A plain object file loads the same way.
+    let object = engine
+        .analyze_initial(&fixture.0.join("b/util.o"), &cancel)
+        .unwrap();
+    assert!(object.program.member.is_none());
+    assert!(object.program.functions.iter().any(|f| f.name == "big"));
+    // The archive itself names its members rather than loading one.
+    assert!(engine.analyze_initial(&library, &cancel).is_err());
+}

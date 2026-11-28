@@ -1181,13 +1181,7 @@ impl DecodeSession {
         )?;
         let strings: wire::Strings = serde_json::from_slice(&process::checked_output(bytes)?)?;
         self.unchanged()?;
-        // Strings are read from the object Kuna scanned: a raw image's container.
-        let object = if program.raw_image.is_some() {
-            crate::source::load(&engine.path)?.0
-        } else {
-            crate::source::unchanged(&self.source, self.stamp)?
-        };
-        crate::image::add_strings(program, &object, strings.strings)?;
+        crate::image::add_strings(program, strings.strings)?;
         program.revision += 1;
         Ok(())
     }

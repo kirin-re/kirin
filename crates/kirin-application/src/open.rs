@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 pub fn source_identity(path: &Path) -> Result<String, String> {
     kirin_kuna::Kuna::image_identity(path).map_err(|e| e.to_string())
 }
+/// A member of a static library, as the engine lists it.
+pub use kirin_kuna::archive::Member;
 pub const SUPPORTED_ENGINE_VERSION: &str = kirin_kuna::TESTED_VERSION;
 /// Version of what Kirin's own analysis produces (function discovery,
 /// decoding, crawling, data inference), stored with every analysis cache.
@@ -14,7 +16,7 @@ pub const SUPPORTED_ENGINE_VERSION: &str = kirin_kuna::TESTED_VERSION;
 /// keeps being reloaded and saved again, so results from older analysis code
 /// would otherwise survive every later fix (bogus functions crawled into a
 /// string table did).
-pub const ANALYSIS_VERSION: u32 = 3;
+pub const ANALYSIS_VERSION: u32 = 5;
 
 #[derive(Serialize, Deserialize)]
 pub struct OpenedProgram {
@@ -108,9 +110,10 @@ impl OpenRequest {
         }
         Ok(opened)
     }
-    /// Must be executed on a worker; this never calls GUI code.
-    pub fn run(&self, path: &Path) -> Result<OpenedProgram, String> {
-        let image = kirin_kuna::Kuna::image_identity(path).map_err(|e| e.to_string())?;
+    /// The member `selector` of the static library at `path`. Must be
+    /// executed on a worker.
+    pub fn run_member(&self, path: &Path, selector: &str) -> Result<OpenedProgram, String> {
+        let image = kirin_kuna::Kuna::member_identity(path, selector).map_err(|e| e.to_string())?;
         if let Ok(mut cached) = restore_at(&image, Some(path)) {
             kirin_kuna::Kuna::discover()
                 .version(&self.cancellation)
@@ -118,9 +121,34 @@ impl OpenRequest {
             cached.source = path.canonicalize().map_err(|e| e.to_string())?;
             return Ok(cached);
         }
-        let mut result = kirin_kuna::Kuna::discover()
-            .analyze_initial(path, &self.cancellation)
+        let result = kirin_kuna::Kuna::discover()
+            .analyze_member(path, selector, &self.cancellation)
             .map_err(|e| e.to_string())?;
+        self.finish(result)
+    }
+    /// A program of an opened project, analyzed the way it was imported.
+    /// Refused when the source is now interpreted as a different program.
+    pub fn run_program(
+        &self,
+        program: &crate::project::ProjectProgram,
+    ) -> Result<OpenedProgram, String> {
+        let opened = match (&program.member, &program.raw) {
+            (Some(selector), _) => self.run_member(&program.source, selector)?,
+            (None, Some(raw)) => self.run_raw(&program.source, raw)?,
+            (None, None) => self.run(&program.source)?,
+        };
+        if opened.program.image != program.image {
+            return Err("The project's file is interpreted differently now; it cannot be opened with this version of Kirin".into());
+        }
+        Ok(opened)
+    }
+    /// The members of the static library at `path`, in archive order.
+    pub fn members(&self, path: &Path) -> Result<Vec<kirin_kuna::archive::Member>, String> {
+        kirin_kuna::Kuna::discover()
+            .archive_members(path, &self.cancellation)
+            .map_err(|e| e.to_string())
+    }
+    fn finish(&self, mut result: kirin_kuna::Analysis) -> Result<OpenedProgram, String> {
         crate::data_analysis::infer(&mut result.program);
         let mut opened = OpenedProgram {
             program: result.program,
@@ -140,6 +168,30 @@ impl OpenRequest {
         }
         Ok(opened)
     }
+    /// Must be executed on a worker; this never calls GUI code.
+    pub fn run(&self, path: &Path) -> Result<OpenedProgram, String> {
+        let image = kirin_kuna::Kuna::image_identity(path).map_err(|e| e.to_string())?;
+        if let Ok(mut cached) = restore_at(&image, Some(path)) {
+            kirin_kuna::Kuna::discover()
+                .version(&self.cancellation)
+                .map_err(|e| e.to_string())?;
+            cached.source = path.canonicalize().map_err(|e| e.to_string())?;
+            return Ok(cached);
+        }
+        let result = kirin_kuna::Kuna::discover()
+            .analyze_initial(path, &self.cancellation)
+            .map_err(|e| e.to_string())?;
+        self.finish(result)
+    }
+}
+/// Whether `path` is a static library, whose members are imported one by
+/// one. Reads the file's first bytes; belongs on a worker.
+pub fn is_archive(path: &Path) -> bool {
+    use std::io::Read;
+    let mut header = [0u8; 8];
+    std::fs::File::open(path)
+        .and_then(|mut file| file.read_exact(&mut header))
+        .is_ok_and(|_| kirin_kuna::archive::is_archive(&header))
 }
 fn cache_path(image: &str) -> Result<PathBuf, String> {
     let hash = image
@@ -178,7 +230,7 @@ fn restore_at(image: &str, source: Option<&Path>) -> Result<OpenedProgram, Strin
     if opened.program.memory.is_empty() {
         let memory = match &opened.program.raw_image {
             Some(raw) => kirin_kuna::Kuna::raw_memory(&opened.source, raw),
-            None => kirin_kuna::Kuna::loaded_memory(&opened.source, image),
+            None => kirin_kuna::Kuna::loaded_memory(&opened.source, &opened.program),
         };
         if let Ok(memory) = memory {
             opened.program.memory = memory;

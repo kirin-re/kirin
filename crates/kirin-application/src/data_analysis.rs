@@ -747,6 +747,7 @@ mod tests {
                 library: None,
                 kind: SymbolKind::Function,
                 slot: Some(slot),
+                address: None,
             })
             .collect();
         infer(&mut program);

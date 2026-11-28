@@ -80,12 +80,12 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
     std::fs::remove_dir_all(root.join("cache")).unwrap();
     std::fs::rename(&input, root.join("moved.bin")).unwrap();
     let reloaded = project::open(&file).unwrap();
-    assert_eq!(reloaded.image, opened.program.image);
-    assert_ne!(reloaded.source, input);
-    let settings = reloaded.raw.clone().unwrap();
+    assert_eq!(reloaded.programs[0].image, opened.program.image);
+    assert_ne!(reloaded.programs[0].source, input);
+    let settings = reloaded.programs[0].raw.clone().unwrap();
     assert_eq!(settings, raw);
     let reopened = OpenRequest::default()
-        .run_raw(&reloaded.source, &settings)
+        .run_raw(&reloaded.programs[0].source, &settings)
         .unwrap();
     assert_eq!(reopened.program.image, opened.program.image);
     assert_eq!(
@@ -104,13 +104,13 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
         "Code"
     );
     project::discard(saved);
-    let restored = open::restore_from(&opened.program.image, &reloaded.source).unwrap();
+    let restored = open::restore_from(&opened.program.image, &reloaded.programs[0].source).unwrap();
     assert_eq!(restored.program.raw_image.as_ref(), Some(&raw));
     let mut second = raw.clone();
     second.base = 0x8000;
     second.entry = 0x8000;
     let other = OpenRequest::default()
-        .run_raw(&reloaded.source, &second)
+        .run_raw(&reloaded.programs[0].source, &second)
         .unwrap();
     assert_ne!(other.program.image, opened.program.image);
 
@@ -144,7 +144,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
         },
     ];
     let both = OpenRequest::default()
-        .run_raw(&reloaded.source, &two)
+        .run_raw(&reloaded.programs[0].source, &two)
         .unwrap();
     assert_ne!(both.program.image, opened.program.image);
     let block = both
@@ -156,7 +156,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
     assert_eq!(block.bytes.as_ref(), [0xb8, 7, 0, 0, 0, 0xc3]);
     assert_eq!(block.source.as_deref(), Some(rom_file.id.as_str()));
     // The project embeds both files and reopens without either original.
-    let knowledge = project::create(&both.program, Some(&reloaded.source)).unwrap();
+    let knowledge = project::create(&both.program, Some(&reloaded.programs[0].source)).unwrap();
     assert_eq!(knowledge.sources().len(), 2);
     let file = root.join("two.kirin");
     project::save(&knowledge, &file).unwrap();
@@ -165,7 +165,10 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
     std::fs::remove_dir_all(root.join("cache")).unwrap();
     let again = project::open(&file).unwrap();
     let rerun = OpenRequest::default()
-        .run_raw(&again.source, again.raw.as_ref().unwrap())
+        .run_raw(
+            &again.programs[0].source,
+            again.programs[0].raw.as_ref().unwrap(),
+        )
         .unwrap();
     assert_eq!(rerun.program.image, both.program.image);
     let block = rerun

@@ -191,14 +191,6 @@ pub(crate) fn verified_stamp(path: &Path, expected: &str, cancel: &Cancellation)
         None => Ok(verified(path, expected, cancel)?.stamp),
     }
 }
-/// The file's bytes without rehashing, provided it still has `stamp`.
-pub(crate) fn unchanged(path: &Path, stamp: Stamp) -> Result<Bytes> {
-    let (bytes, loaded) = load(path)?;
-    if loaded != stamp || Stamp::read(path)? != stamp {
-        return Err(changed());
-    }
-    Ok(bytes)
-}
 pub(crate) fn changed() -> Error {
     Error::Engine("Input changed since it was imported; import it again".into())
 }

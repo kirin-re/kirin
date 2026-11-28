@@ -169,6 +169,17 @@ pub fn create_in(
             )
             .map_err(|e| e.to_string())?;
     }
+    if let Some(member) = &program.member {
+        let members =
+            std::collections::BTreeMap::from([(program.image.clone(), member.selector.clone())]);
+        store
+            .set_extension(
+                store.revision().map_err(|e| e.to_string())?,
+                MEMBERS,
+                &members_data(&members),
+            )
+            .map_err(|e| e.to_string())?;
+    }
     drop(store);
     if let Some((path, file)) = &file {
         kirin_kuna::source::register(&file.identity, path);
@@ -178,28 +189,105 @@ pub fn create_in(
 
 /// Extension holding a raw import's interpretation of its primary source.
 const RAW_IMPORT: &str = "kirin.raw-import";
+/// Extension naming the static-library member each of the project's
+/// programs is, by image: `{"members": {image: selector}}`.
+const MEMBERS: &str = "kirin.members";
+
+fn members_data(
+    members: &std::collections::BTreeMap<String, String>,
+) -> kirin_project::ExtensionData {
+    kirin_project::ExtensionData {
+        schema: 1,
+        value: serde_json::json!({ "members": members }),
+    }
+}
+fn members_of(
+    extensions: &std::collections::BTreeMap<String, kirin_project::ExtensionData>,
+) -> Result<std::collections::BTreeMap<String, String>, String> {
+    match extensions.get(MEMBERS) {
+        Some(data) => serde_json::from_value(data.value["members"].clone())
+            .map_err(|e| format!("The project's archive members are invalid: {e}")),
+        None => Ok(Default::default()),
+    }
+}
+
+/// Adds a program just imported from `source` to an open project: another
+/// member of a static library, usually. Its source is embedded unless the
+/// project holds it already.
+pub fn add_program(
+    knowledge: &Knowledge,
+    program: &Program,
+    source: &Path,
+) -> Result<Knowledge, String> {
+    if knowledge
+        .images()
+        .iter()
+        .any(|image| image.id == program.image)
+    {
+        return Ok(knowledge.clone());
+    }
+    let cancel = kirin_kuna::Cancellation::default();
+    let file = kirin_kuna::source::verified(source, program.source_identity(), &cancel)
+        .map_err(|e| format!("The imported file changed: {e}"))?;
+    let embedded = SourceFile {
+        id: file.identity.clone(),
+        name: file_name(source),
+        original_path: source.to_string_lossy().into_owned(),
+        size: file.bytes.len() as u64,
+    };
+    let mut store = Store::open(knowledge.project_path()).map_err(|e| e.to_string())?;
+    let snapshot = store.snapshot().map_err(|e| e.to_string())?;
+    let mut members = members_of(&snapshot.extensions)?;
+    let extension = program.member.as_ref().map(|member| {
+        members.insert(program.image.clone(), member.selector.clone());
+        members_data(&members)
+    });
+    store
+        .add_image(
+            knowledge.revision(),
+            &image_identity(program, Some(source)),
+            Some((&embedded, &file.bytes)),
+            extension.as_ref().map(|data| (MEMBERS, data)),
+        )
+        .map_err(|e| format!("The program could not be added to the project: {e}"))?;
+    drop(store);
+    kirin_kuna::source::register(&file.identity, source);
+    Knowledge::open_working(knowledge.project_path())
+}
+
+/// One program of an opened project.
+#[derive(Clone, Debug)]
+pub struct ProjectProgram {
+    pub image: String,
+    /// A path holding its source's bytes for the engine: the original file
+    /// when it is unchanged, else an unpacked copy.
+    pub source: PathBuf,
+    /// How to interpret the source when it has no executable header.
+    pub raw: Option<RawImage>,
+    /// The static-library member it is, by the engine's selector.
+    pub member: Option<String>,
+}
 
 /// A project file opened into a working copy, ready to be analyzed.
 pub struct Opened {
     pub knowledge: Knowledge,
-    /// The program this project describes.
-    pub image: String,
-    /// A path holding the primary source's bytes for the engine: the
-    /// original file when it is unchanged, else an unpacked copy.
-    pub source: PathBuf,
-    /// How to interpret the source when it has no executable header.
-    pub raw: Option<RawImage>,
+    /// Its programs, in the order they were added.
+    pub programs: Vec<ProjectProgram>,
 }
 
-/// The program a project file describes, read without opening it.
-pub fn image_of(file: &Path) -> Result<String, String> {
-    Store::open(file)
+/// The programs a project file describes, read without opening it.
+pub fn images_of(file: &Path) -> Result<Vec<String>, String> {
+    let images: Vec<_> = Store::open(file)
         .and_then(|store| store.snapshot())
         .map_err(|e| e.to_string())?
         .images
-        .first()
-        .map(|image| image.id.clone())
-        .ok_or_else(|| "The project describes no program".into())
+        .into_iter()
+        .map(|image| image.id)
+        .collect();
+    if images.is_empty() {
+        return Err("The project describes no program".into());
+    }
+    Ok(images)
 }
 
 /// Opens the project at `file` into a new working copy.
@@ -212,24 +300,22 @@ pub fn open_in(dirs: &Directories, file: &Path) -> Result<Opened, String> {
     let snapshot = Store::open(file)
         .and_then(|store| store.snapshot())
         .map_err(|e| format!("{} is not a Kirin project: {e}", file.display()))?;
-    let image = snapshot
-        .images
-        .first()
-        .ok_or("The project describes no program")?
-        .clone();
-    let primary = image
-        .primary_source
-        .clone()
-        .ok_or("The project has no embedded source file")?;
+    if snapshot.images.is_empty() {
+        return Err("The project describes no program".into());
+    }
+    let members = members_of(&snapshot.extensions)?;
     let working = new_working_path(&dirs.working)?;
     std::fs::copy(file, &working).map_err(|e| format!("The project could not be read: {e}"))?;
     let result = (|| {
         let knowledge = Knowledge::open_working(&working)?;
         let store = Store::open(&working).map_err(|e| e.to_string())?;
-        let source = locate(&store, &snapshot.sources, &primary, &dirs.unpacked)?;
-        // Every other embedded file too: memory regions may read any of them.
-        for other in snapshot.sources.iter().filter(|s| s.id != primary) {
-            locate(&store, &snapshot.sources, &other.id, &dirs.unpacked)?;
+        // Every embedded file: programs and memory regions may read any.
+        let mut located = std::collections::BTreeMap::new();
+        for source in &snapshot.sources {
+            located.insert(
+                source.id.clone(),
+                locate(&store, &snapshot.sources, &source.id, &dirs.unpacked)?,
+            );
         }
         let raw = match snapshot.extensions.get(RAW_IMPORT) {
             Some(data) => Some(
@@ -238,11 +324,30 @@ pub fn open_in(dirs: &Directories, file: &Path) -> Result<Opened, String> {
             ),
             None => None,
         };
+        let programs = snapshot
+            .images
+            .iter()
+            .map(|image| {
+                let primary = image
+                    .primary_source
+                    .as_ref()
+                    .ok_or("The project has no embedded source file")?;
+                let member = members.get(&image.id).cloned();
+                Ok(ProjectProgram {
+                    image: image.id.clone(),
+                    source: located
+                        .get(primary)
+                        .cloned()
+                        .ok_or("The project is missing a program's source")?,
+                    // A raw interpretation belongs to the program that is no member.
+                    raw: raw.clone().filter(|_| member.is_none()),
+                    member,
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
         Ok(Opened {
             knowledge,
-            image: image.id.clone(),
-            source,
-            raw,
+            programs,
         })
     })();
     if result.is_err() {
@@ -458,9 +563,9 @@ mod tests {
 
         // Reopened while the original binary is unchanged: it is used.
         let opened = open_in(&dirs, &file).unwrap();
-        assert_eq!(opened.image, program.image);
-        assert_eq!(opened.source, binary);
-        assert!(opened.raw.is_none());
+        assert_eq!(opened.programs[0].image, program.image);
+        assert_eq!(opened.programs[0].source, binary);
+        assert!(opened.programs[0].raw.is_none());
         assert_eq!(
             opened.knowledge.value(&location, Property::Name),
             Some("start")
@@ -486,16 +591,20 @@ mod tests {
         // The original is gone: the embedded bytes are unpacked instead.
         std::fs::remove_file(&binary).unwrap();
         let moved = open_in(&dirs, &file).unwrap();
-        assert!(moved.source.starts_with(dir.0.join("cache/kirin/sources")));
+        assert!(
+            moved.programs[0]
+                .source
+                .starts_with(dir.0.join("cache/kirin/sources"))
+        );
         assert_eq!(
-            std::fs::read(&moved.source).unwrap(),
+            std::fs::read(&moved.programs[0].source).unwrap(),
             b"\x7fELF pretend binary"
         );
         discard(&moved.knowledge);
         // A changed original is not trusted either.
         std::fs::write(&binary, b"different").unwrap();
         let changed = open_in(&dirs, &file).unwrap();
-        assert_ne!(changed.source, binary);
+        assert_ne!(changed.programs[0].source, binary);
         discard(&changed.knowledge);
 
         // Not a project: refused, and no working copy is left behind.

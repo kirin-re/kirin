@@ -135,6 +135,15 @@ reopens saved projects only. The old hidden per-binary projects under
 `$XDG_DATA_HOME/kirin/projects` are ignored: never read, move or delete them.
 Leftover working copies (after a crash) are not yet offered for recovery.
 
+A project may hold several programs: the members of a static library. The
+store's `images` keep insertion order (`ORDER BY rowid`); `project::open`
+returns `Opened::programs` (each with source, raw settings or `member`
+selector, from the `kirin.members` extension) and `project::add_program`
+adds one. The desktop's `hub.knowledge` is `knowledge_ui::Projects`: one
+`State` found by any of its images (`State::images`, per-image `sources`);
+closing a project closes every view of all its programs, and their tabs read
+"project › member".
+
 Preserve these distinctions:
 
 - Immutable source bytes and their content hash.
@@ -215,6 +224,32 @@ near-u64-max arithmetic precise. Numeric range arithmetic precedes float scaling
 
 Primary backing changes currently exclude affected native analysis and disable
 decompilation until the original mapping is restored. Do not conceal this limit.
+
+## Static libraries and object files
+
+Import binary on an `ar` archive (`open::is_archive`) lists its members
+(`kuna functions LIB --member --json`) in a picker (`archive_import_ui.rs`:
+filter, checkboxes, Select all/none; non-objects disabled) and imports the
+chosen ones into **one** untitled project, a view per member. The user
+rejected a project-per-member option. Members are named by the engine's
+selector (`name`, or `name#K` for duplicate names) and every engine call
+passes `--member` (`container::input`). A member's image is
+`archive::identity` (archive hash + selector); `Program::member` holds both,
+and `source_identity()` is the archive's. Thin archives are refused.
+
+Relocatable ELF objects (`.o`, standalone or members) load through
+`kirin-kuna/src/relocatable.rs`, which mirrors Kuna's layout: allocated
+sections with contents in section order from 0x400000, each aligned to its
+own alignment; every load checks it against the inventory's
+`object_location`s and fails loudly on disagreement. Bytes are the
+engine's *relocated* ones (`kuna read 0x400000-END --addr --json`), also on
+cache restore (`loaded_memory`). Externals sit after the sections, 0x10
+apart, without bytes: `Import::address`, an "External symbols" region, and
+names in the listing (`symbols::name`), Inventory and decompiler. Their rows
+show `??` (no per-symbol labels there yet). Relocations are not read into
+data analysis. Non-ELF objects (COFF, Mach-O) are refused for now. Live
+tests: `kirin-kuna --test live` (archive layout) and `kirin-application
+--test archive` (one project, save, reopen without cache or library).
 
 ## Raw import: implemented at this handoff
 
@@ -396,8 +431,12 @@ ARM and Thumb stay distinguishable.
 - Alerts share one vocabulary (`kirin-desktop/src/alerts.rs`): tones Progress,
   Info, Warning, Error with toast-matching icons and colours. Workspace banners
   (import progress, import failures, layout/session problems) and panel notices
-  are `alerts::strip`; action outcomes are `alerts::toast`. The status bar shows
-  only ambient state: background analysis and running tasks. Slots size to
+  are `alerts::strip`; action outcomes are `alerts::toast`. The status bar's
+  left segments (`status_segments.rs`) are the program (a menu of the
+  project's files when it holds several; picking one focuses its view or
+  reopens it), the architecture, and the address (a button opening Go to,
+  `kirin.find`). Otherwise it shows only ambient state: background analysis
+  and running tasks. Slots size to
   content and appear only when occupied: analysis is anchored at the right edge
   (minimum width while running, so counts do not jitter) and a running task
   appears to its left. Do not reserve empty space. Never put errors there.

@@ -39,6 +39,7 @@ pub(crate) fn inspect(
         Program {
             types: Default::default(),
             raw_image: Some(raw.clone()),
+            member: None,
             image: identity(raw)?,
             name: path
                 .file_name()

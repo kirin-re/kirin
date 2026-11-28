@@ -75,6 +75,7 @@ fn elf_imports(object: &object::File) -> object::Result<Vec<Import>> {
                 library: libraries.get(name).cloned(),
                 kind: kind(&symbol),
                 slot: slots.get(&symbol.index()).copied(),
+                address: None,
             })
         })
         .collect())
@@ -112,6 +113,7 @@ fn pe_imports<'data, Pe: ImageNtHeaders, R: ReadRef<'data>>(
                 library: Some(library.clone()),
                 kind: SymbolKind::Unknown,
                 slot: Some(base + u64::from(first) + position * width),
+                address: None,
             });
             position += 1;
         }
@@ -155,6 +157,7 @@ fn delay_imports<'data, Pe: ImageNtHeaders, R: ReadRef<'data>>(
                 library: Some(library.clone()),
                 kind: SymbolKind::Unknown,
                 slot: Some(base + u64::from(slots) + position * width),
+                address: None,
             });
             position += 1;
         }
@@ -173,6 +176,7 @@ fn other_imports(object: &object::File) -> object::Result<Vec<Import>> {
                 .filter(|library| !library.is_empty()),
             kind: SymbolKind::Unknown,
             slot: None,
+            address: None,
         })
         .collect())
 }

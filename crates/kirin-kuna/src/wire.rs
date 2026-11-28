@@ -11,6 +11,17 @@ pub struct Function {
     pub name: String,
     pub address: u64,
     pub size: u64,
+    /// A relocatable object's section and offset; absent for an external.
+    #[serde(default)]
+    pub object_location: Option<crate::relocatable::ObjectLocation>,
+}
+/// `kuna read --json`: a contiguous span of bytes.
+#[derive(Deserialize)]
+pub struct Read {
+    pub start: u64,
+    pub hex: String,
+    #[serde(default)]
+    pub truncated: bool,
 }
 #[derive(Deserialize)]
 pub struct Disassembly {

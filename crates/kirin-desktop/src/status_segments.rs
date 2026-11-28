@@ -1,0 +1,196 @@
+//! The status bar's program and address segments: the program segment picks
+//! another program of the project (a static library's members), the address
+//! segment opens Go to.
+use crate::{Workspace, alerts, keybindings, panel_hub};
+use gpui_kit::{
+    component::{
+        ActiveTheme, Icon, IconName, Sizable,
+        button::{Button, ButtonCustomVariant, ButtonRounded, ButtonVariants},
+        menu::{DropdownMenu, PopupMenuItem},
+        tooltip::Tooltip,
+    },
+    prelude::FluentBuilder,
+    *,
+};
+use kirin_application::open::OpenRequest;
+
+impl Workspace {
+    /// The active program's name; a menu of the project's programs when it
+    /// has several.
+    pub(crate) fn program_segment(
+        &self,
+        image: &str,
+        name: String,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let programs: Vec<(String, String)> = panel_hub::hub(cx)
+            .read(cx)
+            .knowledge
+            .get(image)
+            .filter(|project| project.images.len() > 1)
+            .map(|project| {
+                project
+                    .images
+                    .iter()
+                    .map(|image| {
+                        let label = project
+                            .members
+                            .get(image)
+                            .cloned()
+                            .unwrap_or_else(|| project.title());
+                        (image.clone(), label)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let base = div()
+            .h_full()
+            .flex()
+            .border_r_1()
+            .border_color(cx.theme().status_bar_border)
+            .max_w(px(260.))
+            .min_w_0()
+            .overflow_hidden()
+            .text_color(cx.theme().foreground);
+        if programs.is_empty() {
+            return base.items_center().px_3().child(name).into_any_element();
+        }
+        let current = image.to_owned();
+        let workspace = cx.entity().downgrade();
+        // A segment like its neighbours, not a button: the bar's text size,
+        // padding and colours, the whole height, and a hover like the address.
+        let look = ButtonCustomVariant::new(cx)
+            .foreground(cx.theme().foreground)
+            .hover(cx.theme().muted)
+            .active(cx.theme().muted);
+        // Stretched, not centred: the menu's trigger wrapper takes the full
+        // height, so the button's hover and click area fill the cell.
+        base.items_stretch()
+            .child(
+                Button::new("status-program")
+                    .custom(look)
+                    .xsmall()
+                    .rounded(ButtonRounded::None)
+                    .h_full()
+                    .px_3()
+                    .min_w_0()
+                    .label(name)
+                    .child(
+                        Icon::new(IconName::ChevronUp)
+                            .size_3()
+                            .text_color(cx.theme().muted_foreground),
+                    )
+                    .tooltip("Switch to another file of this project")
+                    // Above the cell, as the status bar sits at the window's bottom.
+                    .dropdown_menu_with_anchor(Anchor::BottomLeft, move |mut menu, window, _| {
+                        // Long libraries scroll within the menu's height limit.
+                        let tallest = (window.viewport_size().height * 0.6).min(px(420.));
+                        menu = menu
+                            .scrollable(true)
+                            .max_h(tallest)
+                            .label("Files in this project");
+                        for (image, label) in &programs {
+                            let (image, workspace) = (image.clone(), workspace.clone());
+                            menu = menu.item(
+                                PopupMenuItem::new(label.clone())
+                                    .checked(image == current)
+                                    .on_click(move |_, window, cx| {
+                                        let image = image.clone();
+                                        let _ = workspace.update(cx, |this, cx| {
+                                            this.show_program(image, window, cx)
+                                        });
+                                    }),
+                            );
+                        }
+                        menu
+                    }),
+            )
+            .into_any_element()
+    }
+
+    /// The cursor's address (and selection); clicking it opens Go to.
+    pub(crate) fn address_segment(
+        &self,
+        text: String,
+        wide: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let tooltip = match keybindings::first_text("kirin.find", cx) {
+            Some(key) => format!("Go to address or symbol ({key})"),
+            None => "Go to address or symbol".into(),
+        };
+        div()
+            .id("status-address")
+            .h_full()
+            .flex()
+            .items_center()
+            .px_3()
+            .border_r_1()
+            .border_color(cx.theme().status_bar_border)
+            .font_family("monospace")
+            .min_w_0()
+            .overflow_hidden()
+            .when(wide, |segment| segment.flex_shrink_0())
+            .bg(cx.theme().muted.opacity(0.4))
+            .cursor_pointer()
+            .hover(|segment| segment.bg(cx.theme().muted))
+            .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+            .on_click(
+                cx.listener(|this, _, window, cx| this.execute_command("kirin.find", window, cx)),
+            )
+            .child(text)
+            .into_any_element()
+    }
+
+    /// Focuses a view of the program `image`, opening one when none is
+    /// open: another member of the active project.
+    pub(crate) fn show_program(
+        &mut self,
+        image: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let open = panel_hub::hub(cx)
+            .read(cx)
+            .contexts
+            .values()
+            .any(|context| context.program.image == image);
+        if open {
+            self.reveal_project(&image, window, cx);
+            return;
+        }
+        let Some((source, member, file)) = panel_hub::hub(cx)
+            .read(cx)
+            .knowledge
+            .get(&image)
+            .and_then(|project| {
+                Some((
+                    project.sources.get(&image)?.clone(),
+                    project.members.get(&image).cloned(),
+                    project.file.clone(),
+                ))
+            })
+        else {
+            return;
+        };
+        let request = OpenRequest::default();
+        let work = cx.background_executor().spawn(async move {
+            let opened = match &member {
+                Some(selector) => request.run_member(&source, selector)?,
+                None => request.run(&source)?,
+            };
+            if opened.program.image != image {
+                return Err("This file is interpreted differently now".to_owned());
+            }
+            opened.prepare()
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = work.await;
+            let _ = this.update_in(cx, |this, window, cx| match result {
+                Ok(prepared) => this.open_analyzed(prepared, file, window, cx),
+                Err(error) => alerts::toast(window, alerts::Tone::Error, error, cx),
+            });
+        })
+        .detach();
+    }
+}

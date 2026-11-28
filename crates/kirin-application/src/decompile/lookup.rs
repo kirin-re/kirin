@@ -384,6 +384,7 @@ mod tests {
             library: None,
             kind: SymbolKind::Unknown,
             slot: Some(slot),
+            address: None,
         };
         program.linkage = Linkage {
             imports: vec![

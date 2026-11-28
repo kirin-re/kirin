@@ -13,10 +13,17 @@ use kirin_application::{
     knowledge::{Knowledge, Property},
 };
 use kirin_domain::program::Program;
-use std::{path::PathBuf, sync::Arc};
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 /// An open project: its knowledge, where it is saved and whether it changed.
+/// A project holds one program or several (members of a static library).
 #[derive(Default)]
 pub struct State {
+    /// Its programs' images, in the order they were added.
+    pub images: Vec<String>,
+    /// Where each program's source is read, by image.
+    pub sources: BTreeMap<String, PathBuf>,
+    /// The static-library member each program is, by image.
+    pub members: BTreeMap<String, String>,
     pub document: Option<Arc<Knowledge>>,
     pub busy: bool,
     pub error: Option<String>,
@@ -47,6 +54,63 @@ impl State {
             )
     }
 }
+/// The open projects, found by any of their programs' images.
+#[derive(Default)]
+pub struct Projects(Vec<State>);
+impl Projects {
+    pub fn get(&self, image: &str) -> Option<&State> {
+        self.0
+            .iter()
+            .find(|state| state.images.iter().any(|i| i == image))
+    }
+    pub fn get_mut(&mut self, image: &str) -> Option<&mut State> {
+        self.0
+            .iter_mut()
+            .find(|state| state.images.iter().any(|i| i == image))
+    }
+    pub fn contains_key(&self, image: &str) -> bool {
+        self.get(image).is_some()
+    }
+    /// Adds a project for `image` (and the state's other images), in place
+    /// of any project holding one of them.
+    pub fn insert(&mut self, image: String, mut state: State) {
+        if !state.images.contains(&image) {
+            state.images.insert(0, image);
+        }
+        self.0
+            .retain(|old| !old.images.iter().any(|i| state.images.contains(i)));
+        self.0.push(state);
+    }
+    /// Forgets the whole project holding `image`.
+    pub fn remove(&mut self, image: &str) -> Option<State> {
+        let index = self
+            .0
+            .iter()
+            .position(|state| state.images.iter().any(|i| i == image))?;
+        Some(self.0.remove(index))
+    }
+    /// The project holding `image`, created empty when there is none.
+    pub fn get_or_default(&mut self, image: &str) -> &mut State {
+        if !self.contains_key(image) {
+            self.insert(image.into(), State::default());
+        }
+        self.get_mut(image).unwrap()
+    }
+    /// Each project once, with its first image.
+    pub fn iter(&self) -> impl Iterator<Item = (&String, &State)> {
+        self.0
+            .iter()
+            .filter_map(|state| Some((state.images.first()?, state)))
+    }
+    /// Every open program's image.
+    pub fn keys(&self) -> impl Iterator<Item = &String> {
+        self.0.iter().flat_map(|state| &state.images)
+    }
+    pub fn values(&self) -> impl Iterator<Item = &State> {
+        self.0.iter()
+    }
+}
+
 pub fn snapshot(image: &str, cx: &App) -> Option<Arc<Knowledge>> {
     panel_hub::hub(cx)
         .read(cx)
@@ -66,6 +130,11 @@ pub fn ensure(program: Arc<Program>, source: Option<PathBuf>, cx: &mut App) {
         hub.knowledge.insert(
             image.clone(),
             State {
+                images: vec![image.clone()],
+                sources: source
+                    .iter()
+                    .map(|path| (image.clone(), path.clone()))
+                    .collect(),
                 busy: true,
                 name: program.name.clone(),
                 source: source.clone(),
@@ -100,25 +169,48 @@ pub fn ensure(program: Arc<Program>, source: Option<PathBuf>, cx: &mut App) {
         cx.notify();
     });
 }
-/// Adopts a project opened from `file`.
+/// Adopts a project opened from `file` (untitled when `None`: a static
+/// library's members just imported into one project). `programs` are its
+/// images, each with the path its source is read from.
 pub fn install(
-    image: String,
+    programs: Vec<kirin_application::project::ProjectProgram>,
     name: String,
     document: Knowledge,
-    file: PathBuf,
-    source: PathBuf,
+    file: Option<PathBuf>,
     cx: &mut App,
 ) {
+    let Some((image, source)) = programs
+        .first()
+        .map(|program| (program.image.clone(), program.source.clone()))
+    else {
+        kirin_application::project::discard(&document);
+        return;
+    };
     panel_hub::hub(cx).update(cx, |hub, cx| {
-        if let Some(old) = hub.knowledge.get(&image).and_then(|s| s.document.clone()) {
-            kirin_application::project::discard(&old);
+        for program in &programs {
+            if let Some(old) = hub
+                .knowledge
+                .get(&program.image)
+                .and_then(|s| s.document.clone())
+            {
+                kirin_application::project::discard(&old);
+            }
         }
         hub.knowledge.insert(
             image,
             State {
+                images: programs.iter().map(|p| p.image.clone()).collect(),
+                sources: programs
+                    .iter()
+                    .map(|p| (p.image.clone(), p.source.clone()))
+                    .collect(),
+                members: programs
+                    .iter()
+                    .filter_map(|p| Some((p.image.clone(), p.member.clone()?)))
+                    .collect(),
                 saved: document.revision(),
                 document: Some(Arc::new(document)),
-                file: Some(file),
+                file,
                 name,
                 source: Some(source),
                 ..State::default()
@@ -153,7 +245,7 @@ pub(super) fn finish(
 ) -> Option<String> {
     let error = result.as_ref().err().cloned();
     panel_hub::hub(cx).update(cx, |hub, cx| {
-        let state = hub.knowledge.entry(image.into()).or_default();
+        let state = hub.knowledge.get_or_default(image);
         state.busy = false;
         match result {
             Ok(document) => {

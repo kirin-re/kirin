@@ -237,18 +237,6 @@ impl Render for WelcomePanel {
                                 .child(action),
                         )
                 }),
-            )
-            .child(
-                div()
-                    .mt_2()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(match crate::keybindings::first_text("kirin.save", cx) {
-                        Some(key) => format!(
-                            "Projects keep your names, comments and types. Save one ({key}) to reopen it later."
-                        ),
-                        None => "Projects keep your names, comments and types. Save one to reopen it later.".into(),
-                    }),
             );
         let action = |id: &'static str,
                       icon: IconName,

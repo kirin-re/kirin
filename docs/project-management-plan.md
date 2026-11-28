@@ -15,10 +15,11 @@ ignored from now on (not read, moved or deleted).
 - **Sources are embedded.** A project file contains the bytes of every file
   it uses, so it opens anywhere on its own. Original paths are remembered as
   hints only.
-- **Several file backings per project.** One program (one interpretation:
-  processor, base, regions) per project for now, but storage, identities and
-  APIs assume a project holds a *set* of sources and that memory regions
-  name the source they are backed by.
+- **Several file backings per project.** Storage, identities and APIs
+  assume a project holds a *set* of sources and that memory regions name
+  the source they are backed by.
+- **Several programs per project** only for static libraries: the chosen
+  members share one project (see "Static libraries" below).
 
 ## Storage (project schema 2)
 
@@ -134,3 +135,16 @@ region added from `rom.bin`, saved, `rom.bin` deleted, the session restored
 the region's bytes from the unpacked copy (`target/ui/proj/2*-*.png`,
 `3*-*.png`). The wizard's Add file… is covered by the shared editor and the
 live test, not yet clicked through in fakeland.
+
+## Static libraries (2026-11-28)
+
+Done. Importing an `ar` archive asks which members to import; they become
+the programs of one untitled project (one embedded source, an image per
+member, selectors in the `kirin.members` extension), each in its own view,
+titled "project › member". Save, close, quit and session restore act on the
+whole project. Verified with the live `archive` test and in fakeland with
+`target/debug/kirin` on `/usr/lib64/libsysprof-capture-4.a`: picker,
+filter, Select none, two members imported, all eleven imported, Save As,
+quit and restore (`target/ui/ar/`, `target/ui/ar2/`). Not yet: adding
+members to an open project later, and cross-member navigation (a call to
+another member's export lands in External symbols).

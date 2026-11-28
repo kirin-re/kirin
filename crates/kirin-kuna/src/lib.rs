@@ -1,5 +1,6 @@
 //! Kuna is Kirin's only analysis engine. Its CLI protocol is private to this crate.
 //! The process boundary provides cancellation and crash isolation, not a sandbox.
+pub mod archive;
 mod decode;
 pub use decode::DecodeSession;
 mod container;
@@ -13,6 +14,7 @@ mod linkage;
 mod process;
 mod pseudocode;
 mod raw_image;
+mod relocatable;
 pub mod source;
 mod wire;
 use kirin_domain::program::{Function, Program};
@@ -127,12 +129,29 @@ impl Kuna {
         )?)?)
     }
     pub fn analyze(&self, input: &Path, cancel: &Cancellation) -> Result<Analysis> {
-        self.analyze_impl(input, cancel, false, None)
+        self.analyze_impl(input, cancel, false, None, None)
+    }
+    /// First useful listing of one member of the static library `archive`,
+    /// named by its selector (`name` or `name#K`).
+    pub fn analyze_member(
+        &self,
+        archive: &Path,
+        selector: &str,
+        cancel: &Cancellation,
+    ) -> Result<Analysis> {
+        self.analyze_impl(archive, cancel, true, None, Some(selector))
+    }
+    /// The identity a member of the archive at `archive` will have.
+    pub fn member_identity(archive: &Path, selector: &str) -> Result<String> {
+        Ok(archive::identity(&kirin_domain::program::ArchiveMember {
+            archive: source::identity(archive, &Cancellation::default())?,
+            selector: selector.into(),
+        }))
     }
     /// First useful listing: decode the entry seed, then let the application
     /// schedule the remaining known functions in the background.
     pub fn analyze_initial(&self, input: &Path, cancel: &Cancellation) -> Result<Analysis> {
-        self.analyze_impl(input, cancel, true, None)
+        self.analyze_impl(input, cancel, true, None, None)
     }
     pub fn raw_image_identity(raw: &kirin_domain::raw_image::RawImage) -> Result<String> {
         raw_image::identity(raw)
@@ -143,7 +162,7 @@ impl Kuna {
         raw: &kirin_domain::raw_image::RawImage,
         cancel: &Cancellation,
     ) -> Result<Analysis> {
-        self.analyze_impl(input, cancel, true, Some(raw))
+        self.analyze_impl(input, cancel, true, Some(raw), None)
     }
     pub fn raw_memory(
         input: &Path,
@@ -163,16 +182,57 @@ impl Kuna {
     ) -> Result<kirin_domain::bytes::Bytes> {
         Ok(source::verified(input, expected_image, &Cancellation::default())?.bytes)
     }
+    /// The mapped bytes of `program`, an object or archive member, loaded
+    /// again from `input`. Relocatable objects are relocated by the engine.
     pub fn loaded_memory(
         input: &Path,
-        expected_image: &str,
+        program: &Program,
     ) -> Result<Vec<kirin_domain::program::MemoryBlock>> {
-        let source = source::open(input, &Cancellation::default())?;
-        let (program, _) = image::inspect(input, &source.bytes)?;
-        if program.image != expected_image {
+        let cancel = Cancellation::default();
+        let source = source::open(input, &cancel)?;
+        let (mut loaded, _, layout) = load_object(
+            input,
+            &source,
+            program.member.as_ref().map(|m| m.selector.as_str()),
+        )?;
+        if loaded.image != program.image {
             return Err(Error::Engine("Source image changed".into()));
         }
-        Ok(program.memory)
+        if let Some(layout) = layout {
+            Kuna::discover().relocate(input, &mut loaded, &layout, &cancel)?;
+        }
+        Ok(loaded.memory)
+    }
+    /// Reads the relocated bytes of a relocatable object (or member) into
+    /// its memory, in place of the file's.
+    fn relocate(
+        &self,
+        input: &Path,
+        program: &mut Program,
+        layout: &relocatable::Layout,
+        cancel: &Cancellation,
+    ) -> Result<()> {
+        let engine = container::input(input, program, cancel)?;
+        let span = format!("0x{:x}-0x{:x}", relocatable::BASE, layout.end);
+        let read: wire::Read = self.query(
+            &[
+                OsStr::new("read"),
+                engine.path.as_os_str(),
+                OsStr::new(&span),
+                OsStr::new("--addr"),
+                OsStr::new("--json"),
+            ]
+            .into_iter()
+            .chain(engine.args())
+            .collect::<Vec<_>>(),
+            cancel,
+        )?;
+        if read.truncated {
+            return Err(Error::Protocol(
+                "The engine returned only part of the object's bytes".into(),
+            ));
+        }
+        relocatable::relocated(&mut program.memory, layout, read.start, &read.hex)
     }
     /// Whether `input` starts with a container format's header (ELF, PE,
     /// Mach-O, COFF, archives and others the object reader knows), read from
@@ -190,14 +250,18 @@ impl Kuna {
         cancel: &Cancellation,
         initial: bool,
         raw: Option<&kirin_domain::raw_image::RawImage>,
+        member: Option<&str>,
     ) -> Result<Analysis> {
         let input = input.canonicalize()?;
         let engine_version = self.version(cancel)?;
         let source = source::open(&input, cancel)?;
-        let bytes = &source.bytes;
-        let (mut program, entry) = match raw {
-            Some(raw) => raw_image::inspect(&input, bytes, &source.identity, raw)?,
-            None => image::inspect(&input, bytes)?,
+        let (mut program, entry, layout) = match raw {
+            Some(raw) => {
+                let (program, entry) =
+                    raw_image::inspect(&input, &source.bytes, &source.identity, raw)?;
+                (program, entry, None)
+            }
+            None => load_object(&input, &source, member)?,
         };
         let engine = container::input(&input, &program, cancel)?;
         let inventory = self.query::<wire::Inventory>(
@@ -226,6 +290,21 @@ impl Kuna {
             }
             Err(error) => return Err(error),
         };
+        if let Some(layout) = &layout {
+            let functions: Vec<_> = inventory
+                .functions
+                .iter()
+                .map(|f| (f.name.clone(), f.address, f.object_location))
+                .collect();
+            relocatable::reconcile(
+                layout,
+                program.architecture == "Arm",
+                &functions,
+                &mut program.linkage,
+            )?;
+            self.relocate(&input, &mut program, layout, cancel)?;
+            relocatable::add_externals(&mut program);
+        }
         if let Some(error) = inventory.error {
             if raw.is_some() {
                 notes.push(format!("Function discovery unavailable: {error}"));
@@ -359,15 +438,18 @@ impl Kuna {
             match self.query::<wire::Strings>(
                 &[
                     OsStr::new("strings"),
-                    input.as_os_str(),
+                    engine.path.as_os_str(),
                     OsStr::new("--encoding"),
                     OsStr::new("all"),
                     OsStr::new("--no-xrefs"),
                     OsStr::new("--json"),
-                ],
+                ]
+                .into_iter()
+                .chain(engine.args())
+                .collect::<Vec<_>>(),
                 cancel,
             ) {
-                Ok(strings) => image::add_strings(&mut program, bytes, strings.strings)?,
+                Ok(strings) => image::add_strings(&mut program, strings.strings)?,
                 Err(Error::Cancelled) => return Err(Error::Cancelled),
                 Err(error) => notes.push(format!("Strings unavailable: {error}")),
             }
@@ -393,6 +475,40 @@ impl Kuna {
             notes,
         })
     }
+}
+
+/// The object in `source`, or its member `member` when it is a static
+/// library, with the engine's layout when it is relocatable.
+fn load_object(
+    input: &Path,
+    source: &source::Source,
+    member: Option<&str>,
+) -> Result<(Program, u64, Option<relocatable::Layout>)> {
+    let (bytes, offset) = match member {
+        Some(selector) => archive::member_bytes(&source.bytes, selector)?,
+        None if archive::is_archive(&source.bytes) => {
+            return Err(Error::Unsupported(
+                "This is a static library; import it to choose its members".into(),
+            ));
+        }
+        None => (source.bytes.clone(), 0),
+    };
+    let (mut program, entry) = image::inspect_at(input, &bytes, offset)?;
+    let object = object::File::parse(&*bytes)
+        .map_err(|e| Error::Unsupported(format!("Unsupported binary container: {e}")))?;
+    let layout = relocatable::is_relocatable(&object)
+        .then(|| relocatable::layout(&object))
+        .transpose()?;
+    if let Some(selector) = member {
+        let member = kirin_domain::program::ArchiveMember {
+            archive: source.identity.clone(),
+            selector: selector.into(),
+        };
+        program.image = archive::identity(&member);
+        program.name = selector.into();
+        program.member = Some(member);
+    }
+    Ok((program, entry, layout))
 }
 
 /// Kuna keeps valid instructions in its JSON when the walk reaches an undecodable

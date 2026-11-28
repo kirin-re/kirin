@@ -124,10 +124,23 @@ pub struct MemoryOverlay {
     pub regions: Vec<Region>,
     pub memory: Vec<MemoryBlock>,
 }
+/// The member of a static library (`ar` archive) a program was loaded
+/// from. Its bytes are the archive's; its identity is the member's.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ArchiveMember {
+    /// The archive's content identity.
+    pub archive: String,
+    /// The member as the engine selects it: its name, or `name#K` for the
+    /// K-th of several members with one name.
+    pub selector: String,
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Program {
     #[serde(default)]
     pub raw_image: Option<crate::raw_image::RawImage>,
+    /// Set for a member of a static library.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub member: Option<ArchiveMember>,
     pub image: String,
     pub name: String,
     pub address_space: String,
@@ -235,7 +248,11 @@ pub fn is_filler(mnemonic: &str) -> bool {
     mnemonic.starts_with("nop") || mnemonic == "int3" || mnemonic.starts_with("udf")
 }
 impl Program {
+    /// The content identity of the file the program's bytes come from.
     pub fn source_identity(&self) -> &str {
+        if let Some(member) = &self.member {
+            return &member.archive;
+        }
         self.raw_image
             .as_ref()
             .map_or(&self.image, |raw| &raw.source_identity)
@@ -1330,6 +1347,7 @@ pub fn sample() -> Program {
     Program {
         types: Default::default(),
         raw_image: None,
+        member: None,
         image: "kirin.sample.v1".into(),
         name: "Sample program".into(),
         address_space: "ram".into(),

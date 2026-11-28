@@ -305,28 +305,31 @@ impl ProgramPanel {
                     .knowledge
                     .get(image)
                     .filter(|project| project.file.as_ref() == Some(&file))
-                    .and_then(|project| project.source.clone());
+                    .and_then(|project| project.sources.get(image).cloned());
                 let (source, installed) = match open {
                     Some(source) => (source, false),
                     None => {
                         let opened = kirin_application::project::open(&file)?;
-                        if opened.image != image {
+                        let Some(source) = opened
+                            .programs
+                            .iter()
+                            .find(|program| program.image == image)
+                            .map(|program| program.source.clone())
+                        else {
                             kirin_application::project::discard(&opened.knowledge);
                             return Err(format!(
-                                "{} now holds a different program.",
+                                "{} no longer holds this program.",
                                 file.display()
                             ));
-                        }
+                        };
                         let name = file
                             .file_stem()
                             .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
-                        let source = opened.source.clone();
                         crate::knowledge_ui::install(
-                            image.into(),
+                            opened.programs,
                             name,
                             opened.knowledge,
-                            file.clone(),
-                            source.clone(),
+                            Some(file.clone()),
                             cx,
                         );
                         (source, true)
@@ -980,7 +983,15 @@ impl Panel for ProgramPanel {
             .read(cx)
             .knowledge
             .get(&self.view.program.image)
-            .map(|project| (project.title(), project.modified()));
+            .map(|project| {
+                // A project of several programs names the program too.
+                let title = if project.images.len() > 1 {
+                    format!("{} › {}", project.title(), self.view.program.name)
+                } else {
+                    project.title()
+                };
+                (title, project.modified())
+            });
         match project {
             Some((title, modified)) => crate::dock_skin::panel_title(
                 if modified {

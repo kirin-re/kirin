@@ -38,7 +38,12 @@ pub(crate) fn input(
     match &program.raw_image {
         None => Ok(Input {
             path: source.into(),
-            args: vec![],
+            // A static library's member is selected by the engine.
+            args: program
+                .member
+                .iter()
+                .flat_map(|member| [OsString::from("--member"), OsString::from(&member.selector)])
+                .collect(),
         }),
         Some(raw) => raw_input(source, raw, &program.image, cancel),
     }

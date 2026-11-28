@@ -377,6 +377,7 @@ mod tests {
                 library: Some("libc.so.6".into()),
                 kind: SymbolKind::Function,
                 slot: Some(0x9000),
+                address: None,
             }],
             exports: vec![Export {
                 name: "entry_point".into(),

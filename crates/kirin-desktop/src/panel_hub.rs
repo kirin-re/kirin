@@ -17,7 +17,7 @@ pub struct PanelHub {
     pub expanded: BTreeMap<String, (kirin_application::program_view::ProgramView, Vec<String>)>,
     pub decoding: std::collections::BTreeSet<String>,
     pub analysis: BTreeMap<String, crate::decode_ui::State>,
-    pub knowledge: BTreeMap<String, crate::knowledge_ui::State>,
+    pub knowledge: crate::knowledge_ui::Projects,
     pub sources: Sources,
     pub contexts: BTreeMap<PanelId, ProgramContext>,
     pub views: BTreeMap<PanelId, WeakEntity<ProgramPanel>>,

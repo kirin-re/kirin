@@ -1,6 +1,7 @@
 //! Project files: opening, saving, closing and the unsaved-changes prompts.
 //!
-//! A project is keyed by its program's image identity (see `knowledge_ui`).
+//! A project is found by any of its programs' image identities (see
+//! `knowledge_ui::Projects`); a static library's members can share one.
 //! Its edits land in a private working copy at once; Save writes the file.
 use crate::{Workspace, alerts, knowledge_ui, panel_hub, program_panel::ProgramPanel};
 use gpui_kit::{
@@ -41,8 +42,12 @@ pub fn view_removed(image: String, panel: Entity<ProgramPanel>, window: &mut Win
         let hub = panel_hub::hub(cx);
         let open = {
             let hub = hub.read(cx);
-            !hub.knowledge.contains_key(&image)
-                || hub.contexts.values().any(|c| c.program.image == image)
+            // Any view of any of the project's programs keeps it open.
+            hub.knowledge.get(&image).is_none_or(|project| {
+                hub.contexts
+                    .values()
+                    .any(|c| project.images.contains(&c.program.image))
+            })
         };
         if !open {
             hub.update(cx, |_, cx| cx.emit(ViewsClosed { image, panel }));
@@ -159,28 +164,27 @@ impl Workspace {
         let path = file.clone();
         cx.notify();
         enum Outcome {
-            Opened(Box<(project::Opened, kirin_application::open::PreparedProgram)>),
+            Opened(
+                Box<(
+                    project::Opened,
+                    Vec<kirin_application::open::PreparedProgram>,
+                )>,
+            ),
             AlreadyOpen(String),
         }
         let work = cx.background_executor().spawn(async move {
-            if let Ok(image) = project::image_of(&path)
-                && open.contains(&image)
+            if let Ok(images) = project::images_of(&path)
+                && let Some(image) = images.into_iter().find(|image| open.contains(image))
             {
                 return Ok(Outcome::AlreadyOpen(image));
             }
             let opened = project::open(&path)?;
-            let analysis = match &opened.raw {
-                Some(raw) => request.run_raw(&opened.source, raw),
-                None => request.run(&opened.source),
-            }
-            .and_then(|analysis| {
-                if analysis.program.image == opened.image {
-                    analysis.prepare()
-                } else {
-                    Err("The project's file is interpreted differently now; it cannot be opened with this version of Kirin".into())
-                }
-            });
-            match analysis {
+            let analyses = opened
+                .programs
+                .iter()
+                .map(|program| request.run_program(program)?.prepare())
+                .collect::<Result<Vec<_>, String>>();
+            match analyses {
                 Ok(prepared) => Ok(Outcome::Opened(Box::new((opened, prepared)))),
                 Err(error) => {
                     project::discard(&opened.knowledge);
@@ -206,14 +210,15 @@ impl Workspace {
                             .file_stem()
                             .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
                         knowledge_ui::install(
-                            opened.image,
+                            opened.programs,
                             name,
                             opened.knowledge,
-                            file.clone(),
-                            opened.source,
+                            Some(file.clone()),
                             cx,
                         );
-                        this.open_analyzed(prepared, Some(file), window, cx);
+                        for prepared in prepared {
+                            this.open_analyzed(prepared, Some(file.clone()), window, cx);
+                        }
                     }
                     Ok(Outcome::AlreadyOpen(image)) => {
                         this.reveal_project(&image, window, cx);
@@ -246,7 +251,12 @@ impl Workspace {
     }
 
     /// Focuses a view of the project.
-    fn reveal_project(&mut self, image: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn reveal_project(
+        &mut self,
+        image: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let view = {
             let hub = panel_hub::hub(cx).read(cx);
             hub.contexts
@@ -445,13 +455,18 @@ impl Workspace {
 
     /// Forgets a project and removes its views, without asking.
     fn remove_project(&mut self, image: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let images = panel_hub::hub(cx)
+            .read(cx)
+            .knowledge
+            .get(image)
+            .map_or_else(|| vec![image.to_owned()], |project| project.images.clone());
         // Forget it first, so its views closing do not ask again.
         knowledge_ui::close(image, cx);
         let views: Vec<_> = {
             let hub = panel_hub::hub(cx).read(cx);
             hub.contexts
                 .iter()
-                .filter(|(_, context)| context.program.image == image)
+                .filter(|(_, context)| images.contains(&context.program.image))
                 .filter_map(|(id, _)| hub.views.get(id)?.upgrade())
                 .collect()
         };

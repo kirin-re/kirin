@@ -41,9 +41,14 @@ pub fn resolve(program: &Program) -> Resolved {
         .iter()
         .enumerate()
         .filter_map(|(index, import)| {
-            let (address, function) = match by_name.get(import.name.as_str()) {
-                Some(&stub) => (stub, true),
-                None => (import.slot?, false),
+            let (address, function) = match (by_name.get(import.name.as_str()), import.slot) {
+                (Some(&stub), _) => (stub, true),
+                (None, Some(slot)) => (slot, false),
+                // An object file's external, placed by the engine.
+                (None, None) => (
+                    import.address?,
+                    import.kind != kirin_domain::linkage::SymbolKind::Data,
+                ),
             };
             Some(Reached {
                 import: index,
@@ -81,7 +86,10 @@ impl Link<'_> {
 /// only the import and export lists, so it is cheap enough per row.
 pub fn at(program: &Program, address: u64) -> Option<Link<'_>> {
     let imports = &program.linkage.imports;
-    if let Some(import) = imports.iter().find(|import| import.slot == Some(address)) {
+    if let Some(import) = imports
+        .iter()
+        .find(|import| import.slot == Some(address) || import.address == Some(address))
+    {
         return Some(Link::Import(import));
     }
     if let Some(function) = program
@@ -146,6 +154,7 @@ mod tests {
             library: Some("libc.so.6".into()),
             kind: SymbolKind::Function,
             slot,
+            address: None,
         }
     }
 

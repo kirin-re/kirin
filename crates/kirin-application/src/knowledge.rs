@@ -78,6 +78,10 @@ impl Knowledge {
     pub fn sources(&self) -> &[kirin_project::SourceFile] {
         &self.project.sources
     }
+    /// The project's programs, in the order they were added.
+    pub fn images(&self) -> &[kirin_project::ImageIdentity] {
+        &self.project.images
+    }
     /// Opens the database at `path`, creating it without sources if absent.
     /// Tests and tools use this; the application goes through `project`.
     pub fn load_at(

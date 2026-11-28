@@ -5,9 +5,13 @@ use kirin_domain::program::{MemoryBlock, Program, Region};
 use object::{Object, ObjectSegment, SegmentFlags};
 use sha2::{Digest, Sha256};
 use std::path::Path;
-pub fn inspect(path: &Path, bytes: &Bytes) -> Result<(Program, u64)> {
+/// `bytes` start at `offset` in the source file: an archive member.
+pub fn inspect_at(path: &Path, bytes: &Bytes, offset: u64) -> Result<(Program, u64)> {
     let object = object::File::parse(&**bytes)
         .map_err(|e| Error::Unsupported(format!("Unsupported binary container: {e}")))?;
+    if crate::relocatable::is_relocatable(&object) {
+        return relocatable(path, bytes, offset, &object);
+    }
     let mut regions = Vec::new();
     let mut overlays = Vec::new();
     let mut memory = Vec::new();
@@ -96,6 +100,7 @@ pub fn inspect(path: &Path, bytes: &Bytes) -> Result<(Program, u64)> {
     let program = Program {
         types: Default::default(),
         raw_image: None,
+        member: None,
         image: format!("sha256:{:x}", Sha256::digest(bytes)),
         name: path
             .file_name()
@@ -130,16 +135,63 @@ pub fn inspect(path: &Path, bytes: &Bytes) -> Result<(Program, u64)> {
     Ok((program, object.entry()))
 }
 
+/// A relocatable object in the engine's layout. Its bytes are the file's
+/// until the engine's relocated ones replace them.
+fn relocatable(
+    path: &Path,
+    bytes: &Bytes,
+    offset: u64,
+    object: &object::File,
+) -> Result<(Program, u64)> {
+    let layout = crate::relocatable::layout(object)?;
+    let (regions, memory, evidence, linkage) =
+        crate::relocatable::inspect(object, bytes, offset, &layout)?;
+    let pointer_bytes = if object.is_64() { 8 } else { 4 };
+    let entry = regions
+        .iter()
+        .find(|region| region.executable)
+        .map_or(crate::relocatable::BASE, |region| region.start);
+    let program = Program {
+        types: Default::default(),
+        raw_image: None,
+        member: None,
+        image: format!("sha256:{:x}", Sha256::digest(&**bytes)),
+        name: path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned(),
+        address_space: "ram".into(),
+        architecture: format!("{:?}", object.architecture()),
+        layout: kirin_domain::data::DataLayout {
+            pointer_bytes: pointer_bytes as u8,
+            big_endian: !object.is_little_endian(),
+        },
+        revision: 1,
+        analysis_exclusions: vec![],
+        regions,
+        overlays: vec![],
+        memory,
+        evidence,
+        linkage,
+        functions: vec![],
+        instructions: vec![],
+        data: vec![],
+    };
+    program
+        .listing()
+        .map_err(|e| Error::Unsupported(e.into()))?;
+    Ok((program, entry))
+}
+
 pub fn add_strings(
     program: &mut Program,
-    bytes: &[u8],
     mut strings: Vec<crate::wire::StringEntry>,
 ) -> Result<()> {
     use kirin_domain::{
         data::{Encoding, StringEvidence},
         program::DefinedData,
     };
-    let object = object::File::parse(bytes).map_err(|e| Error::Protocol(e.to_string()))?;
     strings.sort_by_key(|s| s.address);
     let mut previous_end = 0;
     for string in strings {
@@ -162,12 +214,10 @@ pub fn add_strings(
         {
             continue;
         }
-        let raw = object.segments().find_map(|s| {
-            s.data_range(string.address, string.byte_length)
-                .ok()
-                .flatten()
-        });
-        if let Some(raw) = raw {
+        // From the program's memory, which holds relocated object bytes and
+        // raw images' regions as well as segments.
+        if let Some(raw) = program.read(string.address..end) {
+            let raw = &raw[..];
             let kind = kirin_domain::data::DataType::String(encoding);
             program.data.push(DefinedData {
                 address: string.address,

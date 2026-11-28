@@ -1,5 +1,6 @@
 mod about_ui;
 mod alerts;
+mod archive_import_ui;
 mod assembly_style;
 mod assets;
 mod classification_form;
@@ -34,6 +35,7 @@ mod sidebar_row;
 mod signature_ui;
 mod source_menu;
 mod status_activity;
+mod status_segments;
 mod strings_ui;
 mod themes_ui;
 mod type_complete;
@@ -471,15 +473,25 @@ impl Workspace {
         let retry_path = path.clone();
         let retry_raw = raw.clone();
         cx.notify();
+        enum Imported {
+            Program(Box<PreparedProgram>),
+            /// No header to load from: ask how to interpret the bytes.
+            Raw,
+            /// A static library: ask which members to import.
+            Archive(Vec<kirin_application::open::Member>),
+        }
         let work = cx.background_executor().spawn(async move {
             match raw {
                 Some(mut raw) => {
                     raw.source_identity = kirin_application::open::source_identity(&path)?;
-                    request.run_raw(&path, &raw)?.prepare().map(Some)
+                    let prepared = request.run_raw(&path, &raw)?.prepare()?;
+                    Ok(Imported::Program(Box::new(prepared)))
                 }
-                // No header to load from: ask how to interpret the bytes.
-                None if kirin_application::open::needs_raw_import(&path)? => Ok(None),
-                None => request.run(&path)?.prepare().map(Some),
+                None if kirin_application::open::needs_raw_import(&path)? => Ok(Imported::Raw),
+                None if kirin_application::open::is_archive(&path) => {
+                    Ok(Imported::Archive(request.members(&path)?))
+                }
+                None => Ok(Imported::Program(Box::new(request.run(&path)?.prepare()?))),
             }
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -491,8 +503,11 @@ impl Workspace {
                 this.pending = None;
                 this.opening_name = None;
                 match result {
-                    Ok(Some(opened)) => this.open_analyzed(opened, None, window, cx),
-                    Ok(None) => this.raw_import_form(retry_path, true, window, cx),
+                    Ok(Imported::Program(opened)) => this.open_analyzed(*opened, None, window, cx),
+                    Ok(Imported::Raw) => this.raw_import_form(retry_path, true, window, cx),
+                    Ok(Imported::Archive(members)) => {
+                        this.archive_import_form(retry_path, members, window, cx)
+                    }
                     Err(error) => {
                         let name = retry_path
                             .file_name()
@@ -860,6 +875,36 @@ impl Render for Workspace {
                     .py_0()
                     .h(px(28.))
                     .child({
+                        let wide = window.viewport_size().width >= px(900.);
+                        let shown = {
+                            let hub = panel_hub::hub(cx).read(cx);
+                            hub.sources
+                                .last_active
+                                .get(&1)
+                                .and_then(|id| hub.contexts.get(id))
+                                .map(|context| {
+                                    let address = match context.selection.byte_len() {
+                                        Some(length) => format!(
+                                            "@ 0x{:x}, {length} bytes selected",
+                                            context.address()
+                                        ),
+                                        _ => format!("@ 0x{:x}", context.address()),
+                                    };
+                                    (
+                                        context.program.image.clone(),
+                                        context.program.name.clone(),
+                                        context.program.architecture.clone(),
+                                        address,
+                                    )
+                                })
+                        };
+                        let segments = shown.map(|(image, name, architecture, address)| {
+                            (
+                                self.program_segment(&image, name, cx),
+                                architecture,
+                                self.address_segment(address, wide, cx),
+                            )
+                        });
                         let hub = panel_hub::hub(cx);
                         let hub = hub.read(cx);
                         let context = hub
@@ -888,36 +933,12 @@ impl Render for Workspace {
                             .w_full()
                             .h(px(27.))
                             .min_w_0()
-                            .when_some(context, |bar, context| {
-                                bar.child(
-                                    segment(context.program.name.clone())
-                                        .max_w(px(240.))
-                                        .min_w_0()
-                                        .overflow_hidden()
-                                        .text_color(cx.theme().foreground),
-                                )
-                                .when(window.viewport_size().width >= px(900.), |bar| {
-                                    bar.child(
-                                        segment(context.program.architecture.clone())
-                                            .flex_shrink_0(),
-                                    )
-                                })
-                                .child(
-                                    segment(match context.selection.byte_len() {
-                                        Some(length) => format!(
-                                            "@ 0x{:x}, {length} bytes selected",
-                                            context.address()
-                                        ),
-                                        _ => format!("@ 0x{:x}", context.address()),
+                            .when_some(segments, |bar, (program, architecture, address)| {
+                                bar.child(program)
+                                    .when(wide, |bar| {
+                                        bar.child(segment(architecture).flex_shrink_0())
                                     })
-                                    .font_family("monospace")
-                                    .min_w_0()
-                                    .overflow_hidden()
-                                    .when(window.viewport_size().width >= px(900.), |segment| {
-                                        segment.flex_shrink_0()
-                                    })
-                                    .bg(cx.theme().muted.opacity(0.4)),
-                                )
+                                    .child(address)
                             })
                             .child(div().flex_1().min_w_0())
                             .child(status_activity::render(

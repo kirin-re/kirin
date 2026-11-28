@@ -32,6 +32,15 @@ pub fn name<'a>(
                 .find(|data| data.address == address)
                 .map(|data| data.label.as_str())
         })
+        .or_else(|| {
+            // An object file's external symbols: placed, without bytes.
+            program
+                .linkage
+                .imports
+                .iter()
+                .find(|import| import.address == Some(address))
+                .map(|import| import.name.as_str())
+        })
 }
 
 /// The automatic label of an unnamed instruction inside a function that
