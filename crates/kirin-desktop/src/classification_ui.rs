@@ -17,13 +17,6 @@ pub struct State {
     result: Option<(ProgramView, Vec<String>)>,
 }
 impl State {
-    pub fn view_for_revision(&self, revision: u64) -> Option<&ProgramView> {
-        if self.running || self.key.is_none_or(|key| key.1 != revision) {
-            return None;
-        }
-        self.result.as_ref().map(|(view, _)| view)
-    }
-
     fn reuse(
         &mut self,
         key: (u64, u64),

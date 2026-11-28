@@ -220,12 +220,6 @@ pub fn build(
                 }),
         );
     }
-    let byte_view = view.clone();
-    menu = menu.item(
-        PopupMenuItem::new("Inspect bytes").on_click(move |_, window, cx| {
-            let _ = byte_view.update(cx, |panel, cx| panel.inspect_bytes(address, window, cx));
-        }),
-    );
     let reference_view = view.clone();
     menu = menu.item(
         PopupMenuItem::new(format!(

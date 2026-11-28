@@ -308,20 +308,18 @@ impl ImportWizard {
                         Options {
                             structure: true,
                             spaces: false,
-                            inspect: false,
                         },
                     )
                 });
                 // A local draft: accept each change at once.
                 let subscription =
                     cx.subscribe_in(&editor, window, |_, editor, event, window, cx| {
-                        if let RegionEvent::Commit(layout) = event {
-                            let layout = layout.clone();
-                            editor.update(cx, |editor, cx| {
-                                editor.set_layout(layout, cx);
-                                editor.finished(Ok(()), window, cx);
-                            });
-                        }
+                        let RegionEvent::Commit(layout) = event;
+                        let layout = layout.clone();
+                        editor.update(cx, |editor, cx| {
+                            editor.set_layout(layout, cx);
+                            editor.finished(Ok(()), window, cx);
+                        });
                     });
                 self.regions = Some((editor, base, subscription));
             }

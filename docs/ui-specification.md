@@ -65,8 +65,8 @@ The current documentation describes Dock as supporting draggable tab groups, nes
 | Notes and documentation | TextView or Editor as appropriate |
 
 Forms that edit one thing (Retype, Edit signature, Define data's type, Edit
-function, names and comments, a type's field) and reference sheets (Bytes,
-Keyboard shortcuts) open in their own small windows, not modals over the
+function, names and comments, a type's field) and reference sheets
+(Keyboard shortcuts) open in their own small windows, not modals over the
 workspace, so the program stays usable beside them. Escape or the title bar's
 close button closes them; a form cannot close while it saves. Confirmations,
 panel moves and the raw-import wizard stay modal. Go to has no dialog of its

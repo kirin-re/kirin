@@ -100,7 +100,7 @@ Validation for symbolic operands:
 
 Validation for raw-byte inspection:
 
-- Inspect bytes (Ctrl+H in a program view, command search, Navigate or context menu) opens a virtualized hex/ASCII inspector for the entire containing memory region. It ignores analysis object boundaries, highlights the selected byte, and retains its originating view. A double-click navigates that view to the row address.
+- (Removed 2026-11-28; the byte inspector was withdrawn until it is reworked.) Inspect bytes (Ctrl+H in a program view, command search, Navigate or context menu) opens a virtualized hex/ASCII inspector for the entire containing memory region. It ignores analysis object boundaries, highlights the selected byte, and retains its originating view. A double-click navigates that view to the row address.
 - Rows adapt to 16/8/4 bytes at narrower window sizes (two for very narrow 64-bit address displays), retaining every byte and re-revealing the selected address on column changes. Short regions use a shorter dialog.
 - `raw-bytes-real.png` verifies actual instruction bytes across object boundaries; it predates the short-region height reduction. `raw-bytes-defined-string.png` shows the full defined string across two rows, including bytes omitted from its listing preview. `raw-bytes-small.png` verifies a resize to 360 × 400 and four-byte rows with unavailable fixture bytes explicitly marked.
 - Build, formatting and warnings-denied workspace Clippy pass. Existing byte-formatter tests cover byte semantics; byte/range selection and copying, direct address input within the inspector, and double-click navigation verification remain open.

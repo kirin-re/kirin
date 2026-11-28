@@ -894,3 +894,12 @@ section lists what landed. These findings came from fakeland checks against
   events arrive per frame while the editor still reports its old offset, so
   the requested offset (`zoom_scroll`) is carried until the next render.
   Verified in fakeland on `main` scrolled to line 80 (`target/ui/decompiler-zoom/`).
+- **Byte inspector removed (2026-11-28).** At the user's request, until it is
+  reworked: `bytes_ui.rs` and `bytes_ui/menu.rs`, the `kirin.inspect-bytes`
+  command and its Ctrl+H default, the View menu entry, the Inspect bytes items
+  in the listing and location context menus, and the Memory regions window's
+  Inspect bytes button (`region_editor::Options::inspect`,
+  `RegionEvent::Inspect`). A saved override for the command is dropped on load.
+  A copy of the removed sources is in the session scratchpad
+  (`removed-bytes-ui/`); git history also has them. Older plan and review
+  entries that describe the inspector are historical.

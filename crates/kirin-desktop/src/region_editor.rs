@@ -27,13 +27,10 @@ pub struct Options {
     /// Offer overlay address spaces and unavailable backing. A raw import
     /// lays out one address space from its file and zero-filled memory.
     pub spaces: bool,
-    /// Offer "Inspect bytes" for the selected region.
-    pub inspect: bool,
 }
 
 pub enum RegionEvent {
     Commit(Layout),
-    Inspect(usize),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -543,20 +540,6 @@ impl RegionEditor {
                     .label("Remove")
                     .disabled(!enabled || self.layout.blocks.len() < 2)
                     .on_click(cx.listener(|this, _, _, cx| this.remove(cx))),
-            );
-        }
-        if self.options.inspect {
-            actions = actions.child(
-                Button::new("inspect-memory-region")
-                    .small()
-                    .ghost()
-                    .label("Inspect bytes")
-                    .disabled(self.busy || matches!(block.backing, Backing::Unavailable))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        if let Some(index) = this.selected {
-                            cx.emit(RegionEvent::Inspect(index));
-                        }
-                    })),
             );
         }
         let mut detail = div()

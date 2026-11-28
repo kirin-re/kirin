@@ -170,7 +170,7 @@ impl CompanionPanel {
         let source = view
             .upgrade()
             .and_then(|panel| panel.read(cx).source().cloned());
-        crate::memory_ui::open(context, source, view, edit.is_some(), cx);
+        crate::memory_ui::open(context, source, edit.is_some(), cx);
     }
     /// Open the Types window, on type `select` when given.
     fn manage_types(&self, select: Option<u64>, cx: &mut Context<Self>) {

@@ -1,7 +1,6 @@
 //! Memory regions window: project edits compose over immutable loader facts.
 use crate::{
     knowledge_ui, panel_hub,
-    program_panel::ProgramPanel,
     region_editor::{Options, RegionEditor, RegionEvent},
 };
 use gpui_kit::prelude::FluentBuilder;
@@ -24,13 +23,7 @@ pub fn init(cx: &mut App) {
 }
 /// Open or raise the program's Memory regions window on the region containing
 /// the context address; `edit` also opens that region's edit page.
-pub fn open(
-    context: ProgramContext,
-    source: Option<PathBuf>,
-    source_view: WeakEntity<ProgramPanel>,
-    edit: bool,
-    cx: &mut App,
-) {
+pub fn open(context: ProgramContext, source: Option<PathBuf>, edit: bool, cx: &mut App) {
     let image = context.program.image.clone();
     let space = context.program.address_space.clone();
     let address = context.address();
@@ -93,7 +86,6 @@ pub fn open(
                         Options {
                             structure: true,
                             spaces: true,
-                            inspect: true,
                         },
                     )
                 });
@@ -104,7 +96,6 @@ pub fn open(
                         RegionEvent::Commit(layout) => {
                             this.commit(Some(layout.clone()), window, cx)
                         }
-                        RegionEvent::Inspect(index) => this.inspect(*index, window, cx),
                     },
                 );
                 if edit {
@@ -115,9 +106,7 @@ pub fn open(
                 Manager {
                     title,
                     image: image.clone(),
-                    primary,
                     source,
-                    source_view,
                     context,
                     editor,
                     focus,
@@ -140,9 +129,7 @@ pub fn open(
 struct Manager {
     title: String,
     image: String,
-    primary: String,
     source: Option<PathBuf>,
-    source_view: WeakEntity<ProgramPanel>,
     context: ProgramContext,
     editor: Entity<RegionEditor>,
     focus: FocusHandle,
@@ -244,55 +231,6 @@ impl Manager {
         })
         .detach();
         cx.notify();
-    }
-    fn inspect(&self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(block) = self.editor.read(cx).layout().blocks.get(index).cloned() else {
-            return;
-        };
-        let Some(view) = panel_hub::hub(cx)
-            .read(cx)
-            .classifications
-            .get(&self.image)
-            .and_then(|state| state.view_for_revision(self.revision))
-            .cloned()
-        else {
-            return;
-        };
-        let mut context = self.context.clone();
-        if block.space == self.primary {
-            context.program = view.program;
-        } else {
-            let Some(overlay) = view
-                .program
-                .overlays
-                .iter()
-                .find(|o| o.address_space == block.space)
-            else {
-                return;
-            };
-            let program = kirin_domain::program::Program {
-                raw_image: None,
-                image: view.program.image.clone(),
-                name: view.program.name.clone(),
-                architecture: view.program.architecture.clone(),
-                layout: view.program.layout,
-                revision: view.program.revision,
-                address_space: overlay.address_space.clone(),
-                regions: overlay.regions.clone(),
-                memory: overlay.memory.clone(),
-                evidence: Default::default(),
-                functions: Vec::new(),
-                instructions: Vec::new(),
-                data: Vec::new(),
-                types: view.program.types.clone(),
-                overlays: Vec::new(),
-                analysis_exclusions: Vec::new(),
-            };
-            context.program = Arc::new(program);
-        }
-        context.selection = kirin_domain::Selection::Object(context.program.location(block.start));
-        context.references = Arc::new(kirin_application::references::Index::new(&context.program));
-        crate::bytes_ui::open(self.source_view.clone(), context, window, cx);
     }
 }
 impl Render for Manager {

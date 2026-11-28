@@ -299,7 +299,6 @@ impl Workspace {
             "kirin.memory-blocks"
             | "kirin.types"
             | "kirin.references"
-            | "kirin.inspect-bytes"
             | "kirin.retry-decoding"
             | "kirin.disassemble"
             | "kirin.define-data"
@@ -320,7 +319,6 @@ impl Workspace {
                     .and_then(|id| hub.views.get(id))
                     .cloned();
                 if let Some(view) = view {
-                    let source_view = view.clone();
                     let _ = view.update(cx, |panel, cx| {
                         if id == "kirin.types" {
                             crate::types_ui::open(
@@ -334,7 +332,6 @@ impl Workspace {
                             crate::memory_ui::open(
                                 panel.context_at(panel.view.selected_address(), cx),
                                 panel.source().cloned(),
-                                source_view,
                                 false,
                                 cx,
                             );
@@ -427,8 +424,6 @@ impl Workspace {
                             );
                         } else if id == "kirin.retry-decoding" {
                             panel.retry_decoding(panel.view.selected_address(), window, cx);
-                        } else if id == "kirin.inspect-bytes" {
-                            panel.inspect_bytes(panel.view.selected_address(), window, cx);
                         } else {
                             panel.show_references(panel.view.selected_address(), window, cx);
                         }

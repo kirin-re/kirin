@@ -2,7 +2,6 @@ mod about_ui;
 mod alerts;
 mod assembly_style;
 mod assets;
-mod bytes_ui;
 mod classification_form;
 mod classification_ui;
 mod commands;
@@ -1031,7 +1030,6 @@ fn main() {
             themes_ui::reload(cx);
             program_panel::init(cx);
             pseudocode_panel::init(cx);
-            bytes_ui::init(cx);
             memory_ui::init(cx);
             types_ui::init(cx);
             reference_ui::init(cx);

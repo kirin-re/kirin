@@ -34,7 +34,6 @@ pub const MENUS: &[Menu] = &[
             "kirin.explorer",
             "kirin.context",
             "kirin.pseudocode",
-            "kirin.inspect-bytes",
             "kirin.memory-blocks",
             "kirin.types",
             "",
@@ -263,13 +262,6 @@ pub fn builtins() -> Registry {
             "Remove manual code or data classification from the selection",
             None,
             Some("knowledge"),
-        ),
-        (
-            "kirin.inspect-bytes",
-            "Inspect bytes",
-            "Inspect the containing memory region as hex and ASCII",
-            None,
-            Some("program"),
         ),
         (
             "kirin.references",

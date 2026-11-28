@@ -32,7 +32,6 @@ pub const DEFAULTS: &[(&str, &str, Scope)] = &[
     ("kirin.undo-knowledge", "ctrl-z", Scope::Workspace),
     ("kirin.redo-knowledge", "ctrl-shift-z", Scope::Workspace),
     ("kirin.redo-knowledge", "ctrl-y", Scope::Workspace),
-    ("kirin.inspect-bytes", "ctrl-h", Scope::Program),
     ("kirin.references", "x", Scope::Program),
     ("kirin.disassemble", "c", Scope::Program),
     ("kirin.undefine", "u", Scope::Program),
@@ -185,8 +184,10 @@ impl Keybindings {
     }
 
     /// Carry overrides of retired commands over to what replaced them: Go to
-    /// (`kirin.goto`) merged into Find in program.
+    /// (`kirin.goto`) merged into Find in program. Removed commands lose
+    /// theirs: Inspect bytes (`kirin.inspect-bytes`).
     fn migrate(&mut self) {
+        self.overrides.remove("kirin.inspect-bytes");
         if let Some(goto) = self.overrides.remove("kirin.goto") {
             let mut keys: Vec<String> = self
                 .keys("kirin.find")
@@ -412,6 +413,13 @@ mod tests {
         bindings.overrides.insert("kirin.goto".into(), vec![]);
         bindings.migrate();
         assert_eq!(bindings.keys("kirin.find"), ["ctrl-p"]);
+        // Overrides of the removed Inspect bytes are dropped.
+        let mut bindings = Keybindings::default();
+        bindings
+            .overrides
+            .insert("kirin.inspect-bytes".into(), vec!["ctrl-h".into()]);
+        bindings.migrate();
+        assert_eq!(bindings, Keybindings::default());
         // Untouched Go to keys leave Find's defaults.
         let mut bindings = Keybindings::default();
         bindings.migrate();

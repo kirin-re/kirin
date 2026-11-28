@@ -808,15 +808,6 @@ impl ProgramPanel {
         panel_hub::notify_session(cx);
         cx.notify();
     }
-    pub(super) fn inspect_bytes(
-        &mut self,
-        address: u64,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let context = self.context_at(address, cx);
-        crate::bytes_ui::open(cx.entity().downgrade(), context, window, cx);
-    }
     pub(super) fn follow_at(&mut self, address: u64, _window: &mut Window, cx: &mut Context<Self>) {
         let targets = self.view.references.targets(&self.view.program, address);
         if targets.len() == 1 {

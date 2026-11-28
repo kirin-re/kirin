@@ -47,16 +47,6 @@ pub fn build(
             }
         }),
     );
-    let view = source.clone();
-    menu = menu.item(
-        PopupMenuItem::new("Inspect bytes…")
-            .disabled(!available)
-            .on_click(move |_, window, cx| {
-                if let Some(view) = &view {
-                    let _ = view.update(cx, |panel, cx| panel.inspect_bytes(address, window, cx));
-                }
-            }),
-    );
     let view = source;
     if edit_region.is_none() {
         menu = menu.item(
