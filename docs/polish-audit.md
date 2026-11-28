@@ -835,3 +835,10 @@ section lists what landed. These findings came from fakeland checks against
   the size zooms by exactly 2, and a cancelled gesture restores the zoom.
   Verified with fakeland's synthetic pinch gestures (`target/ui/pinch/`,
   `target/debug/kirin`); not tested on a physical touchpad.
+- **Theme tab colours (2026-11-28).** Ten of the thirteen starter themes
+  painted the active panel tab with a raised surface colour (often the same as
+  inactive tabs), so it did not join its panel. Every starter now sets
+  `tab.active.background` to `background` and `tab.background` to
+  `tab_bar.background`, as the Ayu themes already did; a test in
+  `themes_ui.rs` enforces it. Checked in fakeland with Catppuccin Mocha and
+  Solarized Light (`target/ui/theme-tabs/`, `target/debug/kirin`).

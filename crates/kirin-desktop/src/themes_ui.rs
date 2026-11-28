@@ -192,6 +192,25 @@ pub fn apply(window: Option<&mut Window>, cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::{Catalog, STARTERS, load_files, parse, resolve};
+    /// The active panel tab joins its panel: same colour as the panel body.
+    /// Inactive tabs are transparent over the tab bar.
+    #[test]
+    fn starter_active_tabs_match_the_panel_background() {
+        let set: serde_json::Value = serde_json::from_str(STARTERS).unwrap();
+        for theme in set["themes"].as_array().unwrap() {
+            let colors = &theme["colors"];
+            assert_eq!(
+                colors["tab.active.background"], colors["background"],
+                "{}",
+                theme["name"]
+            );
+            assert_eq!(
+                colors["tab.background"], colors["tab_bar.background"],
+                "{}",
+                theme["name"]
+            );
+        }
+    }
     #[test]
     fn reload_is_deterministic_and_removes_deleted_custom_themes() {
         let path = std::env::temp_dir().join(format!(

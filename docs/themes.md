@@ -55,4 +55,6 @@ The role mappings are maintained in Kirin. Palette references:
 - [VS Code Dark](https://github.com/microsoft/vscode/blob/main/extensions/theme-defaults/themes/dark_vs.json) with [Dark+ syntax colors](https://github.com/microsoft/vscode/blob/main/extensions/theme-defaults/themes/dark_plus.json), Microsoft, MIT; [license notice](../crates/kirin-desktop/themes/LICENSE-VSCode).
 - [Monokai Pro](https://monokai.pro/), by Wimer Hazenberg; a Kirin role mapping of the palette displayed on the official website, without its editor extension or icon assets.
 
+Panel tabs follow one rule in every starter theme: the active tab uses the panel background (`tab.active.background` equals `background`), so it joins the panel below it, while inactive tabs show the tab bar (`tab.background` equals `tab_bar.background`). Custom themes should do the same.
+
 The mappings intentionally adapt selection opacity and secondary surfaces to Kirin's controls. They do not reproduce every editor-specific highlight group.
