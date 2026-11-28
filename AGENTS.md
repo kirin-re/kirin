@@ -61,6 +61,7 @@ Live engine tests are intentionally ignored by default:
 ```sh
 KIRIN_KUNA="$PWD/runtime/kuna/kuna" cargo test -p kirin-kuna --test live -- --ignored
 KIRIN_KUNA="$PWD/runtime/kuna/kuna" cargo test -p kirin-application --test raw_import -- --ignored
+KIRIN_KUNA="$PWD/runtime/kuna/kuna" cargo test -p kirin-application --test user_types -- --ignored
 ```
 
 Inspect other integration tests for their fixture/tool requirements. Do not claim
@@ -118,6 +119,12 @@ and undefine already participate in project history. Workspace shortcuts are
 scoped away from Input/Dialog contexts so text-field undo stays local. Preserve
 history across reopening and recompose facts over the immutable baseline.
 
+The analysis cache is rejected unless its Kuna version and
+`open::ANALYSIS_VERSION` match. Raise `ANALYSIS_VERSION` with any change that
+makes fresh analysis differ (discovery, decoding, crawling, data inference):
+caches are reloaded and saved again every session, so without it results from
+older analysis code survive every later fix.
+
 Avoid serializing full mapped byte buffers into the analysis cache. Cache writes
 must not allow an older snapshot to overwrite a newer published revision.
 
@@ -139,8 +146,13 @@ explicit engine for tests. The bundled binary embeds processor specifications;
 - Background known-function decoding is bounded, cancellable, fair and supports
   pause/resume. Large functions may be deferred; do not remove budgets to make a
   fixture appear complete.
-- Inputs above 256 MiB still require paginated/bounded backing work. Do not lift
-  the guard without measuring memory and indexing costs.
+- There is no input-size guard. Sources open through `kirin-kuna/src/source.rs`:
+  files of 64 MiB or more are memory-mapped and shared as zero-copy `Bytes`, and
+  identities are cached per file stamp. Engine memory is the real limit: every
+  Kuna process runs under a portable resident-memory watchdog (plus a Unix data
+  rlimit backstop) set by Preferences → Decompiler. Benchmark large inputs only
+  inside an external memory cap; an uncapped run here once triggered the kernel
+  OOM killer against the user's desktop applications.
 - Distinguish loader facts, user overrides and analysis exclusions. Remapping bytes
   must not leave stale instructions or decompile against a different native map.
 - Benchmark representative installed binaries, not only the tiny sample. Record
@@ -172,30 +184,96 @@ decompilation until the original mapping is restored. Do not conceal this limit.
 
 ## Raw import: implemented at this handoff
 
-Entry points: File → Import raw binary, welcome-screen action, or
-`kirin --import-raw PATH` to open the form. The form supplies architecture/endianness,
-ARM/Thumb mode, hexadecimal base and entry, initial block name and writability.
-Blank entry uses the base. The whole file initially maps at file offset zero as
-readable/executable memory; use the existing memory manager to split/name blocks
-and adjust permissions afterward.
+Entry point: one Import binary action (File menu, Ctrl+O, welcome screen, or a
+path on the command line). `open::needs_raw_import` sniffs the header with the
+`object` crate's `FileKind` (first bytes only, on the worker): a recognized
+container (ELF, PE, Mach-O, COFF, archives, ...) loads directly, anything else
+opens the raw-import wizard with a "no executable header" note. The palette's
+Import as raw binary… and `kirin --import-raw PATH` force the wizard for any
+file. The wizard is keyboard-driven: Enter advances each step (the dialog's
+`on_ok` calls `next` and keeps the dialog open; the wizard holds focus on
+steps without a text field).
 
-Presets cover x86-32/64, AArch64, ARM/Thumb, MIPS32 LE/BE, PowerPC32 BE and RV64GC.
-Only known byte-addressed presets are exposed. Word-addressed targets and x86
-real-mode segment setup require additional modeling, not merely another dropdown
-entry. Persist stable target/ISA identifiers, not presentation labels.
+Steps: processor, then hexadecimal base, entry and (ARM only) instruction set,
+then memory regions in the shared region editor (`region_editor.rs`,
+`spaces: false`), which adds, splits and removes named regions, places file
+bytes at any address, adds zero-filled RAM and leaves parts of the file
+unmapped. A legacy import (no regions) maps the whole file at the base.
+`RawRegion` stores `address` and `initialized` only when they differ from the
+defaults; `RawImage::validate` rejects overlaps and an entry outside executable
+file-backed memory.
 
-Kuna raw flags must accompany discovery, incremental/background decode and
-decompile. `--entry` is accepted by `functions`, but **not** `raw-pcode`; decompile
-uses its positional address. Kuna's CLI raw loader maps one contiguous executable
-range and performs native direct-call discovery. XML `binaryimage` support found
-in lower-level source was not usable through the tested CLI object-loading path.
-Do not claim arbitrary user maps are reflected in the engine.
+The processor list is `kirin-domain/src/raw_targets.rs`, generated by
+`tools/raw_targets.py` from the pinned engine: every byte-addressed Sleigh
+language that loads as a raw image (186 at Kuna 1.1007), one entry per language.
+Word-addressed targets, Toy processors and x86 real mode are excluded; they need
+more modeling than another entry. `raw_image::search` matches every query word
+against the start of a word in the description or language ID, in any order,
+with LE/little, BE/big and common aliases (x86-64, i386, arm64, ppc); whole
+words rank first, deprecated languages last, and typing selects the best match.
+
+ARM and Thumb share a language. `instruction_sets(target)` lists the modes an
+import must name; `RawImage::isa` is required for 32-bit ARM and absent
+elsewhere (`target_settings` enforces it). The wizard's Automatic choice reads at
+most 64 bytes at the entry and applies `guess_arm_mode` (the same heuristic
+analysis uses per function), falling back to `default_arm_mode` (Thumb for
+Cortex, v8-m and v8T). The resolved mode is stored, never "automatic". Persist
+stable target/ISA identifiers, not presentation labels; `target_index` also
+resolves an older compiler spec of the same language.
+
+The engine never sees the raw file directly. `kirin-kuna/src/container.rs` wraps
+it in a generated ELF (one PT_LOAD and section per region with its permissions,
+NOBITS for zero fill, an ARM `$a`/`$t` mapping symbol at the entry), cached under
+`$XDG_CACHE_HOME/kirin/engine-inputs-v1/<hash>.elf` (`KIRIN_ENGINE_INPUTS`
+overrides), keyed by raw identity and written atomically. Discovery, decode,
+strings and decompile all pass `--target T`; nothing passes `--raw-image`. The
+container cache is never pruned. Kuna's object discovery on such an ELF follows
+calls only on x86; elsewhere it gap-walks into extents spanning many functions, so
+Kirin's own analysis (below) treats raw extents as guesses.
 
 Raw provenance is persisted in SQLite extension `kirin.raw-import`, including the
 source path and settings. Recent raw entries reopen that project and display the
 source name. Cache-free reopening rebuilds from SQLite. Failed function discovery
-can leave the raw bytes mapped for inspection. Automatic raw string inventory is
-not implemented because Kuna's strings command requires object metadata.
+can leave the raw bytes mapped for inspection. Strings come from Kuna's strings
+command on the container; pointers are typed by a relocation-free scan.
+
+### Flow analysis (raw images and objects)
+
+`kirin-kuna/src/decode.rs::descend` decodes by recursive descent over one
+windowed linear pass per job, resuming (16 calls / 2 s / 4 KiB windows per job)
+where reachable code was not decoded. Bytes reachable code reads are data. Shared
+across architectures; ARM specifics live in `kirin-kuna/src/isa.rs`.
+
+- Objects keep symbol extents: unreachable bytes inside them stay linearly
+  decoded only as filler runs (nop/int3/udf) ending at code or the extent end.
+- Raw functions end at their reachable code and may reach up to the next known
+  function. The rest is crawled: the next non-padding address becomes a
+  speculative function, accepted only if all its flow decodes, stays in
+  executable memory, does not fall off its bound, claims nothing and is not
+  mostly known strings. The first rejection ends that crawl. Background jobs
+  extend into the gap after their group once per gap (`Queue::crawled`).
+- Noreturn is inferred (no reachable return, tail call or computed jump) and
+  stored in `Function::noreturn`; calls to such functions do not fall through.
+  Flow never falls into a direct-call target.
+- Computed jumps: absolute pointer tables (read at or just before the jump) and
+  `tbb`/`tbh`-style halfword offset tables right after the jump are resolved;
+  other offset tables (AArch64 `adr`+`ldrb`, RISC-V) are not, so their case
+  blocks can appear as extra functions.
+- Background (`decode/background.rs`) adds functions at direct-call targets,
+  splitting engine-named or raw extents (`call_targets`), and asks discovery
+  about code pointers in data (`pointer_seeds`, `discover_functions`).
+- ARM raw images record each function's mode in `Function::isa`: `blx imm`
+  switches, `bl` keeps, a pointer's bit 0 selects Thumb. Without evidence, the
+  bytes decide (ARM words mostly carry condition 0xE; a halfword-aligned start
+  is Thumb), then the image's mode. Every engine call passes `--isa`. Evidence
+  that contradicts a decoded mode clears and requeues the function (`set_mode`).
+
+Benchmarks: `target/benchmarks/arch/` (`gen.py` corpus, `build.sh` for nine
+targets with clang + rust-lld, `run.py BENCH TAG` scoring ELF, raw and regions
+imports against symbols/objdump, `table.py NEW OLD`), and
+`target/benchmarks/vexide/score.py`. RISC-V `auipc`+`jalr` calls are not
+resolved (needs constant propagation), and mixed ARM/Thumb raw images remain the
+weakest case.
 
 Relevant files: `kirin-domain/src/raw_image.rs`, `kirin-kuna/src/raw_image.rs`,
 `kirin-application/src/open.rs`, `knowledge.rs`, `recent.rs`, and
@@ -203,18 +281,79 @@ Relevant files: `kirin-domain/src/raw_image.rs`, `kirin-kuna/src/raw_image.rs`,
 presets, rebasing identity isolation, source changes, background decoding,
 undecodable input, SQLite cache-loss recovery, and preserved memory edits.
 
-A small remaining polish opportunity: raw recent-entry subtitles currently put
-source path before architecture/base, so long paths can truncate the useful
-interpretation details. Prefer architecture/ISA and base first; ARM and Thumb
-should remain visibly distinguishable. This observation was not implemented
-before the user's stop request.
+Raw recent entries show the interpretation before the path ("Generic ARM/Thumb
+v7 little endian · Thumb at 0x8000000, /path"), so long paths truncate first and
+ARM and Thumb stay distinguishable.
 
 ## UI behavior to preserve
 
+- The listing cursor is an address. Unclassified rows are 16-byte aligned, with
+  byte cells, so commands act on the cursor byte. Keys follow IDA/Binja (N ; D A *
+  Y P C U, Alt+P to edit a function, Ctrl+U for the next unclassified byte, Escape
+  to clear the selection or go back).
+- Command shortcuts have one table, `kirin_application::keybindings::DEFAULTS`
+  (command, key in GPUI syntax, scope). User overrides live in
+  `keybindings.json` beside `preferences.json`; `desktop/keybindings.rs`
+  rebuilds only command bindings in GPUI's keymap, and menus, the palette, the
+  welcome screen and Help → Keyboard shortcuts (the editor, `shortcuts_ui.rs`)
+  read the effective table. Never hard-code a shortcut string or bind a command
+  key elsewhere. Panel keys that are not commands (cursor motion, zoom, copy)
+  stay fixed and are listed in `commands::LISTING_KEYS`. A key without
+  Ctrl/Alt/Super that types a character applies only in program views.
+- Function create, edit and delete are `FunctionEdit` assertions
+  (`analysis.function`), applied in `compose` before code is decoded. Keep them out
+  of derived analysis.
+- Branch arrows are pixel-snapped quads computed per visible window. Only the
+  active arrow colours endpoint borders. Keep arrow work off the per-render
+  whole-function path.
+- Listing row heights are whole *device* pixels (`linear_row_height_for_scale`
+  with the window scale factor), because GPUI snaps sizes that way; never
+  convert listing pixels to rows with a height rounded only in logical pixels,
+  or fractional display scaling drifts deep in a listing. Sizes inside listing
+  rows scale with the zoom; avoid fixed-size kit controls there.
+- The sticky function heading is drawn by the list itself (`sticky::heading`), not
+  by an overlay. Use `reveal_top` for navigation targets, and keep `restore_scroll`
+  exact for saved viewports so the top row does not creep.
+- Sections (functions, headed runs) pin their heading and close with a bottom
+  border (`sticky::section`). Long unclassified runs have a `Row::Gap` heading, and filler lines collapse to
+  `Row::Padding`. Expansion is view state (`ProgramView::expanded_padding`), never
+  project knowledge. Do not read zero-fill tails to find padding.
+- Each memory region begins with a `Row::Region` heading (no bytes, not
+  selectable). Arrays collapse and expand like padding (`Listing::reshape`,
+  `ProgramView::collapsed_arrays`, view state only).
+- Padding rows also collapse decoded nop/int3/udf runs outside functions
+  (`Fill::Code`), expanding to the real instruction rows.
+- Function headings show the decompiled prototype once one is known
+  (`PanelHub::signatures`, session only).
+- Cursor movement extends on the live Shift state (`window.modifiers()`), not the
+  binding, because key repeat re-sends the original keystroke.
+- User types live in project assertions (`kirin.types`) and are edited in the
+  per-program Types window (`types_ui.rs`), not a dock panel. Decompile
+  directives read `Knowledge::types`, not the composed program's table, so
+  edits apply before recomposition. Kuna's `data` directive takes no trailing
+  semicolon; `type` needs the printed selector (`a0`). Engine `struct_N`
+  suggestions match by layout and are applied only through Adopt.
+- Bookmarks were removed at the user's request. Do not reintroduce them until asked.
+
+- Single-purpose forms and reference sheets open as dialog windows through
+  `dialog_window::open` (deferred to after the current update; forms close with
+  `window.remove_window()`). Keep confirmations, Go to, panel moves and the
+  raw-import wizard modal. Type fields use `type_complete::list` with
+  `Input::list`; the decompiler offers types in declaration drafts through
+  `pseudocode_panel/type_completion.rs`.
+- The listing hover card (`program_panel/hover.rs`) is clickable: lines carry
+  addresses and assembly tokens (`preview::Line`); keep it open while the
+  pointer is inside it.
 - Use GPUI Kit components for tabs, toolbars, menus and standard controls where
   their behavior fits. Do not recreate a menubar as independent click-only buttons.
-- Keep status activity slots stable. The rightmost idle spinner slot now shows a
-  muted information icon, not a success checkmark that could mislabel an error.
+- Alerts share one vocabulary (`kirin-desktop/src/alerts.rs`): tones Progress,
+  Info, Warning, Error with toast-matching icons and colours. Workspace banners
+  (import progress, import failures, layout/session problems) and panel notices
+  are `alerts::strip`; action outcomes are `alerts::toast`. The status bar shows
+  only ambient state: background analysis and running tasks. Slots size to
+  content and appear only when occupied: analysis is anchored at the right edge
+  (minimum width while running, so counts do not jitter) and a running task
+  appears to its left. Do not reserve empty space. Never put errors there.
 - Program toolbar controls use a fixed nonshrinking, centered row in Linear and
   Graph modes. Avoid arbitrary icon offsets without measuring control line boxes.
 - Explorer groups are independently expandable with sticky headers. Selection can
@@ -229,12 +368,17 @@ before the user's stop request.
 - Decompiler and program selections represent one shared address selection,
   including disjoint ranges. Never collapse them into a bounding range that selects
   unrelated bytes. Function/block-header selection includes its full range.
+- Decompiler member names of user structures are drafts
+  (`decompile::members`, `DecompileRequest::rename_member`): saving renames the
+  field through `edit_types`, one undo step.
 - Direct identifier/comment editing is intentional. Preserve cursor position when
   saving drafts. Enter submits; Shift+Enter inserts comment newlines. Keep errors
   actionable and avoid strict C-identifier assumptions for compiler-generated names.
 - Decompiler warnings belong in a discreet warning affordance. Warning icons use
   warning colors. Do not reintroduce large disruptive banners/modals casually.
-- References use a persistent nonmodal table window, preserving selected reference
+- References use one `reference_ui::ReferenceTable` component, both in the Context
+  panel's References tab (compact; navigates on double-click/Enter) and in a
+  persistent nonmodal table window, preserving selected reference
   identity through sorting. Numeric addresses sort numerically. Following selection
   is optional; table selection must not cause navigation feedback loops.
 - The minimap overlays the program view, acts as a scrollbar, uses subtle content
@@ -245,8 +389,22 @@ before the user's stop request.
 ## Visual verification
 
 Use a private **dummy headless Wayland compositor**, never the user's desktop.
-The repository harness is `tools/headless_ui.py`; unpacked Sway tools are available
-under `/dev/shm/kirin-wayland/root/usr/bin` in this environment:
+The test compositor is **fakeland** (https://github.com/zortax/fakeland), cloned
+and built at `target/tools/fakeland/target/release/fakeland`. This machine lacks
+the `libgbm.so` development link, so rebuild with
+`LIBRARY_PATH=$PWD/target/tools/linklib cargo build --release -p fakeland-cli -p fakeland-mcp`
+inside the clone (`linklib/libgbm.so` points at `/usr/lib64/libgbm.so.1`).
+
+`tools/fakeland_session.sh DIR [--size WxH] [--app PATH] [-- KIRIN_ARGS...]`
+starts Kirin in a private session with its own config, cache, data and state
+under `DIR` (never the user's saved layout or recent files), waits for the
+window to settle and prints the control socket. Then drive it with
+`fakeland ctl --socket DIR/ctl.sock shot|click X Y|key ctrl+o|type TEXT|wait settled|stop`.
+Running fakeland without that isolation restores the user's real session.
+
+The older Sway harness `tools/headless_ui.py` relied on unpacked tools under
+`/dev/shm/kirin-wayland/root/usr/bin`, which are lost whenever `/dev/shm` is
+cleared. Older usage:
 
 ```sh
 PATH=/dev/shm/kirin-wayland/root/usr/bin:$PATH python3 tools/headless_ui.py \

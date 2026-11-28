@@ -35,7 +35,7 @@ impl Reference {
             ReferenceKind::ConditionalBranch => "Conditional branch".into(),
             ReferenceKind::Unknown => match self.origin {
                 Origin::Instruction(index) => {
-                    format!("Direct target · {}", program.instructions[index].mnemonic)
+                    format!("Direct target ({})", program.instructions[index].mnemonic)
                 }
                 Origin::Data(_) => "Direct target".into(),
             },
@@ -150,6 +150,26 @@ impl Index {
     pub fn incoming(&self, address: u64) -> &[Reference] {
         self.incoming.get(&address).map_or(&[], Vec::as_slice)
     }
+    /// Incoming references for the object named at `address`. A data item
+    /// starting there also gathers references to its interior (Ghidra's
+    /// "offcut" references, such as a constant index or field offset), in
+    /// target order so those to its start come first. Loops over an array
+    /// address its base, so most array references are already exact.
+    pub fn incoming_item(&self, program: &Program, address: u64) -> Vec<Reference> {
+        let item = program
+            .data
+            .binary_search_by_key(&address, |data| data.address)
+            .ok()
+            .map(|index| &program.data[index]);
+        match item.and_then(|data| data.address.checked_add(data.bytes.len() as u64)) {
+            Some(end) if end > address + 1 => self
+                .incoming
+                .range(address..end)
+                .flat_map(|(_, references)| references.iter().copied())
+                .collect(),
+            _ => self.incoming(address).to_vec(),
+        }
+    }
     pub fn outgoing(&self, address: u64) -> &[Reference] {
         self.outgoing.get(&address).map_or(&[], Vec::as_slice)
     }
@@ -202,7 +222,7 @@ mod tests {
         );
         assert_eq!(
             index.outgoing(0x1009)[0].label(&program),
-            "Direct target · call"
+            "Direct target (call)"
         );
     }
     #[test]
@@ -239,7 +259,7 @@ mod tests {
         assert_eq!(index.incoming(0xdeadbeef)[0].source, 0x1040);
         assert_eq!(
             index.incoming(0xdeadbeef)[0].label(&program),
-            "Direct target · call"
+            "Direct target (call)"
         );
     }
 }

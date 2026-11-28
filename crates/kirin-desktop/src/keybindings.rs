@@ -1,0 +1,189 @@
+//! Command shortcuts in GPUI's keymap, rebuilt from
+//! `kirin_application::keybindings` whenever the user changes one. Only
+//! command bindings are replaced; the kit's and the panels' own keys stay.
+use crate::commands::InvokeCommand;
+use gpui_kit::*;
+use kirin_application::keybindings::{self as model, Keybindings, Scope};
+use std::rc::Rc;
+
+struct State {
+    bindings: Keybindings,
+    /// Why the saved file could not be read or written, until it next works.
+    problem: Option<String>,
+}
+impl Global for State {}
+
+/// Load the user's shortcuts and bind them. Call after every other module
+/// has registered its own keys.
+pub fn init(cx: &mut App) {
+    let (bindings, problem) = match model::load() {
+        Ok(bindings) => (bindings, None),
+        Err(error) => (Keybindings::default(), Some(error)),
+    };
+    let problem = problem.or_else(|| {
+        let invalid = bindings.invalid();
+        (!invalid.is_empty()).then(|| {
+            format!(
+                "Ignored {} unreadable key{} in {}: {}",
+                invalid.len(),
+                if invalid.len() == 1 { "" } else { "s" },
+                model::path().display(),
+                invalid
+                    .iter()
+                    .map(|(_, key)| format!("“{key}”"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })
+    });
+    cx.set_global(State { bindings, problem });
+    install(cx);
+}
+
+pub fn bindings(cx: &App) -> &Keybindings {
+    &cx.global::<State>().bindings
+}
+
+pub fn problem(cx: &App) -> Option<&str> {
+    cx.global::<State>().problem.as_deref()
+}
+
+/// Change the shortcuts, save them and rebind. Returns what `change` did.
+pub fn update<R>(cx: &mut App, change: impl FnOnce(&mut Keybindings) -> R) -> R {
+    let state = cx.global_mut::<State>();
+    let result = change(&mut state.bindings);
+    state.problem = model::save(&state.bindings)
+        .err()
+        .map(|error| format!("Shortcuts could not be saved: {error}"));
+    install(cx);
+    cx.refresh_windows();
+    result
+}
+
+/// The command's first key as a keystroke, for `Kbd`.
+pub fn first_keystroke(command: &str, cx: &App) -> Option<Keystroke> {
+    keystroke(&bindings(cx).first(command)?, cx)
+}
+
+/// The command's first key as text, such as `Ctrl+O`.
+pub fn first_text(command: &str, cx: &App) -> Option<String> {
+    bindings(cx).first(command).map(|key| model::display(&key))
+}
+
+pub fn keystroke(key: &str, cx: &App) -> Option<Keystroke> {
+    Keystroke::parse_with_os(key, cx.platform_info().os).ok()
+}
+
+/// The action a command runs, the same for keys, menus and the palette.
+pub fn command_action(id: &str) -> Box<dyn Action> {
+    match id {
+        "kirin.open" => Box::new(crate::OpenBinary),
+        "kirin.find" => Box::new(crate::FindProgram),
+        "kirin.commands" => Box::new(crate::RunCommand),
+        "kirin.quit" => Box::new(crate::QuitKirin),
+        "kirin.preferences" => Box::new(crate::OpenPreferences),
+        _ => Box::new(InvokeCommand { id: id.into() }),
+    }
+}
+
+fn managed(action: &dyn Action) -> bool {
+    let any = action.as_any();
+    any.is::<InvokeCommand>()
+        || any.is::<crate::OpenBinary>()
+        || any.is::<crate::FindProgram>()
+        || any.is::<crate::RunCommand>()
+        || any.is::<crate::QuitKirin>()
+        || any.is::<crate::OpenPreferences>()
+}
+
+pub fn context(scope: Scope) -> Option<&'static str> {
+    match scope {
+        Scope::Global => None,
+        Scope::Workspace => Some("Workspace && !Input && !Dialog"),
+        Scope::Program => Some("Program && !ProgramControls && !Input"),
+    }
+}
+
+/// Other keymap entries (panel keys such as cursor motion or copy) that the
+/// same key triggers, as readable action names.
+pub fn fixed_uses(key: &str, cx: &App) -> Vec<String> {
+    let Some(stroke) = keystroke(key, cx) else {
+        return Vec::new();
+    };
+    let keymap = cx.key_bindings();
+    let keymap = keymap.borrow();
+    let mut uses: Vec<String> = keymap
+        .bindings()
+        .filter(|binding| !managed(binding.action()))
+        .filter(|binding| binding.match_keystrokes(std::slice::from_ref(&stroke)) == Some(false))
+        .filter(|binding| {
+            // Only Kirin's own panel keys; the kit's text editing keys apply
+            // in text fields, where command keys do not.
+            binding.predicate().is_some_and(|predicate| {
+                let text = predicate.to_string();
+                text.contains("Program") || text.contains("Decompiler")
+            })
+        })
+        .map(|binding| readable(binding.action().name()))
+        .collect();
+    uses.sort();
+    uses.dedup();
+    uses
+}
+
+/// `program_panel::MoveCursor` as `Move cursor`.
+fn readable(name: &str) -> String {
+    let name = name.rsplit("::").next().unwrap_or(name);
+    let mut out = String::new();
+    for (i, c) in name.chars().enumerate() {
+        if c.is_uppercase() && i > 0 {
+            out.push(' ');
+            out.extend(c.to_lowercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn install(cx: &mut App) {
+    let kept: Vec<KeyBinding> = cx
+        .key_bindings()
+        .borrow()
+        .bindings()
+        .filter(|binding| !managed(binding.action()))
+        .cloned()
+        .collect();
+    let mut bindings = Vec::new();
+    for binding in bindings_for(cx) {
+        let predicate = context(binding.scope)
+            .and_then(|context| KeyBindingContextPredicate::parse(context).ok().map(Rc::new));
+        match KeyBinding::load(
+            &binding.key,
+            command_action(&binding.command),
+            predicate,
+            false,
+            None,
+            cx,
+        ) {
+            Ok(key) => bindings.push(key),
+            Err(error) => eprintln!("Ignoring shortcut {}: {error}", binding.key),
+        }
+    }
+    cx.clear_key_bindings();
+    cx.bind_keys(kept);
+    cx.bind_keys(bindings);
+}
+
+fn bindings_for(cx: &App) -> Vec<model::Binding> {
+    bindings(cx).effective()
+}
+
+#[cfg(test)]
+mod tests {
+    #[core::prelude::v1::test]
+    fn action_names_read_as_words() {
+        assert_eq!(super::readable("program_panel::MoveCursor"), "Move cursor");
+        assert_eq!(super::readable("ZoomIn"), "Zoom in");
+    }
+}

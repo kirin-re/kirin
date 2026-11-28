@@ -40,9 +40,9 @@ impl Block {
         })
     }
     pub fn split(&self, address: u64) -> Result<(Self, Self), String> {
-        let end = self.end().ok_or("Block address overflow")?;
+        let end = self.end().ok_or("Region address overflow")?;
         if address <= self.start || address >= end {
-            return Err("Split address must be inside the block".into());
+            return Err("Split address must be inside the region".into());
         }
         let mut left = self.clone();
         let mut right = self.clone();
@@ -69,6 +69,58 @@ impl Block {
             };
         }
         Ok((left, right))
+    }
+    /// Join with the block that immediately follows, keeping this block's name
+    /// and permissions. Both must map one continuous byte source.
+    pub fn merge(&self, next: &Self) -> Result<Self, String> {
+        if next.space != self.space || self.end() != Some(next.start) {
+            return Err("Only adjacent regions in one address space can be merged".into());
+        }
+        let length = self
+            .length
+            .checked_add(next.length)
+            .ok_or("Region address overflow")?;
+        let backing = match (&self.backing, &next.backing) {
+            (
+                Backing::File {
+                    offset,
+                    initialized,
+                },
+                Backing::File {
+                    offset: next_offset,
+                    initialized: next_initialized,
+                },
+            ) if *initialized == self.length
+                && offset.checked_add(self.length) == Some(*next_offset) =>
+            {
+                Backing::File {
+                    offset: *offset,
+                    initialized: initialized + next_initialized,
+                }
+            }
+            (
+                Backing::File {
+                    offset,
+                    initialized,
+                },
+                Backing::Zero,
+            ) => Backing::File {
+                offset: *offset,
+                initialized: *initialized,
+            },
+            (Backing::Zero, Backing::Zero) => Backing::Zero,
+            (Backing::Unavailable, Backing::Unavailable) => Backing::Unavailable,
+            _ => {
+                return Err(
+                    "These regions map different kinds of bytes and cannot be merged".into(),
+                );
+            }
+        };
+        Ok(Self {
+            length,
+            backing,
+            ..self.clone()
+        })
     }
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -105,7 +157,7 @@ impl Layout {
             return Err("Unsupported memory layout version".into());
         }
         if !self.blocks.iter().any(|b| b.space == primary) {
-            return Err("Keep at least one block in the primary address space".into());
+            return Err("Keep at least one region in the primary address space".into());
         }
         let mut ordered: Vec<_> = self.blocks.iter().collect();
         ordered.sort_by(|a, b| (&a.space, a.start).cmp(&(&b.space, b.start)));
@@ -116,7 +168,7 @@ impl Layout {
                 || block.name.chars().any(char::is_control)
             {
                 return Err(
-                    "Enter a block name without control characters (at most 256 bytes)".into(),
+                    "Enter a region name without control characters (at most 256 bytes)".into(),
                 );
             }
             if block.space.trim().is_empty()
@@ -133,9 +185,9 @@ impl Layout {
             let end = block
                 .end()
                 .filter(|_| block.length > 0)
-                .ok_or("Block length must be nonzero and fit the address space")?;
+                .ok_or("Region length must be nonzero and fit the address space")?;
             if previous.is_some_and(|(space, limit)| space == block.space && limit > block.start) {
-                return Err("Blocks in the same address space must not overlap".into());
+                return Err("Regions in the same address space must not overlap".into());
             }
             if let Backing::File {
                 offset,
@@ -143,9 +195,7 @@ impl Layout {
             } = block.backing
                 && (initialized > block.length || offset.checked_add(initialized).is_none())
             {
-                return Err(
-                    "Initialized file bytes must fit the block and file offset range".into(),
-                );
+                return Err("Bytes from the file must fit the region and the file".into());
             }
             previous = Some((&block.space, end));
         }
@@ -230,7 +280,7 @@ impl Layout {
                             .checked_add(initialized)
                             .ok_or("File offset overflow")?;
                         let data = bytes
-                            .get(
+                            .slice(
                                 usize::try_from(offset).map_err(|_| "File offset is too large")?
                                     ..usize::try_from(end)
                                         .map_err(|_| "File range is too large")?,
@@ -240,7 +290,7 @@ impl Layout {
                             start: block.start,
                             length: block.length,
                             file_offset: offset,
-                            bytes: data.into(),
+                            bytes: data,
                         })
                     }
                 }
@@ -374,6 +424,31 @@ fn changed_ranges(before: &Layout, after: &Layout, primary: &str) -> Vec<Range<u
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn merging_reverses_a_split_and_refuses_unrelated_bytes() {
+        let block = Block {
+            name: "ROM".into(),
+            space: "ram".into(),
+            start: 0x1000,
+            length: 0x100,
+            readable: true,
+            writable: false,
+            executable: true,
+            backing: Backing::File {
+                offset: 0x40,
+                initialized: 0xc0,
+            },
+        };
+        for at in [0x1080, 0x10c0, 0x10f0] {
+            let (left, right) = block.split(at).unwrap();
+            assert_eq!(left.merge(&right).unwrap(), block);
+            assert!(right.merge(&left).is_err());
+        }
+        let mut zero = block.clone();
+        zero.start = 0x1100;
+        zero.backing = Backing::Unavailable;
+        assert!(block.merge(&zero).is_err());
+    }
     fn backed() -> Program {
         let mut program = kirin_domain::program::sample();
         program.memory.push(MemoryBlock {
@@ -394,9 +469,9 @@ mod tests {
         assert_eq!(changed.instructions.len(), program.instructions.len());
         assert_eq!(changed.functions.len(), program.functions.len());
         assert!(changed.analysis_exclusions.is_empty());
-        assert!(std::sync::Arc::ptr_eq(
-            &program.memory[0].bytes,
-            &changed.memory[0].bytes
+        assert!(std::ptr::eq(
+            program.memory[0].bytes.as_ptr(),
+            changed.memory[0].bytes.as_ptr()
         ));
         assert_eq!(changed.regions[0].name, "renamed");
     }

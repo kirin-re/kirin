@@ -3,7 +3,7 @@ mod menu;
 use crate::program_panel::ProgramPanel;
 use gpui_kit::{
     component::{
-        ActiveTheme, Disableable, Sizable, WindowExt,
+        ActiveTheme, Disableable, Sizable,
         button::{Button, ButtonVariants},
         input::{Input, InputEvent, InputState},
         menu::ContextMenuExt,
@@ -115,51 +115,53 @@ pub fn open(
     else {
         return;
     };
-    let address_field =
-        cx.new(|cx| InputState::new(window, cx).placeholder("Hex address or symbol · Ctrl+L"));
-    let inspector = cx.new(|cx| {
-        cx.subscribe_in(
-            &address_field,
-            window,
-            |this: &mut Inspector, _, event: &InputEvent, window, cx| {
-                if matches!(event, InputEvent::PressEnter { .. }) {
-                    this.jump(window, cx);
+    let title = format!("Bytes: {} ({})", region.name, context.program.address_space);
+    let key = format!(
+        "bytes:{}:{}:{}",
+        context.program.image, context.program.address_space, region.name
+    );
+    crate::dialog_window::open(
+        key,
+        title,
+        size(px(760.), px(560.)),
+        window,
+        cx,
+        move |window, cx| {
+            let address_field = cx.new(|cx| {
+                InputState::new(window, cx).placeholder("Hex address or symbol (Ctrl+L)")
+            });
+            let inspector = cx.new(|cx| {
+                cx.subscribe_in(
+                    &address_field,
+                    window,
+                    |this: &mut Inspector, _, event: &InputEvent, window, cx| {
+                        if matches!(event, InputEvent::PressEnter { .. }) {
+                            this.jump(window, cx);
+                        }
+                    },
+                )
+                .detach();
+                Inspector {
+                    view,
+                    context,
+                    region,
+                    scroll: UniformListScrollHandle::new(),
+                    columns: 0,
+                    selection: ByteSelection::new(address),
+                    dragging: false,
+                    drag_task: None,
+                    grid_bounds: Bounds::default(),
+                    menu_target: None,
+                    focus: cx.focus_handle(),
+                    address_field,
+                    status: String::new(),
+                    copying: false,
                 }
-            },
-        )
-        .detach();
-        Inspector {
-            view,
-            context,
-            region,
-            scroll: UniformListScrollHandle::new(),
-            columns: 0,
-            selection: ByteSelection::new(address),
-            dragging: false,
-            drag_task: None,
-            grid_bounds: Bounds::default(),
-            menu_target: None,
-            focus: cx.focus_handle(),
-            address_field,
-            status: String::new(),
-            copying: false,
-        }
-    });
-    let first = std::cell::Cell::new(true);
-    window.open_dialog(cx, move |dialog, window, cx| {
-        if first.replace(false) {
+            });
             window.focus(&inspector.read(cx).focus.clone(), cx);
-        }
-        dialog
-            .title(format!(
-                "Bytes · {} · {}",
-                inspector.read(cx).region.name,
-                inspector.read(cx).context.program.address_space
-            ))
-            .on_ok(|_, _, _| false)
-            .w(px(740.))
-            .child(inspector.clone())
-    });
+            crate::dialog_window::Content::new(inspector)
+        },
+    );
 }
 impl Inspector {
     fn source_matches(&self, cx: &App) -> bool {
@@ -365,9 +367,11 @@ impl Render for Inspector {
             .on_action(cx.listener(|this, _: &FocusAddress, window, cx| {
                 this.address_field.update(cx, |field, cx| field.focus(window, cx));
             }))
-            .on_action(cx.listener(|this, action: &MoveCursor, _, cx| {
+            .on_action(cx.listener(|this, action: &MoveCursor, window, cx| {
+                // Live Shift: a held key repeats its original keystroke.
+                let extend = window.modifiers().shift;
                 let delta = action.delta * if action.rows { this.columns as i64 } else { 1 };
-                this.selection.move_by(delta, action.extend, &this.region);
+                this.selection.move_by(delta, extend, &this.region);
                 this.status.clear();
                 this.scroll.scroll_to_item(((this.selection.cursor - this.region.start) / this.columns) as usize, ScrollStrategy::Nearest);
                 cx.notify();
@@ -426,18 +430,31 @@ impl Render for Inspector {
                             .ghost()
                             .label("Go to selection")
                             .disabled(!self.source_matches(cx))
-                            .on_click(cx.listener(|this, _, window, cx| {
+                            // The inspector stays open beside the listing.
+                            .on_click(cx.listener(|this, _, _, cx| {
                                 let address = this.selection.cursor;
-                                window.close_dialog(cx);
-                                let _ = this.view.update(cx, |panel, cx| {
-                                    panel.navigate(address, cx);
-                                    window.focus(&panel.focus, cx);
-                                });
+                                let _ = this
+                                    .view
+                                    .update(cx, |panel, cx| panel.navigate(address, cx));
                             })),
                     ),
             )
             .when(!self.status.is_empty(), |body| {
-                body.child(div().text_xs().child(self.status.clone()))
+                // Writes are progress ("Copying…"), confirmations ("Copied …") or errors.
+                let tone = if self.status.ends_with('…') {
+                    crate::alerts::Tone::Progress
+                } else if self.status.starts_with("Copied") {
+                    crate::alerts::Tone::Info
+                } else {
+                    crate::alerts::Tone::Error
+                };
+                body.child(crate::alerts::strip(
+                    tone,
+                    None,
+                    self.status.clone(),
+                    crate::alerts::Density::Compact,
+                    cx,
+                ))
             })
             .child(div().id("byte-grid-menu").child(
                 div()

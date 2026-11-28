@@ -2,7 +2,9 @@ use crate::{Cancellation, Error, Kuna, Result};
 use kirin_domain::{
     Location,
     program::Program,
-    pseudocode::{Annotation, CommentSpan, LineMapping, Pseudocode, Variable},
+    pseudocode::{
+        Annotation, CommentSpan, EngineType, LineMapping, Pseudocode, Rejection, Variable,
+    },
 };
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -35,6 +37,8 @@ struct Function {
     line_mappings: Vec<Mapping>,
     #[serde(default)]
     variables: Vec<Variable>,
+    #[serde(default)]
+    types: Vec<EngineType>,
 }
 
 #[derive(Deserialize)]
@@ -66,6 +70,86 @@ fn directive(annotation: &Annotation) -> Result<String> {
                 "comment 0x{address:x} {}",
                 comment_marker(*address, text)
             ))
+        }
+        Annotation::Declare { text } => {
+            declaration(text)?;
+            Ok(text.clone())
+        }
+        Annotation::Retype {
+            selector,
+            declaration: text,
+        } => {
+            if !identifier(selector) {
+                return Err(Error::Unsupported("Invalid local selector".into()));
+            }
+            declaration(text)?;
+            Ok(format!("type {selector} {text}"))
+        }
+        Annotation::Prototype { declaration: text } => {
+            declaration(text)?;
+            Ok(format!("prototype {{function}} {text}"))
+        }
+        Annotation::GlobalType {
+            address,
+            declaration: text,
+        } => {
+            declaration(text)?;
+            Ok(format!("data 0x{address:x} {text}"))
+        }
+    }
+}
+
+/// Declarations are one line of C without control characters.
+fn declaration(text: &str) -> Result<()> {
+    if text.trim().is_empty() || text.len() > 65536 || text.chars().any(char::is_control) {
+        return Err(Error::Unsupported("Invalid type declaration".into()));
+    }
+    Ok(())
+}
+
+/// `structdefs` prints the definitions of the types a function names above it.
+/// Remove that preamble (forward declarations, opaque shells and record or
+/// enum bodies, with the blank lines between them) and move every line-based
+/// result up by the lines removed. The definitions themselves arrive in `types`.
+fn strip_preamble(function: &mut Function) {
+    let Some(code) = &function.code else { return };
+    let mut removed = 0usize;
+    let mut offset = 0usize;
+    let mut body = false;
+    for line in code.split_inclusive('\n') {
+        let trimmed = line.trim();
+        let header = !body
+            && ["struct ", "union ", "enum "]
+                .iter()
+                .any(|kind| trimmed.starts_with(kind))
+            && trimmed.ends_with('{');
+        if body {
+            if trimmed == "};" {
+                body = false;
+            }
+        } else if header {
+            body = true;
+        } else if !(trimmed.is_empty() || trimmed.starts_with("typedef ")) {
+            break;
+        }
+        removed += 1;
+        offset += line.len();
+    }
+    if removed == 0 || body || offset >= code.len() {
+        return;
+    }
+    function.code = Some(code[offset..].to_owned());
+    let shift = |line: &mut usize| *line = line.saturating_sub(removed).max(1);
+    for mapping in &mut function.line_mappings {
+        shift(&mut mapping.line_number);
+    }
+    for variable in &mut function.variables {
+        variable.line_numbers.retain(|line| *line > removed);
+        variable.line_numbers.iter_mut().for_each(shift);
+    }
+    for warning in &mut function.warnings {
+        if let Some(line) = &mut warning.line {
+            shift(line);
         }
     }
 }
@@ -164,14 +248,21 @@ fn restore_comments(
     Ok(spans)
 }
 
-fn check_assertions(requested: &[String], reported: &[AssertionResult]) -> Result<()> {
+/// Confirm every requested directive was answered. A directive in `soft`
+/// may be declined: it is returned with its reason instead of failing.
+fn check_assertions(
+    requested: &[String],
+    soft: &[bool],
+    reported: &[AssertionResult],
+) -> Result<Vec<Rejection>> {
+    let mut rejected = Vec::new();
     if requested.len() != reported.len() {
         return Err(Error::Protocol(
             "Decompiler omitted annotation results".into(),
         ));
     }
     let mut remaining: Vec<_> = reported.iter().collect();
-    for directive in requested {
+    for (position, directive) in requested.iter().enumerate() {
         let Some(index) = remaining
             .iter()
             .position(|result| &result.directive == directive)
@@ -182,13 +273,23 @@ fn check_assertions(requested: &[String], reported: &[AssertionResult]) -> Resul
         };
         let result = remaining.remove(index);
         if result.fatal || result.status != "applied" {
+            let detail = result
+                .detail
+                .clone()
+                .unwrap_or_else(|| result.status.clone());
+            if soft.get(position).copied().unwrap_or(false) {
+                rejected.push(Rejection {
+                    directive: directive.clone(),
+                    detail,
+                });
+                continue;
+            }
             return Err(Error::Engine(format!(
-                "Annotation was not applied: {}",
-                result.detail.as_deref().unwrap_or(&result.status)
+                "Annotation was not applied: {detail}"
             )));
         }
     }
-    Ok(())
+    Ok(rejected)
 }
 // Kuna diagnostics are structured even when decompilation succeeds.
 #[derive(Deserialize)]
@@ -244,35 +345,31 @@ impl Kuna {
             ));
         }
         self.version(cancel)?;
-        let verify = || -> Result<()> {
-            if std::fs::metadata(input)?.len() > 256 * 1024 * 1024 {
-                return Err(Error::Unsupported(
-                    "Input exceeds the supported analysis size".into(),
-                ));
-            }
-            let identity = format!("sha256:{:x}", Sha256::digest(std::fs::read(input)?));
-            if identity != program.source_identity() {
-                return Err(Error::Engine(
-                    "Input changed; reopen it before decompiling".into(),
-                ));
-            }
-            Ok(())
-        };
+        let verify =
+            || -> Result<()> { crate::source::verify(input, program.source_identity(), cancel) };
         verify()?;
         let target = format!("0x{address:x}");
         let directives = annotations
             .iter()
-            .map(directive)
+            .map(|annotation| directive(annotation).map(|text| text.replace("{function}", &target)))
             .collect::<Result<Vec<_>>>()?;
-        let raw_options = crate::raw_image::options(program)?;
+        let soft: Vec<_> = annotations.iter().map(Annotation::soft).collect();
+        let engine = crate::container::input(input, program, cancel)?;
         let mut arguments = vec![
             OsStr::new("decompile"),
-            input.as_os_str(),
+            engine.path.as_os_str(),
             OsStr::new(&target),
             OsStr::new("--addr"),
             OsStr::new("--json"),
+            // Report the types the function names; the preamble this prints
+            // is removed again below.
+            OsStr::new("--option"),
+            OsStr::new("structdefs"),
+            OsStr::new("on"),
         ];
-        arguments.extend(raw_options.iter().map(|s| s.as_os_str()));
+        arguments.extend(engine.args());
+        let isa = crate::isa::args(crate::isa::at(program, address).as_deref());
+        arguments.extend(isa.iter().map(|arg| arg.as_os_str()));
         for directive in &directives {
             arguments.extend([OsStr::new("--assert"), OsStr::new(directive)]);
         }
@@ -281,7 +378,7 @@ impl Kuna {
         if let Some(error) = response.error {
             return Err(Error::Engine(error));
         }
-        check_assertions(&directives, &response.assertions)?;
+        let rejected = check_assertions(&directives, &soft, &response.assertions)?;
         if response.functions.len() != 1 || response.functions[0].address != address {
             return Err(Error::Protocol(
                 "Decompiler returned a different function".into(),
@@ -291,6 +388,7 @@ impl Kuna {
         if let Some(error) = &function.error {
             return Err(Error::Engine(error.clone()));
         }
+        strip_preamble(&mut function);
         let comments = restore_comments(&mut function, annotations)?;
         if function.ranges.iter().any(|range| range.start >= range.end)
             || (!function.ranges.is_empty()
@@ -318,6 +416,8 @@ impl Kuna {
             },
             revision: program.revision,
             variables: function.variables,
+            types: function.types,
+            rejected,
             name: function.name,
             language: response
                 .language
@@ -394,6 +494,7 @@ mod tests {
                 },
             ],
             variables: vec![Variable {
+                ty: None,
                 name: "a0".into(),
                 kind: "arg".into(),
                 arg_index: Some(0),
@@ -408,6 +509,7 @@ mod tests {
                 line: Some(4),
                 address: Some(20),
             }],
+            types: Vec::new(),
         };
         let spans = restore_comments(&mut function, &annotations).unwrap();
         assert_eq!(
@@ -448,29 +550,81 @@ mod tests {
     #[test]
     fn annotation_results_must_match_every_request_and_confirm_application() {
         let requested = vec!["name v1 result".to_owned()];
+        let hard = [false];
         let mut reported = vec![AssertionResult {
             directive: requested[0].clone(),
             status: "applied".into(),
             detail: None,
             fatal: false,
         }];
-        assert!(check_assertions(&requested, &reported).is_ok());
-        assert!(check_assertions(&requested, &[]).is_err());
+        assert!(check_assertions(&requested, &hard, &reported).is_ok());
+        assert!(check_assertions(&requested, &hard, &[]).is_err());
         reported[0].status = "rejected".into();
         reported[0].detail = Some("ambiguous local".into());
         assert!(
-            check_assertions(&requested, &reported)
+            check_assertions(&requested, &hard, &reported)
                 .unwrap_err()
                 .to_string()
                 .contains("ambiguous local")
         );
+        // Type knowledge is soft: declined, reported, and not an error.
+        assert_eq!(
+            check_assertions(&requested, &[true], &reported).unwrap(),
+            [Rejection {
+                directive: requested[0].clone(),
+                detail: "ambiguous local".into()
+            }]
+        );
         reported[0].status = "applied".into();
         reported[0].fatal = true;
-        assert!(check_assertions(&requested, &reported).is_err());
+        assert!(check_assertions(&requested, &hard, &reported).is_err());
         reported[0].fatal = false;
         reported[0].directive = "name v2 other".into();
-        assert!(check_assertions(&requested, &reported).is_err());
-        assert!(check_assertions(&[], &reported).is_err());
+        assert!(check_assertions(&requested, &hard, &reported).is_err());
+        assert!(check_assertions(&[], &[], &reported).is_err());
+    }
+
+    #[test]
+    fn structdefs_preamble_is_removed_and_lines_move_up() {
+        let mut function = Function {
+            ranges: Vec::new(),
+            address: 10,
+            name: "f".into(),
+            error: None,
+            code: Some(
+                "typedef struct struct_0 struct_0;\ntypedef struct FILE FILE; /* opaque */\n\nstruct struct_0 {\n    long field_0x0;\n};\n\nvoid f(struct_0 *a0)\n{\n  a0->field_0x0 = 1;\n}".into(),
+            ),
+            line_mappings: vec![Mapping {
+                line_number: 10,
+                addresses: vec![10],
+            }],
+            variables: vec![Variable {
+                name: "a0".into(),
+                kind: "arg".into(),
+                arg_index: Some(0),
+                stack_offset: None,
+                size: 8,
+                line_numbers: vec![8, 10],
+                addresses: vec![10],
+                ty: Some("struct_0 *".into()),
+            }],
+            warnings: vec![],
+            types: vec![],
+        };
+        strip_preamble(&mut function);
+        assert!(
+            function
+                .code
+                .as_ref()
+                .unwrap()
+                .starts_with("void f(struct_0 *a0)")
+        );
+        assert_eq!(function.line_mappings[0].line_number, 3);
+        assert_eq!(function.variables[0].line_numbers, [1, 3]);
+        // Without a preamble nothing changes.
+        let before = function.code.clone();
+        strip_preamble(&mut function);
+        assert_eq!(function.code, before);
     }
 
     #[test]

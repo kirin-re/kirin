@@ -12,6 +12,8 @@ pub enum Kind {
     Punctuation,
     Keyword,
     Comment,
+    /// A row's address, as the listing's address column shows it.
+    Address,
 }
 #[derive(Clone, Debug)]
 pub struct Line {

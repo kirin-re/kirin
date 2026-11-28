@@ -86,11 +86,11 @@ pub fn source_menu<T: 'static>(
     menu = menu.separator();
     if let Some(context) = &state.retained {
         menu = menu.label(format!(
-            "{} · 0x{:x}{}",
+            "{} at 0x{:x}{}",
             context.program.name,
             context.address(),
             if state.source_closed {
-                " · source closed"
+                " (source closed)"
             } else {
                 ""
             },

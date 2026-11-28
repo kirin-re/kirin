@@ -115,6 +115,8 @@ mod tests {
 
     fn output(program: &Program, code: &str) -> Pseudocode {
         Pseudocode {
+            rejected: Vec::new(),
+            types: Vec::new(),
             body: Vec::new(),
             identifiers: Default::default(),
             function: program.location(0x1000),

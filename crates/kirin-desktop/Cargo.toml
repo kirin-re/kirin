@@ -8,5 +8,8 @@ description = "Kirin native reverse-engineering workbench"
 kirin-domain.workspace = true
 kirin-application.workspace = true
 gpui-kit.workspace = true
+# The kit's editor completion API speaks these types; same versions as the kit.
+lsp-types = "0.97"
+anyhow = "1"
 serde_json.workspace = true
 serde.workspace = true

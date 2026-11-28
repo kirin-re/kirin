@@ -199,7 +199,7 @@ mappings are coalesced. Native Kuna analysis continues to use the primary load m
 Malformed bounds and compressed allocated sections are rejected explicitly. Loader
 cache v2 invalidates old region layouts without changing SQLite project intent.
 
-View → Memory blocks opens an image-bound separate window with a virtualized block
+View → Memory regions (formerly Memory blocks) opens an image-bound separate window with a virtualized block
 list, address-space/backing/permission details, byte inspection, create/edit/split/
 remove, project undo, and Restore loader layout. A versioned SQLite assertion stores
 the complete user layout; the original binary and automatic-analysis cache remain
@@ -338,3 +338,482 @@ The idle rightmost status slot now contains a muted information icon. The progra
 toolbar has a fixed nonshrinking height with vertically centered controls in both
 Linear and Graph. Dedicated headless captures are under `target/ui/status-idle-icon/`
 and `target/ui/toolbar-alignment/`.
+
+## UI polish pass (2026-11-27)
+
+- Memory regions window and raw import share `RegionEditor`: list, detail with
+  colored Read/Write/Execute chips, and an in-place edit page with its own back,
+  Cancel and Save buttons. The window footer no longer changes while editing.
+- Raw import is a three-step wizard: Processor (inline searchable list),
+  Load address, Memory regions. Regions are persisted in `RawImage.regions`.
+- Explorer region rows offer "Edit region…" (and double-click) to open the window
+  on that region's edit page. Rows reserve scrollbar space only when a group overflows.
+- References window: colored kind/address/symbol columns, highlighted
+  instructions, and a Follow selection checkbox.
+- Tooltips trimmed to at most two short sentences. Shortcut hints use
+  "Save (Enter)". Dialog titles use "Dialog: item".
+- Welcome page: import action cards, shortcut keys, Preferences in the header.
+- Loading, empty and stale states share `kirin-desktop/src/panel_state.rs` (built on
+  GPUI Kit `Empty`, `Spinner`): centred `loading`/`empty` replace content; a slim
+  `notice` strip sits above retained content (refreshing, stale after failure,
+  source closed). Used by Decompiler, Graph, Explorer/Context, References and the
+  unavailable panel. Titles have no trailing period.
+
+## Large inputs and engine memory (2026-11-27)
+
+The 256 MiB input-size guard is gone. Measured inside a 4 GiB cgroup scope
+(`systemd-run` for the benchmark only; the product cap is portable), release
+`analysis_benchmark`, pinned Kuna 1.1007, cold application cache:
+
+| Input | Size | Result | Open (s) | Kirin heap at end | Mapped file pages |
+| --- | ---: | --- | ---: | ---: | ---: |
+| VSCodium `codium` ELF (sha256 in `target/benchmarks/large-inputs/inputs.sha256`) | 214 MiB | Kuna stopped at the automatic 3.0 GiB cap with the memory error | 31.7 | n/a | n/a |
+| Sparse 1 GiB raw x86-64 image (fixture at offset 0) | 1 GiB | Opened; function discovery hit Kirin's 120 s query timeout | 123.5 | 0.5 MiB anonymous | 1.03 GiB (reclaimable) |
+
+- Sources are read once, or mapped at 64 MiB and above; memory blocks are
+  zero-copy windows. Hashing is chunked and cancellable, and verified identities
+  are cached by file stamp, so decode and decompile checks no longer rehash the
+  file. The background decoder runs Kuna on the original file and rechecks the
+  stamp after every query instead of copying the binary into `/tmp`.
+- Every Kuna process has a memory cap: Automatic (40% of available memory, at
+  least 512 MiB), Custom (GiB) or No limit, in Preferences → Decompiler.
+  `KIRIN_KUNA_MEMORY_MIB` overrides it for tests. A portable watchdog samples
+  resident memory every 50 ms. On Unix, a data rlimit at 150% of the cap is a
+  backstop, and core dumps are disabled.
+- Remaining limits are engine-side. Kuna's first object pass used more than
+  4.4 GB on the 214 MiB VSCodium binary, and its raw-image function discovery
+  did not finish within 400 s on 1 GiB. Neither depends on Kirin's backing.
+
+## Alerts and status (2026-11-27)
+
+The status bar's right-hand slot mixed running tasks, confirmations ("Layout
+reset", "Kuna 1.1007") and errors behind one info icon, while import failures used
+a differently styled `Alert`. Now `alerts.rs` defines the tones and both surfaces:
+
+- Strips: import progress (spinner, Cancel), import failure (error, Retry and
+  Dismiss), and layout, session and recent-file problems as keyed warning banners
+  that replace instead of stack. Panel notices and the Bytes window status use the
+  compact density of the same strip.
+- Toasts: unavailable commands, failed restores, stale search results and the
+  existing knowledge/copy messages, now toned instead of all-Info.
+- Status bar: analysis on the left, running tasks with a spinner on the right,
+  blank and unframed when idle. Confirmations of visible effects were dropped.
+
+Evidence: `target/ui/alerts/{importing,failure,opened}.png` (`target/debug/kirin`).
+
+## Shared references table (2026-11-27)
+
+The Context panel's References tab used a hand-built two-line button list while
+the References window used a sortable `DataTable`. Both now use
+`reference_ui::ReferenceTable` (filter, numeric sorting, kind colours, styled
+instructions, count footer, row context menus via `location_menu`). The docked
+table has compact columns and navigates on double-click or Enter, because the
+Context panel follows the selection and navigating on select would replace the
+list under the pointer. The window keeps navigating on selection and now also
+has row context menus. Evidence: `target/ui/alerts/context-refs.png`.
+
+## Context details (2026-11-27)
+
+The Details tab now leads with what is selected and uses the listing's syntax
+colours: the address (number colour) with any range, the containing function and
+offset (click selects the function), and the region with `rwx` permissions. An
+instruction section renders through `assembly_style` with its bytes and a
+clickable direct target. A defined-data section shows its name, type, value
+(string or number colour, wrapped to three lines) and size. Annotations have
+icon actions in the section header and show the name and comment in function
+and comment colours. Program-wide facts move to the end. Knowledge errors use
+the compact error strip. Instruction, data and region lookups binary-search
+their sorted vectors instead of scanning on every render. The Pencil icon was
+added to the embedded Lucide list in `assets.rs`; icons outside that list and
+the default set render blank. Evidence: `target/ui/alerts/details-{call,data}.png`.
+
+## Status bar sizing (2026-11-27)
+
+The right-hand status area reserved 58% of the window (up to 560 px) whether
+or not anything ran, leaving a large blank framed slot beside "Analysis idle".
+Slots now size to content: analysis sits at the right edge, with progress and
+pause controls only while running and a minimum width then; a running task's
+slot appears to its left. Evidence: `target/ui/alerts/status-{idle,running}-crop.png`.
+
+## Selection-based classification (2026-11-27)
+
+Disassemble, Undefine and Restore automatic classification opened an address
+dialog pre-filled from the selection. They now apply immediately to the
+selection's ranges (disjoint ranges stay separate), or with only a cursor to
+the containing instruction, data item or listing row; Define data presets
+already worked this way. C and U are bound in the program view and shown in
+the context menu. Undefine is disabled where nothing is defined and Restore
+where no manual classification overlaps. Errors are toasts; results show in
+the listing and undo normally. "Define data → Other type…" keeps a dialog,
+which now asks only for the type. Verified with `target/debug/kirin`: U on a
+CALL leaves six unclassified bytes and C decodes the same CALL again
+(`target/ui/alerts/classify-{menu,undefine,redisassemble}*.png`).
+
+Remaining: disassembly at a cursor in undefined bytes covers one listing row
+(up to 16 bytes) as a bounded linear sweep, as the dialog's default did. A
+flow-following "disassemble from here" would need engine support for user
+ranges, which `decode_range_mut` deliberately disables.
+
+## Command palette (2026-11-27)
+
+- Commands: one line per command (label, muted description, shortcut as key
+  caps, right-aligned). Groups: Recently used (this session, query empty),
+  All commands, and Unavailable now, which shows each reason in place of the
+  description. The palette no longer lists itself. The footer shows the
+  filtered count and key hints.
+- Find: results carry a kind (address, function, data, annotation) with an
+  icon and listing colours; the address sits in its own right-aligned column
+  instead of being repeated in the description. Search ranks exact names,
+  then prefixes, word starts, substrings and secondary text. Functions and
+  data match user names, with the loader name kept as secondary text ("Function,
+  originally main"), and duplicate Name annotations are omitted. Diagnostics
+  and truncation use the compact alert strip. An empty query explains what
+  can be searched.
+- Shortcut key caps are parsed with `Keystroke::parse_with_os`, because
+  `Keystroke::parse` only accepts `'static` strings. Command items do not use
+  `CommandItem::action`: confirming would dispatch the action and also call
+  `on_confirm`, running the command twice.
+- Hash, SquareFunction and Database were added to the embedded icon list.
+
+Evidence: `target/ui/palette/{commands,find,commands-filtered}-crop.png`
+(`target/debug/kirin`).
+
+## Cross-architecture analysis (2026-11-27)
+
+Raw imports now go through a generated ELF container with user regions, and Kirin
+does its own flow analysis (descent, gap crawl, noreturn inference, call-target
+functions, jump tables, ARM/Thumb modes; see AGENTS.md "Flow analysis"). Measured
+with release `analysis_benchmark`, pinned Kuna 1.1007, cold caches, inside a
+4 GiB scope. "Before" is a build of commit `f83a469` (it predates the session's
+other uncommitted changes too); it had no region imports.
+
+Corpus: `target/benchmarks/arch/corpus.c` (163 functions: loops, switches,
+noreturn panics, a handler pointer table, 67 strings), compiled `-O2` with
+clang 23 for each target. Truth is the ELF's symbols and objdump. Raw = the
+whole `.bin` as one region; regions = text executable, rodata, bss.
+
+| Target | ELF functions / instructions | Raw functions before → after | Raw instructions before → after | Raw false starts |
+| --- | --- | --- | --- | ---: |
+| x86-64 | 163 / 100% (unchanged) | 75 → 163 | 100% → 97.1% (padding not listed) | 0–1 |
+| i386 | 163 / 100% | 75 → 163 | 100% → 97.3% | 0 |
+| AArch64 | 163 / 100% | 58 → 163 | 100% → 100% | 27 (switch case blocks) |
+| ARM + Thumb mixed | 163 / 99.9% | 36 → 148 | 17.9% → 82.4% | 25 |
+| Thumb | 163 / 100% | 58 → 163 | 100% (1306 bogus) → 97.8% (0 bogus) | 6 |
+| MIPS32 BE/LE | 163 / 85%* | 58 → 162 | 85% → 85%* | 34 |
+| PowerPC32 BE | 163 / 100% | 58 → 160 | 100% → 98.6% | 0 |
+| RV64GC | 163 / 100% | failed → 109 | – → 97.1% | 27 |
+
+\* MIPS truth counts entries objdump lists that neither build decodes; ELF and raw
+agree. Raw imports now find 66–67 of 67 strings and all 64 table pointers (before:
+none). Background time stays under 0.6 s except mixed ARM (about 9 s, bounded by
+the resume budget).
+
+The "before" raw numbers come from Kuna's raw loader decoding everything linearly,
+which on separate rodata happened to stop at data. Without the crawl, the
+container path alone fell to 3% on AArch64 and PowerPC (Kuna's ELF discovery does
+not follow calls there).
+
+vexide `basic.bin` (Thumb, raw, 270 functions): 264 found (5 false), 97% of
+instructions, 8 bogus (was 155), 448/469 literal-pool words typed. Background
+about 12 s (was 6.5 s): jobs hit the 2 s resume budget. The vexide ELF has
+270/270 functions and 99% of instructions. `/usr/bin/bash` (1,543,096 bytes, sha256
+`f30311f5eb539aae…`) has 2762 functions, 0 failed, 8.2 s background.
+
+Remaining: offset jump tables other than `tbb`/`tbh`; RISC-V `auipc`+`jalr`
+calls; mixed ARM/Thumb functions with no call or pointer evidence and ambiguous
+bytes; the container cache is never pruned. The raw-import region editor was
+not captured this round: the headless Sway toolchain under `/dev/shm` was gone.
+
+## Import and processor selection (2026-11-27)
+
+- Import object file and Import raw binary are one Import binary action. The
+  header is sniffed with `object::FileKind` (first bytes, on the worker); files
+  without a recognized container open the raw-import wizard with a note saying
+  so. Import as raw binary… stays in the command palette to force the wizard.
+- The processor catalog lists each language once (208 → 186 entries): ARM and
+  Thumb were two rows for the same language. The instruction set is now a
+  separate Automatic / ARM / Thumb choice on the load-address step; Automatic
+  reads the entry's bytes with the heuristic analysis already used per function.
+- Processor search matches words in any order against the description and
+  language ID, with endianness synonyms and common aliases. "v7 le" and
+  "arm little" previously returned nothing; they now list the v7 LE languages
+  and the 32-bit little-endian ARM languages first.
+- Keyboard: the search is focused when the wizard opens (it was focused before
+  the dialog took focus), and Enter advances each step instead of closing the
+  dialog. Checked in fakeland with `target/debug/kirin`: opening
+  `target/benchmarks/arch/arm.bin` without flags, typing "v7 le" and pressing
+  Enter three times imports it as ARM (`target/ui/fakeland/merged5/`).
+
+## Program view roadmap (2026-11-27)
+
+Phases 1–5 of `program-view-roadmap.md` and the phase 6 Y key. The roadmap's Status
+section lists what landed. These findings came from fakeland checks against
+`target/debug/kirin` on `/usr/bin/true`:
+
+- **Down arrow.** It stopped at a function heading that shares its entry's address.
+  `cursor::moved` now skips non-selectable rows at the same address.
+- **Branch arrows.**
+  - Path-stroked arrows varied by a pixel from row to row and sometimes vanished
+    while scrolling or zooming. They are now pixel-snapped quads, with dashes phased
+    by row position so they run continuously across rows.
+  - Coloured endpoint borders on every arrow were distracting. Only the active
+    arrow colours its endpoints.
+- **Sticky heading.**
+  - The overlay drifted on keyboard paging, scrollbar drags, minimap jumps and
+    sideways scroll, and it could not take clicks. The list now draws it, and it
+    pushes off like CSS sticky.
+  - Go to and keyboard movement put their target under the heading. `reveal_top`
+    and the cursor reveal now keep the target one row below it. Restoring a saved
+    viewport keeps its exact top row, so the view does not creep up after reanalysis.
+  - The Xrefs button sat high in its row. It is now centred.
+- **Drag over unclassified bytes.** Dragging past the edge no longer auto-scrolled
+  over unclassified bytes: the byte cell under the pointer kept resetting the
+  selection head. Edge bands now belong to the scroll tick. Checked with a held
+  drag from 0x7c50: the view scrolled and the selection grew to 573 bytes.
+- **Unclassified runs.** Long runs get one heading row. Filler lines collapse to
+  "▸ Padding: 00 × 80 bytes" and expand on Right, double-click or the context menu.
+  A terabyte zero-fill region lists as three rows without its bytes being read
+  (domain test).
+- **Hover previews.** Hovering `dcgettext` previewed its first three instructions.
+  The card closes as soon as the pointer leaves the link, and on scroll or click.
+  Hovering Xrefs listed `function+offset · call`.
+- **Bookmarks.** Removed again at the user's request. They are deferred.
+- **Key repeat.** Holding an arrow and then pressing Shift did not start a
+  selection: the repeat re-sends the original keystroke. Extension now follows
+  the live Shift state. Holding Right from 0x7c50 and then adding Shift selected
+  from 0x7c57 onward, 11 bytes.
+- **Heading signatures.** Decompiling `dcgettext` put `char * dcgettext(char *a0,
+  …)` on its heading.
+- **Graph hover.** Hovering `__fprintf_chk` in Graph at 100% previewed its stub.
+- **Filler code.** In the raw x86-64 benchmark, disassembling the nine `cc` bytes
+  between `sub_0` and `sub_370` collapsed them to "Padding: int3 × 9 · 9 bytes".
+- **Region headings.** The boundary of `.got` reads "REGION .got rw-
+  0x7e68–0x8000 · 408 bytes". It has no band, just a 2 px rule and text in the
+  theme's info colour, so it is distinct from function headings' grey band and
+  from the selection fill.
+- **Pointer links.** A pointer row's value and `→ destination` are links like
+  operands. Double-click (as in IDA and Binary Ninja) or Ctrl+click follows them;
+  on `/usr/bin/true` a double-click on 0x7e88's `→ loc_3040` jumped to 0x3040.
+- **Zoom anchoring.** Linear zoom keeps one row fixed: the cursor row when visible,
+  else the top row (keys), or the row under the pointer (Ctrl+wheel, which
+  previously scrolled instead of zooming). The cursor row's top stayed at
+  y=392 through four steps in and out. Arithmetic is in f64 rows.
+- **Collapsible arrays.** A u8[48] array defined with `*` collapsed to
+  "dat_7c50: u8[48] {…}" from the context menu, and expanded again with Right.
+- **Section ends.** Functions and headed runs now close with a bottom border, and
+  run headings pin like function headings. They are now opaque: the first pinned
+  run heading let rows show through. Checked inside the `.dynamic` run
+  (0x7c48–0x7e68) on `/usr/bin/true`.
+
+- **User types (2026-11-27).** Types window checked in fakeland on a `-O1`
+  fixture (`target/debug/kirin`; `target/ui/types-window/`, `types-decompile/`,
+  `types-adopt/`). After adding a field with Enter, the selection clears so a
+  second Enter adds rather than overwriting the field just added. A C size
+  comment (`// 0x18 bytes`) is a minimum, not a reason to reject a field past it.
+  Typed data labels take the symbol (`config`), not `dat_402000`. Retype used
+  `param_1` and Kuna rejected it; it now uses the printed `a0`. A field renamed
+  in the Types window did not reach the decompiler until reopening, because the
+  directives read the composed program's table; they now read the project's,
+  and `a0->kind` appeared at once. The suggestions menu named users by
+  inventory name (`param_1`); it now uses the printed name. Adopting
+  `struct_0` from `score` gave `score_rec0 *a0` and removed the suggestion.
+  Import C previewed "3 types: Point, Line, Mode" while typing and imported
+  them as one undoable step.
+
+- **Types window, second pass (2026-11-27).** The window was crowded: a
+  labelled header with a Save button, a toolbar, a rounded layout bar whose
+  segments overflowed its corners, a four-input form under the table and
+  icon-only duplicate/delete buttons. Now (`types_ui/`): one header row (kind,
+  name, size, enum Flags, a segmented Layout/C `TabBar` and a More menu with
+  Copy as C, Duplicate, Pack and Delete), a borderless description that saves
+  on Enter or blur, a canvas-painted bar like the memory map (square, blank
+  gaps, outlined selection, hover readout), and a spreadsheet table: arrows
+  and Tab move a cell cursor, typing/Enter/F2/double-click edits, Enter saves
+  and moves down (back to the column the row was started in after Tab), Escape
+  cancels, Delete removes, Alt+arrows move a field. A blank last row adds a
+  field or member, and typing into undefined bytes makes a field there. Edits
+  typed while a save lands queue behind it. Sidebar rows and table rows have
+  context menus, and the Explorer **Types** header offers New
+  structure/union/enumeration/typedef. A comment written above a type in the C
+  view was dropped by the parser; it is now the type's description. A new
+  structure was size 0 and failed validation with no visible error; it starts
+  at 1 byte, and errors show even with no type selected. Checked in fakeland
+  with `target/debug/kirin`, light at 1280×800 and Default Dark at 820×560
+  (`target/ui/types-pass2i/`).
+- **Type table multiselect (2026-11-27).** Shift+click and Shift+↑/↓ select a
+  range from an anchor, Ctrl+click toggles a row, Ctrl+A selects every field or
+  member. Delete, the row menu (Copy N fields as C, Delete N fields) and Ctrl+C
+  act on the selection; the bar outlines each selected field and reads
+  "3 fields selected · 0x8–0x16". Editing a cell or moving a field drops back
+  to one row, since saves can renumber rows. Escape clears a multiple selection
+  before it closes the window (the window's Escape binding fires before the
+  grid's key handler, so the order lives in `CloseTypes`). Checked in fakeland
+  with `target/debug/kirin`; fakeland cannot hold modifiers during a click, so
+  Shift/Ctrl+click share the keyboard path's code but were not driven there.
+- **Type-name completion (2026-11-27).** Typing a type meant guessing what the
+  parser accepts. Every type entry now completes (`type_complete.rs` over
+  `kirin_application::types::complete`): Type cells, a typedef's target,
+  Retype and Edit signature. The list shows the project's types and the
+  built-in names with kind and size, ranked by exact, prefix, word-start
+  (`kind` finds `node_kind`) and substring match; after `struct`/`union`/
+  `enum` it offers only that kind, and it stays quiet where a name rather than
+  a type goes (`u32 count`, `Node *n`, a prototype's function name). ↑↓ choose;
+  Tab or Enter insert, and pass through when the word already is the choice,
+  so a second Enter saves and Tab moves on; Esc hides the list before it
+  cancels or closes; clicking an item inserts it without ending the edit. The
+  popup uses the kit's popup priority, since a lower one drew under dialogs.
+  Retype and Edit signature also read the composed program's type table, which
+  lags project edits; they now read the project's. The type description is a
+  normal text box with a `//` prefix. Checked in fakeland with
+  `target/debug/kirin` (`target/ui/types-complete/`, `types-pass2i/c*.png`).
+- **Truncating a record (2026-11-27).** Lowering a struct's or union's size
+  below its fields used to fail validation. Now it asks first, Ghidra-style:
+  "Truncate Node to 0x10 bytes?" names the fields that no longer fit (a field
+  straddling the new end counts) and removes them as one undoable edit; Cancel
+  or Escape restores the stored size. Header blurs while the dialog is open are
+  ignored so it cannot stack. Checked in fakeland (`types-pass2i/t*.png`).
+- **Ctrl+S applies the C view (2026-11-27).** In the Types window's C tab,
+  Ctrl+S does what Apply does (`ApplyCode`, bound in the `TypesCode` context,
+  so it only acts there and only when the text changed). Apply's tooltip names
+  the shortcut. Checked in fakeland (`types-pass2i/s*.png`).
+- **Decompiler zoom (2026-11-27).** Ctrl+= / Ctrl+− / Ctrl+0 and Ctrl+wheel
+  scale the decompiler's code and gutter (0.6–3×), like the listing. The factor
+  belongs to the panel and is saved with the layout. Keyboard zoom checked in
+  fakeland (`types-complete/z*.png`); Ctrl+wheel follows the listing's
+  capture-phase handler but fakeland cannot hold Ctrl during a wheel event.
+- **Declarations are draft regions (2026-11-27).** Retyping and signatures no
+  longer need dialogs. The prototype and each lone local declaration are
+  editable regions (`decompile::declarations`): typing in `long v1` edits type
+  and name together, and typing in the prototype edits return type, name and
+  parameters together. A commit is one transaction
+  (`Knowledge::edit_declaration`, composed from the existing change builders),
+  so one undo takes all of it back; the listing's heading prototype now
+  updates after every decompiler edit (it was stale after renames). Checked in
+  fakeland (`types-complete/d*.png`): `long v1` → `u64 total` renamed every use;
+  `long walk(unsigned int *a0)` → `u64 sum_list(unsigned int *list)` renamed the
+  function in Explorer, listing and call site; Ctrl+Z / Ctrl+Shift+Z took the
+  prototype edit back and forth in one step; `Nod total` kept the draft with
+  "Unknown type Nod". Live test `prototype_drafts_save_and_undo_as_one_change`.
+  Retype… and Edit signature… remain in the identifier menu.
+- **Forms are windows; type lists are mouse-friendly (2026-11-27).** Retype,
+  Edit signature, Define data's type, Edit function, name/comment annotations,
+  field rename/comment, the Bytes inspector and Keyboard shortcuts open as
+  small dialog windows (`dialog_window::open`: title bar to drag, close button,
+  Escape, footer buttons, no close while saving, one window per form key, opened
+  after the current update so a form never reads an entity mid-update; that
+  last point fixed a panic opening Bytes from the listing). Confirmation
+  alerts, Go to, panel moves and the raw-import wizard stay modal. Type-name
+  completion is now the kit's input list (`type_complete::TypeList`): it
+  scrolls, follows the pointer, inserts on click, and Enter submits when no row
+  is chosen. Define data offers the data vocabulary (u8…u64, i8…i64, f32, f64,
+  ptr, string, utf16 and project types; `complete::Vocabulary::Data`) and
+  checks against the project's current types, not the composed snapshot's.
+  Bytes' "Go to selection" now leaves the inspector open. Checked in fakeland
+  with `target/debug/kirin` (`target/ui/dialog-windows/11–29.png`); fakeland
+  maximizes windows, so sizes were checked by floating them.
+- **Type completion in decompiler drafts (2026-11-27).** Typing a type in a
+  declaration draft (the prototype or `long v1`) opens the editor's completion
+  menu with built-in and project types (`pseudocode_panel/type_completion.rs`,
+  a `CompletionProvider` reading a scope the panel keeps current, never the
+  panel itself). Enter and Escape go to the menu while it is open, so the
+  first Enter inserts and the next commits. Checked: `long v1` → `u` → u64 →
+  Enter → Enter saved `unsigned long v1` (`dialog-windows/18–20.png`).
+- **Clickable, highlighted hover previews (2026-11-27).** The listing's hover
+  card (Xrefs counts, operand targets, graph targets) shows lines with
+  assembly highlighting and a muted address column (`assembly::Kind::Address`);
+  reference lines show the place, the referring instruction and the kind. Each
+  line navigates on click. Leaving the source gives 300 ms to reach the card;
+  inside it the card stays, and leaving it closes it. Checked: Xrefs (2) →
+  moved into the card → clicked `walk+0x3a` → listing at 0x40103a
+  (`dialog-windows/3–9.png`).
+- **Sidebar collapse buttons stay reachable (2026-11-27).** A sidebar's
+  collapse button exists only while that sidebar does, and closing its last
+  panel removes it (`dock_skin.rs`). View → Open Decompiler then put the new
+  decompiler in the centre, so after closing the right sidebar's panels nothing
+  brought it, or its button, back. Open Explorer / Context / Decompiler now go
+  through `Workspace::open_in_sidebar`: the panel returns to its home sidebar
+  (Decompiler and Context right, Explorer left), a recreated sidebar gets its
+  default width (240/400 instead of the kit's 200), and a collapsed one opens.
+  `panel_movement` also cleared the wrong side's auto-collapse flag; both now
+  use `layout::auto_slot`. Checked in fakeland with `target/debug/kirin`
+  (`target/ui/sidebar-toggle/`).
+- **Structure fields renamable from the decompiler (2026-11-27).** Typing over
+  `a0->val` drafts a rename of the field (`Renaming field Node.val`); Enter saves
+  it as one project step ("Rename field val to value") and re-decompiles. The
+  owner is resolved from the base's declared or cast type through `->`, `.`,
+  `*`, `&` and subscripts (`decompile::members`), handling the engine's bare
+  typedef spelling (`Node *a0`); otherwise a name only one user type declares.
+  Duplicate and non-C names are refused in the draft. The context menu's
+  Rename identifier covers member names too. Live test
+  `prototype_drafts_save_and_undo_as_one_change` covers resolution, refusal,
+  saving and undo; checked in fakeland with `target/debug/kirin`
+  (`target/ui/member-rename/`).
+- **Decompiler Ctrl+click never fails silently (2026-11-27).** Links came only
+  from native evidence captured when the function was decompiled; a callee or
+  global analysis found later, which Explorer already listed, stayed
+  unclickable until the function was decompiled again. `decompile::lookup`
+  now resolves every unlinked identifier and integer literal by the names
+  Explorer shows (user names, functions, data labels, generated
+  `dat_`/`sub_`/`fun_`/`loc_`/`s_` labels). Mapped targets join the link list
+  (hand cursor, navigation). Others explain on Ctrl+click with an Info toast:
+  "dat_12345678 is at 0x12345678, which is not in any mapped memory region.",
+  "No function or data in this program is named strlen.", or several places
+  with the name. Recomputed whenever the program revision or annotations
+  change. Checked in fakeland with `target/debug/kirin`
+  (`target/ui/ctrl-click/`; Ctrl held via a scenario, evdev 29).
+- **Stale analysis caches no longer outlive analysis fixes (2026-11-27).**
+  Decompiling `sub_38061b2` in the thumbv7a vexide `basic.bin` raw import
+  failed with "Unable to load 512 bytes at r0x038098ee". The function lay in
+  the string table: an earlier analysis had crawled ~50 Thumb "functions"
+  over `.rodata`, and the cache, checked only against the Kuna version, kept
+  them through every later fix (current analysis of the same project makes
+  none). Caches now carry `open::ANALYSIS_VERSION` and are rebuilt on mismatch;
+  old ones read as 0. Engine failures that run out of mapped memory now say
+  so ("The code at 0x38061b2 (decoded as Thumb) leads to 0x38098ee, outside
+  mapped memory, so it probably is not a function…") with Kuna's line kept
+  below. Reproduced and verified in fakeland with copies of the user's project
+  and cache (`target/ui/vexide-repro/`, `target/debug/kirin`).
+- **Customizable keyboard shortcuts (2026-11-27).** Command keys came from
+  three hard-coded tables (desktop `commands.rs`, `main.rs`, display strings in
+  `builtins()`) plus literals on the welcome screen. Now
+  `keybindings::DEFAULTS` is the only table; user overrides persist in
+  `$XDG_CONFIG_HOME/kirin/keybindings.json` and the keymap's command bindings are
+  rebuilt on change (kit and panel keys kept). Help → Keyboard shortcuts became
+  an editor: search, record (keystroke interceptor, so Ctrl+Q being recorded
+  does not quit), remove, per-command reset, Reset all, conflict notes. Checked
+  in fakeland with `target/debug/kirin` (`target/ui/keybindings/`): Ctrl+O moved
+  to Types left Import binary unbound (File menu, welcome card) and showed under
+  View → Types; it survived a restart; G still opens Go to in a program view;
+  Escape cancels recording without closing the window. Fixed panel keys
+  (cursor motion, zoom, copy) are not editable yet.
+- **Zoom jumped under fractional display scaling (2026-11-28).** GPUI snaps
+  explicit sizes to whole *device* pixels (half toward zero), but listing row
+  heights were rounded to whole logical pixels, so at 125% a 120% zoom asked
+  for 29px and got 28.8px rows. Every pixel↔row conversion (Ctrl+wheel anchor,
+  snapshots, paging, drag selection, minimap, arrows) drifted 0.2px per row,
+  thousands of pixels deep in a listing. `linear_row_height_for_scale` now
+  rounds in device pixels using the window's scale factor (tracked per render,
+  keeping the top row when it changes); a test replays GPUI's snapping across
+  100–225% scales and every zoom. Ctrl+wheel also keeps the column under the
+  pointer (previously the left edge), and row padding, column gaps and the
+  Xrefs label (a fixed-size kit button before) now scale with the zoom.
+  Verified in fakeland at output scale 1.25 with `target/debug/kirin`
+  (`target/ui/zoom-fractional*/`), deep in `/usr/bin/bash`. Background decoding
+  that inserts rows above the view still shifts it by the inserted height;
+  that is separate from zoom.
+- **Graph rows, drag selection and text drags (2026-11-28).** Graph rows
+  overflowed their block and shifted while zooming: each row requested
+  `24 × zoom` and was snapped to device pixels on its own, so rows stopped
+  summing to the block height, and the 1px border took space the layout's
+  block heights never included. Blocks and rows are now placed absolutely on
+  device pixels from the same projected layout coordinates (`graph_view::at`,
+  `snap_to_device`), so rows tile the block at any zoom and display scale, and
+  the border is an overlay. Dragging over instruction rows now selects them as
+  in the linear listing (3px threshold), limited to the block where the drag
+  began: an address range into another block would select every block laid
+  out between them. Text drags inside one instruction did not repaint until
+  release: `SelectionText` kept its selection-change repaint subscription only
+  for one frame. It now lives with the run, which also fixes the same latent
+  bug in the linear listing (masked there by the row drag's repaints).
+  Verified in fakeland at output scale 1.25 with `target/debug/kirin`
+  (`target/ui/graph-fixes/`), including a screenshot taken mid-drag.

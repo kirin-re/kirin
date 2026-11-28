@@ -129,15 +129,82 @@ pub fn data_text(
 /// Function headings and their entry instructions have distinct comment anchors.
 pub fn row_comment<'a>(
     program: &Program,
-    row: &kirin_domain::program::Row,
+    row: &'a kirin_domain::program::Row,
     knowledge: Option<&'a Knowledge>,
 ) -> Option<&'a str> {
+    // A field's comment belongs to its type, not to the address.
+    if let kirin_domain::program::Row::Field { comment, .. } = row {
+        return (!comment.is_empty()).then_some(comment.as_str());
+    }
     let property = if matches!(row, kirin_domain::program::Row::Function { .. }) {
         Property::FunctionComment
     } else {
         Property::Comment
     };
     knowledge?.value(&program.location(row.address()), property)
+}
+
+/// A composite field row without indentation: `path: type value`, a pointer's
+/// destination after it, and only the type and bytes for a gap.
+pub fn field_text(
+    program: &Program,
+    knowledge: Option<&Knowledge>,
+    row: &kirin_domain::program::Row,
+) -> String {
+    let kirin_domain::program::Row::Field {
+        path,
+        type_text,
+        value,
+        target,
+        ..
+    } = row
+    else {
+        return String::new();
+    };
+    let display = if value.is_empty() {
+        type_text.clone()
+    } else {
+        format!("{type_text} {value}")
+    };
+    let display = data_text(program, knowledge, &display, *target);
+    if path.is_empty() {
+        display
+    } else {
+        crate::assembly::data(path, &display).text
+    }
+}
+
+/// A byte count for headings: bytes below 1 KiB, else KiB or MiB.
+pub fn size_text(bytes: u64) -> String {
+    match bytes {
+        0..1024 => format!("{bytes} bytes"),
+        1024..1_048_576 => format!("{:.1} KiB", bytes as f64 / 1024.),
+        _ => format!("{:.1} MiB", bytes as f64 / 1_048_576.),
+    }
+}
+/// The heading of a memory region.
+pub fn region_text(name: &str, permissions: &str, start: u64, end: u64) -> String {
+    format!(
+        "REGION {name}  {permissions}  0x{start:x}–0x{end:x} · {}",
+        size_text(end - start)
+    )
+}
+/// The heading of an unclassified run.
+pub fn gap_text(start: u64, end: u64) -> String {
+    format!(
+        "UNCLASSIFIED 0x{start:x}–0x{end:x} · {}",
+        size_text(end - start)
+    )
+}
+/// A collapsed padding row.
+pub fn padding_text(start: u64, end: u64, fill: &kirin_domain::program::Fill) -> String {
+    use kirin_domain::program::Fill;
+    match fill {
+        Fill::Byte(byte) => format!("Padding: {byte:02x} × {}", size_text(end - start)),
+        Fill::Code { mnemonic, count } => {
+            format!("Padding: {mnemonic} × {count} · {}", size_text(end - start))
+        }
+    }
 }
 
 /// Selectable text runs in document order: inline label, body, and comment.
@@ -152,7 +219,12 @@ pub fn selection_parts(
     let address = row.address();
     let name = crate::symbols::name(program, knowledge, address);
     let label = crate::symbols::user_name(program, knowledge, address)
-        .filter(|_| !matches!(row, Row::Function { .. } | Row::Data { .. }))
+        .filter(|_| {
+            !matches!(
+                row,
+                Row::Function { .. } | Row::Data { .. } | Row::Field { .. }
+            )
+        })
         .filter(|_| !program.functions.iter().any(|f| f.start == address))
         .map(|label| crate::assembly::label(label).text);
     let body = match row {
@@ -180,16 +252,19 @@ pub fn selection_parts(
             )
             .text
         }
+        // Its bytes are cells of their own; the text is only a warning.
         Row::Undefined { start, end } => {
             let bytes = crate::bytes::row(program, *start, end - start);
-            let status = if bytes.unavailable == 0 {
-                "unclassified".to_owned()
+            if bytes.unavailable == 0 {
+                String::new()
             } else {
                 format!("{} of {} bytes unavailable", bytes.unavailable, end - start)
-            };
-            format!("│{:<16}│  {status}", bytes.ascii)
+            }
         }
         Row::Unmapped { start, end } => format!("Unmapped to 0x{end:x} ({} bytes)", end - start),
+        // Rendered in the byte column, level with the hex around them.
+        Row::Gap { .. } | Row::Padding { .. } | Row::Region { .. } => String::new(),
+        Row::Field { .. } => field_text(program, knowledge, row),
     };
     let comment = comments
         .then(|| row_comment(program, row, knowledge))

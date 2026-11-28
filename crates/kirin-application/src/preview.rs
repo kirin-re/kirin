@@ -1,0 +1,326 @@
+//! Hover previews in the linear listing: the first lines at an operand's
+//! target, or who refers to an item. Each line carries its address, so the
+//! card can navigate there, and assembly tokens, so it reads like the listing.
+use crate::assembly::{self, Kind};
+use crate::knowledge::Knowledge;
+use crate::references::Index;
+use kirin_domain::program::{Listing, Program, Row};
+
+/// A preview's heading and lines.
+#[derive(Clone, Debug)]
+pub struct Preview {
+    pub title: String,
+    pub lines: Vec<Line>,
+}
+
+/// One line: where it leads, and its text with syntax tokens.
+#[derive(Clone, Debug)]
+pub struct Line {
+    pub address: Option<u64>,
+    pub text: assembly::Line,
+}
+
+impl Line {
+    fn plain(address: Option<u64>, text: String) -> Self {
+        Self {
+            address,
+            text: assembly::Line {
+                text,
+                tokens: Vec::new(),
+            },
+        }
+    }
+    /// The text alone.
+    pub fn as_str(&self) -> &str {
+        &self.text.text
+    }
+}
+
+/// Append `line` to `out`, shifting its tokens.
+fn push(out: &mut assembly::Line, line: assembly::Line) {
+    let start = out.text.len();
+    out.text.push_str(&line.text);
+    out.tokens.extend(
+        line.tokens
+            .into_iter()
+            .map(|(range, kind)| (range.start + start..range.end + start, kind)),
+    );
+}
+
+fn push_kind(out: &mut assembly::Line, text: &str, kind: Kind) {
+    let start = out.text.len();
+    out.text.push_str(text);
+    out.tokens.push((start..out.text.len(), kind));
+}
+
+/// A listing row as the listing colours it, without its address.
+fn row_text(program: &Program, knowledge: Option<&Knowledge>, row: &Row) -> assembly::Line {
+    let [label, _, comment] = crate::linear::selection_parts(program, row, knowledge, true);
+    let name = crate::symbols::name(program, knowledge, row.address());
+    let mut out = assembly::Line {
+        text: String::new(),
+        tokens: Vec::new(),
+    };
+    if let Some(label) = label {
+        push_kind(&mut out, &label, Kind::Symbol);
+        out.text.push(' ');
+    }
+    let body = match row {
+        Row::Instruction {
+            mnemonic,
+            operands,
+            target,
+            ..
+        } => assembly::instruction(
+            &program.architecture,
+            mnemonic,
+            &crate::symbols::operands(program, knowledge, operands, *target),
+            true,
+        ),
+        Row::Data {
+            label,
+            display,
+            target,
+            ..
+        } => assembly::data(
+            name.unwrap_or(label),
+            &crate::linear::data_text(program, knowledge, display, *target),
+        ),
+        Row::Undefined { start, end } => {
+            let bytes = crate::bytes::row(program, *start, end - start);
+            assembly::instruction("", "", &bytes.hex, false)
+        }
+        Row::Padding { start, end, fill } => assembly::Line {
+            text: crate::linear::padding_text(*start, *end, fill),
+            tokens: Vec::new(),
+        },
+        other => {
+            let [_, body, _] = crate::linear::selection_parts(program, other, knowledge, false);
+            assembly::Line {
+                text: body.unwrap_or_default(),
+                tokens: Vec::new(),
+            }
+        }
+    };
+    push(&mut out, body);
+    if let Some(comment) = comment.filter(|c| !c.is_empty()) {
+        out.text.push_str("  ");
+        push_kind(&mut out, &comment, Kind::Comment);
+    }
+    let trimmed = out.text.trim_end().len();
+    out.text.truncate(trimmed);
+    out.tokens.retain_mut(|(range, _)| {
+        range.end = range.end.min(trimmed);
+        range.start < range.end
+    });
+    out
+}
+
+/// What lies at `address`: the target's name, then up to `limit` listing rows
+/// from there. Instructions continue only within the target's function; data
+/// shows its own rows.
+pub fn target(
+    program: &Program,
+    knowledge: Option<&Knowledge>,
+    listing: &Listing,
+    address: u64,
+    limit: usize,
+) -> Preview {
+    let title = crate::symbols::destination(program, knowledge, address);
+    let Some(first) = listing.row_for_address(address) else {
+        return Preview {
+            title,
+            lines: vec![Line::plain(None, format!("0x{address:x} is not mapped"))],
+        };
+    };
+    // Lines run to the end of the data item containing the address, or else
+    // of its function. A function's heading row repeats the title.
+    let end = program
+        .data
+        .iter()
+        .find(|d| d.address <= address && address - d.address < d.bytes.len() as u64)
+        .map(|d| d.address + d.bytes.len() as u64)
+        .or_else(|| program.function_at(address).map(|f| f.end));
+    let mut lines = Vec::new();
+    for index in first..listing.len() {
+        if lines.len() >= limit {
+            break;
+        }
+        let Some(row) = listing.row(index) else {
+            break;
+        };
+        match &row {
+            Row::Function { .. } | Row::Gap { .. } | Row::Region { .. } if index == first => {
+                continue;
+            }
+            Row::Function { .. } | Row::Unmapped { .. } | Row::Gap { .. } | Row::Region { .. } => {
+                break;
+            }
+            _ if !lines.is_empty() && end.is_none_or(|end| row.address() >= end) => break,
+            _ => {}
+        }
+        let mut text = assembly::Line {
+            text: String::new(),
+            tokens: Vec::new(),
+        };
+        push_kind(
+            &mut text,
+            &format!("{:08x}  ", row.address()),
+            Kind::Comment,
+        );
+        push(&mut text, row_text(program, knowledge, &row));
+        lines.push(Line {
+            address: Some(row.address()),
+            text,
+        });
+    }
+    Preview { title, lines }
+}
+
+/// Who refers to the item at `address`: up to `limit` sources, each with its
+/// place, the referring row and the reference's kind, then how many more.
+pub fn references(
+    program: &Program,
+    knowledge: Option<&Knowledge>,
+    listing: &Listing,
+    references: &Index,
+    address: u64,
+    limit: usize,
+) -> Preview {
+    let incoming = references.incoming_item(program, address);
+    let mut lines: Vec<_> = incoming
+        .iter()
+        .take(limit)
+        .map(|reference| {
+            let mut text = assembly::Line {
+                text: String::new(),
+                tokens: Vec::new(),
+            };
+            push_kind(
+                &mut text,
+                &crate::symbols::place(program, knowledge, reference.source),
+                Kind::Symbol,
+            );
+            let row = listing
+                .row_for_address(reference.source)
+                .and_then(|index| listing.row(index))
+                .filter(|row| matches!(row, Row::Instruction { .. } | Row::Data { .. }));
+            if let Some(row) = row {
+                text.text.push_str("  ");
+                let mut source = row_text(program, knowledge, &row);
+                // The row's own comment would crowd the kind.
+                if let Some(at) = source
+                    .tokens
+                    .iter()
+                    .find(|(_, kind)| *kind == Kind::Comment)
+                    .map(|(range, _)| range.start)
+                {
+                    source.text.truncate(source.text[..at].trim_end().len());
+                    let end = source.text.len();
+                    source.tokens.retain_mut(|(range, _)| {
+                        range.end = range.end.min(end);
+                        range.start < range.end
+                    });
+                }
+                push(&mut text, source);
+            }
+            push_kind(
+                &mut text,
+                &format!("  ; {}", reference.label(program).to_lowercase()),
+                Kind::Comment,
+            );
+            Line {
+                address: Some(reference.source),
+                text,
+            }
+        })
+        .collect();
+    if incoming.len() > limit {
+        lines.push(Line::plain(
+            None,
+            format!("+{} more", incoming.len() - limit),
+        ));
+    }
+    Preview {
+        title: match incoming.len() {
+            1 => "1 reference".into(),
+            count => format!("{count} references"),
+        },
+        lines,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn target_previews_stay_inside_the_function_and_name_it() {
+        let program = kirin_domain::program::sample();
+        let listing = program.listing().unwrap();
+        let helper = program
+            .functions
+            .iter()
+            .find(|f| f.name == "helper")
+            .unwrap();
+        let preview = target(&program, None, &listing, helper.start, 50);
+        assert_eq!(preview.title, "helper");
+        assert!(!preview.lines.is_empty());
+        assert!(
+            preview.lines[0]
+                .as_str()
+                .starts_with(&format!("{:08x}", helper.start))
+        );
+        assert!(preview.lines.iter().all(|line| {
+            let address = line.address.unwrap();
+            address >= helper.start && address < helper.end
+        }));
+        // Mnemonics are tokens, as in the listing.
+        assert!(
+            preview.lines[0]
+                .text
+                .tokens
+                .iter()
+                .any(|(_, kind)| *kind == Kind::Mnemonic)
+        );
+        assert!(
+            target(&program, None, &listing, helper.start, 1)
+                .lines
+                .len()
+                == 1
+        );
+        let data = target(&program, None, &listing, 0x2000, 5);
+        assert_eq!(data.title, "greeting");
+        assert!(data.lines[0].as_str().contains("greeting"));
+        let unmapped = target(&program, None, &listing, 0x1800, 5).lines;
+        assert_eq!(unmapped.len(), 1);
+        assert_eq!(unmapped[0].as_str(), "0x1800 is not mapped");
+    }
+
+    #[test]
+    fn reference_previews_list_sources_and_count_the_rest() {
+        let program = kirin_domain::program::sample();
+        let index = Index::new(&program);
+        let listing = program.listing().unwrap();
+        let helper = program
+            .functions
+            .iter()
+            .find(|f| f.name == "helper")
+            .unwrap();
+        let preview = references(&program, None, &listing, &index, helper.start, 5);
+        let count = index.incoming(helper.start).len();
+        assert!(count > 0);
+        assert!(preview.title.starts_with(&count.to_string()));
+        assert!(preview.lines[0].as_str().ends_with("; call"));
+        // The referring instruction is shown and leads to its source.
+        assert!(preview.lines[0].as_str().contains("call"));
+        assert_eq!(
+            preview.lines[0].address,
+            Some(index.incoming(helper.start)[0].source)
+        );
+        let short = references(&program, None, &listing, &index, helper.start, 0);
+        assert_eq!(short.lines.len(), 1);
+        assert_eq!(short.lines[0].as_str(), format!("+{count} more"));
+        assert_eq!(short.lines[0].address, None);
+    }
+}

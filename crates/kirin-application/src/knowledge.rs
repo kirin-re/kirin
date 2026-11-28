@@ -5,10 +5,14 @@ use kirin_project::{
 };
 use std::path::{Path, PathBuf};
 mod classification;
+mod functions;
 pub mod local_comments;
 pub mod locals;
 mod memory;
+pub mod signatures;
+pub mod types;
 pub use classification::{Classification, ClassifiedRange};
+pub use functions::{FunctionEdit, apply as apply_function_edits};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Property {
@@ -28,7 +32,7 @@ impl Property {
     }
     pub fn label(self) -> &'static str {
         match self {
-            Self::Name => "user name",
+            Self::Name => "name",
             Self::Comment => "comment",
             Self::FunctionComment => "function comment",
             Self::Bookmark => "bookmark",
@@ -185,6 +189,23 @@ impl Knowledge {
         if expected_revision != self.revision() {
             return Err("Project changed; reopen the form before saving".into());
         }
+        match self.annotation_change(program, location, property, value)? {
+            None => Ok(self.clone()),
+            Some(change) => self.commit_changes(
+                expected_revision,
+                format!("Edit {}", property.label()),
+                vec![change],
+            ),
+        }
+    }
+    /// The change that sets one annotation, or `None` when it already holds.
+    fn annotation_change(
+        &self,
+        program: &Program,
+        location: Location,
+        property: Property,
+        value: String,
+    ) -> Result<Option<Change>, String> {
         if location.image != program.image
             || location.address_space != program.address_space
             || !program
@@ -225,14 +246,7 @@ impl Knowledge {
                 origin: Origin::User,
             })
         };
-        if before == after {
-            return Ok(self.clone());
-        }
-        self.commit_changes(
-            expected_revision,
-            format!("Edit {}", property.label()),
-            vec![Change { key, before, after }],
-        )
+        Ok((before != after).then_some(Change { key, before, after }))
     }
     fn commit_changes(
         &self,
@@ -368,7 +382,7 @@ mod tests {
         );
         assert_eq!(
             crate::symbols::operands(&program, Some(&commented), "0x1012", Some(0x1012)),
-            "entry_checked+0x12"
+            "loc_1012"
         );
         let original = crate::inventory::rows_with_knowledge(&program, Some(&commented), "main");
         assert_eq!(original[1].label, "entry_checked");

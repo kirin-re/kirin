@@ -2,7 +2,8 @@ use super::*;
 mod caret;
 use kirin_application::{
     decompile::{
-        CommentEdit, LocalCommentEdit, LocalRename, SymbolRename,
+        CommentEdit, DeclarationEdit, LocalCommentEdit, LocalRename, MemberRename, SymbolRename,
+        declarations::Region,
         edit::{Draft, FieldKind},
     },
     knowledge::Knowledge,
@@ -27,6 +28,11 @@ struct LocalCommentTarget {
 
 #[derive(Clone)]
 enum EditTarget {
+    /// A prototype or local declaration, edited as text.
+    Declaration {
+        region: Region,
+        display: Box<Pseudocode>,
+    },
     Function,
     Symbol {
         address: u64,
@@ -34,6 +40,14 @@ enum EditTarget {
     Local {
         variable: kirin_domain::pseudocode::Variable,
         selector: String,
+    },
+    /// A field of a user structure, named by a member expression.
+    Member {
+        owner: kirin_domain::types::TypeId,
+        index: usize,
+        /// The type's name when the draft began, for the draft's title.
+        owner_name: String,
+        display: Box<Pseudocode>,
     },
     Comment {
         address: u64,
@@ -46,6 +60,20 @@ enum EditTarget {
 impl EditState {
     pub(super) fn is_comment(&self) -> bool {
         matches!(self.target, EditTarget::Comment { .. })
+    }
+    /// For a structure member's draft, the name of the type declaring it.
+    pub(super) fn member_owner(&self) -> Option<String> {
+        match &self.target {
+            EditTarget::Member { owner_name, .. } => Some(owner_name.clone()),
+            _ => None,
+        }
+    }
+    /// For a declaration draft, whether it is the prototype.
+    pub(super) fn declaration(&self) -> Option<bool> {
+        match &self.target {
+            EditTarget::Declaration { region, .. } => Some(region.prototype),
+            _ => None,
+        }
     }
 }
 
@@ -224,6 +252,20 @@ impl PseudocodePanel {
         let symbol = symbol_fields
             .iter()
             .find(|field| field.range.start <= selected.start && selected.end <= field.range.end);
+        // `list->next`: the member name, when a user structure declares it.
+        let types = knowledge.types(&context.program);
+        let members = if comment.is_none()
+            && local.is_none()
+            && function.is_none()
+            && symbol.is_none()
+        {
+            kirin_application::decompile::members::members(result, &types, context.program.layout)
+        } else {
+            Vec::new()
+        };
+        let member = members.iter().find(|member| {
+            member.range.start <= selected.start && selected.end <= member.range.end
+        });
         let new_function = kirin_application::decompile::fields::starts_function_comment(
             result,
             selected.clone(),
@@ -234,6 +276,26 @@ impl PseudocodePanel {
             selected.clone(),
             text,
         );
+        // A declaration region takes typing anywhere in it, unless the
+        // typing starts a comment.
+        let regions = if comment.is_none() {
+            kirin_application::decompile::declarations::regions(result)
+        } else {
+            Vec::new()
+        };
+        let region = regions
+            .into_iter()
+            .find(|region| region.range.start <= selected.start && selected.end <= region.range.end)
+            .filter(|_| {
+                !new_function
+                    && new_local.is_none()
+                    && kirin_application::decompile::fields::starts_comment(
+                        result,
+                        selected.clone(),
+                        text,
+                    )
+                    .is_none()
+            });
         let new_address = if new_function || new_local.is_some() {
             Some(result.function.virtual_address)
         } else if comment.is_none() && local.is_none() {
@@ -249,12 +311,16 @@ impl PseudocodePanel {
                 ),
                 FieldKind::Comment,
             )
+        } else if let Some(region) = &region {
+            (region.range.clone(), FieldKind::Declaration)
         } else if let Some(local) = local {
             (local.range.clone(), FieldKind::Name)
         } else if let Some(function) = &function {
             (function.clone(), FieldKind::Label)
         } else if let Some(symbol) = symbol {
             (symbol.range.clone(), FieldKind::Label)
+        } else if let Some(member) = member {
+            (member.range.clone(), FieldKind::Name)
         } else if new_address.is_some() {
             (selected.clone(), FieldKind::Comment)
         } else {
@@ -321,6 +387,11 @@ impl PseudocodePanel {
                 local: local_comment,
                 function: comment.kind == kirin_domain::pseudocode::CommentKind::Function,
             }
+        } else if let Some(region) = region.clone() {
+            EditTarget::Declaration {
+                region,
+                display: Box::new(result.clone()),
+            }
         } else if let Some(field) = new_local {
             let Some(displayed) = self
                 .fields
@@ -378,6 +449,16 @@ impl PseudocodePanel {
             EditTarget::Symbol {
                 address: symbol.address,
             }
+        } else if let Some(member) = member {
+            EditTarget::Member {
+                owner: member.owner,
+                index: member.index,
+                owner_name: types
+                    .get(member.owner)
+                    .map(|def| def.name.clone())
+                    .unwrap_or_default(),
+                display: Box::new(result.clone()),
+            }
         } else {
             let field = local.expect("local field was resolved");
             let Ok((variable, selector)) =
@@ -387,31 +468,63 @@ impl PseudocodePanel {
             };
             EditTarget::Local { variable, selector }
         };
-        self.edit_state = Some(EditState {
-            occurrences: local
-                .filter(|_| comment.is_none())
-                .map(|local| {
-                    self.fields
+        // Other uses of a declaration's variables.
+        let region_occurrences = region.as_ref().map(|region| {
+            self.fields
+                .iter()
+                .filter(|field| {
+                    region
+                        .fields
                         .iter()
-                        .filter(|field| {
-                            field.variable == local.variable && field.range != local.range
-                        })
-                        .map(|field| field.range.clone())
-                        .collect()
+                        .flatten()
+                        .any(|declared| declared.variable == field.variable)
+                        && (field.range.end <= region.range.start
+                            || field.range.start >= region.range.end)
                 })
-                .unwrap_or_else(|| {
-                    symbol
-                        .map(|symbol| {
-                            symbol_fields
+                .map(|field| field.range.clone())
+                .collect::<Vec<_>>()
+        });
+        self.edit_state = Some(EditState {
+            occurrences: region_occurrences.unwrap_or_else(|| {
+                local
+                    .filter(|_| comment.is_none())
+                    .map(|local| {
+                        self.fields
+                            .iter()
+                            .filter(|field| {
+                                field.variable == local.variable && field.range != local.range
+                            })
+                            .map(|field| field.range.clone())
+                            .collect()
+                    })
+                    .or_else(|| {
+                        member.map(|member| {
+                            members
                                 .iter()
                                 .filter(|other| {
-                                    other.address == symbol.address && other.range != symbol.range
+                                    other.owner == member.owner
+                                        && other.index == member.index
+                                        && other.range != member.range
                                 })
                                 .map(|other| other.range.clone())
                                 .collect()
                         })
-                        .unwrap_or_default()
-                }),
+                    })
+                    .unwrap_or_else(|| {
+                        symbol
+                            .map(|symbol| {
+                                symbol_fields
+                                    .iter()
+                                    .filter(|other| {
+                                        other.address == symbol.address
+                                            && other.range != symbol.range
+                                    })
+                                    .map(|other| other.range.clone())
+                                    .collect()
+                            })
+                            .unwrap_or_default()
+                    })
+            }),
             draft,
             target,
             baseline,
@@ -489,8 +602,13 @@ impl PseudocodePanel {
             _ => None,
         };
         let function_name = matches!(target, EditTarget::Function);
+        let declaration = matches!(target, EditTarget::Declaration { .. });
         let symbol_address = match target {
             EditTarget::Symbol { address } => Some(address),
+            _ => None,
+        };
+        let member_field = match target {
+            EditTarget::Member { owner, index, .. } => Some((owner, index)),
             _ => None,
         };
         let comment_address = match target {
@@ -546,10 +664,14 @@ impl PseudocodePanel {
         self.edit_error = None;
         panel_hub::activity(
             self.id,
-            Some(if comment_address.is_some() {
+            Some(if declaration {
+                "Saving declaration…".into()
+            } else if comment_address.is_some() {
                 "Saving comment…".into()
             } else if symbol_address.is_some() {
                 "Saving symbol name…".into()
+            } else if member_field.is_some() {
+                "Saving field name…".into()
             } else if function_name {
                 "Saving function name…".into()
             } else {
@@ -559,6 +681,17 @@ impl PseudocodePanel {
         );
         let work = cx.background_executor().spawn(async move {
             match target {
+                EditTarget::Declaration { region, display } => request.edit_declaration(
+                    &source,
+                    &program,
+                    &knowledge,
+                    DeclarationEdit {
+                        baseline: &baseline,
+                        display: &display,
+                        region: &region,
+                        text: &name,
+                    },
+                ),
                 EditTarget::Function => {
                     request.rename_function(&source, &program, &knowledge, &baseline, &name)
                 }
@@ -569,6 +702,23 @@ impl PseudocodePanel {
                     SymbolRename {
                         baseline: &baseline,
                         address,
+                        name: &name,
+                    },
+                ),
+                EditTarget::Member {
+                    owner,
+                    index,
+                    display,
+                    ..
+                } => request.rename_member(
+                    &source,
+                    &program,
+                    &knowledge,
+                    MemberRename {
+                        baseline: &baseline,
+                        display: &display,
+                        owner,
+                        index,
                         name: &name,
                     },
                 ),
@@ -653,6 +803,18 @@ impl PseudocodePanel {
                             .min_by_key(|field| field.range.start.abs_diff(position))
                             .map(|field| field.range)
                         });
+                        let member_range = member_field.and_then(|(owner, index)| {
+                            let program = &this.state.retained.as_ref()?.program;
+                            kirin_application::decompile::members::members(
+                                &output.display,
+                                &knowledge.types(program),
+                                program.layout,
+                            )
+                            .into_iter()
+                            .filter(|member| member.owner == owner && member.index == index)
+                            .min_by_key(|member| member.range.start.abs_diff(position))
+                            .map(|member| member.range)
+                        });
                         this.annotation_revision = Some(knowledge.revision());
                         crate::knowledge_ui::finish(&image, Ok(knowledge), false, cx);
                         this.fields =
@@ -666,7 +828,10 @@ impl PseudocodePanel {
                                 .ok()
                             })
                             .flatten();
-                        let name_range = function_range.or(symbol_range).or(local_range);
+                        let name_range = function_range
+                            .or(symbol_range)
+                            .or(member_range)
+                            .or(local_range);
                         let restored_selection = name_selection.as_ref().and_then(|selection| {
                             selection
                                 .restore(&output.display.code, name_range.clone()?)
@@ -685,7 +850,7 @@ impl PseudocodePanel {
                                 })
                             })
                             .unwrap_or_else(|| {
-                                if local_identity.is_some() {
+                                if local_identity.is_some() || declaration {
                                     let mut position = position.min(output.display.code.len());
                                     while !output.display.code.is_char_boundary(position) {
                                         position -= 1;
@@ -711,6 +876,14 @@ impl PseudocodePanel {
                                 .retained
                                 .as_ref()
                                 .map(|context| context.program.as_ref()),
+                        );
+                        publish_signature(&output.display, cx);
+                        this.type_scope.borrow_mut().show(
+                            this.state
+                                .retained
+                                .as_ref()
+                                .map(|context| context.program.clone()),
+                            &output.display,
                         );
                         this.result = Some(output.display);
                         this.baseline = Some(output.baseline);

@@ -2,9 +2,12 @@
 //!
 //! This crate has no window, runtime, engine, or filesystem dependencies.
 //! Virtual addresses stay qualified by image identity and address space.
+pub mod bytes;
 pub mod data;
 mod location;
 pub mod program;
 pub mod pseudocode;
 pub mod raw_image;
+mod raw_targets;
+pub mod types;
 pub use location::{Location, Selection};

@@ -9,6 +9,29 @@ pub struct Preferences {
     pub linear_bytes: bool,
     pub linear_comments: bool,
     pub linear_minimap: bool,
+    pub linear_arrows: bool,
+    pub engine_memory: EngineMemory,
+}
+/// How much memory each analysis engine process may use.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", tag = "mode", content = "gib")]
+pub enum EngineMemory {
+    #[default]
+    Automatic,
+    /// A fixed cap in GiB.
+    Limit(f64),
+    Unlimited,
+}
+impl EngineMemory {
+    pub fn policy(self) -> kirin_kuna::MemoryPolicy {
+        match self {
+            Self::Automatic => kirin_kuna::MemoryPolicy::Automatic,
+            Self::Limit(gib) => {
+                kirin_kuna::MemoryPolicy::Limit((gib.max(0.25) * (1u64 << 30) as f64) as u64)
+            }
+            Self::Unlimited => kirin_kuna::MemoryPolicy::Unlimited,
+        }
+    }
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -17,8 +40,18 @@ impl Default for Preferences {
             linear_bytes: true,
             linear_comments: true,
             linear_minimap: true,
+            linear_arrows: true,
+            engine_memory: EngineMemory::Automatic,
         }
     }
+}
+/// The cap the automatic engine memory policy would choose now, in bytes.
+pub fn automatic_memory_limit() -> Option<u64> {
+    kirin_kuna::automatic_limit()
+}
+/// Push preferences that live outside the GUI, such as engine limits.
+pub fn apply(preferences: &Preferences) {
+    kirin_kuna::set_memory_policy(preferences.engine_memory.policy());
 }
 pub fn path() -> PathBuf {
     std::env::var_os("XDG_CONFIG_HOME")

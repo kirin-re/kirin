@@ -21,6 +21,13 @@ pub struct Pseudocode {
     #[serde(default)]
     pub comments: Vec<CommentSpan>,
     pub warnings: Vec<String>,
+    /// Composite, enum and alias types the function's C names, including
+    /// recovered `struct_N` records.
+    #[serde(default)]
+    pub types: Vec<EngineType>,
+    /// Requested type knowledge the engine did not apply.
+    #[serde(default)]
+    pub rejected: Vec<Rejection>,
     #[serde(skip)]
     pub identifiers: identifiers::Identifiers,
 }
@@ -56,13 +63,62 @@ pub struct Variable {
     pub size: u64,
     pub line_numbers: Vec<usize>,
     pub addresses: Vec<u64>,
+    /// The engine's type for the variable, such as `struct_2 *`.
+    #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
+    pub ty: Option<String>,
 }
 
 /// Requested user knowledge for a single explicitly selected function.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Annotation {
-    RenameLocal { selector: String, name: String },
-    Comment { address: u64, text: String },
+    RenameLocal {
+        selector: String,
+        name: String,
+    },
+    Comment {
+        address: u64,
+        text: String,
+    },
+    /// A type declaration (`typedef struct X {…};`) the others may use.
+    Declare {
+        text: String,
+    },
+    /// A local's type, by the name the output prints it with.
+    Retype {
+        selector: String,
+        declaration: String,
+    },
+    /// The decompiled function's signature.
+    Prototype {
+        declaration: String,
+    },
+    /// A global's type, as `T name` with the global's name.
+    GlobalType {
+        address: u64,
+        declaration: String,
+    },
+}
+impl Annotation {
+    /// Type knowledge the engine may decline without making the result wrong:
+    /// it is reported, and the function decompiles without it.
+    pub fn soft(&self) -> bool {
+        !matches!(self, Self::RenameLocal { .. } | Self::Comment { .. })
+    }
+}
+
+/// A type the engine used or recovered for a function, as C.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EngineType {
+    pub name: String,
+    pub definition: String,
+    pub size: u64,
+}
+
+/// Type knowledge the engine declined, with its reason.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rejection {
+    pub directive: String,
+    pub detail: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -185,6 +241,8 @@ mod tests {
     #[test]
     fn sparse_many_to_many_mappings_use_byte_offsets() {
         let code = Pseudocode {
+            rejected: Vec::new(),
+            types: Vec::new(),
             body: Vec::new(),
             identifiers: Default::default(),
             function: Location {

@@ -9,7 +9,9 @@ use kirin_application::{
 pub struct State {
     key: Option<(u64, u64)>,
     ranges: Vec<ClassifiedRange>,
+    functions: std::collections::BTreeMap<u64, kirin_application::knowledge::FunctionEdit>,
     layout: Option<kirin_application::memory_layout::Layout>,
+    types: kirin_domain::types::TypeTable,
     revision: u64,
     pub running: bool,
     result: Option<(ProgramView, Vec<String>)>,
@@ -26,13 +28,17 @@ impl State {
         &mut self,
         key: (u64, u64),
         ranges: &[ClassifiedRange],
+        functions: &std::collections::BTreeMap<u64, kirin_application::knowledge::FunctionEdit>,
         layout: &Option<kirin_application::memory_layout::Layout>,
+        types: &kirin_domain::types::TypeTable,
     ) -> bool {
         if !self.running
             && self.result.is_some()
             && self.key.is_some_and(|old| old.0 == key.0)
             && self.ranges == ranges
+            && &self.functions == functions
             && &self.layout == layout
+            && &self.types == types
         {
             self.key = Some(key);
             true
@@ -61,6 +67,10 @@ impl ProgramPanel {
             && document
                 .classifications(&baseline)
                 .is_ok_and(|ranges| ranges.is_empty())
+            && document
+                .function_edits(&baseline)
+                .is_ok_and(|edits| edits.is_empty())
+            && document.types(&baseline).is_empty()
         {
             let (mut view, notes) = hub.read(cx).expanded[&image].clone();
             let changed = !std::sync::Arc::ptr_eq(&self.view.program, &view.program);
@@ -69,7 +79,9 @@ impl ProgramPanel {
                 if !state.running {
                     state.key = Some(key);
                     state.ranges.clear();
+                    state.functions.clear();
                     state.layout = None;
+                    state.types = Default::default();
                     state.result = Some((view.clone(), notes.clone()));
                 }
                 for context in hub
@@ -83,6 +95,7 @@ impl ProgramPanel {
             });
             if changed {
                 view.restore_navigation(self.snapshot());
+                view.keep_padding(&self.view);
                 self.view = view;
                 self.record_decode_notes(notes);
                 self.restore_scroll();
@@ -97,12 +110,15 @@ impl ProgramPanel {
             .is_some_and(|state| !state.running && state.key != Some(key))
             && layout.is_ok()
             && let Ok(ranges) = document.classifications(&baseline)
+            && let Ok(functions) = document.function_edits(&baseline)
         {
             hub.update(cx, |hub, _| {
                 hub.classifications.get_mut(&image).unwrap().reuse(
                     key,
                     &ranges,
+                    &functions,
                     &layout.clone().unwrap_or_default(),
+                    &document.types(&baseline),
                 );
             });
         }
@@ -115,6 +131,7 @@ impl ProgramPanel {
                 if let Some((mut view, notes)) = state.result.clone() {
                     if view.program.revision != self.view.program.revision {
                         view.restore_navigation(self.snapshot());
+                        view.keep_padding(&self.view);
                         self.view = view;
                         self.record_decode_notes(notes);
                         self.restore_scroll();
@@ -134,8 +151,14 @@ impl ProgramPanel {
         let request = ClassificationRequest::default();
         let work = cx.background_executor().spawn(async move {
             let ranges = document.classifications(&baseline)?;
+            let functions = document.function_edits(&baseline)?;
             let (program, notes) = request.run(source.as_deref(), &baseline, &document)?;
-            Ok::<_, String>((program, notes, ranges, document.memory_layout(&baseline)?))
+            Ok::<_, String>((
+                program,
+                notes,
+                (ranges, functions, document.types(&baseline)),
+                document.memory_layout(&baseline)?,
+            ))
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = work.await;
@@ -173,10 +196,12 @@ impl ProgramPanel {
                     ))
                 });
                 match result {
-                    Ok((view, notes, ranges, layout)) => {
+                    Ok((view, notes, (ranges, functions, types), layout)) => {
                         state.layout = layout;
+                        state.types = types;
                         state.revision = view.program.revision;
                         state.ranges = ranges;
+                        state.functions = functions;
                         let result = (view, notes);
                         for context in hub
                             .contexts
@@ -218,15 +243,19 @@ mod tests {
             range: 0x1000..0x1004,
             classification: Classification::Code,
         }];
+        let none = Default::default();
+        let types = kirin_domain::types::TypeTable::default();
         let mut state = State {
             key: Some((1, 2)),
             ranges: ranges.clone(),
+            functions: Default::default(),
             layout: None,
+            types: Default::default(),
             revision: 7,
             running: false,
             result: Some((view, vec![])),
         };
-        assert!(state.reuse((1, 3), &ranges, &None));
+        assert!(state.reuse((1, 3), &ranges, &none, &None, &types));
         assert_eq!(state.key, Some((1, 3)));
         assert_eq!(state.revision, 7);
         assert!(std::sync::Arc::ptr_eq(
@@ -236,20 +265,40 @@ mod tests {
         assert!(!state.reuse(
             (1, 3),
             &ranges,
+            &none,
             &Some(kirin_application::memory_layout::Layout::from_program(
                 &kirin_domain::program::sample()
-            ))
+            )),
+            &types
         ));
-        assert!(!state.reuse((2, 3), &ranges, &None));
-        assert!(!state.reuse((1, 4), &[], &None)); // Undo removes the code override.
+        assert!(!state.reuse((2, 3), &ranges, &none, &None, &types));
+        // A types-only edit recomposes: typed data reads differently.
+        let mut typed = types.clone();
+        typed.insert(
+            kirin_domain::types::TypeId(1),
+            kirin_domain::types::TypeDef {
+                name: "T".into(),
+                kind: kirin_domain::types::TypeKind::Opaque { size: None },
+                comment: String::new(),
+                provenance: Default::default(),
+            },
+        );
+        assert!(!state.reuse((1, 4), &ranges, &none, &None, &typed));
+        let mut edited = std::collections::BTreeMap::new();
+        edited.insert(
+            0x1000,
+            kirin_application::knowledge::FunctionEdit::default(),
+        );
+        assert!(!state.reuse((1, 4), &ranges, &edited, &None, &types));
+        assert!(!state.reuse((1, 4), &[], &none, &None, &types)); // Undo removes the code override.
         let mut changed = ranges.clone();
         changed[0].classification = Classification::Undefined;
-        assert!(!state.reuse((1, 4), &changed, &None));
+        assert!(!state.reuse((1, 4), &changed, &none, &None, &types));
         state.running = true;
-        assert!(!state.reuse((1, 4), &ranges, &None));
+        assert!(!state.reuse((1, 4), &ranges, &none, &None, &types));
         state.running = false;
         state.result = None;
-        assert!(!state.reuse((1, 4), &ranges, &None)); // Failed analysis must not be reused.
+        assert!(!state.reuse((1, 4), &ranges, &none, &None, &types)); // Failed analysis must not be reused.
         assert_eq!(state.revision, 7); // Failure does not reset publication history.
     }
 }

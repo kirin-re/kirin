@@ -8,6 +8,8 @@ pub enum FieldKind {
     Name,
     Label,
     Comment,
+    /// A prototype or local declaration: types and names together.
+    Declaration,
 }
 
 #[derive(Clone, Debug)]
@@ -46,6 +48,12 @@ impl Draft {
 
     pub fn value(&self) -> &str {
         &self.value
+    }
+
+    /// The text before and after the field, in bytes: they stay fixed while
+    /// the field is edited.
+    pub fn fixed_lengths(&self) -> (usize, usize) {
+        (self.prefix.len(), self.suffix.len())
     }
 
     pub fn changed(&self) -> bool {
@@ -120,7 +128,7 @@ impl Draft {
         let value = document
             .strip_prefix(&self.prefix)
             .and_then(|s| s.strip_suffix(&self.suffix))
-            .ok_or("Only the active name or comment can be edited")?;
+            .ok_or("Only the active name, comment or declaration can be edited")?;
         if value.len() > 65536 {
             return Err("Annotation exceeds 64 KiB");
         }
@@ -152,6 +160,11 @@ impl Draft {
             FieldKind::Name => super::labels::validate_local_label(&self.value)?,
             FieldKind::Label => super::labels::validate_label(&self.value)?,
             FieldKind::Comment => {}
+            FieldKind::Declaration => {
+                if self.value.trim().is_empty() {
+                    return Err("Write a declaration, such as struct Node *list");
+                }
+            }
         }
         Ok(())
     }

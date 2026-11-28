@@ -15,6 +15,13 @@ pub(crate) fn highlights(line: &Line, cx: &App) -> Vec<(std::ops::Range<usize>, 
                 Kind::Punctuation => "punctuation",
                 Kind::Keyword => "type",
                 Kind::Comment => "comment",
+                Kind::Address => {
+                    let style = HighlightStyle {
+                        color: Some(cx.theme().muted_foreground),
+                        ..Default::default()
+                    };
+                    return Some((range.clone(), style));
+                }
             };
             cx.theme().highlight_theme.style(name).map(|mut style| {
                 // Keep row selection authoritative; syntax only styles the glyphs.

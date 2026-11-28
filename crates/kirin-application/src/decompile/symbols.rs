@@ -208,6 +208,8 @@ mod tests {
         let code = "long main(long count) {\nreturn helper() + dat_2000; /* note */\n}";
         let start = code.find("note").unwrap();
         let baseline = Pseudocode {
+            rejected: Vec::new(),
+            types: Vec::new(),
             body: Vec::new(),
             identifiers: Default::default(),
             function: program.location(0x1000),

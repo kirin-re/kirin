@@ -1,5 +1,5 @@
-//! Permission-colored map for the manager's selected address space.
-use super::Manager;
+//! Permission-colored map of the selected region's address space.
+use super::RegionEditor;
 use gpui_kit::{
     component::{ActiveTheme, tooltip::Tooltip},
     *,
@@ -13,12 +13,12 @@ fn color(block: &Block, cx: &App) -> Hsla {
     } else if block.writable {
         cx.theme().warning.opacity(0.65)
     } else if block.readable {
-        cx.theme().primary.opacity(0.65)
+        cx.theme().info.opacity(0.65)
     } else {
         cx.theme().muted_foreground.opacity(0.5)
     }
 }
-impl Manager {
+impl RegionEditor {
     pub(super) fn render_map(&self, cx: &mut Context<Self>) -> AnyElement {
         let space_name = self
             .selected
@@ -50,20 +50,20 @@ impl Manager {
             .filter(|(_, b)| b.space == space_name)
             .map(|(i, b)| {
                 format!(
-                    "{} · 0x{:x}–0x{:x}",
+                    "{}  0x{:x}–0x{:x}",
                     self.overview.labels[i],
                     b.start,
                     b.end().unwrap_or(b.start)
                 )
             })
-            .unwrap_or_else(|| "Select a block to inspect it".into());
+            .unwrap_or_else(|| "Hover over the map to identify a region".into());
         let range = format!("0x{:x}–0x{:x}", space.start, space.end);
         let paint_space = space.clone();
         let hover_space = space.clone();
         let weak = cx.entity().downgrade();
         let selection_color = cx.theme().foreground;
         let boundary = cx.theme().background;
-        let selection_locked = self.busy || self.editor.is_some();
+        let selection_locked = self.busy || self.form.is_some();
         div()
             .flex_shrink_0()
             .px_3()
@@ -82,13 +82,13 @@ impl Manager {
                             .flex_1()
                             .min_w_0()
                             .text_ellipsis()
-                            .child(format!("Memory · {space_name}")),
+                            .child(format!("Address space: {space_name}")),
                     )
                     .children(
                         [
                             ("Executable", cx.theme().success),
                             ("Writable", cx.theme().warning),
-                            ("Read-only", cx.theme().primary),
+                            ("Read-only", cx.theme().info),
                             ("Unavailable", cx.theme().muted_foreground.opacity(0.43)),
                         ]
                         .map(|(label, color)| {
@@ -116,9 +116,9 @@ impl Manager {
                     .bg(cx.theme().muted.opacity(0.35))
                     .tooltip(move |window, cx| {
                         Tooltip::new(if selection_locked {
-                            "Finish editing before selecting another block."
+                            "Finish editing before selecting another region."
                         } else {
-                            "Click to select a block. Gaps are unmapped."
+                            "Click to select a region. Gaps are unmapped."
                         })
                         .build(window, cx)
                     })
@@ -202,18 +202,12 @@ impl Manager {
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                            if this.busy || this.editor.is_some() {
-                                return;
-                            }
                             let width = f32::from(this.map_bounds.size.width);
                             if let Some(index) = space.hit(
                                 f32::from(event.position.x - this.map_bounds.left()) as f64
                                     / width as f64,
                             ) {
-                                this.selected = Some(index);
-                                this.reveal_selection = true;
-                                this.error = None;
-                                cx.notify();
+                                this.select(index, cx);
                             }
                         }),
                     ),

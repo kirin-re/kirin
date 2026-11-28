@@ -70,7 +70,7 @@ pub(super) fn parse<'a>(
     Ok(tree)
 }
 
-fn project_c_names<'a>(code: &str, names: impl IntoIterator<Item = &'a str>) -> String {
+pub(super) fn project_c_names<'a>(code: &str, names: impl IntoIterator<Item = &'a str>) -> String {
     let mut names: Vec<_> = names
         .into_iter()
         .filter(|name| {
@@ -177,7 +177,7 @@ pub(super) fn declaration(
     Ok(range)
 }
 
-fn c_identifier(mut node: tree_sitter::Node<'_>) -> Option<tree_sitter::Node<'_>> {
+pub(super) fn c_identifier(mut node: tree_sitter::Node<'_>) -> Option<tree_sitter::Node<'_>> {
     loop {
         if node.kind() == "identifier" {
             return Some(node);
@@ -329,6 +329,8 @@ mod tests {
             let function = &response["functions"][0];
             let program = kirin_domain::program::sample();
             let mut result = Pseudocode {
+                rejected: Vec::new(),
+                types: Vec::new(),
                 function: program.location(function["address"].as_u64().unwrap()),
                 revision: program.revision,
                 name: function["name"].as_str().unwrap().into(),

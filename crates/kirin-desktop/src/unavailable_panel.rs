@@ -1,8 +1,8 @@
 //! A readable stand-in that returns the provider's saved state verbatim.
 use gpui_kit::{
     component::{
+        IconName,
         dock::{BasePanel, Panel, PanelEvent, PanelState},
-        empty::{Empty, EmptyDescription, EmptyHeader, EmptyTitle},
     },
     *,
 };
@@ -35,20 +35,27 @@ impl BasePanel for UnavailablePanel {
 }
 impl Panel for UnavailablePanel {
     fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        crate::dock_skin::panel_title(self.state.panel_name.clone(), " · unavailable", cx)
+        crate::dock_skin::panel_title(self.state.panel_name.clone(), " (unavailable)", cx)
     }
 }
 impl Render for UnavailablePanel {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().flex().track_focus(&self.focus).child(
-            Empty::new().header(
-                EmptyHeader::new()
-                    .title(EmptyTitle::new().child("Panel unavailable"))
-                    .description(EmptyDescription::new().child(format!(
-                        "This build cannot open {}. Its saved state is retained so it can be restored when the panel is available again.",
-                        self.state.panel_name,
-                    ))),
-            ),
-        )
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .flex()
+            .track_focus(&self.focus)
+            .child(crate::panel_state::empty(
+                IconName::CircleAlert,
+                crate::panel_state::Tone::Warning,
+                "Panel unavailable",
+                Some(
+                    format!(
+                        "This build cannot open {}. Its saved state is kept.",
+                        self.state.panel_name
+                    )
+                    .into(),
+                ),
+                cx,
+            ))
     }
 }

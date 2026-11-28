@@ -64,6 +64,16 @@ The current documentation describes Dock as supporting draggable tab groups, nes
 | Scripts and other editable text | Editor |
 | Notes and documentation | TextView or Editor as appropriate |
 
+Forms that edit one thing (Retype, Edit signature, Define data's type, Edit
+function, names and comments, a type's field) and reference sheets (Bytes,
+Keyboard shortcuts) open in their own small windows, not modals over the
+workspace, so the program stays usable beside them. Escape or the title bar's
+close button closes them; a form cannot close while it saves. Confirmations,
+Go to, panel moves and the raw-import wizard stay modal. Every field a type is
+typed into offers type names in a scrollable list under it that follows the
+pointer and inserts on click; Down opens it, Enter inserts the chosen row and
+otherwise submits.
+
 These are component choices, not claims that the components implement Kirin's domain behavior. [GPUI Kit component catalog](https://gpui-kit.com/component/)
 
 Custom work is expected for the semantic assembly listing, control-flow graph, address overview, graph minimap, byte-oriented views, and semantic decorations. Use stock scrolling, virtualization, focus, and menus around these surfaces. Evaluate Editor for pseudocode before choosing a custom text surface; selection mappings and semantic hit testing are acceptance criteria.
@@ -74,7 +84,7 @@ Pin a compatible GPUI Kit release and its GPUI dependency together. Verify APIs 
 
 ## Default workspace
 
-When no program view is open, show a welcome screen with Open binary, recent files, and concise navigation guidance. Hide empty companion panes. Closing the final program view returns to this screen; reopening a recent file creates a program view tied to that binary. Recent-file history is separate from project knowledge and layout, and clearing it does not delete either. Samples are available only through the explicit development launch option.
+When no program view is open, show a welcome screen with one Import binary action (headerless files continue into the raw-import wizard), recent files, and concise navigation guidance. Hide empty companion panes. Closing the final program view returns to this screen; reopening a recent file creates a program view tied to that binary. Recent-file history is separate from project knowledge and layout, and clearing it does not delete either. Samples are available only through the explicit development launch option.
 
 Opening a recognized binary starts analysis and opens the program listing directly. Import options appear only when detection is ambiguous or the user chooses Open with options. A file overview is available as a panel, without becoming a mandatory landing page.
 
@@ -190,8 +200,11 @@ A decompilation failure leaves the listing usable. Display the failure in the ps
 
 ### Direct annotation editing
 
-Names and user comments are editable fields inside pseudocode. Types and generated
-operators, expressions and control flow remain protected. Editing does not require
+Names and user comments are editable fields inside pseudocode, and so are
+declarations: the function's prototype and each local declared alone on its
+line (`long v1;`, not `int a, b;` or `int i = 0;`) are draft regions in which
+types and names are edited together. Generated operators, expressions, casts and
+control flow remain protected. Editing does not require
 F2 or a separate mode. A click places the caret and a drag selects text as usual;
 typing within a resolved name or comment starts a local draft. Hover and caret
 placement expose a subtle field affordance. F2 remains an optional shortcut.
@@ -202,7 +215,21 @@ selections remain useful for Copy; typing or pasting over one cannot edit genera
 code. Do not infer symbol identity from a repeated spelling alone. An unresolved or
 ambiguous token stays protected and explains why editing is unavailable.
 
-Enter commits a name or comment; Escape restores its original text. Comments accept
+A declaration region is one draft: typing anywhere in it, type or name, edits the
+whole of it, and the other uses of its variables are highlighted. On commit it
+composes what changed into one project history transaction: a local's type and
+name, or the prototype's return and parameter types (the saved signature), the
+function's label and the parameters' names (local names, so a parameter's name
+has one home). Text is split by the output-language parser, so renaming a
+variable whose type only the engine knows (`struct_2 *v1`) needs no type
+knowledge; only changed type text is parsed as a Kirin type, and an unknown
+type keeps the draft open with the error. Types the engine cannot apply (a
+4-byte type for an 8-byte register) are reported as decompiler warnings.
+While a declaration is drafted, typing a type name offers matching built-in
+and project types in the editor's completion menu; Enter or a click inserts
+one, and the next Enter commits.
+
+Enter commits a name, comment or declaration; Escape restores its original text. Comments accept
 newlines with Shift+Enter. At an eligible statement end, typing `//` starts a user
 comment, also discoverable through a gutter action. Generated engine diagnostics
 and storage comments are not user-comment fields.
@@ -234,7 +261,17 @@ This section is the intended interaction contract. Direct C local-name typing,
 Enter/Save commit, Escape/Cancel, and retained rejected drafts are implemented.
 Existing user comments can be edited directly, and typing `//` at a mapped
 statement end creates a comment anchored to its lowest mapped instruction address.
-Enter saves comments; clearing the body removes them. Gutter discovery,
+Enter saves comments; clearing the body removes them. A member name in the body
+(`list->next`, `cfg.mode`) that a user structure or union declares is a draft
+too: typing renames that field in the type, so every item and function using
+the type follows. The base's type comes from the function's declarations and
+casts; failing that, a member name only one user type declares resolves to it.
+Engine-made records (`struct_2`) are not renamable until adopted. Ctrl+click follows
+linked names; a name the program knows but the function's native evidence
+did not link (found after decompiling, a user name, a `dat_`/`sub_` label) and
+an integer literal naming mapped memory are followed too. Anything else
+Ctrl+clicked says why in a toast: outside mapped memory, several places with
+the name, or no such name. Gutter discovery,
 other output languages, complete focus/undo behavior and all the verification
 cases above remain unfinished.
 
@@ -267,6 +304,8 @@ Each program panel owns navigation history. Scrolling, selection highlighting, d
 A context menu targets the visibly indicated object, even if it differs from the earlier selection. Text-selection copy remains ordinary text copy. Copy address and Copy bytes are separate commands.
 
 Do not use Escape to both navigate backward and close views. Platform navigation bindings and customizable shortcuts provide Back and Forward. Commands display their current bindings through GPUI Kit controls.
+
+Help → Keyboard shortcuts is the shortcut editor. It lists every command by menu (then other commands), with a search over names, descriptions and keys. Each binding is a key chip with a remove button; + records the next keystroke (Escape cancels; the recorded key never also runs its current command), and the undo button restores a command's defaults. One key runs one command: assigning a key that is already in use moves it and says where from, and notes when the key also has a fixed meaning in program views. Reset all clears every change. Changes save at once to `keybindings.json` and apply to menus, the palette and the welcome screen immediately. Keys that type a character without Ctrl, Alt or Super apply only in program views so they never steal typing elsewhere. Unreadable saved keys are ignored with a warning in the editor.
 
 ## Search and references
 

@@ -114,15 +114,110 @@ impl Instruction {
         references
     }
 
+    /// Constant inputs that may be absolute addresses, as when an image without
+    /// position-independent code loads a string's address as an immediate or
+    /// indexes a table at a constant base. Excludes p-code-relative branch
+    /// targets and the return address a call pushes.
+    pub fn constant_addresses(&self) -> Vec<u64> {
+        let next = self.address.saturating_add(self.size);
+        let mut constants: Vec<u64> = self
+            .ops
+            .iter()
+            .filter(|op| !matches!(op.opcode.as_str(), "BRANCH" | "CBRANCH" | "CALL"))
+            .flat_map(|op| {
+                // LOAD and STORE name their address space with a constant.
+                let skip = usize::from(matches!(op.opcode.as_str(), "LOAD" | "STORE"));
+                op.inputs.iter().skip(skip)
+            })
+            .filter(|input| input.space == "const" && input.offset != next)
+            .map(|input| input.offset)
+            .collect();
+        constants.sort_unstable();
+        constants.dedup();
+        constants
+    }
+
+    /// Loads and stores at a constant plus a computed offset, as `[table + i*4]`:
+    /// `(constant, write, access size)`. The same shape is a field access off a
+    /// base register, so callers must check the constant is a mapped address.
+    pub fn indexed_accesses(&self) -> Vec<(u64, bool, u64)> {
+        let mut sums = std::collections::BTreeMap::new();
+        let mut accesses = Vec::new();
+        for op in &self.ops {
+            match (op.opcode.as_str(), op.inputs.as_slice(), &op.output) {
+                ("INT_ADD", [a, b], Some(out)) if out.space == "unique" => {
+                    // A constant plus a computed offset, or such a sum plus more
+                    // computed offset, as in `[base + i + i*1]`.
+                    let carried = |v: &Varnode| {
+                        (v.space == "unique")
+                            .then(|| sums.get(&v.offset).copied())
+                            .flatten()
+                    };
+                    let constant = match (a.space.as_str(), b.space.as_str()) {
+                        ("const", "const") => None,
+                        ("const", _) => Some(a.offset),
+                        (_, "const") => Some(b.offset),
+                        _ => match (carried(a), carried(b)) {
+                            (Some(base), None) | (None, Some(base)) => Some(base),
+                            _ => None,
+                        },
+                    };
+                    match constant {
+                        Some(constant) => sums.insert(out.offset, constant),
+                        None => sums.remove(&out.offset),
+                    };
+                }
+                ("LOAD", [_, address], Some(out)) if address.space == "unique" => {
+                    if let Some(base) = sums.get(&address.offset) {
+                        accesses.push((*base, false, out.size));
+                    }
+                }
+                ("STORE", [_, address, value], _) if address.space == "unique" => {
+                    if let Some(base) = sums.get(&address.offset) {
+                        accesses.push((*base, true, value.size));
+                    }
+                }
+                (_, _, Some(out)) if out.space == "unique" => {
+                    sums.remove(&out.offset);
+                }
+                _ => {}
+            }
+        }
+        accesses
+    }
+
     pub fn flow(&self) -> crate::flow::Flow {
         use crate::flow::Flow;
-        // P-code-local branches need an instruction-internal CFG. Do not present
-        // a predicated return or call as an unconditional machine-code edge.
-        if self.ops.iter().any(|op| {
+        // A p-code-local branch skips part of the instruction: a predicated
+        // body (ARM condition codes, Thumb IT blocks) or a repeat loop. Either
+        // way the instruction can continue to the next one, so a return or
+        // branch in its body is conditional, never an unconditional edge.
+        // Lifters spell the skip either way: a p-code-relative branch, or a
+        // branch to the address after this instruction.
+        let next = self.address.saturating_add(self.size);
+        let local = self.ops.iter().any(|op| {
             matches!(op.opcode.as_str(), "BRANCH" | "CBRANCH")
-                && op.inputs.first().is_some_and(|input| input.space != "ram")
-        }) {
-            return Flow::Unknown;
+                && op
+                    .inputs
+                    .first()
+                    .is_some_and(|input| input.space != "ram" || input.offset == next)
+        });
+        if local {
+            for op in self.ops.iter().rev() {
+                let target = op
+                    .inputs
+                    .first()
+                    .filter(|input| input.space == "ram")
+                    .map(|input| input.offset);
+                match (op.opcode.as_str(), target) {
+                    ("CALL", Some(target)) => return Flow::Call(target),
+                    ("BRANCH" | "CBRANCH", Some(target)) => return Flow::Conditional(target),
+                    ("RETURN", _) => return Flow::ConditionalReturn,
+                    ("BRANCHIND", _) => return Flow::Indirect,
+                    _ => {}
+                }
+            }
+            return Flow::Next;
         }
         for op in self.ops.iter().rev() {
             let target = op
@@ -134,7 +229,8 @@ impl Instruction {
                 ("CALL", Some(target)) => return Flow::Call(target),
                 ("BRANCH", Some(target)) => return Flow::Jump(target),
                 ("CBRANCH", Some(target)) => return Flow::Conditional(target),
-                ("RETURN" | "BRANCHIND", _) => return Flow::Stop,
+                ("RETURN", _) => return Flow::Stop,
+                ("BRANCHIND", _) => return Flow::Indirect,
                 _ => {}
             }
         }
@@ -159,6 +255,31 @@ pub struct StringEntry {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn constants_and_indexed_bases_exclude_space_ids_and_return_addresses() {
+        let instruction: Instruction = serde_json::from_value(serde_json::json!({
+            "address":4096,"size":8,"bytes":"0000000000000000","mnemonic":"fixture","operands":"",
+            "ops":[
+                // value = [0x8108 + rdx + rdx*1]; the base is added first.
+                {"opcode":"INT_ADD","inputs":[{"space":"register","offset":16,"size":8},{"space":"const","offset":0x8108,"size":8}],"output":{"space":"unique","offset":1,"size":8}},
+                {"opcode":"INT_ADD","inputs":[{"space":"unique","offset":1,"size":8},{"space":"register","offset":16,"size":8}],"output":{"space":"unique","offset":2,"size":8}},
+                {"opcode":"LOAD","inputs":[{"space":"const","offset":0x5555,"size":8},{"space":"unique","offset":2,"size":8}],"output":{"space":"register","offset":0,"size":2}},
+                // [rbx + 0x20] has the same shape; callers filter by mapping.
+                {"opcode":"INT_ADD","inputs":[{"space":"register","offset":24,"size":8},{"space":"const","offset":0x20,"size":8}],"output":{"space":"unique","offset":3,"size":8}},
+                {"opcode":"STORE","inputs":[{"space":"const","offset":0x5555,"size":8},{"space":"unique","offset":3,"size":8},{"space":"register","offset":0,"size":4}]},
+                // A pushed return address is not a data reference.
+                {"opcode":"COPY","inputs":[{"space":"const","offset":4104,"size":8}],"output":{"space":"unique","offset":4,"size":8}},
+                {"opcode":"COPY","inputs":[{"space":"const","offset":0x80a3,"size":4}],"output":{"space":"register","offset":56,"size":4}},
+                {"opcode":"BRANCHIND","inputs":[{"space":"register","offset":0,"size":8}]}
+            ]
+        })).unwrap();
+        assert_eq!(
+            instruction.indexed_accesses(),
+            [(0x8108, false, 2), (0x20, true, 4)]
+        );
+        assert_eq!(instruction.constant_addresses(), [0x20, 0x80a3, 0x8108]);
+        assert!(matches!(instruction.flow(), crate::flow::Flow::Indirect));
+    }
     #[test]
     fn memory_references_use_ram_varnodes_not_constants_or_flow_targets() {
         use kirin_domain::program::{MemoryReference, ReferenceKind};
@@ -212,11 +333,50 @@ mod tests {
         assert_eq!(hex_bytes("48 89 e5").unwrap(), [0x48, 0x89, 0xe5]);
     }
     #[test]
-    fn instruction_local_condition_does_not_become_an_unconditional_return() {
+    fn instruction_local_conditions_continue_to_the_next_instruction() {
         let instruction: Instruction = serde_json::from_value(serde_json::json!({
             "address":4096,"size":4,"bytes":"00000000","mnemonic":"conditional-return","operands":"",
             "ops":[{"opcode":"CBRANCH","inputs":[{"space":"const","offset":2}]},{"opcode":"RETURN","inputs":[{"space":"register","offset":0}]}]
         })).unwrap();
-        assert!(matches!(instruction.flow(), crate::flow::Flow::Unknown));
+        assert!(matches!(
+            instruction.flow(),
+            crate::flow::Flow::ConditionalReturn
+        ));
+        let predicated = |ops: serde_json::Value| -> crate::flow::Flow {
+            serde_json::from_value::<Instruction>(serde_json::json!({
+                "address":4096,"size":4,"bytes":"00000000","mnemonic":"predicated","operands":"",
+                "ops": ops
+            }))
+            .unwrap()
+            .flow()
+        };
+        let skip = serde_json::json!({"opcode":"CBRANCH","inputs":[{"space":"const","offset":2}]});
+        assert!(matches!(
+            predicated(
+                serde_json::json!([skip, {"opcode":"BRANCH","inputs":[{"space":"ram","offset":8192}]}])
+            ),
+            crate::flow::Flow::Conditional(8192)
+        ));
+        assert!(matches!(
+            predicated(
+                serde_json::json!([skip, {"opcode":"CALL","inputs":[{"space":"ram","offset":8192}]}])
+            ),
+            crate::flow::Flow::Call(8192)
+        ));
+        // Skipping to the next instruction's address is the same predicate.
+        assert!(matches!(
+            predicated(serde_json::json!([
+                {"opcode":"CBRANCH","inputs":[{"space":"ram","offset":4100}]},
+                {"opcode":"RETURN","inputs":[{"space":"register","offset":0}]}
+            ])),
+            crate::flow::Flow::ConditionalReturn
+        ));
+        // A repeat loop inside one instruction continues to the next.
+        assert!(matches!(
+            predicated(
+                serde_json::json!([{"opcode":"BRANCH","inputs":[{"space":"const","offset":0}]}])
+            ),
+            crate::flow::Flow::Next
+        ));
     }
 }

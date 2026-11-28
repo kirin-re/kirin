@@ -96,8 +96,12 @@ impl Workspace {
             }
         }
         if panels.is_empty() {
-            self.status = "Open a panel before moving it.".into();
-            cx.notify();
+            crate::alerts::toast(
+                window,
+                crate::alerts::Tone::Info,
+                "Open a panel before moving it.",
+                cx,
+            );
             return;
         }
         let mut counts = std::collections::BTreeMap::new();
@@ -305,12 +309,9 @@ impl MoveForm {
                 }
                 dock.select_panel(source, window, cx);
             });
-            match area {
-                DockPlacement::Left => workspace.auto_collapsed[0] = false,
-                DockPlacement::Right => workspace.auto_collapsed[1] = false,
-                _ => {}
+            if let Some(slot) = crate::layout::auto_slot(area) {
+                workspace.auto_collapsed[slot] = false;
             }
-            workspace.status = "Panel moved; working state preserved".into();
             workspace.save(cx);
             cx.notify();
             Ok(panel.focus_handle(cx))

@@ -1,6 +1,7 @@
 //! Resolve ELF load mappings and allocated sections without duplicating primary bytes.
 //! The primary space follows PT_LOAD. Conflicting descriptions are explicit overlays.
 use crate::{Error, Result};
+use kirin_domain::bytes::Bytes;
 use kirin_domain::program::{MemoryBlock, MemoryOverlay, Region};
 use object::{Object, ObjectSection, ObjectSegment, SectionFlags, SegmentFlags};
 use std::collections::{BTreeMap, BTreeSet};
@@ -41,7 +42,7 @@ fn invalid(message: impl Into<String>) -> Error {
 
 pub(crate) fn resolve(
     object: &object::File<'_>,
-    bytes: &[u8],
+    bytes: &Bytes,
 ) -> Result<(Vec<Region>, Vec<MemoryBlock>, Vec<MemoryOverlay>)> {
     let mut mappings = Vec::new();
     for (index, segment) in object.segments().enumerate() {
@@ -112,7 +113,7 @@ pub(crate) fn resolve(
 
 fn resolve_mappings(
     mappings: &[Mapping],
-    bytes: &[u8],
+    bytes: &Bytes,
 ) -> Result<(Vec<Region>, Vec<MemoryBlock>, Vec<MemoryOverlay>)> {
     // Start/end and initialized-tail boundaries form a sweep. Work scales with
     // descriptors and overlaps, never with virtual address-space size.
@@ -266,7 +267,7 @@ fn push_piece(pieces: &mut Vec<Piece>, piece: Piece) {
 fn materialize(
     pieces: &[Piece],
     mappings: &[Mapping],
-    bytes: &[u8],
+    bytes: &Bytes,
 ) -> (Vec<Region>, Vec<MemoryBlock>) {
     let mut regions = Vec::with_capacity(pieces.len());
     let mut memory = Vec::with_capacity(pieces.len());
@@ -280,15 +281,18 @@ fn materialize(
             executable: piece.permissions.execute,
         });
         let initialized = if piece.file_size == 0 {
-            &[][..]
+            Bytes::default()
         } else {
-            &bytes[piece.file_offset as usize..(piece.file_offset + piece.file_size) as usize]
+            // Ranges were validated against the file when mappings were resolved.
+            bytes
+                .slice(piece.file_offset as usize..(piece.file_offset + piece.file_size) as usize)
+                .expect("validated file range")
         };
         memory.push(MemoryBlock {
             start: piece.start,
             length: piece.end - piece.start,
             file_offset: piece.file_offset,
-            bytes: initialized.into(),
+            bytes: initialized,
         });
     }
     (regions, memory)
@@ -333,7 +337,8 @@ mod tests {
             map(".rodata", 0x402000, 0x403000, 0x2000, 0x1000, false),
         ];
         let bytes: Vec<_> = (0..0x4000).map(|i| i as u8).collect();
-        let (regions, memory, overlays) = resolve_mappings(&mappings, &bytes).unwrap();
+        let (regions, memory, overlays) =
+            resolve_mappings(&mappings, &Bytes::from(bytes.clone())).unwrap();
         assert_eq!(
             regions
                 .iter()
@@ -373,7 +378,8 @@ mod tests {
             map(".tbss", 0x1060, 0x1070, 0, 0, false),
         ];
         let bytes: Vec<_> = (0..0xc0).map(|i| i as u8).collect();
-        let (regions, memory, overlays) = resolve_mappings(&mappings, &bytes).unwrap();
+        let (regions, memory, overlays) =
+            resolve_mappings(&mappings, &Bytes::from(bytes.clone())).unwrap();
         assert_eq!(regions.iter().map(|r| r.length).sum::<u64>(), 0x100);
         assert_eq!(memory.iter().map(|m| m.bytes.len()).sum::<usize>(), 0x80);
         assert_eq!(overlays.len(), 2);
@@ -394,7 +400,8 @@ mod tests {
             map("first-name", 0x1020, 0x1030, 0x60, 0x10, false),
             map("last-name", 0x1020, 0x1030, 0x60, 0x10, false),
         ];
-        let (regions, memory, overlays) = resolve_mappings(&mappings, &[0; 0xa0]).unwrap();
+        let (regions, memory, overlays) =
+            resolve_mappings(&mappings, &Bytes::from([0; 0xa0])).unwrap();
         assert_eq!(regions[1].name, "last-name");
         assert_eq!(memory.iter().map(|b| b.length).sum::<u64>(), 0x60);
         assert_eq!(overlays.len(), 1);
@@ -409,7 +416,7 @@ mod tests {
             map("early", 0x1000, 0x1040, 0x40, 0x40, false),
             map("late", 0x1010, 0x1030, 0x50, 0x20, false),
         ];
-        let (_, _, overlays) = resolve_mappings(&mappings, &[0; 0x80]).unwrap();
+        let (_, _, overlays) = resolve_mappings(&mappings, &Bytes::from([0; 0x80])).unwrap();
         assert_eq!(
             overlays
                 .iter()
@@ -427,7 +434,8 @@ mod tests {
             map("load", 0x1000, 0x1040, 0, 0x40, true),
             map("outside", 0x2000, 0x2020, 0x40, 0x20, false),
         ];
-        let (regions, memory, overlays) = resolve_mappings(&mappings, &[0; 0x60]).unwrap();
+        let (regions, memory, overlays) =
+            resolve_mappings(&mappings, &Bytes::from([0; 0x60])).unwrap();
         assert_eq!(regions.len(), 1);
         assert_eq!(memory[0].length, 0x40);
         assert_eq!(overlays[0].regions[0].start, 0x2000);
@@ -435,12 +443,25 @@ mod tests {
     }
     #[test]
     fn validates_bounds_without_allocating_zero_filled_virtual_memory() {
-        assert!(resolve_mappings(&[map("bad", 0x1000, 0x1010, 0, 17, true)], &[0; 17]).is_err());
         assert!(
-            resolve_mappings(&[map("bad", 0x1000, 0x1010, u64::MAX, 16, true)], &[0; 16]).is_err()
+            resolve_mappings(
+                &[map("bad", 0x1000, 0x1010, 0, 17, true)],
+                &Bytes::from([0; 17])
+            )
+            .is_err()
         );
-        let (regions, memory, _) =
-            resolve_mappings(&[map("huge", 0x1000, 1 << 40, 0, 1, true)], &[42]).unwrap();
+        assert!(
+            resolve_mappings(
+                &[map("bad", 0x1000, 0x1010, u64::MAX, 16, true)],
+                &Bytes::from([0; 16])
+            )
+            .is_err()
+        );
+        let (regions, memory, _) = resolve_mappings(
+            &[map("huge", 0x1000, 1 << 40, 0, 1, true)],
+            &Bytes::from([42]),
+        )
+        .unwrap();
         assert_eq!(regions.len(), 1);
         assert_eq!(memory[0].bytes.len(), 1);
         assert_eq!(memory[0].length, (1 << 40) - 0x1000);
@@ -467,7 +488,7 @@ mod tests {
             )
         }));
         let (regions, memory, overlays) =
-            resolve_mappings(&mappings, &vec![0; count as usize * 16]).unwrap();
+            resolve_mappings(&mappings, &Bytes::from(vec![0; count as usize * 16])).unwrap();
         assert_eq!(regions.len(), count as usize);
         assert_eq!(
             memory.iter().map(|b| b.bytes.len()).sum::<usize>(),
@@ -479,7 +500,7 @@ mod tests {
     #[ignore = "requires installed ELF binaries"]
     fn installed_elfs_have_section_names_and_segment_mapping_bytes() {
         for path in ["/usr/bin/ls", "/usr/bin/bash", "/usr/local/bin/keyd"] {
-            let bytes = std::fs::read(path).unwrap();
+            let bytes = Bytes::from(std::fs::read(path).unwrap());
             let (program, _) = crate::image::inspect(std::path::Path::new(path), &bytes).unwrap();
             assert!(program.regions.iter().any(|r| r.name == ".text"), "{path}");
             assert!(program.regions.iter().any(|r| r.name == ".bss"), "{path}");

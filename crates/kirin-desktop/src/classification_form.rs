@@ -1,246 +1,213 @@
-//! Explicit range edits capture their originating program and project revision.
+//! Classification edits act on the program view's selection: the selected
+//! ranges, or the item under the cursor when nothing is selected. Each edit
+//! captures its originating program and project revision, and can be undone.
 use crate::{knowledge_ui, panel_hub};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     component::{
         ActiveTheme, Disableable, WindowExt,
-        button::Button,
-        input::{Input, InputState},
+        button::{Button, ButtonVariants},
+        input::{Input, InputEvent, InputState},
+        list::ListState,
     },
     *,
 };
+use kirin_application::types::complete::Vocabulary;
 use kirin_application::{
     context::ProgramContext,
     knowledge::{Classification, Knowledge},
 };
-use kirin_domain::data::DataType;
+use kirin_domain::{data::DataType, program::Program};
 use std::{ops::Range, sync::Arc};
-struct Form {
-    context: ProgramContext,
-    document: Arc<Knowledge>,
-    source: Option<std::path::PathBuf>,
+
+/// The ranges an edit applies to: the selection, or the item at the cursor.
+/// Data placed at a cursor takes its type's own size (strings run to their
+/// terminator).
+pub fn target_ranges(
+    context: &ProgramContext,
     kind: Option<Classification>,
-    start: Entity<InputState>,
-    end: Entity<InputState>,
-    /// Present when defining data. Without a range selection the item's own
-    /// size (or a string's terminator) determines the end address.
-    data_type: Option<Entity<InputState>>,
-    explicit_end: bool,
-    ranges: Option<Vec<std::ops::Range<u64>>>,
-    busy: bool,
-    error: Option<String>,
+) -> Result<Vec<Range<u64>>, String> {
+    if let Some(ranges) = context.selection.byte_ranges() {
+        return Ok(ranges);
+    }
+    let address = context.address();
+    match kind {
+        Some(Classification::Data(data)) => {
+            kirin_application::classification::item_range(&context.program, address, data)
+                .map(|range| vec![range])
+        }
+        _ => Ok(vec![kirin_application::cursor::item_span(
+            &context.program,
+            address,
+        )]),
+    }
 }
-pub fn open(
+
+/// Whether any of `ranges` overlaps a manual classification, so restoring the
+/// automatic interpretation would change something.
+pub fn has_override(context: &ProgramContext, ranges: &[Range<u64>], cx: &App) -> bool {
+    knowledge_ui::snapshot(&context.program.image, cx)
+        .and_then(|document| document.classifications(&context.program).ok())
+        .is_some_and(|classified| {
+            classified.iter().any(|item| {
+                ranges
+                    .iter()
+                    .any(|range| item.range.start < range.end && range.start < item.range.end)
+            })
+        })
+}
+
+/// Applies `kind` (or, with `None`, restores automatic analysis) to the
+/// selection immediately. Problems are reported as toasts; success is visible
+/// in the listing and can be undone. Disassembling at an unclassified cursor
+/// decodes the code reachable from it; defining data over instructions asks
+/// first.
+pub fn apply_to_selection(
     context: ProgramContext,
     kind: Option<Classification>,
     source: Option<std::path::PathBuf>,
     window: &mut Window,
     cx: &mut App,
 ) {
-    let Some(document) = knowledge_ui::snapshot(&context.program.image, cx) else {
+    let image = context.program.image.clone();
+    let document = knowledge_ui::snapshot(&image, cx).filter(|_| knowledge_ui::ready(&image, cx));
+    let Some(document) = document else {
+        crate::alerts::toast(
+            window,
+            crate::alerts::Tone::Warning,
+            "Project knowledge is busy or unavailable.",
+            cx,
+        );
         return;
     };
     let address = context.address();
-    let object_length = context
-        .program
-        .instructions
-        .iter()
-        .find(|i| i.address == address)
-        .map(|i| i.bytes.len() as u64)
-        .or_else(|| {
-            context
-                .program
-                .data
-                .iter()
-                .find(|d| d.address == address)
-                .map(|d| d.bytes.len() as u64)
-        })
-        .or_else(|| {
-            let listing = context.program.listing().ok()?;
-            listing
-                .row(listing.row_for_address(address)?)
-                .map(|row| row.byte_len())
-        })
-        .unwrap_or(16);
-    let length = match &context.selection {
-        kirin_domain::Selection::Range { length, .. } => *length,
-        _ => object_length,
-    };
-    let end = context
-        .program
-        .mapped_end(address, false)
-        .unwrap_or(address)
-        .min(address.saturating_add(length));
-    let start = cx.new(|cx| InputState::new(window, cx).default_value(format!("0x{address:x}")));
-    let end = cx.new(|cx| InputState::new(window, cx).default_value(format!("0x{end:x}")));
-    let ranges = match &context.selection {
-        kirin_domain::Selection::Ranges { .. } => context.selection.byte_ranges(),
-        _ => None,
-    };
-    let data_type = match kind {
-        Some(Classification::Data(default)) => {
-            let existing = context
-                .program
-                .data
-                .iter()
-                .find(|d| d.address == address)
-                .map_or(default, |d| d.kind);
-            Some(cx.new(|cx| {
-                InputState::new(window, cx)
-                    .default_value(existing.to_string())
-                    .placeholder("u32, ptr, string, utf16, u8[16]…")
-            }))
-        }
-        _ => None,
-    };
-    let explicit_end = data_type.is_none() || context.selection.is_range();
-    let submit_fields: Vec<_> = [Some(start.clone()), Some(end.clone()), data_type.clone()]
-        .into_iter()
-        .flatten()
-        .collect();
-    let form = cx.new(|_| Form {
-        context,
-        document,
-        source,
-        kind,
-        start,
-        end,
-        data_type,
-        explicit_end,
-        ranges,
-        busy: false,
-        error: None,
-    });
-    for field in submit_fields {
-        let form = form.clone();
-        window
-            .subscribe(&field, cx, move |_, event, window, cx| {
-                if matches!(
-                    event,
-                    gpui_kit::component::input::InputEvent::PressEnter { .. }
-                ) {
-                    form.update(cx, |form, cx| form.submit(window, cx));
-                }
-            })
-            .detach();
-    }
-    let first = std::cell::Cell::new(true);
-    window.open_dialog(cx, move |dialog, window, cx| {
-        if first.replace(false) {
-            let form = form.read(cx);
-            let field = form
-                .data_type
-                .clone()
-                .or_else(|| form.ranges.is_none().then(|| form.start.clone()));
-            if let Some(field) = field {
-                field.update(cx, |field, cx| field.focus(window, cx));
+    let flow_from = (kind == Some(Classification::Code)
+        && !context.selection.is_range()
+        && kirin_application::cursor::item_at(&context.program, address).is_none())
+    .then_some(address);
+    let ranges = match flow_from {
+        Some(_) => vec![],
+        None => match target_ranges(&context, kind) {
+            Ok(ranges) => ranges,
+            Err(error) => {
+                crate::alerts::toast(window, crate::alerts::Tone::Error, error, cx);
+                return;
             }
-        }
-        dialog
-            .title(match kind {
-                Some(Classification::Code) => "Disassemble range",
-                Some(Classification::Undefined) => "Undefine range",
-                Some(Classification::Data(_)) => "Define data",
-                None => "Restore automatic classification",
+        },
+    };
+    if kind.is_none() && !has_override(&context, &ranges, cx) {
+        crate::alerts::toast(
+            window,
+            crate::alerts::Tone::Info,
+            "These bytes already use automatic analysis.",
+            cx,
+        );
+        return;
+    }
+    let replaced = match kind {
+        Some(Classification::Data(_)) => ranges
+            .iter()
+            .map(|range| {
+                let program = &context.program;
+                let first = program.instructions.partition_point(|i| {
+                    i.address.saturating_add(i.bytes.len() as u64) <= range.start
+                });
+                program.instructions[first..]
+                    .iter()
+                    .take_while(|i| i.address < range.end)
+                    .count()
             })
-            .keyboard(!form.read(cx).busy)
-            .close_button(!form.read(cx).busy)
-            .overlay_closable(false)
-            .on_ok(|_, _, _| false)
-            .child(form.clone())
+            .sum(),
+        _ => 0,
+    };
+    let edit = Edit {
+        document,
+        context,
+        kind,
+        source,
+        ranges,
+        flow_from,
+    };
+    if replaced == 0 {
+        return edit.commit(window, cx);
+    }
+    window.open_alert_dialog(cx, move |alert, _, _| {
+        let edit = edit.clone();
+        alert
+            .title("Replace code with data?")
+            .description(format!(
+                "The selection covers {replaced} instruction{}. Defining data removes them; you can undo this.",
+                if replaced == 1 { "" } else { "s" }
+            ))
+            .ok_text("Define data")
+            .show_cancel(true)
+            .on_ok(move |_, window, cx| {
+                edit.clone().commit(window, cx);
+                true
+            })
     });
 }
-impl Form {
-    fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy {
-            return;
-        }
+
+#[derive(Clone)]
+struct Edit {
+    document: Arc<Knowledge>,
+    context: ProgramContext,
+    kind: Option<Classification>,
+    source: Option<std::path::PathBuf>,
+    ranges: Vec<Range<u64>>,
+    flow_from: Option<u64>,
+}
+impl Edit {
+    fn commit(self, window: &mut Window, cx: &mut App) {
         let image = self.context.program.image.clone();
-        if !knowledge_ui::ready(&image, cx)
-            || knowledge_ui::snapshot(&image, cx)
-                .is_none_or(|d| d.revision() != self.document.revision())
-        {
-            self.error = Some("Project changed or is busy; reopen this dialog.".into());
-            cx.notify();
-            return;
-        }
-        let parse = |input: &Entity<InputState>| {
-            let value = input.read(cx).value();
-            let value = value.trim().strip_prefix("0x").unwrap_or(value.trim());
-            u64::from_str_radix(value, 16).map_err(|_| "Enter hexadecimal addresses".to_owned())
-        };
-        let kind = match &self.data_type {
-            Some(field) => match field.read(cx).value().parse::<DataType>() {
-                Ok(data) => Some(Classification::Data(data)),
-                Err(error) => {
-                    self.error = Some(error);
-                    cx.notify();
-                    return;
-                }
-            },
-            None => self.kind,
-        };
-        let ranges = if let Some(ranges) = &self.ranges {
-            ranges.clone()
-        } else if !self.explicit_end
-            && let Some(Classification::Data(data)) = kind
-        {
-            let range = parse(&self.start).and_then(|start| {
-                kirin_application::classification::item_range(&self.context.program, start, data)
-            });
-            match range {
-                Ok(range) => vec![range],
-                Err(error) => {
-                    self.error = Some(error);
-                    cx.notify();
-                    return;
-                }
-            }
-        } else {
-            let range = match (parse(&self.start), parse(&self.end)) {
-                (Ok(start), Ok(end)) if start < end => start..end,
-                _ => {
-                    self.error = Some(
-                        "Enter a start and a larger exclusive end address, in hexadecimal.".into(),
-                    );
-                    cx.notify();
-                    return;
-                }
-            };
-            std::iter::once(range).collect()
-        };
-        let document = self.document.clone();
-        let program = self.context.program.clone();
-        let source = self.source.clone();
-        self.busy = true;
-        self.error = None;
         panel_hub::hub(cx).update(cx, |hub, cx| {
             hub.knowledge.get_mut(&image).unwrap().busy = true;
             cx.notify();
         });
-        let work = cx
-            .background_executor()
-            .spawn(async move { apply(&document, &program, source.as_deref(), &ranges, kind) });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = work.await;
-            let _ = cx.update(|window, cx| {
-                let error = knowledge_ui::finish(&image, result, false, cx);
-                let _ = this.update(cx, |form, cx| {
-                    form.busy = false;
-                    form.error = error.clone();
-                    cx.notify();
+        let Edit {
+            document,
+            context,
+            kind,
+            source,
+            ranges,
+            flow_from,
+        } = self;
+        let program = context.program.clone();
+        let work = cx.background_executor().spawn(async move {
+            let ranges = match flow_from {
+                Some(start) => kirin_application::classification::reachable_code(
+                    source
+                        .as_deref()
+                        .ok_or("Disassembly requires the original binary")?,
+                    &program,
+                    start,
+                    false,
+                )?,
+                None => ranges,
+            };
+            apply(&document, &program, source.as_deref(), &ranges, kind)
+        });
+        window
+            .spawn(cx, async move |cx| {
+                let result = work.await;
+                let _ = cx.update(|window, cx| {
+                    if let Some(error) = knowledge_ui::finish(&image, result, false, cx) {
+                        crate::alerts::toast(window, crate::alerts::Tone::Error, error, cx);
+                    }
                 });
-                if error.is_none() {
-                    window.close_dialog(cx);
-                }
-            });
-        })
-        .detach();
-        cx.notify();
+            })
+            .detach();
     }
 }
+
+/// Defines data of a preset type at the selection.
+pub fn define(context: ProgramContext, kind: DataType, window: &mut Window, cx: &mut App) {
+    apply_to_selection(context, Some(Classification::Data(kind)), None, window, cx);
+}
+
 fn apply(
     document: &Knowledge,
-    program: &kirin_domain::program::Program,
+    program: &Program,
     source: Option<&std::path::Path>,
     ranges: &[Range<u64>],
     kind: Option<Classification>,
@@ -260,130 +227,359 @@ fn apply(
     document.classify_ranges(document.revision(), program, ranges, kind)
 }
 
-/// Define data immediately: each selected range is tiled with the type, or
-/// without a range selection one item is placed at the selected address.
-pub fn define(context: ProgramContext, kind: DataType, window: &mut Window, cx: &mut App) {
-    let image = context.program.image.clone();
-    if !knowledge_ui::ready(&image, cx) {
-        window.push_notification("Project knowledge is busy or unavailable.", cx);
-        return;
-    }
-    let Some(document) = knowledge_ui::snapshot(&image, cx) else {
+/// "Define data → Other type…": the one classification that needs input. It
+/// asks only for the type; the selection supplies the bytes.
+struct TypeForm {
+    context: ProgramContext,
+    document: Arc<Knowledge>,
+    data_type: Entity<InputState>,
+    types: Entity<ListState<crate::type_complete::TypeList>>,
+    busy: bool,
+    error: Option<String>,
+}
+/// Opens the type form, filled with `initial` or the type at the cursor.
+pub fn open_type(
+    context: ProgramContext,
+    initial: Option<String>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let Some(document) = knowledge_ui::snapshot(&context.program.image, cx) else {
         return;
     };
-    let ranges = match context.selection.byte_ranges() {
-        Some(ranges) => Ok(ranges),
-        None => {
-            kirin_application::classification::item_range(&context.program, context.address(), kind)
-                .map(|range| vec![range])
-        }
+    let address = context.address();
+    let types = context.program.types.clone();
+    let existing = context
+        .program
+        .data
+        .iter()
+        .find(|d| d.address == address)
+        .map_or(
+            DataType::Scalar(kirin_domain::data::Scalar::Unsigned(4)),
+            |d| d.kind,
+        );
+    let initial = initial.unwrap_or_else(|| existing.spelled(&types));
+    let title = match context.selection.byte_ranges() {
+        Some(ranges) if ranges.len() > 1 => format!("Define data: {} ranges", ranges.len()),
+        Some(ranges) => format!(
+            "Define data: 0x{:x}..0x{:x}",
+            ranges[0].start, ranges[0].end
+        ),
+        None => format!("Define data: 0x{address:x}"),
     };
-    let ranges = match ranges {
-        Ok(ranges) => ranges,
-        Err(error) => {
-            window.push_notification(error, cx);
+    let key = format!("define-data:{}", context.program.image);
+    crate::dialog_window::open(
+        key,
+        title,
+        size(px(540.), px(460.)),
+        window,
+        cx,
+        move |window, cx| {
+            let data_type = cx.new(|cx| {
+                InputState::new(window, cx)
+                    .default_value(initial)
+                    .placeholder("u32, ptr, string, u8[16], or a type such as Node[4]")
+            });
+            let image = context.program.image.clone();
+            let program = context.program.clone();
+            let list = crate::type_complete::list(
+                &data_type,
+                Vocabulary::Data,
+                program.layout,
+                std::rc::Rc::new(move |cx| current_types(&image, &program, cx)),
+                window,
+                cx,
+            );
+            let form = cx.new(|_| TypeForm {
+                context,
+                document,
+                data_type: data_type.clone(),
+                types: list,
+                busy: false,
+                error: None,
+            });
+            {
+                let form = form.clone();
+                window
+                    .subscribe(&data_type, cx, move |_, event, window, cx| match event {
+                        InputEvent::PressEnter { .. } => {
+                            form.update(cx, |form, cx| form.submit(window, cx))
+                        }
+                        // The preview follows the text.
+                        InputEvent::Change => form.update(cx, |_, cx| cx.notify()),
+                        _ => {}
+                    })
+                    .detach();
+            }
+            data_type.update(cx, |field, cx| field.focus(window, cx));
+            let (footer, busy) = (form.clone(), form.clone());
+            crate::dialog_window::Content::new(form)
+                .busy(move |cx| busy.read(cx).busy)
+                .footer(move |_, cx| footer.read(cx).buttons(&footer))
+        },
+    );
+}
+
+/// The project's types as they stand, including ones added since the
+/// program was composed.
+fn current_types(image: &str, program: &Program, cx: &App) -> kirin_domain::types::TypeTable {
+    knowledge_ui::snapshot(image, cx)
+        .map(|d| d.types(program))
+        .unwrap_or_else(|| (*program.types).clone())
+}
+
+impl TypeForm {
+    fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
             return;
         }
-    };
-    panel_hub::hub(cx).update(cx, |hub, cx| {
-        hub.knowledge.get_mut(&image).unwrap().busy = true;
-        cx.notify();
-    });
-    let program = context.program.clone();
-    let work = cx.background_executor().spawn(async move {
-        apply(
-            &document,
-            &program,
-            None,
-            &ranges,
-            Some(Classification::Data(kind)),
-        )
-    });
-    window
-        .spawn(cx, async move |cx| {
+        let image = self.context.program.image.clone();
+        if !knowledge_ui::ready(&image, cx)
+            || knowledge_ui::snapshot(&image, cx)
+                .is_none_or(|d| d.revision() != self.document.revision())
+        {
+            self.error = Some("Project changed or is busy; reopen this dialog.".into());
+            cx.notify();
+            return;
+        }
+        let text = self.data_type.read(cx).value().to_string();
+        let types = current_types(&image, &self.context.program, cx);
+        let kind = match DataType::parse_with(&text, &types) {
+            Ok(data) => Some(Classification::Data(data)),
+            Err(error) => {
+                self.error = Some(error);
+                cx.notify();
+                return;
+            }
+        };
+        let ranges = match target_ranges(&self.context, kind) {
+            Ok(ranges) => ranges,
+            Err(error) => {
+                self.error = Some(error);
+                cx.notify();
+                return;
+            }
+        };
+        let document = self.document.clone();
+        let program = self.context.program.clone();
+        self.busy = true;
+        self.error = None;
+        panel_hub::hub(cx).update(cx, |hub, cx| {
+            hub.knowledge.get_mut(&image).unwrap().busy = true;
+            cx.notify();
+        });
+        let work = cx
+            .background_executor()
+            .spawn(async move { apply(&document, &program, None, &ranges, kind) });
+        cx.spawn_in(window, async move |this, cx| {
             let result = work.await;
             let _ = cx.update(|window, cx| {
-                if let Some(error) = knowledge_ui::finish(&image, result, false, cx) {
-                    window.push_notification(error, cx);
+                let error = knowledge_ui::finish(&image, result, false, cx);
+                let _ = this.update(cx, |form, cx| {
+                    form.busy = false;
+                    form.error = error.clone();
+                    cx.notify();
+                });
+                if error.is_none() {
+                    window.remove_window();
                 }
             });
         })
         .detach();
+        cx.notify();
+    }
+}
+impl TypeForm {
+    /// The selection's length when it is one range a structure could cover.
+    fn structure_length(&self) -> Option<u64> {
+        match self.context.selection.byte_ranges() {
+            Some(ranges) if ranges.len() == 1 && ranges[0].end > ranges[0].start + 1 => {
+                Some(ranges[0].end - ranges[0].start)
+            }
+            _ => None,
+        }
+    }
+    /// Create `NewStructN` covering the selection, apply it, and open it.
+    fn new_structure(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(length), Some(ranges)) = (
+            self.structure_length(),
+            self.context.selection.byte_ranges(),
+        ) else {
+            return;
+        };
+        let range = ranges[0].clone();
+        let types = &self.context.program.types;
+        let name = (1..)
+            .map(|n| {
+                format!(
+                    "struct_{:x}{}",
+                    range.start,
+                    if n == 1 {
+                        String::new()
+                    } else {
+                        format!("_{n}")
+                    }
+                )
+            })
+            .find(|name| types.by_name(name).is_none())
+            .unwrap();
+        let id = types.next_id();
+        let def = kirin_domain::types::TypeDef {
+            name: name.clone(),
+            kind: kirin_domain::types::TypeKind::Struct {
+                size: length,
+                fields: Vec::new(),
+            },
+            comment: String::new(),
+            provenance: kirin_domain::types::Provenance::User,
+        };
+        self.busy = true;
+        self.error = None;
+        let context = self.context.clone();
+        let weak = cx.entity().downgrade();
+        crate::types_ui::commit(
+            context.clone(),
+            format!("Create structure {name}"),
+            vec![
+                kirin_application::knowledge::types::TypeEdit::Set(id, def),
+                kirin_application::knowledge::types::TypeEdit::Apply(
+                    range,
+                    DataType::Typed { id, count: 1 },
+                ),
+            ],
+            window,
+            cx,
+            move |error, window, cx| {
+                let _ = weak.update(cx, |form, cx| {
+                    form.busy = false;
+                    form.error = error.clone();
+                    cx.notify();
+                });
+                if error.is_none() {
+                    window.remove_window();
+                    crate::types_ui::open(context, Some(id), cx);
+                }
+            },
+        );
+        cx.notify();
+    }
+}
+impl TypeForm {
+    /// What applying the typed text would define, while it parses.
+    fn preview(&self, cx: &App) -> Option<String> {
+        let text = self.data_type.read(cx).value().trim().to_owned();
+        if text.is_empty() {
+            return None;
+        }
+        let program = &self.context.program;
+        let types = current_types(&program.image, program, cx);
+        let kind = match DataType::parse_with(&text, &types) {
+            Ok(kind) => kind,
+            Err(error) => return Some(error),
+        };
+        let spelled = kind.spelled(&types);
+        let fields = match kind {
+            DataType::Typed { id, .. } => match types.get(id).map(|d| &d.kind) {
+                Some(
+                    kirin_domain::types::TypeKind::Struct { fields, .. }
+                    | kirin_domain::types::TypeKind::Union { fields, .. },
+                ) => format!(" · {} fields", fields.len()),
+                _ => String::new(),
+            },
+            _ => String::new(),
+        };
+        let Some(unit) = kind.unit(program.layout, &types) else {
+            return Some(format!("{spelled}: extends through its terminator."));
+        };
+        let start = self.context.address();
+        Some(
+            match self
+                .context
+                .selection
+                .byte_len()
+                .filter(|_| self.context.selection.is_range())
+            {
+                Some(length) => {
+                    let count = length / unit;
+                    let rest = length % unit;
+                    let mut text = format!("{count} × {spelled} (0x{unit:x} bytes each){fields}");
+                    if rest > 0 {
+                        text.push_str(&format!("; the last 0x{rest:x} bytes stay undefined"));
+                    }
+                    text
+                }
+                None => format!(
+                    "{spelled}: 0x{unit:x} bytes, 0x{start:x}–0x{:x}{fields}",
+                    start.saturating_add(unit)
+                ),
+            },
+        )
+    }
 }
 
-impl Render for Form {
+impl TypeForm {
+    fn buttons(&self, form: &Entity<Self>) -> AnyElement {
+        let (apply, structure) = (form.clone(), form.clone());
+        div()
+            .flex()
+            .gap_2()
+            .when_some(self.structure_length(), |row, length| {
+                row.child(
+                    Button::new("new-structure-here")
+                        .ghost()
+                        .label(format!("New structure of 0x{length:x} bytes"))
+                        .tooltip("Create an empty structure the size of the selection, type the selection with it and edit it")
+                        .disabled(self.busy)
+                        .on_click(move |_, window, cx| {
+                            structure.update(cx, |this, cx| this.new_structure(window, cx))
+                        }),
+                )
+            })
+            .child(
+                Button::new("apply-classification")
+                    .primary()
+                    .label(if self.busy { "Applying…" } else { "Apply" })
+                    .disabled(self.busy)
+                    .on_click(move |_, window, cx| {
+                        apply.update(cx, |this, cx| this.submit(window, cx))
+                    }),
+            )
+            .into_any_element()
+    }
+}
+
+impl Render for TypeForm {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .flex()
             .flex_col()
             .gap_3()
-            .children(self.data_type.as_ref().map(|field| {
+            .child(
                 div()
                     .flex()
                     .flex_col()
                     .gap_1()
                     .child(div().text_sm().child("Type"))
-                    .child(Input::new(field).disabled(self.busy))
+                    .child(
+                        Input::new(&self.data_type)
+                            .font_family("Noto Sans Mono")
+                            .disabled(self.busy)
+                            .list(&self.types),
+                    )
                     .child(
                         div()
                             .text_xs()
                             .text_color(cx.theme().muted_foreground)
-                            .child(if self.explicit_end || self.ranges.is_some() {
-                                "Items of this type fill the range. A string fills it as one item."
-                            } else {
-                                "Defines one item. A string extends through its terminator."
-                            }),
-                    )
-            }))
-            .children(if let Some(ranges) = &self.ranges {
-                let bytes = self.context.selection.byte_len().unwrap_or(0);
-                vec![
-                    div()
-                        .text_sm()
-                        .child(format!(
-                            "{} selected ranges · {bytes} bytes (ends exclusive)",
-                            ranges.len()
-                        ))
-                        .into_any_element(),
-                    div()
-                        .children(ranges.iter().take(6).map(|range| {
-                            div()
-                                .font_family("Noto Sans Mono")
-                                .text_sm()
-                                .child(format!("0x{:x}..0x{:x}", range.start, range.end))
-                        }))
-                        .children(
-                            (ranges.len() > 6).then(|| format!("… and {} more", ranges.len() - 6)),
-                        )
-                        .into_any_element(),
-                ]
-            } else {
-                vec![
-                    div()
-                        .text_sm()
-                        .child("Start address (hex)")
-                        .into_any_element(),
-                    Input::new(&self.start)
-                        .disabled(self.busy)
-                        .into_any_element(),
-                ]
-                .into_iter()
-                .chain(
-                    self.explicit_end
-                        .then(|| {
-                            [
-                                div()
-                                    .text_sm()
-                                    .child("End address, exclusive (hex)")
-                                    .into_any_element(),
-                                Input::new(&self.end).disabled(self.busy).into_any_element(),
-                            ]
-                        })
-                        .into_iter()
-                        .flatten(),
-                )
-                .collect()
-            })
+                            .child(self.preview(cx).unwrap_or_else(|| {
+                                if self.context.selection.is_range() {
+                                    "Items of this type fill the selection. A string fills it as one item."
+                                } else {
+                                    "Defines one item. A string extends through its terminator."
+                                }
+                                .into()
+                            })),
+                    ),
+            )
             .child(
                 div()
                     .text_xs()
@@ -394,12 +590,6 @@ impl Render for Form {
                 self.error
                     .clone()
                     .map(|error| div().text_sm().text_color(cx.theme().danger).child(error)),
-            )
-            .child(
-                Button::new("apply-classification")
-                    .label(if self.busy { "Applying…" } else { "Apply" })
-                    .disabled(self.busy)
-                    .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
             )
     }
 }

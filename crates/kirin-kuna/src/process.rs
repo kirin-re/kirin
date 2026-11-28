@@ -65,6 +65,87 @@ pub(crate) fn run_output(
     run_output_with_priority(executable, args, cancel, timeout, false)
 }
 
+/// Per-process engine memory cap, in bytes; `None` is uncapped.
+///
+/// Engine memory grows with the input far beyond its size, so an uncapped engine
+/// can push the system out of memory and get unrelated applications killed.
+/// Enforcement is portable: the runner samples the engine's resident memory and
+/// stops it past the cap. On Unix a data limit 50% above the cap also stops
+/// allocation bursts faster than sampling. Two engines may run at once, so the
+/// automatic cap is 40% of the memory available when each starts.
+/// `KIRIN_KUNA_MEMORY_MIB` overrides the preference; `0` removes the cap.
+pub(crate) fn memory_limit() -> Option<u64> {
+    if let Some(mebibytes) = std::env::var("KIRIN_KUNA_MEMORY_MIB")
+        .ok()
+        .and_then(|value| value.trim().parse::<u64>().ok())
+    {
+        return (mebibytes > 0).then(|| mebibytes.saturating_mul(1 << 20));
+    }
+    match *POLICY.read().unwrap() {
+        MemoryPolicy::Automatic => automatic_limit(),
+        MemoryPolicy::Limit(bytes) => Some(bytes.max(MINIMUM_LIMIT)),
+        MemoryPolicy::Unlimited => None,
+    }
+}
+/// The smallest cap honoured; below this even small inputs fail.
+pub const MINIMUM_LIMIT: u64 = 256 << 20;
+/// How much memory each engine process may use.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MemoryPolicy {
+    /// 40% of the memory available when the engine starts, at least 512 MiB.
+    #[default]
+    Automatic,
+    /// A fixed cap in bytes.
+    Limit(u64),
+    Unlimited,
+}
+static POLICY: std::sync::RwLock<MemoryPolicy> = std::sync::RwLock::new(MemoryPolicy::Automatic);
+/// Applies to engines started from now on.
+pub fn set_memory_policy(policy: MemoryPolicy) {
+    *POLICY.write().unwrap() = policy;
+}
+/// The cap `Automatic` would choose now, for display.
+pub fn automatic_limit() -> Option<u64> {
+    Some((available_memory()? / 5 * 2).max(512 << 20))
+}
+fn available_memory() -> Option<u64> {
+    let mut system = sysinfo::System::new();
+    system.refresh_memory();
+    Some(system.available_memory()).filter(|&bytes| bytes > 0)
+}
+/// Samples one process's resident memory on any supported platform.
+struct MemoryWatch {
+    system: sysinfo::System,
+    pid: sysinfo::Pid,
+    sampled: Instant,
+}
+impl MemoryWatch {
+    const INTERVAL: Duration = Duration::from_millis(50);
+    fn new(pid: u32) -> Self {
+        Self {
+            system: sysinfo::System::new(),
+            pid: sysinfo::Pid::from_u32(pid),
+            sampled: Instant::now(),
+        }
+    }
+    /// Resident bytes, at most once per interval.
+    fn resident(&mut self) -> Option<u64> {
+        if self.sampled.elapsed() < Self::INTERVAL {
+            return None;
+        }
+        self.sampled = Instant::now();
+        self.system.refresh_processes_specifics(
+            sysinfo::ProcessesToUpdate::Some(&[self.pid]),
+            sysinfo::ProcessRefreshKind::new().with_memory(),
+        );
+        self.system.process(self.pid).map(sysinfo::Process::memory)
+    }
+}
+/// Rust's allocation-failure message, printed before the engine aborts.
+fn exhausted_memory(stderr: &[u8]) -> bool {
+    String::from_utf8_lossy(stderr).contains("memory allocation of")
+}
+
 #[derive(Default)]
 struct Slots {
     running: usize,
@@ -117,10 +198,33 @@ pub(crate) fn run_output_with_priority(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    let limit = memory_limit();
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
         command.process_group(0);
+        unsafe {
+            // Only async-signal-safe calls between fork and exec.
+            command.pre_exec(move || {
+                if let Some(limit) = limit {
+                    let backstop = limit.saturating_add(limit / 2);
+                    let data = libc::rlimit {
+                        rlim_cur: backstop as libc::rlim_t,
+                        rlim_max: backstop as libc::rlim_t,
+                    };
+                    if libc::setrlimit(libc::RLIMIT_DATA, &data) != 0 {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                }
+                // An aborting engine must not write a core the size of its heap.
+                let core = libc::rlimit {
+                    rlim_cur: 0,
+                    rlim_max: 0,
+                };
+                libc::setrlimit(libc::RLIMIT_CORE, &core);
+                Ok(())
+            });
+        }
     }
     let mut child = command
         .spawn()
@@ -133,7 +237,15 @@ pub(crate) fn run_output_with_priority(
     let stdout = thread::spawn(move || drain(out, stdout_flag));
     let stderr = thread::spawn(move || drain(err, stderr_flag));
     let started = Instant::now();
+    let mut watch = limit.map(|_| MemoryWatch::new(child.id()));
     let status = loop {
+        if let (Some(limit), Some(watch)) = (limit, watch.as_mut())
+            && watch.resident().is_some_and(|resident| resident > limit)
+        {
+            terminate(&mut child);
+            let _ = child.wait();
+            break Err(Error::Memory { limit });
+        }
         if cancel.is_cancelled() || overflow.load(Ordering::Relaxed) || started.elapsed() > timeout
         {
             terminate(&mut child);
@@ -163,6 +275,12 @@ pub(crate) fn run_output_with_priority(
         .join()
         .map_err(|_| Error::Engine("Diagnostic reader failed".into()))??;
     let status = status?;
+    if let Some(limit) = limit
+        && !status.success()
+        && exhausted_memory(&errors)
+    {
+        return Err(Error::Memory { limit });
+    }
     if overflow.load(Ordering::Relaxed) {
         return Err(Error::Engine("Kuna output exceeded the query limit".into()));
     }
@@ -203,5 +321,46 @@ mod tests {
         cancel.cancel();
         assert!(matches!(worker.join().unwrap(), Err(Error::Cancelled)));
         assert!(start.elapsed() < Duration::from_secs(3));
+    }
+    #[test]
+    fn the_memory_cap_applies_to_engines_and_reports_exhaustion() {
+        // SAFETY: only this test reads or writes this variable.
+        unsafe { std::env::set_var("KIRIN_KUNA_MEMORY_MIB", "64") };
+        assert_eq!(memory_limit(), Some(64 << 20));
+        let output = run_output(
+            Path::new("/bin/sh"),
+            &[OsStr::new("-c"), OsStr::new("ulimit -d; ulimit -c")],
+            &Cancellation::default(),
+            Duration::from_secs(5),
+        )
+        .unwrap();
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "98304\n0\n");
+        // The watchdog, not the backstop, stops a process resident above the cap.
+        if Path::new("/usr/bin/python3").exists() {
+            let started = Instant::now();
+            let watched = run_output(
+                Path::new("/usr/bin/python3"),
+                &[
+                    OsStr::new("-c"),
+                    OsStr::new("import time; b = bytearray(80 << 20); time.sleep(10)"),
+                ],
+                &Cancellation::default(),
+                Duration::from_secs(20),
+            );
+            assert!(matches!(watched, Err(Error::Memory { .. })), "{watched:?}");
+            assert!(started.elapsed() < Duration::from_secs(5));
+        }
+        let exhausted = run_output(
+            Path::new("/bin/sh"),
+            &[
+                OsStr::new("-c"),
+                OsStr::new("echo 'memory allocation of 8 bytes failed' >&2; exit 134"),
+            ],
+            &Cancellation::default(),
+            Duration::from_secs(5),
+        );
+        assert!(matches!(exhausted, Err(Error::Memory { limit }) if limit == 64 << 20));
+        unsafe { std::env::remove_var("KIRIN_KUNA_MEMORY_MIB") };
+        assert!(memory_limit().is_some_and(|limit| limit >= 512 << 20));
     }
 }

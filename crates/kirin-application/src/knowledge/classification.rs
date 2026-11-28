@@ -35,7 +35,7 @@ impl Classification {
     /// or (for strings) one item takes the whole range.
     fn unit(self, program: &Program) -> Option<u64> {
         match self {
-            Self::Data(kind) => kind.unit(program.layout),
+            Self::Data(kind) => kind.unit(program.layout, &program.types),
             _ => None,
         }
     }
@@ -146,6 +146,18 @@ impl Knowledge {
         if expected_revision != self.revision() {
             return Err("Project changed; reload before classifying bytes".into());
         }
+        let changes = self.classification_changes(program, ranges, classification)?;
+        let label = classification.map_or("Restore automatic analysis", Classification::label);
+        self.commit_changes(expected_revision, label.into(), changes)
+    }
+
+    /// The assertion changes that classify `ranges`, for one transaction.
+    pub(super) fn classification_changes(
+        &self,
+        program: &Program,
+        ranges: &[Range<u64>],
+        classification: Option<Classification>,
+    ) -> Result<Vec<Change>, String> {
         if ranges.is_empty() {
             return Err("Select at least one range".into());
         }
@@ -201,26 +213,30 @@ impl Knowledge {
                 normalized.push(current);
             }
         }
-        let before = assertions(program, &previous);
-        let after = assertions(program, &normalized);
-        let keys: std::collections::BTreeSet<_> =
-            before.keys().chain(after.keys()).cloned().collect();
-        let changes = keys
-            .into_iter()
-            .filter_map(|key| {
-                let old = before.get(&key).cloned();
-                let new = after.get(&key).cloned();
-                (old != new).then_some(Change {
-                    key,
-                    before: old,
-                    after: new,
-                })
-            })
-            .collect();
-        let label =
-            classification.map_or("Restore automatic classification", Classification::label);
-        self.commit_changes(expected_revision, label.into(), changes)
+        Ok(diff(program, &previous, &normalized))
     }
+}
+
+/// The assertion changes that turn `previous` classifications into `next`.
+pub(super) fn diff(
+    program: &Program,
+    previous: &[ClassifiedRange],
+    next: &[ClassifiedRange],
+) -> Vec<Change> {
+    let before = assertions(program, previous);
+    let after = assertions(program, next);
+    let keys: std::collections::BTreeSet<_> = before.keys().chain(after.keys()).cloned().collect();
+    keys.into_iter()
+        .filter_map(|key| {
+            let old = before.get(&key).cloned();
+            let new = after.get(&key).cloned();
+            (old != new).then_some(Change {
+                key,
+                before: old,
+                after: new,
+            })
+        })
+        .collect()
 }
 
 fn validate_range(program: &Program, range: &Range<u64>) -> Result<(), String> {
@@ -233,9 +249,10 @@ fn validate_range(program: &Program, range: &Range<u64>) -> Result<(), String> {
 }
 fn validate_data(program: &Program, range: &Range<u64>, kind: DataType) -> Result<(), String> {
     let length = range.end - range.start;
-    match kind.unit(program.layout) {
+    match kind.unit(program.layout, &program.types) {
         Some(unit) if !length.is_multiple_of(unit) => Err(format!(
-            "0x{length:x} bytes cannot be divided into {unit}-byte {kind} items"
+            "0x{length:x} bytes cannot be divided into {unit}-byte {} items",
+            kind.spelled(&program.types)
         )),
         Some(unit) if length / unit > MAX_ITEMS_PER_RANGE => Err(format!(
             "This would create {} separate items. Define an array such as {}[{}] instead.",

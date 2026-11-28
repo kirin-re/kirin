@@ -106,6 +106,8 @@ mod tests {
             "/* helper */\nint *helper(int value) {\n  /* α note */\n  return helper(value);\n}";
         let start = code.find("α note").unwrap();
         Pseudocode {
+            rejected: Vec::new(),
+            types: Vec::new(),
             body: Vec::new(),
             identifiers: Default::default(),
             function: kirin_domain::program::sample().location(0x1000),

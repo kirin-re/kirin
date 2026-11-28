@@ -1,20 +1,92 @@
 //! Cancellable worker operation. A caller must reject results for superseded selections.
 mod calls;
 mod comments;
+pub mod declarations;
 pub mod edit;
 pub mod fields;
 pub mod labels;
 mod local_labels;
+pub mod lookup;
+pub mod members;
 pub mod references;
 pub mod symbols;
 mod syntax;
 use kirin_domain::{program::Program, pseudocode::Pseudocode};
 use std::path::Path;
 
+/// A decompilation's prototype: the text before the body's opening brace,
+/// without comments or `__attribute__((…))` groups, on one line. `None` when
+/// there is no body.
+pub fn signature(code: &str) -> Option<String> {
+    let head = &code[..code.find('{')?];
+    let mut text = String::new();
+    let mut rest = head;
+    while !rest.is_empty() {
+        if let Some(after) = rest.strip_prefix("/*") {
+            rest = after.find("*/").map_or("", |end| &after[end + 2..]);
+        } else if let Some(after) = rest.strip_prefix("//") {
+            rest = after.find('\n').map_or("", |end| &after[end..]);
+        } else {
+            let mut chars = rest.chars();
+            text.push(chars.next().unwrap());
+            rest = chars.as_str();
+        }
+    }
+    // Attributes (noinline, noreturn, …) crowd a one-line heading.
+    while let Some(start) = text.find("__attribute__") {
+        let mut depth = 0;
+        let mut end = text.len();
+        for (offset, c) in text[start..].char_indices() {
+            match c {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = start + offset + 1;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        text.replace_range(start..end, " ");
+    }
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!line.is_empty()).then_some(line)
+}
+
+#[cfg(test)]
+mod signature_tests {
+    #[test]
+    fn signatures_drop_comments_and_join_lines() {
+        let code = "/* WARNING: Unknown calling convention */\n// note\n\nundefined8\nmain(int argc,\n     char **argv)\n\n{\n  return 0;\n}\n";
+        assert_eq!(
+            super::signature(code).as_deref(),
+            Some("undefined8 main(int argc, char **argv)")
+        );
+        assert_eq!(super::signature("/* no body */"), None);
+        assert_eq!(
+            super::signature("__attribute__((noinline)) void f(void)\n{").as_deref(),
+            Some("void f(void)")
+        );
+        assert_eq!(super::signature("/* x */ {"), None);
+    }
+}
+
 pub struct Decompilation {
     /// Immutable result before user assertions, used to reconcile local identity.
     pub baseline: Pseudocode,
     pub display: Pseudocode,
+}
+
+pub struct DeclarationEdit<'a> {
+    /// The unannotated result the declaration's variables come from.
+    pub baseline: &'a Pseudocode,
+    /// The result the region and its text were taken from.
+    pub display: &'a Pseudocode,
+    pub region: &'a declarations::Region,
+    /// The region's edited text.
+    pub text: &'a str,
 }
 
 pub struct LocalRename<'a> {
@@ -37,10 +109,54 @@ pub struct SymbolRename<'a> {
     pub name: &'a str,
 }
 
+/// A structure member renamed where the decompiler reads it.
+pub struct MemberRename<'a> {
+    pub baseline: &'a Pseudocode,
+    /// The result as shown, kept should the engine fail after the save.
+    pub display: &'a Pseudocode,
+    pub owner: kirin_domain::types::TypeId,
+    pub index: usize,
+    pub name: &'a str,
+}
+
 pub struct CommentEdit<'a> {
     pub baseline: &'a Pseudocode,
     pub address: u64,
     pub text: &'a str,
+}
+
+/// What a decompilation reads from a program snapshot besides its source
+/// and the user's annotations. The engine analyzes the function itself, so
+/// background decoding elsewhere, which raises the program's revision, does
+/// not change the output; a result whose inputs are unchanged can be carried
+/// to the newer revision with [`rebase`] instead of decompiling again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Inputs {
+    image: String,
+    address_space: String,
+    function: u64,
+    /// The instruction set the engine is told, on targets with several.
+    isa: Option<String>,
+    exclusions: Vec<std::ops::Range<u64>>,
+}
+
+pub fn inputs(program: &Program, function: u64) -> Option<Inputs> {
+    program
+        .functions
+        .iter()
+        .any(|f| f.start == function)
+        .then(|| Inputs {
+            image: program.image.clone(),
+            address_space: program.address_space.clone(),
+            function,
+            isa: kirin_kuna::isa::at(program, function),
+            exclusions: program.analysis_exclusions.clone(),
+        })
+}
+
+/// Carries a result to `revision` of a program with the same [`inputs`].
+pub fn rebase(result: &mut Pseudocode, revision: u64) {
+    result.revision = revision;
 }
 
 #[derive(Clone, Default)]
@@ -317,6 +433,60 @@ impl DecompileRequest {
             },
         ))
     }
+    /// Rename a field of a user structure from a member expression, then
+    /// render the function with it. The type changes, so every item and
+    /// function using it follows.
+    pub fn rename_member(
+        &self,
+        source: &Path,
+        program: &Program,
+        knowledge: &crate::knowledge::Knowledge,
+        edit: MemberRename<'_>,
+    ) -> Result<(crate::knowledge::Knowledge, Decompilation), String> {
+        let MemberRename {
+            baseline,
+            display,
+            owner,
+            index,
+            name,
+        } = edit;
+        if baseline.function.image != program.image
+            || baseline.function.address_space != program.address_space
+            || baseline.revision != program.revision
+        {
+            return Err("The field belongs to a stale or different function".into());
+        }
+        let table = knowledge.types(program);
+        members::validate_rename(&table, owner, index, name)?;
+        let mut def = table
+            .get(owner)
+            .cloned()
+            .ok_or("The type no longer exists")?;
+        let (kirin_domain::types::TypeKind::Struct { fields, .. }
+        | kirin_domain::types::TypeKind::Union { fields, .. }) = &mut def.kind
+        else {
+            return Err("The type is no longer a structure".into());
+        };
+        let label = format!("Rename field {} to {name}", fields[index].name);
+        fields[index].name = name.to_owned();
+        if self.cancellation.is_cancelled() {
+            return Err("Rename cancelled".into());
+        }
+        let saved = knowledge.edit_types(
+            knowledge.revision(),
+            program,
+            &label,
+            &[crate::knowledge::types::TypeEdit::Set(owner, def)],
+        )?;
+        let function = baseline.function.virtual_address;
+        let output = self
+            .run_with_knowledge(source, program, function, Some(&saved))
+            .unwrap_or_else(|_| Decompilation {
+                baseline: baseline.clone(),
+                display: display.clone(),
+            });
+        Ok((saved, output))
+    }
     /// Resolve and render a local label before committing knowledge. Names never
     /// change the engine's variable inventory or naming policy.
     pub fn rename_local(
@@ -377,6 +547,80 @@ impl DecompileRequest {
         )?;
         Ok((saved, output))
     }
+    /// Save a declaration edited as text (see [`declarations`]): its type,
+    /// names, or the function's prototype, as one undoable change, then
+    /// render the result with it.
+    pub fn edit_declaration(
+        &self,
+        source: &Path,
+        program: &Program,
+        knowledge: &crate::knowledge::Knowledge,
+        edit: DeclarationEdit<'_>,
+    ) -> Result<(crate::knowledge::Knowledge, Decompilation), String> {
+        let DeclarationEdit {
+            baseline,
+            display,
+            region,
+            text,
+        } = edit;
+        if baseline.function.image != program.image
+            || baseline.function.address_space != program.address_space
+            || baseline.revision != program.revision
+        {
+            return Err("The declaration belongs to a stale or different function".into());
+        }
+        let plan = declarations::plan(
+            display,
+            region,
+            text,
+            &knowledge.types(program),
+            program.layout,
+        )?;
+        let function = baseline.function.virtual_address;
+        if let Some(name) = &plan.function_name {
+            labels::validate_label(name)?;
+            symbols::validate(display, program, knowledge, function, name)?;
+        }
+        let mut renames = Vec::new();
+        for (field, name) in &plan.renames {
+            let (variable, selector) = fields::original_local(baseline, display, field)?;
+            labels::validate_local_label(name)?;
+            knowledge.validate_local_name(baseline, &variable, &selector, name)?;
+            symbols::validate_local_reference_collisions(display, program, knowledge, name)?;
+            renames.push((variable, selector, name.clone()));
+        }
+        let retype = match &plan.retype {
+            Some((field, ty)) => {
+                let (variable, selector) = fields::original_local(baseline, display, field)?;
+                Some((variable, selector, ty.clone()))
+            }
+            None => None,
+        };
+        let parts = crate::knowledge::signatures::DeclarationParts {
+            function_name: plan.function_name.as_deref(),
+            signature: plan.signature.as_ref(),
+            retype: retype
+                .as_ref()
+                .map(|(variable, selector, ty)| (variable, selector.as_str(), ty)),
+            renames: renames
+                .iter()
+                .map(|(variable, selector, name)| (variable, selector.as_str(), name.as_str()))
+                .collect(),
+        };
+        if self.cancellation.is_cancelled() {
+            return Err("Edit cancelled".into());
+        }
+        let saved = knowledge.edit_declaration(knowledge.revision(), program, baseline, &parts)?;
+        // Saved: render with it. Should the engine fail now, the edit stands
+        // and the panel shows the result it already had.
+        let output = self
+            .run_with_knowledge(source, program, function, Some(&saved))
+            .unwrap_or_else(|_| Decompilation {
+                baseline: baseline.clone(),
+                display: display.clone(),
+            });
+        Ok((saved, output))
+    }
     pub fn cancel(&self) {
         self.cancellation.cancel();
     }
@@ -397,7 +641,20 @@ impl DecompileRequest {
     ) -> Result<Pseudocode, String> {
         let mut result = kirin_kuna::Kuna::discover()
             .decompile_with_annotations(source, program, function, annotations, &self.cancellation)
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| explain_engine_error(&e.to_string(), program, function))?;
+        // Declined type knowledge leaves a correct but less specific result.
+        let declined: Vec<_> = result
+            .rejected
+            .iter()
+            .map(|r| {
+                format!(
+                    "The decompiler did not apply “{}”: {}",
+                    r.directive,
+                    r.detail.lines().next().unwrap_or_default()
+                )
+            })
+            .collect();
+        result.warnings.extend(declined);
         let names = || {
             program
                 .functions
@@ -540,7 +797,170 @@ fn prepare_annotations(
             warnings.push(format!("Comment at 0x{:x} is retained in the project but has no mapped decompiler statement.", location.virtual_address));
         }
     }
+    let (types, notes) = type_annotations(program, knowledge, baseline);
+    annotations.extend(types);
+    warnings.extend(notes);
     Ok((annotations, warnings))
+}
+
+/// Declarations and `data` types for the typed globals the function uses.
+/// Records are declared in the engine's subset; the notes say which layouts
+/// it can only approximate.
+fn type_annotations(
+    program: &Program,
+    knowledge: &crate::knowledge::Knowledge,
+    baseline: &Pseudocode,
+) -> (Vec<kirin_domain::pseudocode::Annotation>, Vec<String>) {
+    use kirin_domain::{
+        data::DataType,
+        pseudocode::{Annotation, identifiers::Target},
+        types::Spelling,
+    };
+    // The project's table, not the program's: a type edit reaches the
+    // project before the recomposed program does.
+    let table = knowledge.types(program);
+    let types = &table;
+    // The function's signature and its locals' types, as saved.
+    let signature = knowledge.signature(&baseline.function);
+    let (locals, unresolved) = knowledge.resolve_local_types(baseline);
+    let mut notes: Vec<String> = unresolved
+        .iter()
+        .map(|record| {
+            format!(
+                "Saved type of local ‘{}’ needs reconciliation; its original variable no longer matches uniquely.",
+                record.selector
+            )
+        })
+        .collect();
+    let mut annotations = Vec::new();
+    let mut roots = Vec::new();
+    // Directives name a local as the output prints it (`a0`), which can
+    // differ from the inventory's spelling (`param_1`).
+    let printed = if locals.is_empty() {
+        Vec::new()
+    } else {
+        fields::local_fields(baseline).unwrap_or_default()
+    };
+    for record in &locals {
+        let Some(index) = baseline
+            .variables
+            .iter()
+            .position(|v| crate::knowledge::locals::evidence(v) == record.evidence)
+        else {
+            continue;
+        };
+        // A saved signature types (and may rename) its parameters.
+        if let (Some(signature), Some(argument)) = (&signature, baseline.variables[index].arg_index)
+            && (argument as usize) < signature.params.len()
+        {
+            continue;
+        }
+        let Some(selector) = printed
+            .iter()
+            .find(|field| field.variable == index)
+            .map(|field| field.selector.clone())
+        else {
+            notes.push(format!(
+                "Saved type of local ‘{}’ was not applied; the variable is not printed.",
+                record.selector
+            ));
+            continue;
+        };
+        roots.extend(crate::knowledge::signatures::named_types(&record.ty));
+        annotations.push(Annotation::Retype {
+            selector,
+            declaration: types.declare(&record.ty, "", Spelling::Engine),
+        });
+    }
+    if let Some(signature) = signature {
+        let ty = kirin_domain::types::TypeExpr::Function(Box::new(signature));
+        roots.extend(crate::knowledge::signatures::named_types(&ty));
+        let name = if kirin_domain::types::identifier(&baseline.name) {
+            baseline.name.clone()
+        } else {
+            format!("fun_{:x}", baseline.function.virtual_address)
+        };
+        annotations.push(Annotation::Prototype {
+            declaration: types.declare(&ty, &name, Spelling::Engine),
+        });
+    }
+    let typed: std::collections::BTreeMap<u64, (kirin_domain::types::TypeId, u32)> = program
+        .data
+        .iter()
+        .filter_map(|data| match data.kind {
+            DataType::Typed { id, count } => Some((data.address, (id, count))),
+            _ => None,
+        })
+        .collect();
+    // Addresses the function's code or its pseudocode names.
+    let function = baseline.function.virtual_address;
+    let body: Vec<std::ops::Range<u64>> = if baseline.body.is_empty() {
+        program
+            .functions
+            .iter()
+            .filter(|f| f.start == function)
+            .map(|f| f.start..f.end)
+            .collect()
+    } else {
+        baseline.body.clone()
+    };
+    let mut used = std::collections::BTreeSet::new();
+    for range in &body {
+        let first = program
+            .instructions
+            .partition_point(|i| i.address < range.start);
+        for instruction in program.instructions[first..]
+            .iter()
+            .take_while(|i| i.address < range.end)
+        {
+            used.extend(instruction.target);
+            used.extend(instruction.memory_references.iter().map(|r| r.address));
+        }
+    }
+    if let Some(references) = &baseline.identifiers.references {
+        used.extend(references.iter().filter_map(|r| match r.target {
+            Target::Address(address) => Some(address),
+            _ => None,
+        }));
+    }
+    let globals: Vec<_> = used
+        .into_iter()
+        .filter_map(|address| typed.get(&address).map(|t| (address, *t)))
+        .collect();
+    roots.extend(globals.iter().map(|(_, (id, _))| *id));
+    if annotations.is_empty() && globals.is_empty() {
+        return (Vec::new(), notes);
+    }
+    let (declarations, approximated) = types.kuna_declarations(&roots, program.layout);
+    // Declarations first: the directives that follow name their types.
+    let mut annotations: Vec<_> = declarations
+        .into_iter()
+        .map(|text| Annotation::Declare { text })
+        .chain(annotations)
+        .collect();
+    for (address, (id, count)) in globals {
+        let name = crate::symbols::name(program, Some(knowledge), address)
+            .filter(|name| kirin_domain::types::identifier(name))
+            .map_or_else(|| format!("dat_{address:x}"), str::to_owned);
+        let ty = kirin_domain::types::TypeExpr::Named(id);
+        let ty = if count > 1 {
+            kirin_domain::types::TypeExpr::Array(Box::new(ty), count)
+        } else {
+            ty
+        };
+        annotations.push(Annotation::GlobalType {
+            address,
+            // The engine reads `data` declarations without a semicolon.
+            declaration: types.declare(&ty, &name, Spelling::Engine),
+        });
+    }
+    notes.extend(approximated.into_iter().map(|(id, reason)| {
+        format!(
+            "{} is approximated for the decompiler: {reason}",
+            types.get(id).map_or("A type", |d| d.name.as_str())
+        )
+    }));
+    (annotations, notes)
 }
 
 /// Convert line mappings to one address selection, including the final instruction's bytes.
@@ -586,6 +1006,44 @@ pub fn selection_for_text(
 /// Keep a decompilation's identity while navigating its detached body chunks.
 /// Explicit selection of another entry still opens that function. A selection
 /// published by the decompiler itself must not feed back into a different owner.
+/// Kuna's failure in words a user can act on, with its own last line kept
+/// for reference. Following a function's flow out of mapped memory usually
+/// means the function does not start at code, or is decoded in the wrong
+/// instruction set.
+fn explain_engine_error(error: &str, program: &Program, function: u64) -> String {
+    let detail = error
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or(error)
+        .trim()
+        .trim_start_matches("error: ");
+    let Some(address) = error.split("Unable to load ").nth(1).and_then(|rest| {
+        let hex = rest.split(" at r0x").nth(1)?;
+        let end = hex
+            .find(|c: char| !c.is_ascii_hexdigit())
+            .unwrap_or(hex.len());
+        u64::from_str_radix(&hex[..end], 16).ok()
+    }) else {
+        return error.to_owned();
+    };
+    let mode = match program
+        .functions
+        .iter()
+        .find(|f| f.start == function)
+        .and_then(|f| f.isa.as_deref())
+    {
+        Some("thumb") => " (decoded as Thumb)",
+        Some("arm") => " (decoded as ARM)",
+        _ => "",
+    };
+    format!(
+        "The code at 0x{function:x}{mode} leads to 0x{address:x}, outside mapped memory, so it \
+         probably is not a function. Check that it starts at code and uses the right \
+         instruction set, or delete the function.\n\nDecompiler: {detail}"
+    )
+}
+
 pub fn function_for_address(
     program: &Program,
     address: u64,
@@ -606,6 +1064,27 @@ pub fn function_for_address(
         return Some(result.function.virtual_address);
     }
     ordinary
+}
+
+#[cfg(test)]
+mod engine_error_tests {
+    use super::*;
+    use kirin_domain::program::sample;
+    #[test]
+    fn running_out_of_memory_is_explained() {
+        let program = sample();
+        let error = "Kuna exited with exit status: 1: note: 0x38061b2 is interior\nerror: decompilation failed for sub_38061b2 in /x.elf: Unable to load 512 bytes at r0x038098ee";
+        let explained = explain_engine_error(error, &program, 0x38061b2);
+        assert!(
+            explained.starts_with("The code at 0x38061b2 leads to 0x38098ee"),
+            "{explained}"
+        );
+        assert!(explained.ends_with("Unable to load 512 bytes at r0x038098ee"));
+        assert_eq!(
+            explain_engine_error("other failure", &program, 0x1000),
+            "other failure"
+        );
+    }
 }
 
 #[cfg(test)]
@@ -635,6 +1114,8 @@ mod selection_tests {
         })
         .collect();
         let mut output = Pseudocode {
+            rejected: Vec::new(),
+            types: Vec::new(),
             function: program.location(0x410e50),
             revision: program.revision,
             name: "create_virtual_keyboard".into(),
@@ -727,6 +1208,8 @@ mod selection_tests {
                 .unwrap();
         }
         let baseline = Pseudocode {
+            rejected: Vec::new(),
+            types: Vec::new(),
             body: Vec::new(),
             identifiers: Default::default(),
             function: program.location(0x1000),
@@ -776,6 +1259,8 @@ mod selection_tests {
     fn mapped_text_spans_include_complete_instructions_and_reject_stale_sources() {
         let program = sample();
         let mut code = Pseudocode {
+            rejected: Vec::new(),
+            types: Vec::new(),
             body: Vec::new(),
             identifiers: Default::default(),
             function: program.location(0x1000),
@@ -814,5 +1299,22 @@ mod selection_tests {
         code.revision = program.revision;
         code.function.image = "other".into();
         assert!(selection_for_text(&code, &program, 0..8).is_none());
+    }
+}
+
+#[cfg(test)]
+mod input_tests {
+    use super::inputs;
+    #[test]
+    fn unrelated_analysis_keeps_inputs_but_backing_changes_do_not() {
+        let mut program = kirin_domain::program::sample();
+        let before = inputs(&program, 0x1000).expect("known function");
+        // Background decoding elsewhere: a new revision and a new function.
+        program.revision += 1;
+        program.functions[1].end += 4;
+        assert_eq!(inputs(&program, 0x1000), Some(before.clone()));
+        program.analysis_exclusions.push(0x1000..0x1004);
+        assert_ne!(inputs(&program, 0x1000), Some(before));
+        assert_eq!(inputs(&program, 0x1001), None);
     }
 }

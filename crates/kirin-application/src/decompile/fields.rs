@@ -639,6 +639,8 @@ mod tests {
     }
     fn code(text: &str) -> Pseudocode {
         Pseudocode {
+            rejected: Vec::new(),
+            types: Vec::new(),
             body: Vec::new(),
             identifiers: Default::default(),
             function: sample().location(0x1000),
@@ -651,6 +653,7 @@ mod tests {
             comments: vec![],
             variables: vec![
                 Variable {
+                    ty: None,
                     name: "param_1".into(),
                     kind: "arg".into(),
                     arg_index: Some(0),
@@ -660,6 +663,7 @@ mod tests {
                     addresses: vec![0x1000],
                 },
                 Variable {
+                    ty: None,
                     name: "v1".into(),
                     kind: "register".into(),
                     arg_index: None,

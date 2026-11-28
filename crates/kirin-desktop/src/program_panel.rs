@@ -1,6 +1,6 @@
 use crate::panel_hub;
 use gpui_kit::component::{
-    ActiveTheme, Disableable, IconName, Sizable, WindowExt,
+    ActiveTheme, Disableable, IconName, Sizable,
     button::{Button, ButtonVariants},
     dock::{BasePanel, Panel, PanelEvent, PanelInfo, PanelState},
     menu::ContextMenuExt,
@@ -18,23 +18,78 @@ use kirin_domain::program::Row;
 
 pub(super) const BYTE_PREVIEW_BYTES: u64 = 6;
 pub(super) const BYTE_PREVIEW_WIDTH: f32 = 140.;
+mod arrows;
+pub(crate) mod hover;
+mod raw_row;
+mod sticky;
 
 actions!(
     program,
     [
         ZoomIn,
         ZoomOut,
+        ResetZoom,
         CopySelection,
-        ExtendNext,
-        ExtendPrevious,
-        NextInstruction,
-        PreviousInstruction,
         FollowEdge,
+        /// Clears a selection to its cursor, or with none goes back.
+        Escape,
     ]
 );
 
+/// Moves the listing cursor; with `extend`, moves the selection's free end.
+#[derive(Action, Clone, PartialEq, serde::Deserialize)]
+#[action(namespace = program, no_json)]
+pub struct MoveCursor {
+    motion: Motion,
+    extend: bool,
+}
+#[derive(Clone, Copy, PartialEq, serde::Deserialize)]
+enum Motion {
+    Left,
+    Right,
+    Up,
+    Down,
+    RowStart,
+    RowEnd,
+    RegionStart,
+    RegionEnd,
+    PageUp,
+    PageDown,
+}
+
 pub fn init(cx: &mut App) {
-    crate::commands::bind_program_commands(cx);
+    let context = Some("Program && !ProgramControls");
+    for (keys, extended, motion) in [
+        ("left", "shift-left", Motion::Left),
+        ("right", "shift-right", Motion::Right),
+        ("up", "shift-up", Motion::Up),
+        ("down", "shift-down", Motion::Down),
+        ("home", "shift-home", Motion::RowStart),
+        ("end", "shift-end", Motion::RowEnd),
+        ("ctrl-home", "shift-ctrl-home", Motion::RegionStart),
+        ("ctrl-end", "shift-ctrl-end", Motion::RegionEnd),
+        ("pageup", "shift-pageup", Motion::PageUp),
+        ("pagedown", "shift-pagedown", Motion::PageDown),
+    ] {
+        cx.bind_keys([
+            KeyBinding::new(
+                keys,
+                MoveCursor {
+                    motion,
+                    extend: false,
+                },
+                context,
+            ),
+            KeyBinding::new(
+                extended,
+                MoveCursor {
+                    motion,
+                    extend: true,
+                },
+                context,
+            ),
+        ]);
+    }
     cx.bind_keys([
         KeyBinding::new(
             "ctrl-+",
@@ -51,22 +106,16 @@ pub fn init(cx: &mut App) {
             ZoomOut,
             Some("Program && !ProgramControls && !Input"),
         ),
+        KeyBinding::new(
+            "ctrl-0",
+            ResetZoom,
+            Some("Program && !ProgramControls && !Input"),
+        ),
         KeyBinding::new("ctrl-c", CopySelection, Some("Program && !ProgramControls")),
         KeyBinding::new(
-            "shift-down",
-            ExtendNext,
-            Some("Program && !ProgramControls"),
-        ),
-        KeyBinding::new(
-            "shift-up",
-            ExtendPrevious,
-            Some("Program && !ProgramControls"),
-        ),
-        KeyBinding::new("down", NextInstruction, Some("Program && !ProgramControls")),
-        KeyBinding::new(
-            "up",
-            PreviousInstruction,
-            Some("Program && !ProgramControls"),
+            "escape",
+            Escape,
+            Some("Program && !ProgramControls && !Input"),
         ),
         KeyBinding::new(
             "ctrl-enter",
@@ -78,14 +127,20 @@ pub fn init(cx: &mut App) {
 
 pub struct ProgramPanel {
     pub(super) id: u64,
-    selection_anchor: Option<(u64, u64)>,
+    /// Saved signatures spelled for headings, by project revision.
+    saved_signatures: Option<(u64, std::rc::Rc<std::collections::BTreeMap<u64, String>>)>,
+    pub(super) selection_anchor: Option<(u64, u64)>,
     row_drag: Option<Point<Pixels>>,
+    /// Where a left-button drag over graph rows began.
+    pub(super) graph_row_drag: Option<Point<Pixels>>,
     row_drag_task: Option<Task<()>>,
+    hover_preview: Option<hover::Hover>,
     linear_bounds: Bounds<Pixels>,
     pub(super) notes: Vec<String>,
     source: Option<std::path::PathBuf>,
     pub(super) view: ProgramView,
     pub(super) scroll: UniformListScrollHandle,
+    branch_arrows: std::rc::Rc<std::cell::RefCell<arrows::Cache>>,
     pub(super) minimap_bounds: Bounds<Pixels>,
     pub(super) minimap_drag: Option<f32>,
     pub(super) minimap_selection: Option<(u64, u64)>,
@@ -94,6 +149,9 @@ pub struct ProgramPanel {
     listing_selection: crate::listing_selection::ListingSelection,
     linear_reveal_pending: bool,
     pub(super) linear_left_pending: std::cell::Cell<bool>,
+    /// The window's device pixels per logical pixel, as of the last render.
+    /// Rows are laid out on whole device pixels, so row height depends on it.
+    device_scale: f32,
     pub(super) linear_width_hint: kirin_application::linear::WidthHint,
     pub(super) linear_width_key: Option<(u64, Option<u64>, bool)>,
     pub(super) linear_width_task: Option<Task<()>>,
@@ -108,6 +166,45 @@ pub struct ProgramPanel {
     pub(super) graph_overview: crate::graph_view::Overview,
 }
 impl ProgramPanel {
+    fn saved_signatures(
+        &mut self,
+        knowledge: Option<&kirin_application::knowledge::Knowledge>,
+    ) -> std::rc::Rc<std::collections::BTreeMap<u64, String>> {
+        let Some(knowledge) = knowledge else {
+            return Default::default();
+        };
+        if let Some((revision, saved)) = &self.saved_signatures
+            && *revision == knowledge.revision()
+        {
+            return saved.clone();
+        }
+        let program = &self.view.program;
+        let types = knowledge.types(program);
+        let saved: std::rc::Rc<std::collections::BTreeMap<u64, String>> = std::rc::Rc::new(
+            knowledge
+                .signatures(program)
+                .into_iter()
+                .map(|(start, signature)| {
+                    let name = program
+                        .functions
+                        .iter()
+                        .find(|f| f.start == start)
+                        .map_or_else(|| format!("sub_{start:x}"), |f| f.name.clone());
+                    (
+                        start,
+                        types.declare(
+                            &kirin_domain::types::TypeExpr::Function(Box::new(signature)),
+                            &name,
+                            kirin_domain::types::Spelling::C,
+                        ),
+                    )
+                })
+                .collect(),
+        );
+        self.saved_signatures = Some((knowledge.revision(), saved.clone()));
+        saved
+    }
+
     pub fn from_view(view: ProgramView, notes: Vec<String>, cx: &mut Context<Self>) -> Self {
         cx.observe(&crate::preferences_ui::state(cx), |_, _, cx| cx.notify())
             .detach();
@@ -115,14 +212,18 @@ impl ProgramPanel {
             .detach();
         let panel = Self {
             id: kirin_application::identity::allocate(),
+            saved_signatures: None,
             selection_anchor: None,
             row_drag: None,
+            graph_row_drag: None,
             row_drag_task: None,
+            hover_preview: None,
             linear_bounds: Bounds::default(),
             notes,
             source: None,
             view,
             scroll: UniformListScrollHandle::new(),
+            branch_arrows: Default::default(),
             minimap_bounds: Bounds::default(),
             minimap_drag: None,
             minimap_selection: None,
@@ -131,6 +232,7 @@ impl ProgramPanel {
             listing_selection: Default::default(),
             linear_reveal_pending: false,
             linear_left_pending: std::cell::Cell::new(true),
+            device_scale: 1.,
             linear_width_hint: Default::default(),
             linear_width_key: None,
             linear_width_task: None,
@@ -190,7 +292,7 @@ impl ProgramPanel {
                 let source = value["source"]
                     .as_str()
                     .filter(|source| !source.is_empty())
-                    .ok_or("This program has no source binary. Open the binary again.")?;
+                    .ok_or("This program has no source binary. Import it again.")?;
                 if !std::path::Path::new(source).is_file() {
                     return Err(format!("The source binary is unavailable: {source}"));
                 }
@@ -200,7 +302,7 @@ impl ProgramPanel {
             Some("kirin.sample.v1") if std::env::args().any(|arg| arg == "--sample") => {
                 (kirin_domain::program::sample(), vec![])
             }
-            _ => return Err("Open a binary to create a program view.".into()),
+            _ => return Err("Import a binary to create a program view.".into()),
         };
         let mut view = ProgramView::new(program).map_err(str::to_owned)?;
         if let Ok(navigation) = serde_json::from_value::<Navigation>(value["navigation"].clone())
@@ -260,6 +362,10 @@ impl ProgramPanel {
         });
         crate::knowledge_ui::ensure(self.view.program.clone(), self.source.clone(), false, cx);
     }
+    /// Where the sticky function heading goes, as CSS `position: sticky`
+    /// would put it: the heading row of the function at the top of the
+    /// listing, pinned as soon as its own row starts to scroll away, and
+    /// pushed up by the end of its function. Returns its row and offset.
     pub(super) fn linear_scale(&self) -> f32 {
         self.view
             .navigation
@@ -272,29 +378,73 @@ impl ProgramPanel {
         // UniformList lays out rows on whole pixels. Keep the requested height
         // and pixel-to-row conversions identical: fractional error accumulates
         // into many rows deep in a zoomed listing.
-        linear_row_height_for_scale(self.linear_scale())
+        linear_row_height_for_scale(self.linear_scale(), self.device_scale)
+    }
+    /// Follow the window's scale factor (another monitor, a changed display
+    /// setting), keeping the same row at the top of the listing.
+    fn track_device_scale(&mut self, device_scale: f32) {
+        if !(device_scale.is_finite() && device_scale > 0.) || device_scale == self.device_scale {
+            return;
+        }
+        let old_height = f64::from(self.linear_row_height());
+        self.device_scale = device_scale;
+        let new_height = f64::from(self.linear_row_height());
+        let handle = &self.scroll.0.borrow().base_handle;
+        let offset = handle.offset();
+        let top = f64::from(-offset.y).max(0.) / old_height * new_height;
+        handle.set_offset(point(offset.x, px(-top as f32)));
     }
 
     fn zoom(&mut self, zoom_in: bool, cx: &mut Context<Self>) {
-        let factor = if zoom_in { 1.2 } else { 1. / 1.2 };
+        self.zoom_by(if zoom_in { Some(1.2) } else { Some(1. / 1.2) }, None, cx);
+    }
+    /// Scale the current presentation by `factor`, or back to 100% for `None`.
+    /// The linear listing keeps one point still: `anchor` (x, y) from the
+    /// list's top left (the pointer, for Ctrl+wheel), else the cursor row
+    /// when it is visible, else the top of the view, at its left edge.
+    fn zoom_by(&mut self, factor: Option<f32>, anchor: Option<Point<f32>>, cx: &mut Context<Self>) {
         if self.view.navigation.current.presentation == Presentation::Graph {
             let viewport = &mut self.view.navigation.current.viewport;
-            viewport.graph_scale = (viewport.graph_scale * factor).clamp(0.15, 3.);
+            viewport.graph_scale =
+                factor.map_or(1., |factor| (viewport.graph_scale * factor).clamp(0.15, 3.));
             self.graph_changed(cx);
-        } else {
-            let old_row_height = self.linear_row_height();
-            let old_scale = self.linear_scale();
-            let scale = (old_scale * factor).clamp(0.6, 3.);
-            let offset = self.scroll.0.borrow().base_handle.offset();
-            self.view.navigation.current.viewport.linear_scale = scale;
-            self.scroll
-                .0
-                .borrow()
-                .base_handle
-                .set_offset(offset * (self.linear_row_height() / old_row_height));
-            panel_hub::notify_session(cx);
-            cx.notify();
+            return;
         }
+        let old_height = f64::from(self.linear_row_height());
+        let old_scale = self.linear_scale();
+        let scale = factor.map_or(1., |factor| (old_scale * factor).clamp(0.6, 3.));
+        if scale == old_scale {
+            return;
+        }
+        let offset = self.scroll.0.borrow().base_handle.offset();
+        let top = f64::from(-offset.y).max(0.);
+        let view_height = f64::from(self.linear_bounds.size.height);
+        let anchor_x = anchor.map_or(0., |anchor| anchor.x.max(0.));
+        let anchor = anchor.map(|anchor| f64::from(anchor.y)).unwrap_or_else(|| {
+            self.view
+                .listing
+                .row_for_address(self.view.selected_address())
+                .map(|row| row as f64 * old_height - top)
+                .filter(|y| *y >= 0. && *y + old_height <= view_height)
+                .unwrap_or(0.)
+        });
+        self.view.navigation.current.viewport.linear_scale = scale;
+        let new_height = f64::from(self.linear_row_height());
+        // Rows from the top of the listing to the anchor, fraction included,
+        // in f64: deep in a large listing f32 pixels drop whole rows.
+        let rows = (top + anchor) / old_height;
+        let new_top = (rows * new_height - anchor).max(0.);
+        // Content widths scale with the zoom: keep the column under the
+        // pointer (or the left edge) where it was.
+        let old_left = f32::from(-offset.x).max(0.);
+        let left = -((old_left + anchor_x) * scale / old_scale - anchor_x).max(0.);
+        self.scroll
+            .0
+            .borrow()
+            .base_handle
+            .set_offset(point(px(left), px(-new_top as f32)));
+        panel_hub::notify_session(cx);
+        cx.notify();
     }
     pub(super) fn snapshot(&self) -> Navigation {
         let mut navigation = self.view.navigation.clone();
@@ -333,20 +483,79 @@ impl ProgramPanel {
             cx.notify();
         }
     }
-    fn step(&mut self, direction: i64, cx: &mut Context<Self>) {
-        self.selection_anchor = None;
-        if let Some(row) = self.view.step(direction > 0) {
-            if self.view.navigation.current.presentation == Presentation::Graph {
-                self.reveal_graph_selection(cx);
+    /// `extend` comes from the live Shift state, not the binding: a held
+    /// arrow repeats its original keystroke, so pressing or releasing Shift
+    /// mid-repeat must still start or stop extending.
+    fn move_cursor(&mut self, action: &MoveCursor, extend: bool, cx: &mut Context<Self>) {
+        use kirin_application::cursor::{Move, moved};
+        let selected = self.selected_address();
+        let (anchor, head) = self.selection_anchor.unwrap_or((selected, selected));
+        let page = ((f32::from(self.linear_bounds.size.height) / self.linear_row_height()).floor()
+            as u64)
+            .saturating_sub(1)
+            .max(1);
+        let motion = match action.motion {
+            Motion::Left => Move::Left,
+            Motion::Right => Move::Right,
+            Motion::Up => Move::Up,
+            Motion::Down => Move::Down,
+            Motion::RowStart => Move::RowStart,
+            Motion::RowEnd => Move::RowEnd,
+            Motion::RegionStart => Move::RegionStart,
+            Motion::RegionEnd => Move::RegionEnd,
+            Motion::PageUp => Move::PageUp(page),
+            Motion::PageDown => Move::PageDown(page),
+        };
+        // Right on collapsed padding or a collapsed array opens it, like a
+        // tree row.
+        if motion == Move::Right && !extend {
+            if self
+                .view
+                .listing
+                .padding_at(head)
+                .is_some_and(|(_, expanded)| !expanded)
+            {
+                self.toggle_padding(head, cx);
+                return;
+            }
+            if self
+                .view
+                .listing
+                .array_at(head)
+                .is_some_and(|(_, expanded)| !expanded)
+            {
+                self.toggle_array(head, cx);
+                return;
+            }
+        }
+        let Some(to) = moved(&self.view.listing, &self.view.program, head, motion) else {
+            return;
+        };
+        if extend {
+            self.selection_anchor = Some((anchor, head));
+            self.extend_selection(to, cx);
+        } else {
+            self.select_address(to, cx);
+        }
+        if self.view.navigation.current.presentation == Presentation::Graph {
+            self.reveal_graph_selection(cx);
+        } else if let Some(row) = self.view.listing.row_for_address(to) {
+            // The sticky heading covers the top row's band: a cursor moving
+            // into it scrolls so it lands just below the heading.
+            let height = self.linear_row_height();
+            let scrolled = f32::from(-self.scroll.0.borrow().base_handle.offset().y);
+            let under_heading = (row as f32 * height) < scrolled + height
+                && kirin_application::sticky::heading(&self.view.program, &self.view.listing, row)
+                    .is_some_and(|(heading, _)| heading < row);
+            if under_heading {
+                self.scroll
+                    .scroll_to_item_strict(row as usize - 1, ScrollStrategy::Top);
             } else {
                 self.scroll
                     .scroll_to_item(row as usize, ScrollStrategy::Nearest);
             }
-            self.publish(true, cx);
-            cx.emit(PanelEvent::LayoutChanged);
-            panel_hub::notify_session(cx);
-            cx.notify();
         }
+        cx.notify();
     }
     fn begin_row_drag(
         &mut self,
@@ -390,9 +599,22 @@ impl ProgramPanel {
                         direction < 0,
                     );
                     if let Some(row) = this.view.listing.row(edge)
-                        && !matches!(row, Row::Function { .. } | Row::Unmapped { .. })
+                        && !matches!(
+                            row,
+                            Row::Function { .. }
+                                | Row::Unmapped { .. }
+                                | Row::Gap { .. }
+                                | Row::Region { .. }
+                        )
                     {
-                        let address = row.address();
+                        let address = match row {
+                            Row::Undefined { end, .. } | Row::Padding { end, .. }
+                                if direction > 0 =>
+                            {
+                                end - 1
+                            }
+                            row => row.address(),
+                        };
                         if this
                             .selection_anchor
                             .is_none_or(|(_, head)| head != address)
@@ -436,56 +658,46 @@ impl ProgramPanel {
             .iter()
             .find(|f| f.start == address)
         {
-            let range = function.start..function.end;
-            if self.view.select_range(range).is_ok() {
-                self.selection_anchor = Some((address, address));
-                self.publish(true, cx);
-                cx.notify();
-            }
+            self.select_span(function.start..function.end, cx);
+        }
+    }
+    /// Select a whole heading's or padding row's bytes.
+    pub(super) fn select_span(&mut self, range: std::ops::Range<u64>, cx: &mut Context<Self>) {
+        let start = range.start;
+        if self.view.select_range(range).is_ok() {
+            self.selection_anchor = Some((start, start));
+            self.publish(true, cx);
+            cx.notify();
+        }
+    }
+    /// Expand or collapse the array containing `address`.
+    pub(super) fn toggle_array(&mut self, address: u64, cx: &mut Context<Self>) {
+        let Some((_, expanded)) = self.view.listing.array_at(address) else {
+            return;
+        };
+        if self.view.set_array_expanded(address, !expanded) {
+            cx.notify();
+        }
+    }
+    /// Expand or collapse the padding run containing `address`.
+    pub(super) fn toggle_padding(&mut self, address: u64, cx: &mut Context<Self>) {
+        let Some((_, expanded)) = self.view.listing.padding_at(address) else {
+            return;
+        };
+        if self.view.set_padding_expanded(address, !expanded) {
+            cx.notify();
         }
     }
     pub(super) fn extend_selection(&mut self, address: u64, cx: &mut Context<Self>) {
         let anchor = self
             .selection_anchor
             .map_or(self.view.selected_address(), |(anchor, _)| anchor);
-        let end_of = |address: u64| {
-            if let Some(instruction) = self
-                .view
-                .program
-                .instructions
-                .iter()
-                .find(|i| i.address == address)
-            {
-                return address.saturating_add(instruction.bytes.len() as u64);
-            }
-            self.view
-                .listing
-                .row_for_address(address)
-                .and_then(|index| self.view.listing.row(index))
-                .map_or(address + 1, |row| {
-                    address.saturating_add(row.byte_len().max(1))
-                })
-        };
-        let range = anchor.min(address)..end_of(anchor.max(address));
+        let range = kirin_application::cursor::span(&self.view.program, anchor, address);
         if self.view.select_range(range).is_ok() {
             self.selection_anchor = Some((anchor, address));
             self.publish(true, cx);
             panel_hub::notify_session(cx);
             cx.notify();
-        }
-    }
-    fn extend_step(&mut self, forward: bool, cx: &mut Context<Self>) {
-        let anchor = self
-            .selection_anchor
-            .unwrap_or((self.view.selected_address(), self.view.selected_address()));
-        let mut cursor = self.view.clone();
-        if cursor.select(anchor.1).is_ok()
-            && let Some(row) = cursor.step(forward)
-        {
-            self.selection_anchor = Some(anchor);
-            self.extend_selection(cursor.selected_address(), cx);
-            self.scroll
-                .scroll_to_item(row as usize, ScrollStrategy::Nearest);
         }
     }
     pub(super) fn restore_scroll(&self) {
@@ -498,6 +710,26 @@ impl ProgramPanel {
             self.scroll
                 .scroll_to_item_strict(row as usize, ScrollStrategy::Top);
         }
+    }
+    /// Scroll a navigation target to the top, one row lower when the
+    /// function's sticky heading would otherwise cover it. Saved viewports
+    /// use `restore_scroll`, which keeps their exact top row.
+    pub(super) fn reveal_top(&self) {
+        let Some(row) = self
+            .view
+            .listing
+            .row_for_address(self.view.navigation.current.viewport.linear_top)
+        else {
+            return;
+        };
+        let covered =
+            kirin_application::sticky::heading(&self.view.program, &self.view.listing, row)
+                .is_some_and(|(heading, _)| heading < row);
+        self.linear_left_pending.set(true);
+        self.scroll.scroll_to_item_strict(
+            row.saturating_sub(covered as u64) as usize,
+            ScrollStrategy::Top,
+        );
     }
     pub(super) fn restore_horizontal(&self) {
         let left = self.view.navigation.current.viewport.linear_left;
@@ -521,7 +753,7 @@ impl ProgramPanel {
         if self.view.navigate(address).is_err() {
             return;
         }
-        self.restore_scroll();
+        self.reveal_top();
         if self.view.navigation.current.presentation == Presentation::Graph {
             self.center_graph(cx);
         }
@@ -704,12 +936,33 @@ impl Panel for ProgramPanel {
 }
 impl Render for ProgramPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.track_device_scale(window.scale_factor());
         self.refresh_decoding(window, cx);
         self.publish(false, cx);
         let selected = self.selected_address();
         let listing = self.view.listing.clone();
         let references = self.view.references.clone();
         let knowledge = crate::knowledge_ui::snapshot(&self.view.program.image, cx);
+        // Saved signatures outlive the session.
+        let saved = self.saved_signatures(knowledge.as_deref());
+        // The decompiler's own prototype wins: it spells types as the
+        // decompiler output does.
+        let signatures: std::rc::Rc<std::collections::BTreeMap<u64, String>> = std::rc::Rc::new(
+            saved
+                .iter()
+                .map(|(address, signature)| (*address, signature.clone()))
+                .chain(
+                    panel_hub::hub(cx)
+                        .read(cx)
+                        .signatures
+                        .range(
+                            (self.view.program.image.clone(), 0)
+                                ..=(self.view.program.image.clone(), u64::MAX),
+                        )
+                        .map(|((_, address), signature)| (*address, signature.clone())),
+                )
+                .collect(),
+        );
         let program = self.view.program.clone();
         let address_width = if program
             .regions
@@ -779,7 +1032,18 @@ impl Render for ProgramPanel {
                     .read(cx)
                     .decoding
                     .contains(&program.image),
-                |toolbar| toolbar.child(gpui_kit::component::spinner::Spinner::new().small()),
+                |toolbar| {
+                    toolbar.child(
+                        div()
+                            .id("decoding-functions")
+                            .flex()
+                            .child(gpui_kit::component::spinner::Spinner::new().small())
+                            .tooltip(|window, cx| {
+                                gpui_kit::component::tooltip::Tooltip::new("Decoding functions")
+                                    .build(window, cx)
+                            }),
+                    )
+                },
             )
             .when(!self.notes.is_empty(), |toolbar| {
                 let notes = self.notes.clone();
@@ -879,6 +1143,9 @@ impl Render for ProgramPanel {
                 self.listing_selection_key = Some(selection_key);
             }
             let selected_range = self.view.navigation.current.selection.clone();
+            let cursor = self
+                .selection_anchor
+                .map_or(self.selected_address(), |(_, head)| head);
             let content_width = self.linear_width(cx);
             let scale = self.linear_scale();
             let row_height = self.linear_row_height();
@@ -889,279 +1156,608 @@ impl Render for ProgramPanel {
                 (f32::from(window.viewport_size().height) / row_height).ceil() as usize;
             let selection = self.listing_selection.clone();
             let selection_scroll = self.scroll.clone();
-            let list = uniform_list(
-                "assembly",
-                (self.view.listing.len() as usize).saturating_add(trailing_rows),
-                move |range, _, cx| {
-                    range
-                        .map(|index| {
-                            let Some(row) = listing.row(index as u64) else {
-                                return div()
-                                    .id(index)
-                                    .h(px(row_height))
-                                    .w_full()
-                                    .into_any_element();
-                            };
-                            let selection_parts = kirin_application::linear::selection_parts(
-                                &program,
-                                &row,
-                                knowledge.as_deref(),
-                                preferences.linear_comments,
-                            );
-                            let address = row.address();
-                            let byte_count = row.byte_len();
-                            let raw = matches!(&row, Row::Undefined { .. });
-                            let byte_limit = if raw { 16 } else { BYTE_PREVIEW_BYTES };
-                            let bytes = kirin_application::bytes::row(
-                                &program,
-                                address,
-                                byte_count.min(byte_limit),
-                            );
-                            let mut byte_text = bytes.hex;
-                            if byte_count > byte_limit {
-                                byte_text.push_str(" …");
-                            }
-                            let effective_name = kirin_application::symbols::name(
-                                &program,
-                                knowledge.as_deref(),
-                                address,
-                            );
-                            let inline_label = kirin_application::symbols::user_name(
-                                &program,
-                                knowledge.as_deref(),
-                                address,
-                            )
-                            .filter(|_| !matches!(&row, Row::Function { .. } | Row::Data { .. }))
-                            .filter(|_| {
-                                !program
-                                    .functions
-                                    .iter()
-                                    .any(|function| function.start == address)
-                            })
-                            .map(str::to_owned);
-                            let syntax = match &row {
-                                Row::Instruction {
-                                    mnemonic,
-                                    operands,
-                                    target,
-                                    ..
-                                } => Some(kirin_application::assembly::instruction(
-                                    &program.architecture,
-                                    mnemonic,
-                                    &kirin_application::symbols::operands(
-                                        &program,
-                                        knowledge.as_deref(),
-                                        operands,
-                                        *target,
-                                    ),
-                                    true,
-                                )),
-                                Row::Function { name, .. } => {
-                                    Some(kirin_application::assembly::label(
-                                        effective_name.unwrap_or(name),
-                                    ))
-                                }
-                                Row::Data {
-                                    label,
-                                    display,
-                                    target,
-                                    ..
-                                } => Some(kirin_application::assembly::data(
-                                    effective_name.unwrap_or(label),
-                                    &kirin_application::linear::data_text(
-                                        &program,
-                                        knowledge.as_deref(),
-                                        display,
-                                        *target,
-                                    ),
-                                )),
-                                _ => None,
-                            };
-                            let heading = matches!(&row, Row::Function { .. });
-                            let muted =
-                                matches!(&row, Row::Undefined { .. } | Row::Unmapped { .. });
-                            let reference_count = references.incoming(address).len();
-                            let show_reference_count = reference_count > 0
-                                && (heading
-                                    || !program
-                                        .functions
-                                        .iter()
-                                        .any(|function| function.start == address));
-                            let reference_view = weak.clone();
-                            let (text, _target, selectable) = match row {
-                                Row::Function { name, .. } => (format!("{name}:"), None, true),
-                                Row::Instruction {
-                                    mnemonic,
-                                    operands,
-                                    target,
-                                    ..
-                                } => (format!("{mnemonic:<10} {operands}"), target, true),
-                                Row::Data {
-                                    label,
-                                    display,
-                                    target,
-                                    ..
-                                } => (format!("{label}: {display}"), target, true),
-                                Row::Undefined { start, end } => {
-                                    let status = if bytes.unavailable == 0 {
-                                        "unclassified".to_owned()
-                                    } else {
-                                        format!(
-                                            "{} of {} bytes unavailable",
-                                            bytes.unavailable,
-                                            end - start
-                                        )
-                                    };
-                                    (format!("│{:<16}│  {status}", bytes.ascii), None, true)
-                                }
-                                Row::Unmapped { start, end } => (
-                                    format!("Unmapped to 0x{end:x} ({} bytes)", end - start),
-                                    None,
-                                    false,
-                                ),
-                            };
-                            let annotation = selection_parts[2].clone().unwrap_or_default();
-                            let view = weak.clone();
-                            let drag_view = weak.clone();
-                            let menu_view = weak.clone();
-                            let address_view = weak.clone();
+            let listing_width = f32::from(self.scroll.0.borrow().base_handle.bounds().size.width);
+            let show_arrows = preferences.linear_arrows
+                && (listing_width == 0. || listing_width >= arrows::MIN_LISTING_WIDTH);
+            let arrow_cache = self.branch_arrows.clone();
+            let content_width = if show_arrows {
+                content_width + f32::from(arrows::width(scale)) + 8. * scale
+            } else {
+                content_width
+            };
+            let row_count = (self.view.listing.len() as usize).saturating_add(trailing_rows);
+            let arrow_program = program.clone();
+            let arrow_listing = listing.clone();
+            let sticky_program = program.clone();
+            let sticky_listing = listing.clone();
+            // One row renderer for the list and the sticky function heading,
+            // which must look exactly like the heading row it stands for.
+            let render_row = std::rc::Rc::new(
+                move |index: usize,
+                      visible_arrows: &std::rc::Rc<
+                    Vec<kirin_application::branch_arrows::Arrow>,
+                >,
+                      sticky: bool,
+                      cx: &mut App|
+                      -> AnyElement {
+                    // The sticky copy paints plain text: selection runs
+                    // belong to the list's own row.
+                    let run = |order: u64,
+                               text: String,
+                               styles: Vec<(std::ops::Range<usize>, HighlightStyle)>,
+                               links: Option<crate::listing_selection::Links>,
+                               cx: &mut App|
+                     -> AnyElement {
+                        if sticky {
                             div()
-                                .id(index)
-                                .w_full()
-                                .min_w(px(content_width))
+                                .flex_shrink_0()
                                 .whitespace_nowrap()
-                                .h(px(row_height))
-                                .px_3()
-                                .font_family(cx.theme().font_family.clone())
-                                .text_size(font_size * 0.875)
+                                .child(StyledText::new(text).with_highlights(styles))
+                                .into_any_element()
+                        } else {
+                            selection
+                                .linked_text(
+                                    order,
+                                    text,
+                                    styles,
+                                    selection_scroll.clone(),
+                                    links,
+                                    cx,
+                                )
+                                .into_any_element()
+                        }
+                    };
+                    let Some(row) = listing.row(index as u64) else {
+                        return div()
+                            .id(index)
+                            .h(px(row_height))
+                            .w_full()
+                            .into_any_element();
+                    };
+                    let selection_parts = kirin_application::linear::selection_parts(
+                        &program,
+                        &row,
+                        knowledge.as_deref(),
+                        preferences.linear_comments,
+                    );
+                    let address = row.address();
+                    let byte_count = row.byte_len();
+                    let raw = matches!(&row, Row::Undefined { .. });
+                    let row_bounds = match &row {
+                        Row::Undefined { start, end } => Some((*start, *end)),
+                        _ => None,
+                    };
+                    let byte_limit = if raw { 16 } else { BYTE_PREVIEW_BYTES };
+                    let bytes = kirin_application::bytes::row(
+                        &program,
+                        address,
+                        byte_count.min(byte_limit),
+                    );
+                    let mut byte_text = bytes.hex;
+                    if byte_count > byte_limit {
+                        byte_text.push_str(" …");
+                    }
+                    let effective_name =
+                        kirin_application::symbols::name(&program, knowledge.as_deref(), address);
+                    let inline_label = kirin_application::symbols::user_name(
+                        &program,
+                        knowledge.as_deref(),
+                        address,
+                    )
+                    .filter(|_| !matches!(&row, Row::Function { .. } | Row::Data { .. }))
+                    .filter(|_| {
+                        !program
+                            .functions
+                            .iter()
+                            .any(|function| function.start == address)
+                    })
+                    .map(str::to_owned);
+                    // Branch targets inside a function get a muted
+                    // automatic label until the user names them.
+                    let auto_label = (inline_label.is_none()
+                        && matches!(&row, Row::Instruction { .. })
+                        && references.incoming(address).iter().any(|r| {
+                            matches!(
+                                r.kind,
+                                kirin_domain::program::ReferenceKind::Branch
+                                    | kirin_domain::program::ReferenceKind::ConditionalBranch
+                            )
+                        })
+                        && program
+                            .function_at(address)
+                            .is_some_and(|f| f.start != address))
+                    .then(|| kirin_application::symbols::local_label(address));
+                    let syntax = match &row {
+                        Row::Instruction {
+                            mnemonic,
+                            operands,
+                            target,
+                            ..
+                        } => Some(kirin_application::assembly::instruction(
+                            &program.architecture,
+                            mnemonic,
+                            &kirin_application::symbols::operands(
+                                &program,
+                                knowledge.as_deref(),
+                                operands,
+                                *target,
+                            ),
+                            true,
+                        )),
+                        Row::Function { name, .. } => Some(kirin_application::assembly::label(
+                            effective_name.unwrap_or(name),
+                        )),
+                        Row::Data {
+                            label,
+                            display,
+                            target,
+                            ..
+                        } => Some(kirin_application::assembly::data(
+                            effective_name.unwrap_or(label),
+                            &kirin_application::linear::data_text(
+                                &program,
+                                knowledge.as_deref(),
+                                display,
+                                *target,
+                            ),
+                        )),
+                        Row::Field {
+                            path,
+                            type_text,
+                            value,
+                            target,
+                            ..
+                        } if !path.is_empty() => {
+                            let display = if value.is_empty() {
+                                type_text.clone()
+                            } else {
+                                format!("{type_text} {value}")
+                            };
+                            Some(kirin_application::assembly::data(
+                                path,
+                                &kirin_application::linear::data_text(
+                                    &program,
+                                    knowledge.as_deref(),
+                                    &display,
+                                    *target,
+                                ),
+                            ))
+                        }
+                        // Bytes no field covers: the type and bytes, muted.
+                        Row::Field {
+                            type_text, value, ..
+                        } => Some(kirin_application::assembly::instruction(
+                            "", type_text, value, false,
+                        )),
+                        _ => None,
+                    };
+                    let heading = matches!(&row, Row::Function { .. });
+                    let data_target = match &row {
+                        Row::Data { target, .. } | Row::Field { target, .. } => *target,
+                        _ => None,
+                    };
+                    // Fields sit one level in from their item's heading.
+                    let field_depth = match &row {
+                        Row::Field { depth, .. } => depth.saturating_add(1),
+                        _ => 0,
+                    };
+                    let gutter = show_arrows.then(|| {
+                        arrows::cell(
+                            visible_arrows,
+                            &row,
+                            cursor,
+                            index as f32 * row_height,
+                            scale,
+                            weak.clone(),
+                            cx,
+                        )
+                    });
+                    let heading_facts = heading
+                        .then(|| {
+                            program
+                                .functions
+                                .binary_search_by_key(&address, |f| f.start)
+                                .ok()
+                        })
+                        .flatten()
+                        .map(|index| {
+                            let function = &program.functions[index];
+                            let mut facts = kirin_application::linear::size_text(
+                                function.end.saturating_sub(function.start),
+                            );
+                            if let Some(signature) = signatures.get(&function.start) {
+                                facts = format!("{signature} · {facts}");
+                            }
+                            if function.noreturn {
+                                facts.push_str(" · does not return");
+                            }
+                            facts
+                        });
+                    let muted = matches!(
+                        &row,
+                        Row::Undefined { .. }
+                            | Row::Unmapped { .. }
+                            | Row::Gap { .. }
+                            | Row::Padding { .. }
+                    ) || matches!(&row, Row::Field { path, .. } if path.is_empty());
+                    // Long unclassified runs: a heading, and collapsed filler.
+                    // Their label sits in the byte column, level with the hex
+                    // of the lines around them.
+                    let span = match &row {
+                        Row::Gap { start, end } => Some((
+                            *start..*end,
+                            kirin_application::linear::gap_text(*start, *end),
+                        )),
+                        Row::Region {
+                            start,
+                            end,
+                            name,
+                            permissions,
+                        } => Some((
+                            *start..*end,
+                            kirin_application::linear::region_text(name, permissions, *start, *end),
+                        )),
+                        Row::Padding { start, end, fill } => Some((
+                            *start..*end,
+                            format!(
+                                "▸ {}",
+                                kirin_application::linear::padding_text(*start, *end, fill)
+                            ),
+                        )),
+                        _ => None,
+                    };
+                    let region = matches!(&row, Row::Region { .. });
+                    // Run and region headings: no bytes; a click selects
+                    // their whole range.
+                    let gap = region || matches!(&row, Row::Gap { .. });
+                    // The last row of a function or headed run closes its
+                    // section with a border, unless the next row is a heading
+                    // whose own top border already separates them.
+                    let closes = !sticky
+                        && !matches!(
+                            &row,
+                            Row::Function { .. } | Row::Gap { .. } | Row::Region { .. }
+                        )
+                        && !matches!(
+                            listing.row(index as u64 + 1),
+                            Some(Row::Function { .. } | Row::Gap { .. } | Row::Region { .. })
+                        )
+                        && kirin_application::sticky::section(&program, &listing, address)
+                            .is_some_and(|(_, end)| {
+                                address.saturating_add(byte_count.max(1)) >= end
+                            });
+                    // Collapsed padding stands for all its bytes.
+                    let padding_selected = match &row {
+                        Row::Padding { start, end, .. } => match selected_range.byte_ranges() {
+                            Some(ranges) => ranges.iter().any(|r| r.start < *end && *start < r.end),
+                            None => {
+                                (*start..*end).contains(&selected_range.location().virtual_address)
+                            }
+                        },
+                        _ => false,
+                    };
+                    let reference_count = match &row {
+                        Row::Data { .. } => references.incoming_item(&program, address).len(),
+                        _ => references.incoming(address).len(),
+                    };
+                    let show_reference_count = reference_count > 0
+                        && (heading
+                            || !program
+                                .functions
+                                .iter()
+                                .any(|function| function.start == address));
+                    let reference_view = weak.clone();
+                    let field_path = match &row {
+                        Row::Field { path, .. } if !path.is_empty() => Some(path.clone()),
+                        _ => None,
+                    };
+                    let (text, _target, selectable) = match row {
+                        Row::Function { name, .. } => (format!("{name}:"), None, true),
+                        Row::Instruction {
+                            mnemonic,
+                            operands,
+                            target,
+                            ..
+                        } => (format!("{mnemonic:<10} {operands}"), target, true),
+                        Row::Data {
+                            label,
+                            display,
+                            target,
+                            ..
+                        } => (format!("{label}: {display}"), target, true),
+                        Row::Undefined { start, end } => {
+                            let status = if bytes.unavailable == 0 {
+                                String::new()
+                            } else {
+                                format!(
+                                    "{} of {} bytes unavailable",
+                                    bytes.unavailable,
+                                    end - start
+                                )
+                            };
+                            (status, None, true)
+                        }
+                        Row::Unmapped { start, end } => (
+                            format!("Unmapped to 0x{end:x} ({} bytes)", end - start),
+                            None,
+                            false,
+                        ),
+                        Row::Gap { .. } | Row::Region { .. } => (String::new(), None, false),
+                        Row::Padding { .. } => (String::new(), None, true),
+                        Row::Field {
+                            path,
+                            type_text,
+                            value,
+                            target,
+                            ..
+                        } => (format!("{path}: {type_text} {value}"), target, true),
+                    };
+                    let annotation = selection_parts[2].clone().unwrap_or_default();
+                    let cells = row_bounds.map(|(start, end)| raw_row::Cells {
+                        program: &program,
+                        start,
+                        end,
+                        selection: &selected_range,
+                        cursor,
+                        view: weak.clone(),
+                    });
+                    let run_range = span.as_ref().map(|(range, _)| range.clone());
+                    let view = weak.clone();
+                    let drag_view = weak.clone();
+                    let menu_view = weak.clone();
+                    let address_view = weak.clone();
+                    div()
+                        .id(index)
+                        .w_full()
+                        .min_w(px(content_width))
+                        .whitespace_nowrap()
+                        .h(px(row_height))
+                        // Spacing scales with the zoom like the text, so
+                        // columns keep their proportions (and Ctrl+wheel its
+                        // horizontal anchor).
+                        .px(px(12. * scale))
+                        .font_family(cx.theme().font_family.clone())
+                        .text_size(font_size * 0.875)
+                        .flex()
+                        .items_center()
+                        .gap(px(6. * scale))
+                        .when(muted, |row| row.text_color(cx.theme().muted_foreground))
+                        .when(gap && !region, |row| {
+                            // Opaque, so it can pin over the rows like a
+                            // function heading.
+                            row.bg(cx.theme().background)
+                                .border_t_1()
+                                .border_color(cx.theme().border.opacity(0.6))
+                        })
+                        // A region boundary is the strongest break: a heavier
+                        // coloured rule and coloured text, with no band, so it
+                        // reads apart from function headings' grey band and
+                        // from the selection fill.
+                        .when(region, |row| {
+                            row.bg(cx.theme().background)
+                                .text_color(cx.theme().info)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .border_t_2()
+                                .border_color(cx.theme().info)
+                        })
+                        .when(closes, |row| {
+                            // Match the section's heading border.
+                            let color = if program.function_at(address).is_some() {
+                                cx.theme().border
+                            } else {
+                                cx.theme().border.opacity(0.6)
+                            };
+                            row.border_b_1().border_color(color)
+                        })
+                        .when(heading, |row| {
+                            row.font_weight(FontWeight::SEMIBOLD)
+                                .bg(cx.theme().secondary)
+                                .border_t_1()
+                                .border_color(cx.theme().border)
+                        })
+                        .when(
+                            selectable
+                                && !heading
+                                && !raw
+                                && (selected_range.contains(address) || padding_selected),
+                            |row| row.bg(cx.theme().selection),
+                        )
+                        .when_some(gutter, |line, gutter| line.child(gutter))
+                        .child(
+                            div()
+                                .font_family("Noto Sans Mono")
+                                .w(px(address_width * scale))
+                                .flex_shrink_0()
+                                .relative()
+                                .text_color(cx.theme().muted_foreground.opacity(0.65))
+                                .child(format!("{address:08x}"))
+                                .on_mouse_down(MouseButton::Left, move |event, window, cx| {
+                                    if event.click_count == 2 && selectable {
+                                        let _ = address_view.update(cx, |panel, cx| {
+                                            panel.follow_at(address, window, cx)
+                                        });
+                                        cx.stop_propagation();
+                                    }
+                                }),
+                        )
+                        .when(preferences.linear_bytes || raw || span.is_some(), |row| {
+                            let wide = raw || span.is_some();
+                            row.child(
+                                div()
+                                    .font_family("Noto Sans Mono")
+                                    .w(px(if wide { 360. } else { BYTE_PREVIEW_WIDTH } * scale))
+                                    .flex_shrink_0()
+                                    .text_size(font_size * 0.75)
+                                    .text_color(if region {
+                                        cx.theme().info
+                                    } else {
+                                        cx.theme().muted_foreground
+                                    })
+                                    .map(|column| match (&cells, &span) {
+                                        (Some(cells), _) => {
+                                            column.child(cells.hex(px(360. * scale), cx))
+                                        }
+                                        (None, Some((_, label))) => column.child(label.clone()),
+                                        (None, None) => column.child(if heading {
+                                            "FUNCTION".to_owned()
+                                        } else {
+                                            byte_text
+                                        }),
+                                    }),
+                            )
+                        })
+                        .child(
+                            div()
+                                .font_family("Noto Sans Mono")
+                                .min_w_0()
+                                .flex_1()
                                 .flex()
                                 .items_center()
-                                .gap(px(6.))
-                                .when(muted, |row| row.text_color(cx.theme().muted_foreground))
-                                .when(heading, |row| {
-                                    row.font_weight(FontWeight::SEMIBOLD)
-                                        .bg(cx.theme().secondary)
-                                        .border_t_1()
-                                        .border_color(cx.theme().border)
+                                .gap_4()
+                                // Nested fields indent under their record.
+                                .when(field_depth > 0, |body| {
+                                    body.pl(px(f32::from(field_depth) * 16. * scale))
                                 })
-                                .when(
-                                    selectable && !heading && selected_range.contains(address),
-                                    |row| row.bg(cx.theme().selection),
-                                )
-                                .child(
-                                    div()
-                                        .font_family("Noto Sans Mono")
-                                        .w(px(address_width * scale))
-                                        .flex_shrink_0()
-                                        .text_color(cx.theme().muted_foreground.opacity(0.65))
-                                        .child(format!("{address:08x}"))
-                                        .on_mouse_down(
-                                            MouseButton::Left,
-                                            move |event, window, cx| {
-                                                if event.click_count == 2 && selectable {
-                                                    let _ = address_view.update(cx, |panel, cx| {
-                                                        panel.follow_at(address, window, cx)
+                                .when_some(cells.as_ref(), |body, cells| {
+                                    body.child(cells.text(px(8. * scale), cx))
+                                })
+                                .when_some(inline_label, |body, label| {
+                                    let line = kirin_application::assembly::label(&label);
+                                    let styles = crate::assembly_style::highlights(&line, cx);
+                                    body.child(run(
+                                        index as u64 * 3,
+                                        selection_parts[0].clone().unwrap_or(line.text),
+                                        styles,
+                                        None,
+                                        cx,
+                                    ))
+                                })
+                                .child({
+                                    let links = syntax.as_ref().and_then(|line| {
+                                        if heading {
+                                            return None;
+                                        }
+                                        let ranges = if let Some(target) = data_target {
+                                            kirin_application::symbols::data_reference_ranges(
+                                                &program, line, target,
+                                            )
+                                        } else {
+                                            let instruction = program
+                                                .instructions
+                                                .binary_search_by_key(&address, |instruction| {
+                                                    instruction.address
+                                                })
+                                                .ok()
+                                                .map(|index| &program.instructions[index])?;
+                                            kirin_application::symbols::reference_ranges(
+                                                &program,
+                                                knowledge.as_deref(),
+                                                instruction,
+                                                line,
+                                            )
+                                        };
+                                        if ranges.is_empty() {
+                                            return None;
+                                        }
+                                        let view = weak.clone();
+                                        let hover_view = weak.clone();
+                                        Some(crate::listing_selection::Links {
+                                            hover: Some(std::rc::Rc::new(
+                                                move |target, rect: Bounds<Pixels>, window, cx| {
+                                                    let _ = hover_view.update(cx, |panel, cx| {
+                                                        panel.hover(
+                                                            Some((
+                                                                target,
+                                                                hover::Kind::Target,
+                                                                Some(rect),
+                                                                point(rect.left(), rect.bottom()),
+                                                            )),
+                                                            window,
+                                                            cx,
+                                                        )
                                                     });
-                                                    cx.stop_propagation();
-                                                }
-                                            },
-                                        ),
-                                )
-                                .when(preferences.linear_bytes || raw, |row| {
-                                    row.child(
-                                        div()
-                                            .font_family("Noto Sans Mono")
-                                            .w(px(
-                                                if raw { 360. } else { BYTE_PREVIEW_WIDTH } * scale
-                                            ))
-                                            .flex_shrink_0()
-                                            .text_size(font_size * 0.75)
-                                            .text_color(cx.theme().muted_foreground)
-                                            .child(if heading {
-                                                "FUNCTION".to_owned()
-                                            } else {
-                                                byte_text
+                                                },
+                                            )),
+                                            ranges,
+                                            follow: std::rc::Rc::new(move |target, window, cx| {
+                                                let _ = view.update(cx, |panel, cx| {
+                                                    window.focus(&panel.focus, cx);
+                                                    panel.navigate(target, cx);
+                                                });
                                             }),
-                                    )
-                                })
-                                .child(
-                                    div()
-                                        .font_family("Noto Sans Mono")
-                                        .min_w_0()
-                                        .flex_1()
-                                        .flex()
-                                        .gap_4()
-                                        .when_some(inline_label, |body, label| {
-                                            let line = kirin_application::assembly::label(&label);
+                                        })
+                                    });
+                                    let (text, styles) = match syntax {
+                                        Some(line) => {
                                             let styles =
                                                 crate::assembly_style::highlights(&line, cx);
-                                            body.child(selection.text(
-                                                index as u64 * 3,
-                                                selection_parts[0].clone().unwrap_or(line.text),
-                                                styles,
-                                                selection_scroll.clone(),
-                                                cx,
-                                            ))
-                                        })
-                                        .child({
-                                            let links = syntax.as_ref().and_then(|line| {
-                                                let instruction = program
-                                                    .instructions
-                                                    .binary_search_by_key(&address, |instruction| {
-                                                        instruction.address
+                                            (line.text, styles)
+                                        }
+                                        None => (text, vec![]),
+                                    };
+                                    run(
+                                        index as u64 * 3 + 1,
+                                        selection_parts[1].clone().unwrap_or(text),
+                                        styles,
+                                        links,
+                                        cx,
+                                    )
+                                })
+                                .when_some(auto_label, |body, label| {
+                                    body.child(
+                                        div()
+                                            .flex_shrink_0()
+                                            .text_color(cx.theme().muted_foreground.opacity(0.8))
+                                            .child(format!("◂ {label}")),
+                                    )
+                                })
+                                .when_some(heading_facts, |body, facts| {
+                                    body.child(
+                                        div()
+                                            .flex_shrink_0()
+                                            .text_size(font_size * 0.85)
+                                            .text_color(cx.theme().muted_foreground)
+                                            .child(facts),
+                                    )
+                                })
+                                .when(show_reference_count, |body| {
+                                    let hover_view = weak.clone();
+                                    body.child(
+                                        div()
+                                            .id(("listing-xrefs-hover", index))
+                                            .flex_shrink_0()
+                                            .on_hover(move |hovered, window, cx| {
+                                                let item = hovered.then(|| {
+                                                    let at = window.mouse_position();
+                                                    (
+                                                        address,
+                                                        hover::Kind::References,
+                                                        None,
+                                                        point(at.x, at.y + px(12.)),
+                                                    )
+                                                });
+                                                let _ = hover_view.update(cx, |panel, cx| {
+                                                    panel.hover(item, window, cx)
+                                                });
+                                            })
+                                            // A ghost button drawn at the
+                                            // listing's zoom: the kit's
+                                            // buttons have a fixed size.
+                                            .child(
+                                                div()
+                                                    .id(("listing-xrefs", index))
+                                                    .px(px(6. * scale))
+                                                    .py(px(scale))
+                                                    .rounded(px(4. * scale))
+                                                    .font_family(cx.theme().font_family.clone())
+                                                    .font_weight(FontWeight::NORMAL)
+                                                    .text_size(font_size * 0.75)
+                                                    .text_color(cx.theme().foreground)
+                                                    .cursor_pointer()
+                                                    .hover(|label| {
+                                                        label.bg(cx.theme().secondary_hover)
                                                     })
-                                                    .ok()
-                                                    .map(|index| &program.instructions[index])?;
-                                                if heading {
-                                                    return None;
-                                                }
-                                                let ranges =
-                                                    kirin_application::symbols::reference_ranges(
-                                                        &program,
-                                                        knowledge.as_deref(),
-                                                        instruction,
-                                                        line,
-                                                    );
-                                                if ranges.is_empty() {
-                                                    return None;
-                                                }
-                                                let view = weak.clone();
-                                                Some(crate::listing_selection::Links {
-                                                    ranges,
-                                                    follow: std::rc::Rc::new(
-                                                        move |target, window, cx| {
-                                                            let _ = view.update(cx, |panel, cx| {
-                                                                window.focus(&panel.focus, cx);
-                                                                panel.navigate(target, cx);
-                                                            });
-                                                        },
-                                                    ),
-                                                })
-                                            });
-                                            let (text, styles) = match syntax {
-                                                Some(line) => {
-                                                    let styles = crate::assembly_style::highlights(
-                                                        &line, cx,
-                                                    );
-                                                    (line.text, styles)
-                                                }
-                                                None => (text, vec![]),
-                                            };
-                                            selection.linked_text(
-                                                index as u64 * 3 + 1,
-                                                selection_parts[1].clone().unwrap_or(text),
-                                                styles,
-                                                selection_scroll.clone(),
-                                                links,
-                                                cx,
-                                            )
-                                        })
-                                        .when(show_reference_count, |body| {
-                                            body.child(
-                                                Button::new(("listing-xrefs", index))
-                                                    .xsmall()
-                                                    .ghost()
-                                                    .label(format!("Xrefs ({reference_count})"))
+                                                    .child(format!("Xrefs ({reference_count})"))
                                                     .on_click(move |_, window, cx| {
                                                         let _ = reference_view.update(
                                                             cx,
@@ -1172,82 +1768,120 @@ impl Render for ProgramPanel {
                                                             },
                                                         );
                                                     }),
-                                            )
-                                        })
-                                        .when(!annotation.is_empty(), |body| {
-                                            body.child(
-                                                div()
-                                                    .flex_shrink_0()
-                                                    .font_weight(FontWeight::NORMAL)
-                                                    .text_color(cx.theme().muted_foreground)
-                                                    .child(
-                                                        selection.text(
-                                                            index as u64 * 3 + 2,
-                                                            selection_parts[2]
-                                                                .clone()
-                                                                .unwrap_or(annotation),
-                                                            vec![],
-                                                            selection_scroll.clone(),
-                                                            cx,
-                                                        ),
-                                                    ),
-                                            )
-                                        }),
-                                )
-                                .on_mouse_down(MouseButton::Left, move |event, window, cx| {
-                                    if heading {
-                                        let _ = view.update(cx, |this, cx| {
-                                            window.focus(&this.focus, cx);
-                                            this.select_function(address, cx);
-                                        });
-                                        return;
-                                    }
-                                    if !selectable {
-                                        return;
-                                    }
-                                    let _ = view.update(cx, |this, cx| {
-                                        window.focus(&this.focus, cx);
-                                        this.begin_row_drag(event.position, window, cx);
-                                        if event.modifiers.shift {
-                                            this.extend_selection(address, cx);
-                                        } else {
-                                            this.select_address(address, cx);
-                                        }
-                                    });
-                                })
-                                .on_mouse_move(move |event, _, cx| {
-                                    let _ = drag_view.update(cx, |this, cx| {
-                                        if event.pressed_button != Some(MouseButton::Left) {
-                                            this.row_drag = None;
-                                            return;
-                                        }
-                                        if selectable
-                                            && this.row_drag.is_some_and(|start| {
-                                                (event.position.y - start.y).abs() > px(3.)
-                                            })
-                                            && this
-                                                .selection_anchor
-                                                .is_none_or(|(_, head)| head != address)
-                                        {
-                                            this.extend_selection(address, cx);
-                                        }
-                                    });
-                                })
-                                .context_menu(move |menu, window, cx| {
-                                    crate::program_menu::build(
-                                        &menu_view, address, menu, window, cx,
+                                            ),
                                     )
                                 })
-                                .into_any_element()
+                                .when(!annotation.is_empty(), |body| {
+                                    body.child(
+                                        div()
+                                            .flex_shrink_0()
+                                            .font_weight(FontWeight::NORMAL)
+                                            .text_color(cx.theme().muted_foreground)
+                                            .child(run(
+                                                index as u64 * 3 + 2,
+                                                selection_parts[2].clone().unwrap_or(annotation),
+                                                vec![],
+                                                None,
+                                                cx,
+                                            )),
+                                    )
+                                }),
+                        )
+                        .on_mouse_down(MouseButton::Left, move |event, window, cx| {
+                            if heading {
+                                let _ = view.update(cx, |this, cx| {
+                                    window.focus(&this.focus, cx);
+                                    this.select_function(address, cx);
+                                });
+                                cx.stop_propagation();
+                                return;
+                            }
+                            // A run heading selects the run; padding selects
+                            // its bytes and expands on a double-click.
+                            if let Some(range) = run_range.clone()
+                                && (gap || !event.modifiers.shift)
+                            {
+                                let _ = view.update(cx, |this, cx| {
+                                    window.focus(&this.focus, cx);
+                                    if event.click_count == 2 && !gap {
+                                        this.toggle_padding(address, cx);
+                                    } else {
+                                        if !gap {
+                                            this.begin_row_drag(event.position, window, cx);
+                                        }
+                                        this.select_span(range, cx);
+                                    }
+                                });
+                                cx.stop_propagation();
+                                return;
+                            }
+                            if !selectable {
+                                return;
+                            }
+                            let _ = view.update(cx, |this, cx| {
+                                window.focus(&this.focus, cx);
+                                this.begin_row_drag(event.position, window, cx);
+                                if event.modifiers.shift {
+                                    this.extend_selection(address, cx);
+                                } else {
+                                    this.select_address(address, cx);
+                                }
+                            });
                         })
-                        .collect::<Vec<_>>()
+                        .on_mouse_move(move |event, _, cx| {
+                            let _ = drag_view.update(cx, |this, cx| {
+                                if event.pressed_button != Some(MouseButton::Left) {
+                                    this.row_drag = None;
+                                    return;
+                                }
+                                if selectable
+                                    && this.row_drag.is_some_and(|start| {
+                                        (event.position.y - start.y).abs() > px(3.)
+                                    })
+                                    && this
+                                        .selection_anchor
+                                        .is_none_or(|(_, head)| head != address)
+                                {
+                                    this.extend_selection(address, cx);
+                                }
+                            });
+                        })
+                        .context_menu(move |menu, window, cx| {
+                            let menu =
+                                crate::program_menu::build(&menu_view, address, menu, window, cx);
+                            crate::program_menu::field_items(
+                                &menu_view,
+                                address,
+                                field_path.as_deref(),
+                                menu,
+                                cx,
+                            )
+                        })
+                        .into_any_element()
                 },
-            )
+            );
+            let list_row = render_row.clone();
+            let list = uniform_list("assembly", row_count, move |range, _, cx| {
+                let visible_arrows = std::rc::Rc::new(if show_arrows {
+                    arrows::visible(&arrow_cache, &arrow_program, &arrow_listing, &range)
+                } else {
+                    vec![]
+                });
+                range
+                    .map(|index| list_row(index, &visible_arrows, false, cx))
+                    .collect::<Vec<_>>()
+            })
             .track_scroll(&self.scroll)
             .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
+            .with_decoration(sticky::Heading {
+                program: sticky_program,
+                listing: sticky_listing,
+                render: render_row.clone(),
+            })
             .size_full();
             let view = cx.entity().downgrade();
             let bounds_view = view.clone();
+            let zoom_view = view.clone();
             let minimap = self.render_linear_minimap(cx);
             div()
                 .relative()
@@ -1266,7 +1900,30 @@ impl Render for ProgramPanel {
                                     let _ = bounds_view
                                         .update(cx, |this, _| this.linear_bounds = bounds);
                                 },
-                                |_, _, _, _| {},
+                                move |bounds, _, window, _| {
+                                    // Ctrl+wheel zooms about the pointer. Capture
+                                    // phase, before the list scrolls.
+                                    window.on_mouse_event(
+                                        move |event: &ScrollEvent, phase, _, cx| {
+                                            if phase != DispatchPhase::Capture
+                                                || !event.modifiers.control
+                                                || !bounds.contains(&event.position)
+                                            {
+                                                return;
+                                            }
+                                            let delta = event.delta.pixel_delta(px(24.));
+                                            let factor = (f32::from(delta.y) * 0.002).exp();
+                                            let anchor = point(
+                                                f32::from(event.position.x - bounds.left()),
+                                                f32::from(event.position.y - bounds.top()),
+                                            );
+                                            let _ = zoom_view.update(cx, |this, cx| {
+                                                this.zoom_by(Some(factor), Some(anchor), cx)
+                                            });
+                                            cx.stop_propagation();
+                                        },
+                                    );
+                                },
                             )
                             .absolute()
                             .size_full(),
@@ -1329,7 +1986,7 @@ impl Render for ProgramPanel {
                                                         .current
                                                         .viewport
                                                         .linear_top = this.selected_address();
-                                                    this.restore_scroll();
+                                                    this.reveal_top();
                                                     panel_hub::notify_session(cx);
                                                 }
                                                 cx.notify();
@@ -1350,6 +2007,8 @@ impl Render for ProgramPanel {
         };
         div()
             .key_context("Program")
+            .child(hover::listeners(cx.entity().downgrade()))
+            .children(self.hover_card(cx))
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _, _, _| this.row_drag = None),
@@ -1361,6 +2020,7 @@ impl Render for ProgramPanel {
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.zoom(true, cx)))
             .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.zoom(false, cx)))
+            .on_action(cx.listener(|this, _: &ResetZoom, _, cx| this.zoom_by(None, None, cx)))
             .on_action(cx.listener(|this, _: &CopySelection, window, cx| {
                 let knowledge = crate::knowledge_ui::snapshot(&this.view.program.image, cx);
                 let comments = this.listing_selection_key.as_ref().is_none_or(|key| key.3);
@@ -1373,7 +2033,7 @@ impl Render for ProgramPanel {
                         return;
                     }
                     Err(()) => {
-                        window.push_notification("Selection is too large to copy. Select at most 4,096 listing rows and 1 MiB of text.", cx);
+                        crate::alerts::toast(window, crate::alerts::Tone::Warning, "Selection is too large to copy. Select at most 4,096 listing rows and 1 MiB of text.", cx);
                         return;
                     }
                     _ => {}
@@ -1399,7 +2059,7 @@ impl Render for ProgramPanel {
                 if let Some(text) = text {
                     cx.write_to_clipboard(ClipboardItem::new_string(text));
                 } else if this.view.navigation.current.selection.is_range() {
-                    window.push_notification("Selection is too large to copy. Select at most 4,096 listing rows and 1 MiB of text.", cx);
+                    crate::alerts::toast(window, crate::alerts::Tone::Warning, "Selection is too large to copy. Select at most 4,096 listing rows and 1 MiB of text.", cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &crate::commands::InvokeCommand, _, cx| {
@@ -1408,10 +2068,19 @@ impl Render for ProgramPanel {
                 this.publish(true, cx);
                 cx.propagate();
             }))
-            .on_action(cx.listener(|this, _: &ExtendNext, _, cx| this.extend_step(true, cx)))
-            .on_action(cx.listener(|this, _: &ExtendPrevious, _, cx| this.extend_step(false, cx)))
-            .on_action(cx.listener(|this, _: &NextInstruction, _, cx| this.step(1, cx)))
-            .on_action(cx.listener(|this, _: &PreviousInstruction, _, cx| this.step(-1, cx)))
+            .on_action(cx.listener(|this, action: &MoveCursor, window, cx| {
+                this.move_cursor(action, window.modifiers().shift, cx)
+            }))
+            .on_action(cx.listener(|this, _: &Escape, _, cx| {
+                if this.view.navigation.current.selection.is_range() {
+                    let cursor = this
+                        .selection_anchor
+                        .map_or(this.selected_address(), |(_, head)| head);
+                    this.select_address(cursor, cx);
+                } else {
+                    this.history(true, cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &FollowEdge, _, cx| {
                 let target = this
                     .view
@@ -1447,8 +2116,15 @@ impl Render for ProgramPanel {
     }
 }
 
-fn linear_row_height_for_scale(scale: f32) -> f32 {
-    (24. * scale).round().max(1.)
+/// The height GPUI lays a listing row out at: 24px times the zoom, on whole
+/// device pixels (rounded half toward zero, as GPUI snaps explicit sizes).
+/// At a fractional display scale such as 125%, a whole logical pixel count
+/// is not a whole device pixel count: requesting 29px lays out 28.8px rows,
+/// and converting offsets with 29 drifts by 0.2px per row, thousands of
+/// pixels deep in a listing.
+fn linear_row_height_for_scale(scale: f32, device_scale: f32) -> f32 {
+    let device = (24. * scale * device_scale - 0.5).ceil().max(1.);
+    device / device_scale
 }
 
 /// Return the current top, next top, and selection edge in pixel-aligned rows.
@@ -1480,11 +2156,41 @@ fn linear_drag_rows(
 mod drag_scroll_tests {
     use super::{linear_drag_rows, linear_row_height_for_scale};
 
+    /// GPUI's snapping of an explicit logical length to device pixels.
+    fn laid_out(logical: f32, device_scale: f32) -> f32 {
+        ((logical * device_scale).abs() - 0.5).ceil() / device_scale
+    }
+
+    #[test]
+    fn row_heights_match_the_device_pixel_layout() {
+        for device_scale in [1., 1.25, 1.5, 1.75, 2., 2.25] {
+            let mut zoom = 0.6f32;
+            while zoom <= 3. {
+                let height = linear_row_height_for_scale(zoom, device_scale);
+                // GPUI lays the requested height out unchanged, so pixel to
+                // row conversions agree with the list arbitrarily deep.
+                assert_eq!(
+                    laid_out(height, device_scale),
+                    height,
+                    "{zoom} @ {device_scale}"
+                );
+                let device = height * device_scale;
+                assert!(
+                    (device - device.round()).abs() < 1e-3,
+                    "{zoom} @ {device_scale}"
+                );
+                zoom += 0.01;
+            }
+        }
+        // 125% display, 120% zoom: 36 device pixels, 28.8 logical, not 29.
+        assert!((linear_row_height_for_scale(1.2, 1.25) - 28.8).abs() < 1e-4);
+    }
+
     #[test]
     fn zoomed_deep_listing_moves_in_the_drag_direction() {
         // 120% zoom requests 28.8px, but the list lays out rows at 29px.
         // Dividing by 28.8 would turn an upward drag into a forward jump.
-        let row_height = linear_row_height_for_scale(1.2);
+        let row_height = linear_row_height_for_scale(1.2, 1.);
         assert_eq!(row_height, 29.);
         let offset = 5_000. * row_height + 10.;
         let (top, next, edge) = linear_drag_rows(offset, row_height, 580., 10_000, true);

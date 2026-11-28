@@ -1,0 +1,631 @@
+//! The engine reads a raw image through an ELF container generated from its
+//! interpretation, so Kuna's ordinary object loader sees what the user chose:
+//! one segment per region with its permissions, zero-filled memory, parts of
+//! the file left out or mapped twice, and the entry's instruction set as a
+//! mapping hint rather than a mode painted over the whole image. That is what
+//! lets discovery follow ARM/Thumb interworking, bound function extents and
+//! keep strings in data regions, on every architecture the catalog offers.
+//!
+//! Containers are derived data, keyed by the raw image's identity (which
+//! covers the source hash and every setting) and rebuilt when missing.
+use crate::{Cancellation, Error, Result};
+use kirin_domain::raw_image::{RawImage, RawRegion};
+use std::{
+    ffi::OsString,
+    io::Write,
+    path::{Path, PathBuf},
+};
+
+/// What Kuna is asked to read for a program, and the flags that go with it.
+pub(crate) struct Input {
+    pub path: PathBuf,
+    pub args: Vec<OsString>,
+}
+
+impl Input {
+    pub fn args(&self) -> impl Iterator<Item = &std::ffi::OsStr> {
+        self.args.iter().map(OsString::as_os_str)
+    }
+}
+
+/// The engine input for `program`, loaded from `source`. Objects are read as
+/// they are; a raw image is read through its container.
+pub(crate) fn input(
+    source: &Path,
+    program: &kirin_domain::program::Program,
+    cancel: &Cancellation,
+) -> Result<Input> {
+    match &program.raw_image {
+        None => Ok(Input {
+            path: source.into(),
+            args: vec![],
+        }),
+        Some(raw) => raw_input(source, raw, &program.image, cancel),
+    }
+}
+
+pub(crate) fn raw_input(
+    source: &Path,
+    raw: &RawImage,
+    image: &str,
+    cancel: &Cancellation,
+) -> Result<Input> {
+    let (target, _) = raw
+        .target_settings()
+        .map_err(|e| Error::Unsupported(e.into()))?;
+    let length = std::fs::metadata(source)?.len();
+    raw.validate(length)
+        .map_err(|e| Error::Unsupported(e.into()))?;
+    let plan = Plan::new(raw, length)?;
+    let hash = image
+        .strip_prefix("sha256:")
+        .filter(|hash| hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+        .ok_or_else(|| Error::Protocol("Invalid raw image identity".into()))?;
+    let directory = directory();
+    let path = directory.join(format!("{hash}.elf"));
+    if !plan.matches(&path) {
+        let source = crate::source::verified(source, &raw.source_identity, cancel)?;
+        std::fs::create_dir_all(&directory)?;
+        let mut file = tempfile::NamedTempFile::new_in(&directory)?;
+        {
+            let mut out = std::io::BufWriter::new(file.as_file_mut());
+            plan.write(&source.bytes, &mut out)?;
+            out.flush()?;
+        }
+        if cancel.is_cancelled() {
+            return Err(Error::Cancelled);
+        }
+        // Identical content under the same name, so a concurrent writer is harmless.
+        file.persist(&path).map_err(|e| Error::Io(e.error))?;
+    }
+    Ok(Input {
+        path,
+        args: vec!["--target".into(), target.into()],
+    })
+}
+
+fn directory() -> PathBuf {
+    if let Some(path) = std::env::var_os("KIRIN_ENGINE_INPUTS") {
+        return path.into();
+    }
+    std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("LOCALAPPDATA").map(PathBuf::from))
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))
+        .unwrap_or_else(std::env::temp_dir)
+        .join("kirin/engine-inputs-v1")
+}
+
+/// ELF machine values Kuna's loader recognizes for a catalog processor. Any
+/// other processor is still loaded under the explicit `--target` language.
+fn machine(target: &str, wide: bool) -> (u16, u32) {
+    let processor = target.split(':').next().unwrap_or_default();
+    match processor {
+        "x86" if wide => (62, 0),
+        "x86" => (3, 0),
+        // EABI version 5, as toolchains emit; without it Kuna assumes an older ABI.
+        "ARM" => (40, 0x0500_0000),
+        "AARCH64" => (183, 0),
+        "MIPS" => (8, 0),
+        "PowerPC" if wide => (21, 0),
+        "PowerPC" => (20, 0),
+        "RISCV" => (243, 0),
+        "sparc" if wide => (43, 0),
+        "sparc" => (2, 0),
+        "68000" => (4, 0),
+        "SuperH" | "SuperH4" => (42, 0),
+        "Xtensa" => (94, 0),
+        "TI_MSP430" | "TI_MSP430X" => (105, 0),
+        "Loongarch" => (258, 0),
+        _ => (0, 0),
+    }
+}
+
+/// A container's layout, computed without reading the source.
+struct Plan {
+    wide: bool,
+    big: bool,
+    machine: u16,
+    flags: u32,
+    entry: u64,
+    segments: Vec<Segment>,
+    sections: Vec<Section>,
+    symbols: Vec<Symbol>,
+    names: Vec<u8>,
+    strings: Vec<u8>,
+    tables: u64,
+    headers: u64,
+    length: u64,
+}
+struct Segment {
+    region: RawRegion,
+    start: u64,
+    /// Where the region's file bytes go in the container.
+    offset: u64,
+}
+struct Section {
+    name: u32,
+    kind: u32,
+    flags: u64,
+    address: u64,
+    offset: u64,
+    size: u64,
+    link: u32,
+    info: u32,
+    align: u64,
+    entry_size: u64,
+}
+struct Symbol {
+    name: u32,
+    value: u64,
+    section: u16,
+}
+
+const SEGMENT_ALIGN: u64 = 16;
+const PT_LOAD: u32 = 1;
+const SHT_PROGBITS: u32 = 1;
+const SHT_SYMTAB: u32 = 2;
+const SHT_STRTAB: u32 = 3;
+const SHT_NOBITS: u32 = 8;
+const SHF_WRITE: u64 = 1;
+const SHF_ALLOC: u64 = 2;
+const SHF_EXECINSTR: u64 = 4;
+
+impl Plan {
+    fn new(raw: &RawImage, length: u64) -> Result<Self> {
+        let (target, isa) = raw
+            .target_settings()
+            .map_err(|e| Error::Unsupported(e.into()))?;
+        let wide = raw.address_bits().is_some_and(|bits| bits > 32);
+        let (machine, flags) = machine(target, wide);
+        let (header, program_header, section_header) =
+            if wide { (64, 56, 64) } else { (52, 32, 40) };
+        let mut regions = raw.mapped_regions(length);
+        regions.sort_by_key(|r| r.start(raw.base));
+        let mut names = vec![0u8];
+        let mut name = |text: &str| {
+            let at = names.len() as u32;
+            names.extend_from_slice(text.as_bytes());
+            names.push(0);
+            at
+        };
+        let mut cursor = header + program_header * regions.len() as u64;
+        let mut segments = Vec::new();
+        let mut sections = vec![Section {
+            name: 0,
+            kind: 0,
+            flags: 0,
+            address: 0,
+            offset: 0,
+            size: 0,
+            link: 0,
+            info: 0,
+            align: 0,
+            entry_size: 0,
+        }];
+        for region in regions {
+            let start = region.start(raw.base);
+            // Offsets agree with addresses modulo the segment alignment.
+            cursor += start.wrapping_sub(cursor) % SEGMENT_ALIGN;
+            let flags = SHF_ALLOC
+                | if region.writable { SHF_WRITE } else { 0 }
+                | if region.executable { SHF_EXECINSTR } else { 0 };
+            let loaded = region.file_length();
+            let label = name(&region.name);
+            if loaded > 0 {
+                sections.push(Section {
+                    name: label,
+                    kind: SHT_PROGBITS,
+                    flags,
+                    address: start,
+                    offset: cursor,
+                    size: loaded,
+                    link: 0,
+                    info: 0,
+                    align: 1,
+                    entry_size: 0,
+                });
+            }
+            if loaded < region.length {
+                sections.push(Section {
+                    name: label,
+                    kind: SHT_NOBITS,
+                    flags,
+                    address: start + loaded,
+                    offset: cursor + loaded,
+                    size: region.length - loaded,
+                    link: 0,
+                    info: 0,
+                    align: 1,
+                    entry_size: 0,
+                });
+            }
+            segments.push(Segment {
+                region,
+                start,
+                offset: cursor,
+            });
+            cursor += loaded;
+        }
+        // The entry's instruction set, as an ARM mapping symbol. Kuna follows
+        // mode switches from there, unlike `--isa`, which paints every byte.
+        let mut strings = vec![0u8];
+        let mut symbols = Vec::new();
+        if target.starts_with("ARM:")
+            && let Some(index) = sections.iter().position(|s| {
+                s.kind == SHT_PROGBITS
+                    && s.flags & SHF_EXECINSTR != 0
+                    && s.address <= raw.entry
+                    && raw.entry - s.address < s.size
+            })
+        {
+            symbols.push(Symbol {
+                name: strings.len() as u32,
+                value: raw.entry,
+                section: u16::try_from(index)
+                    .map_err(|_| Error::Unsupported("Too many memory regions".into()))?,
+            });
+            strings.extend_from_slice(if isa == Some("thumb") {
+                b"$t\0"
+            } else {
+                b"$a\0"
+            });
+        }
+        let symtab = name(".symtab");
+        let strtab = name(".strtab");
+        let shstrtab = name(".shstrtab");
+        let symbol_size: u64 = if wide { 24 } else { 16 };
+        let tables = cursor.next_multiple_of(8);
+        let symbols_at = tables;
+        let strings_at = symbols_at + symbol_size * (symbols.len() as u64 + 1);
+        let names_at = strings_at + strings.len() as u64;
+        let headers = (names_at + names.len() as u64).next_multiple_of(8);
+        let first_table = sections.len() as u32;
+        sections.push(Section {
+            name: symtab,
+            kind: SHT_SYMTAB,
+            flags: 0,
+            address: 0,
+            offset: symbols_at,
+            size: strings_at - symbols_at,
+            link: first_table + 1,
+            // Every symbol is local.
+            info: symbols.len() as u32 + 1,
+            align: 8,
+            entry_size: symbol_size,
+        });
+        sections.push(Section {
+            name: strtab,
+            kind: SHT_STRTAB,
+            flags: 0,
+            address: 0,
+            offset: strings_at,
+            size: strings.len() as u64,
+            link: 0,
+            info: 0,
+            align: 1,
+            entry_size: 0,
+        });
+        sections.push(Section {
+            name: shstrtab,
+            kind: SHT_STRTAB,
+            flags: 0,
+            address: 0,
+            offset: names_at,
+            size: names.len() as u64,
+            link: 0,
+            info: 0,
+            align: 1,
+            entry_size: 0,
+        });
+        if sections.len() >= 0xff00 {
+            return Err(Error::Unsupported("Too many memory regions".into()));
+        }
+        let length = headers + section_header * sections.len() as u64;
+        Ok(Self {
+            wide,
+            big: target.split(':').nth(1) == Some("BE"),
+            machine,
+            flags,
+            entry: raw.entry,
+            segments,
+            sections,
+            symbols,
+            names,
+            strings,
+            tables,
+            headers,
+            length,
+        })
+    }
+
+    /// A container already written for this identity; its name covers the content.
+    fn matches(&self, path: &Path) -> bool {
+        let Ok(mut file) = std::fs::File::open(path) else {
+            return false;
+        };
+        let mut header = Vec::new();
+        file.metadata().is_ok_and(|m| m.len() == self.length)
+            && std::io::Read::read_to_end(&mut std::io::Read::take(&mut file, 64), &mut header)
+                .is_ok()
+            && header == self.header()[..header.len()]
+    }
+
+    fn header(&self) -> Vec<u8> {
+        let mut out = Writer::new(self.big, self.wide);
+        out.bytes(b"\x7fELF");
+        out.bytes(&[
+            if self.wide { 2 } else { 1 },
+            if self.big { 2 } else { 1 },
+            1,
+            0,
+        ]);
+        out.bytes(&[0; 8]);
+        out.u16(2); // executable
+        out.u16(self.machine);
+        out.u32(1);
+        out.word(self.entry);
+        out.word(if self.wide { 64 } else { 52 });
+        out.word(self.headers);
+        out.u32(self.flags);
+        out.u16(if self.wide { 64 } else { 52 });
+        out.u16(if self.wide { 56 } else { 32 });
+        out.u16(self.segments.len() as u16);
+        out.u16(if self.wide { 64 } else { 40 });
+        out.u16(self.sections.len() as u16);
+        out.u16(self.sections.len() as u16 - 1);
+        for segment in &self.segments {
+            let region = &segment.region;
+            let flags = u32::from(region.readable) << 2
+                | u32::from(region.writable) << 1
+                | u32::from(region.executable);
+            out.u32(PT_LOAD);
+            if self.wide {
+                out.u32(flags);
+            }
+            out.word(segment.offset);
+            out.word(segment.start);
+            out.word(segment.start);
+            out.word(region.file_length());
+            out.word(region.length);
+            if !self.wide {
+                out.u32(flags);
+            }
+            out.word(SEGMENT_ALIGN);
+        }
+        out.buffer
+    }
+
+    fn write(&self, source: &[u8], out: &mut impl Write) -> Result<()> {
+        let mut written = 0u64;
+        let mut emit = |out: &mut dyn Write, bytes: &[u8], at: u64| -> Result<()> {
+            if at < written {
+                return Err(Error::Protocol("Container layout overlaps".into()));
+            }
+            out.write_all(&vec![0; (at - written) as usize])?;
+            out.write_all(bytes)?;
+            written = at + bytes.len() as u64;
+            Ok(())
+        };
+        emit(out, &self.header(), 0)?;
+        for segment in &self.segments {
+            let start = usize::try_from(segment.region.offset)
+                .map_err(|_| Error::Unsupported("File offset exceeds this platform".into()))?;
+            let end = start
+                + usize::try_from(segment.region.file_length())
+                    .map_err(|_| Error::Unsupported("Region exceeds this platform".into()))?;
+            let bytes = source
+                .get(start..end)
+                .ok_or_else(|| Error::Protocol("Region lies outside the file".into()))?;
+            emit(out, bytes, segment.offset)?;
+        }
+        let mut tables = Writer::new(self.big, self.wide);
+        let symbol = |tables: &mut Writer, name: u32, value: u64, section: u16| {
+            tables.u32(name);
+            if tables.wide {
+                tables.bytes(&[0, 0]);
+                tables.u16(section);
+                tables.word(value);
+                tables.word(0);
+            } else {
+                tables.word(value);
+                tables.word(0);
+                tables.bytes(&[0, 0]);
+                tables.u16(section);
+            }
+        };
+        symbol(&mut tables, 0, 0, 0);
+        for s in &self.symbols {
+            symbol(&mut tables, s.name, s.value, s.section);
+        }
+        tables.bytes(&self.strings);
+        tables.bytes(&self.names);
+        emit(out, &tables.buffer, self.tables)?;
+        let mut headers = Writer::new(self.big, self.wide);
+        for s in &self.sections {
+            headers.u32(s.name);
+            headers.u32(s.kind);
+            headers.word(s.flags);
+            headers.word(s.address);
+            headers.word(s.offset);
+            headers.word(s.size);
+            headers.u32(s.link);
+            headers.u32(s.info);
+            headers.word(s.align);
+            headers.word(s.entry_size);
+        }
+        emit(out, &headers.buffer, self.headers)?;
+        if written != self.length {
+            return Err(Error::Protocol(
+                "Container length disagrees with its layout".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+struct Writer {
+    big: bool,
+    wide: bool,
+    buffer: Vec<u8>,
+}
+impl Writer {
+    fn new(big: bool, wide: bool) -> Self {
+        Self {
+            big,
+            wide,
+            buffer: Vec::new(),
+        }
+    }
+    fn bytes(&mut self, bytes: &[u8]) {
+        self.buffer.extend_from_slice(bytes);
+    }
+    fn u16(&mut self, value: u16) {
+        let bytes = if self.big {
+            value.to_be_bytes()
+        } else {
+            value.to_le_bytes()
+        };
+        self.bytes(&bytes);
+    }
+    fn u32(&mut self, value: u32) {
+        let bytes = if self.big {
+            value.to_be_bytes()
+        } else {
+            value.to_le_bytes()
+        };
+        self.bytes(&bytes);
+    }
+    /// An address-sized field. ELF32 fields were validated to fit.
+    fn word(&mut self, value: u64) {
+        if self.wide {
+            let bytes = if self.big {
+                value.to_be_bytes()
+            } else {
+                value.to_le_bytes()
+            };
+            self.bytes(&bytes);
+        } else {
+            self.u32(value as u32);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use object::{Object, ObjectSection, ObjectSegment, ObjectSymbol};
+
+    fn raw(target: &str, isa: Option<&str>, regions: Vec<RawRegion>) -> RawImage {
+        RawImage {
+            target: target.into(),
+            isa: isa.map(str::to_owned),
+            base: 0x8000,
+            entry: 0x8004,
+            block_name: "image".into(),
+            writable: false,
+            source_identity: String::new(),
+            regions,
+        }
+    }
+    fn region(name: &str, offset: u64, length: u64, executable: bool) -> RawRegion {
+        RawRegion {
+            name: name.into(),
+            offset,
+            length,
+            readable: true,
+            writable: !executable,
+            executable,
+            address: None,
+            initialized: None,
+        }
+    }
+    fn build(raw: &RawImage, source: &[u8]) -> Vec<u8> {
+        let plan = Plan::new(raw, source.len() as u64).unwrap();
+        let mut out = Vec::new();
+        plan.write(source, &mut out).unwrap();
+        assert_eq!(out.len() as u64, plan.length);
+        out
+    }
+
+    #[test]
+    fn regions_become_segments_with_their_bytes_permissions_and_zero_fill() {
+        let source: Vec<u8> = (0..0x40).collect();
+        for (target, big) in [
+            ("ARM:LE:32:v8:default", false),
+            ("PowerPC:BE:64:default:default", true),
+        ] {
+            let raw = raw(
+                target,
+                target.starts_with("ARM").then_some("thumb"),
+                vec![
+                    region("code", 0, 0x20, true),
+                    RawRegion {
+                        address: Some(0x2_0000),
+                        initialized: Some(0x8),
+                        ..region("data", 0x30, 0x100, false)
+                    },
+                ],
+            );
+            let bytes = build(&raw, &source);
+            let file = object::File::parse(bytes.as_slice()).unwrap();
+            assert_eq!(file.is_little_endian(), !big);
+            assert_eq!(file.entry(), 0x8004);
+            let segments: Vec<_> = file
+                .segments()
+                .map(|s| (s.address(), s.size(), s.data().unwrap().to_vec()))
+                .collect();
+            assert_eq!(segments[0], (0x8000, 0x20, source[..0x20].to_vec()));
+            assert_eq!(segments[1], (0x2_0000, 0x100, source[0x30..0x38].to_vec()));
+            let sections: Vec<_> = file
+                .sections()
+                .filter(|s| s.address() != 0)
+                .map(|s| (s.name().unwrap().to_owned(), s.address(), s.size()))
+                .collect();
+            assert_eq!(
+                sections,
+                [
+                    ("code".into(), 0x8000, 0x20),
+                    ("data".into(), 0x2_0000, 0x8),
+                    ("data".into(), 0x2_0008, 0xf8)
+                ]
+            );
+            let code = file.section_by_name("code").unwrap();
+            assert!(matches!(
+                code.flags(),
+                object::SectionFlags::Elf { sh_flags } if sh_flags & SHF_EXECINSTR != 0
+            ));
+            let symbols: Vec<_> = file
+                .symbols()
+                .map(|s| (s.name().unwrap().to_owned(), s.address()))
+                .collect();
+            if big {
+                assert!(symbols.is_empty());
+            } else {
+                assert_eq!(symbols, [("$t".to_owned(), 0x8004)]);
+            }
+        }
+    }
+
+    #[test]
+    fn containers_are_rebuilt_unless_complete() {
+        let dir = tempfile::tempdir().unwrap();
+        let source_path = dir.path().join("fw.bin");
+        std::fs::write(&source_path, [0x90u8; 0x20]).unwrap();
+        let mut raw = raw("x86:LE:32:default:gcc", None, vec![]);
+        raw.source_identity =
+            crate::source::identity(&source_path, &Cancellation::default()).unwrap();
+        let image = crate::raw_image::identity(&raw).unwrap();
+        // SAFETY: tests that read this variable run in this process only here.
+        unsafe { std::env::set_var("KIRIN_ENGINE_INPUTS", dir.path().join("inputs")) };
+        let input = raw_input(&source_path, &raw, &image, &Cancellation::default()).unwrap();
+        let built = std::fs::read(&input.path).unwrap();
+        std::fs::write(&input.path, &built[..built.len() - 1]).unwrap();
+        let again = raw_input(&source_path, &raw, &image, &Cancellation::default()).unwrap();
+        assert_eq!(std::fs::read(&again.path).unwrap(), built);
+        assert_eq!(again.args, ["--target", "x86:LE:32:default:gcc"]);
+        std::fs::write(&source_path, [0xc3u8; 0x20]).unwrap();
+        std::fs::remove_file(&again.path).unwrap();
+        assert!(raw_input(&source_path, &raw, &image, &Cancellation::default()).is_err());
+    }
+}

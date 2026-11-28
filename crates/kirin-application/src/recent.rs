@@ -91,7 +91,7 @@ mod tests {
         recent.set_label(
             PathBuf::from("/binaries/10"),
             "firmware.bin".into(),
-            "x86-64 · base 0x4000".into(),
+            "x86-64 at 0x4000".into(),
         );
         crate::session::save(&path, &recent).unwrap();
         assert_eq!(

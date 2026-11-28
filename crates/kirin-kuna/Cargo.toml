@@ -5,6 +5,8 @@ edition.workspace = true
 description = "Kuna process adapter and conversion to Kirin domain data"
 
 [dependencies]
+memmap2 = "0.9"
+sysinfo = { version = "0.31", default-features = false, features = ["system"] }
 kirin-domain.workspace = true
 serde.workspace = true
 serde_json.workspace = true

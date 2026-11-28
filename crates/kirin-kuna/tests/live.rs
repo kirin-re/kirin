@@ -382,7 +382,20 @@ fn incremental_decode_reaches_beyond_startup_budget_and_preserves_existing_analy
 #[test]
 #[ignore = "requires the pinned Kuna executable"]
 fn raw_images_decode_decompile_and_keep_interpretations_separate() {
-    use kirin_domain::raw_image::{RawImage, TARGETS};
+    use kirin_domain::raw_image::{RawImage, TARGETS, target_index};
+    // The former presets, by catalog lookup rather than position.
+    let presets = [
+        ("x86:LE:64:default:gcc", None),
+        ("x86:LE:32:default:gcc", None),
+        ("AARCH64:LE:64:v8A:default", None),
+        ("ARM:LE:32:v8:default", Some("arm")),
+        ("ARM:LE:32:v8:default", Some("thumb")),
+        ("MIPS:BE:32:default:default", None),
+        ("MIPS:LE:32:default:default", None),
+        ("PowerPC:BE:32:default:default", None),
+        ("RISCV:LE:64:RV64GC:gcc", None),
+    ]
+    .map(|(target, isa)| (TARGETS[target_index(target).unwrap()].1, isa));
     let dir = tempfile::tempdir().unwrap();
     let engine = Kuna::discover();
     let cancel = Cancellation::default();
@@ -406,13 +419,14 @@ fn raw_images_decode_decompile_and_keep_interpretations_separate() {
         let input = dir.path().join(format!("raw-{target}.bin"));
         std::fs::write(&input, &bytes).unwrap();
         let raw = RawImage {
-            target: TARGETS[target].1.into(),
-            isa: TARGETS[target].2.map(str::to_owned),
+            target: presets[target].0.into(),
+            isa: presets[target].1.map(str::to_owned),
             base: 0x4000,
             entry: 0x4000,
             block_name: "ROM".into(),
             writable: false,
             source_identity: Kuna::image_identity(&input).unwrap(),
+            regions: vec![],
         };
         let mut analysis = engine.analyze_raw(&input, &raw, &cancel).unwrap();
         assert_eq!(analysis.program.memory[0].bytes.as_ref(), bytes.as_slice());
@@ -461,6 +475,7 @@ fn raw_import_keeps_bytes_when_entry_is_not_decodable() {
         block_name: "ROM".into(),
         writable: false,
         source_identity: Kuna::image_identity(input.path()).unwrap(),
+        regions: vec![],
     };
     let analysis = Kuna::discover()
         .analyze_raw(input.path(), &raw, &Cancellation::default())
@@ -468,4 +483,196 @@ fn raw_import_keeps_bytes_when_entry_is_not_decodable() {
     assert_eq!(analysis.program.memory[0].bytes.as_ref(), [0x0f]);
     assert!(analysis.program.instructions.is_empty());
     assert!(!analysis.notes.is_empty());
+}
+
+/// User types reach the engine as declarations it accepts, and a prototype or
+/// a retype makes the decompiler read fields by name.
+#[test]
+#[ignore = "requires the pinned Kuna executable and an x86-64 C toolchain"]
+fn user_types_are_accepted_and_name_fields() {
+    use kirin_domain::{
+        data::{DataLayout, Scalar},
+        pseudocode::Annotation,
+        types::*,
+    };
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("kirin-types-{}-{unique}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let fixture = Fixture(dir);
+    let source = fixture.0.join("walk.c");
+    std::fs::write(
+        &source,
+        "struct Node { struct Node *next; long val; void (*visit)(struct Node *); unsigned flags; char name[8]; };\n\
+         __attribute__((noinline)) long walk(struct Node *n) { long s = 0; while (n) { s += n->val; n = n->next; } return s; }\n\
+         void _start(void) { walk(0); for (;;) {} }\n",
+    )
+    .unwrap();
+    let binary = fixture.0.join("walk");
+    assert!(
+        Command::new("cc")
+            .args(["-O1", "-nostdlib", "-no-pie", "-fno-stack-protector"])
+            .arg(&source)
+            .arg("-o")
+            .arg(&binary)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let layout = DataLayout::default();
+    let node = TypeId(1);
+    let field = |offset, name: &str, ty| Field {
+        offset,
+        name: name.into(),
+        ty,
+        comment: String::new(),
+        bits: None,
+    };
+    let mut table = TypeTable::default();
+    table.insert(
+        node,
+        TypeDef {
+            name: "Node".into(),
+            kind: TypeKind::Struct {
+                size: 0x28,
+                fields: vec![
+                    field(
+                        0,
+                        "next",
+                        TypeExpr::Pointer(Box::new(TypeExpr::Named(node))),
+                    ),
+                    field(8, "val", TypeExpr::Scalar(Scalar::Signed(8))),
+                    field(
+                        0x10,
+                        "visit",
+                        TypeExpr::Pointer(Box::new(TypeExpr::Function(Box::new(Signature {
+                            ret: TypeExpr::Void,
+                            params: vec![Param {
+                                name: String::new(),
+                                ty: TypeExpr::Pointer(Box::new(TypeExpr::Named(node))),
+                            }],
+                            variadic: false,
+                        })))),
+                    ),
+                    Field {
+                        bits: Some(Bits { start: 0, width: 3 }),
+                        ..field(0x18, "kind", TypeExpr::Named(TypeId(2)))
+                    },
+                    Field {
+                        bits: Some(Bits { start: 3, width: 1 }),
+                        ..field(0x18, "dirty", TypeExpr::Named(TypeId(2)))
+                    },
+                    field(0x1c, "name", TypeExpr::Array(Box::new(TypeExpr::Char), 8)),
+                ],
+            },
+            comment: String::new(),
+            provenance: Provenance::User,
+        },
+    );
+    table.insert(
+        TypeId(2),
+        TypeDef {
+            name: "Kind".into(),
+            kind: TypeKind::Enum {
+                size: 4,
+                signed: false,
+                flags: false,
+                members: vec![EnumMember {
+                    name: "LEAF".into(),
+                    value: 1,
+                    comment: String::new(),
+                }],
+            },
+            comment: String::new(),
+            provenance: Provenance::User,
+        },
+    );
+    table.insert(
+        TypeId(3),
+        TypeDef {
+            name: "node_t".into(),
+            kind: TypeKind::Typedef(TypeExpr::Pointer(Box::new(TypeExpr::Named(node)))),
+            comment: String::new(),
+            provenance: Provenance::User,
+        },
+    );
+    for (id, def) in table.iter() {
+        assert_eq!(table.problems(id, def, layout), [], "{}", def.name);
+    }
+    let (declarations, _) = table.kuna_declarations(&[TypeId(3)], layout);
+    let mut annotations: Vec<_> = declarations
+        .into_iter()
+        .map(|text| Annotation::Declare { text })
+        .collect();
+    let parameter = table.declare(&TypeExpr::Named(TypeId(3)), "n", Spelling::Engine);
+    assert_eq!(parameter, "struct Node *n");
+    let engine = Kuna::discover();
+    let cancel = Cancellation::default();
+    let analysis = engine.analyze(&binary, &cancel).unwrap();
+    let walk = analysis
+        .program
+        .functions
+        .iter()
+        .find(|f| f.name == "walk")
+        .unwrap()
+        .start;
+    let mut with_prototype = annotations.clone();
+    with_prototype.push(Annotation::Prototype {
+        declaration: format!("long walk({parameter})"),
+    });
+    let code = engine
+        .decompile_with_annotations(&binary, &analysis.program, walk, &with_prototype, &cancel)
+        .unwrap();
+    assert_eq!(code.rejected, [], "{}", code.code);
+    assert!(code.code.contains("->next"), "{}", code.code);
+    assert!(code.code.contains("->val"), "{}", code.code);
+    assert!(
+        !code.code.contains("typedef"),
+        "preamble removed: {}",
+        code.code
+    );
+    assert!(
+        code.types.iter().any(|t| t.name == "Node"),
+        "{:?}",
+        code.types
+    );
+    // Retyping the parameter instead reaches the same fields.
+    let plain = engine
+        .decompile(&binary, &analysis.program, walk, &cancel)
+        .unwrap();
+    let argument = plain
+        .variables
+        .iter()
+        .find(|v| v.kind == "arg")
+        .map(|v| v.name.clone())
+        .unwrap();
+    let printed = if plain.code.contains(&format!(" {argument}")) {
+        argument
+    } else {
+        "a0".into()
+    };
+    annotations.push(Annotation::Retype {
+        selector: printed,
+        declaration: "struct Node *".into(),
+    });
+    let retyped = engine
+        .decompile_with_annotations(&binary, &analysis.program, walk, &annotations, &cancel)
+        .unwrap();
+    assert_eq!(retyped.rejected, [], "{}", retyped.code);
+    assert!(retyped.code.contains("->val"), "{}", retyped.code);
+    // A declaration the engine refuses is reported, not fatal.
+    let refused = engine
+        .decompile_with_annotations(
+            &binary,
+            &analysis.program,
+            walk,
+            &[Annotation::Declare {
+                text: "typedef unsigned long alias_t;".into(),
+            }],
+            &cancel,
+        )
+        .unwrap();
+    assert_eq!(refused.rejected.len(), 1);
 }

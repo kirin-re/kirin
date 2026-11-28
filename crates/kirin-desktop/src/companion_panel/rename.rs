@@ -4,10 +4,7 @@
 use super::CompanionPanel;
 use crate::{knowledge_ui, panel_hub};
 use gpui_kit::{
-    component::{
-        WindowExt,
-        input::{InputEvent, InputState},
-    },
+    component::input::{InputEvent, InputState},
     *,
 };
 use kirin_application::{inventory::Category, knowledge::Property};
@@ -37,7 +34,12 @@ impl CompanionPanel {
         };
         let image = context.program.image.clone();
         if !knowledge_ui::ready(&image, cx) {
-            window.push_notification("Project knowledge is busy or unavailable.", cx);
+            crate::alerts::toast(
+                window,
+                crate::alerts::Tone::Warning,
+                "Project knowledge is busy or unavailable.",
+                cx,
+            );
             return;
         }
         let knowledge = knowledge_ui::snapshot(&image, cx);
@@ -95,7 +97,12 @@ impl CompanionPanel {
         }
     }
 
-    fn commit_rename(&mut self, refocus: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn commit_rename(
+        &mut self,
+        refocus: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(rename) = &self.renaming else {
             return;
         };
@@ -120,7 +127,12 @@ impl CompanionPanel {
         let image = context.program.image.clone();
         let document = knowledge_ui::snapshot(&image, cx);
         let Some(document) = document.filter(|_| knowledge_ui::ready(&image, cx)) else {
-            window.push_notification("Project knowledge is busy; the name was not saved.", cx);
+            crate::alerts::toast(
+                window,
+                crate::alerts::Tone::Warning,
+                "Project knowledge is busy; the name was not saved.",
+                cx,
+            );
             return;
         };
         if let Some(rename) = &mut self.renaming {
@@ -167,7 +179,7 @@ impl CompanionPanel {
                                 rename.focused = false;
                                 Self::focus_field(rename.input.clone(), window, cx);
                             }
-                            window.push_notification(error, cx);
+                            crate::alerts::toast(window, crate::alerts::Tone::Error, error, cx);
                         }
                     }
                     cx.notify();

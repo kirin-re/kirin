@@ -41,8 +41,10 @@ impl Knowledge {
                 }
                 let selector = key.property.strip_prefix(PREFIX)?;
                 Some((|| {
-                    let record: LocalComment = serde_json::from_str(&assertion.value)
+                    let mut record: LocalComment = serde_json::from_str(&assertion.value)
                         .map_err(|_| "Invalid saved local comment")?;
+                    // Records saved before evidence ignored the type.
+                    record.evidence = locals::evidence(&record.evidence);
                     if record.version != 1
                         || record.selector != selector
                         || !locals::identifier(selector)
@@ -148,6 +150,7 @@ mod tests {
         ));
         let empty = Knowledge::load_at(&program, None, path.clone()).unwrap();
         let variable = Variable {
+            ty: None,
             name: "v1".into(),
             kind: "register".into(),
             arg_index: None,
@@ -157,6 +160,8 @@ mod tests {
             addresses: vec![0x1001],
         };
         let baseline = Pseudocode {
+            rejected: Vec::new(),
+            types: Vec::new(),
             body: Vec::new(),
             identifiers: Default::default(),
             function: program.location(0x1000),

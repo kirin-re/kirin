@@ -1,0 +1,355 @@
+//! What a Ctrl+click on a token means when native evidence did not link it.
+//!
+//! `references::resolve` links a name only with an instruction in the
+//! function that refers to it, and only as far as analysis had gone when the
+//! function was decompiled. A name the rest of the program knows (a function
+//! found later, a labelled global) should still be followable, and a token
+//! that cannot be followed should say why: outside mapped memory, several
+//! places with that name, or no place at all.
+use crate::knowledge::{Knowledge, Property};
+use kirin_domain::{program::Program, pseudocode::Pseudocode};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ops::Range,
+};
+
+use super::references::Reference;
+
+/// What a token names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// One mapped address.
+    Address(u64),
+    /// More than one place has this name.
+    Ambiguous(usize),
+    /// An address outside every mapped region.
+    Unmapped(u64),
+    /// Nothing in the program has this name.
+    Unknown,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Token {
+    pub range: Range<usize>,
+    pub text: String,
+    pub outcome: Outcome,
+}
+
+impl Token {
+    /// Why following the token does nothing, for a toast.
+    pub fn explanation(&self) -> Option<String> {
+        let text = &self.text;
+        match self.outcome {
+            Outcome::Address(_) => None,
+            Outcome::Ambiguous(count) => Some(format!(
+                "{count} places are named {text}. Use Go to to choose one."
+            )),
+            Outcome::Unmapped(address) if text.starts_with(|c: char| c.is_ascii_digit()) => {
+                Some(format!(
+                    "0x{address:x} is not in any mapped memory region, so there is nothing to show."
+                ))
+            }
+            Outcome::Unmapped(address) => Some(format!(
+                "{text} is at 0x{address:x}, which is not in any mapped memory region."
+            )),
+            Outcome::Unknown => Some(format!(
+                "No function or data in this program is named {text}."
+            )),
+        }
+    }
+}
+
+/// Every identifier and integer literal of `result` that `resolved` does not
+/// already link, other than locals and the function's own name.
+pub fn tokens(
+    result: &Pseudocode,
+    program: &Program,
+    knowledge: Option<&Knowledge>,
+    resolved: &[Reference],
+) -> Vec<Token> {
+    if result.function.image != program.image
+        || result.function.address_space != program.address_space
+    {
+        return Vec::new();
+    }
+    let names = Names::new(program, knowledge);
+    let Ok(tree) = super::syntax::parse(
+        result,
+        program
+            .functions
+            .iter()
+            .map(|function| function.name.as_str())
+            .chain(names.user.iter().map(String::as_str)),
+    ) else {
+        return Vec::new();
+    };
+    let mut excluded: Vec<Range<usize>> = resolved.iter().map(|r| r.range.clone()).collect();
+    if let Ok(locals) = super::fields::local_fields(result) {
+        excluded.extend(locals.into_iter().map(|field| field.range));
+    }
+    excluded.extend(super::labels::declaration_name(result).ok());
+    let bindings = result
+        .identifiers
+        .bindings
+        .clone()
+        .unwrap_or_else(|| super::syntax::bindings(result, &tree));
+    let covered = |range: &Range<usize>| {
+        excluded
+            .iter()
+            .any(|e| e.start <= range.start && range.end <= e.end)
+    };
+    let mut tokens = Vec::new();
+    let mut nodes = vec![tree.root_node()];
+    while let Some(node) = nodes.pop() {
+        let mut cursor = node.walk();
+        nodes.extend(node.named_children(&mut cursor));
+        let range = node.byte_range();
+        let text = &result.code[range.clone()];
+        let outcome = match node.kind() {
+            "identifier" | "statement_identifier" => {
+                if bindings.contains(text) || covered(&range) || declared(node) {
+                    continue;
+                }
+                match names.lookup(&result.language, &result.name, text) {
+                    Outcome::Address(address) if !mapped(program, address) => {
+                        Outcome::Unmapped(address)
+                    }
+                    outcome => outcome,
+                }
+            }
+            "number_literal" | "integer_literal" | "int_literal" => {
+                let Some(value) = integer(text) else {
+                    continue;
+                };
+                if mapped(program, value) {
+                    Outcome::Address(value)
+                } else {
+                    Outcome::Unmapped(value)
+                }
+            }
+            _ => continue,
+        };
+        tokens.push(Token {
+            range,
+            text: text.to_owned(),
+            outcome,
+        });
+    }
+    tokens.sort_by_key(|token| token.range.start);
+    tokens
+}
+
+fn mapped(program: &Program, address: u64) -> bool {
+    program
+        .regions
+        .iter()
+        .any(|region| region.contains(address))
+}
+
+/// A declarator's own name: a declaration, not a use.
+fn declared(node: tree_sitter::Node<'_>) -> bool {
+    node.parent().is_some_and(|parent| {
+        matches!(
+            parent.kind(),
+            "declaration"
+                | "init_declarator"
+                | "parameter_declaration"
+                | "pointer_declarator"
+                | "array_declarator"
+                | "function_declarator"
+        ) && parent.child_by_field_name("declarator") == Some(node)
+    })
+}
+
+/// An integer literal's value: `0x401000`, `4096`, `0x10U`, `0x10ULL`.
+fn integer(text: &str) -> Option<u64> {
+    let text = text.replace(['_', '\''], "");
+    let text = text.trim_end_matches(['u', 'U', 'l', 'L']);
+    let text = text
+        .strip_suffix("usize")
+        .or_else(|| text.strip_suffix("u64"))
+        .or_else(|| text.strip_suffix("i64"))
+        .unwrap_or(text);
+    if let Some(hex) = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
+        u64::from_str_radix(hex, 16).ok()
+    } else if text.bytes().all(|b| b.is_ascii_digit()) && !text.is_empty() {
+        text.parse().ok()
+    } else {
+        None
+    }
+}
+
+/// Every name a place in the program has, as Explorer lists them.
+struct Names {
+    by_name: BTreeMap<String, BTreeSet<u64>>,
+    user: Vec<String>,
+}
+
+impl Names {
+    fn new(program: &Program, knowledge: Option<&Knowledge>) -> Self {
+        let mut by_name: BTreeMap<String, BTreeSet<u64>> = BTreeMap::new();
+        let mut user = Vec::new();
+        let mut renamed = BTreeSet::new();
+        if let Some(knowledge) = knowledge {
+            for (location, property, name) in knowledge.annotations(program) {
+                if property == Property::Name && !name.is_empty() {
+                    by_name
+                        .entry(name.to_owned())
+                        .or_default()
+                        .insert(location.virtual_address);
+                    renamed.insert(location.virtual_address);
+                    user.push(name.to_owned());
+                }
+            }
+        }
+        // A user name replaces the analysis name, as everywhere else.
+        for function in &program.functions {
+            if !renamed.contains(&function.start) {
+                by_name
+                    .entry(function.name.clone())
+                    .or_default()
+                    .insert(function.start);
+            }
+        }
+        for data in &program.data {
+            if !data.label.is_empty() && !renamed.contains(&data.address) {
+                by_name
+                    .entry(data.label.clone())
+                    .or_default()
+                    .insert(data.address);
+            }
+        }
+        Self { by_name, user }
+    }
+
+    fn lookup(&self, language: &str, current: &str, printed: &str) -> Outcome {
+        let mut found: BTreeSet<u64> = self.by_name.get(printed).cloned().unwrap_or_default();
+        if found.is_empty() && language != "c" {
+            for (name, addresses) in &self.by_name {
+                if kirin_kuna::identifier::reference_matches(language, name, current, printed) {
+                    found.extend(addresses);
+                }
+            }
+        }
+        if found.is_empty()
+            && let Some(address) = generated(printed)
+        {
+            found.insert(address);
+        }
+        let mut found = found.into_iter();
+        match (found.next(), found.len()) {
+            (None, _) => Outcome::Unknown,
+            (Some(address), 0) => Outcome::Address(address),
+            (Some(_), more) => Outcome::Ambiguous(more + 1),
+        }
+    }
+}
+
+/// The address in a name the engine or Kirin generates for an unnamed place.
+fn generated(name: &str) -> Option<u64> {
+    let suffix = [
+        "dat_", "s_", "sub_", "fun_", "loc_", "label_", "lab_", "ptr_",
+    ]
+    .iter()
+    .find_map(|prefix| name.strip_prefix(prefix))?;
+    if suffix.is_empty() || !suffix.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    u64::from_str_radix(suffix, 16).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kirin_domain::program::sample;
+
+    fn result(program: &Program, code: &str) -> Pseudocode {
+        Pseudocode {
+            rejected: Vec::new(),
+            types: Vec::new(),
+            body: Vec::new(),
+            identifiers: Default::default(),
+            function: program.location(program.functions[0].start),
+            revision: program.revision,
+            name: program.functions[0].name.clone(),
+            language: "c".into(),
+            code: code.into(),
+            mappings: vec![],
+            warnings: vec![],
+            comments: vec![],
+            variables: vec![],
+        }
+    }
+
+    #[test]
+    fn names_numbers_and_generated_labels_resolve_or_explain() {
+        let mut program = sample();
+        let mut helper = program.functions[0].clone();
+        helper.name = "walk_list".into();
+        helper.start = program.functions[0].end;
+        helper.end = helper.start + 4;
+        program.functions.push(helper);
+        let own = program.functions[0].name.clone();
+        let other = program.functions.get(1).map(|f| (f.name.clone(), f.start));
+        assert!(other.is_some());
+        let region = &program.regions[0];
+        let inside = region.start + 1;
+        let outside = program
+            .regions
+            .iter()
+            .map(|r| r.start + r.length)
+            .max()
+            .unwrap()
+            + 0x1000;
+        let call = other
+            .as_ref()
+            .map_or_else(String::new, |(name, _)| format!("  {name}();\n"));
+        let code = format!(
+            "void {own}(void)\n{{\n  long v1;\n\n{call}  v1 = 0x{inside:x};\n  v1 = 0x{outside:x} + dat_{outside:x};\n  v1 = strlen(v1);\n  return;\n}}\n"
+        );
+        let result = result(&program, &code);
+        let tokens = tokens(&result, &program, None, &[]);
+        let find = |text: &str| {
+            tokens
+                .iter()
+                .find(|t| t.text == text)
+                .map(|t| t.outcome.clone())
+        };
+        // The function's own name and a local are not tokens.
+        assert_eq!(find(&own), None);
+        assert_eq!(find("v1"), None);
+        if let Some((name, start)) = other {
+            assert_eq!(find(&name), Some(Outcome::Address(start)));
+        }
+        assert_eq!(
+            find(&format!("0x{inside:x}")),
+            Some(Outcome::Address(inside))
+        );
+        assert_eq!(
+            find(&format!("0x{outside:x}")),
+            Some(Outcome::Unmapped(outside))
+        );
+        assert_eq!(
+            find(&format!("dat_{outside:x}")),
+            Some(Outcome::Unmapped(outside))
+        );
+        assert_eq!(find("strlen"), Some(Outcome::Unknown));
+        let explained = tokens
+            .iter()
+            .find(|t| t.text == "strlen")
+            .unwrap()
+            .explanation()
+            .unwrap();
+        assert!(explained.contains("No function or data"), "{explained}");
+    }
+
+    #[test]
+    fn literals_parse_with_suffixes() {
+        assert_eq!(integer("0x10U"), Some(16));
+        assert_eq!(integer("0x401000ULL"), Some(0x401000));
+        assert_eq!(integer("4096"), Some(4096));
+        assert_eq!(integer("1.5"), None);
+        assert_eq!(generated("dat_4001e5"), Some(0x4001e5));
+        assert_eq!(generated("data_x"), None);
+    }
+}

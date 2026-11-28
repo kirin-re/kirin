@@ -96,6 +96,15 @@ pub fn selected_rows(
                     format!("{}  |{}|", bytes.hex, bytes.ascii)
                 }
                 Row::Unmapped { .. } => "unmapped".into(),
+                field @ Row::Field { .. } => crate::linear::field_text(program, knowledge, &field),
+                Row::Gap { start, end } => crate::linear::gap_text(start, end),
+                Row::Region {
+                    start,
+                    end,
+                    name,
+                    permissions,
+                } => crate::linear::region_text(&name, &permissions, start, end),
+                Row::Padding { start, end, fill } => crate::linear::padding_text(start, end, &fill),
             };
             let line = match comment {
                 Some(comment) => format!("{output_address:x}  {text}  ; {comment}\n"),

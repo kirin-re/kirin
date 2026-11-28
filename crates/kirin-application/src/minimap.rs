@@ -94,19 +94,38 @@ impl Overview {
         labels
     }
 }
-/// Scrollbar geometry includes trailing listing space so the final row can reach the top.
+/// Scrollbar geometry over an overview that spans the full track: the thumb
+/// covers the rows on screen, reaching the bottom when the last row is visible.
+/// Trailing listing space below the last row keeps the thumb at the bottom.
 pub fn thumb(height: f32, total_rows: u64, visible_rows: f32, top_row: f32) -> (f32, f32) {
-    let extent = (total_rows as f32 + visible_rows).max(1.);
-    let size = (height * visible_rows / extent).max(18.).min(height);
-    let travel = (height - size).max(0.);
-    (
-        travel * (top_row / total_rows.max(1) as f32).clamp(0., 1.),
-        size,
-    )
+    let rows = total_rows as f32;
+    let size = (height * visible_rows / rows.max(1.))
+        .max(18.)
+        .min(height)
+        .max(0.);
+    let last = last_top(total_rows, visible_rows);
+    let fraction = if last > 0. {
+        (top_row / last).clamp(0., 1.)
+    } else {
+        0.
+    };
+    ((height - size).max(0.) * fraction, size)
 }
-pub fn scroll_row(pointer: f32, grab: f32, height: f32, thumb_size: f32, rows: u64) -> u64 {
+/// The top row a thumb grabbed `grab` pixels below its top shows at `pointer`.
+pub fn scroll_row(
+    pointer: f32,
+    grab: f32,
+    height: f32,
+    thumb_size: f32,
+    rows: u64,
+    visible_rows: f32,
+) -> u64 {
     let fraction = ((pointer - grab) / (height - thumb_size).max(1.)).clamp(0., 1.);
-    (fraction * rows.saturating_sub(1) as f32).round() as u64
+    ((fraction * last_top(rows, visible_rows)).round() as u64).min(rows.saturating_sub(1))
+}
+/// The first top row at which the final row is on screen.
+fn last_top(rows: u64, visible_rows: f32) -> f32 {
+    (rows as f32 - visible_rows.max(0.)).max(0.).ceil()
 }
 #[cfg(test)]
 mod tests {
@@ -152,7 +171,12 @@ mod tests {
         assert!(map.bins.iter().any(|bin| bin.unmapped));
         let (_, size) = thumb(600., listing.len(), 25., 0.);
         assert_eq!(size, 18.);
-        assert_eq!(scroll_row(-20., 0., 600., size, 100), 0);
-        assert_eq!(scroll_row(600., size, 600., size, 100), 99);
+        assert_eq!(scroll_row(-20., 0., 600., size, 100, 25.), 0);
+        assert_eq!(scroll_row(600., size, 600., size, 100, 25.), 75);
+        // The thumb spans the rows on screen and reaches the bottom of the track.
+        assert_eq!(thumb(400., 100, 25., 0.), (0., 100.));
+        assert_eq!(thumb(400., 100, 25., 75.), (300., 100.));
+        assert_eq!(thumb(400., 100, 25., 99.), (300., 100.));
+        assert_eq!(thumb(400., 10, 25., 0.), (0., 400.));
     }
 }

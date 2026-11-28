@@ -23,6 +23,10 @@ struct Queue {
     total: usize,
     failed: BTreeSet<u64>,
     in_flight: BTreeSet<u64>,
+    /// Code pointers already given to discovery, so each is tried once.
+    seeded: BTreeSet<u64>,
+    /// Ends of raw-image gaps a job already crawled, so each is read once.
+    crawled: BTreeSet<u64>,
     paused: bool,
     stopped: bool,
 }
@@ -253,18 +257,50 @@ impl BackgroundAnalysis {
                 group.push(f.start);
                 end = f.end;
             }
-            let result =
-                session
-                    .as_ref()
-                    .unwrap()
-                    .decode_range(&mut program, function..end, &self.cancel);
+            // A raw image's function extents come from its flow, so the gap
+            // after the group is undiscovered code or data: decoding goes on
+            // into it, up to the next function, where the crawl decides.
+            if program.raw_image.is_some() {
+                let next = program
+                    .functions
+                    .iter()
+                    .map(|f| f.start)
+                    .find(|start| *start >= end)
+                    .unwrap_or(u64::MAX);
+                let mapped = program.mapped_end(function, true).unwrap_or(end);
+                let manual = ranges
+                    .iter()
+                    .any(|r| r.range.start < next && r.range.end > end);
+                let gap = next.min(mapped);
+                if !manual && gap > end && self.queue.lock().unwrap().crawled.insert(gap) {
+                    end = gap.min(function.saturating_add(64 * 1024)).max(end);
+                }
+            }
+            // This baseline's data is all derived (user data is composed over
+            // it later), so automatic items yield to code; inference below
+            // rebuilds whatever the decoded instructions leave free.
+            let overlapping = program
+                .data
+                .iter()
+                .any(|d| d.address < end && d.address + d.bytes.len() as u64 > function);
+            if overlapping {
+                program
+                    .data
+                    .retain(|d| d.address >= end || d.address + d.bytes.len() as u64 <= function);
+            }
+            let result = session.as_ref().unwrap().decode_functions(
+                &mut program,
+                function..end,
+                &self.cancel,
+            );
             let successful = result.is_ok();
             match result {
                 Ok(diagnostics) => notes.extend(diagnostics),
                 Err(error) => notes.push(format!("Automatic decoding at 0x{function:x}: {error}")),
             }
-            let mut failed = false;
-            for address in group {
+            // A job always finishes its first function; one it ran out of
+            // budget for, or could not reach, is queued again on its own.
+            for (index, address) in group.into_iter().enumerate() {
                 self.queue.lock().unwrap().in_flight.remove(&address);
                 if successful
                     && program
@@ -273,8 +309,7 @@ impl BackgroundAnalysis {
                         .is_some_and(|f| super::function_complete(&program, f))
                 {
                     attempted.push(address);
-                } else if !failed {
-                    failed = true;
+                } else if index == 0 {
                     attempted.push(address);
                     self.queue.lock().unwrap().failed.insert(address);
                 } else {
@@ -292,6 +327,22 @@ impl BackgroundAnalysis {
         }
         let changed = program.revision != baseline.revision;
         if changed {
+            let calls = super::call_targets(&mut program);
+            let remoded = super::pointer_modes(&mut program);
+            if !remoded.is_empty() {
+                program.revision += 1;
+            }
+            {
+                let mut q = self.queue.lock().unwrap();
+                q.total += calls.added.len();
+                for address in calls.added.into_iter().chain(calls.changed).chain(remoded) {
+                    if !q.excluded.contains(&address) {
+                        q.attempted.remove(&address);
+                        q.failed.remove(&address);
+                        q.pending.insert(address);
+                    }
+                }
+            }
             let finished = self.queue.lock().unwrap().pending.is_empty();
             let mut inferred = self.inferred.lock().unwrap();
             if initializing
@@ -300,6 +351,31 @@ impl BackgroundAnalysis {
             {
                 crate::data_analysis::infer(&mut program);
                 *inferred = Some(Instant::now());
+            }
+            // Once known functions are decoded and their extents settled, code
+            // pointers in data name functions no call reaches.
+            if finished && let Some(session) = session.as_ref() {
+                let seeds: Vec<_> = {
+                    let mut q = self.queue.lock().unwrap();
+                    super::pointer_seeds(&program)
+                        .into_iter()
+                        .filter(|seed| q.seeded.insert(*seed))
+                        .collect()
+                };
+                let span = program.clone();
+                let accept = |address: u64| super::code_span(&span, address);
+                match session.discover_functions(&mut program, &seeds, &accept, &self.cancel) {
+                    Ok(added) if !added.is_empty() => {
+                        let mut q = self.queue.lock().unwrap();
+                        q.total += added.len();
+                        q.pending.extend(added);
+                    }
+                    Ok(_) => {}
+                    Err(kirin_kuna::Error::Cancelled) => return Err("Analysis cancelled".into()),
+                    Err(error) => {
+                        notes.push(format!("Function discovery from code pointers: {error}"))
+                    }
+                }
             }
         }
         let snapshot_started = Instant::now();
@@ -327,6 +403,7 @@ pub fn checkpoint(
         source,
         entry,
         engine_version: kirin_kuna::TESTED_VERSION.into(),
+        analysis_version: crate::open::ANALYSIS_VERSION,
         notes,
     })
 }

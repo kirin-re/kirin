@@ -2,17 +2,20 @@
 //! The process boundary provides cancellation and crash isolation, not a sandbox.
 mod decode;
 pub use decode::DecodeSession;
+mod container;
 mod data_evidence;
 mod elf_memory;
 mod flow;
 pub mod identifier;
 mod image;
+pub mod isa;
 mod process;
 mod pseudocode;
 mod raw_image;
+pub mod source;
 mod wire;
 use kirin_domain::program::{Function, Program};
-pub use process::Cancellation;
+pub use process::{Cancellation, MINIMUM_LIMIT, MemoryPolicy, automatic_limit, set_memory_policy};
 use std::{
     ffi::OsStr,
     fmt,
@@ -27,6 +30,10 @@ pub enum Error {
     Protocol(String),
     Engine(String),
     Unsupported(String),
+    /// The engine reached its memory cap; `limit` is in bytes.
+    Memory {
+        limit: u64,
+    },
     Cancelled,
 }
 impl fmt::Display for Error {
@@ -37,6 +44,12 @@ impl fmt::Display for Error {
                 f.write_str(error)
             }
             Self::Cancelled => f.write_str("Analysis cancelled"),
+            Self::Memory { limit } => write!(
+                f,
+                "Analysis needs more than the {:.1} GiB of memory available to it. \
+                 Close other applications and try again.",
+                *limit as f64 / (1u64 << 30) as f64
+            ),
         }
     }
 }
@@ -135,51 +148,40 @@ impl Kuna {
         input: &Path,
         raw: &kirin_domain::raw_image::RawImage,
     ) -> Result<Vec<kirin_domain::program::MemoryBlock>> {
-        let bytes = Self::verified_image_bytes(input, &raw.source_identity)?;
-        Ok(raw_image::inspect(input, &bytes, raw)?.0.memory)
+        let source = source::verified(input, &raw.source_identity, &Cancellation::default())?;
+        Ok(
+            raw_image::inspect(input, &source.bytes, &source.identity, raw)?
+                .0
+                .memory,
+        )
     }
-    pub fn verified_image_bytes(input: &Path, expected_image: &str) -> Result<Vec<u8>> {
-        use sha2::{Digest, Sha256};
-        if std::fs::metadata(input)?.len() > 256 * 1024 * 1024 {
-            return Err(Error::Unsupported(
-                "Input exceeds the supported analysis size".into(),
-            ));
-        }
-        let bytes = std::fs::read(input)?;
-        if format!("sha256:{:x}", Sha256::digest(&bytes)) != expected_image {
-            return Err(Error::Engine(
-                "Original binary changed; reopen it before editing memory".into(),
-            ));
-        }
-        Ok(bytes)
+    /// The whole source file, shared and usually mapped, after checking its hash.
+    pub fn verified_image_bytes(
+        input: &Path,
+        expected_image: &str,
+    ) -> Result<kirin_domain::bytes::Bytes> {
+        Ok(source::verified(input, expected_image, &Cancellation::default())?.bytes)
     }
     pub fn loaded_memory(
         input: &Path,
         expected_image: &str,
     ) -> Result<Vec<kirin_domain::program::MemoryBlock>> {
-        if std::fs::metadata(input)?.len() > 256 * 1024 * 1024 {
-            return Err(Error::Unsupported(
-                "Input exceeds the supported analysis size".into(),
-            ));
-        }
-        let bytes = std::fs::read(input)?;
-        let (program, _) = image::inspect(input, &bytes)?;
+        let source = source::open(input, &Cancellation::default())?;
+        let (program, _) = image::inspect(input, &source.bytes)?;
         if program.image != expected_image {
             return Err(Error::Engine("Source image changed".into()));
         }
         Ok(program.memory)
     }
+    /// Whether `input` starts with a container format's header (ELF, PE,
+    /// Mach-O, COFF, archives and others the object reader knows), read from
+    /// its first bytes only. A file without one is a headerless image and
+    /// needs a raw-image interpretation before it can be analyzed.
+    pub fn has_container_header(input: &Path) -> Result<bool> {
+        image::has_header(input)
+    }
     pub fn image_identity(input: &Path) -> Result<String> {
-        use sha2::{Digest, Sha256};
-        if std::fs::metadata(input)?.len() > 256 * 1024 * 1024 {
-            return Err(Error::Unsupported(
-                "Input exceeds the supported analysis size".into(),
-            ));
-        }
-        Ok(format!(
-            "sha256:{:x}",
-            Sha256::digest(std::fs::read(input)?)
-        ))
+        source::identity(input, &Cancellation::default())
     }
     fn analyze_impl(
         &self,
@@ -190,34 +192,21 @@ impl Kuna {
     ) -> Result<Analysis> {
         let input = input.canonicalize()?;
         let engine_version = self.version(cancel)?;
-        if std::fs::metadata(&input)?.len() > 256 * 1024 * 1024 {
-            return Err(Error::Unsupported(
-                "Inputs larger than 256 MiB require paginated loading, which is not yet available"
-                    .into(),
-            ));
-        }
-        let bytes = std::fs::read(&input)?;
+        let source = source::open(&input, cancel)?;
+        let bytes = &source.bytes;
         let (mut program, entry) = match raw {
-            Some(raw) => raw_image::inspect(&input, &bytes, raw)?,
-            None => image::inspect(&input, &bytes)?,
+            Some(raw) => raw_image::inspect(&input, bytes, &source.identity, raw)?,
+            None => image::inspect(&input, bytes)?,
         };
-        let options = raw_image::options(&program)?;
-        let options: Vec<&OsStr> = options.iter().map(|s| s.as_os_str()).collect();
-        let entry_text = format!("0x{entry:x}");
-        let entry_args = if raw.is_some() {
-            vec![OsStr::new("--entry"), OsStr::new(&entry_text)]
-        } else {
-            vec![]
-        };
+        let engine = container::input(&input, &program, cancel)?;
         let inventory = self.query::<wire::Inventory>(
             &[
                 OsStr::new("functions"),
-                input.as_os_str(),
+                engine.path.as_os_str(),
                 OsStr::new("--json"),
             ]
             .into_iter()
-            .chain(options.iter().copied())
-            .chain(entry_args)
+            .chain(engine.args())
             .collect::<Vec<_>>(),
             cancel,
         );
@@ -268,11 +257,32 @@ impl Kuna {
                         start: function.address,
                         end,
                         blocks: vec![],
+                        isa: None,
+                        noreturn: false,
                     });
                 }
             }
         }
-        for region in program.regions.iter().filter(|r| r.executable) {
+        // The first listing follows the entry function's flow, as background
+        // decoding of the other known functions will.
+        let entry_function = program
+            .functions
+            .iter()
+            .find(|f| f.start == entry)
+            .map(|f| f.start..f.end.min(f.start.saturating_add(4096)));
+        let followed = match entry_function.filter(|_| initial) {
+            Some(range) => {
+                program.functions.sort_by_key(|f| f.start);
+                match self.decode_range_mut(&input, &mut program, range, cancel, false, true) {
+                    Ok(more) => notes.extend(more),
+                    Err(Error::Cancelled) => return Err(Error::Cancelled),
+                    Err(error) => notes.push(format!("Entry decoding unavailable: {error}")),
+                }
+                true
+            }
+            None => false,
+        };
+        for region in program.regions.iter().filter(|r| r.executable && !followed) {
             // This is an explicit initial-analysis budget; remaining bytes stay mapped and undecoded.
             let start = if initial {
                 if region.contains(entry) {
@@ -306,7 +316,7 @@ impl Kuna {
                 &self.executable,
                 &[
                     OsStr::new("raw-pcode"),
-                    input.as_os_str(),
+                    engine.path.as_os_str(),
                     OsStr::new(&range),
                     OsStr::new("--count"),
                     OsStr::new(&limit),
@@ -315,7 +325,7 @@ impl Kuna {
                     OsStr::new("--json"),
                 ]
                 .into_iter()
-                .chain(options.iter().copied())
+                .chain(engine.args())
                 .collect::<Vec<_>>(),
                 cancel,
                 Duration::from_secs(120),
@@ -356,18 +366,20 @@ impl Kuna {
                 ],
                 cancel,
             ) {
-                Ok(strings) => image::add_strings(&mut program, &bytes, strings.strings)?,
+                Ok(strings) => image::add_strings(&mut program, bytes, strings.strings)?,
                 Err(Error::Cancelled) => return Err(Error::Cancelled),
                 Err(error) => notes.push(format!("Strings unavailable: {error}")),
             }
         }
-        flow::blocks(&mut program, &flows);
+        if !followed {
+            flow::blocks(&mut program, &flows, &Default::default());
+        }
         program.instructions.sort_by_key(|i| i.address);
         program.functions.sort_by_key(|f| f.start);
         program
             .listing()
             .map_err(|error| Error::Protocol(error.into()))?;
-        if std::fs::read(&input)? != bytes {
+        if source::Stamp::read(&input)? != source.stamp {
             return Err(Error::Engine(
                 "Input changed during analysis; reopen it to analyze a consistent image".into(),
             ));

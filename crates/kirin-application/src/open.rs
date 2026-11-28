@@ -8,6 +8,13 @@ pub fn source_identity(path: &Path) -> Result<String, String> {
     kirin_kuna::Kuna::image_identity(path).map_err(|e| e.to_string())
 }
 pub const SUPPORTED_ENGINE_VERSION: &str = kirin_kuna::TESTED_VERSION;
+/// Version of what Kirin's own analysis produces (function discovery,
+/// decoding, crawling, data inference), stored with every analysis cache.
+/// Raise it whenever a change would make a fresh analysis differ: a cache
+/// keeps being reloaded and saved again, so results from older analysis code
+/// would otherwise survive every later fix (bogus functions crawled into a
+/// string table did).
+pub const ANALYSIS_VERSION: u32 = 1;
 
 #[derive(Serialize, Deserialize)]
 pub struct OpenedProgram {
@@ -15,6 +22,10 @@ pub struct OpenedProgram {
     pub source: PathBuf,
     pub entry: u64,
     pub engine_version: String,
+    /// `ANALYSIS_VERSION` of the analysis that produced `program`; caches
+    /// written before it existed read as 0 and are rebuilt.
+    #[serde(default)]
+    pub analysis_version: u32,
     pub notes: Vec<String>,
 }
 pub struct PreparedProgram {
@@ -42,6 +53,18 @@ impl OpenedProgram {
 pub struct OpenRequest {
     cancellation: kirin_kuna::Cancellation,
 }
+/// Whether opening `path` first needs a raw-image interpretation: the file has
+/// no container header for the loader to read. Projects never do. Reads only
+/// the file's first bytes, but still belongs on a worker.
+pub fn needs_raw_import(path: &Path) -> Result<bool, String> {
+    if path.extension().is_some_and(|ext| ext == "kirin") {
+        return Ok(false);
+    }
+    kirin_kuna::Kuna::has_container_header(path)
+        .map(|header| !header)
+        .map_err(|e| e.to_string())
+}
+
 impl OpenRequest {
     pub fn cancel(&self) {
         self.cancellation.cancel();
@@ -64,12 +87,15 @@ impl OpenRequest {
         let mut result = kirin_kuna::Kuna::discover()
             .analyze_raw(path, raw, &self.cancellation)
             .map_err(|e| e.to_string())?;
+        // Kuna's string inventory needs object metadata; scan raw bytes instead.
+        result.program.evidence.strings = crate::data_analysis::scan_strings(&result.program);
         crate::data_analysis::infer(&mut result.program);
         let mut opened = OpenedProgram {
             program: result.program,
             source: result.input,
             entry: result.entry,
             engine_version: result.engine_version,
+            analysis_version: ANALYSIS_VERSION,
             notes: result.notes,
         };
         if self.cancellation.is_cancelled() {
@@ -119,6 +145,7 @@ impl OpenRequest {
             source: result.input,
             entry: result.entry,
             engine_version: result.engine_version,
+            analysis_version: ANALYSIS_VERSION,
             notes: result.notes,
         };
         if self.cancellation.is_cancelled() {
@@ -141,7 +168,7 @@ fn cache_path(image: &str) -> Result<PathBuf, String> {
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))
         .unwrap_or_else(std::env::temp_dir);
-    Ok(base.join("kirin/analysis-v4").join(format!("{hash}.json")))
+    Ok(base.join("kirin/analysis-v5").join(format!("{hash}.json")))
 }
 pub fn restore(image: &str) -> Result<OpenedProgram, String> {
     match restore_at(image, None) {
@@ -162,7 +189,10 @@ fn restore_at(image: &str, source: Option<&Path>) -> Result<OpenedProgram, Strin
     })?;
     let mut opened: OpenedProgram =
         serde_json::from_slice(&data).map_err(|e| format!("Invalid analysis cache: {e}"))?;
-    if opened.program.image != image || opened.engine_version != kirin_kuna::TESTED_VERSION {
+    if opened.program.image != image
+        || opened.engine_version != kirin_kuna::TESTED_VERSION
+        || opened.analysis_version != ANALYSIS_VERSION
+    {
         return Err("Cached analysis is incompatible; reopen the binary to rebuild it".into());
     }
     if let Some(source) = source {
@@ -221,6 +251,7 @@ fn save_cache_at(path: &Path, opened: &OpenedProgram) -> Result<(), String> {
         source: opened.source.clone(),
         entry: opened.entry,
         engine_version: opened.engine_version.clone(),
+        analysis_version: ANALYSIS_VERSION,
         notes: opened.notes.clone(),
     };
     if let Some(parent) = path.parent() {
@@ -236,6 +267,22 @@ fn save_cache_at(path: &Path, opened: &OpenedProgram) -> Result<(), String> {
 mod tests {
     use super::*;
     #[test]
+    fn caches_from_other_analysis_versions_are_not_reused() {
+        // A cache written before analysis versions existed has none.
+        let mut value = serde_json::to_value(OpenedProgram {
+            program: kirin_domain::program::sample(),
+            source: PathBuf::from("unused"),
+            entry: 0x1000,
+            engine_version: kirin_kuna::TESTED_VERSION.into(),
+            analysis_version: ANALYSIS_VERSION,
+            notes: vec![],
+        })
+        .unwrap();
+        value.as_object_mut().unwrap().remove("analysis_version");
+        let old: OpenedProgram = serde_json::from_value(value).unwrap();
+        assert_ne!(old.analysis_version, ANALYSIS_VERSION);
+    }
+    #[test]
     fn older_checkpoints_cannot_replace_newer_published_snapshots() {
         let path = std::env::temp_dir().join(format!(
             "kirin-analysis-checkpoint-{}.json",
@@ -246,6 +293,7 @@ mod tests {
             source: PathBuf::from("unused"),
             entry: 0x1000,
             engine_version: kirin_kuna::TESTED_VERSION.into(),
+            analysis_version: ANALYSIS_VERSION,
             notes: vec![],
         };
         opened.program.revision = 10;

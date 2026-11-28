@@ -14,6 +14,77 @@ pub fn validate_decode(source: &Path, program: &Program, range: Range<u64>) -> R
         .map(|_| ())
         .map_err(|e| e.to_string())
 }
+/// The integer type "define data" gives the item at `address` next: u8,
+/// u16, u32, u64 and around (`forward`) or back. Anything else starts the cycle.
+pub fn cycled_integer(program: &Program, address: u64, forward: bool) -> DataType {
+    use kirin_domain::data::Scalar;
+    const SIZES: [u8; 4] = [1, 2, 4, 8];
+    let current = program
+        .data
+        .binary_search_by_key(&address, |d| d.address)
+        .ok()
+        .and_then(|index| match program.data[index].kind {
+            DataType::Scalar(Scalar::Unsigned(size)) => SIZES.iter().position(|s| *s == size),
+            _ => None,
+        });
+    let next = match (current, forward) {
+        (Some(index), true) => (index + 1) % SIZES.len(),
+        (Some(index), false) => (index + SIZES.len() - 1) % SIZES.len(),
+        (None, true) => 0,
+        (None, false) => SIZES.len() - 1,
+    };
+    DataType::Scalar(Scalar::Unsigned(SIZES[next]))
+}
+
+/// A type for "define array" at `address`: the element is the item there
+/// (an integer, or u8 for unclassified bytes), the count fills `length` bytes
+/// or else runs to the next item, region end or 4 KiB.
+pub fn suggested_array(program: &Program, address: u64, length: Option<u64>) -> String {
+    use kirin_domain::data::Scalar;
+    let element = program
+        .data
+        .binary_search_by_key(&address, |d| d.address)
+        .ok()
+        .and_then(|index| match program.data[index].kind {
+            DataType::Scalar(scalar) => Some(scalar),
+            DataType::Array { element, .. } => Some(element),
+            _ => None,
+        })
+        .unwrap_or(Scalar::Unsigned(1));
+    let size = element.size(program.layout).max(1);
+    let length = length.unwrap_or_else(|| {
+        let next = program
+            .instructions
+            .iter()
+            .map(|i| i.address)
+            .chain(program.data.iter().map(|d| d.address))
+            .filter(|start| *start > address)
+            .min()
+            .unwrap_or(u64::MAX);
+        let end = program.mapped_end(address, false).unwrap_or(address);
+        next.min(end).min(address.saturating_add(4096)) - address
+    });
+    format!("{element}[{}]", (length / size).max(1))
+}
+
+/// The code reachable from `start` (see `Kuna::reachable_code`), to be
+/// classified as code when a user disassembles at a cursor.
+pub fn reachable_code(
+    source: &Path,
+    program: &Program,
+    start: u64,
+    into_code: bool,
+) -> Result<Vec<Range<u64>>, String> {
+    kirin_kuna::Kuna::discover()
+        .reachable_code(
+            source,
+            program,
+            start,
+            into_code,
+            &kirin_kuna::Cancellation::default(),
+        )
+        .map_err(|e| e.to_string())
+}
 pub fn validate_undefine(program: &Program, range: Range<u64>) -> Result<(), String> {
     validate_clear(program, &range)
 }
@@ -61,6 +132,7 @@ fn compose(
 ) -> Result<(Program, Vec<String>), String> {
     let ranges = knowledge.classifications(baseline)?;
     let mut program = mapped.unwrap_or(baseline).clone();
+    program.types = std::sync::Arc::new(knowledge.types(baseline));
     let mut notes = Vec::new();
     // Clear all overridden objects before decoding so the result does not depend
     // on whether an adjacent undefined range happens to sort before a code range.
@@ -76,6 +148,8 @@ fn compose(
                 .retain(|f| !entry.range.contains(&f.start));
         }
     }
+    // Before decoding, so saved code inside a user's function gets its blocks.
+    crate::knowledge::apply_function_edits(&mut program, &knowledge.function_edits(baseline)?);
     for entry in &ranges {
         if cancelled() {
             return Err("Classification cancelled".into());
@@ -128,8 +202,12 @@ fn compose(
 /// Tile `bytes` with items of one type. A trailing partial item stays undefined.
 fn define(program: &mut Program, start: u64, bytes: &[u8], kind: DataType) {
     let layout = program.layout;
-    let unit = kind
-        .unit(layout)
+    let unit = kind.unit(layout, &program.types);
+    // A user type that lost its size (deleted, or now opaque) defines nothing.
+    if unit.is_none() && matches!(kind, DataType::Typed { .. }) {
+        return;
+    }
+    let unit = unit
         .and_then(|unit| usize::try_from(unit).ok())
         .unwrap_or(bytes.len());
     if unit == 0 {
@@ -153,8 +231,14 @@ fn define(program: &mut Program, start: u64, bytes: &[u8], kind: DataType) {
         program.data.push(DefinedData {
             address,
             bytes: bytes.to_vec(),
-            label: kind.label(address),
-            display: kind.display(bytes, layout),
+            // A user's type keeps the symbol's name, as the engine prints it.
+            label: program
+                .evidence
+                .symbols
+                .iter()
+                .find(|symbol| symbol.address == address && !symbol.name.is_empty())
+                .map_or_else(|| kind.label(address), |symbol| symbol.name.clone()),
+            display: kind.display(bytes, layout, &program.types),
             kind,
         });
     }
@@ -184,7 +268,10 @@ pub fn item_range(program: &Program, address: u64, kind: DataType) -> Result<Ran
             }
         }
         _ => address
-            .checked_add(kind.unit(program.layout).ok_or("Type is too large")?)
+            .checked_add(
+                kind.unit(program.layout, &program.types)
+                    .ok_or("Type is too large")?,
+            )
             .ok_or("Address overflow")?,
     };
     Ok(address..end)
@@ -253,6 +340,21 @@ fn clear(program: &mut Program, range: &Range<u64>) -> Result<(), String> {
 mod tests {
     use super::*;
     use kirin_domain::program::MemoryBlock;
+    #[test]
+    fn define_cycles_integer_sizes_and_arrays_fill_to_the_next_item() {
+        use kirin_domain::data::Scalar;
+        let mut program = kirin_domain::program::sample();
+        let unsigned = |size| DataType::Scalar(Scalar::Unsigned(size));
+        assert_eq!(cycled_integer(&program, 0x2000, true), unsigned(1));
+        assert_eq!(cycled_integer(&program, 0x2000, false), unsigned(8));
+        program.data[0].kind = unsigned(4);
+        assert_eq!(cycled_integer(&program, 0x2000, true), unsigned(8));
+        assert_eq!(cycled_integer(&program, 0x2000, false), unsigned(2));
+        program.data[0].kind = unsigned(8);
+        assert_eq!(cycled_integer(&program, 0x2000, true), unsigned(1));
+        assert_eq!(suggested_array(&program, 0x2000, Some(32)), "u64[4]");
+        assert_eq!(suggested_array(&program, 0x1fff, Some(3)), "u8[3]");
+    }
     struct Database(std::path::PathBuf);
     impl Drop for Database {
         fn drop(&mut self) {
@@ -284,6 +386,57 @@ mod tests {
             )));
         let knowledge = Knowledge::load_at(&program, None, database.0.clone()).unwrap();
         (program, knowledge, database)
+    }
+    #[test]
+    fn function_edits_persist_compose_and_undo_in_one_step() {
+        let (program, knowledge, database) = fixture();
+        let first = program.functions[0].clone();
+        let named = knowledge
+            .edit_function(
+                0,
+                &program,
+                first.start,
+                Some(crate::knowledge::FunctionEdit {
+                    noreturn: Some(true),
+                    ..Default::default()
+                }),
+                Some("entry_point".into()),
+                &[],
+            )
+            .unwrap();
+        assert_eq!(named.undo_label(), Some("Edit function"));
+        let reopened = Knowledge::load_at(&program, None, database.0.clone()).unwrap();
+        let composed = without_engine(&program, &reopened);
+        assert!(composed.functions[0].noreturn);
+        assert_eq!(
+            crate::symbols::name(&composed, Some(&reopened), first.start),
+            Some("entry_point")
+        );
+        let deleted = reopened
+            .edit_function(
+                reopened.revision(),
+                &program,
+                first.start,
+                Some(crate::knowledge::FunctionEdit {
+                    deleted: true,
+                    ..Default::default()
+                }),
+                None,
+                &[],
+            )
+            .unwrap();
+        let composed = without_engine(&program, &deleted);
+        assert!(!composed.functions.iter().any(|f| f.start == first.start));
+        assert_eq!(composed.instructions.len(), program.instructions.len());
+        // One undo per edit; the name went with the first.
+        let back = deleted.undo(deleted.revision()).unwrap();
+        assert!(without_engine(&program, &back).functions[0].noreturn);
+        let initial = back.undo(back.revision()).unwrap();
+        assert!(!without_engine(&program, &initial).functions[0].noreturn);
+        assert_eq!(
+            crate::symbols::user_name(&program, Some(&initial), first.start),
+            None
+        );
     }
     fn without_engine(program: &Program, knowledge: &Knowledge) -> Program {
         compose(
@@ -738,7 +891,7 @@ mod tests {
         let text =
             crate::linear::selection_parts(&program, &listing.row(first).unwrap(), None, false);
         assert!(
-            text[1].as_ref().unwrap().contains("; → main+0x9"),
+            text[1].as_ref().unwrap().contains("; → loc_1009"),
             "{text:?}"
         );
     }

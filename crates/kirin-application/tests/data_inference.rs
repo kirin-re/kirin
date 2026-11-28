@@ -49,12 +49,92 @@ fn installed_binaries_gain_typed_data_without_breaking_the_listing() {
                     ..
                 }
         )));
-        let executable = |address: u64| {
-            program
-                .regions
+        // Data may sit in executable memory, but never over code.
+        assert!(program.data.iter().all(|d| {
+            let end = d.address + d.bytes.len() as u64;
+            !program
+                .instructions
                 .iter()
-                .any(|r| r.executable && r.contains(address))
-        };
-        assert!(program.data.iter().all(|d| !executable(d.address)));
+                .any(|i| i.address < end && i.address + i.bytes.len() as u64 > d.address)
+                && !program
+                    .functions
+                    .iter()
+                    .any(|f| f.start < end && f.end.max(f.start + 1) > d.address)
+        }));
     }
+}
+
+/// A flat image has no symbols, relocations or string inventory, and Kuna maps
+/// it as one executable block. Instruction references alone must type its data.
+#[test]
+#[ignore = "requires the pinned Kuna executable"]
+fn raw_images_type_data_from_instruction_references() {
+    let input = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/raw-data/x86_64-flat.bin");
+    let raw = kirin_domain::raw_image::RawImage {
+        target: "x86:LE:64:default:gcc".into(),
+        isa: None,
+        base: 0x8000,
+        entry: 0x8053,
+        block_name: "ROM".into(),
+        writable: false,
+        source_identity: kirin_application::open::source_identity(&input).unwrap(),
+        // Partitioned as the import wizard would: code, then read-only data.
+        regions: vec![
+            kirin_domain::raw_image::RawRegion {
+                name: "code".into(),
+                offset: 0,
+                length: 0xa0,
+                readable: true,
+                writable: false,
+                executable: true,
+                address: None,
+                initialized: None,
+            },
+            kirin_domain::raw_image::RawRegion {
+                name: "rodata".into(),
+                offset: 0xa0,
+                length: 0xa0,
+                readable: true,
+                writable: false,
+                executable: false,
+                address: None,
+                initialized: None,
+            },
+        ],
+    };
+    let kuna = kirin_kuna::Kuna::discover();
+    let cancel = Default::default();
+    let mut program = kuna.analyze_raw(&input, &raw, &cancel).unwrap().program;
+    assert_eq!(program.regions.len(), 2);
+    // The end state of background decoding: every known function decoded.
+    let starts: Vec<_> = program.functions.iter().map(|f| f.start).collect();
+    for start in starts {
+        program = kuna
+            .decode_function(&input, &program, start, &cancel)
+            .unwrap()
+            .0;
+    }
+    // As raw open does: Kuna has no string inventory without object metadata.
+    program.evidence.strings = kirin_application::data_analysis::scan_strings(&program);
+    kirin_application::data_analysis::infer(&mut program);
+    program.listing().unwrap();
+    let data: Vec<_> = program
+        .data
+        .iter()
+        .map(|d| (d.address, d.kind.to_string(), d.display.clone()))
+        .collect();
+    for item in &data {
+        println!("{:#x} {} {}", item.0, item.1, item.2);
+    }
+    let kind = |address| data.iter().find(|d| d.0 == address).map(|d| d.1.as_str());
+    for string in [0x80a3, 0x80b1, 0x80b9, 0x80c6] {
+        assert_eq!(kind(string), Some("string"), "string at {string:#x}");
+    }
+    assert!(kind(0x80e0).is_some(), "crc_table");
+    assert!(kind(0x8108).is_some(), "ports");
+    assert!(
+        kind(0x8120).is_some_and(|k| k.starts_with("ptr")),
+        "messages"
+    );
 }

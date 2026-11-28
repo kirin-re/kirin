@@ -1,4 +1,5 @@
 mod about_ui;
+mod alerts;
 mod assembly_style;
 mod assets;
 mod bytes_ui;
@@ -7,9 +8,13 @@ mod classification_ui;
 mod commands;
 mod companion_panel;
 mod decode_ui;
+mod dialog_window;
 mod dock_skin;
+mod field_ui;
+mod function_ui;
 mod goto_ui;
 mod graph_view;
+mod keybindings;
 mod knowledge_ui;
 mod layout;
 mod linear_layout;
@@ -19,13 +24,20 @@ mod memory_ui;
 mod menubar_style;
 mod panel_hub;
 mod panel_movement;
+mod panel_state;
 mod preferences_ui;
 mod pseudocode_panel;
 mod raw_import_ui;
 mod reference_ui;
+mod region_editor;
+mod shortcuts_ui;
+mod sidebar_row;
+mod signature_ui;
 mod source_menu;
 mod status_activity;
 mod themes_ui;
+mod type_complete;
+mod types_ui;
 mod unavailable_panel;
 mod welcome_panel;
 use companion_panel::{Companion, CompanionPanel};
@@ -34,14 +46,12 @@ mod program_menu;
 mod program_panel;
 use gpui_kit::component::{
     ActiveTheme, Disableable, Sizable, TitleBar,
-    alert::Alert,
     button::{Button, ButtonVariants},
     dock::{
         BasePanel, DockArea, DockAreaState, DockEvent, DockLayout, DockPlacement, DockSkin, Panel,
         PanelEvent, PanelInfo, PanelState, panel_handle, register_panel,
     },
     menu::AppMenuBar,
-    spinner::Spinner,
     status_bar::StatusBar,
 };
 use gpui_kit::prelude::FluentBuilder;
@@ -115,10 +125,15 @@ impl Render for WorkingPanel {
     }
 }
 
-struct OpenFailure {
-    raw: Option<kirin_domain::raw_image::RawImage>,
+/// A workspace problem shown as a strip until resolved or dismissed. One banner
+/// per `key`, so a repeated failure replaces rather than stacks.
+struct Banner {
+    key: &'static str,
+    tone: alerts::Tone,
+    title: Option<String>,
     message: String,
-    path: Option<PathBuf>,
+    /// Import that can be retried from the banner.
+    retry: Option<(PathBuf, Option<kirin_domain::raw_image::RawImage>)>,
 }
 
 struct Workspace {
@@ -126,6 +141,8 @@ struct Workspace {
     menu_signature: Vec<(String, bool)>,
     focus: FocusHandle,
     palette: Option<commands::Palette>,
+    /// Commands run from the palette this session, most recent first.
+    recent_commands: Vec<String>,
     registry: kirin_application::registry::Registry,
     dock: Entity<DockArea>,
     welcome: Entity<welcome_panel::WelcomePanel>,
@@ -137,12 +154,11 @@ struct Workspace {
     previous: Option<DockAreaState>,
     compact_level: u8,
     auto_collapsed: [bool; 2],
-    status: String,
+    banners: Vec<Banner>,
     session_path: PathBuf,
     session_writable: bool,
     pending: Option<OpenRequest>,
     opening_name: Option<String>,
-    open_failure: Option<OpenFailure>,
     generation: u64,
     session_writer: std::sync::Arc<kirin_application::session::Writer>,
     pending_save: Option<Task<()>>,
@@ -172,6 +188,7 @@ impl Workspace {
             menu_signature: Vec::new(),
             focus: cx.focus_handle(),
             palette: None,
+            recent_commands: Vec::new(),
             registry: kirin_application::commands::builtins(),
             dock,
             welcome,
@@ -185,7 +202,7 @@ impl Workspace {
             previous: None,
             compact_level: 255,
             auto_collapsed: [false; 2],
-            status: "Ready".into(),
+            banners: Vec::new(),
             session_writer: std::sync::Arc::new(kirin_application::session::Writer::new(
                 session_path.clone(),
             )),
@@ -194,7 +211,6 @@ impl Workspace {
             session_writable: true,
             pending: None,
             opening_name: None,
-            open_failure: None,
             generation: 0,
         };
         cx.observe(&panel_hub::hub(cx), |this, _, cx| {
@@ -229,7 +245,11 @@ impl Workspace {
             && let Err(error) = reserve_panel_ids(&value)
         {
             this.session_writable = false;
-            this.status = format!("Layout recovery: {error}. Original file retained.");
+            this.warn(
+                "layout",
+                "Layout not restored",
+                format!("{error}. The saved file is kept."),
+            );
         }
         let mut layout_restored = false;
         match saved_session {
@@ -241,16 +261,22 @@ impl Workspace {
                             .update(cx, |dock, cx| dock.load(state, window, cx))
                         {
                             this.session_writable = false;
-                            this.status = format!("Layout recovery: {error}");
+                            this.warn(
+                                "layout",
+                                "Layout not restored",
+                                format!("{error}. The saved file is kept."),
+                            );
                         } else {
                             layout_restored = true;
-                            this.status = "Layout restored".into();
                         }
                     }
                     _ => {
                         this.session_writable = false;
-                        this.status =
-                            "Unsupported or damaged session; original file retained".into();
+                        this.warn(
+                            "layout",
+                            "Layout not restored",
+                            "The saved layout is damaged or from another version. It is kept unchanged.".into(),
+                        );
                     }
                 }
             }
@@ -258,7 +284,11 @@ impl Workspace {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => {
                 this.session_writable = false;
-                this.status = format!("Cannot read session: {error}");
+                this.warn(
+                    "layout",
+                    "Layout not restored",
+                    format!("{error}. The saved file is kept."),
+                );
             }
         }
         if !layout_restored {
@@ -272,9 +302,6 @@ impl Workspace {
                 this.recent.opened(path);
             }
             this.persist_recent(cx);
-        }
-        if layout_restored && panel_hub::hub(cx).read(cx).views.is_empty() {
-            this.status = "Open a binary to begin".into();
         }
         cx.subscribe_in(
             &this.dock,
@@ -347,7 +374,7 @@ impl Workspace {
         {
             if std::env::args().any(|arg| arg == "--import-raw") {
                 cx.defer_in(window, move |this, window, cx| {
-                    this.raw_import_form(PathBuf::from(path), window, cx)
+                    this.raw_import_form(PathBuf::from(path), false, window, cx)
                 });
             } else {
                 this.open_path(PathBuf::from(path), window, cx);
@@ -367,7 +394,7 @@ impl Workspace {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Open binary".into()),
+            prompt: Some("Import binary".into()),
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = selection.await;
@@ -379,11 +406,12 @@ impl Workspace {
                 }
                 Ok(Ok(None)) => {}
                 error => {
-                    this.status = format!("Cannot open file picker: {error:?}");
-                    this.open_failure = Some(OpenFailure {
-                        raw: None,
-                        message: this.status.clone(),
-                        path: None,
+                    this.show_banner(Banner {
+                        key: "open",
+                        tone: alerts::Tone::Error,
+                        title: Some("Could not show the file picker".into()),
+                        message: format!("{error:?}"),
+                        retry: None,
                     });
                     cx.notify();
                 }
@@ -397,7 +425,6 @@ impl Workspace {
         }
         self.generation += 1;
         self.opening_name = None;
-        self.status = "Analysis cancelled".into();
         cx.notify();
     }
     fn open_path(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
@@ -417,7 +444,7 @@ impl Workspace {
         self.pending = Some(request.clone());
         self.generation += 1;
         let generation = self.generation;
-        self.open_failure = None;
+        self.dismiss_banner("open");
         self.opening_name = Some(
             path.file_name()
                 .unwrap_or(path.as_os_str())
@@ -426,15 +453,16 @@ impl Workspace {
         );
         let retry_path = path.clone();
         let retry_raw = raw.clone();
-        self.status = format!("Analyzing {}…", path.display());
         cx.notify();
         let work = cx.background_executor().spawn(async move {
             match raw {
                 Some(mut raw) => {
                     raw.source_identity = kirin_application::open::source_identity(&path)?;
-                    request.run_raw(&path, &raw)?.prepare()
+                    request.run_raw(&path, &raw)?.prepare().map(Some)
                 }
-                None => request.run(&path)?.prepare(),
+                // No header to load from: ask how to interpret the bytes.
+                None if kirin_application::open::needs_raw_import(&path)? => Ok(None),
+                None => request.run(&path)?.prepare().map(Some),
             }
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -446,14 +474,21 @@ impl Workspace {
                 this.pending = None;
                 this.opening_name = None;
                 match result {
-                    Ok(opened) => this.open_analyzed(opened, window, cx),
+                    Ok(Some(opened)) => this.open_analyzed(opened, window, cx),
+                    Ok(None) => this.raw_import_form(retry_path, true, window, cx),
                     Err(error) => {
-                        this.open_failure = Some(OpenFailure {
-                            raw: retry_raw,
-                            message: error.clone(),
-                            path: Some(retry_path),
+                        let name = retry_path
+                            .file_name()
+                            .unwrap_or(retry_path.as_os_str())
+                            .to_string_lossy()
+                            .into_owned();
+                        this.show_banner(Banner {
+                            key: "open",
+                            tone: alerts::Tone::Error,
+                            title: Some(format!("Could not import {name}")),
+                            message: error,
+                            retry: Some((retry_path, retry_raw)),
                         });
-                        this.status = error;
                         cx.notify();
                     }
                 }
@@ -480,16 +515,26 @@ impl Workspace {
         };
         self.recent.opened(recent.clone());
         if let Some(raw) = &opened.view.program.raw_image {
-            self.recent.set_label(
-                recent,
-                opened.view.program.name.clone(),
-                format!(
-                    "{} · {} · base 0x{:x}",
-                    opened.source.display(),
-                    raw.target,
-                    raw.base
-                ),
-            );
+            self.recent
+                .set_label(recent, opened.view.program.name.clone(), {
+                    // Interpretation first, so long paths truncate rather than it.
+                    let processor = kirin_domain::raw_image::target_index(&raw.target)
+                        .map(|i| kirin_domain::raw_image::TARGETS[i].0)
+                        .map_or(raw.target.as_str(), |label| {
+                            label.split_once(" — ").map_or(label, |(name, _)| name)
+                        });
+                    // ARM and Thumb share a processor entry; keep them apart.
+                    let mode = match raw.isa.as_deref() {
+                        Some("thumb") => " · Thumb",
+                        Some("arm") => " · ARM",
+                        _ => "",
+                    };
+                    format!(
+                        "{processor}{mode} at 0x{:x}, {}",
+                        raw.base,
+                        opened.source.display()
+                    )
+                });
         }
         self.persist_recent(cx);
         let panel = cx.new(|cx| {
@@ -511,7 +556,6 @@ impl Workspace {
             }
         });
         window.focus(&focus, cx);
-        self.status = format!("Kuna {}", opened.engine_version);
         self.save(cx);
         cx.notify();
     }
@@ -565,31 +609,40 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             if let Err(error) = work.await {
                 let _ = this.update(cx, |this, cx| {
-                    this.status = format!("Could not save recent files: {error}");
+                    this.warn("recent", "Recent files not saved", error.to_string());
                     cx.notify();
                 });
             }
         })
         .detach();
     }
-    fn opening_feedback(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn show_banner(&mut self, banner: Banner) {
+        self.banners.retain(|shown| shown.key != banner.key);
+        self.banners.push(banner);
+    }
+    fn dismiss_banner(&mut self, key: &str) {
+        self.banners.retain(|shown| shown.key != key);
+    }
+    fn warn(&mut self, key: &'static str, title: &str, message: String) {
+        self.show_banner(Banner {
+            key,
+            tone: alerts::Tone::Warning,
+            title: Some(title.into()),
+            message,
+            retry: None,
+        });
+    }
+    /// Import progress and workspace problems, in one strip style.
+    fn banners(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut strips = div().flex().flex_col().flex_shrink_0();
         if let Some(name) = &self.opening_name {
-            return div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .px_3()
-                .py_2()
-                .border_b_1()
-                .border_color(cx.theme().border)
-                .child(Spinner::new().small())
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_sm()
-                        .text_ellipsis()
-                        .child(format!("Analyzing {name}…")),
+            strips = strips.child(
+                alerts::strip(
+                    alerts::Tone::Progress,
+                    None,
+                    format!("Importing {name}…"),
+                    alerts::Density::Regular,
+                    cx,
                 )
                 .child(
                     Button::new("cancel-opening")
@@ -598,49 +651,43 @@ impl Workspace {
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.execute_command("kirin.cancel-analysis", window, cx)
                         })),
-                )
-                .into_any_element();
-        }
-        if let Some(failure) = &self.open_failure {
-            let retry_path = failure.path.clone();
-            let retry_raw = failure.raw.clone();
-            let mut feedback = div().flex().items_center().gap_2().px_2().py_1().child(
-                Alert::error("open-error", failure.message.clone())
-                    .title(
-                        failure
-                            .path
-                            .as_ref()
-                            .map(|path| {
-                                format!(
-                                    "Could not open {}",
-                                    path.file_name()
-                                        .unwrap_or(path.as_os_str())
-                                        .to_string_lossy()
-                                )
-                            })
-                            .unwrap_or_else(|| "Could not open file picker".into()),
-                    )
-                    .small()
-                    .flex_1()
-                    .min_w_0()
-                    .on_close(cx.listener(|this, _, _, cx| {
-                        this.open_failure = None;
-                        cx.notify();
-                    })),
+                ),
             );
-            if let Some(path) = retry_path {
-                feedback = feedback.child(
-                    Button::new("retry-opening")
+        }
+        for banner in &self.banners {
+            let key = banner.key;
+            let mut strip = alerts::strip(
+                banner.tone,
+                banner.title.clone().map(Into::into),
+                banner.message.clone(),
+                alerts::Density::Regular,
+                cx,
+            );
+            if let Some((path, raw)) = banner.retry.clone() {
+                strip = strip.child(
+                    Button::new(SharedString::from(format!("retry-{key}")))
                         .small()
                         .label("Retry")
                         .on_click(cx.listener(move |this, _, window, cx| {
-                            this.open_with_raw(path.clone(), retry_raw.clone(), window, cx)
+                            this.open_with_raw(path.clone(), raw.clone(), window, cx)
                         })),
                 );
             }
-            return feedback.into_any_element();
+            strips = strips.child(
+                strip.child(
+                    Button::new(SharedString::from(format!("dismiss-{key}")))
+                        .ghost()
+                        .xsmall()
+                        .icon(gpui_kit::component::IconName::Close)
+                        .tooltip("Dismiss")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.dismiss_banner(key);
+                            cx.notify();
+                        })),
+                ),
+            );
         }
-        div().into_any_element()
+        strips
     }
     fn adapt_docks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let width = f32::from(window.viewport_size().width);
@@ -651,10 +698,8 @@ impl Workspace {
         } else {
             0
         };
-        for (index, placement) in [DockPlacement::Right, DockPlacement::Left]
-            .into_iter()
-            .enumerate()
-        {
+        for placement in [DockPlacement::Right, DockPlacement::Left] {
+            let index = layout::auto_slot(placement).unwrap_or_default();
             let open = self.dock.read(cx).is_dock_open(placement);
             // Reopening a dock manually takes precedence over automatic sizing.
             if self.auto_collapsed[index] && open {
@@ -697,7 +742,7 @@ impl Workspace {
             };
             if let Err(error) = work.await {
                 let _ = this.update(cx, |this, cx| {
-                    this.status = format!("Could not save layout: {error}");
+                    this.warn("layout-save", "Layout not saved", error.to_string());
                     cx.notify();
                 });
             }
@@ -807,7 +852,7 @@ impl Render for Workspace {
                         ),
                 ),
             )
-            .child(self.opening_feedback(cx))
+            .child(self.banners(cx))
             .child(div().flex_1().min_h_0().child(
                 if panel_hub::hub(cx).read(cx).views.is_empty() {
                     self.welcome.clone().into_any_element()
@@ -831,9 +876,6 @@ impl Render for Workspace {
                             .get(&1)
                             .and_then(|id| hub.contexts.get(id));
                         let mut activities: Vec<String> = hub.activity.values().cloned().collect();
-                        if self.opening_name.is_some() {
-                            activities.push("Analyzing binary…".into());
-                        }
                         if hub.classifications.values().any(|state| state.running) {
                             activities.push("Applying analysis changes…".into());
                         }
@@ -871,7 +913,7 @@ impl Render for Workspace {
                                 .child(
                                     segment(match context.selection.byte_len() {
                                         Some(length) => format!(
-                                            "@ 0x{:x} · {length} bytes selected",
+                                            "@ 0x{:x}, {length} bytes selected",
                                             context.address()
                                         ),
                                         _ => format!("@ 0x{:x}", context.address()),
@@ -891,7 +933,6 @@ impl Render for Workspace {
                                     .and_then(|context| hub.analysis.get(&context.program.image))
                                     .map(|state| state.analysis.clone()),
                                 activity,
-                                self.status.clone(),
                                 f32::from(window.viewport_size().width),
                                 cx,
                             ))
@@ -988,20 +1029,16 @@ fn main() {
             gpui_kit::init(cx);
             preferences_ui::init(cx);
             themes_ui::reload(cx);
-            cx.bind_keys([
-                KeyBinding::new("ctrl-o", OpenBinary, None),
-                KeyBinding::new("ctrl-,", OpenPreferences, None),
-                KeyBinding::new("ctrl-q", QuitKirin, None),
-                KeyBinding::new("ctrl-shift-p", RunCommand, None),
-                KeyBinding::new("ctrl-p", FindProgram, None),
-            ]);
             program_panel::init(cx);
-            commands::bind_workspace_commands(cx);
             pseudocode_panel::init(cx);
             bytes_ui::init(cx);
             memory_ui::init(cx);
+            types_ui::init(cx);
             reference_ui::init(cx);
             about_ui::init(cx);
+            dialog_window::init(cx);
+            // Last: command shortcuts replace any earlier command bindings.
+            keybindings::init(cx);
             panel_hub::init(cx);
             register_panel(cx, "kirin.welcome", |build, _, cx| {
                 if let Some(panel) = layout::reuse_panel(build.state(), cx) {

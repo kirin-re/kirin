@@ -14,6 +14,8 @@ The active goal is to make the program view useful for reverse engineering: synt
 | Select and inspect | Listing selections support copying and inspecting content. | Character/byte-range selection, accurate copy formats, horizontal overflow, column controls, and byte/ASCII inspection without silently truncating data. |
 | Label and annotate | Function/symbol names, comments and references supply context around instructions. | Use user labels as labels rather than appending a `[user: ...]` marker; show function/block boundaries, symbolic targets, comments and reference summaries. Preserve original engine facts separately. |
 
+The forward plan for annotation workflow (byte cursor, annotation keys, editable functions, branch arrows, groundwork for types) is [program-view-roadmap.md](program-view-roadmap.md).
+
 Sources reviewed on 2026-11-26: [Ghidra introductory guide](https://ghidra.re/ghidra_docs/GhidraClass/Beginner/Introduction_to_Ghidra_Student_Guide.html), [Binary Ninja user guide](https://docs.binary.ninja/guide/), [IDA basic usage](https://docs.hex-rays.com/getting-started/basic-usage).
 
 ## Sequence and boundaries
@@ -284,7 +286,7 @@ Classification composition:
 
 Range commands and selection:
 
-- Disassemble range, Undefine range, and Restore automatic classification are exposed in the program context menu and command palette. Dialogs accept hexadecimal start/exclusive-end addresses and use the captured selection. Reopening a real fixture preserves undefined bytes; Undo restores its instruction and Redo removes it again. Companion contexts are updated with the published snapshot so Explorer follows the change.
+- Disassemble (C), Undefine (U) and Restore automatic analysis act immediately on the selection, or on the instruction, data item or listing row at the cursor; there is no address dialog (2026-11-27). Only Define data → Other type… opens a dialog, and it asks for the type alone. (Earlier: dialogs accepted hexadecimal start/exclusive-end addresses.) Reopening a real fixture preserves undefined bytes; Undo restores its instruction and Redo removes it again. Companion contexts are updated with the published snapshot so Explorer follows the change.
 - Linear Shift-click and Shift-Up/Down extend a contiguous row selection. Explorer function clicks select the complete function range. Right-click inside a selected range preserves it for the range commands. `function-range-selection.png`, `shift-line-selection.png`, and `function-range-dialog.png` verify highlighting and the helper function's exact 0x1040..0x1046 dialog bounds.
 - A command-palette reentrant panel read was found during headless testing and fixed by passing the captured source path into the dialog. One earlier quit-after-capture attempt timed out; subsequent captures tested reopening independently. Function creation, raw import, graph range highlighting, and full classification workflow audits remain outstanding.
 

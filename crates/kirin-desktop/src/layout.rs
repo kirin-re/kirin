@@ -162,7 +162,6 @@ impl Workspace {
         });
         self.compact_level = 255;
         self.auto_collapsed = [false; 2];
-        self.status = "Layout reset; open views preserved".into();
         self.save(cx);
         cx.notify();
     }
@@ -250,7 +249,49 @@ fn retain_open_panels(
     Some(state)
 }
 
+/// A sidebar's width when it is created anew, as the default layout sizes it.
+pub(crate) fn sidebar_width(placement: DockPlacement) -> Pixels {
+    match placement {
+        DockPlacement::Left => px(240.),
+        _ => px(400.),
+    }
+}
+
+/// The slot in `Workspace::auto_collapsed` for a sidebar.
+pub(crate) fn auto_slot(placement: DockPlacement) -> Option<usize> {
+    match placement {
+        DockPlacement::Right => Some(0),
+        DockPlacement::Left => Some(1),
+        _ => None,
+    }
+}
+
 impl Workspace {
+    /// Open `panel` in its home sidebar and show it: a sidebar removed when
+    /// its last panel closed comes back at its default width, and a collapsed
+    /// one opens, so its collapse button returns with it.
+    pub(super) fn open_in_sidebar(
+        &mut self,
+        panel: std::sync::Arc<dyn gpui_kit::component::dock::BasePanelView>,
+        placement: DockPlacement,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let id = panel.panel_id(cx);
+        self.dock.update(cx, |dock, cx| {
+            let size = (!dock.has_dock(placement)).then(|| sidebar_width(placement));
+            dock.add_panel_view(panel, placement, size, window, cx);
+            if !dock.is_dock_open(placement) {
+                dock.toggle_dock(placement, window, cx);
+            }
+            dock.select_panel(id, window, cx);
+        });
+        if let Some(slot) = auto_slot(placement) {
+            self.auto_collapsed[slot] = false;
+        }
+        self.save(cx);
+    }
+
     pub(super) fn restore_previous_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(mut previous) = self.previous.clone() else {
             return;
@@ -362,12 +403,16 @@ impl Workspace {
                         .all(|id| self.dock.read(cx).panel(*id).is_some())
                 );
                 self.previous = None;
-                self.status = "Previous arrangement restored; current views preserved".into();
                 self.compact_level = 255;
                 self.auto_collapsed = [false; 2];
                 self.save(cx);
             }
-            Err(error) => self.status = format!("Could not restore layout: {error}"),
+            Err(error) => crate::alerts::toast(
+                window,
+                crate::alerts::Tone::Error,
+                format!("Could not restore the previous layout: {error}"),
+                cx,
+            ),
         }
         cx.notify();
     }

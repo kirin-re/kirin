@@ -4,6 +4,7 @@ use gpui_kit::{
         ActiveTheme, Icon, IconName, Sizable,
         button::{Button, ButtonVariants},
         dock::{BasePanel, Panel, PanelEvent, PanelInfo, PanelState},
+        kbd::Kbd,
     },
     *,
 };
@@ -93,11 +94,31 @@ impl Render for WelcomePanel {
                 }),
         );
         if self.recent.files().is_empty() {
-            recent = recent.child(div().rounded_md().border_1().border_color(cx.theme().border)
-                .p_4().flex().flex_col().gap_2()
-                .child(div().text_sm().child("Your work starts here"))
-                .child(div().text_sm().text_color(cx.theme().muted_foreground)
-                    .child("Open a binary to explore its code. Files you open will appear here for quick access.")));
+            recent = recent.child(
+                div()
+                    .rounded(cx.theme().radius_lg)
+                    .border_1()
+                    .border_dashed()
+                    .border_color(cx.theme().border)
+                    .py_8()
+                    .px_4()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        Icon::new(IconName::Inbox)
+                            .size_6()
+                            .text_color(cx.theme().muted_foreground),
+                    )
+                    .child(div().text_sm().child("No recent files"))
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground)
+                            .child("Files you import appear here."),
+                    ),
+            );
         } else {
             for (index, path) in self.recent.files().iter().enumerate() {
                 let path = path.clone();
@@ -152,30 +173,187 @@ impl Render for WelcomePanel {
                 );
             }
         }
-        let tips = div().flex().flex_col().gap_4().min_w_0().when(!narrow, |this| this.w(px(250.)))
-            .child(div().text_sm().font_weight(FontWeight::MEDIUM).child("Getting around"))
-            .children([
-                ("Find your way", "Use the Explorer to find functions and data. Press G to jump to an address or symbol."),
-                ("Follow the code", "Ctrl-click a reference to follow it. Alt+Left takes you back."),
-                ("Make it yours", "Rename symbols and add comments as you work. Your annotations are saved automatically."),
-            ].into_iter().map(|(title, body)| div().flex().flex_col().gap_1()
-                .child(div().text_sm().child(title))
-                .child(div().text_sm().text_color(cx.theme().muted_foreground).child(body))))
-            .child(Button::new("welcome-preferences").ghost().small().justify_start().label("Preferences")
-                .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::OpenPreferences), cx)));
-        div().id("welcome-screen").size_full().overflow_y_scroll().track_focus(&self.focus)
-            .child(div().w_full().max_w(px(940.)).mx_auto().px(if narrow { px(24.) } else { px(56.) }).py(px(56.))
-                .child(div().flex().flex_col().gap_3().mb(px(40.))
-                    .child(div().text_xl().font_weight(FontWeight::MEDIUM).child("Welcome to Kirin"))
-                    .child(div().text_sm().text_color(cx.theme().muted_foreground)
-                        .child("Explore binaries, understand code, and keep track of what you find."))
-                    .child(div().flex().items_center().gap_3().mt_2()
-                        .child(Button::new("welcome-open").primary().icon(IconName::FolderOpen).label("Open binary…")
-                            .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::OpenBinary), cx)))
-                        .child(div().text_xs().text_color(cx.theme().muted_foreground).child("Ctrl+O"))
-                        .child(Button::new("welcome-import-raw").ghost().label("Import raw binary…")
-                            .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::commands::InvokeCommand { id: "kirin.import-raw".into() }), cx)))))
-                .child(div().flex().gap(px(40.)).when(narrow, |this| this.flex_col())
-                    .child(recent).child(tips)))
+        let keys = |stroke: Keystroke| {
+            div()
+                .w(px(100.))
+                .flex()
+                .flex_shrink_0()
+                .child(Kbd::new(stroke))
+        };
+        let tips = div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .min_w_0()
+            .when(!narrow, |this| this.w(px(330.)).flex_shrink_0())
+            .child(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::MEDIUM)
+                    .mb_1()
+                    .child("Shortcuts"),
+            )
+            .children(
+                [
+                    ("kirin.goto", "Go to an address or symbol"),
+                    ("kirin.find", "Find in program"),
+                    ("kirin.follow-target", "Follow the selected reference"),
+                    ("kirin.back", "Go back"),
+                    ("kirin.references", "Show references"),
+                    ("kirin.commands", "Run a command"),
+                ]
+                .into_iter()
+                // The user's keys; a command without one is left out.
+                .filter_map(|(command, action)| {
+                    Some((crate::keybindings::first_keystroke(command, cx)?, action))
+                })
+                .map(|(shortcut, action)| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .child(keys(shortcut))
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(action),
+                        )
+                }),
+            )
+            .child(
+                div()
+                    .mt_2()
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground)
+                    .child("Names and comments you add are saved to the project automatically."),
+            );
+        let action = |id: &'static str,
+                      icon: IconName,
+                      title: &'static str,
+                      body: &'static str,
+                      shortcut: Option<String>,
+                      cx: &App| {
+            div()
+                .id(id)
+                .flex_1()
+                .min_w_0()
+                .p_4()
+                .flex()
+                .gap_3()
+                .rounded(cx.theme().radius_lg)
+                .border_1()
+                .border_color(cx.theme().border)
+                .cursor_pointer()
+                .hover(|card| card.bg(cx.theme().secondary))
+                .child(
+                    Icon::new(icon)
+                        .size_5()
+                        .flex_shrink_0()
+                        .text_color(cx.theme().muted_foreground),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .min_w_0()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(title))
+                                .when_some(shortcut, |row, shortcut| {
+                                    row.child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(cx.theme().muted_foreground)
+                                            .child(shortcut),
+                                    )
+                                }),
+                        )
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(body),
+                        ),
+                )
+        };
+        let actions = div()
+            .flex()
+            .gap_3()
+            .when(narrow, |this| this.flex_col())
+            .child(
+                action(
+                    "welcome-open",
+                    IconName::FolderOpen,
+                    "Import binary…",
+                    "Executables and object files load directly. For firmware without headers, choose the processor and memory layout.",
+                    crate::keybindings::first_text("kirin.open", cx),
+                    cx,
+                )
+                .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::OpenBinary), cx)),
+            );
+        let header = div()
+            .flex()
+            .items_start()
+            .justify_between()
+            .gap_4()
+            .mb_6()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_xl()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child("Welcome to Kirin"),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground)
+                            .child("Explore binaries, understand code, and keep track of what you find."),
+                    ),
+            )
+            .child(
+                Button::new("welcome-preferences")
+                    .ghost()
+                    .small()
+                    .icon(IconName::Settings)
+                    .label("Preferences")
+                    .tooltip("Preferences (Ctrl+,)")
+                    .on_click(|_, window, cx| {
+                        window.dispatch_action(Box::new(crate::OpenPreferences), cx)
+                    }),
+            );
+        div()
+            .id("welcome-screen")
+            .size_full()
+            .overflow_y_scroll()
+            .track_focus(&self.focus)
+            .child(
+                div()
+                    .w_full()
+                    .max_w(px(940.))
+                    .mx_auto()
+                    .px(if narrow { px(24.) } else { px(56.) })
+                    .py(px(56.))
+                    .child(header)
+                    .child(actions)
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(40.))
+                            .mt(px(40.))
+                            .when(narrow, |this| this.flex_col())
+                            .child(recent)
+                            .child(tips),
+                    ),
+            )
     }
 }

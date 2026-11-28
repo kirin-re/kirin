@@ -1,5 +1,8 @@
 use super::*;
-use kirin_application::decompile::references::{self, Reference, Target};
+use kirin_application::decompile::{
+    lookup::{self, Outcome},
+    references::{self, Reference, Target},
+};
 
 #[derive(Clone, PartialEq, Eq)]
 struct CacheKey {
@@ -12,6 +15,8 @@ struct CacheKey {
 pub(super) struct State {
     key: Option<CacheKey>,
     links: Vec<Reference>,
+    /// Tokens a Ctrl+click cannot follow, and why.
+    unfollowable: Vec<lookup::Token>,
     pub hovered: Option<Reference>,
 }
 
@@ -20,11 +25,21 @@ fn control_only(modifiers: Modifiers) -> bool {
 }
 
 impl PseudocodePanel {
+    /// The link under `position`, or failing that, a token there that a
+    /// Ctrl+click cannot follow.
     fn reference_at(
         &mut self,
         position: Point<Pixels>,
         cx: &mut Context<Self>,
     ) -> Option<Reference> {
+        self.token_at(position, cx).and_then(Result::ok)
+    }
+
+    fn token_at(
+        &mut self,
+        position: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) -> Option<Result<Reference, lookup::Token>> {
         if self.edit_state.is_some()
             || self.saving
             || !self.is_current()
@@ -48,19 +63,49 @@ impl PseudocodePanel {
         };
         if self.reference_navigation.key.as_ref() != Some(&key) {
             let knowledge = crate::knowledge_ui::snapshot(&context.program.image, cx);
-            self.reference_navigation.links =
-                references::resolve(result, &context.program, knowledge.as_deref());
+            let mut links = references::resolve(result, &context.program, knowledge.as_deref());
+            // Names the program knows that this result's native evidence did
+            // not link (a function found after it was decompiled), and
+            // addresses written as numbers.
+            let (followable, unfollowable): (Vec<_>, Vec<_>) =
+                lookup::tokens(result, &context.program, knowledge.as_deref(), &links)
+                    .into_iter()
+                    .partition(|token| matches!(token.outcome, Outcome::Address(_)));
+            links.extend(
+                followable
+                    .into_iter()
+                    .filter_map(|token| match token.outcome {
+                        Outcome::Address(address) => Some(Reference {
+                            range: token.range,
+                            target: Target::Address(address),
+                        }),
+                        _ => None,
+                    }),
+            );
+            links.sort_by_key(|reference| reference.range.start);
+            self.reference_navigation.links = links;
+            self.reference_navigation.unfollowable = unfollowable;
             self.reference_navigation.key = Some(key);
         }
-        self.reference_navigation
+        let hit = |range: &std::ops::Range<usize>| {
+            editor
+                .range_to_bounds(range)
+                .is_some_and(|bounds| bounds.contains(&position))
+        };
+        if let Some(reference) = self
+            .reference_navigation
             .links
             .iter()
-            .find(|reference| {
-                editor
-                    .range_to_bounds(&reference.range)
-                    .is_some_and(|bounds| bounds.contains(&position))
-            })
+            .find(|reference| hit(&reference.range))
+        {
+            return Some(Ok(reference.clone()));
+        }
+        self.reference_navigation
+            .unfollowable
+            .iter()
+            .find(|token| hit(&token.range))
             .cloned()
+            .map(Err)
     }
 
     pub(super) fn hover_reference(
@@ -87,8 +132,18 @@ impl PseudocodePanel {
         if event.button != MouseButton::Left || !control_only(event.modifiers) {
             return;
         }
-        let Some(reference) = self.reference_at(event.position, cx) else {
-            return;
+        let reference = match self.token_at(event.position, cx) {
+            Some(Ok(reference)) => reference,
+            Some(Err(token)) => {
+                // Say why nothing happens rather than ignoring the click.
+                if let Some(message) = token.explanation() {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    crate::alerts::toast(window, crate::alerts::Tone::Info, message, cx);
+                }
+                return;
+            }
+            None => return,
         };
         // Consume before the editor starts a selection: following must not
         // overwrite the caller's selection/history before navigating.

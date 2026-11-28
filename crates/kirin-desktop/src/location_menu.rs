@@ -5,16 +5,19 @@ use gpui_kit::{
 };
 use kirin_application::{context::ProgramContext, knowledge::Property};
 
-/// Starts renaming in place, for panels that can edit a name inline.
+/// A panel-provided action, such as renaming in place.
 pub type InlineRename = std::rc::Rc<dyn Fn(&mut Window, &mut App)>;
 
+/// `edit_region` marks a memory region row: it replaces naming, comment and
+/// reference items, which describe code and data, with editing the region.
 pub fn build(
     mut context: ProgramContext,
     address: u64,
     whole_function: bool,
     rename: Option<InlineRename>,
+    edit_region: Option<InlineRename>,
     mut menu: PopupMenu,
-    cx: &mut Context<PopupMenu>,
+    cx: &mut App,
 ) -> PopupMenu {
     context.selection = kirin_domain::Selection::Object(context.program.location(address));
     let source = crate::panel_hub::hub(cx)
@@ -55,9 +58,9 @@ pub fn build(
             }),
     );
     let view = source;
-    menu = menu
-        .item(
-            PopupMenuItem::new("References…")
+    if edit_region.is_none() {
+        menu = menu.item(
+            PopupMenuItem::new("Show references…")
                 .disabled(!available)
                 .on_click(move |_, window, cx| {
                     if let Some(view) = &view {
@@ -65,8 +68,9 @@ pub fn build(
                             view.update(cx, |panel, cx| panel.show_references(address, window, cx));
                     }
                 }),
-        )
-        .separator();
+        );
+    }
+    menu = menu.separator();
     let knowledge = crate::knowledge_ui::snapshot(&context.program.image, cx);
     let name = kirin_application::symbols::name(&context.program, knowledge.as_deref(), address)
         .map(str::to_owned)
@@ -95,6 +99,13 @@ pub fn build(
     let ready = mapped && crate::knowledge_ui::ready(&context.program.image, cx);
     let has_inline = rename.is_some();
     menu = menu.separator();
+    if let Some(edit) = edit_region {
+        return menu.item(
+            PopupMenuItem::new("Edit region…")
+                .disabled(!ready)
+                .on_click(move |_, window, cx| edit(window, cx)),
+        );
+    }
     if let Some(rename) = rename {
         menu = menu.item(
             PopupMenuItem::new("Rename")

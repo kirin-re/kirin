@@ -1,11 +1,12 @@
 //! Object container metadata only. Kuna supplies all instruction decoding and analysis.
 use crate::{Error, Result};
+use kirin_domain::bytes::Bytes;
 use kirin_domain::program::{MemoryBlock, Program, Region};
 use object::{Object, ObjectSegment, SegmentFlags};
 use sha2::{Digest, Sha256};
 use std::path::Path;
-pub fn inspect(path: &Path, bytes: &[u8]) -> Result<(Program, u64)> {
-    let object = object::File::parse(bytes)
+pub fn inspect(path: &Path, bytes: &Bytes) -> Result<(Program, u64)> {
+    let object = object::File::parse(&**bytes)
         .map_err(|e| Error::Unsupported(format!("Unsupported binary container: {e}")))?;
     let mut regions = Vec::new();
     let mut overlays = Vec::new();
@@ -44,11 +45,15 @@ pub fn inspect(path: &Path, bytes: &[u8]) -> Result<(Program, u64)> {
             let initialized = data
                 .len()
                 .min(usize::try_from(segment.size()).unwrap_or(usize::MAX));
+            // A window into the shared source rather than a copy of it.
+            let offset = data.as_ptr() as usize - bytes.as_ptr() as usize;
             memory.push(MemoryBlock {
                 start: segment.address(),
                 length: segment.size(),
                 file_offset: segment.file_range().0,
-                bytes: data[..initialized].into(),
+                bytes: bytes
+                    .slice(offset..offset + initialized)
+                    .ok_or_else(|| Error::Unsupported("Invalid segment bytes".into()))?,
             });
             regions.push(Region {
                 name,
@@ -80,6 +85,7 @@ pub fn inspect(path: &Path, bytes: &[u8]) -> Result<(Program, u64)> {
     let pointer_bytes = if object.is_64() { 8 } else { 4 };
     let evidence = crate::data_evidence::collect(&object, bytes, pointer_bytes);
     let program = Program {
+        types: Default::default(),
         raw_image: None,
         image: format!("sha256:{:x}", Sha256::digest(bytes)),
         name: path
@@ -157,7 +163,7 @@ pub fn add_strings(
                 address: string.address,
                 bytes: raw.to_vec(),
                 label: kind.label(string.address),
-                display: kind.display(raw, program.layout),
+                display: kind.display(raw, program.layout, &program.types),
                 kind,
             });
             program.evidence.strings.push(StringEvidence {
@@ -169,4 +175,26 @@ pub fn add_strings(
         }
     }
     Ok(())
+}
+
+pub fn has_header(path: &Path) -> Result<bool> {
+    let file = std::fs::File::open(path)?;
+    let cache = object::read::ReadCache::new(file);
+    Ok(object::FileKind::parse(&cache).is_ok())
+}
+
+#[cfg(test)]
+mod header_tests {
+    #[test]
+    fn headers_are_recognized_and_headerless_bytes_are_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let raw = dir.path().join("firmware.bin");
+        std::fs::write(&raw, [0x10, 0xb5, 0x04, 0x46, 0x00, 0x20, 0x10, 0xbd]).unwrap();
+        assert!(!super::has_header(&raw).unwrap());
+        let empty = dir.path().join("empty.bin");
+        std::fs::write(&empty, []).unwrap();
+        assert!(!super::has_header(&empty).unwrap());
+        let elf = std::env::current_exe().unwrap();
+        assert!(super::has_header(&elf).unwrap());
+    }
 }

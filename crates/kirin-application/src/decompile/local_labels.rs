@@ -150,12 +150,15 @@ mod tests {
     fn language_specific_selector_changes_keep_the_same_durable_variable_record() {
         let program = kirin_domain::program::sample();
         let baseline = Pseudocode {
+            rejected: Vec::new(),
+            types: Vec::new(),
             function: program.location(0x1000),
             revision: program.revision,
             name: "main".into(),
             language: "c".into(),
             code: "long main(long a0) { return a0; }".into(),
             variables: vec![kirin_domain::pseudocode::Variable {
+                ty: None,
                 name: "param_1".into(),
                 kind: "arg".into(),
                 arg_index: Some(0),
@@ -247,6 +250,8 @@ mod tests {
             let function = &response["functions"][0];
             let program = kirin_domain::program::sample();
             let baseline = Pseudocode {
+                rejected: Vec::new(),
+                types: Vec::new(),
                 function: program.location(0x1000),
                 revision: program.revision,
                 name: function["name"].as_str().unwrap().into(),

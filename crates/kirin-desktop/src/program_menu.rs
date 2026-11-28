@@ -117,6 +117,60 @@ pub fn build(
     } else {
         "Copy instruction or data text"
     };
+    let padding = view
+        .update(cx, |panel, _| panel.view.listing.padding_at(address))
+        .ok()
+        .flatten();
+    if let Some((range, expanded)) = padding {
+        let view = view.clone();
+        let size = kirin_application::linear::size_text(range.end - range.start);
+        menu = menu
+            .item(
+                PopupMenuItem::new(if expanded {
+                    format!("Collapse padding ({size})")
+                } else {
+                    format!("Expand padding ({size})")
+                })
+                .on_click(move |_, _, cx| {
+                    let _ = view.update(cx, |panel, cx| panel.toggle_padding(address, cx));
+                }),
+            )
+            .separator();
+    }
+    let array = view
+        .update(cx, |panel, _| panel.view.listing.array_at(address))
+        .ok()
+        .flatten();
+    if let Some((range, expanded)) = array {
+        let view = view.clone();
+        // One record is a structure (or union); several of anything an array.
+        let noun = program
+            .data
+            .iter()
+            .find(|data| data.address == range.start)
+            .and_then(|data| match data.kind {
+                kirin_domain::data::DataType::Typed { id, count: 1 } => {
+                    program.types.get(id).map(|def| match def.kind {
+                        kirin_domain::types::TypeKind::Union { .. } => "union",
+                        _ => "structure",
+                    })
+                }
+                _ => None,
+            })
+            .unwrap_or("array");
+        menu = menu
+            .item(
+                PopupMenuItem::new(if expanded {
+                    format!("Collapse {noun}")
+                } else {
+                    format!("Expand {noun}")
+                })
+                .on_click(move |_, _, cx| {
+                    let _ = view.update(cx, |panel, cx| panel.toggle_array(address, cx));
+                }),
+            )
+            .separator();
+    }
     if targets.len() > 1 {
         let view = view.clone();
         menu = menu.item(
@@ -176,7 +230,10 @@ pub fn build(
     menu = menu.item(
         PopupMenuItem::new(format!(
             "References ({} incoming, {} outgoing)",
-            context.references.incoming(address).len(),
+            context
+                .references
+                .incoming_item(&context.program, address)
+                .len(),
             context.references.outgoing(address).len()
         ))
         .on_click(move |_, window, cx| {
@@ -225,9 +282,9 @@ pub fn build(
     }
     menu = menu.separator();
     let ready = knowledge_ui::ready(&program.image, cx);
-    for (label, property) in [
-        ("Rename…", Property::Name),
-        ("Edit comment…", Property::Comment),
+    for (label, property, command) in [
+        ("Rename…", Property::Name, "kirin.edit-name"),
+        ("Edit comment…", Property::Comment, "kirin.edit-comment"),
     ] {
         let context = context.clone();
         menu = menu.item(
@@ -236,6 +293,9 @@ pub fn build(
             } else {
                 format!("{label} (annotations unavailable)")
             })
+            .action(Box::new(crate::commands::InvokeCommand {
+                id: command.into(),
+            }))
             .disabled(!ready)
             .on_click(move |_, window, cx| {
                 knowledge_ui::open_editor(context.clone(), property, window, cx)
@@ -262,6 +322,55 @@ pub fn build(
             }),
         );
     }
+    {
+        let source = view
+            .upgrade()
+            .and_then(|view| view.read(cx).source().cloned());
+        let suffix = if ready {
+            ""
+        } else {
+            " (annotations unavailable)"
+        };
+        let command = |id: &str| Box::new(crate::commands::InvokeCommand { id: id.into() });
+        if function_start.is_some() {
+            let (edit, delete) = (context.clone(), context.clone());
+            let edit_source = source.clone();
+            menu = menu
+                .item(
+                    PopupMenuItem::new(format!("Edit function…{suffix}"))
+                        .action(command("kirin.edit-function"))
+                        .disabled(!ready)
+                        .on_click(move |_, window, cx| {
+                            crate::function_ui::open_edit(
+                                edit.clone(),
+                                edit_source.clone(),
+                                window,
+                                cx,
+                            )
+                        }),
+                )
+                .item(
+                    PopupMenuItem::new(format!("Delete function{suffix}"))
+                        .disabled(!ready)
+                        .on_click(move |_, window, cx| {
+                            crate::function_ui::delete(delete.clone(), window, cx)
+                        }),
+                );
+        }
+        let create = context.clone();
+        let starts_here =
+            function_start == Some(kirin_application::cursor::item_span(program, address).start);
+        if !starts_here {
+            menu = menu.item(
+                PopupMenuItem::new(format!("Create function here{suffix}"))
+                    .action(command("kirin.create-function"))
+                    .disabled(!ready)
+                    .on_click(move |_, window, cx| {
+                        crate::function_ui::create(create.clone(), source.clone(), window, cx)
+                    }),
+            );
+        }
+    }
     let retry_reason = view
         .upgrade()
         .map(|panel| panel.read(cx).retry_decode_target(address, cx).err())
@@ -280,28 +389,73 @@ pub fn build(
     let source = view
         .upgrade()
         .and_then(|view| view.read(cx).source().cloned());
+    // Classification acts on the selection, or the item under the cursor.
     menu = menu.separator();
-    for (label, kind) in [
+    let targets = crate::classification_form::target_ranges(&context, None).unwrap_or_default();
+    let defined = targets.iter().any(|range| {
+        let overlaps = |start: u64, length: usize| {
+            start < range.end && range.start < start.saturating_add(length as u64)
+        };
+        let i = program
+            .instructions
+            .partition_point(|i| i.address < range.end);
+        let d = program.data.partition_point(|d| d.address < range.end);
+        program.instructions[..i]
+            .last()
+            .is_some_and(|i| overlaps(i.address, i.bytes.len()))
+            || program.data[..d]
+                .last()
+                .is_some_and(|d| overlaps(d.address, d.bytes.len()))
+    });
+    let overridden = crate::classification_form::has_override(&context, &targets, cx);
+    let selected = context.selection.is_range();
+    use kirin_application::knowledge::Classification;
+    for (label, kind, command, unavailable) in [
         (
-            "Disassemble range…",
-            Some(kirin_application::knowledge::Classification::Code),
+            if selected {
+                "Disassemble selection"
+            } else {
+                "Disassemble"
+            },
+            Some(Classification::Code),
+            "kirin.disassemble",
+            source.is_none(),
         ),
         (
-            "Undefine range…",
-            Some(kirin_application::knowledge::Classification::Undefined),
+            if selected {
+                "Undefine selection"
+            } else {
+                "Undefine"
+            },
+            Some(Classification::Undefined),
+            "kirin.undefine",
+            !defined,
         ),
-        ("Restore automatic classification…", None),
+        (
+            "Restore automatic analysis",
+            None,
+            "kirin.restore-classification",
+            !overridden,
+        ),
     ] {
         let context = context.clone();
         let source = source.clone();
-        let unavailable = !ready
-            || (kind == Some(kirin_application::knowledge::Classification::Code)
-                && source.is_none());
-        menu = menu.item(PopupMenuItem::new(label).disabled(unavailable).on_click(
-            move |_, window, cx| {
-                crate::classification_form::open(context.clone(), kind, source.clone(), window, cx);
-            },
-        ));
+        menu = menu.item(
+            PopupMenuItem::new(label)
+                .action(Box::new(crate::commands::InvokeCommand {
+                    id: command.into(),
+                }))
+                .disabled(!ready || unavailable)
+                .on_click(move |_, window, cx| {
+                    crate::classification_form::apply_to_selection(
+                        context.clone(),
+                        kind,
+                        source.clone(),
+                        window,
+                        cx,
+                    );
+                }),
+        );
     }
     let define_context = context.clone();
     menu.submenu(
@@ -314,37 +468,114 @@ pub fn build(
         cx,
         move |mut menu, _, _| {
             use kirin_domain::data::{DataType, Encoding, Scalar};
-            for (label, kind) in [
-                ("Byte (u8)", DataType::Scalar(Scalar::Unsigned(1))),
-                ("Word (u16)", DataType::Scalar(Scalar::Unsigned(2))),
-                ("Dword (u32)", DataType::Scalar(Scalar::Unsigned(4))),
-                ("Qword (u64)", DataType::Scalar(Scalar::Unsigned(8))),
-                ("Pointer", DataType::Scalar(Scalar::Pointer)),
-                ("String", DataType::String(Encoding::Ascii)),
-                ("UTF-16 string", DataType::String(Encoding::Utf16)),
+            for (label, kind, command) in [
+                ("Byte (u8)", DataType::Scalar(Scalar::Unsigned(1)), None),
+                ("Word (u16)", DataType::Scalar(Scalar::Unsigned(2)), None),
+                ("Dword (u32)", DataType::Scalar(Scalar::Unsigned(4)), None),
+                ("Qword (u64)", DataType::Scalar(Scalar::Unsigned(8)), None),
+                ("Pointer", DataType::Scalar(Scalar::Pointer), None),
+                (
+                    "String",
+                    DataType::String(Encoding::Ascii),
+                    Some("kirin.define-string"),
+                ),
+                ("UTF-16 string", DataType::String(Encoding::Utf16), None),
             ] {
                 let context = define_context.clone();
-                menu = menu.item(PopupMenuItem::new(label).disabled(!ready).on_click(
-                    move |_, window, cx| {
-                        crate::classification_form::define(context.clone(), kind, window, cx);
-                    },
-                ));
+                let mut item = PopupMenuItem::new(label);
+                if let Some(command) = command {
+                    item = item.action(Box::new(crate::commands::InvokeCommand {
+                        id: command.into(),
+                    }));
+                }
+                menu = menu.item(item.disabled(!ready).on_click(move |_, window, cx| {
+                    crate::classification_form::define(context.clone(), kind, window, cx);
+                }));
             }
+            let array_context = define_context.clone();
             let context = define_context.clone();
             menu.separator()
-                .item(PopupMenuItem::new("Other type…").disabled(!ready).on_click(
-                    move |_, window, cx| {
-                        crate::classification_form::open(
-                            context.clone(),
-                            Some(kirin_application::knowledge::Classification::Data(
-                                DataType::Scalar(Scalar::Unsigned(4)),
-                            )),
-                            None,
-                            window,
-                            cx,
-                        );
-                    },
-                ))
+                .item(
+                    PopupMenuItem::new("Array…")
+                        .action(Box::new(crate::commands::InvokeCommand {
+                            id: "kirin.define-array".into(),
+                        }))
+                        .disabled(!ready)
+                        .on_click(move |_, window, cx| {
+                            let context = array_context.clone();
+                            let initial = kirin_application::classification::suggested_array(
+                                &context.program,
+                                context.address(),
+                                context.selection.byte_len(),
+                            );
+                            crate::classification_form::open_type(
+                                context,
+                                Some(initial),
+                                window,
+                                cx,
+                            );
+                        }),
+                )
+                .item(
+                    PopupMenuItem::new("Set type…")
+                        .action(Box::new(crate::commands::InvokeCommand {
+                            id: "kirin.define-data".into(),
+                        }))
+                        .disabled(!ready)
+                        .on_click(move |_, window, cx| {
+                            crate::classification_form::open_type(
+                                context.clone(),
+                                None,
+                                window,
+                                cx,
+                            );
+                        }),
+                )
         },
+    )
+}
+
+/// Rename and comment for a field row of a typed item.
+pub fn field_items(
+    view: &WeakEntity<ProgramPanel>,
+    address: u64,
+    path: Option<&str>,
+    menu: PopupMenu,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+    let Some(path) = path else {
+        return menu;
+    };
+    let Ok(context) = view.update(cx, |panel, cx| panel.context_at(address, cx)) else {
+        return menu;
+    };
+    let Some(document) = knowledge_ui::snapshot(&context.program.image, cx) else {
+        return menu;
+    };
+    let Some(target) = kirin_application::types::field_by_path(
+        &context.program,
+        &document.types(&context.program),
+        address,
+        path,
+    ) else {
+        return menu;
+    };
+    let ready = knowledge_ui::ready(&context.program.image, cx);
+    let mut menu = menu.separator();
+    for (label, part) in [
+        ("Rename field…", crate::field_ui::Part::Name),
+        ("Field comment…", crate::field_ui::Part::Comment),
+    ] {
+        let (context, target) = (context.clone(), target.clone());
+        menu = menu.item(PopupMenuItem::new(label).disabled(!ready).on_click(
+            move |_, window, cx| {
+                crate::field_ui::edit(context.clone(), target.clone(), part, window, cx)
+            },
+        ));
+    }
+    let owner = target.owner;
+    menu.item(
+        PopupMenuItem::new("Edit type…")
+            .on_click(move |_, _, cx| crate::types_ui::open(context.clone(), Some(owner), cx)),
     )
 }

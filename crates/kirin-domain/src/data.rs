@@ -1,5 +1,6 @@
 //! Data interpretation of mapped bytes. Types describe how bytes are read and
 //! displayed; they never own or modify the bytes themselves.
+use crate::types::TypeTable;
 use serde::{Deserialize, Serialize};
 use std::{fmt, str::FromStr};
 
@@ -73,6 +74,11 @@ pub enum DataType {
     },
     /// One string occupying its whole range, terminator included when present.
     String(Encoding),
+    /// `count` consecutive items of a user type (`count` is 1 for one item).
+    Typed {
+        id: crate::types::TypeId,
+        count: u32,
+    },
 }
 impl Default for DataType {
     // Snapshots written before typed data only contained ASCII strings.
@@ -128,21 +134,36 @@ impl Scalar {
 }
 
 impl DataType {
-    /// Size of one item, or `None` when the item takes its whole range.
-    pub fn unit(self, layout: DataLayout) -> Option<u64> {
+    /// Size of one item, or `None` when the item takes its whole range or its
+    /// user type has no size.
+    pub fn unit(self, layout: DataLayout, types: &TypeTable) -> Option<u64> {
         match self {
             Self::Scalar(scalar) => Some(scalar.size(layout)),
             Self::Array { element, count } => element.size(layout).checked_mul(count.into()),
             Self::String(_) => None,
+            Self::Typed { id, count } => types
+                .def_size(id, layout)
+                .ok()?
+                .checked_mul(count.into())
+                .filter(|size| *size > 0),
         }
     }
-    /// Listing text for a whole item. Arrays are summarized by their type; their
-    /// elements are rendered per row by the listing.
-    pub fn display(self, bytes: &[u8], layout: DataLayout) -> String {
+    /// Listing text for a whole item. Arrays and composites are summarized by
+    /// their type; the listing renders their elements and fields per row.
+    pub fn display(self, bytes: &[u8], layout: DataLayout, types: &TypeTable) -> String {
         match self {
             Self::Scalar(scalar) => format!("{scalar} {}", scalar.value_text(bytes, layout)),
             Self::Array { .. } => self.to_string(),
             Self::String(encoding) => encoding.display(bytes, layout),
+            Self::Typed { .. } => self.spelled(types),
+        }
+    }
+    /// The type as people read it: `struct Entry`, `struct Entry[12]`, `u32[4]`.
+    pub fn spelled(self, types: &TypeTable) -> String {
+        match self {
+            Self::Typed { id, count: 1 } => types.reference(id),
+            Self::Typed { id, count } => format!("{}[{count}]", types.reference(id)),
+            other => other.to_string(),
         }
     }
     /// Default label prefix, matching the engine's spelling for unnamed globals.
@@ -152,8 +173,9 @@ impl DataType {
             _ => format!("dat_{address:x}"),
         }
     }
-    pub fn description(self) -> String {
+    pub fn description(self, types: &TypeTable) -> String {
         match self {
+            Self::Typed { .. } => self.spelled(types),
             Self::Scalar(Scalar::Pointer) => "pointer".into(),
             Self::Scalar(Scalar::Float(4)) => "float".into(),
             Self::Scalar(Scalar::Float(_)) => "double".into(),
@@ -283,9 +305,59 @@ impl fmt::Display for DataType {
             Self::Array { element, count } => write!(f, "{element}[{count}]"),
             Self::String(Encoding::Ascii) => f.write_str("string"),
             Self::String(Encoding::Utf16) => f.write_str("utf16"),
+            Self::Typed { id, count: 1 } => write!(f, "type#{}", id.0),
+            Self::Typed { id, count } => write!(f, "type#{}[{count}]", id.0),
         }
     }
 }
+impl DataType {
+    /// Parse a type as people write it: a built-in (`u32`, `string`,
+    /// `u8[16]`) or a user type by name (`Node`, `struct Node`, `Node[4]`).
+    pub fn parse_with(text: &str, types: &crate::types::TypeTable) -> Result<Self, String> {
+        let builtin = text.parse::<Self>();
+        if builtin.is_ok() {
+            return builtin;
+        }
+        let text = text.trim();
+        let (name, count) = match text.split_once('[') {
+            Some((name, rest)) => {
+                let count = rest
+                    .strip_suffix(']')
+                    .map(str::trim)
+                    .and_then(|count| {
+                        count.strip_prefix("0x").map_or_else(
+                            || count.parse().ok(),
+                            |hex| u32::from_str_radix(hex, 16).ok(),
+                        )
+                    })
+                    .filter(|count| *count > 0)
+                    .ok_or("Array length must be a positive number, such as Node[4]")?;
+                (name.trim(), count)
+            }
+            None => (text, 1),
+        };
+        let name = ["struct ", "union ", "enum "]
+            .iter()
+            .find_map(|keyword| name.strip_prefix(keyword))
+            .unwrap_or(name)
+            .trim();
+        match types.by_name(name) {
+            Some(id) => Ok(Self::Typed { id, count }),
+            // Name the input as typed, and offer the project's types.
+            None if !types.is_empty()
+                && builtin
+                    .as_ref()
+                    .is_err_and(|e| e.starts_with("Unknown type")) =>
+            {
+                Err(format!(
+                    "Unknown type “{name}”. Use u8–u64, i8–i64, f32, f64, ptr, string, utf16 or one of your types; add [N] for an array."
+                ))
+            }
+            None => builtin,
+        }
+    }
+}
+
 impl FromStr for DataType {
     type Err = String;
     fn from_str(text: &str) -> Result<Self, String> {
@@ -294,6 +366,22 @@ impl FromStr for DataType {
             "string" | "str" | "cstr" | "ascii" => return Ok(Self::String(Encoding::Ascii)),
             "utf16" | "utf-16" | "wstr" => return Ok(Self::String(Encoding::Utf16)),
             _ => {}
+        }
+        if let Some(rest) = text.strip_prefix("type#") {
+            let (id, count) = match rest.split_once('[') {
+                Some((id, count)) => (id, count.strip_suffix(']').ok_or("Missing ]")?),
+                None => (rest, "1"),
+            };
+            let id = id.parse().map_err(|_| "Invalid type identity")?;
+            let count = count
+                .parse()
+                .ok()
+                .filter(|count| *count > 0)
+                .ok_or("Array length must be a positive number")?;
+            return Ok(Self::Typed {
+                id: crate::types::TypeId(id),
+                count,
+            });
         }
         let Some((element, rest)) = text.split_once('[') else {
             return text.parse().map(Self::Scalar);
@@ -328,8 +416,23 @@ mod tests {
     #[test]
     fn type_spelling_round_trips_and_rejects_malformed_input() {
         for text in [
-            "u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "f32", "f64", "ptr", "string",
-            "utf16", "u32[16]", "ptr[3]",
+            "u8",
+            "u16",
+            "u32",
+            "u64",
+            "i8",
+            "i16",
+            "i32",
+            "i64",
+            "f32",
+            "f64",
+            "ptr",
+            "string",
+            "utf16",
+            "u32[16]",
+            "ptr[3]",
+            "type#7",
+            "type#7[12]",
         ] {
             assert_eq!(text.parse::<DataType>().unwrap().to_string(), text);
         }
@@ -353,7 +456,7 @@ mod tests {
         assert_eq!(Scalar::Pointer.size(LE), 8);
         assert_eq!(Scalar::Unsigned(8).value_text(&bytes[..4], LE), "?");
         assert_eq!(
-            DataType::Scalar(Scalar::Signed(4)).display(&bytes, LE),
+            DataType::Scalar(Scalar::Signed(4)).display(&bytes, LE, &TypeTable::default()),
             "i32 -2"
         );
         assert_eq!(
@@ -361,7 +464,7 @@ mod tests {
                 element: Scalar::Unsigned(2),
                 count: 4
             }
-            .unit(LE),
+            .unit(LE, &TypeTable::default()),
             Some(8)
         );
     }
@@ -371,17 +474,17 @@ mod tests {
         assert_eq!(ascii.terminated_len(b"hi\0rest"), Some(3));
         assert_eq!(ascii.terminated_len(b"hi"), None);
         assert_eq!(
-            DataType::String(ascii).display(b"a\"b\\\n\x01\xff\0junk", LE),
+            DataType::String(ascii).display(b"a\"b\\\n\x01\xff\0junk", LE, &TypeTable::default()),
             "\"a\\\"b\\\\\\n\\x01\\xff\""
         );
         let wide = [b'h', 0, b'i', 0, 0x3d, 0xd8, 0, 0, b'x', 0];
         assert_eq!(Encoding::Utf16.terminated_len(&wide), Some(8));
         assert_eq!(
-            DataType::String(Encoding::Utf16).display(&wide, LE),
+            DataType::String(Encoding::Utf16).display(&wide, LE, &TypeTable::default()),
             "u\"hi\\ud83d\""
         );
         let long = vec![b'a'; 1000];
-        let shown = DataType::String(ascii).display(&long, LE);
+        let shown = DataType::String(ascii).display(&long, LE, &TypeTable::default());
         assert!(shown.ends_with("…\"") && shown.chars().count() < 260);
     }
 }

@@ -21,6 +21,9 @@ pub struct PanelHub {
     pub sources: Sources,
     pub contexts: BTreeMap<PanelId, ProgramContext>,
     pub views: BTreeMap<PanelId, WeakEntity<ProgramPanel>>,
+    /// Prototypes of functions decompiled this session, by image and start,
+    /// for the listing's function headings. Not persisted.
+    pub signatures: BTreeMap<(String, u64), String>,
 }
 struct SharedHub(Entity<PanelHub>);
 impl Global for SharedHub {}
@@ -33,11 +36,15 @@ pub fn hub(cx: &App) -> Entity<PanelHub> {
 }
 
 pub fn allow_discarding_views(window: &mut Window, cx: &mut App) -> bool {
-    use gpui_kit::component::WindowExt;
     if hub(cx).read(cx).annotation_drafts.is_empty() {
         return true;
     }
-    window.push_notification("Save or cancel the decompiler edit first.", cx);
+    crate::alerts::toast(
+        window,
+        crate::alerts::Tone::Warning,
+        "Save or cancel the decompiler edit first.",
+        cx,
+    );
     false
 }
 

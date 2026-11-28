@@ -14,6 +14,9 @@ pub enum Jump {
     NextBlock,
     PreviousBlock,
     Target,
+    NextUnclassified,
+    NextData,
+    NextCode,
 }
 
 #[derive(Clone)]
@@ -23,6 +26,10 @@ pub struct ProgramView {
     pub listing: Arc<Listing>,
     pub overview: Arc<crate::minimap::Overview>,
     pub navigation: Navigation,
+    /// Starts of the padding runs the user expanded; view state only.
+    pub expanded_padding: std::collections::BTreeSet<u64>,
+    /// Starts of the arrays the user collapsed; view state only.
+    pub collapsed_arrays: std::collections::BTreeSet<u64>,
 }
 impl ProgramView {
     pub fn new(program: Program) -> Result<Self, &'static str> {
@@ -38,7 +45,71 @@ impl ProgramView {
             program: Arc::new(program),
             listing: Arc::new(listing),
             navigation,
+            expanded_padding: Default::default(),
+            collapsed_arrays: Default::default(),
         })
+    }
+    /// Expand or collapse the array containing `address`. Returns whether the
+    /// listing changed.
+    pub fn set_array_expanded(&mut self, address: u64, expand: bool) -> bool {
+        let Some((range, _)) = self.listing.array_at(address) else {
+            return false;
+        };
+        if !Arc::make_mut(&mut self.listing).set_array_expanded(range.start, expand) {
+            return false;
+        }
+        if expand {
+            self.collapsed_arrays.remove(&range.start);
+        } else {
+            self.collapsed_arrays.insert(range.start);
+        }
+        self.overview = Arc::new(crate::minimap::Overview::new(
+            &self.listing,
+            &self.program.regions,
+        ));
+        true
+    }
+    /// Expand or collapse the padding run containing `address`. Returns
+    /// whether the listing changed.
+    pub fn set_padding_expanded(&mut self, address: u64, expand: bool) -> bool {
+        let Some((range, _)) = self.listing.padding_at(address) else {
+            return false;
+        };
+        if !Arc::make_mut(&mut self.listing).set_padding_expanded(range.start, expand) {
+            return false;
+        }
+        if expand {
+            self.expanded_padding.insert(range.start);
+        } else {
+            self.expanded_padding.remove(&range.start);
+        }
+        self.overview = Arc::new(crate::minimap::Overview::new(
+            &self.listing,
+            &self.program.regions,
+        ));
+        true
+    }
+    /// Carry expanded padding and collapsed arrays over from the view this
+    /// one replaces; items that no longer exist are dropped.
+    pub fn keep_padding(&mut self, previous: &ProgramView) {
+        if previous.expanded_padding.is_empty() && previous.collapsed_arrays.is_empty() {
+            return;
+        }
+        let listing = Arc::make_mut(&mut self.listing);
+        for start in &previous.expanded_padding {
+            if listing.set_padding_expanded(*start, true) {
+                self.expanded_padding.insert(*start);
+            }
+        }
+        for start in &previous.collapsed_arrays {
+            if listing.set_array_expanded(*start, false) {
+                self.collapsed_arrays.insert(*start);
+            }
+        }
+        self.overview = Arc::new(crate::minimap::Overview::new(
+            &self.listing,
+            &self.program.regions,
+        ));
     }
     pub fn restore_navigation(&mut self, mut navigation: Navigation) {
         let valid = |visit: &crate::navigation::Visit| {
@@ -211,6 +282,9 @@ impl ProgramView {
                         .max()
                 }
             }),
+            Jump::NextUnclassified => crate::cursor::next_unclassified(&self.program, address),
+            Jump::NextData => crate::cursor::next_data(&self.program, address),
+            Jump::NextCode => crate::cursor::next_code(&self.program, address),
             Jump::Target => {
                 let targets = self.references.targets(&self.program, address);
                 if targets.len() > 1 {
@@ -241,7 +315,13 @@ impl ProgramView {
         let mut next = current + direction;
         while next >= 0 && next < self.listing.len() as i64 {
             if let Some(row) = self.listing.row(next as u64)
-                && !matches!(row, Row::Function { .. } | Row::Unmapped { .. })
+                && !matches!(
+                    row,
+                    Row::Function { .. }
+                        | Row::Unmapped { .. }
+                        | Row::Gap { .. }
+                        | Row::Region { .. }
+                )
                 && row.address() != self.selected_address()
             {
                 self.select(row.address()).ok()?;

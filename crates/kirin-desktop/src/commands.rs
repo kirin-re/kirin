@@ -1,7 +1,9 @@
 use crate::{panel_hub, *};
 use gpui_kit::component::{
-    IndexPath,
-    command::{Command as CommandList, CommandItem, CommandState},
+    ActiveTheme, Icon, IndexPath, Sizable,
+    command::{Command as CommandList, CommandGroup, CommandItem, CommandState},
+    kbd::Kbd,
+    spinner::Spinner,
 };
 use gpui_kit::prelude::FluentBuilder;
 use kirin_application::navigation::Binding;
@@ -34,42 +36,6 @@ pub(super) struct InvokeCommand {
     pub id: String,
 }
 
-pub(super) fn bind_workspace_commands(cx: &mut App) {
-    for (key, id) in [
-        ("ctrl-z", "kirin.undo-knowledge"),
-        ("ctrl-shift-z", "kirin.redo-knowledge"),
-        ("ctrl-y", "kirin.redo-knowledge"),
-    ] {
-        cx.bind_keys([KeyBinding::new(
-            key,
-            InvokeCommand { id: id.into() },
-            Some("Workspace && !Input && !Dialog"),
-        )]);
-    }
-}
-
-pub(super) fn bind_program_commands(cx: &mut App) {
-    for (key, id) in [
-        ("g", "kirin.goto"),
-        ("ctrl-h", "kirin.inspect-bytes"),
-        ("x", "kirin.references"),
-        ("alt-home", "kirin.function-start"),
-        ("ctrl-alt-down", "kirin.next-function"),
-        ("ctrl-alt-up", "kirin.previous-function"),
-        ("alt-left", "kirin.back"),
-        ("alt-right", "kirin.forward"),
-        ("enter", "kirin.follow-target"),
-        ("alt-down", "kirin.next-block"),
-        ("alt-up", "kirin.previous-block"),
-    ] {
-        cx.bind_keys([KeyBinding::new(
-            key,
-            InvokeCommand { id: id.into() },
-            Some("Program && !ProgramControls && !Input"),
-        )]);
-    }
-}
-
 fn navigation_jump(id: &str) -> Option<kirin_application::program_view::Jump> {
     use kirin_application::program_view::Jump;
     match id {
@@ -79,6 +45,9 @@ fn navigation_jump(id: &str) -> Option<kirin_application::program_view::Jump> {
         "kirin.next-block" => Some(Jump::NextBlock),
         "kirin.previous-block" => Some(Jump::PreviousBlock),
         "kirin.follow-target" => Some(Jump::Target),
+        "kirin.next-unclassified" => Some(Jump::NextUnclassified),
+        "kirin.next-data" => Some(Jump::NextData),
+        "kirin.next-code" => Some(Jump::NextCode),
         _ => None,
     }
 }
@@ -132,14 +101,7 @@ impl Workspace {
                         return Some(OwnedMenuItem::Separator);
                     }
                     self.registry.commands.get(id)?;
-                    let action: Box<dyn Action> = match id {
-                        "kirin.open" => Box::new(OpenBinary),
-                        "kirin.find" => Box::new(FindProgram),
-                        "kirin.commands" => Box::new(RunCommand),
-                        "kirin.quit" => Box::new(QuitKirin),
-                        "kirin.preferences" => Box::new(OpenPreferences),
-                        _ => Box::new(InvokeCommand { id: id.into() }),
-                    };
+                    let action = crate::keybindings::command_action(id);
                     Some(OwnedMenuItem::Action {
                         name: self.command_label(id, cx),
                         action,
@@ -237,7 +199,7 @@ impl Workspace {
                     Some("Open a program first")
                 }
                 "movable-panel" if self.movable_panel_count(cx) == 0 => Some("Open a panel first"),
-                "analysis" if self.pending.is_none() => Some("No binary is being opened"),
+                "analysis" if self.pending.is_none() => Some("No import is in progress"),
                 "previous-layout" if self.previous.is_none() => {
                     Some("No previous layout to restore")
                 }
@@ -300,8 +262,7 @@ impl Workspace {
             return;
         }
         if let Some(reason) = self.command_reason(id, cx) {
-            self.status = reason;
-            cx.notify();
+            alerts::toast(window, alerts::Tone::Info, reason, cx);
             return;
         }
         if navigation_jump(id).is_some() || matches!(id, "kirin.back" | "kirin.forward") {
@@ -330,16 +291,25 @@ impl Workspace {
         }
         match id {
             "kirin.about" => about_ui::open(cx),
+            "kirin.shortcuts" => crate::shortcuts_ui::open(window, cx),
             "kirin.preferences" => preferences_ui::open(cx),
             "kirin.memory-blocks"
+            | "kirin.types"
             | "kirin.references"
             | "kirin.inspect-bytes"
             | "kirin.goto"
             | "kirin.retry-decoding"
             | "kirin.disassemble"
             | "kirin.define-data"
+            | "kirin.define-cycle"
+            | "kirin.define-cycle-back"
+            | "kirin.define-string"
+            | "kirin.define-array"
             | "kirin.undefine"
-            | "kirin.restore-classification" => {
+            | "kirin.restore-classification"
+            | "kirin.create-function"
+            | "kirin.edit-function"
+            | "kirin.delete-function" => {
                 let hub = panel_hub::hub(cx).read(cx);
                 let view = hub
                     .sources
@@ -350,27 +320,91 @@ impl Workspace {
                 if let Some(view) = view {
                     let source_view = view.clone();
                     let _ = view.update(cx, |panel, cx| {
+                        if id == "kirin.types" {
+                            crate::types_ui::open(
+                                panel.context_at(panel.view.selected_address(), cx),
+                                None,
+                                cx,
+                            );
+                            return;
+                        }
                         if id == "kirin.memory-blocks" {
                             crate::memory_ui::open(
                                 panel.context_at(panel.view.selected_address(), cx),
                                 panel.source().cloned(),
                                 source_view,
+                                false,
                                 cx,
                             );
                             return;
                         }
                         if matches!(
                             id,
+                            "kirin.create-function"
+                                | "kirin.edit-function"
+                                | "kirin.delete-function"
+                        ) {
+                            let context = panel.context_at(panel.view.selected_address(), cx);
+                            let source = panel.source().cloned();
+                            match id {
+                                "kirin.create-function" => {
+                                    crate::function_ui::create(context, source, window, cx)
+                                }
+                                "kirin.edit-function" => {
+                                    crate::function_ui::open_edit(context, source, window, cx)
+                                }
+                                _ => crate::function_ui::delete(context, window, cx),
+                            }
+                            return;
+                        }
+                        if matches!(
+                            id,
                             "kirin.disassemble"
                                 | "kirin.define-data"
+                                | "kirin.define-cycle"
+                                | "kirin.define-cycle-back"
+                                | "kirin.define-string"
+                                | "kirin.define-array"
                                 | "kirin.undefine"
                                 | "kirin.restore-classification"
                         ) {
+                            let context = panel.context_at(panel.view.selected_address(), cx);
+                            let address = context.address();
                             let kind = match id {
                                 "kirin.define-data" => {
+                                    crate::classification_form::open_type(
+                                        context, None, window, cx,
+                                    );
+                                    return;
+                                }
+                                "kirin.define-array" => {
+                                    let initial =
+                                        kirin_application::classification::suggested_array(
+                                            &context.program,
+                                            address,
+                                            context.selection.byte_len(),
+                                        );
+                                    crate::classification_form::open_type(
+                                        context,
+                                        Some(initial),
+                                        window,
+                                        cx,
+                                    );
+                                    return;
+                                }
+                                "kirin.define-cycle" | "kirin.define-cycle-back" => {
                                     Some(kirin_application::knowledge::Classification::Data(
-                                        kirin_domain::data::DataType::Scalar(
-                                            kirin_domain::data::Scalar::Unsigned(4),
+                                        kirin_application::classification::cycled_integer(
+                                            &context.program,
+                                            address,
+                                            id == "kirin.define-cycle",
+                                        ),
+                                    ))
+                                }
+                                "kirin.define-string" => {
+                                    Some(kirin_application::knowledge::Classification::Data(
+                                        kirin_domain::data::DataType::String(
+                                            kirin_domain::data::Encoding::Ascii,
                                         ),
                                     ))
                                 }
@@ -382,8 +416,8 @@ impl Workspace {
                                 }
                                 _ => None,
                             };
-                            crate::classification_form::open(
-                                panel.context_at(panel.view.selected_address(), cx),
+                            crate::classification_form::apply_to_selection(
+                                context,
                                 kind,
                                 panel.source().cloned(),
                                 window,
@@ -422,15 +456,9 @@ impl Workspace {
                     .unwrap_or(Binding::FollowActive);
                 let panel =
                     cx.new(|cx| pseudocode_panel::PseudocodePanel::new(binding, window, cx));
-                self.dock.update(cx, |dock, cx| {
-                    dock.add_panel_view(
-                        panel_handle(panel),
-                        DockPlacement::Center,
-                        None,
-                        window,
-                        cx,
-                    )
-                });
+                // The decompiler's home is the right sidebar, as in the
+                // default layout; Move panel… puts it anywhere else.
+                self.open_in_sidebar(panel_handle(panel), DockPlacement::Right, window, cx);
             }
             "kirin.explorer" | "kirin.context" => {
                 let role = if id == "kirin.explorer" {
@@ -444,9 +472,7 @@ impl Workspace {
                     DockPlacement::Right
                 };
                 let panel = cx.new(|cx| CompanionPanel::new(role, window, cx));
-                self.dock.update(cx, |dock, cx| {
-                    dock.add_panel_view(panel_handle(panel), placement, None, window, cx)
-                });
+                self.open_in_sidebar(panel_handle(panel), placement, window, cx);
             }
             "kirin.duplicate-program" => {
                 let hub = panel_hub::hub(cx);
@@ -543,7 +569,12 @@ impl Workspace {
                     )));
                 }
             }
-            _ => self.status = format!("No handler for command {id}"),
+            _ => alerts::toast(
+                window,
+                alerts::Tone::Error,
+                format!("No handler for command {id}"),
+                cx,
+            ),
         }
         cx.notify();
     }
@@ -637,13 +668,16 @@ impl Workspace {
             return div().into_any_element();
         };
         let viewport = window.viewport_size();
-        let width = (f32::from(viewport.width) - 24.).clamp(1., 650.);
+        let width = (f32::from(viewport.width) - 24.).clamp(1., 640.);
         let left = (f32::from(viewport.width) - width) / 2.;
         let top = (f32::from(viewport.height) * 0.1).min(88.);
-        let list_height = (f32::from(viewport.height) - top - 120.).clamp(80., 360.);
-        let mut destinations = Vec::new();
-        let mut items = Vec::new();
-        let mut notice = String::new();
+        let list_height = (f32::from(viewport.height) - top - 140.).clamp(80., 420.);
+        let query_empty = palette.state.read(cx).query(cx).trim().is_empty();
+        // Destinations are indexed like the list: [group][row].
+        let mut destinations: Vec<Vec<Destination>> = Vec::new();
+        let mut groups: Vec<CommandGroup> = Vec::new();
+        let mut notice: Option<(alerts::Tone, String)> = None;
+        let mut total = 0;
         if palette.find {
             let hub = panel_hub::hub(cx);
             let hub = hub.read(cx);
@@ -652,84 +686,95 @@ impl Workspace {
                 .is_some_and(|id| hub.contexts.contains_key(&id))
             {
                 if let Some(results) = &palette.results {
-                    notice = results.diagnostic.clone().unwrap_or_default();
-                    if results.truncated {
-                        notice.push_str(" Showing the first 200 matches; refine your query.");
+                    if let Some(diagnostic) = &results.diagnostic {
+                        notice = Some((alerts::Tone::Warning, diagnostic.clone()));
+                    } else if results.truncated {
+                        notice = Some((
+                            alerts::Tone::Info,
+                            format!(
+                                "Showing the best {} matches. Refine the search to see others.",
+                                results.matches.len()
+                            ),
+                        ));
                     }
+                    let mut items = Vec::new();
+                    let mut rows = Vec::new();
                     for result in &results.matches {
-                        let label = result.label.clone();
-                        let description = result.description.clone();
-                        let address = format!("0x{:x}", result.destination.virtual_address);
-                        items.push(CommandItem::new().label(label.clone()).child(move |_, cx| {
-                            div()
-                                .flex()
-                                .flex_col()
-                                .child(
-                                    div()
-                                        .flex()
-                                        .justify_between()
-                                        .gap_2()
-                                        .child(label.clone())
-                                        .child(
-                                            div()
-                                                .font_family("Noto Sans Mono")
-                                                .text_color(cx.theme().muted_foreground)
-                                                .child(address.clone()),
-                                        ),
-                                )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(cx.theme().muted_foreground)
-                                        .child(description.clone()),
-                                )
-                        }));
-                        destinations.push(Destination::Address(result.destination.clone()));
+                        items.push(find_item(result));
+                        rows.push(Destination::Address(result.destination.clone()));
                     }
+                    total = items.len();
+                    groups.push(CommandGroup::new().items(items));
+                    destinations.push(rows);
                 }
             } else {
-                notice =
-                    "Source program closed. Open Find in program from another program view.".into();
+                notice = Some((
+                    alerts::Tone::Warning,
+                    "The program this search belongs to was closed. Open Find from another program view."
+                        .into(),
+                ));
             }
         } else {
-            for command in self.registry.commands.values().cloned() {
+            let mut recent = (Vec::new(), Vec::new());
+            let mut available = (Vec::new(), Vec::new());
+            let mut unavailable = (Vec::new(), Vec::new());
+            let mut commands: Vec<_> = self
+                .registry
+                .commands
+                .values()
+                .filter(|command| command.id != "kirin.commands")
+                .cloned()
+                .collect();
+            commands.sort_by_key(|command| command.label.to_lowercase());
+            for command in commands {
                 let reason = self.command_reason(&command.id, cx);
                 let label = self.command_label(&command.id, cx);
-                let detail = match &reason {
-                    Some(reason) => format!("{} · {reason}", command.description),
-                    None => command.description.clone(),
-                };
-                let shortcut = command.shortcut.unwrap_or_default();
-                items.push(
-                    CommandItem::new()
-                        .label(label.clone())
-                        .keywords([
-                            command.id.clone(),
-                            command.description,
-                            shortcut.clone(),
-                            reason.clone().unwrap_or_default(),
-                        ])
-                        .disabled(reason.is_some())
-                        .child(move |_, cx| {
-                            div()
-                                .flex()
-                                .flex_col()
-                                .child(
-                                    div()
-                                        .flex()
-                                        .justify_between()
-                                        .child(label.clone())
-                                        .child(shortcut.clone()),
-                                )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(cx.theme().muted_foreground)
-                                        .child(detail.clone()),
-                                )
-                        }),
+                let item = command_item(
+                    label,
+                    command.description.clone(),
+                    crate::keybindings::bindings(cx).first(&command.id),
+                    reason.clone(),
+                    command.id.clone(),
                 );
-                destinations.push(Destination::Command(command.id));
+                let group = if reason.is_some() {
+                    &mut unavailable
+                } else if query_empty && self.recent_commands.contains(&command.id) {
+                    &mut recent
+                } else {
+                    &mut available
+                };
+                group.0.push(item);
+                group.1.push(Destination::Command(command.id));
+            }
+            // Recently used, most recent first.
+            let order = |destination: &Destination| match destination {
+                Destination::Command(id) => self
+                    .recent_commands
+                    .iter()
+                    .position(|recent| recent == id)
+                    .unwrap_or(usize::MAX),
+                Destination::Address(_) => usize::MAX,
+            };
+            let mut paired: Vec<_> = recent.0.into_iter().zip(recent.1).collect();
+            paired.sort_by_key(|(_, destination)| order(destination));
+            let recent: (Vec<_>, Vec<_>) = paired.into_iter().unzip();
+            total = available.0.len() + recent.0.len();
+            for (heading, (items, rows)) in [
+                ("Recently used", recent),
+                (
+                    if query_empty {
+                        "All commands"
+                    } else {
+                        "Commands"
+                    },
+                    available,
+                ),
+                ("Unavailable now", unavailable),
+            ] {
+                if !items.is_empty() {
+                    groups.push(CommandGroup::new().label(heading).items(items));
+                    destinations.push(rows);
+                }
             }
         }
         let source = palette.source;
@@ -740,25 +785,39 @@ impl Workspace {
         let weak = cx.entity().downgrade();
         let cancel = weak.clone();
         let query = weak.clone();
-        let list = CommandList::new(&palette.state)
+        let mut list = CommandList::new(&palette.state)
             .bordered(false)
             .max_h(px(list_height))
-            .items(items)
-            .empty(move |_, _, cx| {
+            .empty(move |state, _, cx| {
+                let empty_query = state.query(cx).trim().is_empty();
                 div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
                     .p_3()
+                    .text_sm()
                     .text_color(cx.theme().muted_foreground)
+                    .when(searching, |row| row.child(Spinner::new().xsmall()))
                     .child(if searching {
                         "Searching…"
+                    } else if find && empty_query {
+                        "Type a name, a value, an annotation or a hexadecimal address."
+                    } else if find {
+                        "Nothing in this program matches."
                     } else {
-                        "No matching results"
+                        "No command matches."
                     })
             })
             .filterable(!palette.find)
             .placeholder(if palette.find {
-                "Find symbol, annotation, or address (hex)…"
+                "Find a symbol, value, annotation or address…"
             } else {
-                "Run command…"
+                "Run a command…"
+            })
+            .footer(move |state, _, cx| {
+                // Commands filter locally; find results arrive already filtered.
+                let shown = if find { total } else { state.matched_count() };
+                palette_footer(find, shown, cx)
             })
             .on_query(move |_, _, cx| {
                 let _ = query.update(cx, |_, cx| cx.notify());
@@ -770,7 +829,11 @@ impl Workspace {
                 });
             })
             .on_confirm(move |index: IndexPath, window, cx| {
-                let Some(destination) = destinations.get(index.row).cloned() else {
+                let Some(destination) = destinations
+                    .get(index.section)
+                    .and_then(|rows| rows.get(index.row))
+                    .cloned()
+                else {
                     return;
                 };
                 let _ = weak.update(cx, |this, cx| {
@@ -785,7 +848,12 @@ impl Workspace {
                     }
                     this.close_palette(window, cx);
                     match destination {
-                        Destination::Command(id) => this.execute_command(&id, window, cx),
+                        Destination::Command(id) => {
+                            this.recent_commands.retain(|recent| recent != &id);
+                            this.recent_commands.insert(0, id.clone());
+                            this.recent_commands.truncate(5);
+                            this.execute_command(&id, window, cx)
+                        }
                         Destination::Address(location) => {
                             let hub = panel_hub::hub(cx);
                             let hub = hub.read(cx);
@@ -800,12 +868,20 @@ impl Workspace {
                                     });
                                 }
                             } else {
-                                this.status = "Search source changed; run the query again.".into();
+                                alerts::toast(
+                                    window,
+                                    alerts::Tone::Warning,
+                                    "The program changed since this search. Run it again.",
+                                    cx,
+                                );
                             }
                         }
                     }
                 });
             });
+        for group in groups {
+            list = list.group(group);
+        }
         div()
             .id("command-overlay")
             .on_mouse_down_out(
@@ -815,16 +891,197 @@ impl Workspace {
             .top(px(top))
             .left(px(left))
             .w(px(width))
-            .bg(cx.theme().background)
+            .bg(cx.theme().popover)
             .rounded(cx.theme().radius_lg)
             .overflow_hidden()
             .border_1()
             .border_color(cx.theme().border)
             .shadow_lg()
+            .children(
+                notice.map(|(tone, text)| {
+                    alerts::strip(tone, None, text, alerts::Density::Compact, cx)
+                }),
+            )
             .child(list)
-            .when(!notice.is_empty(), |body| {
-                body.child(div().p_2().child(notice))
-            })
             .into_any_element()
     }
+}
+
+/// A command row: label and description on one line, then why it is
+/// unavailable or its shortcut.
+fn command_item(
+    label: String,
+    description: String,
+    shortcut: Option<String>,
+    reason: Option<String>,
+    id: String,
+) -> CommandItem {
+    CommandItem::new()
+        .label(label.clone())
+        .keywords([
+            id,
+            description.clone(),
+            shortcut
+                .as_deref()
+                .map(kirin_application::keybindings::display)
+                .unwrap_or_default(),
+        ])
+        .disabled(reason.is_some())
+        .child(move |_, cx| {
+            let muted = cx.theme().muted_foreground;
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .w_full()
+                .min_w_0()
+                .h(px(24.))
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .when(reason.is_some(), |label| label.text_color(muted))
+                        .child(label.clone()),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_xs()
+                        .text_color(muted)
+                        .text_ellipsis()
+                        .child(reason.clone().unwrap_or_else(|| description.clone())),
+                )
+                .children(
+                    shortcut
+                        .as_deref()
+                        .filter(|_| reason.is_none())
+                        .and_then(|shortcut| keystroke(shortcut, cx))
+                        .map(|key| div().flex_shrink_0().child(Kbd::new(key))),
+                )
+        })
+}
+
+/// A shortcut in keystroke syntax (`ctrl-shift-p`) as one keystroke.
+fn keystroke(shortcut: &str, cx: &App) -> Option<Keystroke> {
+    crate::keybindings::keystroke(shortcut, cx)
+}
+
+/// A find result: kind icon, name in listing colours, detail, address.
+fn find_item(result: &kirin_application::search::Match) -> CommandItem {
+    use kirin_application::search::MatchKind;
+    let label = result.label.clone();
+    let description = result.description.clone();
+    let kind = result.kind;
+    let address = format!("0x{:x}", result.destination.virtual_address);
+    CommandItem::new().label(label.clone()).child(move |_, cx| {
+        let syntax = |name: &str| {
+            cx.theme()
+                .highlight_theme
+                .style(name)
+                .and_then(|style| style.color)
+                .unwrap_or(cx.theme().foreground)
+        };
+        let (icon, color, detail_color) = match kind {
+            MatchKind::Address => (
+                gpui_kit::assets::IconName::Hash,
+                syntax("number"),
+                cx.theme().muted_foreground,
+            ),
+            MatchKind::Function => (
+                gpui_kit::assets::IconName::SquareFunction,
+                syntax("function"),
+                cx.theme().muted_foreground,
+            ),
+            MatchKind::Data => (
+                gpui_kit::assets::IconName::Database,
+                syntax("variable"),
+                if description.starts_with('"') {
+                    syntax("string")
+                } else {
+                    cx.theme().muted_foreground
+                },
+            ),
+            MatchKind::Annotation => (
+                gpui_kit::assets::IconName::MessageSquare,
+                syntax("comment"),
+                cx.theme().muted_foreground,
+            ),
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .w_full()
+            .min_w_0()
+            .h(px(24.))
+            .child(
+                Icon::new(icon)
+                    .xsmall()
+                    .text_color(cx.theme().muted_foreground)
+                    .flex_shrink_0(),
+            )
+            .child(
+                div()
+                    .flex_shrink(1.)
+                    .max_w(relative(0.5))
+                    .min_w_0()
+                    .text_ellipsis()
+                    .font_family("Noto Sans Mono")
+                    .text_color(color)
+                    .child(label.clone()),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_xs()
+                    .text_color(detail_color)
+                    .text_ellipsis()
+                    .child(description.clone()),
+            )
+            .when(kind != MatchKind::Address, |row| {
+                row.child(
+                    div()
+                        .flex_shrink_0()
+                        .font_family("Noto Sans Mono")
+                        .text_xs()
+                        .text_color(syntax("number"))
+                        .child(address.clone()),
+                )
+            })
+    })
+}
+
+fn palette_footer(find: bool, total: usize, cx: &App) -> Div {
+    let hint = |keys: &'static str, action: &'static str| {
+        div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .children(
+                keys.split(' ')
+                    .filter_map(|key| Keystroke::parse(key).ok())
+                    .map(|key| Kbd::new(key).into_any_element()),
+            )
+            .child(action)
+    };
+    div()
+        .flex()
+        .items_center()
+        .gap_3()
+        .px_3()
+        .py_1p5()
+        .border_t_1()
+        .border_color(cx.theme().border)
+        .text_xs()
+        .text_color(cx.theme().muted_foreground)
+        .child(div().flex_1().child(match (find, total) {
+            (true, 1) => "1 result".to_owned(),
+            (true, n) => format!("{n} results"),
+            (false, 1) => "1 command".to_owned(),
+            (false, n) => format!("{n} commands"),
+        }))
+        .child(hint("up down", "Select"))
+        .child(hint("enter", if find { "Go to" } else { "Run" }))
+        .child(hint("escape", "Close"))
 }

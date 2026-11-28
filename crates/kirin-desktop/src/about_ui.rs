@@ -33,6 +33,7 @@ pub fn open(cx: &mut App) {
             window_min_size: Some(size(px(360.), px(250.))),
             kind: WindowKind::Dialog,
             focus: true,
+            is_resizable: false,
             is_minimizable: false,
             titlebar: None,
             window_decorations: Some(WindowDecorations::Client),
@@ -128,7 +129,7 @@ impl Render for About {
                     .child(
                         div()
                             .text_sm()
-                            .child("A native reverse-engineering workbench."),
+                            .child("Graphical static analysis & reverse-engineering workbench."),
                     )
                     .child(div().h_px().bg(cx.theme().border))
                     .child(
@@ -136,15 +137,9 @@ impl Render for About {
                             .text_sm()
                             .text_color(cx.theme().muted_foreground)
                             .child(format!(
-                                "Supported backend: Kuna {}",
+                                "Powered by Kuna {}",
                                 kirin_application::open::SUPPORTED_ENGINE_VERSION
                             )),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground)
-                            .child("Interface built with GPUI Kit"),
                     ),
             )
     }

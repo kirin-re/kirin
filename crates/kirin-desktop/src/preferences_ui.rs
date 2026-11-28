@@ -32,6 +32,7 @@ pub fn init(cx: &mut App) {
         Ok(values) => (values, None),
         Err(error) => (Preferences::default(), Some(error)),
     };
+    kirin_application::preferences::apply(&values);
     let state = cx.new(|_| State {
         values,
         error,
@@ -57,12 +58,14 @@ fn change(field: usize, value: bool, cx: &mut App) {
     update(cx, |values| match field {
         0 => values.linear_bytes = value,
         1 => values.linear_comments = value,
+        3 => values.linear_arrows = value,
         _ => values.linear_minimap = value,
     });
 }
 fn update(cx: &mut App, edit: impl FnOnce(&mut Preferences)) {
     state(cx).update(cx, |state, cx| {
         edit(&mut state.values);
+        kirin_application::preferences::apply(&state.values);
         let values = state.values.clone();
         let writer = state.writer.clone();
         let generation = writer.request();
@@ -96,10 +99,10 @@ pub fn open(cx: &mut App) {
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                 None,
-                size(px(760.), px(400.)),
+                size(px(640.), px(480.)),
                 cx,
             ))),
-            window_min_size: Some(size(px(360.), px(320.))),
+            window_min_size: Some(size(px(480.), px(480.))),
             kind: WindowKind::Dialog,
             focus: true,
             is_minimizable: false,
@@ -164,6 +167,11 @@ impl Render for PreferencesWindow {
             (0, "Show bytes", "Instruction and data byte previews."),
             (1, "Show comments", "Comment previews in the listing."),
             (2, "Show minimap", "Overview and scrollbar for the listing."),
+            (
+                3,
+                "Show branch arrows",
+                "Jumps within a function, drawn beside the addresses. Hidden in narrow views.",
+            ),
         ] {
             group = group.item(
                 SettingItem::new(
@@ -174,6 +182,7 @@ impl Render for PreferencesWindow {
                             match index {
                                 0 => values.linear_bytes,
                                 1 => values.linear_comments,
+                                3 => values.linear_arrows,
                                 _ => values.linear_minimap,
                             }
                         },
@@ -273,6 +282,7 @@ impl Render for PreferencesWindow {
                 "Theme {current} is unavailable; using Default Dark until it is restored."
             ));
         }
+        let decompiler = decompiler_page(cx);
         let radii = gpui_kit::component::window_corner_radii(window, cx);
         div()
             .key_context("PreferencesWindow")
@@ -331,7 +341,8 @@ impl Render for PreferencesWindow {
                             SettingPage::new("Program view")
                                 .description("Changes apply immediately to all program views.")
                                 .group(group),
-                        ),
+                        )
+                        .page(decompiler),
                 ),
             )
             .children(
@@ -347,4 +358,91 @@ impl Render for PreferencesWindow {
                     .map(|error| div().p_3().text_sm().child(error)),
             )
     }
+}
+
+fn decompiler_page(cx: &App) -> SettingPage {
+    use kirin_application::preferences::EngineMemory;
+    let automatic = kirin_kuna_limit_text();
+    let mode = values(cx).engine_memory;
+    let mut group = SettingGroup::new().title("Memory").item(
+        SettingItem::new(
+            "Memory limit",
+            SettingField::dropdown(
+                vec![
+                    (
+                        "automatic".into(),
+                        format!("Automatic ({automatic})").into(),
+                    ),
+                    ("custom".into(), "Custom".into()),
+                    ("unlimited".into(), "No limit".into()),
+                ],
+                |cx| {
+                    match values(cx).engine_memory {
+                        EngineMemory::Automatic => "automatic",
+                        EngineMemory::Limit(_) => "custom",
+                        EngineMemory::Unlimited => "unlimited",
+                    }
+                    .into()
+                },
+                |mode, cx| {
+                    update(cx, |values| {
+                        values.engine_memory = match mode.as_ref() {
+                            "custom" => EngineMemory::Limit(match values.engine_memory {
+                                EngineMemory::Limit(gib) => gib,
+                                _ => 4.,
+                            }),
+                            "unlimited" => EngineMemory::Unlimited,
+                            _ => EngineMemory::Automatic,
+                        }
+                    })
+                },
+            )
+            .default_value("automatic"),
+        )
+        .description(
+            "Memory each analysis process may use. Large binaries fail with a clear error \
+             instead of exhausting system memory.",
+        ),
+    );
+    if let EngineMemory::Limit(_) = mode {
+        group = group.item(
+            SettingItem::new(
+                "Limit (GiB)",
+                SettingField::number_input(
+                    gpui_kit::component::setting::NumberFieldOptions {
+                        min: 0.25,
+                        max: 1024.,
+                        step: 0.5,
+                    },
+                    |cx| match values(cx).engine_memory {
+                        EngineMemory::Limit(gib) => gib,
+                        _ => 4.,
+                    },
+                    |gib, cx| {
+                        update(cx, |values| {
+                            values.engine_memory = EngineMemory::Limit(gib.max(0.25))
+                        })
+                    },
+                )
+                .default_value(4.),
+            )
+            .description("Up to two analysis processes can run at once."),
+        );
+    }
+    if mode == EngineMemory::Unlimited {
+        group = group.item(SettingItem::render(|_, _, cx| {
+            div().text_sm().text_color(cx.theme().warning).child(
+                "Without a limit, a large binary can exhaust memory and close other applications.",
+            )
+        }));
+    }
+    SettingPage::new("Decompiler")
+        .description("Applies to analysis and decompilation started from now on.")
+        .group(group)
+}
+fn kirin_kuna_limit_text() -> String {
+    kirin_application::preferences::automatic_memory_limit()
+        .map_or("40% of free memory".into(), |bytes| {
+            format!("{:.1} GiB now", bytes as f64 / (1u64 << 30) as f64)
+        })
 }

@@ -161,19 +161,22 @@ impl ProgramPanel {
     }
     pub(super) fn render_graph(
         &mut self,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let Some(graph) = self.ensure_graph(cx) else {
-            return div()
-                .p_3()
-                .text_color(cx.theme().muted_foreground)
-                .child(if self.graph_task.is_some() {
-                    "Laying out control flow…"
-                } else {
-                    "No control-flow graph for this location."
-                })
-                .into_any_element();
+            return if self.graph_task.is_some() {
+                crate::panel_state::loading("Laying out control flow…", None).into_any_element()
+            } else {
+                crate::panel_state::empty(
+                    IconName::Network,
+                    crate::panel_state::Tone::Neutral,
+                    "No control-flow graph here",
+                    Some("Select an address inside a function to see its graph.".into()),
+                    cx,
+                )
+                .into_any_element()
+            };
         };
         if self.view.navigation.current.viewport.graph_center == [0., 0.] {
             self.center_graph(cx);
@@ -207,6 +210,11 @@ impl ProgramPanel {
         } else {
             8
         };
+        // Blocks and their rows are placed on whole device pixels from the
+        // same projected layout coordinates, so rows tile their block exactly
+        // at any zoom and display scale instead of each rounding on its own.
+        let device = window.scale_factor().max(f32::EPSILON);
+        let snap = move |v: f32| snap_to_device(v, device);
         let border = cx.theme().border;
         let selection = cx.theme().selection;
         let muted = cx.theme().muted_foreground;
@@ -324,6 +332,7 @@ impl ProgramPanel {
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _, _, _| {
+                    this.graph_row_drag = None;
                     this.graph_overview.drag = None;
                     this.graph_overview.navigating = false;
                 }),
@@ -370,68 +379,81 @@ impl ProgramPanel {
                 continue;
             }
             let block_start = node.start;
+            let block = node.start..node.end;
+            let (left, top) = (snap(p[0]), snap(p[1]));
+            let right = snap(p[0] + node.size[0] * scale);
+            let bottom = snap(p[1] + node.size[1] * scale);
+            // A row from layout y0 to y1, relative to the block's top edge.
+            let slot = move |y0: f32, y1: f32| {
+                let (a, b) = (snap(p[1] + y0 * scale), snap(p[1] + y1 * scale));
+                (a - top, b - a)
+            };
+            let block_border = if selected_block == Some(node.start) {
+                cx.theme().primary.opacity(0.65)
+            } else {
+                border
+            };
             let mut body = div()
                 .absolute()
-                .left(px(p[0]))
-                .top(px(p[1]))
-                .w(px(node.size[0] * scale))
-                .h(px(node.size[1] * scale))
+                .left(px(left))
+                .top(px(top))
+                .w(px(right - left))
+                .h(px(bottom - top))
                 .overflow_hidden()
-                .border_1()
-                .border_color(if selected_block == Some(node.start) {
-                    cx.theme().primary.opacity(0.65)
-                } else {
-                    border
-                })
                 .rounded_sm()
                 .bg(cx.theme().background)
                 .font_family("Noto Sans Mono")
                 .text_size(px(14. * scale))
                 .child(
-                    div()
-                        .id(("graph-block-header", block_start))
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, _, window, cx| {
-                                window.focus(&this.focus, cx);
-                                this.select_block(block_start, cx);
-                                cx.stop_propagation();
-                            }),
+                    at(
+                        div().id(("graph-block-header", block_start)),
+                        slot(0., BLOCK_HEADER_HEIGHT),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, window, cx| {
+                            window.focus(&this.focus, cx);
+                            this.select_block(block_start, cx);
+                            cx.stop_propagation();
+                        }),
+                    )
+                    .px(px(8. * scale))
+                    .flex()
+                    .items_center()
+                    .bg(cx.theme().muted.opacity(0.5))
+                    .border_b_1()
+                    .border_color(border)
+                    .text_size(px(12. * scale))
+                    .text_color(cx.theme().muted_foreground)
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .child(
+                        kirin_application::symbols::name(
+                            &self.view.program,
+                            knowledge.as_deref(),
+                            node.start,
                         )
-                        .h(px(BLOCK_HEADER_HEIGHT * scale))
-                        .px(px(8. * scale))
-                        .flex()
-                        .items_center()
-                        .bg(cx.theme().muted.opacity(0.5))
-                        .border_b_1()
-                        .border_color(border)
-                        .text_size(px(12. * scale))
-                        .text_color(cx.theme().muted_foreground)
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .child(
-                            kirin_application::symbols::name(
-                                &self.view.program,
-                                knowledge.as_deref(),
-                                node.start,
-                            )
-                            .map(|name| format!("{name} · 0x{:x}", node.start))
-                            .unwrap_or_else(|| format!("Block 0x{:x}", node.start)),
-                        ),
+                        .map(|name| format!("{name} · 0x{:x}", node.start))
+                        .unwrap_or_else(|| format!("Block 0x{:x}", node.start)),
+                    ),
                 );
             if let Some(comment) = &node.function_comment {
                 let address = node.start;
                 let view = cx.entity().downgrade();
                 body = body.child(
-                    div()
-                        .id(("graph-function-comment", address))
-                        .h(px(INSTRUCTION_HEIGHT * scale))
-                        .px(px(8. * scale))
-                        .text_color(cx.theme().muted_foreground)
-                        .child(comment.clone())
-                        .context_menu(move |menu, window, cx| {
-                            crate::program_menu::build(&view, address, menu, window, cx)
-                        }),
+                    at(
+                        div().id(("graph-function-comment", address)),
+                        slot(
+                            BLOCK_HEADER_HEIGHT,
+                            BLOCK_HEADER_HEIGHT + INSTRUCTION_HEIGHT,
+                        ),
+                    )
+                    .px(px(8. * scale))
+                    .text_color(cx.theme().muted_foreground)
+                    .child(comment.clone())
+                    .context_menu(move |menu, window, cx| {
+                        crate::program_menu::build(&view, address, menu, window, cx)
+                    }),
                 );
             }
             for line in &node.lines {
@@ -442,102 +464,156 @@ impl ProgramPanel {
                 if let Some(label) = &line.label {
                     let label_view = menu_view.clone();
                     body = body.child(
-                        div()
-                            .id(("graph-label", address))
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(move |this, _, window, cx| {
-                                    window.focus(&this.focus, cx);
-                                    this.select_address(address, cx);
-                                }),
-                            )
-                            .context_menu(move |menu, window, cx| {
-                                crate::program_menu::build(&label_view, address, menu, window, cx)
-                            })
-                            .h(px(INSTRUCTION_HEIGHT * scale))
-                            .px(px(8. * scale))
-                            .child(crate::assembly_style::render(
-                                kirin_application::assembly::label(label),
-                                cx,
-                            )),
-                    );
-                }
-                body = body.child(
-                    div()
-                        .id(("graph-instruction", address))
-                        .font_family(cx.theme().font_family.clone())
-                        .h(px(INSTRUCTION_HEIGHT * scale))
-                        .px(px(8. * scale))
-                        .when(
-                            self.view.selection_contains(address)
-                                || self
-                                    .view
-                                    .selected_address()
-                                    .checked_sub(address)
-                                    .is_some_and(|offset| offset < instruction.bytes.len() as u64),
-                            |row| row.bg(selection),
+                        at(
+                            div().id(("graph-label", address)),
+                            slot(line.offset - INSTRUCTION_HEIGHT, line.offset),
                         )
-                        .flex()
-                        .gap(px(12. * scale))
-                        .child(
-                            div()
-                                .flex_shrink_0()
-                                .text_color(cx.theme().muted_foreground.opacity(0.65))
-                                .font_family("Noto Sans Mono")
-                                .child(format!("{address:0address_digits$x}"))
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                                        if event.click_count == 2 {
-                                            this.follow_at(address, window, cx);
-                                            cx.stop_propagation();
-                                        }
-                                    }),
-                                ),
-                        )
-                        .child(div().font_family("Noto Sans Mono").child(
-                            self.graph_selection.linked_text(
-                                address,
-                                line.assembly.text.clone(),
-                                crate::assembly_style::highlights(&line.assembly, cx),
-                                self.scroll.clone(),
-                                {
-                                    let ranges = kirin_application::symbols::reference_ranges(
-                                        &self.view.program,
-                                        knowledge.as_deref(),
-                                        instruction,
-                                        &line.assembly,
-                                    );
-                                    let view = cx.entity().downgrade();
-                                    (!ranges.is_empty()).then(|| crate::listing_selection::Links {
-                                        ranges,
-                                        follow: std::rc::Rc::new(move |target, window, cx| {
-                                            let _ = view.update(cx, |panel, cx| {
-                                                window.focus(&panel.focus, cx);
-                                                panel.navigate(target, cx);
-                                            });
-                                        }),
-                                    })
-                                },
-                                cx,
-                            ),
-                        ))
                         .on_mouse_down(
                             MouseButton::Left,
-                            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                            cx.listener(move |this, _, window, cx| {
                                 window.focus(&this.focus, cx);
-                                if event.modifiers.shift {
-                                    this.extend_selection(address, cx);
-                                } else {
-                                    this.select_address(address, cx);
-                                }
+                                this.select_address(address, cx);
                             }),
                         )
                         .context_menu(move |menu, window, cx| {
-                            crate::program_menu::build(&menu_view, address, menu, window, cx)
+                            crate::program_menu::build(&label_view, address, menu, window, cx)
+                        })
+                        .px(px(8. * scale))
+                        .child(crate::assembly_style::render(
+                            kirin_application::assembly::label(label),
+                            cx,
+                        )),
+                    );
+                }
+                let drag_block = block.clone();
+                body = body.child(
+                    at(
+                        div().id(("graph-instruction", address)),
+                        slot(line.offset, line.offset + INSTRUCTION_HEIGHT),
+                    )
+                    .font_family(cx.theme().font_family.clone())
+                    .px(px(8. * scale))
+                    .when(
+                        self.view.selection_contains(address)
+                            || self
+                                .view
+                                .selected_address()
+                                .checked_sub(address)
+                                .is_some_and(|offset| offset < instruction.bytes.len() as u64),
+                        |row| row.bg(selection),
+                    )
+                    .flex()
+                    .gap(px(12. * scale))
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .text_color(cx.theme().muted_foreground.opacity(0.65))
+                            .font_family("Noto Sans Mono")
+                            .child(format!("{address:0address_digits$x}"))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                                    if event.click_count == 2 {
+                                        this.follow_at(address, window, cx);
+                                        cx.stop_propagation();
+                                    }
+                                }),
+                            ),
+                    )
+                    .child(div().font_family("Noto Sans Mono").child(
+                        self.graph_selection.linked_text(
+                            address,
+                            line.assembly.text.clone(),
+                            crate::assembly_style::highlights(&line.assembly, cx),
+                            self.scroll.clone(),
+                            {
+                                let ranges = kirin_application::symbols::reference_ranges(
+                                    &self.view.program,
+                                    knowledge.as_deref(),
+                                    instruction,
+                                    &line.assembly,
+                                );
+                                let view = cx.entity().downgrade();
+                                let hover_view = view.clone();
+                                (!ranges.is_empty()).then(|| crate::listing_selection::Links {
+                                    hover: Some(std::rc::Rc::new(
+                                        move |target, rect: Bounds<Pixels>, window, cx| {
+                                            let _ = hover_view.update(cx, |panel, cx| {
+                                                panel.hover(
+                                                    Some((
+                                                        target,
+                                                        crate::program_panel::hover::Kind::Target,
+                                                        Some(rect),
+                                                        point(rect.left(), rect.bottom()),
+                                                    )),
+                                                    window,
+                                                    cx,
+                                                )
+                                            });
+                                        },
+                                    )),
+                                    ranges,
+                                    follow: std::rc::Rc::new(move |target, window, cx| {
+                                        let _ = view.update(cx, |panel, cx| {
+                                            window.focus(&panel.focus, cx);
+                                            panel.navigate(target, cx);
+                                        });
+                                    }),
+                                })
+                            },
+                            cx,
+                        ),
+                    ))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                            window.focus(&this.focus, cx);
+                            this.graph_row_drag = Some(event.position);
+                            if event.modifiers.shift {
+                                this.extend_selection(address, cx);
+                            } else {
+                                this.select_address(address, cx);
+                            }
                         }),
+                    )
+                    // Dragging over rows selects them, as in the linear
+                    // listing. Only within the block: an address range
+                    // reaching another block would also select every
+                    // block laid out between them.
+                    .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
+                        if event.pressed_button != Some(MouseButton::Left) {
+                            this.graph_row_drag = None;
+                            return;
+                        }
+                        let anchor = this
+                            .selection_anchor
+                            .map_or(this.view.selected_address(), |(anchor, _)| anchor);
+                        if this
+                            .graph_row_drag
+                            .is_some_and(|start| (event.position.y - start.y).abs() > px(3.))
+                            && drag_block.contains(&anchor)
+                            && this
+                                .selection_anchor
+                                .is_none_or(|(_, head)| head != address)
+                        {
+                            this.extend_selection(address, cx);
+                        }
+                    }))
+                    .context_menu(move |menu, window, cx| {
+                        crate::program_menu::build(&menu_view, address, menu, window, cx)
+                    }),
                 );
             }
+            // The border overlays the rows instead of taking layout space,
+            // which the layout's block heights do not include.
+            body = body.child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded_sm()
+                    .border_1()
+                    .border_color(block_border),
+            );
             surface = surface.child(body);
         }
         for (index, edge) in graph.edges.iter().enumerate() {
@@ -755,14 +831,53 @@ impl ProgramPanel {
                         }),
                     ))
                     .child(Button::new("graph-overview-toggle").xsmall().ghost().icon(IconName::Map)
-                        .tooltip("Toggle overview · drag its header to move; click or drag inside to navigate")
+                        .tooltip("Show or hide the overview. Drag its header to move it")
                         .accessibility_label("Toggle graph overview")
                         .on_click(cx.listener(|this, _, _, cx| { this.graph_overview.visible = !this.graph_overview.visible; cx.notify(); })))
                     .child(Button::new("graph-help").xsmall().ghost().icon(IconName::Info)
                         .accessibility_label("Graph navigation help")
-                        .tooltip("Pan: wheel or middle drag. Zoom at pointer: Ctrl+wheel. Blocks: Alt+Up/Down. Follow edge: Ctrl+Enter. T: taken branch; F: not taken."))),
+                        .tooltip("Scroll or middle-drag to pan, Ctrl+scroll to zoom. T and F mark taken and fall-through edges"))),
             )
             .child(div().flex_1().min_h_0().child(surface))
             .into_any_element()
+    }
+}
+
+/// Round a logical coordinate to whole device pixels, halves toward zero, as
+/// GPUI snaps explicit lengths.
+fn snap_to_device(value: f32, device: f32) -> f32 {
+    ((value * device).abs() - 0.5).ceil().copysign(value) / device
+}
+
+/// Place a block row at `(top, height)` from the block's top edge.
+fn at<E: Styled>(element: E, (top, height): (f32, f32)) -> E {
+    element
+        .absolute()
+        .left_0()
+        .right_0()
+        .top(px(top))
+        .h(px(height))
+}
+
+#[cfg(test)]
+mod tests {
+    #[core::prelude::v1::test]
+    fn snapped_rows_tile_their_block() {
+        for device in [1., 1.25, 1.5, 2.] {
+            for scale in [0.15, 0.37, 0.8, 1., 1.33, 2.71, 3.] {
+                let top = super::snap_to_device(103.37, device);
+                let mut edge = top;
+                for row in 1..=40 {
+                    let next = super::snap_to_device(103.37 + 24. * row as f32 * scale, device);
+                    assert!(next >= edge);
+                    // Whole device pixels, so GPUI keeps them as they are.
+                    let pixels = (next - edge) * device;
+                    assert!((pixels - pixels.round()).abs() < 1e-2, "{scale} @ {device}");
+                    edge = next;
+                }
+                let bottom = super::snap_to_device(103.37 + 24. * 40. * scale, device);
+                assert!((edge - bottom).abs() < 1e-3, "rows end at the block's edge");
+            }
+        }
     }
 }

@@ -1,0 +1,1809 @@
+//! User-defined types: structures, unions, enumerations, aliases, function
+//! signatures and opaque declarations, with their byte layout.
+//!
+//! One model serves every view. The layout editor edits `TypeDef`s, the C view
+//! prints and parses them, the listing reads bytes through `lines`, and the
+//! decompiler receives `kuna_declarations`. Offsets are explicit: reverse
+//! engineering usually knows where a field is before it knows the whole type,
+//! so C packing is an operation (`pack`), not the only way to place fields.
+use crate::data::{DataLayout, Scalar};
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, fmt::Write as _};
+
+/// Stable identity of a type in one project; names can change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct TypeId(pub u32);
+
+/// A use of a type: what a field, alias, parameter or variable holds.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TypeExpr {
+    Void,
+    Bool,
+    /// A C `char`: one byte, shown as text in arrays.
+    Char,
+    Scalar(Scalar),
+    Named(TypeId),
+    Pointer(Box<TypeExpr>),
+    Array(Box<TypeExpr>, u32),
+    /// Only meaningful behind a pointer (a function pointer field).
+    Function(Box<Signature>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Signature {
+    pub ret: TypeExpr,
+    pub params: Vec<Param>,
+    #[serde(default)]
+    pub variadic: bool,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Param {
+    pub name: String,
+    pub ty: TypeExpr,
+}
+
+/// Bits `start..start + width` of the field's storage unit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Bits {
+    pub start: u8,
+    pub width: u8,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Field {
+    pub offset: u64,
+    pub name: String,
+    pub ty: TypeExpr,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub comment: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bits: Option<Bits>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnumMember {
+    pub name: String,
+    pub value: i64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub comment: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TypeKind {
+    /// Fields at explicit offsets inside `size` bytes; bytes no field covers
+    /// are undefined.
+    Struct {
+        size: u64,
+        fields: Vec<Field>,
+    },
+    /// Every field at offset 0, inside `size` bytes.
+    Union {
+        size: u64,
+        fields: Vec<Field>,
+    },
+    Enum {
+        size: u8,
+        signed: bool,
+        /// Values combine members with `|`.
+        #[serde(default)]
+        flags: bool,
+        members: Vec<EnumMember>,
+    },
+    /// Another name for a type.
+    Typedef(TypeExpr),
+    Function(Signature),
+    /// A name with no body yet, like `FILE`; its size may be known.
+    Opaque {
+        size: Option<u64>,
+    },
+}
+
+/// Where a type came from. Adopted and imported types are user knowledge once
+/// they exist; the label is shown, not used for identity.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Provenance {
+    #[default]
+    User,
+    /// Adopted from an engine suggestion, keeping its original name.
+    Adopted(String),
+    /// Imported from a header (file name, line).
+    Imported(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TypeDef {
+    pub name: String,
+    pub kind: TypeKind,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub comment: String,
+    #[serde(default)]
+    pub provenance: Provenance,
+}
+
+/// Which spelling `declare` produces.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Spelling {
+    /// Kirin's short names (`u32`, `i8`, `ptr`), used in tables and the listing.
+    Short,
+    /// Standard C (`unsigned int`), used by the C view.
+    C,
+    /// C for the engine: aliases and named signatures expanded, since Kuna
+    /// accepts neither a plain alias nor a function typedef.
+    Engine,
+}
+
+/// A problem with a type, on one field or member when `field` is set.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Problem {
+    pub field: Option<usize>,
+    pub message: String,
+}
+
+/// Deepest nesting followed when sizing or flattening; deeper means a cycle.
+const DEPTH: usize = 64;
+/// Most listing lines one composite element expands to.
+pub const MAX_LINES: usize = 4096;
+/// Arrays inside a composite up to this length list one line per element.
+pub const INLINE_ELEMENTS: u32 = 64;
+
+const KEYWORDS: &[&str] = &[
+    "auto", "bool", "break", "case", "char", "const", "continue", "default", "do", "double",
+    "else", "enum", "extern", "float", "for", "goto", "if", "inline", "int", "long", "register",
+    "restrict", "return", "short", "signed", "sizeof", "static", "struct", "switch", "typedef",
+    "union", "unsigned", "void", "volatile", "while", "_Bool",
+];
+
+/// A C identifier that is not a keyword.
+pub fn identifier(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|c| c == '_' || c.is_ascii_alphabetic())
+        && chars.all(|c| c == '_' || c.is_ascii_alphanumeric())
+        && name.len() <= 128
+        && !KEYWORDS.contains(&name)
+}
+
+impl TypeKind {
+    pub fn keyword(&self) -> &'static str {
+        match self {
+            Self::Struct { .. } => "struct",
+            Self::Union { .. } => "union",
+            Self::Enum { .. } => "enum",
+            Self::Typedef(_) => "typedef",
+            Self::Function(_) => "function",
+            Self::Opaque { .. } => "opaque",
+        }
+    }
+    pub fn fields(&self) -> &[Field] {
+        match self {
+            Self::Struct { fields, .. } | Self::Union { fields, .. } => fields,
+            _ => &[],
+        }
+    }
+}
+
+/// Every user type of one program, by identity.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TypeTable {
+    types: BTreeMap<TypeId, TypeDef>,
+}
+
+impl TypeTable {
+    pub fn new(types: BTreeMap<TypeId, TypeDef>) -> Self {
+        Self { types }
+    }
+    pub fn is_empty(&self) -> bool {
+        self.types.is_empty()
+    }
+    pub fn len(&self) -> usize {
+        self.types.len()
+    }
+    pub fn get(&self, id: TypeId) -> Option<&TypeDef> {
+        self.types.get(&id)
+    }
+    pub fn iter(&self) -> impl Iterator<Item = (TypeId, &TypeDef)> {
+        self.types.iter().map(|(id, def)| (*id, def))
+    }
+    pub fn by_name(&self, name: &str) -> Option<TypeId> {
+        self.types
+            .iter()
+            .find(|(_, def)| def.name == name)
+            .map(|(id, _)| *id)
+    }
+    pub fn next_id(&self) -> TypeId {
+        TypeId(self.types.keys().next_back().map_or(1, |id| id.0 + 1))
+    }
+    pub fn insert(&mut self, id: TypeId, def: TypeDef) {
+        self.types.insert(id, def);
+    }
+    pub fn remove(&mut self, id: TypeId) -> Option<TypeDef> {
+        self.types.remove(&id)
+    }
+
+    /// The name a use of `id` is spelled with: `struct Node`, `Color_t`.
+    pub fn reference(&self, id: TypeId) -> String {
+        match self.get(id) {
+            None => format!("missing_type_{}", id.0),
+            Some(def) => match &def.kind {
+                TypeKind::Struct { .. } | TypeKind::Opaque { .. } => format!("struct {}", def.name),
+                TypeKind::Union { .. } => format!("union {}", def.name),
+                TypeKind::Enum { .. } => format!("enum {}", def.name),
+                TypeKind::Typedef(_) | TypeKind::Function(_) => def.name.clone(),
+            },
+        }
+    }
+
+    pub fn size_of(&self, ty: &TypeExpr, layout: DataLayout) -> Result<u64, String> {
+        self.size_in(ty, layout, 0)
+    }
+    fn size_in(&self, ty: &TypeExpr, layout: DataLayout, depth: usize) -> Result<u64, String> {
+        if depth > DEPTH {
+            return Err("Type contains itself".into());
+        }
+        Ok(match ty {
+            TypeExpr::Void => return Err("void has no size".into()),
+            TypeExpr::Bool | TypeExpr::Char => 1,
+            TypeExpr::Scalar(scalar) => scalar.size(layout),
+            TypeExpr::Pointer(_) => layout.pointer_bytes.into(),
+            TypeExpr::Array(element, count) => self
+                .size_in(element, layout, depth + 1)?
+                .checked_mul((*count).into())
+                .ok_or("Array is too large")?,
+            TypeExpr::Function(_) => return Err("A function has no size; use a pointer".into()),
+            TypeExpr::Named(id) => {
+                let def = self
+                    .get(*id)
+                    .ok_or_else(|| format!("Type #{} no longer exists", id.0))?;
+                match &def.kind {
+                    TypeKind::Struct { size, .. } | TypeKind::Union { size, .. } => *size,
+                    TypeKind::Enum { size, .. } => (*size).into(),
+                    TypeKind::Typedef(target) => self.size_in(target, layout, depth + 1)?,
+                    TypeKind::Function(_) => {
+                        return Err(format!("{} is a function; use a pointer", def.name));
+                    }
+                    TypeKind::Opaque { size } => {
+                        size.ok_or_else(|| format!("{} has no known size", def.name))?
+                    }
+                }
+            }
+        })
+    }
+
+    /// Natural C alignment, as the engine lays records out.
+    pub fn align_of(&self, ty: &TypeExpr, layout: DataLayout) -> u64 {
+        self.align_in(ty, layout, 0)
+    }
+    fn align_in(&self, ty: &TypeExpr, layout: DataLayout, depth: usize) -> u64 {
+        if depth > DEPTH {
+            return 1;
+        }
+        match ty {
+            TypeExpr::Void | TypeExpr::Bool | TypeExpr::Char | TypeExpr::Function(_) => 1,
+            TypeExpr::Scalar(scalar) => scalar.size(layout).max(1),
+            TypeExpr::Pointer(_) => layout.pointer_bytes.max(1).into(),
+            TypeExpr::Array(element, _) => self.align_in(element, layout, depth + 1),
+            TypeExpr::Named(id) => match self.get(*id).map(|def| &def.kind) {
+                Some(TypeKind::Struct { fields, .. } | TypeKind::Union { fields, .. }) => fields
+                    .iter()
+                    .map(|field| self.align_in(&field.ty, layout, depth + 1))
+                    .max()
+                    .unwrap_or(1),
+                Some(TypeKind::Enum { size, .. }) => (*size).max(1).into(),
+                Some(TypeKind::Typedef(target)) => self.align_in(target, layout, depth + 1),
+                _ => 1,
+            },
+        }
+    }
+
+    /// Bytes one item of type `id` occupies.
+    pub fn def_size(&self, id: TypeId, layout: DataLayout) -> Result<u64, String> {
+        self.size_of(&TypeExpr::Named(id), layout)
+    }
+
+    /// Whether `ty` holds `target` by value (not behind a pointer).
+    fn contains(&self, ty: &TypeExpr, target: TypeId, depth: usize) -> bool {
+        if depth > DEPTH {
+            return true;
+        }
+        match ty {
+            TypeExpr::Named(id) if *id == target => true,
+            TypeExpr::Named(id) => match self.get(*id).map(|def| &def.kind) {
+                Some(TypeKind::Struct { fields, .. } | TypeKind::Union { fields, .. }) => fields
+                    .iter()
+                    .any(|field| self.contains(&field.ty, target, depth + 1)),
+                Some(TypeKind::Typedef(inner)) => self.contains(inner, target, depth + 1),
+                _ => false,
+            },
+            TypeExpr::Array(element, _) => self.contains(element, target, depth + 1),
+            _ => false,
+        }
+    }
+
+    /// Types this expression names anywhere, pointers included.
+    fn named(ty: &TypeExpr, out: &mut Vec<TypeId>) {
+        match ty {
+            TypeExpr::Named(id) => out.push(*id),
+            TypeExpr::Pointer(inner) | TypeExpr::Array(inner, _) => Self::named(inner, out),
+            TypeExpr::Function(signature) => {
+                Self::named(&signature.ret, out);
+                for param in &signature.params {
+                    Self::named(&param.ty, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    /// Types `def` refers to directly.
+    pub fn references(def: &TypeDef) -> Vec<TypeId> {
+        let mut out = Vec::new();
+        match &def.kind {
+            TypeKind::Struct { fields, .. } | TypeKind::Union { fields, .. } => {
+                for field in fields {
+                    Self::named(&field.ty, &mut out);
+                }
+            }
+            TypeKind::Typedef(target) => Self::named(target, &mut out),
+            TypeKind::Function(signature) => {
+                Self::named(&TypeExpr::Function(Box::new(signature.clone())), &mut out)
+            }
+            TypeKind::Enum { .. } | TypeKind::Opaque { .. } => {}
+        }
+        out.sort();
+        out.dedup();
+        out
+    }
+    /// Types whose definition names `id`.
+    pub fn users(&self, id: TypeId) -> Vec<TypeId> {
+        self.iter()
+            .filter(|(other, def)| *other != id && Self::references(def).contains(&id))
+            .map(|(other, _)| other)
+            .collect()
+    }
+
+    /// Problems with `def` as the definition of `id` in this table. An empty
+    /// list means it can be saved and applied.
+    pub fn problems(&self, id: TypeId, def: &TypeDef, layout: DataLayout) -> Vec<Problem> {
+        let mut problems = Vec::new();
+        let mut problem =
+            |field: Option<usize>, message: String| problems.push(Problem { field, message });
+        if !identifier(&def.name) {
+            problem(
+                None,
+                "Name must be a C identifier: letters, digits and _, not starting with a digit or a C keyword".into(),
+            );
+        } else if self
+            .iter()
+            .any(|(other, existing)| other != id && existing.name == def.name)
+        {
+            problem(None, format!("Another type is already named {}", def.name));
+        }
+        // Check field types against the table as it will be, with this draft in.
+        let mut table = self.clone();
+        table.insert(id, def.clone());
+        let check_type = |ty: &TypeExpr| -> Result<(), String> {
+            let mut named = Vec::new();
+            Self::named(ty, &mut named);
+            if let Some(missing) = named.iter().find(|n| table.get(**n).is_none()) {
+                return Err(format!("Type #{} no longer exists", missing.0));
+            }
+            Ok(())
+        };
+        match &def.kind {
+            TypeKind::Struct { size, fields } | TypeKind::Union { size, fields } => {
+                let union = matches!(def.kind, TypeKind::Union { .. });
+                if *size == 0 {
+                    problem(None, "Size must be at least 1 byte".into());
+                }
+                let mut names = std::collections::BTreeSet::new();
+                for (index, field) in fields.iter().enumerate() {
+                    let at = Some(index);
+                    if !identifier(&field.name) {
+                        problem(at, format!("“{}” is not a valid field name", field.name));
+                    } else if !names.insert(field.name.as_str()) {
+                        problem(at, format!("Duplicate field name {}", field.name));
+                    }
+                    if let Err(message) = check_type(&field.ty) {
+                        problem(at, message);
+                        continue;
+                    }
+                    if table.contains(&field.ty, id, 0) {
+                        problem(
+                            at,
+                            format!("{} cannot contain itself; use a pointer", def.name),
+                        );
+                        continue;
+                    }
+                    let field_size = match table.size_of(&field.ty, layout) {
+                        Ok(size) => size,
+                        Err(message) => {
+                            problem(at, message);
+                            continue;
+                        }
+                    };
+                    if union && field.offset != 0 {
+                        problem(at, "Union members start at offset 0".into());
+                    }
+                    if let Some(bits) = field.bits {
+                        let scalar = matches!(
+                            field.ty,
+                            TypeExpr::Scalar(Scalar::Unsigned(_) | Scalar::Signed(_))
+                                | TypeExpr::Bool
+                                | TypeExpr::Char
+                        ) || matches!(&field.ty, TypeExpr::Named(n)
+                            if matches!(table.get(*n).map(|d| &d.kind), Some(TypeKind::Enum { .. })));
+                        if !scalar {
+                            problem(at, "Bit fields need an integer or enum type".into());
+                        } else if bits.width == 0
+                            || u64::from(bits.start) + u64::from(bits.width) > field_size * 8
+                        {
+                            problem(
+                                at,
+                                format!(
+                                    "Bits {}..{} do not fit in {} bytes",
+                                    bits.start,
+                                    u32::from(bits.start) + u32::from(bits.width),
+                                    field_size
+                                ),
+                            );
+                        }
+                    }
+                    if field.offset.saturating_add(field_size) > *size {
+                        problem(
+                            at,
+                            format!(
+                                "{} ends at 0x{:x}, past the end (0x{size:x})",
+                                field.name,
+                                field.offset.saturating_add(field_size)
+                            ),
+                        );
+                    }
+                }
+                if !union {
+                    let mut spans: Vec<_> = fields
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(index, field)| {
+                            let size = table.size_of(&field.ty, layout).ok()?;
+                            Some((field.offset, field.offset.saturating_add(size), index))
+                        })
+                        .collect();
+                    spans.sort();
+                    for pair in spans.windows(2) {
+                        let ((start_a, end_a, a), (start_b, _, b)) = (pair[0], pair[1]);
+                        if start_b < end_a {
+                            // Bit fields may share one storage unit.
+                            let shared = match (fields[a].bits, fields[b].bits) {
+                                (Some(x), Some(y)) => {
+                                    start_a == start_b
+                                        && fields[a].ty == fields[b].ty
+                                        && (x.start + x.width <= y.start
+                                            || y.start + y.width <= x.start)
+                                }
+                                _ => false,
+                            };
+                            if !shared {
+                                problem(
+                                    Some(b),
+                                    format!(
+                                        "{} overlaps {} at 0x{start_b:x}",
+                                        fields[b].name, fields[a].name
+                                    ),
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+            TypeKind::Enum { size, members, .. } => {
+                if ![1, 2, 4, 8].contains(size) {
+                    problem(None, "Enumerations are 1, 2, 4 or 8 bytes".into());
+                }
+                let mut names = std::collections::BTreeSet::new();
+                for (index, member) in members.iter().enumerate() {
+                    if !identifier(&member.name) {
+                        problem(
+                            Some(index),
+                            format!("“{}” is not a valid name", member.name),
+                        );
+                    } else if !names.insert(member.name.as_str()) {
+                        problem(Some(index), format!("Duplicate member {}", member.name));
+                    }
+                }
+            }
+            TypeKind::Typedef(target) => {
+                if let Err(message) = check_type(target) {
+                    problem(None, message);
+                } else if table.contains(target, id, 0) {
+                    problem(None, format!("{} cannot name itself", def.name));
+                }
+            }
+            TypeKind::Function(signature) => {
+                if let Err(message) = check_type(&TypeExpr::Function(Box::new(signature.clone()))) {
+                    problem(None, message);
+                }
+                for (index, param) in signature.params.iter().enumerate() {
+                    if !param.name.is_empty() && !identifier(&param.name) {
+                        problem(Some(index), format!("“{}” is not a valid name", param.name));
+                    }
+                }
+            }
+            TypeKind::Opaque { .. } => {}
+        }
+        problems
+    }
+
+    /// Place `fields` in order with natural C alignment and return the record
+    /// size, rounded to its alignment. Consecutive bit fields of one type share
+    /// a storage unit while their bits fit.
+    /// Records that `changed` types resize and that were laid out exactly as
+    /// C lays them out under `before`, laid out again in this table, so a
+    /// structure follows a member that grew. Hand-placed layouts are kept.
+    pub fn reflow(
+        &self,
+        before: &TypeTable,
+        changed: &[TypeId],
+        layout: DataLayout,
+    ) -> Vec<(TypeId, TypeDef)> {
+        let mut table = self.clone();
+        let mut out: Vec<(TypeId, TypeDef)> = Vec::new();
+        let mut pending: Vec<TypeId> = changed.to_vec();
+        let mut seen = std::collections::BTreeSet::new();
+        while let Some(id) = pending.pop() {
+            for user in table.users(id) {
+                if !seen.insert(user) {
+                    continue;
+                }
+                let Some(old) = before.get(user) else {
+                    continue;
+                };
+                let (TypeKind::Struct { size, fields } | TypeKind::Union { size, fields }) =
+                    &old.kind
+                else {
+                    continue;
+                };
+                let union = matches!(old.kind, TypeKind::Union { .. });
+                let mut natural = fields.clone();
+                if before.pack(&mut natural, union, layout) != *size || natural != *fields {
+                    continue;
+                }
+                let Some(current) = table.get(user).cloned() else {
+                    continue;
+                };
+                let mut def = current.clone();
+                let (TypeKind::Struct { size, fields } | TypeKind::Union { size, fields }) =
+                    &mut def.kind
+                else {
+                    continue;
+                };
+                *size = table.pack(fields, union, layout);
+                if def != current {
+                    table.insert(user, def.clone());
+                    out.retain(|(id, _)| *id != user);
+                    out.push((user, def));
+                    pending.push(user);
+                }
+            }
+        }
+        out
+    }
+    pub fn pack(&self, fields: &mut [Field], union: bool, layout: DataLayout) -> u64 {
+        let mut end = 0u64;
+        let mut align = 1u64;
+        let mut unit: Option<(u64, TypeExpr, u8, u64)> = None; // offset, type, next bit, size
+        for field in fields.iter_mut() {
+            let size = self.size_of(&field.ty, layout).unwrap_or(1);
+            let field_align = self.align_of(&field.ty, layout);
+            align = align.max(field_align);
+            if union {
+                field.offset = 0;
+                if let Some(bits) = &mut field.bits {
+                    bits.start = 0;
+                }
+                end = end.max(size);
+                continue;
+            }
+            if let Some(bits) = &mut field.bits {
+                if let Some((offset, ty, next, unit_size)) = &mut unit
+                    && *ty == field.ty
+                    && u64::from(*next) + u64::from(bits.width) <= *unit_size * 8
+                {
+                    field.offset = *offset;
+                    bits.start = *next;
+                    *next += bits.width;
+                    continue;
+                }
+                let offset = end.div_ceil(field_align) * field_align;
+                field.offset = offset;
+                bits.start = 0;
+                unit = Some((offset, field.ty.clone(), bits.width, size));
+                end = offset + size;
+                continue;
+            }
+            unit = None;
+            let offset = end.div_ceil(field_align) * field_align;
+            field.offset = offset;
+            end = offset + size;
+        }
+        end.max(1).div_ceil(align) * align
+    }
+
+    /// `ty` declaring `name` (which may be empty): `char *name`,
+    /// `int (*callback)(void *)`, `struct Node items[4]`.
+    pub fn declare(&self, ty: &TypeExpr, name: &str, spelling: Spelling) -> String {
+        self.declarator(ty, name.to_owned(), spelling, 0)
+    }
+    fn declarator(&self, ty: &TypeExpr, inner: String, spelling: Spelling, depth: usize) -> String {
+        if depth > DEPTH {
+            return format!("void {inner}").trim_end().to_owned();
+        }
+        let base = |text: &str| {
+            if inner.is_empty() {
+                text.to_owned()
+            } else if inner.starts_with('[') {
+                // An abstract array: `char[12]`, not `char [12]`.
+                format!("{text}{inner}")
+            } else {
+                format!("{text} {inner}")
+            }
+        };
+        match ty {
+            TypeExpr::Void => base("void"),
+            TypeExpr::Bool => base("bool"),
+            TypeExpr::Char => base("char"),
+            TypeExpr::Scalar(scalar) => base(&scalar_name(*scalar, spelling)),
+            TypeExpr::Pointer(target) => {
+                let inner = format!("*{inner}");
+                match target.as_ref() {
+                    TypeExpr::Array(..) | TypeExpr::Function(_) => {
+                        self.declarator(target, format!("({inner})"), spelling, depth + 1)
+                    }
+                    TypeExpr::Named(id)
+                        if spelling == Spelling::Engine
+                            && matches!(
+                                self.get(*id).map(|d| &d.kind),
+                                Some(TypeKind::Function(_))
+                            ) =>
+                    {
+                        self.declarator(target, format!("({inner})"), spelling, depth + 1)
+                    }
+                    _ => self.declarator(target, inner, spelling, depth + 1),
+                }
+            }
+            TypeExpr::Array(element, count) => {
+                self.declarator(element, format!("{inner}[{count}]"), spelling, depth + 1)
+            }
+            TypeExpr::Function(signature) => {
+                let mut params: Vec<_> = signature
+                    .params
+                    .iter()
+                    .map(|param| {
+                        self.declarator(&param.ty, param.name.clone(), spelling, depth + 1)
+                    })
+                    .collect();
+                if signature.variadic {
+                    params.push("...".into());
+                }
+                let params = if params.is_empty() {
+                    "void".into()
+                } else {
+                    params.join(", ")
+                };
+                self.declarator(
+                    &signature.ret,
+                    format!("{inner}({params})"),
+                    spelling,
+                    depth + 1,
+                )
+            }
+            TypeExpr::Named(id) => match (spelling, self.get(*id).map(|d| &d.kind)) {
+                (Spelling::Engine, Some(TypeKind::Typedef(target))) => {
+                    self.declarator(target, inner, spelling, depth + 1)
+                }
+                (Spelling::Engine, Some(TypeKind::Function(signature))) => self.declarator(
+                    &TypeExpr::Function(Box::new(signature.clone())),
+                    inner,
+                    spelling,
+                    depth + 1,
+                ),
+                _ => base(&self.reference(*id)),
+            },
+        }
+    }
+
+    /// The editor's C text for one type, with offset comments when `offsets`.
+    pub fn to_c(&self, id: TypeId, layout: DataLayout, offsets: bool) -> String {
+        let Some(def) = self.get(id) else {
+            return String::new();
+        };
+        let mut out = String::new();
+        if !def.comment.is_empty() {
+            for line in def.comment.lines() {
+                let _ = writeln!(out, "// {line}");
+            }
+        }
+        match &def.kind {
+            TypeKind::Struct { size, fields } | TypeKind::Union { size, fields } => {
+                let union = matches!(def.kind, TypeKind::Union { .. });
+                let _ = writeln!(
+                    out,
+                    "{} {} {{{}",
+                    if union { "union" } else { "struct" },
+                    def.name,
+                    if offsets {
+                        format!(" // 0x{size:x} bytes")
+                    } else {
+                        String::new()
+                    }
+                );
+                let mut order: Vec<_> = fields.iter().collect();
+                order.sort_by_key(|f| (f.offset, f.bits.map(|b| b.start)));
+                let mut end = 0u64;
+                let line = |out: &mut String, offset: u64, text: String, comment: &str| {
+                    let mut text = format!("    {text};");
+                    if offsets {
+                        text = format!("    /* 0x{offset:02x} */{}", &text[3..]);
+                    }
+                    if !comment.is_empty() {
+                        let _ = write!(text, " // {}", comment.replace('\n', " "));
+                    }
+                    let _ = writeln!(out, "{text}");
+                };
+                for field in order {
+                    let field_size = self.size_of(&field.ty, layout).unwrap_or(0);
+                    if !union && field.offset > end {
+                        line(
+                            &mut out,
+                            end,
+                            format!("unsigned char _gap_0x{end:x}[{}]", field.offset - end),
+                            "",
+                        );
+                    }
+                    let mut text = self.declare(&field.ty, &field.name, Spelling::C);
+                    if let Some(bits) = field.bits {
+                        let _ = write!(text, " : {}", bits.width);
+                    }
+                    line(&mut out, field.offset, text, &field.comment);
+                    end = end.max(field.offset + field_size);
+                }
+                if end < *size {
+                    line(
+                        &mut out,
+                        end,
+                        format!("unsigned char _gap_0x{end:x}[{}]", size - end),
+                        "",
+                    );
+                }
+                out.push_str("};\n");
+            }
+            TypeKind::Enum {
+                size,
+                signed,
+                members,
+                ..
+            } => {
+                let underlying = if *size == 4 && *signed {
+                    String::new()
+                } else {
+                    format!(
+                        " : {}",
+                        scalar_name(
+                            if *signed {
+                                Scalar::Signed(*size)
+                            } else {
+                                Scalar::Unsigned(*size)
+                            },
+                            Spelling::C
+                        )
+                    )
+                };
+                let _ = writeln!(out, "enum {}{underlying} {{", def.name);
+                for member in members {
+                    let mut text = format!("    {} = {},", member.name, enum_value(member.value));
+                    if !member.comment.is_empty() {
+                        let _ = write!(text, " // {}", member.comment.replace('\n', " "));
+                    }
+                    let _ = writeln!(out, "{text}");
+                }
+                out.push_str("};\n");
+            }
+            TypeKind::Typedef(target) => {
+                let _ = writeln!(
+                    out,
+                    "typedef {};",
+                    self.declare(target, &def.name, Spelling::C)
+                );
+            }
+            TypeKind::Function(signature) => {
+                let _ = writeln!(
+                    out,
+                    "typedef {};",
+                    self.declare(
+                        &TypeExpr::Function(Box::new(signature.clone())),
+                        &def.name,
+                        Spelling::C
+                    )
+                );
+            }
+            TypeKind::Opaque { size } => {
+                let _ = writeln!(
+                    out,
+                    "struct {};{}",
+                    def.name,
+                    size.map_or(String::new(), |size| format!(
+                        " // opaque, 0x{size:x} bytes"
+                    ))
+                );
+            }
+        }
+        out
+    }
+
+    /// Every type `roots` need, pointers included.
+    pub fn closure(&self, roots: &[TypeId]) -> Vec<TypeId> {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut stack = roots.to_vec();
+        while let Some(id) = stack.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            if let Some(def) = self.get(id) {
+                stack.extend(Self::references(def));
+            }
+        }
+        seen.into_iter().collect()
+    }
+
+    /// Declarations the engine accepts for `roots` and what they need, in an
+    /// order it can read: forward declarations, enumerations, then record
+    /// bodies after the records they hold by value. Returns the declarations
+    /// and the types whose layout had to be approximated, with the reason.
+    pub fn kuna_declarations(
+        &self,
+        roots: &[TypeId],
+        layout: DataLayout,
+    ) -> (Vec<String>, Vec<(TypeId, String)>) {
+        let ids = self.closure(roots);
+        let mut out = Vec::new();
+        let mut approximated = Vec::new();
+        for id in &ids {
+            if let Some(def) = self.get(*id) {
+                match def.kind {
+                    TypeKind::Struct { .. } | TypeKind::Opaque { .. } => {
+                        out.push(format!("typedef struct {};", def.name))
+                    }
+                    TypeKind::Union { .. } => out.push(format!("typedef union {};", def.name)),
+                    _ => {}
+                }
+            }
+        }
+        for id in &ids {
+            if let Some(TypeDef {
+                name,
+                kind:
+                    TypeKind::Enum {
+                        size,
+                        signed,
+                        members,
+                        ..
+                    },
+                ..
+            }) = self.get(*id)
+            {
+                let underlying = scalar_name(
+                    if *signed {
+                        Scalar::Signed(*size)
+                    } else {
+                        Scalar::Unsigned(*size)
+                    },
+                    Spelling::Engine,
+                );
+                let members: Vec<_> = members
+                    .iter()
+                    .map(|m| format!("{} = {}", m.name, enum_value(m.value)))
+                    .collect();
+                out.push(format!(
+                    "typedef enum {name} : {underlying} {{ {} }};",
+                    members.join(", ")
+                ));
+            }
+        }
+        // Record bodies in by-value dependency order.
+        let mut done = std::collections::BTreeSet::new();
+        fn visit(
+            table: &TypeTable,
+            id: TypeId,
+            layout: DataLayout,
+            done: &mut std::collections::BTreeSet<TypeId>,
+            out: &mut Vec<String>,
+            approximated: &mut Vec<(TypeId, String)>,
+            depth: usize,
+        ) {
+            if depth > DEPTH || !done.insert(id) {
+                return;
+            }
+            let Some(def) = table.get(id) else { return };
+            let (TypeKind::Struct { fields, .. } | TypeKind::Union { fields, .. }) = &def.kind
+            else {
+                return;
+            };
+            for field in fields {
+                let mut named = Vec::new();
+                by_value(table, &field.ty, &mut named, 0);
+                for dependency in named {
+                    visit(
+                        table,
+                        dependency,
+                        layout,
+                        done,
+                        out,
+                        approximated,
+                        depth + 1,
+                    );
+                }
+            }
+            let (body, notes) = table.engine_body(id, layout);
+            if !notes.is_empty() {
+                approximated.push((id, notes.join("; ")));
+            }
+            out.push(body);
+        }
+        fn by_value(table: &TypeTable, ty: &TypeExpr, out: &mut Vec<TypeId>, depth: usize) {
+            if depth > DEPTH {
+                return;
+            }
+            match ty {
+                TypeExpr::Array(element, _) => by_value(table, element, out, depth + 1),
+                TypeExpr::Named(id) => match table.get(*id).map(|d| &d.kind) {
+                    Some(TypeKind::Typedef(target)) => by_value(table, target, out, depth + 1),
+                    Some(TypeKind::Struct { .. } | TypeKind::Union { .. }) => out.push(*id),
+                    _ => {}
+                },
+                _ => {}
+            }
+        }
+        for id in &ids {
+            visit(self, *id, layout, &mut done, &mut out, &mut approximated, 0);
+        }
+        (out, approximated)
+    }
+
+    /// One record body for the engine: explicit gaps, and fields natural
+    /// alignment cannot place sent as byte arrays of their size.
+    fn engine_body(&self, id: TypeId, layout: DataLayout) -> (String, Vec<String>) {
+        let def = self.get(id).expect("caller checked");
+        let (union, size, fields) = match &def.kind {
+            TypeKind::Struct { size, fields } => (false, *size, fields),
+            TypeKind::Union { size, fields } => (true, *size, fields),
+            _ => unreachable!(),
+        };
+        // The record's alignment must divide its size, or C would round it up.
+        let limit = 1u64 << size.max(1).trailing_zeros().min(4);
+        let mut notes = Vec::new();
+        let mut members = Vec::new();
+        let mut order: Vec<_> = fields.iter().collect();
+        order.sort_by_key(|f| (f.offset, f.bits.map(|b| b.start)));
+        let mut end = 0u64;
+        let mut index = 0;
+        while index < order.len() {
+            let field = order[index];
+            let field_size = self.size_of(&field.ty, layout).unwrap_or(1);
+            if !union && field.offset < end {
+                index += 1;
+                continue;
+            }
+            if !union && field.offset > end {
+                members.push(format!(
+                    "unsigned char _gap_0x{end:x}[{}];",
+                    field.offset - end
+                ));
+            }
+            let align = self.align_of(&field.ty, layout);
+            let placeable = field.offset % align == 0 && align <= limit;
+            if field.bits.is_some() {
+                // One storage member per unit, named after its bit fields.
+                let mut names = vec![field.name.clone()];
+                while index + 1 < order.len()
+                    && order[index + 1].offset == field.offset
+                    && order[index + 1].bits.is_some()
+                {
+                    index += 1;
+                    names.push(order[index].name.clone());
+                }
+                let name = names.join("_");
+                if placeable {
+                    members.push(format!(
+                        "{};",
+                        self.declare(&field.ty, &name, Spelling::Engine)
+                    ));
+                } else {
+                    members.push(format!("unsigned char {name}[{field_size}];"));
+                }
+                notes.push(format!("bit fields {} are one member", names.join(", ")));
+            } else if placeable {
+                members.push(format!(
+                    "{};",
+                    self.declare(&field.ty, &field.name, Spelling::Engine)
+                ));
+            } else {
+                members.push(format!("unsigned char {}[{field_size}];", field.name));
+                notes.push(format!(
+                    "{} at 0x{:x} is not naturally aligned and is sent as bytes",
+                    field.name, field.offset
+                ));
+            }
+            end = if union {
+                end.max(field_size)
+            } else {
+                field.offset + field_size
+            };
+            index += 1;
+        }
+        if end < size {
+            members.push(if union {
+                format!("unsigned char _size[{size}];")
+            } else {
+                format!("unsigned char _gap_0x{end:x}[{}];", size - end)
+            });
+        }
+        (
+            format!(
+                "typedef {} {} {{ {} }};",
+                if union { "union" } else { "struct" },
+                def.name,
+                members.join(" ")
+            ),
+            notes,
+        )
+    }
+
+    /// The listing lines of one item of type `id`, flattened in byte order.
+    pub fn lines(&self, id: TypeId, layout: DataLayout) -> Vec<FieldLine> {
+        let mut lines = Vec::new();
+        self.flatten(
+            &TypeExpr::Named(id),
+            0,
+            0,
+            String::new(),
+            layout,
+            &mut lines,
+            0,
+        );
+        lines
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn flatten(
+        &self,
+        ty: &TypeExpr,
+        offset: u64,
+        depth: u8,
+        path: String,
+        layout: DataLayout,
+        lines: &mut Vec<FieldLine>,
+        guard: usize,
+    ) {
+        if lines.len() >= MAX_LINES || guard > DEPTH {
+            return;
+        }
+        match self.resolve(ty) {
+            TypeExpr::Named(id) => {
+                let Some(def) = self.get(*id) else { return };
+                match &def.kind {
+                    TypeKind::Struct { size, fields } | TypeKind::Union { size, fields } => {
+                        let union = matches!(def.kind, TypeKind::Union { .. });
+                        let mut order: Vec<_> = fields.iter().collect();
+                        order.sort_by_key(|f| (f.offset, f.bits.map(|b| b.start)));
+                        let mut end = 0;
+                        for field in order {
+                            let field_size = self.size_of(&field.ty, layout).unwrap_or(0);
+                            if !union && field.offset > end {
+                                lines.push(FieldLine::gap(offset + end, field.offset - end, depth));
+                            }
+                            let path = if path.is_empty() {
+                                field.name.clone()
+                            } else {
+                                format!("{path}.{}", field.name)
+                            };
+                            if let Some(bits) = field.bits {
+                                lines.push(FieldLine {
+                                    offset: offset + field.offset,
+                                    size: field_size,
+                                    depth,
+                                    path,
+                                    type_text: format!(
+                                        "{} : {}",
+                                        self.declare(&field.ty, "", Spelling::Short),
+                                        bits.width
+                                    ),
+                                    value: Value::Bits(self.integer(&field.ty), bits),
+                                    comment: field.comment.clone(),
+                                });
+                            } else {
+                                self.field_line(
+                                    &field.ty,
+                                    offset + field.offset,
+                                    depth,
+                                    path,
+                                    &field.comment,
+                                    layout,
+                                    lines,
+                                    guard + 1,
+                                );
+                            }
+                            end = end.max(field.offset + field_size);
+                            if lines.len() >= MAX_LINES {
+                                return;
+                            }
+                        }
+                        if !union && end < *size {
+                            lines.push(FieldLine::gap(offset + end, size - end, depth));
+                        }
+                    }
+                    _ => self.field_line(ty, offset, depth, path, "", layout, lines, guard + 1),
+                }
+            }
+            _ => self.field_line(ty, offset, depth, path, "", layout, lines, guard + 1),
+        }
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn field_line(
+        &self,
+        ty: &TypeExpr,
+        offset: u64,
+        depth: u8,
+        path: String,
+        comment: &str,
+        layout: DataLayout,
+        lines: &mut Vec<FieldLine>,
+        guard: usize,
+    ) {
+        let size = self.size_of(ty, layout).unwrap_or(0);
+        let type_text = self.declare(ty, "", Spelling::Short);
+        let line = |value| FieldLine {
+            offset,
+            size,
+            depth,
+            path: path.clone(),
+            type_text: type_text.clone(),
+            value,
+            comment: comment.to_owned(),
+        };
+        match self.resolve(ty) {
+            TypeExpr::Named(id) => match self.get(*id).map(|d| &d.kind) {
+                Some(TypeKind::Struct { .. } | TypeKind::Union { .. }) => {
+                    lines.push(line(Value::Open));
+                    self.flatten(
+                        ty,
+                        offset,
+                        depth.saturating_add(1),
+                        path.clone(),
+                        layout,
+                        lines,
+                        guard,
+                    );
+                }
+                Some(TypeKind::Enum {
+                    size,
+                    signed,
+                    flags,
+                    ..
+                }) => lines.push(line(Value::Enum {
+                    id: *id,
+                    scalar: if *signed {
+                        Scalar::Signed(*size)
+                    } else {
+                        Scalar::Unsigned(*size)
+                    },
+                    flags: *flags,
+                })),
+                _ => lines.push(line(Value::Bytes)),
+            },
+            TypeExpr::Array(element, count) => {
+                let element_size = self.size_of(element, layout).unwrap_or(0);
+                if matches!(self.resolve(element), TypeExpr::Char) {
+                    lines.push(line(Value::Text));
+                } else if *count <= INLINE_ELEMENTS && element_size > 0 {
+                    lines.push(line(Value::Open));
+                    for index in 0..u64::from(*count) {
+                        self.field_line(
+                            element,
+                            offset + index * element_size,
+                            depth.saturating_add(1),
+                            format!("{path}[{index}]"),
+                            "",
+                            layout,
+                            lines,
+                            guard + 1,
+                        );
+                        if lines.len() >= MAX_LINES {
+                            return;
+                        }
+                    }
+                } else {
+                    lines.push(line(Value::Bytes));
+                }
+            }
+            TypeExpr::Pointer(_) => lines.push(line(Value::Scalar(Scalar::Pointer))),
+            TypeExpr::Scalar(scalar) => lines.push(line(Value::Scalar(*scalar))),
+            TypeExpr::Bool => lines.push(line(Value::Scalar(Scalar::Unsigned(1)))),
+            TypeExpr::Char => lines.push(line(Value::Text)),
+            TypeExpr::Void | TypeExpr::Function(_) => lines.push(line(Value::Bytes)),
+        }
+    }
+    /// Follow aliases to the type they name.
+    /// The structure or union declaring the field a listing path names
+    /// (`header.flags`, `[2].next`, `entries[3].len`) inside an item of type
+    /// `ty`, and the field's index in that declaration.
+    pub fn field_owner(&self, ty: &TypeExpr, path: &str) -> Option<(TypeId, usize)> {
+        let mut ty = ty;
+        let mut owner = None;
+        for segment in path.split('.') {
+            let name = segment.split('[').next().unwrap_or("");
+            if name.is_empty() {
+                // An element index of the item itself.
+                ty = self.element(ty);
+                continue;
+            }
+            let TypeExpr::Named(id) = self.resolve(self.element(ty)) else {
+                return None;
+            };
+            let (TypeKind::Struct { fields, .. } | TypeKind::Union { fields, .. }) =
+                &self.get(*id)?.kind
+            else {
+                return None;
+            };
+            let index = fields.iter().position(|f| f.name == name)?;
+            owner = Some((*id, index));
+            ty = &fields[index].ty;
+            // `entries[3]` indexes the field's own array.
+            if segment.contains('[') {
+                ty = self.element(ty);
+            }
+        }
+        owner
+    }
+    /// The element of an array type, through typedefs; other types as they are.
+    fn element<'a>(&'a self, ty: &'a TypeExpr) -> &'a TypeExpr {
+        match self.resolve(ty) {
+            TypeExpr::Array(element, _) => element,
+            _ => ty,
+        }
+    }
+    pub fn resolve<'a>(&'a self, mut ty: &'a TypeExpr) -> &'a TypeExpr {
+        for _ in 0..DEPTH {
+            match ty {
+                TypeExpr::Named(id) => match self.get(*id).map(|d| &d.kind) {
+                    Some(TypeKind::Typedef(target)) => ty = target,
+                    _ => return ty,
+                },
+                _ => return ty,
+            }
+        }
+        ty
+    }
+    fn integer(&self, ty: &TypeExpr) -> Scalar {
+        match self.resolve(ty) {
+            TypeExpr::Scalar(scalar) => *scalar,
+            TypeExpr::Named(id) => match self.get(*id).map(|d| &d.kind) {
+                Some(TypeKind::Enum { size, signed, .. }) if *signed => Scalar::Signed(*size),
+                Some(TypeKind::Enum { size, .. }) => Scalar::Unsigned(*size),
+                _ => Scalar::Unsigned(1),
+            },
+            _ => Scalar::Unsigned(1),
+        }
+    }
+
+    /// Value text of one line, from the item's bytes (`bytes[0]` is the item's
+    /// first byte).
+    pub fn value_text(&self, line: &FieldLine, bytes: &[u8], layout: DataLayout) -> String {
+        let start = line.offset as usize;
+        let Some(field) = bytes.get(start..start.saturating_add(line.size as usize)) else {
+            return "?".into();
+        };
+        match &line.value {
+            Value::Open => String::new(),
+            Value::Scalar(scalar) => scalar.value_text(field, layout),
+            Value::Bits(scalar, bits) => match scalar.read(field, layout) {
+                Some(value) => {
+                    let mask = if bits.width >= 64 {
+                        u64::MAX
+                    } else {
+                        (1u64 << bits.width) - 1
+                    };
+                    format!("0x{:x}", (value >> bits.start) & mask)
+                }
+                None => "?".into(),
+            },
+            Value::Enum { id, scalar, flags } => {
+                let Some(value) = scalar.read(field, layout) else {
+                    return "?".into();
+                };
+                let value = match scalar {
+                    Scalar::Signed(width) => {
+                        let shift = 64 - 8 * u32::from(*width);
+                        (((value << shift) as i64) >> shift) as u64
+                    }
+                    _ => value,
+                };
+                self.enum_text(*id, value as i64, *flags)
+                    .unwrap_or_else(|| scalar.value_text(field, layout))
+            }
+            Value::Text => {
+                let length = field.iter().position(|b| *b == 0).unwrap_or(field.len());
+                let mut text = String::from("\"");
+                for byte in &field[..length.min(120)] {
+                    match *byte {
+                        b'"' => text.push_str("\\\""),
+                        b'\\' => text.push_str("\\\\"),
+                        b'\n' => text.push_str("\\n"),
+                        b if (0x20..0x7f).contains(&b) => text.push(b as char),
+                        b => {
+                            let _ = write!(text, "\\x{b:02x}");
+                        }
+                    }
+                }
+                text.push_str(if length > 120 { "…\"" } else { "\"" });
+                text
+            }
+            Value::Bytes | Value::Gap => {
+                let mut text = String::new();
+                for byte in field.iter().take(8) {
+                    let _ = write!(text, "{byte:02x} ");
+                }
+                if field.len() > 8 {
+                    text.push('…');
+                }
+                text.trim_end().to_owned()
+            }
+        }
+    }
+    /// A member name for `value`, or `A | B` for flags; `None` when nothing matches.
+    pub fn enum_text(&self, id: TypeId, value: i64, flags: bool) -> Option<String> {
+        let Some(TypeKind::Enum { members, .. }) = self.get(id).map(|d| &d.kind) else {
+            return None;
+        };
+        if let Some(member) = members.iter().find(|m| m.value == value) {
+            return Some(member.name.clone());
+        }
+        if !flags || value == 0 {
+            return None;
+        }
+        let mut rest = value as u64;
+        let mut names = Vec::new();
+        for member in members {
+            let bits = member.value as u64;
+            if bits != 0 && rest & bits == bits {
+                names.push(member.name.clone());
+                rest &= !bits;
+            }
+        }
+        if names.is_empty() {
+            return None;
+        }
+        if rest != 0 {
+            names.push(format!("0x{rest:x}"));
+        }
+        Some(names.join(" | "))
+    }
+}
+
+/// One listing line of a composite item.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FieldLine {
+    /// From the start of the item.
+    pub offset: u64,
+    pub size: u64,
+    pub depth: u8,
+    /// `name`, `header.flags`, `entries[3].next`; empty for gaps.
+    pub path: String,
+    /// The type in short spelling: `u32`, `struct Node *`, `char[16]`.
+    pub type_text: String,
+    pub value: Value,
+    pub comment: String,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Value {
+    /// A nested record or array; its members follow, one level deeper.
+    Open,
+    Scalar(Scalar),
+    Bits(Scalar, Bits),
+    Enum {
+        id: TypeId,
+        scalar: Scalar,
+        flags: bool,
+    },
+    /// A character array shown as text.
+    Text,
+    /// Bytes without a value interpretation, shown in hex.
+    Bytes,
+    /// Bytes no field covers.
+    Gap,
+}
+impl FieldLine {
+    fn gap(offset: u64, size: u64, depth: u8) -> Self {
+        Self {
+            offset,
+            size,
+            depth,
+            path: String::new(),
+            type_text: format!("undefined[{size}]"),
+            value: Value::Gap,
+            comment: String::new(),
+        }
+    }
+    /// A pointer line's value is a followable target.
+    pub fn is_pointer(&self) -> bool {
+        self.value == Value::Scalar(Scalar::Pointer)
+    }
+}
+
+fn enum_value(value: i64) -> String {
+    // Small and negative values read best in decimal, masks in hex.
+    if value < 1024 {
+        value.to_string()
+    } else {
+        format!("0x{value:x}")
+    }
+}
+
+/// A scalar's name in one spelling. 64-bit integers are `long long` in C so
+/// the same text works on 32-bit targets.
+pub fn scalar_name(scalar: Scalar, spelling: Spelling) -> String {
+    if spelling == Spelling::Short {
+        return match scalar {
+            Scalar::Pointer => "void *".into(),
+            other => other.to_string(),
+        };
+    }
+    match scalar {
+        Scalar::Unsigned(1) => "unsigned char",
+        Scalar::Unsigned(2) => "unsigned short",
+        Scalar::Unsigned(4) => "unsigned int",
+        Scalar::Unsigned(_) => "unsigned long long",
+        Scalar::Signed(1) => "signed char",
+        Scalar::Signed(2) => "short",
+        Scalar::Signed(4) => "int",
+        Scalar::Signed(_) => "long long",
+        Scalar::Float(4) => "float",
+        Scalar::Float(_) => "double",
+        Scalar::Pointer => "void *",
+    }
+    .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn listing_paths_name_their_declaring_field() {
+        let mut table = table();
+        let list = TypeId(2);
+        table.insert(
+            list,
+            def(
+                "List",
+                TypeKind::Struct {
+                    size: 0x48,
+                    fields: vec![
+                        field(0, "count", TypeExpr::Scalar(Scalar::Unsigned(8))),
+                        field(
+                            8,
+                            "nodes",
+                            TypeExpr::Array(Box::new(TypeExpr::Named(TypeId(1))), 2),
+                        ),
+                    ],
+                },
+            ),
+        );
+        let item = TypeExpr::Named(list);
+        assert_eq!(table.field_owner(&item, "count"), Some((list, 0)));
+        assert_eq!(
+            table.field_owner(&item, "nodes[1].value"),
+            Some((TypeId(1), 1))
+        );
+        let array = TypeExpr::Array(Box::new(item.clone()), 4);
+        assert_eq!(
+            table.field_owner(&array, "[3].nodes[0].name"),
+            Some((TypeId(1), 2))
+        );
+        assert_eq!(table.field_owner(&item, "missing"), None);
+        assert_eq!(table.field_owner(&item, "[2]"), None);
+    }
+    const LP64: DataLayout = DataLayout {
+        pointer_bytes: 8,
+        big_endian: false,
+    };
+    fn field(offset: u64, name: &str, ty: TypeExpr) -> Field {
+        Field {
+            offset,
+            name: name.into(),
+            ty,
+            comment: String::new(),
+            bits: None,
+        }
+    }
+    fn def(name: &str, kind: TypeKind) -> TypeDef {
+        TypeDef {
+            name: name.into(),
+            kind,
+            comment: String::new(),
+            provenance: Provenance::User,
+        }
+    }
+    /// struct Node { struct Node *next; u32 value; char name[8]; bits; }
+    fn table() -> TypeTable {
+        let mut table = TypeTable::default();
+        let node = TypeId(1);
+        let mut flags = field(0x18, "kind", TypeExpr::Scalar(Scalar::Unsigned(4)));
+        flags.bits = Some(Bits { start: 0, width: 3 });
+        let mut more = field(0x18, "dirty", TypeExpr::Scalar(Scalar::Unsigned(4)));
+        more.bits = Some(Bits { start: 3, width: 1 });
+        table.insert(
+            node,
+            def(
+                "Node",
+                TypeKind::Struct {
+                    size: 0x20,
+                    fields: vec![
+                        field(
+                            0,
+                            "next",
+                            TypeExpr::Pointer(Box::new(TypeExpr::Named(node))),
+                        ),
+                        field(8, "value", TypeExpr::Scalar(Scalar::Unsigned(4))),
+                        field(0x10, "name", TypeExpr::Array(Box::new(TypeExpr::Char), 8)),
+                        flags,
+                        more,
+                    ],
+                },
+            ),
+        );
+        table.insert(
+            TypeId(2),
+            def(
+                "Color",
+                TypeKind::Enum {
+                    size: 1,
+                    signed: false,
+                    flags: false,
+                    members: vec![
+                        EnumMember {
+                            name: "RED".into(),
+                            value: 1,
+                            comment: String::new(),
+                        },
+                        EnumMember {
+                            name: "BLUE".into(),
+                            value: 4,
+                            comment: String::new(),
+                        },
+                    ],
+                },
+            ),
+        );
+        table.insert(
+            TypeId(3),
+            def(
+                "List",
+                TypeKind::Struct {
+                    size: 0x48,
+                    fields: vec![
+                        field(
+                            0,
+                            "nodes",
+                            TypeExpr::Array(Box::new(TypeExpr::Named(node)), 2),
+                        ),
+                        field(0x40, "color", TypeExpr::Named(TypeId(2))),
+                        field(0x44, "count", TypeExpr::Scalar(Scalar::Signed(4))),
+                    ],
+                },
+            ),
+        );
+        table
+    }
+
+    #[test]
+    fn layout_sizes_alignment_and_problems() {
+        let table = table();
+        assert_eq!(table.def_size(TypeId(1), LP64), Ok(0x20));
+        assert_eq!(table.def_size(TypeId(3), LP64), Ok(0x48));
+        assert_eq!(table.align_of(&TypeExpr::Named(TypeId(3)), LP64), 8);
+        for (id, def) in table.iter() {
+            assert_eq!(table.problems(id, def, LP64), [], "{}", def.name);
+        }
+        // Holding itself by value, overlapping, past the end, bad names.
+        let mut bad = table.get(TypeId(1)).unwrap().clone();
+        if let TypeKind::Struct { fields, .. } = &mut bad.kind {
+            fields.push(field(0x20, "self_", TypeExpr::Named(TypeId(1))));
+            fields.push(field(4, "inside", TypeExpr::Scalar(Scalar::Unsigned(8))));
+            fields.push(field(9, "2bad", TypeExpr::Char));
+        }
+        let messages: Vec<_> = table
+            .problems(TypeId(1), &bad, LP64)
+            .into_iter()
+            .map(|p| p.message)
+            .collect();
+        assert!(
+            messages.iter().any(|m| m.contains("cannot contain itself")),
+            "{messages:?}"
+        );
+        assert!(
+            messages.iter().any(|m| m.contains("overlaps")),
+            "{messages:?}"
+        );
+        assert!(
+            messages
+                .iter()
+                .any(|m| m.contains("not a valid field name")),
+            "{messages:?}"
+        );
+        let renamed = TypeDef {
+            name: "Color".into(),
+            ..table.get(TypeId(1)).unwrap().clone()
+        };
+        assert!(
+            table.problems(TypeId(1), &renamed, LP64)[0]
+                .message
+                .contains("already named")
+        );
+    }
+
+    #[test]
+    fn packing_follows_c_rules() {
+        let table = TypeTable::default();
+        let mut fields = vec![
+            field(0, "c", TypeExpr::Char),
+            field(0, "x", TypeExpr::Scalar(Scalar::Signed(8))),
+            field(0, "s", TypeExpr::Scalar(Scalar::Signed(2))),
+        ];
+        assert_eq!(table.pack(&mut fields, false, LP64), 24);
+        assert_eq!(
+            fields.iter().map(|f| f.offset).collect::<Vec<_>>(),
+            [0, 8, 16]
+        );
+        let mut bits = vec![
+            Field {
+                bits: Some(Bits { start: 9, width: 3 }),
+                ..field(0, "a", TypeExpr::Scalar(Scalar::Unsigned(4)))
+            },
+            Field {
+                bits: Some(Bits { start: 0, width: 5 }),
+                ..field(0, "b", TypeExpr::Scalar(Scalar::Unsigned(4)))
+            },
+        ];
+        assert_eq!(table.pack(&mut bits, false, LP64), 4);
+        assert_eq!(bits[1].bits.unwrap().start, 3);
+    }
+
+    #[test]
+    fn c_text_and_engine_declarations() {
+        let table = table();
+        let c = table.to_c(TypeId(1), LP64, true);
+        assert!(c.contains("struct Node *next;"), "{c}");
+        assert!(c.contains("/* 0x08 */ unsigned int value;"), "{c}");
+        assert!(c.contains("unsigned char _gap_0xc[4];"), "{c}");
+        assert!(c.contains("char name[8];"), "{c}");
+        assert!(c.contains("unsigned int kind : 3;"), "{c}");
+        assert!(
+            table
+                .to_c(TypeId(2), LP64, false)
+                .contains("enum Color : unsigned char {")
+        );
+        let (declarations, notes) = table.kuna_declarations(&[TypeId(3)], LP64);
+        assert_eq!(declarations[0], "typedef struct Node;");
+        let node = declarations
+            .iter()
+            .position(|d| d.contains("struct Node {"))
+            .unwrap();
+        let list = declarations
+            .iter()
+            .position(|d| d.contains("struct List {"))
+            .unwrap();
+        assert!(node < list, "{declarations:?}");
+        assert!(
+            declarations
+                .iter()
+                .any(|d| d.starts_with("typedef enum Color : unsigned char"))
+        );
+        assert!(declarations[node].contains("unsigned int kind_dirty;"));
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        // A misaligned field is sent as bytes and reported.
+        let mut odd = TypeTable::default();
+        odd.insert(
+            TypeId(1),
+            def(
+                "Odd",
+                TypeKind::Struct {
+                    size: 9,
+                    fields: vec![
+                        field(0, "tag", TypeExpr::Char),
+                        field(1, "value", TypeExpr::Scalar(Scalar::Unsigned(8))),
+                    ],
+                },
+            ),
+        );
+        let (declarations, notes) = odd.kuna_declarations(&[TypeId(1)], LP64);
+        assert_eq!(
+            declarations[1],
+            "typedef struct Odd { char tag; unsigned char value[8]; };"
+        );
+        assert!(notes[0].1.contains("value at 0x1"));
+        // Aliases and signatures are expanded for the engine.
+        let mut alias = table.clone();
+        alias.insert(
+            TypeId(4),
+            def(
+                "callback_t",
+                TypeKind::Function(Signature {
+                    ret: TypeExpr::Scalar(Scalar::Signed(4)),
+                    params: vec![Param {
+                        name: "node".into(),
+                        ty: TypeExpr::Pointer(Box::new(TypeExpr::Named(TypeId(1)))),
+                    }],
+                    variadic: false,
+                }),
+            ),
+        );
+        let pointer = TypeExpr::Pointer(Box::new(TypeExpr::Named(TypeId(4))));
+        assert_eq!(
+            alias.declare(&pointer, "visit", Spelling::Engine),
+            "int (*visit)(struct Node *node)"
+        );
+        assert_eq!(
+            alias.declare(&pointer, "visit", Spelling::C),
+            "callback_t *visit"
+        );
+    }
+
+    #[test]
+    fn lines_flatten_nested_records_and_read_values() {
+        let table = table();
+        let lines = table.lines(TypeId(3), LP64);
+        let paths: Vec<_> = lines.iter().map(|l| l.path.as_str()).collect();
+        assert_eq!(
+            paths,
+            [
+                "nodes",
+                "nodes[0]",
+                "nodes[0].next",
+                "nodes[0].value",
+                "",
+                "nodes[0].name",
+                "nodes[0].kind",
+                "nodes[0].dirty",
+                "",
+                "nodes[1]",
+                "nodes[1].next",
+                "nodes[1].value",
+                "",
+                "nodes[1].name",
+                "nodes[1].kind",
+                "nodes[1].dirty",
+                "",
+                "color",
+                "",
+                "count"
+            ]
+        );
+        let mut bytes = vec![0u8; 0x48];
+        bytes[8] = 7;
+        bytes[0x10..0x13].copy_from_slice(b"abc");
+        bytes[0x18] = 0b1101;
+        bytes[0x40] = 4;
+        bytes[0x44] = 0xff;
+        bytes[0x45] = 0xff;
+        bytes[0x46] = 0xff;
+        bytes[0x47] = 0xff;
+        let value = |path: &str| {
+            let line = lines.iter().find(|l| l.path == path).unwrap();
+            table.value_text(line, &bytes, LP64)
+        };
+        assert_eq!(value("nodes[0].value"), "0x7");
+        assert_eq!(value("nodes[0].name"), "\"abc\"");
+        assert_eq!(value("nodes[0].kind"), "0x5");
+        assert_eq!(value("nodes[0].dirty"), "0x1");
+        assert_eq!(value("color"), "BLUE");
+        assert_eq!(value("count"), "-1");
+        assert_eq!(lines[2].type_text, "struct Node *");
+    }
+}

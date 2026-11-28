@@ -2,7 +2,7 @@
 use crate::panel_hub;
 use gpui_kit::{
     component::{
-        Disableable, WindowExt,
+        Disableable,
         button::{Button, ButtonVariants},
         input::{Input, InputState, Textarea, TextareaState},
     },
@@ -153,86 +153,117 @@ pub fn open_editor(context: ProgramContext, property: Property, window: &mut Win
     let Some(document) = snapshot(&context.program.image, cx) else {
         return;
     };
+    // Inside a typed item, a name or comment belongs to the field there.
+    if matches!(property, Property::Name | Property::Comment)
+        && let Some(target) = kirin_application::types::field_at(
+            &context.program,
+            &document.types(&context.program),
+            context.address(),
+        )
+    {
+        let part = if property == Property::Name {
+            crate::field_ui::Part::Name
+        } else {
+            crate::field_ui::Part::Comment
+        };
+        crate::field_ui::edit(context, target, part, window, cx);
+        return;
+    }
     let location = context.program.location(context.address());
     let value = document.value(&location, property).unwrap_or("").to_owned();
-    let field = if property == Property::Name {
-        Field::Name(cx.new(|cx| InputState::new(window, cx).default_value(value)))
-    } else {
-        Field::Comment(cx.new(|cx| TextareaState::new(window, cx).default_value(value)))
+    let title = {
+        let address = context.address();
+        let item = kirin_application::symbols::name(&context.program, Some(&document), address)
+            .map_or_else(|| format!("0x{address:x}"), str::to_owned);
+        format!("Edit {}: {item}", property.label())
     };
-    let form = cx.new(|cx| {
-        if let Field::Name(state) = &field {
-            cx.subscribe_in(
-                state,
-                window,
-                |this: &mut EditForm,
-                 _,
-                 event: &gpui_kit::component::input::InputEvent,
-                 window,
-                 cx| {
-                    if matches!(
-                        event,
-                        gpui_kit::component::input::InputEvent::PressEnter { .. }
-                    ) {
-                        this.save(window, cx);
-                    }
-                },
-            )
-            .detach();
-        }
-        EditForm {
-            context,
-            document,
-            property,
-            field,
-            busy: false,
-            error: None,
-        }
-    });
-    let initial_focus = std::cell::Cell::new(true);
-    window.open_dialog(cx, move |dialog, window, cx| {
-        if initial_focus.replace(false) {
-            form.update(cx, |form, cx| form.field.focus(window, cx));
-        }
-        let busy = form.read(cx).busy;
-        let save_form = form.clone();
-        let button_form = form.clone();
-        dialog
-            .title(format!("Edit {}", property.label()))
-            .on_ok(move |_, window, cx| {
-                save_form.update(cx, |form, cx| form.save(window, cx));
-                false
-            })
-            .overlay_closable(false)
-            .keyboard(!busy)
-            .close_button(!busy)
-            .child(form.clone())
-            .footer(
-                div()
-                    .flex()
-                    .gap_2()
-                    .child(
-                        Button::new("save-annotation")
-                            .tooltip(if property == Property::Name {
-                                "Save · Enter"
-                            } else {
-                                "Save · Enter; new line · Shift+Enter"
-                            })
-                            .label(if busy { "Saving…" } else { "Save" })
-                            .disabled(busy)
-                            .on_click(move |_, window, cx| {
-                                button_form.update(cx, |form, cx| form.save(window, cx));
-                            }),
+    let key = format!(
+        "annotation:{}:{:x}:{}",
+        context.program.image,
+        context.address(),
+        property.label()
+    );
+    let height = if property == Property::Name {
+        230.
+    } else {
+        330.
+    };
+    crate::dialog_window::open(
+        key,
+        title,
+        size(px(500.), px(height)),
+        window,
+        cx,
+        move |window, cx| {
+            let field = if property == Property::Name {
+                Field::Name(cx.new(|cx| InputState::new(window, cx).default_value(value)))
+            } else {
+                Field::Comment(cx.new(|cx| TextareaState::new(window, cx).default_value(value)))
+            };
+            let form = cx.new(|cx| {
+                if let Field::Name(state) = &field {
+                    cx.subscribe_in(
+                        state,
+                        window,
+                        |this: &mut EditForm,
+                         _,
+                         event: &gpui_kit::component::input::InputEvent,
+                         window,
+                         cx| {
+                            if matches!(
+                                event,
+                                gpui_kit::component::input::InputEvent::PressEnter { .. }
+                            ) {
+                                this.save(window, cx);
+                            }
+                        },
                     )
-                    .child(
-                        Button::new("cancel-annotation")
-                            .ghost()
-                            .label("Cancel")
-                            .disabled(busy)
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    ),
-            )
-    });
+                    .detach();
+                }
+                EditForm {
+                    context,
+                    document,
+                    property,
+                    field,
+                    busy: false,
+                    error: None,
+                }
+            });
+            form.update(cx, |form, cx| form.field.focus(window, cx));
+            let (footer, busy) = (form.clone(), form.clone());
+            crate::dialog_window::Content::new(form)
+                .busy(move |cx| busy.read(cx).busy)
+                .footer(move |_, cx| {
+                    let busy = footer.read(cx).busy;
+                    let save = footer.clone();
+                    div()
+                        .flex()
+                        .gap_2()
+                        .child(
+                            Button::new("cancel-annotation")
+                                .ghost()
+                                .label("Cancel")
+                                .disabled(busy)
+                                .on_click(|_, window, _| window.remove_window()),
+                        )
+                        .child(
+                            Button::new("save-annotation")
+                                .primary()
+                                .tooltip(if property == Property::Name {
+                                    "Save (Enter)"
+                                } else {
+                                    "Save (Enter). New line (Shift+Enter)"
+                                })
+                                .label(if busy { "Saving…" } else { "Save" })
+                                .disabled(busy)
+                                .on_click(move |_, window, cx| {
+                                    save.update(cx, |form, cx| form.save(window, cx));
+                                }),
+                        )
+                        .into_any_element()
+                })
+        },
+    );
 }
 impl EditForm {
     fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -275,7 +306,7 @@ impl EditForm {
                     this.busy = false;
                     this.error = error;
                     if this.error.is_none() {
-                        window.close_dialog(cx);
+                        window.remove_window();
                     } else {
                         cx.notify();
                     }
@@ -295,7 +326,7 @@ impl Render for EditForm {
                 .disabled(self.busy)
                 .into_any_element(),
         };
-        let mut body=div().flex().flex_col().gap_3().child(format!("{} · 0x{:x}",self.context.program.name,self.context.address()))
+        let mut body=div().flex().flex_col().gap_3().child(format!("{} at 0x{:x}",self.context.program.name,self.context.address()))
             .child("User annotation only. Engine analysis is unchanged. Clear the field to remove the annotation.")
             .child(field);
         if let Some(error) = &self.error {

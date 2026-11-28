@@ -30,6 +30,8 @@ pub(crate) fn evidence(variable: &Variable) -> Variable {
     let mut variable = variable.clone();
     // Lines move when comments are inserted; native uses do not.
     variable.line_numbers.clear();
+    // A retype changes the reported type, not which variable it is.
+    variable.ty = None;
     variable.addresses.sort_unstable();
     variable.addresses.dedup();
     variable
@@ -43,8 +45,10 @@ impl Knowledge {
                 (key.location == *function)
                     .then(|| {
                         key.property.strip_prefix(PREFIX).map(|selector| {
-                            let record: LocalName = serde_json::from_str(&assertion.value)
+                            let mut record: LocalName = serde_json::from_str(&assertion.value)
                                 .map_err(|_| "Invalid saved local-name annotation".to_owned())?;
+                            // Records saved before evidence ignored the type.
+                            record.evidence = evidence(&record.evidence);
                             if record.version != 1
                                 || record.selector != selector
                                 || !identifier(selector)
@@ -146,6 +150,19 @@ impl Knowledge {
         selector: &str,
         name: &str,
     ) -> Result<Self, String> {
+        let changes = self.local_name_change(program, baseline, variable, selector, name)?;
+        self.commit_changes(expected_revision, "Rename local variable".into(), changes)
+    }
+
+    /// The change [`Self::edit_local_name`] commits, for composing with others.
+    pub(super) fn local_name_change(
+        &self,
+        program: &Program,
+        baseline: &Pseudocode,
+        variable: &Variable,
+        selector: &str,
+        name: &str,
+    ) -> Result<Vec<Change>, String> {
         if baseline.function.image != program.image
             || baseline.function.address_space != program.address_space
             || baseline.revision != program.revision
@@ -188,7 +205,9 @@ impl Knowledge {
         if let Some(before) = &before {
             let previous: LocalName = serde_json::from_str(&before.value)
                 .map_err(|_| "Invalid saved local-name annotation")?;
-            if previous.engine != kirin_kuna::TESTED_VERSION || previous.evidence != evidence {
+            if previous.engine != kirin_kuna::TESTED_VERSION
+                || self::evidence(&previous.evidence) != evidence
+            {
                 return Err("Saved local name needs reconciliation before editing".into());
             }
         }
@@ -211,12 +230,11 @@ impl Knowledge {
                 origin: Origin::User,
             })
         };
-        let changes = if before == after {
+        Ok(if before == after {
             vec![]
         } else {
             vec![Change { key, before, after }]
-        };
-        self.commit_changes(expected_revision, "Rename local variable".into(), changes)
+        })
     }
 }
 
@@ -236,6 +254,7 @@ mod tests {
         ));
         let empty = Knowledge::load_at(&program, None, path.clone()).unwrap();
         let argument = |index| Variable {
+            ty: None,
             name: format!("param_{}", index + 1),
             kind: "arg".into(),
             arg_index: Some(index),
@@ -245,6 +264,8 @@ mod tests {
             addresses: vec![0x1000 + index],
         };
         let baseline = Pseudocode {
+            rejected: Vec::new(),
+            types: Vec::new(),
             body: Vec::new(),
             identifiers: Default::default(),
             function: program.location(0x1000),
@@ -259,6 +280,7 @@ mod tests {
                 argument(0),
                 argument(1),
                 Variable {
+                    ty: None,
                     name: "v1".into(),
                     kind: "register".into(),
                     arg_index: None,
@@ -361,6 +383,7 @@ mod tests {
         ));
         let empty = Knowledge::load_at(&program, None, path.clone()).unwrap();
         let variable = Variable {
+            ty: None,
             name: "param_1".into(),
             kind: "arg".into(),
             arg_index: Some(0),
@@ -370,6 +393,8 @@ mod tests {
             addresses: vec![0x1001],
         };
         let baseline = Pseudocode {
+            rejected: Vec::new(),
+            types: Vec::new(),
             body: Vec::new(),
             identifiers: Default::default(),
             function: program.location(0x1000),

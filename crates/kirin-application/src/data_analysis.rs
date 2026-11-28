@@ -1,10 +1,12 @@
 //! Automatic data typing from loader evidence and instruction access widths.
 //!
 //! Produces replaceable derived data only. User classifications are composed
-//! over the result and always win. Executable memory is never typed here, so
-//! automatic data can not block a later function decode.
+//! over the result and always win. Data may be typed in executable memory, as
+//! raw images map everything executable, but never over decoded instructions,
+//! known function extents or control-flow targets. Background decoding also
+//! discards automatic items it overlaps; the next inference rebuilds the rest.
 use kirin_domain::{
-    data::{DataType, Scalar},
+    data::{DataType, Encoding, Scalar, StringEvidence},
     program::{DefinedData, Program, ReferenceKind},
 };
 use std::{
@@ -17,13 +19,21 @@ const MAX_SYMBOL_ARRAY: u64 = 1 << 20;
 /// Absolute accesses below this are field offsets from a null pointer, not
 /// objects, even when a PIE image maps its headers at zero.
 const NULL_PAGE: u64 = 0x1000;
+/// Referenced strings shorter than this are more often small integers.
+const MIN_REFERENCED_STRING: u64 = 4;
+/// Longest referenced string scanned for a terminator.
+const MAX_REFERENCED_STRING: u64 = 4096;
+/// Words a pointer scan examines per inference, bounding its cost on large images.
+const MAX_SCANNED_WORDS: u64 = 1 << 20;
 
 pub fn infer(program: &mut Program) {
     let mut inference = Inference::new(program);
     inference.symbols();
     inference.pointers();
     inference.strings();
+    inference.referenced_strings();
     inference.accesses();
+    inference.scanned_pointers();
     let mut data = inference.items;
     data.sort_by_key(|item| item.address);
     program.data = data;
@@ -38,6 +48,12 @@ struct Inference<'a> {
     referenced: BTreeSet<u64>,
     /// Symbol starts and ends; inferred objects never cross them.
     boundaries: BTreeSet<u64>,
+    /// Branch, call and function entry targets; data never starts over them.
+    code: BTreeSet<u64>,
+    /// Merged known function extents, start to end.
+    functions: BTreeMap<u64, u64>,
+    /// Addresses whose contents code reads or whose address it forms.
+    string_candidates: BTreeSet<u64>,
     names: BTreeMap<u64, &'a str>,
     occupied: BTreeMap<u64, u64>,
     items: Vec<DefinedData>,
@@ -47,12 +63,35 @@ impl<'a> Inference<'a> {
     fn new(program: &'a Program) -> Self {
         let mut widths = BTreeMap::new();
         let mut referenced = BTreeSet::new();
+        let mut code = BTreeSet::new();
+        let mut string_candidates = BTreeSet::new();
+        let flow = |kind| {
+            matches!(
+                kind,
+                ReferenceKind::Call | ReferenceKind::Branch | ReferenceKind::ConditionalBranch
+            )
+        };
+        for instruction in &program.instructions {
+            if let Some(target) = instruction.target
+                && flow(instruction.reference_kind)
+            {
+                code.insert(target);
+            }
+        }
         for reference in program
             .instructions
             .iter()
             .flat_map(|instruction| &instruction.memory_references)
         {
             referenced.insert(reference.address);
+            if flow(reference.kind) {
+                code.insert(reference.address);
+            }
+            if reference.address >= NULL_PAGE
+                && matches!(reference.kind, ReferenceKind::Read | ReferenceKind::Address)
+            {
+                string_candidates.insert(reference.address);
+            }
             if reference.address >= NULL_PAGE
                 && matches!(reference.kind, ReferenceKind::Read | ReferenceKind::Write)
                 && matches!(reference.size, 1 | 2 | 4 | 8)
@@ -70,28 +109,52 @@ impl<'a> Inference<'a> {
             }
             names.insert(symbol.address, symbol.name.as_str());
         }
+        let mut functions = BTreeMap::<u64, u64>::new();
+        for function in &program.functions {
+            code.insert(function.start);
+            let end = function.end.max(function.start.saturating_add(1));
+            match functions.range_mut(..=function.start).next_back() {
+                Some((_, last)) if *last >= function.start => *last = (*last).max(end),
+                _ => {
+                    functions.insert(function.start, end);
+                }
+            }
+        }
         Self {
             program,
             pointer: Scalar::Pointer.size(program.layout),
             widths,
             referenced,
             boundaries,
+            code,
+            functions,
+            string_candidates,
             names,
             occupied: BTreeMap::new(),
             items: Vec::new(),
         }
     }
 
-    /// Mapped, contiguous, non-executable, unclaimed and clear of instructions.
+    /// Mapped, contiguous, unclaimed, outside remapped memory, and clear of
+    /// instructions, known functions and control-flow targets.
     fn free(&self, range: &Range<u64>) -> bool {
         if range.is_empty() {
             return false;
         }
-        if self
-            .occupied
-            .range(..range.end)
-            .next_back()
-            .is_some_and(|(_, end)| *end > range.start)
+        let overlaps = |intervals: &BTreeMap<u64, u64>| {
+            intervals
+                .range(..range.end)
+                .next_back()
+                .is_some_and(|(_, end)| *end > range.start)
+        };
+        if overlaps(&self.occupied)
+            || overlaps(&self.functions)
+            || self.code.range(range.clone()).next().is_some()
+            || self
+                .program
+                .analysis_exclusions
+                .iter()
+                .any(|r| r.start < range.end && range.start < r.end)
         {
             return false;
         }
@@ -107,7 +170,7 @@ impl<'a> Inference<'a> {
             let Some(region) = regions.get(index) else {
                 return false;
             };
-            if !region.contains(cursor) || region.executable {
+            if !region.contains(cursor) {
                 return false;
             }
             cursor = region.end().unwrap_or(u64::MAX);
@@ -122,7 +185,7 @@ impl<'a> Inference<'a> {
 
     fn place(&mut self, range: Range<u64>, kind: DataType) -> bool {
         if kind
-            .unit(self.program.layout)
+            .unit(self.program.layout, &self.program.types)
             .is_some_and(|unit| unit != range.end - range.start)
             || !self.free(&range)
         {
@@ -139,7 +202,7 @@ impl<'a> Inference<'a> {
                 .names
                 .get(&address)
                 .map_or_else(|| kind.label(address), |name| (*name).to_owned()),
-            display: kind.display(&bytes, self.program.layout),
+            display: kind.display(&bytes, self.program.layout, &self.program.types),
             bytes,
             kind,
         });
@@ -324,6 +387,123 @@ impl<'a> Inference<'a> {
         }
     }
 
+    /// Printable, terminated text at addresses code reads or forms, and at the
+    /// targets of pointer-width words code reads (such as literal pools) or the
+    /// loader relocates. This covers images without object metadata, where no
+    /// string inventory is available.
+    fn referenced_strings(&mut self) {
+        let mut candidates = self.string_candidates.clone();
+        let dereference = |address: u64| {
+            address
+                .checked_add(self.pointer)
+                .and_then(|end| self.program.read(address..end))
+                .and_then(|bytes| Scalar::Pointer.read(&bytes, self.program.layout))
+                .filter(|value| *value >= NULL_PAGE)
+        };
+        let words = self
+            .widths
+            .iter()
+            .filter(|(_, width)| **width == self.pointer)
+            .map(|(address, _)| *address)
+            .chain(self.program.evidence.pointers.iter().copied());
+        candidates.extend(words.filter_map(dereference));
+        for address in candidates {
+            if let Some((encoding, length)) = self.text_at(address) {
+                self.place(address..address + length, DataType::String(encoding));
+            }
+        }
+    }
+
+    /// Encoding and length through the terminator of a plausible string.
+    fn text_at(&self, address: u64) -> Option<(Encoding, u64)> {
+        let mut bytes = Vec::new();
+        let mut chunk = 64;
+        while (bytes.len() as u64) < MAX_REFERENCED_STRING {
+            let start = address.checked_add(bytes.len() as u64)?;
+            let read = |length: u64| {
+                start
+                    .checked_add(length)
+                    .and_then(|end| self.program.read(start..end))
+            };
+            // Near the end of mapped memory, fall back to the remaining bytes.
+            let next = read(chunk).or_else(|| (1..chunk).rev().find_map(read));
+            let Some(next) = next else { break };
+            let complete = next.len() as u64 == chunk;
+            bytes.extend(next);
+            match (
+                ascii_text(&bytes),
+                utf16_text(&bytes, self.program.layout.big_endian),
+            ) {
+                (Some(Some(found)), _) | (_, Some(Some(found))) => return Some(found),
+                (Some(None), Some(None)) => return None,
+                _ if !complete => return None,
+                _ => chunk *= 2,
+            }
+        }
+        None
+    }
+
+    /// A raw image has no relocations to say which words are addresses, and
+    /// tables only reached through other pointers (dispatch tables, vtables)
+    /// have no direct access either. There, an aligned pointer-sized word in
+    /// unclaimed bytes that holds a mapped address is typed as a pointer, and
+    /// printable text it points to as a string. Code targets must be an
+    /// instruction start; ARM code pointers may carry the Thumb bit.
+    fn scanned_pointers(&mut self) {
+        if self.program.raw_image.is_none() || !self.program.evidence.pointers.is_empty() {
+            return;
+        }
+        let arm = self.program.architecture.starts_with("ARM");
+        let instructions = &self.program.instructions;
+        let plausible = |value: u64| {
+            if value < NULL_PAGE || !self.program.regions.iter().any(|r| r.contains(value)) {
+                return false;
+            }
+            let inside = |target: u64| {
+                let next = instructions.partition_point(|i| i.address <= target);
+                instructions[..next].last().is_some_and(|i| {
+                    i.address < target && target < i.address + i.bytes.len() as u64
+                })
+            };
+            !inside(value) || (arm && value & 1 == 1 && !inside(value & !1))
+        };
+        let mut budget = MAX_SCANNED_WORDS;
+        let mut targets = Vec::new();
+        let regions: Vec<_> = self
+            .program
+            .regions
+            .iter()
+            .filter(|r| r.readable)
+            .map(|r| r.start..r.end().unwrap_or(u64::MAX))
+            .collect();
+        for region in regions {
+            let mut address = region.start.next_multiple_of(self.pointer);
+            while budget > 0 && address.saturating_add(self.pointer) <= region.end {
+                budget -= 1;
+                let range = address..address + self.pointer;
+                address += self.pointer;
+                if !self.free(&range) {
+                    continue;
+                }
+                let Some(value) = self
+                    .program
+                    .read(range.clone())
+                    .and_then(|bytes| Scalar::Pointer.read(&bytes, self.program.layout))
+                else {
+                    continue;
+                };
+                if plausible(value) && self.place(range, DataType::Scalar(Scalar::Pointer)) {
+                    targets.push(value);
+                }
+            }
+        }
+        for target in targets {
+            if let Some((encoding, length)) = self.text_at(target) {
+                self.place(target..target + length, DataType::String(encoding));
+            }
+        }
+    }
+
     fn accesses(&mut self) {
         let widths: Vec<_> = self.widths.iter().map(|(a, w)| (*a, *w)).collect();
         for (address, width) in widths {
@@ -335,6 +515,106 @@ impl<'a> Inference<'a> {
             }
         }
     }
+}
+
+/// `Some(None)` once the prefix is known not to be text; `None` to read more.
+type Scan = Option<Option<(Encoding, u64)>>;
+
+fn printable(unit: u32) -> bool {
+    matches!(unit, 0x20..=0x7e | 0x09 | 0x0a | 0x0d)
+}
+
+fn ascii_text(bytes: &[u8]) -> Scan {
+    for (index, byte) in bytes.iter().enumerate() {
+        if *byte == 0 {
+            return Some(
+                (index as u64 >= MIN_REFERENCED_STRING)
+                    .then_some((Encoding::Ascii, index as u64 + 1)),
+            );
+        }
+        if !printable((*byte).into()) {
+            return Some(None);
+        }
+    }
+    None
+}
+
+fn utf16_text(bytes: &[u8], big_endian: bool) -> Scan {
+    let (units, _) = bytes.as_chunks::<2>();
+    for (index, unit) in units.iter().enumerate() {
+        let unit = if big_endian {
+            u16::from_be_bytes(*unit)
+        } else {
+            u16::from_le_bytes(*unit)
+        };
+        if unit == 0 {
+            return Some(
+                (index as u64 >= MIN_REFERENCED_STRING)
+                    .then_some((Encoding::Utf16, (index as u64 + 1) * 2)),
+            );
+        }
+        if !printable(unit.into()) {
+            return Some(None);
+        }
+    }
+    None
+}
+
+/// Printable, terminated runs this long are text, as in Ghidra's default.
+const MIN_SCANNED_STRING: usize = 5;
+
+/// Strings anywhere in mapped memory, for images whose loader offers no
+/// string inventory. Placement still skips code, so runs inside instructions
+/// are harmless. One linear pass; called once when such an image is opened.
+pub fn scan_strings(program: &Program) -> Vec<StringEvidence> {
+    let mut found = Vec::new();
+    let big_endian = program.layout.big_endian;
+    for block in &program.memory {
+        let bytes = &block.bytes[..];
+        let mut index = 0;
+        while index < bytes.len() {
+            let ascii = bytes[index..]
+                .iter()
+                .take_while(|byte| printable((**byte).into()))
+                .count();
+            if ascii >= MIN_SCANNED_STRING && bytes.get(index + ascii) == Some(&0) {
+                found.push(StringEvidence {
+                    address: block.start + index as u64,
+                    length: ascii as u64 + 1,
+                    encoding: Encoding::Ascii,
+                });
+                index += ascii + 1;
+                continue;
+            }
+            let (units, _) = bytes[index..].as_chunks::<2>();
+            let unit = |pair: &[u8; 2]| {
+                if big_endian {
+                    u16::from_be_bytes(*pair)
+                } else {
+                    u16::from_le_bytes(*pair)
+                }
+            };
+            let wide = units
+                .iter()
+                .take_while(|pair| printable(unit(pair).into()))
+                .count();
+            if index.is_multiple_of(2)
+                && wide >= MIN_SCANNED_STRING
+                && units.get(wide).is_some_and(|pair| unit(pair) == 0)
+            {
+                found.push(StringEvidence {
+                    address: block.start + index as u64,
+                    length: (wide as u64 + 1) * 2,
+                    encoding: Encoding::Utf16,
+                });
+                index += (wide + 1) * 2;
+                continue;
+            }
+            index += ascii.max(1);
+        }
+    }
+    found.sort_by_key(|string| string.address);
+    found
 }
 
 fn array(element: Scalar, count: u64) -> DataType {
@@ -468,10 +748,101 @@ mod tests {
         assert_eq!(at(0x2000), None);
     }
     #[test]
-    fn executable_memory_and_decoded_instructions_are_never_typed() {
+    fn executable_memory_is_typed_except_over_code_functions_and_remapped_bytes() {
+        let typed = |program: &Program| {
+            program
+                .data
+                .iter()
+                .map(|d| d.address)
+                .collect::<BTreeSet<_>>()
+        };
+        let mut baseline = fixture();
+        infer(&mut baseline);
+        // Raw images map everything executable; that alone excludes nothing.
         let mut program = fixture();
         program.regions[1].executable = true;
         infer(&mut program);
-        assert!(program.data.is_empty());
+        assert_eq!(typed(&program), typed(&baseline));
+        // Decoded instructions, known functions, branch targets and remapped
+        // ranges each keep their bytes free.
+        let mut program = fixture();
+        program.functions.push(kirin_domain::program::Function {
+            name: "late".into(),
+            start: 0x2058,
+            end: 0x2060,
+            blocks: vec![],
+            isa: None,
+            noreturn: false,
+        });
+        program.instructions[1].target = Some(0x2050);
+        program.instructions[1].reference_kind = ReferenceKind::Call;
+        program.analysis_exclusions = std::iter::once(0x2048..0x2049).collect();
+        infer(&mut program);
+        let expected: BTreeSet<_> = typed(&baseline)
+            .into_iter()
+            .filter(|a| ![0x2048, 0x2050, 0x2058].contains(a))
+            .collect();
+        assert_eq!(typed(&program), expected);
+        program.listing().unwrap();
+    }
+    #[test]
+    fn scanning_finds_terminated_runs_of_both_encodings_only() {
+        let mut program = fixture();
+        let mut bytes = vec![0u8; 0x40];
+        bytes[0x01..0x08].copy_from_slice(b"\x01hello\0");
+        bytes[0x10..0x14].copy_from_slice(b"tiny");
+        bytes[0x18..0x1e].copy_from_slice(b"unterm");
+        bytes[0x1e] = 0xff;
+        bytes[0x20..0x2c].copy_from_slice(b"w\0i\0d\0e\0r\0\0\0");
+        program.memory = vec![MemoryBlock {
+            start: 0x2000,
+            length: 0x40,
+            file_offset: 0,
+            bytes: bytes.into(),
+        }];
+        let found: Vec<_> = scan_strings(&program)
+            .into_iter()
+            .map(|s| (s.address, s.length, s.encoding))
+            .collect();
+        assert_eq!(
+            found,
+            [(0x2002, 6, Encoding::Ascii), (0x2020, 12, Encoding::Utf16)]
+        );
+    }
+    #[test]
+    fn images_without_metadata_find_strings_from_references() {
+        let mut program = fixture();
+        program.evidence = Default::default();
+        program.regions[1].executable = true;
+        let mut bytes = program.memory[1].bytes.to_vec();
+        bytes[0x20..0x24].copy_from_slice(b"abc\0");
+        bytes[0x58..0x60].copy_from_slice(&0x2068u64.to_le_bytes());
+        bytes[0x68..0x72].copy_from_slice(b"a\0b\0c\0d\0\0\0");
+        program.memory[1].bytes = bytes.into();
+        let access = |address, kind, size| MemoryReference {
+            address,
+            kind,
+            size,
+        };
+        program.instructions[0].memory_references = vec![
+            // Formed address of a string; a three-character run is not text.
+            access(0x2048, ReferenceKind::Address, 0),
+            access(0x2020, ReferenceKind::Address, 0),
+            // A pointer-width load whose value addresses UTF-16 text.
+            access(0x2058, ReferenceKind::Read, 8),
+        ];
+        infer(&mut program);
+        let at = |address| {
+            program
+                .data
+                .iter()
+                .find(|d| d.address == address)
+                .map(|d| (d.kind.to_string(), d.bytes.len()))
+        };
+        assert_eq!(at(0x2048), Some(("string".into(), 6)));
+        assert_eq!(at(0x2068), Some(("utf16".into(), 10)));
+        assert_eq!(at(0x2058), Some(("ptr".into(), 8)));
+        assert_eq!(at(0x2020), None);
+        program.listing().unwrap();
     }
 }

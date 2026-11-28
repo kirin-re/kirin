@@ -168,6 +168,8 @@ mod tests {
         ));
         let knowledge = crate::knowledge::Knowledge::load_at(&program, None, path.clone()).unwrap();
         let baseline = Pseudocode {
+            rejected: Vec::new(),
+            types: Vec::new(),
             body: Vec::new(),
             identifiers: Default::default(),
             function: program.location(0x1000),
@@ -182,6 +184,7 @@ mod tests {
             warnings: vec!["detail · line 3 · 0x1001".into()],
             comments: vec![],
             variables: vec![Variable {
+                ty: None,
                 name: "v1".into(),
                 kind: "register".into(),
                 arg_index: None,
@@ -274,6 +277,8 @@ mod tests {
     #[test]
     fn header_comments_translate_all_display_locations_and_keep_anchors_distinct() {
         let mut result = Pseudocode {
+            rejected: Vec::new(),
+            types: Vec::new(),
             body: Vec::new(),
             identifiers: Default::default(),
             function: kirin_domain::program::sample().location(0x1000),
@@ -291,6 +296,7 @@ mod tests {
                 kind: CommentKind::Statement,
             }],
             variables: vec![Variable {
+                ty: None,
                 name: "v".into(),
                 kind: "register".into(),
                 arg_index: None,

@@ -242,6 +242,8 @@ mod tests {
 
     fn output(program: &Program, code: &str) -> Pseudocode {
         Pseudocode {
+            rejected: Vec::new(),
+            types: Vec::new(),
             body: Vec::new(),
             identifiers: Default::default(),
             function: program.location(0x1000),
@@ -399,6 +401,7 @@ mod tests {
         );
         result.variables = vec![
             Variable {
+                ty: None,
                 name: "param_1".into(),
                 kind: "arg".into(),
                 arg_index: Some(0),
@@ -408,6 +411,7 @@ mod tests {
                 addresses: vec![0x1000],
             },
             Variable {
+                ty: None,
                 name: "v1".into(),
                 kind: "register".into(),
                 arg_index: None,

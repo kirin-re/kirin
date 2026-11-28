@@ -7,8 +7,12 @@ pub struct Row {
     pub incoming: bool,
     pub address: u64,
     pub kind: String,
+    /// The native kind, for presentation such as colour.
+    pub reference: kirin_domain::program::ReferenceKind,
     pub symbol: String,
     pub instruction: String,
+    /// Byte length of the leading mnemonic when `instruction` is assembly.
+    pub mnemonic: Option<usize>,
     pub mapped: bool,
 }
 impl Row {
@@ -31,11 +35,15 @@ pub fn rows(
     targets_only: bool,
     knowledge: Option<&Knowledge>,
 ) -> Vec<Row> {
+    let selected = address;
     let outgoing = index.containing(address);
-    index
-        .incoming(address)
+    let incoming = if targets_only {
+        vec![]
+    } else {
+        index.incoming_item(program, address)
+    };
+    incoming
         .iter()
-        .filter(|_| !targets_only)
         .map(|r| (true, r))
         .chain(outgoing.iter().map(|r| (false, r)))
         .map(|(incoming, reference)| {
@@ -54,6 +62,12 @@ pub fn rows(
                     })
                 })
                 .unwrap_or_default();
+            let mnemonic = match reference.origin {
+                crate::references::Origin::Instruction(index) => {
+                    Some(program.instructions[index].mnemonic.len())
+                }
+                crate::references::Origin::Data(_) => None,
+            };
             let instruction = match reference.origin {
                 crate::references::Origin::Instruction(index) => {
                     let instruction = &program.instructions[index];
@@ -70,12 +84,19 @@ pub fn rows(
                 }
                 crate::references::Origin::Data(_) => reference.source_text(program),
             };
+            let mut kind = reference.label(program);
+            if incoming && reference.target != selected {
+                // Into the item's interior, as `table[2]` or a field.
+                kind = format!("{kind} (offcut +0x{:x})", reference.target - selected);
+            }
             Row {
                 incoming,
                 address,
-                kind: reference.label(program),
+                kind,
+                reference: reference.kind,
                 symbol,
                 instruction: instruction.trim_end().into(),
+                mnemonic,
                 mapped: program.regions.iter().any(|r| r.contains(address)),
             }
         })
@@ -100,6 +121,33 @@ mod tests {
         assert!(!outgoing[0].incoming);
         assert!(outgoing[0].mapped);
         assert_eq!(outgoing[0].symbol, "helper");
+    }
+
+    #[test]
+    fn data_items_list_interior_references_as_offcut() {
+        use kirin_domain::program::{MemoryReference, ReferenceKind};
+        let mut program = kirin_domain::program::sample();
+        let access = |address, kind| MemoryReference {
+            address,
+            kind,
+            size: 1,
+        };
+        program.instructions[0].memory_references = vec![
+            access(0x2000, ReferenceKind::Address),
+            access(0x2003, ReferenceKind::Read),
+        ];
+        let index = Index::new(&program);
+        let greeting = rows(&program, &index, 0x2000, false, None);
+        let kinds: Vec<_> = greeting
+            .iter()
+            .filter(|row| row.incoming)
+            .map(|row| row.kind.as_str())
+            .collect();
+        assert_eq!(kinds, ["Address", "Read (offcut +0x3)"]);
+        assert_eq!(index.incoming_item(&program, 0x2000).len(), 2);
+        // An interior address is still looked up exactly.
+        assert_eq!(index.incoming_item(&program, 0x2003).len(), 1);
+        assert_eq!(index.incoming_item(&program, 0x2001).len(), 0);
     }
 
     #[test]

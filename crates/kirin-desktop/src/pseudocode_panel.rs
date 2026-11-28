@@ -1,4 +1,5 @@
 use crate::panel_hub;
+use crate::panel_state::{self, Tone};
 use gpui_kit::component::{
     ActiveTheme, Disableable, Icon, IconName, Selectable, Sizable,
     button::{Button, ButtonVariants},
@@ -16,13 +17,44 @@ mod editing;
 mod identifier_menu;
 mod reference_navigation;
 mod semantic_style;
+mod structure_from_uses;
+mod suggested_types;
+mod type_completion;
+
+actions!(decompiler, [ZoomIn, ZoomOut, ResetZoom]);
 
 pub(super) fn init(cx: &mut App) {
-    cx.bind_keys([KeyBinding::new(
-        "ctrl-shift-z",
-        gpui_kit::component::input::Redo,
-        Some("Decompiler"),
-    )]);
+    cx.bind_keys([
+        KeyBinding::new(
+            "ctrl-shift-z",
+            gpui_kit::component::input::Redo,
+            Some("Decompiler"),
+        ),
+        KeyBinding::new("ctrl-+", ZoomIn, Some("Decompiler")),
+        KeyBinding::new("ctrl-=", ZoomIn, Some("Decompiler")),
+        KeyBinding::new("ctrl--", ZoomOut, Some("Decompiler")),
+        KeyBinding::new("ctrl-0", ResetZoom, Some("Decompiler")),
+    ]);
+}
+
+/// Decompiler zoom bounds, as a factor of the theme's code size.
+const ZOOM: std::ops::RangeInclusive<f32> = 0.6..=3.0;
+
+/// Give the listing's function heading this result's prototype.
+fn publish_signature(result: &Pseudocode, cx: &mut App) {
+    let Some(signature) = kirin_application::decompile::signature(&result.code) else {
+        return;
+    };
+    let key = (
+        result.function.image.clone(),
+        result.function.virtual_address,
+    );
+    crate::panel_hub::hub(cx).update(cx, |hub, cx| {
+        if hub.signatures.get(&key) != Some(&signature) {
+            hub.signatures.insert(key, signature);
+            cx.notify();
+        }
+    });
 }
 
 pub struct PseudocodePanel {
@@ -40,13 +72,20 @@ pub struct PseudocodePanel {
     baseline: Option<Pseudocode>,
     annotation_revision: Option<u64>,
     key: Option<(String, u64, u64)>,
+    /// What the shown (or pending) decompilation read from its program.
+    inputs: Option<kirin_application::decompile::Inputs>,
     pending: Option<DecompileRequest>,
     generation: u64,
     valid: bool,
-    status: String,
+    status: Option<Status>,
     warnings_open: bool,
     synced_selection: Option<(u64, kirin_domain::Selection, Option<u64>)>,
     last_text_selection: std::ops::Range<usize>,
+    suggested: suggested_types::Cache,
+    /// Code size as a factor of the theme's; saved with the layout.
+    zoom: f32,
+    /// What type-name completion in declaration drafts reads.
+    type_scope: type_completion::Shared,
 }
 impl PseudocodePanel {
     pub fn new(binding: Binding, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -63,12 +102,17 @@ impl PseudocodePanel {
             }
         })
         .detach();
+        let type_scope = type_completion::Shared::default();
         let editor = cx.new(|cx| {
-            EditorState::new(window, cx)
+            let mut editor = EditorState::new(window, cx)
                 .replaceable(false)
                 .language("c")
                 .line_number(true)
-                .soft_wrap(false)
+                .soft_wrap(false);
+            editor.lsp_mut().completion_provider = Some(std::rc::Rc::new(
+                type_completion::Provider(type_scope.clone()),
+            ));
+            editor
         });
         cx.subscribe_in(
             &editor,
@@ -178,6 +222,9 @@ impl PseudocodePanel {
         Self {
             semantic_spans: vec![],
             reference_navigation: reference_navigation::State::default(),
+            suggested: Default::default(),
+            zoom: 1.,
+            type_scope,
             fields: vec![],
             edit_state: None,
             edit_error: None,
@@ -193,13 +240,14 @@ impl PseudocodePanel {
             baseline: None,
             annotation_revision: None,
             key: None,
+            inputs: None,
             pending: None,
             generation: 0,
             valid: false,
             warnings_open: false,
             synced_selection: None,
             last_text_selection: 0..0,
-            status: "Select a function in a program view.".into(),
+            status: Some(Status::NoFunction),
         }
     }
     pub fn restore(value: &serde_json::Value, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -207,7 +255,21 @@ impl PseudocodePanel {
             serde_json::from_value(value["binding"].clone()).unwrap_or(Binding::FollowActive);
         let mut panel = Self::new(binding, window, cx);
         panel.id = kirin_application::identity::restore(value["id"].as_u64());
+        panel.zoom = value["zoom"]
+            .as_f64()
+            .map_or(1., |zoom| (zoom as f32).clamp(*ZOOM.start(), *ZOOM.end()));
         panel
+    }
+    /// Scale the code by `factor`, or back to 100% for `None`.
+    fn zoom_by(&mut self, factor: Option<f32>, cx: &mut Context<Self>) {
+        let zoom = factor.map_or(1., |factor| {
+            (self.zoom * factor).clamp(*ZOOM.start(), *ZOOM.end())
+        });
+        if zoom != self.zoom {
+            self.zoom = zoom;
+            panel_hub::notify_session(cx);
+            cx.notify();
+        }
     }
     fn refresh(&mut self, retry: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.edit_state.is_some() {
@@ -238,6 +300,34 @@ impl PseudocodePanel {
         if self.key == key && self.annotation_revision == annotation_revision && !retry {
             return;
         }
+        let inputs = context
+            .as_ref()
+            .zip(key.as_ref())
+            .and_then(|(c, (_, _, entry))| {
+                kirin_application::decompile::inputs(&c.program, *entry)
+            });
+        // Only the revision moved, as background analysis does elsewhere in
+        // the program: keep the result (or the pending one) and carry it to
+        // the new revision, so it stays current and its references followable.
+        if !retry
+            && self.annotation_revision == annotation_revision
+            && inputs.is_some()
+            && inputs == self.inputs
+            && let (Some(old), Some(new)) = (&self.key, &key)
+            && old.0 == new.0
+            && old.2 == new.2
+        {
+            let revision = new.1;
+            self.key = key;
+            if self.valid {
+                for result in self.result.iter_mut().chain(self.baseline.iter_mut()) {
+                    kirin_application::decompile::rebase(result, revision);
+                }
+                cx.notify();
+            }
+            return;
+        }
+        self.inputs = inputs;
         self.key = key.clone();
         self.annotation_revision = annotation_revision;
         self.generation += 1;
@@ -253,7 +343,7 @@ impl PseudocodePanel {
             self.baseline = None;
             self.editor
                 .update(cx, |editor, cx| editor.set_value("", window, cx));
-            self.status = "No function pseudocode applies at this location.".into();
+            self.status = Some(Status::NoFunction);
             return;
         };
         let context = context.expect("function requires context");
@@ -264,15 +354,10 @@ impl PseudocodePanel {
             .and_then(|v| v.read(cx).source().cloned());
         panel_hub::activity(self.id, None, cx);
         let Some(source) = source else {
-            self.status = if self.result.is_some() {
-                "Source binary unavailable; retained text may be stale. Reopen the source to retry."
-            } else {
-                "Source binary unavailable. Open a binary to decompile this function."
-            }
-            .into();
+            self.status = Some(Status::SourceUnavailable);
             return;
         };
-        self.status.clear();
+        self.status = None;
         panel_hub::activity(
             self.id,
             Some(
@@ -294,24 +379,41 @@ impl PseudocodePanel {
         cx.spawn_in(window, async move |this, cx| {
             let result = work.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                if this.generation != generation { return; }
+                if this.generation != generation {
+                    return;
+                }
                 this.pending = None;
                 panel_hub::activity(this.id, None, cx);
                 match result {
-                    Ok(result) => {
+                    Ok(mut result) => {
+                        // The program may have moved on while this ran, with
+                        // the same inputs; the key holds its revision.
+                        if let Some((_, revision, _)) = &this.key {
+                            kirin_application::decompile::rebase(&mut result.baseline, *revision);
+                            kirin_application::decompile::rebase(&mut result.display, *revision);
+                        }
                         this.baseline = Some(result.baseline);
                         let result = result.display;
-                        this.fields = kirin_application::decompile::fields::local_fields(&result).unwrap_or_default();
-                        let retained_viewport = this.result.as_ref()
+                        this.fields = kirin_application::decompile::fields::local_fields(&result)
+                            .unwrap_or_default();
+                        let retained_viewport = this
+                            .result
+                            .as_ref()
                             .filter(|previous| previous.function == result.function)
                             .map(|previous| {
                                 let editor = this.editor.read(cx);
                                 let cursor = editor.cursor();
-                                let position = previous.addresses_for_selection(cursor..cursor)
-                                    .into_iter().find_map(|address| result.mapped_ranges(address).first().map(|r| r.start))
+                                let position = previous
+                                    .addresses_for_selection(cursor..cursor)
+                                    .into_iter()
+                                    .find_map(|address| {
+                                        result.mapped_ranges(address).first().map(|r| r.start)
+                                    })
                                     .unwrap_or_else(|| {
                                         let mut position = cursor.min(result.code.len());
-                                        while !result.code.is_char_boundary(position) { position -= 1; }
+                                        while !result.code.is_char_boundary(position) {
+                                            position -= 1;
+                                        }
                                         position
                                     });
                                 (editor.scroll_offset(), position)
@@ -326,8 +428,21 @@ impl PseudocodePanel {
                                 editor.set_scroll_offset(offset, cx);
                             }
                         });
-                        this.status = "Line mappings may represent several instructions; select text to inspect mapped addresses.".into();
-                        this.semantic_spans = semantic_style::spans(&result, this.state.retained.as_ref().map(|context| context.program.as_ref()));
+                        this.semantic_spans = semantic_style::spans(
+                            &result,
+                            this.state
+                                .retained
+                                .as_ref()
+                                .map(|context| context.program.as_ref()),
+                        );
+                        publish_signature(&result, cx);
+                        this.type_scope.borrow_mut().show(
+                            this.state
+                                .retained
+                                .as_ref()
+                                .map(|context| context.program.clone()),
+                            &result,
+                        );
                         this.result = Some(result);
                         this.valid = true;
                         if retained_viewport.is_none() {
@@ -335,12 +450,19 @@ impl PseudocodePanel {
                         }
                     }
                     Err(error) => {
-                        this.status = format!("Decompilation failed: {error}{}", if this.result.is_some() { " (displayed text is stale)" } else { "" });
+                        this.status = Some(Status::Failed(error.to_string()));
                     }
                 }
                 cx.notify();
             });
-        }).detach();
+        })
+        .detach();
+    }
+    fn function_name(&self) -> Option<String> {
+        let context = self.state.retained.as_ref()?;
+        let (_, _, address) = self.key.as_ref()?;
+        let function = context.program.function_at(*address)?;
+        Some(function.name.clone())
     }
     fn is_current(&self) -> bool {
         self.valid
@@ -375,9 +497,12 @@ impl BasePanel for PseudocodePanel {
     }
     fn dump(&self, _: &App) -> PanelState {
         let mut state = PanelState::new("kirin.pseudocode");
-        state.info = PanelInfo::panel(
-            serde_json::json!({"version":1,"id":self.id,"binding":self.state.binding}),
-        );
+        state.info = PanelInfo::panel(serde_json::json!({
+            "version": 1,
+            "id": self.id,
+            "binding": self.state.binding,
+            "zoom": self.zoom,
+        }));
         state
     }
 }
@@ -421,6 +546,15 @@ impl Panel for PseudocodePanel {
 }
 impl Render for PseudocodePanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Type names are offered only in a declaration draft, or in a
+        // declaration a keystroke is about to start one in.
+        self.type_scope.borrow_mut().draft(
+            self.edit_state
+                .as_ref()
+                .filter(|edit| edit.declaration().is_some())
+                .map(|edit| edit.draft.fixed_lengths()),
+            self.result.is_some() && self.edit_state.is_none(),
+        );
         self.refresh(false, window, cx);
         let current = self.is_current();
         let ranges = if current && self.edit_state.is_none() {
@@ -554,38 +688,72 @@ impl Render for PseudocodePanel {
         let source_open = !self.state.source_closed;
         let weak = cx.entity().downgrade();
         let address_menu = Button::new("mapped-instructions")
-            .small().ghost()
+            .small()
+            .ghost()
             .label(format!("Instructions ({})", addresses.len()))
             .child(Icon::new(IconName::ChevronDown).size_3())
             .disabled(!has_addresses || !source_open)
-            .tooltip("Instructions mapped to the selected text or cursor line; a line may map to several instructions")
+            .tooltip("Instructions for the selected line")
             .dropdown_menu(move |mut menu, _, _| {
                 for &address in &addresses {
                     let weak = weak.clone();
-                    menu = menu.item(PopupMenuItem::new(format!("0x{address:x}"))
-                        .on_click(move |_, _, cx| {
+                    menu = menu.item(PopupMenuItem::new(format!("0x{address:x}")).on_click(
+                        move |_, _, cx| {
                             let _ = weak.update(cx, |this, cx| {
-                                if !this.is_current() { return; }
+                                if !this.is_current() {
+                                    return;
+                                }
                                 if let Some(context) = &this.state.retained {
-                                    panel_hub::hub(cx).update(cx, |_, cx| cx.emit(panel_hub::RevealProgram {
-                                        source: context.source,
-                                        address,
-                                    }));
+                                    panel_hub::hub(cx).update(cx, |_, cx| {
+                                        cx.emit(panel_hub::RevealProgram {
+                                            source: context.source,
+                                            address,
+                                        })
+                                    });
                                 }
                             });
-                        }));
+                        },
+                    ));
                 }
                 menu
             });
+        let suggestions = self.suggestions_menu(cx);
         let warning_count = self
             .result
             .as_ref()
             .map_or(0, |result| result.warnings.len());
         let mut body = div()
             .key_context("Decompiler")
+            .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.zoom_by(Some(1.1), cx)))
+            .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.zoom_by(Some(1. / 1.1), cx)))
+            .on_action(cx.listener(|this, _: &ResetZoom, _, cx| this.zoom_by(None, cx)))
             .capture_action(cx.listener(
                 |this, action: &identifier_menu::RenameIdentifier, window, cx| {
                     this.rename_identifier(action, window, cx);
+                    cx.stop_propagation();
+                },
+            ))
+            .capture_action(cx.listener(
+                |this, action: &identifier_menu::RetypeIdentifier, window, cx| {
+                    this.retype_identifier(action, window, cx);
+                    cx.stop_propagation();
+                },
+            ))
+            .capture_action(cx.listener(
+                |this, action: &structure_from_uses::CreateStructure, window, cx| {
+                    this.create_structure(action, window, cx);
+                    cx.stop_propagation();
+                },
+            ))
+            .capture_action(cx.listener(
+                |this, action: &structure_from_uses::AutoFill, window, cx| {
+                    this.auto_fill(action, window, cx);
+                    cx.stop_propagation();
+                },
+            ))
+            .capture_action(cx.listener(
+                |this, action: &identifier_menu::EditSignature, window, cx| {
+                    this.edit_signature(action, window, cx);
                     cx.stop_propagation();
                 },
             ))
@@ -630,6 +798,7 @@ impl Render for PseudocodePanel {
             .capture_action(cx.listener(
                 |this, action: &gpui_kit::component::input::Enter, window, cx| {
                     if this.editor.focus_handle(cx).is_focused(window)
+                        && !this.editor.read(cx).completion_menu_state().open
                         && this
                             .edit_state
                             .as_ref()
@@ -646,6 +815,7 @@ impl Render for PseudocodePanel {
                 |this, _: &gpui_kit::component::input::Escape, window, cx| {
                     if this.edit_state.is_some()
                         && !this.editor.read(cx).search_session().open
+                        && !this.editor.read(cx).completion_menu_state().open
                         && this.editor.focus_handle(cx).is_focused(window)
                     {
                         this.cancel_edit(window, cx);
@@ -687,6 +857,7 @@ impl Render for PseudocodePanel {
                             })),
                     )
                     .content(address_menu)
+                    .when_some(suggestions, |toolbar, menu| toolbar.content(menu))
                     .child(
                         Button::new("decompiler-comment")
                             .small()
@@ -805,9 +976,9 @@ impl Render for PseudocodePanel {
                             .selected(self.editor.read(cx).search_session().open)
                             .accessibility_label("Find in decompiled text")
                             .tooltip(if self.editor.read(cx).search_session().open {
-                                "Close search · Esc"
+                                "Close search (Esc)"
                             } else {
-                                "Find in decompiled text · Ctrl+F"
+                                "Find (Ctrl+F)"
                             })
                             .disabled(self.result.is_none())
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -822,29 +993,50 @@ impl Render for PseudocodePanel {
                             })),
                     ),
             );
-        if !current && !self.status.is_empty() && self.edit_state.is_none() {
-            body = body.child(
-                div()
-                    .px_2()
-                    .py_1()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(self.status.clone()),
-            );
-        }
         if self.state.source_closed {
-            body = body.child(
-                div()
-                    .px_2()
-                    .py_1()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(if matches!(self.state.binding, Binding::Pinned { .. }) {
-                        "Source closed. Activate a program and choose Follow program view to reconnect."
-                    } else {
-                        "Source closed. Activate a program to reconnect."
-                    }),
-            );
+            body = body.child(panel_state::notice(
+                if matches!(self.state.binding, Binding::Pinned { .. }) {
+                    "Source closed. Activate a program and choose Follow program view to reconnect."
+                } else {
+                    "Source closed. Activate a program to reconnect."
+                },
+                Tone::Neutral,
+                false,
+                cx,
+            ));
+        }
+        if self.edit_state.is_none() {
+            let refreshing = self.pending.is_some();
+            match (&self.status, self.result.is_some()) {
+                // Retained text stays readable while it refreshes or after a failure.
+                (_, true) if refreshing => {
+                    body = body.child(panel_state::notice("Refreshing…", Tone::Neutral, true, cx));
+                }
+                (Some(status), true) => {
+                    body = body.child(panel_state::notice(
+                        format!("{}. Showing the previous text.", status.title()),
+                        status.tone(),
+                        false,
+                        cx,
+                    ));
+                }
+                (_, false) if refreshing => {
+                    body = body.child(panel_state::loading(
+                        "Decompiling…",
+                        self.function_name().map(Into::into),
+                    ));
+                }
+                (Some(status), false) => {
+                    body = body.child(panel_state::empty(
+                        status.icon(),
+                        status.tone(),
+                        status.title(),
+                        status.detail().map(Into::into),
+                        cx,
+                    ));
+                }
+                (None, _) => {}
+            }
         }
         let menu_view = cx.entity().downgrade();
         body.when(self.result.is_some(), |body| {
@@ -871,8 +1063,33 @@ impl Render for PseudocodePanel {
                     .capture_any_mouse_down(cx.listener(|this, event, window, cx| {
                         this.follow_reference(event, window, cx);
                     }))
+                    .child({
+                        // Ctrl+wheel zooms; capture phase, before the editor scrolls.
+                        let zoom_view = cx.entity().downgrade();
+                        canvas(
+                            |_, _, _| {},
+                            move |bounds, _, window, _| {
+                                window.on_mouse_event(move |event: &ScrollEvent, phase, _, cx| {
+                                    if phase != DispatchPhase::Capture
+                                        || !event.modifiers.control
+                                        || !bounds.contains(&event.position)
+                                    {
+                                        return;
+                                    }
+                                    let delta = event.delta.pixel_delta(px(24.));
+                                    let factor = (f32::from(delta.y) * 0.002).exp();
+                                    let _ = zoom_view
+                                        .update(cx, |this, cx| this.zoom_by(Some(factor), cx));
+                                    cx.stop_propagation();
+                                });
+                            },
+                        )
+                        .absolute()
+                        .size_full()
+                    })
                     .child(
                         Editor::new(&self.editor)
+                            .text_size(cx.theme().mono_font_size * self.zoom)
                             .context_menu(move |menu, _, cx| {
                                 if let Some(view) = menu_view.upgrade() {
                                     view.read(cx).identifier_menu(menu, cx)
@@ -904,6 +1121,14 @@ impl Render for PseudocodePanel {
             let title = self.edit_state.as_ref().map_or_else(String::new, |edit| {
                 if edit.is_comment() {
                     "Editing comment".into()
+                } else if let Some(prototype) = edit.declaration() {
+                    if prototype {
+                        "Editing the prototype".into()
+                    } else {
+                        format!("Editing {}", edit.draft.original_value())
+                    }
+                } else if let Some(owner) = edit.member_owner() {
+                    format!("Renaming field {owner}.{}", edit.draft.original_value())
                 } else {
                     format!("Renaming {}", edit.draft.original_value())
                 }
@@ -966,7 +1191,7 @@ impl Render for PseudocodePanel {
                                     .small()
                                     .ghost()
                                     .label("Cancel")
-                                    .tooltip("Cancel · Esc")
+                                    .tooltip("Cancel (Esc)")
                                     .disabled(self.saving)
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.cancel_edit(window, cx)
@@ -978,9 +1203,9 @@ impl Render for PseudocodePanel {
                                     .primary()
                                     .label("Save")
                                     .tooltip(if is_comment {
-                                        "Save · Enter; new line · Shift+Enter"
+                                        "Save (Enter). New line (Shift+Enter)"
                                     } else {
-                                        "Save · Enter"
+                                        "Save (Enter)"
                                     })
                                     .loading(self.saving)
                                     .disabled(self.saving)
@@ -1023,5 +1248,43 @@ impl Render for PseudocodePanel {
                     }),
             )
         })
+    }
+}
+
+/// Why the decompiler has no current text.
+enum Status {
+    NoFunction,
+    SourceUnavailable,
+    Failed(String),
+}
+impl Status {
+    fn title(&self) -> &'static str {
+        match self {
+            Self::NoFunction => "No function selected",
+            Self::SourceUnavailable => "Source binary unavailable",
+            Self::Failed(_) => "Decompilation failed",
+        }
+    }
+    fn detail(&self) -> Option<String> {
+        match self {
+            Self::NoFunction => Some("Select an address inside a function to decompile it.".into()),
+            Self::SourceUnavailable => {
+                Some("Import the binary again to decompile this function.".into())
+            }
+            Self::Failed(error) => Some(error.clone()),
+        }
+    }
+    fn icon(&self) -> IconName {
+        match self {
+            Self::NoFunction => IconName::FileText,
+            Self::SourceUnavailable => IconName::File,
+            Self::Failed(_) => IconName::TriangleAlert,
+        }
+    }
+    fn tone(&self) -> Tone {
+        match self {
+            Self::NoFunction => Tone::Neutral,
+            Self::SourceUnavailable | Self::Failed(_) => Tone::Warning,
+        }
     }
 }

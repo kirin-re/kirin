@@ -11,8 +11,40 @@ fn main() {
         .and_then(|s| s.parse::<u64>().ok())
         .unwrap_or(10);
     let start = Instant::now();
-    let opened = OpenRequest::default().run(Path::new(&args[1])).unwrap();
+    // `KIRIN_BENCH_RAW=target:base` imports the input as a raw image;
+    // `KIRIN_BENCH_ISA` (arm/thumb), `KIRIN_BENCH_ENTRY` (hex) and
+    // `KIRIN_BENCH_REGIONS` (a JSON array of raw regions) refine it.
+    let opened = match std::env::var("KIRIN_BENCH_RAW") {
+        Ok(spec) => {
+            let (target, base) = spec.rsplit_once(':').expect("target:base");
+            let path = Path::new(&args[1]);
+            let base = u64::from_str_radix(base.trim_start_matches("0x"), 16).unwrap();
+            let raw = kirin_domain::raw_image::RawImage {
+                target: target.into(),
+                isa: std::env::var("KIRIN_BENCH_ISA").ok(),
+                base,
+                entry: std::env::var("KIRIN_BENCH_ENTRY")
+                    .ok()
+                    .and_then(|entry| u64::from_str_radix(entry.trim_start_matches("0x"), 16).ok())
+                    .unwrap_or(base),
+                block_name: "image".into(),
+                writable: false,
+                source_identity: kirin_application::open::source_identity(path).unwrap(),
+                regions: std::env::var("KIRIN_BENCH_REGIONS")
+                    .map(|json| serde_json::from_str(&json).expect("raw regions"))
+                    .unwrap_or_default(),
+            };
+            OpenRequest::default().run_raw(path, &raw).unwrap()
+        }
+        Err(_) => OpenRequest::default().run(Path::new(&args[1])).unwrap(),
+    };
     let initial = start.elapsed().as_secs_f64();
+    let initial_functions: Vec<_> = opened
+        .program
+        .functions
+        .iter()
+        .map(|f| (f.start, f.end, f.name.clone()))
+        .collect();
     let image = opened.program.image.clone();
     let count = opened.program.functions.len();
     let instructions = opened.program.instructions.len();
@@ -47,13 +79,67 @@ fn main() {
             lookup_ns.push(started.elapsed().as_nanos());
         }
     }
+    // `KIRIN_BENCH_DUMP=path` writes the discovered functions for comparison.
+    if let Ok(path) = std::env::var("KIRIN_BENCH_DUMP") {
+        let dump = serde_json::json!({
+            "initial_functions": initial_functions,
+            "functions": program
+                .functions
+                .iter()
+                .map(|f| serde_json::json!({"start": f.start, "end": f.end, "name": f.name, "noreturn": f.noreturn, "isa": f.isa}))
+                .collect::<Vec<_>>(),
+            "instructions": program.instructions.iter().map(|i| i.address).collect::<Vec<_>>(),
+            "data": program
+                .data
+                .iter()
+                .map(|d| serde_json::json!({"address": d.address, "len": d.bytes.len(), "label": d.label}))
+                .collect::<Vec<_>>(),
+        });
+        std::fs::write(path, dump.to_string()).unwrap();
+    }
     lookup_ns.sort_unstable();
     let lookup_p50_ns = lookup_ns.get(lookup_ns.len() / 2).copied();
     let lookup_p95_ns = lookup_ns.get(lookup_ns.len() * 95 / 100).copied();
     let progress = analysis.progress();
+    // This process only; GNU time's figure also folds in engine children.
+    let kirin_hwm_kib = std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|status| {
+            status
+                .lines()
+                .find_map(|line| line.strip_prefix("VmHWM:"))
+                .and_then(|value| {
+                    value
+                        .trim()
+                        .trim_end_matches("kB")
+                        .trim()
+                        .parse::<u64>()
+                        .ok()
+                })
+        });
+    // Mapped source pages count as resident but are reclaimable; heap is not.
+    let status_kib = |field: &str| {
+        std::fs::read_to_string("/proc/self/status")
+            .ok()
+            .and_then(|status| {
+                status
+                    .lines()
+                    .find_map(|line| line.strip_prefix(field))
+                    .and_then(|value| {
+                        value
+                            .trim()
+                            .trim_end_matches("kB")
+                            .trim()
+                            .parse::<u64>()
+                            .ok()
+                    })
+            })
+    };
+    let (rss_anon_kib, rss_file_kib) = (status_kib("RssAnon:"), status_kib("RssFile:"));
+    std::hint::black_box(&program);
     println!(
         "{}",
-        serde_json::json!({"path":args[1],"image":image,"initial_seconds":initial,
+        serde_json::json!({"path":args[1],"kirin_hwm_kib":kirin_hwm_kib,"rss_anon_kib":rss_anon_kib,"rss_file_kib":rss_file_kib,"image":image,"initial_seconds":initial,
         "function_lookup_p50_ns":lookup_p50_ns,"function_lookup_p95_ns":lookup_p95_ns,
         "functions":count,"initial_instructions":instructions,"background_seconds":background.elapsed().as_secs_f64(),
         "attempted":progress.completed,"total":progress.total,"failed":progress.failed,"idle":analysis.idle(),"paused":progress.paused,

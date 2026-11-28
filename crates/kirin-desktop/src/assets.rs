@@ -12,7 +12,12 @@ gpui_kit::assets::icon_assets!(
         Link,
         Unlink,
         Pin,
-        MessageSquare
+        MessageSquare,
+        Pencil,
+        Hash,
+        SquareFunction,
+        Database,
+        Braces
     ]
 );
 

@@ -19,12 +19,52 @@ struct Run {
     offset: Point<Pixels>,
     origin: Point<Pixels>,
     copied: Rc<RefCell<String>>,
+    /// Repaints the window when this run's selection changes. It must live
+    /// as long as the run: kept only for one frame, a drag inside a single
+    /// run showed nothing until something else repainted (moving to another
+    /// row did, moving sideways did not).
+    refresh: Option<Subscription>,
 }
 #[derive(Default)]
 struct State {
     runs: BTreeMap<u64, Run>,
     owners: HashSet<EntityId>,
     origin: Point<Pixels>,
+    /// The token last clicked (a register, name or constant); its other
+    /// occurrences in view are highlighted.
+    token: Option<String>,
+}
+
+fn is_token_char(c: char) -> bool {
+    c.is_alphanumeric() || matches!(c, '_' | '$' | '.' | '@')
+}
+
+/// The token of `text` around byte `index`, if it is on one.
+fn token_at(text: &str, index: usize) -> Option<&str> {
+    let index = index.min(text.len());
+    let start = text[..index]
+        .char_indices()
+        .rev()
+        .take_while(|(_, c)| is_token_char(*c))
+        .last()
+        .map_or(index, |(i, _)| i);
+    let end = text[index..]
+        .char_indices()
+        .find(|(_, c)| !is_token_char(*c))
+        .map_or(text.len(), |(i, _)| index + i);
+    let token = text[start..end].trim_matches('.');
+    (!token.is_empty()).then_some(token)
+}
+
+/// Whole-token occurrences of `token` in `text`.
+fn occurrences(text: &str, token: &str) -> Vec<std::ops::Range<usize>> {
+    text.match_indices(token)
+        .map(|(start, _)| start..start + token.len())
+        .filter(|range| {
+            !text[..range.start].ends_with(is_token_char)
+                && !text[range.end..].starts_with(is_token_char)
+        })
+        .collect()
 }
 #[derive(Clone, Default)]
 pub struct ListingSelection(Rc<RefCell<State>>);
@@ -94,17 +134,6 @@ impl ListingSelection {
         Ok(Some(text))
     }
 
-    pub fn text(
-        &self,
-        order: u64,
-        text: String,
-        styles: Vec<(std::ops::Range<usize>, HighlightStyle)>,
-        scroll: UniformListScrollHandle,
-        cx: &mut App,
-    ) -> impl IntoElement + use<> {
-        self.linked_text(order, text, styles, scroll, None, cx)
-    }
-
     pub fn linked_text(
         &self,
         order: u64,
@@ -123,10 +152,12 @@ impl ListingSelection {
                 offset: Point::default(),
                 origin: Point::default(),
                 copied: Default::default(),
+                refresh: None,
             });
             if run.text != text {
                 run.text = text.clone();
                 run.handle = TextSelectionHandle::new(text.clone(), cx);
+                run.refresh = None;
             }
             let copied = run.copied.clone();
             let owner = Rc::downgrade(&self.0);
@@ -242,10 +273,14 @@ fn owns_selection(state: &State, order: u64, cx: &App) -> bool {
 }
 
 type FollowReference = Rc<dyn Fn(u64, &mut Window, &mut App)>;
+/// A link target under the pointer, with the bounds of its text.
+type HoverReference = Rc<dyn Fn(u64, Bounds<Pixels>, &mut Window, &mut App)>;
 
 pub struct Links {
     pub ranges: Vec<(std::ops::Range<usize>, u64)>,
     pub follow: FollowReference,
+    /// Reports the target under the pointer, for previews.
+    pub hover: Option<HoverReference>,
 }
 
 fn control_only(modifiers: Modifiers) -> bool {
@@ -264,7 +299,7 @@ struct SelectionText {
     color: Hsla,
 }
 impl Element for SelectionText {
-    type RequestLayoutState = Subscription;
+    type RequestLayoutState = ();
     type PrepaintState = ();
     fn id(&self) -> Option<ElementId> {
         Some(("listing-selection-text", self.order).into())
@@ -278,16 +313,21 @@ impl Element for SelectionText {
         inspector: Option<&InspectorElementId>,
         window: &mut Window,
         cx: &mut App,
-    ) -> (LayoutId, Subscription) {
+    ) -> (LayoutId, ()) {
         let (layout, ()) = self.styled.request_layout(id, inspector, window, cx);
-        (layout, self.handle.refresh_window_on_change(window, cx))
+        if let Some(run) = self.owner.borrow_mut().runs.get_mut(&self.order)
+            && run.refresh.is_none()
+        {
+            run.refresh = Some(self.handle.refresh_window_on_change(window, cx));
+        }
+        (layout, ())
     }
     fn prepaint(
         &mut self,
         id: Option<&GlobalElementId>,
         inspector: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
-        _: &mut Subscription,
+        _: &mut (),
         window: &mut Window,
         cx: &mut App,
     ) {
@@ -306,7 +346,7 @@ impl Element for SelectionText {
         id: Option<&GlobalElementId>,
         inspector: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
-        _: &mut Subscription,
+        _: &mut (),
         _: &mut (),
         window: &mut Window,
         cx: &mut App,
@@ -347,6 +387,54 @@ impl Element for SelectionText {
                 self.color,
             ));
         }
+        let token = self.owner.borrow().token.clone();
+        if let Some(token) = &token {
+            for range in occurrences(&self.text, token) {
+                if let (Some(start), Some(end)) = (
+                    layout.position_for_index(range.start),
+                    layout.position_for_index(range.end),
+                ) {
+                    window.paint_quad(
+                        fill(
+                            Bounds::from_corners(start, point(end.x, end.y + layout.line_height())),
+                            cx.theme().warning.opacity(0.22),
+                        )
+                        .corner_radii(px(2.)),
+                    );
+                }
+            }
+        }
+        if let Some(hitbox) = self.hitbox.clone() {
+            let owner = Rc::downgrade(&self.owner);
+            let text = self.text.clone();
+            let layout = layout.clone();
+            window.on_mouse_event(move |event: &MouseDownEvent, phase, window, _| {
+                if phase != DispatchPhase::Capture
+                    || event.button != MouseButton::Left
+                    || event.modifiers.modified()
+                    || event.click_count != 1
+                    || !hitbox.is_hovered(window)
+                {
+                    return;
+                }
+                let Some(owner) = owner.upgrade() else {
+                    return;
+                };
+                let index = layout
+                    .index_for_position(event.position)
+                    .unwrap_or_else(|index| index);
+                let token = layout
+                    .index_for_position(event.position)
+                    .ok()
+                    .and(token_at(&text, index))
+                    .map(str::to_owned);
+                let mut owner = owner.borrow_mut();
+                if owner.token != token {
+                    owner.token = token;
+                    window.refresh();
+                }
+            });
+        }
         self.styled
             .paint(id, inspector, bounds, &mut (), &mut (), window, cx);
         if let Some(links) = &self.links {
@@ -379,16 +467,30 @@ impl Element for SelectionText {
                 }
             }
             let hover_hitbox = hitbox.clone();
-            window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, _| {
-                if phase == DispatchPhase::Bubble && (hovered || hover_hitbox.is_hovered(window)) {
+            let hover = links.hover.clone();
+            let hover_ranges = ranges.clone();
+            window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                if phase != DispatchPhase::Bubble || !hover_hitbox.is_hovered(window) {
+                    return;
+                }
+                if let Some(hover) = &hover
+                    && let Some((rect, target)) = hover_ranges
+                        .iter()
+                        .find(|(rect, _)| rect.contains(&event.position))
+                {
+                    hover(*target, *rect, window, cx);
+                }
+                if control_only(event.modifiers) || hovered {
                     window.refresh();
                 }
             });
             let follow = links.follow.clone();
             window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+                // Ctrl+click or a double-click (IDA, Binary Ninja) follows.
                 if phase == DispatchPhase::Capture
                     && event.button == MouseButton::Left
-                    && control_only(event.modifiers)
+                    && (control_only(event.modifiers)
+                        || (!event.modifiers.modified() && event.click_count == 2))
                     && hitbox.is_hovered(window)
                     && let Some((_, target)) = ranges
                         .iter()
@@ -400,5 +502,19 @@ impl Element for SelectionText {
                 }
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[core::prelude::v1::test]
+    fn tokens_are_whole_words() {
+        let line = "MOV        RAX,qword ptr [RAX + 0x10]";
+        assert_eq!(token_at(line, 12), Some("RAX"));
+        assert_eq!(token_at(line, 33), Some("0x10"));
+        assert_eq!(token_at(line, 6), None);
+        assert_eq!(occurrences(line, "RAX"), vec![11..14, 26..29]);
+        assert!(occurrences("EAX,RAX", "AX").is_empty());
     }
 }

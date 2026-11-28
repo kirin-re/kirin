@@ -3,7 +3,7 @@ use kirin_application::{
     knowledge::Knowledge,
     open::{self, OpenRequest},
 };
-use kirin_domain::raw_image::{RawImage, TARGETS};
+use kirin_domain::raw_image::RawImage;
 
 #[test]
 #[ignore = "requires the pinned Kuna executable"]
@@ -31,13 +31,14 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
     let input = root.join("firmware.bin");
     std::fs::write(&input, [0xb8, 42, 0, 0, 0, 0xc3]).unwrap();
     let raw = RawImage {
-        target: TARGETS[0].1.into(),
+        target: "x86:LE:64:default:gcc".into(),
         isa: None,
         base: 0x4000,
         entry: 0x4000,
         block_name: "ROM".into(),
         writable: false,
         source_identity: open::source_identity(&input).unwrap(),
+        regions: vec![],
     };
     let opened = OpenRequest::default().run_raw(&input, &raw).unwrap();
     let knowledge = Knowledge::load(&opened.program, Some(&input)).unwrap();

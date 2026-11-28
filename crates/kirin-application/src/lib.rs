@@ -9,7 +9,11 @@ pub mod recent;
 pub mod registry;
 pub mod session;
 
+pub mod branch_arrows;
+pub mod cursor;
+pub mod preview;
 pub mod program_view;
+pub mod sticky;
 
 pub mod context;
 
@@ -34,6 +38,7 @@ pub mod assembly;
 pub mod bytes;
 
 pub mod symbols;
+pub mod types;
 
 pub mod reference_listing;
 pub mod references;
@@ -42,6 +47,7 @@ pub mod goto;
 
 pub mod minimap;
 
+pub mod keybindings;
 pub mod preferences;
 
 pub mod linear;

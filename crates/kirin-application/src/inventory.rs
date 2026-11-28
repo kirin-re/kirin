@@ -9,6 +9,8 @@ pub enum Category {
     Data,
     Annotations,
     Regions,
+    /// User types; a row's `address` is its type identity, not an address.
+    Types,
 }
 
 pub fn visible_indices(rows: &[Row], collapsed: &BTreeSet<Category>) -> Vec<usize> {
@@ -83,10 +85,7 @@ pub fn rows_with_knowledge(
                 label: crate::symbols::user_name(program, knowledge, f.start)
                     .unwrap_or(&f.name)
                     .to_owned(),
-                detail: format!(
-                    "Function 0x{:x}..0x{:x} · Analysis name: {}",
-                    f.start, f.end, f.name
-                ),
+                detail: format!("0x{:x}–0x{:x}, analysis name {}", f.start, f.end, f.name),
                 address: Some(f.start),
                 length: f.end.saturating_sub(f.start),
             })
@@ -113,6 +112,26 @@ pub fn rows_with_knowledge(
                 detail: format!("0x{:x}: {}", d.address, d.display),
                 address: Some(d.address),
                 length: d.bytes.len() as u64,
+            })
+            .collect(),
+    );
+    let mut types: Vec<_> = program.types.iter().collect();
+    types.sort_by_key(|(_, def)| def.name.to_lowercase());
+    section(
+        Category::Types,
+        "Types",
+        types
+            .into_iter()
+            .filter(|(_, def)| query.is_empty() || def.name.to_lowercase().contains(&query))
+            .map(|(id, def)| Row {
+                category: Category::Types,
+                label: def.name.clone(),
+                detail: match program.types.def_size(id, program.layout) {
+                    Ok(size) => format!("{} · 0x{size:x}", def.kind.keyword()),
+                    Err(_) => def.kind.keyword().to_owned(),
+                },
+                address: Some(id.0.into()),
+                length: 0,
             })
             .collect(),
     );

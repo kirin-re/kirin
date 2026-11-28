@@ -3673,9 +3673,11 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 name = "kirin"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "gpui-kit",
  "kirin-application",
  "kirin-domain",
+ "lsp-types",
  "serde",
  "serde_json",
 ]
@@ -3700,6 +3702,7 @@ name = "kirin-domain"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -3708,10 +3711,12 @@ version = "0.1.0"
 dependencies = [
  "kirin-domain",
  "libc",
+ "memmap2",
  "object 0.39.1",
  "serde",
  "serde_json",
  "sha2",
+ "sysinfo",
  "tempfile",
 ]
 

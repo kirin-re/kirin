@@ -9,7 +9,87 @@ pub(super) struct RenameIdentifier {
     generation: u64,
 }
 
+#[derive(Action, Clone, PartialEq, serde::Deserialize)]
+#[action(namespace = decompiler, no_json)]
+pub(super) struct RetypeIdentifier {
+    offset: usize,
+    generation: u64,
+}
+
+#[derive(Action, Clone, PartialEq, serde::Deserialize)]
+#[action(namespace = decompiler, no_json)]
+pub(super) struct EditSignature {
+    generation: u64,
+}
+
 impl PseudocodePanel {
+    /// The local printed at `offset`, as the unannotated result knows it.
+    pub(super) fn local_at(
+        &self,
+        offset: usize,
+    ) -> Option<(kirin_domain::pseudocode::Variable, String)> {
+        if !self.is_current()
+            || self.saving
+            || self.edit_state.is_some()
+            || self.state.source_closed
+        {
+            return None;
+        }
+        let field = self
+            .fields
+            .iter()
+            .find(|field| field.range.contains(&offset))?;
+        kirin_application::decompile::fields::original_local(
+            self.baseline.as_ref()?,
+            self.result.as_ref()?,
+            field,
+        )
+        .ok()
+    }
+    fn can_edit_signature(&self) -> bool {
+        self.is_current()
+            && !self.saving
+            && self.edit_state.is_none()
+            && !self.state.source_closed
+            && !matches!(self.state.binding, Binding::Pinned { .. })
+    }
+    pub(super) fn retype_identifier(
+        &mut self,
+        action: &RetypeIdentifier,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if action.generation != self.generation {
+            return;
+        }
+        let (Some((variable, selector)), Some(context), Some(baseline)) = (
+            self.local_at(action.offset),
+            self.state.retained.clone(),
+            self.baseline.clone(),
+        ) else {
+            return;
+        };
+        crate::signature_ui::retype(context, baseline, variable, selector, window, cx);
+    }
+    pub(super) fn edit_signature(
+        &mut self,
+        action: &EditSignature,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if action.generation != self.generation || !self.can_edit_signature() {
+            return;
+        }
+        let (Some(context), Some(result)) = (self.state.retained.clone(), self.result.as_ref())
+        else {
+            return;
+        };
+        let function = result.function.virtual_address;
+        let name = result.name.clone();
+        let current = kirin_application::decompile::signature(&result.code);
+        crate::signature_ui::edit_signature(context, function, name, current, window, cx);
+    }
+
     fn identifier_at(&self, offset: usize, cx: &App) -> Option<Range<usize>> {
         if !self.is_current()
             || self.saving
@@ -37,6 +117,18 @@ impl PseudocodePanel {
                     .find(|field| field.range.contains(&offset))
                     .map(|field| field.range)
             })
+            .or_else(|| {
+                let context = self.state.retained.as_ref()?;
+                let knowledge = crate::knowledge_ui::snapshot(&context.program.image, cx)?;
+                kirin_application::decompile::members::members(
+                    result,
+                    &knowledge.types(&context.program),
+                    context.program.layout,
+                )
+                .into_iter()
+                .find(|member| member.range.contains(&offset))
+                .map(|member| member.range)
+            })
     }
 
     pub(super) fn identifier_menu(&self, menu: NativeMenu, cx: &App) -> NativeMenu {
@@ -52,11 +144,60 @@ impl PseudocodePanel {
             );
         let selected = !editor.selected_range().is_empty();
         let editable = !self.saving && (self.is_current() || self.edit_state.is_some());
+        let local = self.local_at(offset);
+        let target = local
+            .as_ref()
+            .and_then(|(variable, _)| self.pointed_structure(variable, cx));
+        let selector = local.as_ref().map(|(_, selector)| selector.clone());
+        let structure = match &selector {
+            Some(selector) => format!("Create structure from {selector}'s uses"),
+            None => "Create structure from uses".to_owned(),
+        };
+        let fill = target
+            .zip(selector.clone())
+            .map(|((_, name), selector)| format!("Auto fill {name} from {selector}'s uses"));
+        let menu = menu
+            .menu_with_disabled(
+                label,
+                identifier.is_none(),
+                Box::new(RenameIdentifier {
+                    offset,
+                    generation: self.generation,
+                }),
+            )
+            .menu_with_disabled(
+                match self.local_at(offset).map(|(_, selector)| selector) {
+                    Some(selector) => format!("Retype {selector}…"),
+                    None => "Retype variable…".to_owned(),
+                },
+                self.local_at(offset).is_none(),
+                Box::new(RetypeIdentifier {
+                    offset,
+                    generation: self.generation,
+                }),
+            )
+            .menu_with_disabled(
+                structure,
+                local.is_none() || fill.is_some(),
+                Box::new(super::structure_from_uses::CreateStructure {
+                    offset,
+                    generation: self.generation,
+                }),
+            );
+        let menu = match fill {
+            Some(label) => menu.menu(
+                label,
+                Box::new(super::structure_from_uses::AutoFill {
+                    offset,
+                    generation: self.generation,
+                }),
+            ),
+            None => menu,
+        };
         menu.menu_with_disabled(
-            label,
-            identifier.is_none(),
-            Box::new(RenameIdentifier {
-                offset,
+            "Edit signature…",
+            !self.can_edit_signature(),
+            Box::new(EditSignature {
                 generation: self.generation,
             }),
         )
