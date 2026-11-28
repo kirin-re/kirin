@@ -11,6 +11,7 @@ mod decode_ui;
 mod dialog_window;
 mod dock_skin;
 mod field_ui;
+mod file_drop;
 mod function_ui;
 mod graph_view;
 mod import_target;
@@ -683,6 +684,10 @@ impl Render for Workspace {
             .track_focus(&self.focus)
             .key_context("Workspace")
             .relative()
+            .group(file_drop::GROUP)
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
+                this.drop_files(paths, window, cx)
+            }))
             .on_modifiers_changed(|_, window, _| window.refresh())
             .on_action(
                 cx.listener(|this, action: &commands::InvokeCommand, window, cx| {
@@ -853,6 +858,7 @@ impl Render for Workspace {
                     }),
             )
             .child(self.render_palette(window, cx))
+            .child(file_drop::overlay(cx))
     }
 }
 pub(crate) fn reserve_panel_ids(value: &serde_json::Value) -> Result<(), &'static str> {

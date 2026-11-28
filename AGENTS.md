@@ -159,7 +159,11 @@ New window (Ctrl+Shift+N) and Close window (Ctrl+Shift+W, also the title
 bar's ×) exist; closing a window asks about its unsaved project, and closing
 the last one quits. The session (`workspace.json`, version 2) lists every
 window's size and dock layout; an older single-window file is replaced by
-the default layout with a notice. Recent files are app-wide too. Events on
+the default layout with a notice. Recent files are app-wide too. Files dropped on a window (`file_drop.rs`) take
+the same paths: a project (by its SQLite header, `project::is_project`)
+opens as Open project, each further project in a new window, and the first
+other file imports as Import binary; the rest are named in a toast. Drops
+are ignored while a dialog is open. Events on
 the shared `PanelHub` (`RevealProgram`, `ViewsClosed`) are handled only by
 the workspace of the window they concern.
 
