@@ -61,8 +61,15 @@ impl BasePanel for WelcomePanel {
     }
 }
 impl Panel for WelcomePanel {
+    fn title_suffix(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        crate::tabs::take_search(cx.entity_id(), cx)
+    }
     fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        crate::dock_skin::panel_title("Welcome", "", cx)
+        crate::dock_skin::tab_title(
+            cx.entity_id(),
+            crate::dock_skin::panel_title("Welcome", "", cx),
+            None,
+        )
     }
 }
 impl Render for WelcomePanel {
@@ -344,9 +351,7 @@ impl Render for WelcomePanel {
                         div()
                             .text_sm()
                             .text_color(cx.theme().muted_foreground)
-                            .child(
-                                "Import a binary or open a project to start reverse-engineering.",
-                            ),
+                            .child("Import a binary or open a project to get started."),
                     ),
             )
             .child(

@@ -432,7 +432,7 @@ ARM and Thumb stay distinguishable.
   Info, Warning, Error with toast-matching icons and colours. Workspace banners
   (import progress, import failures, layout/session problems) and panel notices
   are `alerts::strip`; action outcomes are `alerts::toast`. The status bar's
-  left segments (`status_segments.rs`) are the program (a menu of the
+  left segments (`status_segments.rs`) are the program (a search over the
   project's files when it holds several; picking one focuses its view or
   reopens it), the architecture, and the address (a button opening Go to,
   `kirin.find`). Otherwise it shows only ambient state: background analysis
@@ -440,6 +440,21 @@ ARM and Thumb stay distinguishable.
   content and appear only when occupied: analysis is anchored at the right edge
   (minimum width while running, so counts do not jitter) and a running task
   appears to its left. Do not reserve empty space. Never put errors there.
+- Tabs: Ctrl+Tab/Ctrl+Shift+Tab (also Ctrl+PgDn/PgUp) cycle in bar order,
+  not by recent use, at the user's request; Alt+1…8 and Alt+9 (last) and
+  Ctrl+W are commands in `DEFAULTS` acting on the focused
+  group, else the program views' (`tabs.rs`). The dock tells only its tab-bar
+  renderer which group holds a panel, so `dock_skin::render_tab_bar` records
+  groups (`tabs::record`). Every panel's tab title is `dock_skin::tab_title`,
+  which reaches into the tab's padding so a middle click anywhere closes it
+  through the group (unsaved-changes prompt included). Groups of 2+ tabs show a
+  chevron left of the group's controls (built in `render_tab_bar`, handed
+  over by each panel's `title_suffix` via `tabs::take_search`, since the
+  dock renders that suffix while updating the panel) opening the tab search (`tab_search.rs`, most recent first,
+  closable rows). `search_popover.rs` is the shared searchable popover; the
+  status file picker uses it too, so reuse it for similar lists. Tabs of a
+  multi-file project show only the member (project in the tooltip and the
+  window title, `Workspace::update_window_title`).
 - Program toolbar controls use a fixed nonshrinking, centered row in Linear and
   Graph modes. Avoid arbitrary icon offsets without measuring control line boxes.
 - The Inventory (named Explorer before 2026-11-28; `Companion::Inventory`,

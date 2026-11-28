@@ -977,33 +977,47 @@ impl BasePanel for ProgramPanel {
         state
     }
 }
-impl Panel for ProgramPanel {
-    fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let project = panel_hub::hub(cx)
+impl ProgramPanel {
+    /// The tab's text, with `•` when the project has unsaved changes, and a
+    /// tooltip naming the project when the tab shows only one of its files.
+    pub fn tab_label(&self, cx: &App) -> (String, Option<String>) {
+        let Some(project) = panel_hub::hub(cx)
             .read(cx)
             .knowledge
             .get(&self.view.program.image)
-            .map(|project| {
-                // A project of several programs names the program too.
-                let title = if project.images.len() > 1 {
-                    format!("{} › {}", project.title(), self.view.program.name)
-                } else {
-                    project.title()
-                };
-                (title, project.modified())
-            });
-        match project {
-            Some((title, modified)) => crate::dock_skin::panel_title(
-                if modified {
-                    format!("{title} •")
-                } else {
-                    title
-                },
-                "",
-                cx,
-            ),
-            None => crate::dock_skin::panel_title(self.view.program.name.clone(), "", cx),
+        else {
+            return (self.view.program.name.clone(), None);
+        };
+        let mark = |title: String| {
+            if project.modified() {
+                format!("{title} •")
+            } else {
+                title
+            }
+        };
+        // A project of several files (a static library's members): the tab
+        // names the file, the tooltip the project as well.
+        if project.images.len() > 1 {
+            (
+                mark(self.view.program.name.clone()),
+                Some(format!("{} › {}", project.title(), self.view.program.name)),
+            )
+        } else {
+            (mark(project.title()), None)
         }
+    }
+}
+impl Panel for ProgramPanel {
+    fn title_suffix(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        crate::tabs::take_search(cx.entity_id(), cx)
+    }
+    fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (label, tooltip) = self.tab_label(cx);
+        crate::dock_skin::tab_title(
+            cx.entity_id(),
+            crate::dock_skin::panel_title(label, "", cx),
+            tooltip.map(Into::into),
+        )
     }
 }
 impl Render for ProgramPanel {

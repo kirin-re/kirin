@@ -268,6 +268,9 @@ impl Workspace {
             alerts::toast(window, alerts::Tone::Info, reason, cx);
             return;
         }
+        if self.tab_command(id, window, cx) {
+            return;
+        }
         if navigation_jump(id).is_some() || matches!(id, "kirin.back" | "kirin.forward") {
             let hub = panel_hub::hub(cx).read(cx);
             let view = hub

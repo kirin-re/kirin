@@ -1,12 +1,11 @@
-//! The status bar's program and address segments: the program segment picks
-//! another program of the project (a static library's members), the address
+//! The status bar's program and address segments: the program segment
+//! searches the project's programs (a static library's members), the address
 //! segment opens Go to.
-use crate::{Workspace, alerts, keybindings, panel_hub};
+use crate::{Workspace, alerts, keybindings, panel_hub, search_popover};
 use gpui_kit::{
     component::{
         ActiveTheme, Icon, IconName, Sizable,
         button::{Button, ButtonCustomVariant, ButtonRounded, ButtonVariants},
-        menu::{DropdownMenu, PopupMenuItem},
         tooltip::Tooltip,
     },
     prelude::FluentBuilder,
@@ -15,13 +14,14 @@ use gpui_kit::{
 use kirin_application::open::OpenRequest;
 
 impl Workspace {
-    /// The active program's name; a menu of the project's programs when it
-    /// has several.
+    /// The active program's name; a search over the project's programs
+    /// when it has several, like the tab search.
     pub(crate) fn program_segment(
         &self,
         image: &str,
         name: String,
-        cx: &Context<Self>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
         let programs: Vec<(String, String)> = panel_hub::hub(cx)
             .read(cx)
@@ -55,56 +55,66 @@ impl Workspace {
         if programs.is_empty() {
             return base.items_center().px_3().child(name).into_any_element();
         }
-        let current = image.to_owned();
+        // Open programs say so; the others open when picked.
+        let open: std::collections::HashSet<String> = panel_hub::hub(cx)
+            .read(cx)
+            .contexts
+            .values()
+            .map(|context| context.program.image.clone())
+            .collect();
         let workspace = cx.entity().downgrade();
+        let entries = programs
+            .into_iter()
+            .enumerate()
+            .map(|(key, (program, label))| {
+                let workspace = workspace.clone();
+                let checked = program == image;
+                let detail = (!open.contains(&program)).then(|| "Not open".into());
+                search_popover::Entry::new(key as u64, label, move |window, cx| {
+                    let program = program.clone();
+                    let _ = workspace.update(cx, |this, cx| this.show_program(program, window, cx));
+                })
+                .detail(detail)
+                .checked(checked)
+            })
+            .collect();
         // A segment like its neighbours, not a button: the bar's text size,
         // padding and colours, the whole height, and a hover like the address.
         let look = ButtonCustomVariant::new(cx)
             .foreground(cx.theme().foreground)
             .hover(cx.theme().muted)
             .active(cx.theme().muted);
-        // Stretched, not centred: the menu's trigger wrapper takes the full
+        let trigger = Button::new("status-program")
+            .custom(look)
+            .xsmall()
+            .rounded(ButtonRounded::None)
+            .h_full()
+            .px_3()
+            .min_w_0()
+            .label(name)
+            .child(
+                Icon::new(IconName::ChevronUp)
+                    .size_3()
+                    .text_color(cx.theme().muted_foreground),
+            )
+            .tooltip("Switch to another file of this project");
+        // Stretched, not centred: the popover's trigger wrapper takes the full
         // height, so the button's hover and click area fill the cell.
         base.items_stretch()
-            .child(
-                Button::new("status-program")
-                    .custom(look)
-                    .xsmall()
-                    .rounded(ButtonRounded::None)
-                    .h_full()
-                    .px_3()
-                    .min_w_0()
-                    .label(name)
-                    .child(
-                        Icon::new(IconName::ChevronUp)
-                            .size_3()
-                            .text_color(cx.theme().muted_foreground),
-                    )
-                    .tooltip("Switch to another file of this project")
+            .child(search_popover::render(
+                search_popover::Options {
+                    id: "status-program-search".into(),
                     // Above the cell, as the status bar sits at the window's bottom.
-                    .dropdown_menu_with_anchor(Anchor::BottomLeft, move |mut menu, window, _| {
-                        // Long libraries scroll within the menu's height limit.
-                        let tallest = (window.viewport_size().height * 0.6).min(px(420.));
-                        menu = menu
-                            .scrollable(true)
-                            .max_h(tallest)
-                            .label("Files in this project");
-                        for (image, label) in &programs {
-                            let (image, workspace) = (image.clone(), workspace.clone());
-                            menu = menu.item(
-                                PopupMenuItem::new(label.clone())
-                                    .checked(image == current)
-                                    .on_click(move |_, window, cx| {
-                                        let image = image.clone();
-                                        let _ = workspace.update(cx, |this, cx| {
-                                            this.show_program(image, window, cx)
-                                        });
-                                    }),
-                            );
-                        }
-                        menu
-                    }),
-            )
+                    anchor: Anchor::BottomLeft,
+                    placeholder: "Search files in this project",
+                    empty: "No file matches this search.",
+                    close_label: "",
+                },
+                trigger,
+                entries,
+                window,
+                cx,
+            ))
             .into_any_element()
     }
 
@@ -131,7 +141,6 @@ impl Workspace {
             .min_w_0()
             .overflow_hidden()
             .when(wide, |segment| segment.flex_shrink_0())
-            .bg(cx.theme().muted.opacity(0.4))
             .cursor_pointer()
             .hover(|segment| segment.bg(cx.theme().muted))
             .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))

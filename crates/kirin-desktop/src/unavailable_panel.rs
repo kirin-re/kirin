@@ -12,6 +12,9 @@ pub struct UnavailablePanel {
     focus: FocusHandle,
 }
 impl UnavailablePanel {
+    pub fn tab_label(&self) -> String {
+        format!("{} (unavailable)", self.state.panel_name)
+    }
     pub fn new(state: PanelState, cx: &mut Context<Self>) -> Self {
         Self {
             state,
@@ -34,8 +37,15 @@ impl BasePanel for UnavailablePanel {
     }
 }
 impl Panel for UnavailablePanel {
+    fn title_suffix(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        crate::tabs::take_search(cx.entity_id(), cx)
+    }
     fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        crate::dock_skin::panel_title(self.state.panel_name.clone(), " (unavailable)", cx)
+        crate::dock_skin::tab_title(
+            cx.entity_id(),
+            crate::dock_skin::panel_title(self.state.panel_name.clone(), " (unavailable)", cx),
+            None,
+        )
     }
 }
 impl Render for UnavailablePanel {

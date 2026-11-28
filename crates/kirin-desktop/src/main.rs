@@ -30,6 +30,7 @@ mod pseudocode_panel;
 mod raw_import_ui;
 mod reference_ui;
 mod region_editor;
+mod search_popover;
 mod shortcuts_ui;
 mod sidebar_row;
 mod signature_ui;
@@ -37,6 +38,8 @@ mod source_menu;
 mod status_activity;
 mod status_segments;
 mod strings_ui;
+mod tab_search;
+mod tabs;
 mod themes_ui;
 mod type_complete;
 mod types_ui;
@@ -114,6 +117,9 @@ impl BasePanel for WorkingPanel {
     }
 }
 impl Panel for WorkingPanel {
+    fn title_suffix(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        crate::tabs::take_search(cx.entity_id(), cx)
+    }
     fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         self.title.clone()
     }
@@ -141,6 +147,8 @@ struct Banner {
 }
 
 struct Workspace {
+    /// The window title last set: the active program's project.
+    window_title: String,
     menu_bar: Entity<AppMenuBar>,
     menu_signature: Vec<(String, bool)>,
     focus: FocusHandle,
@@ -216,6 +224,7 @@ impl Workspace {
             pending: None,
             opening_name: None,
             generation: 0,
+            window_title: String::new(),
         };
         cx.observe(&panel_hub::hub(cx), |this, _, cx| {
             this.save(cx);
@@ -755,6 +764,7 @@ impl Workspace {
 }
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.update_window_title(window, cx);
         let showing_welcome = panel_hub::hub(cx).read(cx).views.is_empty();
         if showing_welcome && !self.showing_welcome {
             window.focus(&self.welcome.focus_handle(cx), cx);
@@ -900,7 +910,7 @@ impl Render for Workspace {
                         };
                         let segments = shown.map(|(image, name, architecture, address)| {
                             (
-                                self.program_segment(&image, name, cx),
+                                self.program_segment(&image, name, window, cx),
                                 architecture,
                                 self.address_segment(address, wide, cx),
                             )

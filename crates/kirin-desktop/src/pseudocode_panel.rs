@@ -102,6 +102,12 @@ pub struct PseudocodePanel {
     type_scope: type_completion::Shared,
 }
 impl PseudocodePanel {
+    pub fn tab_label(&self) -> String {
+        match &self.result {
+            Some(result) => format!("Decompiler: {}", result.name),
+            None => "Decompiler".into(),
+        }
+    }
     pub fn new(binding: Binding, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe(&panel_hub::hub(cx), |_, _, cx| cx.notify())
             .detach();
@@ -652,6 +658,9 @@ impl BasePanel for PseudocodePanel {
     }
 }
 impl Panel for PseudocodePanel {
+    fn title_suffix(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        crate::tabs::take_search(cx.entity_id(), cx)
+    }
     fn dropdown_menu(
         &mut self,
         menu: gpui_kit::component::menu::PopupMenu,
@@ -669,24 +678,28 @@ impl Panel for PseudocodePanel {
     }
 
     fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        crate::dock_skin::panel_title(
-            "Decompiler",
-            self.result
-                .as_ref()
-                .map(|r| format!(": {}", r.name))
-                .unwrap_or_default(),
-            cx,
+        crate::dock_skin::tab_title(
+            cx.entity_id(),
+            crate::dock_skin::panel_title(
+                "Decompiler",
+                self.result
+                    .as_ref()
+                    .map(|r| format!(": {}", r.name))
+                    .unwrap_or_default(),
+                cx,
+            )
+            .child(crate::source_menu::binding_toggle(
+                &self.state,
+                self.edit_state.is_none(),
+                cx,
+                |this, mode, cx| {
+                    mode.apply(&mut this.state);
+                    panel_hub::notify_session(cx);
+                    cx.notify();
+                },
+            )),
+            None,
         )
-        .child(crate::source_menu::binding_toggle(
-            &self.state,
-            self.edit_state.is_none(),
-            cx,
-            |this, mode, cx| {
-                mode.apply(&mut this.state);
-                panel_hub::notify_session(cx);
-                cx.notify();
-            },
-        ))
     }
 }
 impl Render for PseudocodePanel {

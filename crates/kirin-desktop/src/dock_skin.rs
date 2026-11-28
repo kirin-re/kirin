@@ -37,6 +37,37 @@ pub fn panel_title(
         })
 }
 
+/// A tab's title that also closes the tab on a middle click, and explains
+/// itself in a tooltip when `tooltip` is given.
+pub fn tab_title(
+    panel: EntityId,
+    title: impl IntoElement,
+    tooltip: Option<SharedString>,
+) -> Stateful<Div> {
+    // Reaches into the tab's padding (12px across, the rest of its height),
+    // so a middle click anywhere on the tab closes it. The tab clips it, and
+    // its close button, drawn later, stays on top.
+    div()
+        .id(("tab-title", panel))
+        .flex()
+        .items_center()
+        .min_w_0()
+        .mx(px(-12.))
+        .px(px(12.))
+        .my(px(-8.))
+        .py(px(8.))
+        .child(title)
+        .on_mouse_up(MouseButton::Middle, move |_, window, cx| {
+            cx.stop_propagation();
+            crate::tabs::close(PanelId::from(panel), window, cx);
+        })
+        .when_some(tooltip, |title, tooltip| {
+            title.tooltip(move |window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
+            })
+        })
+}
+
 pub fn dock_area(window: &mut Window, cx: &mut App) -> (Entity<DockArea>, Rc<DockSkin>) {
     let mut skin = None;
     let area = cx.new(|cx| {
@@ -130,6 +161,8 @@ impl TabGroupRenderer for PanelHeaders {
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
+        crate::tabs::record(group, cx);
+        crate::tabs::stash_search(group, window, cx);
         let bar = self.stock.render_tab_bar(group, window, cx);
         let visible: Vec<_> = group
             .panels()

@@ -244,6 +244,13 @@ pub struct CompanionPanel {
     renaming: Option<rename::InlineRename>,
 }
 impl CompanionPanel {
+    pub fn tab_label(&self) -> &'static str {
+        if self.role == Companion::Inventory {
+            "Inventory"
+        } else {
+            "Context"
+        }
+    }
     pub fn new(role: Companion, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe(&panel_hub::hub(cx), |_, _, cx| cx.notify())
             .detach();
@@ -1343,6 +1350,9 @@ impl BasePanel for CompanionPanel {
     }
 }
 impl Panel for CompanionPanel {
+    fn title_suffix(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        crate::tabs::take_search(cx.entity_id(), cx)
+    }
     fn dropdown_menu(
         &mut self,
         menu: PopupMenu,
@@ -1363,16 +1373,20 @@ impl Panel for CompanionPanel {
         } else {
             "Context"
         };
-        crate::dock_skin::panel_title(role, "", cx).child(crate::source_menu::binding_toggle(
-            &self.state,
-            true,
-            cx,
-            |this, mode, cx| {
-                mode.apply(&mut this.state);
-                panel_hub::notify_session(cx);
-                cx.notify();
-            },
-        ))
+        crate::dock_skin::tab_title(
+            cx.entity_id(),
+            crate::dock_skin::panel_title(role, "", cx).child(crate::source_menu::binding_toggle(
+                &self.state,
+                true,
+                cx,
+                |this, mode, cx| {
+                    mode.apply(&mut this.state);
+                    panel_hub::notify_session(cx);
+                    cx.notify();
+                },
+            )),
+            None,
+        )
     }
 }
 const GROUP_MOTION: std::time::Duration = std::time::Duration::from_millis(160);
