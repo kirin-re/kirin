@@ -77,6 +77,15 @@ impl Workspace {
         self.generation += 1;
         let generation = self.generation;
         self.dismiss_banner("open");
+        // Adding to this window's project, or a new one.
+        let target = self.import_target(cx);
+        let open: Vec<String> = panel_hub::hub(cx)
+            .read(cx)
+            .knowledge
+            .keys()
+            .cloned()
+            .collect();
+        let adding = target.is_some();
         let name = path
             .file_name()
             .unwrap_or(path.as_os_str())
@@ -91,10 +100,17 @@ impl Workspace {
                 let program = request
                     .run_member(&source, selector)
                     .map_err(|e| format!("{selector}: {e}"))?;
-                opened.push(program.prepare()?);
+                let prepared = program.prepare()?;
+                // Members open already (in any project) are not added twice.
+                if !open.contains(&prepared.view.program.image) {
+                    opened.push(prepared);
+                }
+            }
+            if adding {
+                return Ok((None, opened));
             }
             let [first, rest @ ..] = opened.as_slice() else {
-                return Err("Choose at least one member".to_owned());
+                return Err("Those members are open already".to_owned());
             };
             let mut knowledge =
                 kirin_application::project::create(&first.view.program, Some(&source))?;
@@ -111,13 +127,13 @@ impl Workspace {
                     }
                 }
             }
-            Ok((knowledge, opened))
+            Ok((Some(knowledge), opened))
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = work.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if this.generation != generation {
-                    if let Ok((knowledge, _)) = &result {
+                    if let Ok((Some(knowledge), _)) = &result {
                         kirin_application::project::discard(knowledge);
                     }
                     return;
@@ -125,7 +141,18 @@ impl Workspace {
                 this.pending = None;
                 this.opening_name = None;
                 match result {
-                    Ok((knowledge, opened)) => {
+                    Ok((None, opened)) => match target {
+                        Some(project) if !opened.is_empty() => {
+                            this.add_to_project(project, opened, window, cx)
+                        }
+                        _ => alerts::toast(
+                            window,
+                            alerts::Tone::Info,
+                            "Those members are open already.",
+                            cx,
+                        ),
+                    },
+                    Ok((Some(knowledge), opened)) => {
                         let stem = path
                             .file_stem()
                             .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
@@ -134,6 +161,7 @@ impl Workspace {
                                 .iter()
                                 .map(|p| kirin_application::project::ProjectProgram {
                                     image: p.view.program.image.clone(),
+                                    name: p.view.program.name.clone(),
                                     source: p.source.clone(),
                                     raw: None,
                                     member: p
@@ -147,6 +175,7 @@ impl Workspace {
                             stem,
                             knowledge,
                             None,
+                            this.window_id,
                             cx,
                         );
                         for prepared in opened {

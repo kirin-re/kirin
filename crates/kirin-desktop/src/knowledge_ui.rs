@@ -15,15 +15,20 @@ use kirin_application::{
 use kirin_domain::program::Program;
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 /// An open project: its knowledge, where it is saved and whether it changed.
-/// A project holds one program or several (members of a static library).
+/// A project holds one program or several (members of a static library, or
+/// files added to it) and belongs to one main window.
 #[derive(Default)]
 pub struct State {
+    /// The main window showing it (`workspaces::id`).
+    pub window: u64,
     /// Its programs' images, in the order they were added.
     pub images: Vec<String>,
     /// Where each program's source is read, by image.
     pub sources: BTreeMap<String, PathBuf>,
     /// The static-library member each program is, by image.
     pub members: BTreeMap<String, String>,
+    /// What each program is called, by image.
+    pub names: BTreeMap<String, String>,
     pub document: Option<Arc<Knowledge>>,
     pub busy: bool,
     pub error: Option<String>,
@@ -96,6 +101,10 @@ impl Projects {
         }
         self.get_mut(image).unwrap()
     }
+    /// The project of the main window `window`, by its first image.
+    pub fn of_window(&self, window: u64) -> Option<(&String, &State)> {
+        self.iter().find(|(_, state)| state.window == window)
+    }
     /// Each project once, with its first image.
     pub fn iter(&self) -> impl Iterator<Item = (&String, &State)> {
         self.0
@@ -120,7 +129,7 @@ pub fn snapshot(image: &str, cx: &App) -> Option<Arc<Knowledge>> {
 }
 /// Starts an untitled project for a program that has none yet: a program
 /// just imported from `source`.
-pub fn ensure(program: Arc<Program>, source: Option<PathBuf>, cx: &mut App) {
+pub fn ensure(program: Arc<Program>, source: Option<PathBuf>, window: u64, cx: &mut App) {
     let hub = panel_hub::hub(cx);
     if hub.read(cx).knowledge.contains_key(&program.image) {
         return;
@@ -130,6 +139,8 @@ pub fn ensure(program: Arc<Program>, source: Option<PathBuf>, cx: &mut App) {
         hub.knowledge.insert(
             image.clone(),
             State {
+                window,
+                names: BTreeMap::from([(image.clone(), program.name.clone())]),
                 images: vec![image.clone()],
                 sources: source
                     .iter()
@@ -177,6 +188,7 @@ pub fn install(
     name: String,
     document: Knowledge,
     file: Option<PathBuf>,
+    window: u64,
     cx: &mut App,
 ) {
     let Some((image, source)) = programs
@@ -199,6 +211,7 @@ pub fn install(
         hub.knowledge.insert(
             image,
             State {
+                window,
                 images: programs.iter().map(|p| p.image.clone()).collect(),
                 sources: programs
                     .iter()
@@ -208,6 +221,10 @@ pub fn install(
                     .iter()
                     .filter_map(|p| Some((p.image.clone(), p.member.clone()?)))
                     .collect(),
+                names: programs
+                    .iter()
+                    .map(|p| (p.image.clone(), p.name.clone()))
+                    .collect(),
                 saved: document.revision(),
                 document: Some(Arc::new(document)),
                 file,
@@ -216,6 +233,38 @@ pub fn install(
                 ..State::default()
             },
         );
+        cx.notify();
+    });
+}
+/// Adds programs to the open project holding `project`, whose knowledge
+/// `document` now describes them. It stays unsaved until the user saves.
+pub fn add_programs(
+    project: &str,
+    programs: Vec<kirin_application::project::ProjectProgram>,
+    document: Knowledge,
+    cx: &mut App,
+) {
+    panel_hub::hub(cx).update(cx, |hub, cx| {
+        let Some(state) = hub.knowledge.get_mut(project) else {
+            kirin_application::project::discard(&document);
+            return;
+        };
+        for program in programs {
+            if !state.images.contains(&program.image) {
+                state.images.push(program.image.clone());
+            }
+            state
+                .sources
+                .insert(program.image.clone(), program.source.clone());
+            state
+                .names
+                .insert(program.image.clone(), program.name.clone());
+            if let Some(member) = program.member {
+                state.members.insert(program.image, member);
+            }
+        }
+        state.busy = false;
+        state.document = Some(Arc::new(document));
         cx.notify();
     });
 }

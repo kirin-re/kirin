@@ -11,6 +11,7 @@ pub const MENUS: &[Menu] = &[
     Menu {
         title: "File",
         commands: &[
+            "kirin.new-window",
             "kirin.open-project",
             "kirin.import",
             "",
@@ -20,6 +21,7 @@ pub const MENUS: &[Menu] = &[
             "",
             "kirin.cancel-analysis",
             "",
+            "kirin.close-window",
             "kirin.quit",
         ],
     },
@@ -441,14 +443,28 @@ pub fn builtins() -> Registry {
         (
             "kirin.import",
             "Import binary…",
-            "Analyze an executable, object file or headerless firmware image in a new project",
+            "Analyze an executable, object file or headerless firmware image, in this window's project or a new one",
+            None,
+            None,
+        ),
+        (
+            "kirin.new-window",
+            "New window",
+            "Open another window, for another project",
+            None,
+            None,
+        ),
+        (
+            "kirin.close-window",
+            "Close window",
+            "Close this window and its project, asking about unsaved changes",
             None,
             None,
         ),
         (
             "kirin.save",
             "Save project",
-            "Save the active program's project",
+            "Save this window's project",
             None,
             Some("program"),
         ),
@@ -462,7 +478,7 @@ pub fn builtins() -> Registry {
         (
             "kirin.close-project",
             "Close project",
-            "Close every view of the active program's project",
+            "Close this window's project, keeping the window open",
             None,
             Some("program"),
         ),

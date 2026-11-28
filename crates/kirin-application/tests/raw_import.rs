@@ -57,7 +57,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
         Some(raw.source_identity.as_str())
     );
     assert_eq!(
-        snapshot.extensions["kirin.raw-import"].value["settings"]["base"],
+        snapshot.extensions["kirin.raw-import"].value["images"][&opened.program.image]["base"],
         0x4000
     );
     let mut layout = kirin_application::memory_layout::Layout::from_program(&opened.program);

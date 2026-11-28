@@ -205,7 +205,8 @@ impl PseudocodePanel {
                 let hub = panel_hub::hub(cx);
                 let hub = hub.read(cx);
                 // Resolve again: a source may have changed since the last render.
-                this.state.refresh(&hub.sources, &hub.contexts, 1);
+                this.state
+                    .refresh(&hub.sources, &hub.contexts, crate::workspaces::id(window));
                 if let (Some(result), Some(context)) = (&this.result, &this.state.retained)
                     && result.function.image == context.program.image
                     && result.revision == context.program.revision
@@ -417,7 +418,8 @@ impl PseudocodePanel {
         let hub = panel_hub::hub(cx);
         let hub = hub.read(cx);
         let previous_source = self.state.retained.as_ref().map(|context| context.source);
-        self.state.refresh(&hub.sources, &hub.contexts, 1);
+        self.state
+            .refresh(&hub.sources, &hub.contexts, crate::workspaces::id(window));
         let context = self.state.retained.clone();
         let knowledge = context.as_ref().and_then(|c| {
             hub.knowledge

@@ -1,0 +1,386 @@
+//! Main windows. Each holds at most one project, as a VS Code window holds a
+//! folder; importing into a window that has one adds to it or opens another
+//! window. The session (every window's layout) and the recent files are
+//! the application's, shared by all windows.
+use crate::Workspace;
+use gpui_kit::{
+    component::{TitleBar, dock::DockAreaState},
+    *,
+};
+use kirin_application::{recent::RecentFiles, session::Writer};
+use serde::{Deserialize, Serialize};
+use std::{path::PathBuf, sync::Arc};
+
+/// The id a main window's program views are registered under
+/// (`navigation::Sources`).
+pub fn id(window: &Window) -> u64 {
+    window.window_handle().window_id().as_u64()
+}
+
+/// The saved session: every main window, in the order they were opened.
+#[derive(Serialize, Deserialize)]
+struct SessionFile {
+    version: u32,
+    windows: Vec<WindowState>,
+}
+const SESSION_VERSION: u32 = 2;
+
+/// One window of the session.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct WindowState {
+    pub width: f32,
+    pub height: f32,
+    pub dock: DockAreaState,
+}
+
+struct App_ {
+    /// Every main window and its workspace, in the order they were opened.
+    windows: Vec<(AnyWindowHandle, WeakEntity<Workspace>)>,
+    session: Arc<Writer>,
+    /// False when the saved session could not be read: it is kept unchanged.
+    session_writable: bool,
+    pending_save: Option<Task<()>>,
+    recent: Entity<Recent>,
+}
+impl Global for App_ {}
+
+/// The recently opened projects, shown on every window's welcome screen.
+pub struct Recent {
+    pub files: RecentFiles,
+    writer: Arc<Writer>,
+    writable: bool,
+}
+
+/// What the saved session holds, read before any window opens.
+pub struct Startup {
+    pub windows: Vec<WindowState>,
+    /// A problem to show in the first window: title and message.
+    pub warning: Option<(&'static str, String)>,
+}
+
+fn state_path() -> PathBuf {
+    let base = std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))
+        .unwrap_or_else(std::env::temp_dir);
+    base.join("kirin/workspace.json")
+}
+
+/// Reads the session and recent files and sets up their writers.
+pub fn init(cx: &mut App) -> Startup {
+    let session_path = state_path();
+    let recent_path = session_path.with_file_name("recent-files.json");
+    let recent_missing = !recent_path.exists();
+    let recent = RecentFiles::load(&recent_path);
+    let recent_writable = recent.is_ok();
+    let mut files = recent.unwrap_or_default();
+    let mut startup = Startup {
+        windows: Vec::new(),
+        warning: None,
+    };
+    let mut writable = true;
+    match std::fs::read(&session_path) {
+        Ok(bytes) => match serde_json::from_slice::<serde_json::Value>(&bytes) {
+            Ok(value) if value["version"] == SESSION_VERSION => {
+                if let Err(error) = crate::reserve_panel_ids(&value) {
+                    writable = false;
+                    startup.warning = Some((
+                        "Layout not restored",
+                        format!("{error}. The saved file is kept."),
+                    ));
+                } else {
+                    match serde_json::from_value::<SessionFile>(value.clone()) {
+                        Ok(session) => startup.windows = session.windows,
+                        Err(_) => {
+                            writable = false;
+                            startup.warning = Some((
+                                "Layout not restored",
+                                "The saved layout is damaged. It is kept unchanged.".into(),
+                            ));
+                        }
+                    }
+                }
+                if recent_missing {
+                    for path in crate::session_sources(&value).into_iter().rev() {
+                        files.opened(path);
+                    }
+                }
+            }
+            // An older Kirin's single-window layout: replaced, not converted.
+            Ok(value) if value["version"].is_u64() => {
+                startup.warning = Some((
+                    "Layout reset",
+                    "The saved layout was from an older version of Kirin, so the default \
+                     layout is shown."
+                        .into(),
+                ));
+            }
+            _ => {
+                writable = false;
+                startup.warning = Some((
+                    "Layout not restored",
+                    "The saved layout is damaged. It is kept unchanged.".into(),
+                ));
+            }
+        },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => {
+            writable = false;
+            startup.warning = Some((
+                "Layout not restored",
+                format!("{error}. The saved file is kept."),
+            ));
+        }
+    }
+    let recent = cx.new(|_| Recent {
+        files,
+        writer: Arc::new(Writer::new(recent_path)),
+        writable: recent_writable,
+    });
+    cx.set_global(App_ {
+        windows: Vec::new(),
+        session: Arc::new(Writer::new(session_path)),
+        session_writable: writable,
+        pending_save: None,
+        recent,
+    });
+    if recent_missing {
+        persist_recent(cx);
+    }
+    // Every window's layout is written once more on the way out.
+    cx.on_app_quit(|cx| {
+        let analysis = crate::decode_ui::shutdown(cx);
+        let session = session_write(cx);
+        let recent = recent_write(cx);
+        async move {
+            analysis.await;
+            if let Some(work) = recent
+                && let Err(error) = work.await
+            {
+                eprintln!("Could not save recent files on exit: {error}");
+            }
+            if let Some(work) = session
+                && let Err(error) = work.await
+            {
+                eprintln!("Could not save layout on exit: {error}");
+            }
+        }
+    })
+    .detach();
+    startup
+}
+
+/// Opens a main window, with `state`'s layout or the default one; `first`
+/// is the window Kirin starts with, which takes the command line.
+pub fn open(state: Option<WindowState>, first: bool, cx: &mut App) -> Option<AnyWindowHandle> {
+    let (width, height) = state
+        .as_ref()
+        .map_or((1200., 800.), |state| (state.width, state.height));
+    let layout = state.map(|state| state.dock);
+    let handle = gpui_kit::open_window(
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                None,
+                size(px(width.max(400.)), px(height.max(320.))),
+                cx,
+            ))),
+            window_min_size: Some(size(px(400.), px(320.))),
+            window_decorations: Some(WindowDecorations::Client),
+            window_background: WindowBackgroundAppearance::Transparent,
+            ..TitleBar::window_options()
+        },
+        cx,
+        move |window, cx| cx.new(|cx| Workspace::new(window, layout, first, cx)),
+    );
+    match handle {
+        Ok((handle, _)) => Some(handle),
+        Err(error) => {
+            eprintln!("Could not open a Kirin window: {error}");
+            None
+        }
+    }
+}
+
+/// Opens a window with the default layout and runs `then` on its workspace
+/// once it is set up.
+pub fn open_then(
+    cx: &mut App,
+    then: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static,
+) {
+    let Some(handle) = open(None, false, cx) else {
+        return;
+    };
+    let Some(workspace) = workspace_of(handle, cx) else {
+        return;
+    };
+    let _ = handle.update(cx, |_, window, cx| {
+        workspace.update(cx, |_, cx| cx.defer_in(window, then));
+        window.activate_window();
+    });
+}
+
+/// Records a new main window's workspace.
+pub(crate) fn register(window: &Window, workspace: WeakEntity<Workspace>, cx: &mut App) {
+    cx.global_mut::<App_>()
+        .windows
+        .push((window.window_handle(), workspace));
+}
+
+/// Every open main window's workspace, in the order they were opened.
+pub fn all(cx: &App) -> Vec<(AnyWindowHandle, Entity<Workspace>)> {
+    let open = cx.windows();
+    cx.try_global::<App_>()
+        .map(|app| {
+            app.windows
+                .iter()
+                .filter(|(handle, _)| open.contains(handle))
+                .filter_map(|(handle, workspace)| Some((*handle, workspace.upgrade()?)))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn workspace_of(handle: AnyWindowHandle, cx: &App) -> Option<Entity<Workspace>> {
+    all(cx)
+        .into_iter()
+        .find(|(window, _)| *window == handle)
+        .map(|(_, workspace)| workspace)
+}
+
+/// The main window with id `window` (see `id`).
+pub fn by_id(window: u64, cx: &App) -> Option<(AnyWindowHandle, Entity<Workspace>)> {
+    all(cx)
+        .into_iter()
+        .find(|(handle, _)| handle.window_id().as_u64() == window)
+}
+
+/// Forgets a closed window's workspace.
+pub(crate) fn unregister(handle: AnyWindowHandle, cx: &mut App) {
+    if cx.has_global::<App_>() {
+        cx.global_mut::<App_>()
+            .windows
+            .retain(|(window, workspace)| *window != handle && workspace.upgrade().is_some());
+    }
+}
+
+/// The session as it is now: every window's layout.
+fn snapshot(cx: &App) -> SessionFile {
+    let windows = all(cx)
+        .into_iter()
+        .map(|(_, workspace)| {
+            let workspace = workspace.read(cx);
+            let (width, height) = workspace.window_size;
+            WindowState {
+                width,
+                height,
+                dock: workspace.dock.read(cx).dump(cx),
+            }
+        })
+        .collect();
+    SessionFile {
+        version: SESSION_VERSION,
+        windows,
+    }
+}
+
+fn session_write(cx: &mut App) -> Option<Task<std::io::Result<bool>>> {
+    let app = cx.try_global::<App_>()?;
+    if !app.session_writable {
+        return None;
+    }
+    let writer = app.session.clone();
+    let generation = writer.request();
+    let state = snapshot(cx);
+    Some(
+        cx.background_executor()
+            .spawn(async move { writer.write(generation, &state) }),
+    )
+}
+
+/// Saves every window's layout shortly, once changes settle.
+pub fn save_session(cx: &mut App) {
+    let Some(app) = cx.try_global::<App_>() else {
+        return;
+    };
+    if !app.session_writable {
+        return;
+    }
+    let timer = cx
+        .background_executor()
+        .timer(std::time::Duration::from_millis(200));
+    let task = cx.spawn(async move |cx| {
+        timer.await;
+        let Some(work) = cx.update(session_write) else {
+            return;
+        };
+        if let Err(error) = work.await {
+            cx.update(|cx| {
+                if let Some((_, workspace)) = all(cx).into_iter().next() {
+                    workspace.update(cx, |workspace, cx| {
+                        workspace.warn("layout-save", "Layout not saved", error.to_string());
+                        cx.notify();
+                    });
+                }
+            });
+        }
+    });
+    cx.global_mut::<App_>().pending_save = Some(task);
+}
+
+/// The recent files, which every window's welcome screen observes.
+pub fn recent(cx: &App) -> Entity<Recent> {
+    cx.global::<App_>().recent.clone()
+}
+
+fn recent_write(cx: &mut App) -> Option<Task<std::io::Result<bool>>> {
+    let recent = recent(cx).read(cx);
+    if !recent.writable {
+        return None;
+    }
+    let writer = recent.writer.clone();
+    let generation = writer.request();
+    let files = recent.files.clone();
+    Some(
+        cx.background_executor()
+            .spawn(async move { writer.write(generation, &files) }),
+    )
+}
+
+/// Changes the recent files and saves them.
+pub fn update_recent(cx: &mut App, change: impl FnOnce(&mut RecentFiles)) {
+    recent(cx).update(cx, |recent, cx| {
+        change(&mut recent.files);
+        cx.notify();
+    });
+    persist_recent(cx);
+}
+
+fn persist_recent(cx: &mut App) {
+    let Some(work) = recent_write(cx) else {
+        return;
+    };
+    cx.spawn(async move |cx| {
+        if let Err(error) = work.await {
+            cx.update(|cx| {
+                for (_, workspace) in all(cx) {
+                    workspace.update(cx, |workspace, cx| {
+                        workspace.warn("recent", "Recent files not saved", error.to_string());
+                        cx.notify();
+                    });
+                }
+            });
+        }
+    })
+    .detach();
+}
+
+impl Workspace {
+    /// Whether this window shows any program view.
+    pub(crate) fn has_views(&self, cx: &App) -> bool {
+        let hub = crate::panel_hub::hub(cx).read(cx);
+        hub.sources
+            .programs
+            .iter()
+            .any(|(id, window)| *window == self.window_id && hub.views.contains_key(id))
+    }
+}

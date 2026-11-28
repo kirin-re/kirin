@@ -63,7 +63,7 @@ impl Workspace {
             if let Some(context) = hub
                 .sources
                 .last_active
-                .get(&1)
+                .get(&self.window_id)
                 .and_then(|id| hub.contexts.get(id))
                 && let Some(document) = crate::knowledge_ui::snapshot(&context.program.image, cx)
                 && let Some(label) = if id == "kirin.undo-knowledge" {
@@ -122,7 +122,7 @@ impl Workspace {
             let source = hub
                 .sources
                 .last_active
-                .get(&1)
+                .get(&self.window_id)
                 .and_then(|id| hub.views.get(id))
                 .and_then(|view| view.upgrade());
             if source
@@ -137,7 +137,7 @@ impl Workspace {
             let panel = hub
                 .sources
                 .last_active
-                .get(&1)
+                .get(&self.window_id)
                 .and_then(|id| hub.views.get(id))
                 .and_then(|view| view.upgrade());
             let Some(panel) = panel else {
@@ -154,7 +154,7 @@ impl Workspace {
             let view = hub
                 .sources
                 .last_active
-                .get(&1)
+                .get(&self.window_id)
                 .and_then(|id| hub.views.get(id))
                 .and_then(|view| view.upgrade());
             let Some(view) = view else {
@@ -195,7 +195,7 @@ impl Workspace {
                         .read(cx)
                         .sources
                         .last_active
-                        .get(&1)
+                        .get(&self.window_id)
                         .and_then(|id| panel_hub::hub(cx).read(cx).contexts.get(id))
                         .is_none() =>
                 {
@@ -212,7 +212,7 @@ impl Workspace {
                     let Some(context) = hub
                         .sources
                         .last_active
-                        .get(&1)
+                        .get(&self.window_id)
                         .and_then(|id| hub.contexts.get(id))
                     else {
                         return Some("Open a program first".into());
@@ -276,7 +276,7 @@ impl Workspace {
             let view = hub
                 .sources
                 .last_active
-                .get(&1)
+                .get(&self.window_id)
                 .and_then(|id| hub.views.get(id))
                 .cloned();
             if let Some(view) = view {
@@ -319,7 +319,7 @@ impl Workspace {
                 let view = hub
                     .sources
                     .last_active
-                    .get(&1)
+                    .get(&self.window_id)
                     .and_then(|id| hub.views.get(id))
                     .cloned();
                 if let Some(view) = view {
@@ -442,16 +442,22 @@ impl Workspace {
             "kirin.import" => self.choose_file(&ImportBinary, window, cx),
             "kirin.open-project" => self.choose_project(window, cx),
             "kirin.save" | "kirin.save-as" => {
-                if let Some(image) = crate::project_ui::active_image(cx) {
+                if let Some(image) = self.project(cx) {
                     self.save_project(image, id == "kirin.save-as", |_, _, _, _| {}, window, cx);
                 }
             }
             "kirin.close-project" => {
-                if let Some(image) = crate::project_ui::active_image(cx) {
+                if let Some(image) = self.project(cx) {
                     self.close_project(image, window, cx);
                 }
             }
             "kirin.import-raw" => self.choose_raw(window, cx),
+            "kirin.new-window" => crate::workspaces::open_then(cx, |_, _, _| {}),
+            "kirin.close-window" => {
+                if panel_hub::allow_discarding_views(window, cx) {
+                    self.close_window(window, cx);
+                }
+            }
             "kirin.cancel-analysis" => self.cancel_analysis(&CancelAnalysis, window, cx),
             "kirin.move-panel" => self.open_panel_movement(window, cx),
             "kirin.reset-layout" => {
@@ -465,7 +471,7 @@ impl Workspace {
                     .read(cx)
                     .sources
                     .last_active
-                    .get(&1)
+                    .get(&self.window_id)
                     .copied()
                     .map(Binding::FollowView)
                     .unwrap_or(Binding::FollowActive);
@@ -495,7 +501,7 @@ impl Workspace {
                 let view = hub
                     .sources
                     .last_active
-                    .get(&1)
+                    .get(&self.window_id)
                     .and_then(|id| hub.views.get(id))
                     .and_then(|v| v.upgrade());
                 if let Some(view) = view {
@@ -528,7 +534,7 @@ impl Workspace {
                 let context = hub
                     .sources
                     .last_active
-                    .get(&1)
+                    .get(&self.window_id)
                     .and_then(|id| hub.contexts.get(id))
                     .cloned();
                 if let Some(context) = context {
@@ -571,7 +577,7 @@ impl Workspace {
                 if let Some(context) = hub
                     .sources
                     .last_active
-                    .get(&1)
+                    .get(&self.window_id)
                     .and_then(|id| hub.contexts.get(id))
                 {
                     cx.write_to_clipboard(ClipboardItem::new_string(format!(
@@ -595,7 +601,7 @@ impl Workspace {
             .read(cx)
             .sources
             .last_active
-            .get(&1)
+            .get(&self.window_id)
             .copied();
         let state = cx.new(|cx| CommandState::new(window, cx));
         state.update(cx, |state, cx| state.focus(window, cx));

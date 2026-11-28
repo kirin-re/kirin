@@ -155,7 +155,7 @@ fn current_group(window: &Window, cx: &App) -> Option<TabGroupContext> {
     let view = hub
         .sources
         .last_active
-        .get(&1)
+        .get(&crate::workspaces::id(window))
         .and_then(|id| hub.views.get(id))
         .and_then(|view| view.upgrade())?;
     tabs.groups.get(&PanelId::from(view.entity_id())).cloned()
@@ -203,7 +203,7 @@ impl Workspace {
         let title = hub
             .sources
             .last_active
-            .get(&1)
+            .get(&crate::workspaces::id(window))
             .and_then(|id| hub.contexts.get(id))
             .and_then(|context| {
                 let project = hub.knowledge.get(&context.program.image)?;

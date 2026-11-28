@@ -23,6 +23,8 @@ pub enum Scope {
 
 /// Built-in bindings: command, key, scope. A command may have several.
 pub const DEFAULTS: &[(&str, &str, Scope)] = &[
+    ("kirin.new-window", "ctrl-shift-n", Scope::Global),
+    ("kirin.close-window", "ctrl-shift-w", Scope::Global),
     ("kirin.open-project", "ctrl-o", Scope::Global),
     ("kirin.import", "ctrl-i", Scope::Global),
     ("kirin.save", "ctrl-s", Scope::Global),

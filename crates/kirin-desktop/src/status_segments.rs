@@ -34,7 +34,7 @@ impl Workspace {
                     .iter()
                     .map(|image| {
                         let label = project
-                            .members
+                            .names
                             .get(image)
                             .cloned()
                             .unwrap_or_else(|| project.title());

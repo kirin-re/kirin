@@ -8,7 +8,7 @@ impl Workspace {
             .read(cx)
             .sources
             .last_active
-            .get(&1)
+            .get(&self.window_id)
             .copied();
         let mut groups = [Vec::new(), Vec::new(), Vec::new()];
         let mut active_program = None;

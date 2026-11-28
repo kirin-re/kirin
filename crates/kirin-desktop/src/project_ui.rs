@@ -1,7 +1,8 @@
 //! Project files: opening, saving, closing and the unsaved-changes prompts.
 //!
 //! A project is found by any of its programs' image identities (see
-//! `knowledge_ui::Projects`); a static library's members can share one.
+//! `knowledge_ui::Projects`); a static library's members, or files added
+//! to it, share one. Each main window holds at most one project.
 //! Its edits land in a private working copy at once; Save writes the file.
 use crate::{Workspace, alerts, knowledge_ui, panel_hub, program_panel::ProgramPanel};
 use gpui_kit::{
@@ -15,20 +16,12 @@ use gpui_kit::{
 use kirin_application::project;
 use std::{cell::Cell, path::PathBuf, rc::Rc};
 
-/// The project of the active program view.
-pub fn active_image(cx: &App) -> Option<String> {
-    let hub = panel_hub::hub(cx).read(cx);
-    hub.sources
-        .last_active
-        .get(&1)
-        .and_then(|id| hub.contexts.get(id))
-        .map(|context| context.program.image.clone())
-}
-
-/// The last view of a project was closed; the workspace decides what
-/// happens to the project.
+/// The last view of a project was closed; the workspace of its window
+/// decides what happens to the project.
 pub struct ViewsClosed {
     pub image: String,
+    /// The main window the view was in.
+    pub window: u64,
     /// Held until the user decides, so Cancel can put the view back.
     pub panel: Entity<ProgramPanel>,
 }
@@ -38,6 +31,7 @@ impl EventEmitter<ViewsClosed> for panel_hub::PanelHub {}
 /// update, so a view replaced in the same update (a layout reset) does not
 /// count as closing its project.
 pub fn view_removed(image: String, panel: Entity<ProgramPanel>, window: &mut Window, cx: &mut App) {
+    let id = crate::workspaces::id(window);
     window.defer(cx, move |_, cx| {
         let hub = panel_hub::hub(cx);
         let open = {
@@ -50,7 +44,13 @@ pub fn view_removed(image: String, panel: Entity<ProgramPanel>, window: &mut Win
             })
         };
         if !open {
-            hub.update(cx, |_, cx| cx.emit(ViewsClosed { image, panel }));
+            hub.update(cx, |_, cx| {
+                cx.emit(ViewsClosed {
+                    image,
+                    window: id,
+                    panel,
+                })
+            });
         }
     });
 }
@@ -137,8 +137,98 @@ impl Workspace {
         .detach();
     }
 
-    /// Opens a project file: its working copy, then its analysis.
+    /// The first image of this window's project.
+    pub(crate) fn project(&self, cx: &App) -> Option<String> {
+        panel_hub::hub(cx)
+            .read(cx)
+            .knowledge
+            .of_window(self.window_id)
+            .map(|(image, _)| image.clone())
+    }
+
+    /// Whether this window has a project or is busy making one, so another
+    /// project goes to a new window.
+    pub(crate) fn occupied(&self, cx: &App) -> bool {
+        self.pending.is_some() || self.project(cx).is_some() || self.has_views(cx)
+    }
+
+    /// Opens a project file: shows it when it is open already, else opens
+    /// it here, or in a new window when this one has a project.
     pub(crate) fn open_project(
+        &mut self,
+        file: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let open: Vec<String> = panel_hub::hub(cx)
+            .read(cx)
+            .knowledge
+            .keys()
+            .cloned()
+            .collect();
+        let path = file.clone();
+        let work = cx.background_executor().spawn(async move {
+            project::images_of(&path)
+                .ok()
+                .and_then(|images| images.into_iter().find(|image| open.contains(image)))
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let already = work.await;
+            let _ = this.update_in(cx, |this, window, cx| match already {
+                Some(image) => {
+                    this.show_open_project(&image, "That project is open already.", window, cx)
+                }
+                None if this.occupied(cx) => {
+                    crate::workspaces::open_then(cx, move |this, window, cx| {
+                        this.load_project(file, window, cx)
+                    })
+                }
+                None => this.load_project(file, window, cx),
+            });
+        })
+        .detach();
+    }
+
+    /// Shows the open project holding `image`, in whichever window has it.
+    pub(crate) fn show_open_project(
+        &mut self,
+        image: &str,
+        message: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let owner = panel_hub::hub(cx)
+            .read(cx)
+            .knowledge
+            .get(image)
+            .map(|project| project.window);
+        match owner.and_then(|owner| crate::workspaces::by_id(owner, cx)) {
+            Some((handle, workspace)) if owner != Some(self.window_id) => {
+                // Said here too: a compositor may not raise the other window.
+                alerts::toast(
+                    window,
+                    alerts::Tone::Info,
+                    format!("{message} It is in another window."),
+                    cx,
+                );
+                let image = image.to_owned();
+                let _ = handle.update(cx, |_, window, cx| {
+                    window.activate_window();
+                    workspace.update(cx, |workspace, cx| {
+                        workspace.reveal_project(&image, window, cx);
+                    });
+                });
+            }
+            _ => {
+                self.reveal_project(image, window, cx);
+                alerts::toast(window, alerts::Tone::Info, message, cx);
+            }
+        }
+    }
+
+    /// Opens a project file in this window: its working copy, then its
+    /// analysis.
+    pub(crate) fn load_project(
         &mut self,
         file: PathBuf,
         window: &mut Window,
@@ -214,6 +304,7 @@ impl Workspace {
                             name,
                             opened.knowledge,
                             Some(file.clone()),
+                            this.window_id,
                             cx,
                         );
                         for prepared in prepared {
@@ -221,13 +312,7 @@ impl Workspace {
                         }
                     }
                     Ok(Outcome::AlreadyOpen(image)) => {
-                        this.reveal_project(&image, window, cx);
-                        alerts::toast(
-                            window,
-                            alerts::Tone::Info,
-                            "That project is already open.",
-                            cx,
-                        );
+                        this.show_open_project(&image, "That project is open already.", window, cx)
                     }
                     Err(error) => {
                         let name = file
@@ -394,7 +479,6 @@ impl Workspace {
                 .find(|context| context.program.image == image)
                 .map(|context| context.program.clone())
         };
-        self.recent.opened(file.to_owned());
         let title = file
             .file_stem()
             .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
@@ -402,8 +486,10 @@ impl Workspace {
             Some(raw) => crate::raw_label(raw, source.as_deref().unwrap_or(file)),
             None => file.display().to_string(),
         };
-        self.recent.set_label(file.to_owned(), title, detail);
-        self.persist_recent(cx);
+        crate::workspaces::update_recent(cx, |recent| {
+            recent.opened(file.to_owned());
+            recent.set_label(file.to_owned(), title, detail);
+        });
     }
 
     /// Closes every view of a project, asking about unsaved changes first.
@@ -537,7 +623,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let focus = panel.read(cx).focus.clone();
-        let replace_empty = panel_hub::hub(cx).read(cx).views.is_empty();
+        let replace_empty = !self.has_views(cx);
         self.dock.update(cx, |dock, cx| {
             if replace_empty {
                 dock.set_center(
@@ -629,17 +715,34 @@ impl Workspace {
     }
 
     /// Closes untitled projects (a later session could not reopen them),
-    /// deletes every working copy and quits.
+    /// in every window, deletes every working copy and quits.
     fn finish_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let untitled: Vec<String> = panel_hub::hub(cx)
-            .read(cx)
-            .knowledge
-            .iter()
-            .filter(|(_, state)| state.file.is_none())
-            .map(|(image, _)| image.clone())
-            .collect();
-        for image in untitled {
-            self.remove_project(&image, window, cx);
+        for (handle, workspace) in crate::workspaces::all(cx) {
+            let untitled: Vec<String> = panel_hub::hub(cx)
+                .read(cx)
+                .knowledge
+                .iter()
+                .filter(|(_, state)| {
+                    state.file.is_none() && state.window == workspace.read(cx).window_id
+                })
+                .map(|(image, _)| image.clone())
+                .collect();
+            if untitled.is_empty() {
+                continue;
+            }
+            if workspace == cx.entity() {
+                for image in untitled {
+                    self.remove_project(&image, window, cx);
+                }
+            } else {
+                let _ = handle.update(cx, |_, window, cx| {
+                    workspace.update(cx, |workspace, cx| {
+                        for image in untitled {
+                            workspace.remove_project(&image, window, cx);
+                        }
+                    })
+                });
+            }
         }
         // Saved projects stay listed, so the session records their files.
         for state in panel_hub::hub(cx).read(cx).knowledge.values() {
@@ -648,6 +751,72 @@ impl Workspace {
             }
         }
         cx.quit();
+    }
+
+    /// Closes this window and its project, asking about unsaved changes
+    /// first. The last window quits instead.
+    pub(crate) fn close_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if crate::workspaces::all(cx).len() <= 1 {
+            self.quit(window, cx);
+            return;
+        }
+        let Some(image) = self.project(cx) else {
+            self.remove_window(window, cx);
+            return;
+        };
+        let Some((modified, title)) = panel_hub::hub(cx)
+            .read(cx)
+            .knowledge
+            .get(&image)
+            .map(|state| (state.modified(), state.title()))
+        else {
+            return;
+        };
+        if !modified {
+            self.remove_project(&image, window, cx);
+            self.remove_window(window, cx);
+            return;
+        }
+        let workspace = cx.entity().downgrade();
+        ask_unsaved(
+            format!("Save changes to {title}?"),
+            "Your changes are lost if you don't save them.".into(),
+            "Save",
+            window,
+            cx,
+            move |choice, window, cx| {
+                let image = image.clone();
+                let _ = workspace.update(cx, |this, cx| match choice {
+                    Choice::Save => this.save_project(
+                        image.clone(),
+                        false,
+                        move |this, saved, window, cx| {
+                            if saved {
+                                this.remove_project(&image, window, cx);
+                                this.remove_window(window, cx);
+                            }
+                        },
+                        window,
+                        cx,
+                    ),
+                    Choice::Discard => {
+                        this.remove_project(&image, window, cx);
+                        this.remove_window(window, cx);
+                    }
+                    Choice::Cancel => {}
+                });
+            },
+        );
+    }
+
+    /// Removes this window, whose project is closed, from the session.
+    fn remove_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(request) = self.pending.take() {
+            request.cancel();
+        }
+        crate::workspaces::unregister(self.handle, cx);
+        self.save(cx);
+        window.remove_window();
     }
 }
 

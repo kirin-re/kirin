@@ -13,6 +13,7 @@ mod dock_skin;
 mod field_ui;
 mod function_ui;
 mod graph_view;
+mod import_target;
 mod keybindings;
 mod knowledge_ui;
 mod layout;
@@ -45,6 +46,7 @@ mod type_complete;
 mod types_ui;
 mod unavailable_panel;
 mod welcome_panel;
+mod workspaces;
 use companion_panel::{Companion, CompanionPanel};
 mod location_menu;
 mod program_menu;
@@ -158,25 +160,30 @@ struct Workspace {
     registry: kirin_application::registry::Registry,
     dock: Entity<DockArea>,
     welcome: Entity<welcome_panel::WelcomePanel>,
-    recent: kirin_application::recent::RecentFiles,
-    recent_writer: std::sync::Arc<kirin_application::session::Writer>,
-    recent_writable: bool,
     showing_welcome: bool,
+    /// This window's id, which its program views are registered under.
+    window_id: u64,
+    handle: AnyWindowHandle,
+    /// The window's size, as last rendered, for the session.
+    window_size: (f32, f32),
+    /// The project an import in progress adds to; `None` makes a new one.
+    import_into: Option<String>,
     _skin: Rc<DockSkin>,
     previous: Option<DockAreaState>,
     compact_level: u8,
     auto_collapsed: [bool; 2],
     banners: Vec<Banner>,
-    session_path: PathBuf,
-    session_writable: bool,
     pending: Option<OpenRequest>,
     opening_name: Option<String>,
     generation: u64,
-    session_writer: std::sync::Arc<kirin_application::session::Writer>,
-    pending_save: Option<Task<()>>,
 }
 impl Workspace {
-    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        window: &mut Window,
+        layout: Option<DockAreaState>,
+        first: bool,
+        cx: &mut Context<Self>,
+    ) -> Self {
         themes_ui::apply(Some(window), cx);
         cx.observe_window_appearance(window, |_, window, cx| {
             themes_ui::apply(Some(window), cx);
@@ -184,17 +191,20 @@ impl Workspace {
         })
         .detach();
         let (dock, skin) = dock_skin::dock_area(window, cx);
-        let session_path = session_path();
-        let recent_path = session_path.with_file_name("recent-files.json");
-        let recent_missing = !recent_path.exists();
-        let recent = kirin_application::recent::RecentFiles::load(&recent_path);
-        let recent_writable = recent.is_ok();
-        let recent = recent.unwrap_or_default();
+        let recent = workspaces::recent(cx);
         let welcome = cx.new(|cx| {
             let mut welcome = welcome_panel::WelcomePanel::new(None, cx);
-            welcome.set_recent(&recent, cx);
+            let files = recent.read(cx).files.clone();
+            welcome.set_recent(&files, cx);
             welcome
         });
+        cx.observe(&recent, |this, recent, cx| {
+            let files = recent.read(cx).files.clone();
+            this.welcome
+                .update(cx, |welcome, cx| welcome.set_recent(&files, cx));
+        })
+        .detach();
+        let bounds = window.bounds().size;
         let mut this = Self {
             menu_bar: AppMenuBar::new(cx),
             menu_signature: Vec::new(),
@@ -204,28 +214,22 @@ impl Workspace {
             registry: kirin_application::commands::builtins(),
             dock,
             welcome,
-            recent,
-            recent_writer: std::sync::Arc::new(kirin_application::session::Writer::new(
-                recent_path,
-            )),
-            recent_writable,
             showing_welcome: false,
+            window_id: workspaces::id(window),
+            handle: window.window_handle(),
+            window_size: (f32::from(bounds.width), f32::from(bounds.height)),
+            import_into: None,
             _skin: skin,
             previous: None,
             compact_level: 255,
             auto_collapsed: [false; 2],
             banners: Vec::new(),
-            session_writer: std::sync::Arc::new(kirin_application::session::Writer::new(
-                session_path.clone(),
-            )),
-            pending_save: None,
-            session_path,
-            session_writable: true,
             pending: None,
             opening_name: None,
             generation: 0,
             window_title: String::new(),
         };
+        workspaces::register(window, cx.entity().downgrade(), cx);
         cx.observe(&panel_hub::hub(cx), |this, _, cx| {
             this.save(cx);
             cx.notify();
@@ -235,6 +239,10 @@ impl Workspace {
             &panel_hub::hub(cx),
             window,
             |this, hub, event: &panel_hub::RevealProgram, window, cx| {
+                // Only the window holding that view.
+                if hub.read(cx).sources.programs.get(&event.source) != Some(&this.window_id) {
+                    return;
+                }
                 let view = hub
                     .read(cx)
                     .views
@@ -252,69 +260,30 @@ impl Workspace {
             },
         )
         .detach();
-        let saved_session = std::fs::read(&this.session_path);
-        if let Ok(bytes) = &saved_session
-            && let Ok(value) = serde_json::from_slice(bytes)
-            && let Err(error) = reserve_panel_ids(&value)
-        {
-            this.session_writable = false;
-            this.warn(
-                "layout",
-                "Layout not restored",
-                format!("{error}. The saved file is kept."),
-            );
-        }
         let mut layout_restored = false;
-        match saved_session {
-            Ok(bytes) if this.session_writable => {
-                match serde_json::from_slice::<DockAreaState>(&bytes) {
-                    Ok(state) if state.version == Some(1) => {
-                        if let Err(error) = this
-                            .dock
-                            .update(cx, |dock, cx| dock.load(state, window, cx))
-                        {
-                            this.session_writable = false;
-                            this.warn(
-                                "layout",
-                                "Layout not restored",
-                                format!("{error}. The saved file is kept."),
-                            );
-                        } else {
-                            layout_restored = true;
-                        }
-                    }
-                    _ => {
-                        this.session_writable = false;
-                        this.warn(
-                            "layout",
-                            "Layout not restored",
-                            "The saved layout is damaged or from another version. It is kept unchanged.".into(),
-                        );
-                    }
+        match layout {
+            Some(state) if state.version == Some(1) => {
+                match this
+                    .dock
+                    .update(cx, |dock, cx| dock.load(state, window, cx))
+                {
+                    Ok(()) => layout_restored = true,
+                    Err(error) => this.warn(
+                        "layout",
+                        "Layout not restored",
+                        format!("{error}. The default layout is shown."),
+                    ),
                 }
             }
-            Ok(_) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => {
-                this.session_writable = false;
-                this.warn(
-                    "layout",
-                    "Layout not restored",
-                    format!("{error}. The saved file is kept."),
-                );
-            }
+            Some(_) => this.warn(
+                "layout",
+                "Layout not restored",
+                "The saved layout is damaged. The default layout is shown.".into(),
+            ),
+            None => {}
         }
         if !layout_restored {
             this.default_layout(window, cx);
-        }
-        if recent_missing
-            && let Ok(bytes) = std::fs::read(&this.session_path)
-            && let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes)
-        {
-            for path in session_sources(&value).into_iter().rev() {
-                this.recent.opened(path);
-            }
-            this.persist_recent(cx);
         }
         cx.subscribe_in(
             &this.dock,
@@ -344,74 +313,37 @@ impl Workspace {
             &panel_hub::hub(cx),
             window,
             |this, _, event: &project_ui::ViewsClosed, window, cx| {
-                this.views_closed(event, window, cx)
+                if event.window == this.window_id {
+                    this.views_closed(event, window, cx)
+                }
             },
         )
         .detach();
         let workspace = cx.entity().downgrade();
-        // Closing the window quits, once unsaved projects are dealt with.
+        // Closing the window closes its project; closing the last one quits.
         window.on_window_should_close(cx, move |window, cx| {
             if panel_hub::allow_discarding_views(window, cx) {
-                let _ = workspace.update(cx, |this, cx| this.quit(window, cx));
+                let _ = workspace.update(cx, |this, cx| this.close_window(window, cx));
             }
             false
         });
-        cx.on_app_quit(|this, cx| {
-            let analysis_save = crate::decode_ui::shutdown(cx);
-            this.pending_save.take();
-            let work = if this.session_writable {
-                let writer = this.session_writer.clone();
-                let generation = writer.request();
-                let state = this.dock.read(cx).dump(cx);
-                Some(
-                    cx.background_executor()
-                        .spawn(async move { writer.write(generation, &state) }),
-                )
-            } else {
-                None
-            };
-            let recent_work = if this.recent_writable {
-                let writer = this.recent_writer.clone();
-                let generation = writer.request();
-                let recent = this.recent.clone();
-                Some(
-                    cx.background_executor()
-                        .spawn(async move { writer.write(generation, &recent) }),
-                )
-            } else {
-                None
-            };
-            async move {
-                analysis_save.await;
-                if let Some(work) = recent_work
-                    && let Err(error) = work.await
-                {
-                    eprintln!("Could not save recent files on exit: {error}");
-                }
-                if let Some(work) = work
-                    && let Err(error) = work.await
-                {
-                    eprintln!("Could not save layout on exit: {error}");
-                }
-            }
-        })
-        .detach();
-        if let Some(path) = std::env::args_os()
-            .skip(1)
-            .find(|arg| !arg.to_string_lossy().starts_with('-'))
+        if first
+            && let Some(path) = std::env::args_os()
+                .skip(1)
+                .find(|arg| !arg.to_string_lossy().starts_with('-'))
         {
-            if std::env::args().any(|arg| arg == "--import-raw") {
-                cx.defer_in(window, move |this, window, cx| {
-                    this.raw_import_form(PathBuf::from(path), false, window, cx)
-                });
-            } else {
-                this.open_path(PathBuf::from(path), window, cx);
-            }
+            // Deferred: a dialog cannot open while the window is built. A
+            // restored project in this window asks where the import goes.
+            let raw = std::env::args().any(|arg| arg == "--import-raw");
+            cx.defer_in(window, move |this, window, cx| {
+                this.begin_import(PathBuf::from(path), raw, window, cx)
+            });
         }
-        cx.on_release(|this, _| {
+        cx.on_release(|this, cx| {
             if let Some(request) = &this.pending {
                 request.cancel();
             }
+            workspaces::unregister(this.handle, cx);
         })
         .detach();
         window.focus(&this.focus, cx);
@@ -429,7 +361,7 @@ impl Workspace {
             let _ = this.update_in(cx, |this, window, cx| match result {
                 Ok(Ok(Some(paths))) => {
                     if let Some(path) = paths.into_iter().next() {
-                        this.open_path(path, window, cx);
+                        this.begin_import(path, false, window, cx);
                     }
                 }
                 Ok(Ok(None)) => {}
@@ -512,7 +444,7 @@ impl Workspace {
                 this.pending = None;
                 this.opening_name = None;
                 match result {
-                    Ok(Imported::Program(opened)) => this.open_analyzed(*opened, None, window, cx),
+                    Ok(Imported::Program(opened)) => this.finish_import(*opened, window, cx),
                     Ok(Imported::Raw) => this.raw_import_form(retry_path, true, window, cx),
                     Ok(Imported::Archive(members)) => {
                         this.archive_import_form(retry_path, members, window, cx)
@@ -549,13 +481,12 @@ impl Workspace {
             let image = opened.view.program.image.clone();
             self.remember_project(&image, file, Some(opened.source.clone()), cx);
         }
-        self.persist_recent(cx);
         let panel = cx.new(|cx| {
             let mut panel = program_panel::ProgramPanel::from_view(opened.view, opened.notes, cx);
             panel.set_source(opened.source);
             panel
         });
-        let replace_empty = panel_hub::hub(cx).read(cx).views.is_empty();
+        let replace_empty = !self.has_views(cx);
         let focus = panel.read(cx).focus.clone();
         self.dock.update(cx, |dock, cx| {
             if replace_empty {
@@ -606,28 +537,6 @@ impl Workspace {
             );
             dock.set_dock_size(DockPlacement::Right, px(400.), window, cx);
         });
-    }
-    fn persist_recent(&mut self, cx: &mut Context<Self>) {
-        self.welcome
-            .update(cx, |welcome, cx| welcome.set_recent(&self.recent, cx));
-        if !self.recent_writable {
-            return;
-        }
-        let writer = self.recent_writer.clone();
-        let generation = writer.request();
-        let recent = self.recent.clone();
-        let work = cx
-            .background_executor()
-            .spawn(async move { writer.write(generation, &recent) });
-        cx.spawn(async move |this, cx| {
-            if let Err(error) = work.await {
-                let _ = this.update(cx, |this, cx| {
-                    this.warn("recent", "Recent files not saved", error.to_string());
-                    cx.notify();
-                });
-            }
-        })
-        .detach();
     }
     fn show_banner(&mut self, banner: Banner) {
         self.banners.retain(|shown| shown.key != banner.key);
@@ -736,36 +645,15 @@ impl Workspace {
         self.compact_level = level;
     }
     fn save(&mut self, cx: &mut Context<Self>) {
-        if !self.session_writable {
-            return;
-        }
-        let writer = self.session_writer.clone();
-        let generation = writer.request();
-        let timer = cx
-            .background_executor()
-            .timer(std::time::Duration::from_millis(200));
-        self.pending_save = Some(cx.spawn(async move |this, cx| {
-            timer.await;
-            let Ok(work) = this.update(cx, |this, cx| {
-                let state = this.dock.read(cx).dump(cx);
-                cx.background_executor()
-                    .spawn(async move { writer.write(generation, &state) })
-            }) else {
-                return;
-            };
-            if let Err(error) = work.await {
-                let _ = this.update(cx, |this, cx| {
-                    this.warn("layout-save", "Layout not saved", error.to_string());
-                    cx.notify();
-                });
-            }
-        }));
+        workspaces::save_session(cx);
     }
 }
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.update_window_title(window, cx);
-        let showing_welcome = panel_hub::hub(cx).read(cx).views.is_empty();
+        let size = window.bounds().size;
+        self.window_size = (f32::from(size.width), f32::from(size.height));
+        let showing_welcome = !self.has_views(cx);
         if showing_welcome && !self.showing_welcome {
             window.focus(&self.welcome.focus_handle(cx), cx);
         }
@@ -816,10 +704,8 @@ impl Render for Workspace {
                     this.open_project(action.path.clone(), window, cx);
                 }),
             )
-            .on_action(cx.listener(|this, _: &welcome_panel::ClearRecent, _, cx| {
-                this.recent.clear();
-                this.persist_recent(cx);
-                cx.notify();
+            .on_action(cx.listener(|_, _: &welcome_panel::ClearRecent, _, cx| {
+                workspaces::update_recent(cx, |recent| recent.clear());
             }))
             .on_action(cx.listener(|this, _: &CancelAnalysis, window, cx| {
                 this.execute_command("kirin.cancel-analysis", window, cx)
@@ -840,43 +726,48 @@ impl Render for Workspace {
             .rounded_br(gpui_kit::component::window_corner_radii(window, cx).bottom_right)
             .text_color(cx.theme().foreground)
             .child(
-                TitleBar::new().child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_4()
-                        .w_full()
-                        .child(
-                            div()
-                                .flex_shrink_0()
-                                .text_size(px(11.))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(cx.theme().muted_foreground.opacity(0.9))
-                                .flex()
-                                .gap(px(1.))
-                                .children(
-                                    ["K", "I", "R", "I", "N"]
-                                        .into_iter()
-                                        .map(|letter| div().child(letter)),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .h_full()
-                                .child(menubar_style::render(self.menu_bar.clone())),
-                        ),
-                ),
+                TitleBar::new()
+                    // Its close button asks about unsaved changes like any close.
+                    .on_close_window(cx.listener(|this, _, window, cx| {
+                        if panel_hub::allow_discarding_views(window, cx) {
+                            this.close_window(window, cx);
+                        }
+                    }))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_4()
+                            .w_full()
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_size(px(11.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(cx.theme().muted_foreground.opacity(0.9))
+                                    .flex()
+                                    .gap(px(1.))
+                                    .children(
+                                        ["K", "I", "R", "I", "N"]
+                                            .into_iter()
+                                            .map(|letter| div().child(letter)),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .h_full()
+                                    .child(menubar_style::render(self.menu_bar.clone())),
+                            ),
+                    ),
             )
             .child(self.banners(cx))
-            .child(div().flex_1().min_h_0().child(
-                if panel_hub::hub(cx).read(cx).views.is_empty() {
-                    self.welcome.clone().into_any_element()
-                } else {
-                    self.dock.clone().into_any_element()
-                },
-            ))
+            .child(div().flex_1().min_h_0().child(if showing_welcome {
+                self.welcome.clone().into_any_element()
+            } else {
+                self.dock.clone().into_any_element()
+            }))
             .child(
                 StatusBar::new()
                     .rounded_bl(gpui_kit::component::window_corner_radii(window, cx).bottom_left)
@@ -890,7 +781,7 @@ impl Render for Workspace {
                             let hub = panel_hub::hub(cx).read(cx);
                             hub.sources
                                 .last_active
-                                .get(&1)
+                                .get(&self.window_id)
                                 .and_then(|id| hub.contexts.get(id))
                                 .map(|context| {
                                     let address = match context.selection.byte_len() {
@@ -920,7 +811,7 @@ impl Render for Workspace {
                         let context = hub
                             .sources
                             .last_active
-                            .get(&1)
+                            .get(&self.window_id)
                             .and_then(|id| hub.contexts.get(id));
                         let mut activities: Vec<String> = hub.activity.values().cloned().collect();
                         if hub.classifications.values().any(|state| state.running) {
@@ -964,7 +855,7 @@ impl Render for Workspace {
             .child(self.render_palette(window, cx))
     }
 }
-fn reserve_panel_ids(value: &serde_json::Value) -> Result<(), &'static str> {
+pub(crate) fn reserve_panel_ids(value: &serde_json::Value) -> Result<(), &'static str> {
     fn visit(
         value: &serde_json::Value,
         ids: &mut std::collections::BTreeSet<u64>,
@@ -1008,15 +899,7 @@ fn reserve_panel_ids(value: &serde_json::Value) -> Result<(), &'static str> {
     }
     Ok(())
 }
-fn session_path() -> PathBuf {
-    let base = std::env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))
-        .unwrap_or_else(std::env::temp_dir);
-    base.join("kirin/workspace.json")
-}
-
-fn session_sources(value: &serde_json::Value) -> Vec<PathBuf> {
+pub(crate) fn session_sources(value: &serde_json::Value) -> Vec<PathBuf> {
     fn collect(value: &serde_json::Value, paths: &mut Vec<PathBuf>) {
         if value["panel_name"] == "kirin.program"
             && let Some(source) = value["info"]["panel"]["project"].as_str()
@@ -1096,7 +979,7 @@ fn main() {
                 panel_handle(cx.new(|cx| CompanionPanel::restore(&value, window, cx)))
             });
             for name in ["kirin.sample-program", "kirin.program"] {
-                register_panel(cx, name, |build, _, cx| {
+                register_panel(cx, name, |build, window, cx| {
                     if let Some(panel) = layout::reuse_panel(build.state(), cx) {
                         return panel;
                     }
@@ -1104,7 +987,8 @@ fn main() {
                         PanelInfo::Panel(value) => value.clone(),
                         _ => serde_json::Value::Null,
                     };
-                    match program_panel::ProgramPanel::prepare_restore(&value, cx) {
+                    let window = workspaces::id(window);
+                    match program_panel::ProgramPanel::prepare_restore(&value, window, cx) {
                         Ok((view, notes, source)) => panel_handle(cx.new(|cx| {
                             program_panel::ProgramPanel::restore(&value, view, notes, source, cx)
                         })),
@@ -1142,22 +1026,23 @@ fn main() {
                     panel
                 }))
             });
-            gpui_kit::open_window(
-                WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                        None,
-                        size(px(1200.), px(800.)),
-                        cx,
-                    ))),
-                    window_min_size: Some(size(px(400.), px(320.))),
-                    window_decorations: Some(WindowDecorations::Client),
-                    window_background: WindowBackgroundAppearance::Transparent,
-                    ..TitleBar::window_options()
-                },
-                cx,
-                |window, cx| cx.new(|cx| Workspace::new(window, cx)),
-            )
-            .expect("Could not open Kirin window");
+            let startup = workspaces::init(cx);
+            let mut windows = startup.windows.into_iter();
+            let first = workspaces::open(windows.next(), true, cx);
+            for state in windows {
+                workspaces::open(Some(state), false, cx);
+            }
+            if let (Some((title, message)), Some((_, workspace))) =
+                (startup.warning, workspaces::all(cx).into_iter().next())
+            {
+                workspace.update(cx, |workspace, cx| {
+                    workspace.warn("layout", title, message);
+                    cx.notify();
+                });
+            }
+            if first.is_none() {
+                cx.quit();
+            }
             cx.activate(true);
         });
 }

@@ -129,27 +129,7 @@ pub fn create_in(
     if embedded.is_none() {
         identity.primary_source = None;
     }
-    // Other files a raw import's regions read, chosen in the import wizard.
-    let others = program
-        .raw_image
-        .iter()
-        .flat_map(|raw| raw.other_sources())
-        .map(|id| {
-            let path = kirin_kuna::source::location(id)
-                .ok_or_else(|| format!("A region reads a file that is unavailable ({id})"))?;
-            let file = kirin_kuna::source::verified(&path, id, &cancel)
-                .map_err(|e| format!("{} changed: {e}", path.display()))?;
-            Ok((
-                SourceFile {
-                    id: id.to_owned(),
-                    name: file_name(&path),
-                    original_path: path.to_string_lossy().into_owned(),
-                    size: file.bytes.len() as u64,
-                },
-                file.bytes,
-            ))
-        })
-        .collect::<Result<Vec<_>, String>>()?;
+    let others = other_files(program, &cancel)?;
     let mut sources: Vec<(SourceFile, &[u8])> = embedded.into_iter().collect();
     sources.extend(
         others
@@ -160,13 +140,9 @@ pub fn create_in(
     let mut store = Store::create(&working, &sources, &[identity])
         .map_err(|e| format!("The project could not be created: {e}"))?;
     if let Some(raw) = &program.raw_image {
-        let value = serde_json::json!({ "settings": raw });
+        let raws = std::collections::BTreeMap::from([(program.image.clone(), raw.clone())]);
         store
-            .set_extension(
-                0,
-                RAW_IMPORT,
-                &kirin_project::ExtensionData { schema: 2, value },
-            )
+            .set_extension(0, RAW_IMPORT, &raw_data(&raws))
             .map_err(|e| e.to_string())?;
     }
     if let Some(member) = &program.member {
@@ -187,8 +163,56 @@ pub fn create_in(
     Knowledge::open_working(&working)
 }
 
-/// Extension holding a raw import's interpretation of its primary source.
+/// Extension holding each raw import's interpretation of its source, by
+/// image: `{"images": {image: settings}}`.
 const RAW_IMPORT: &str = "kirin.raw-import";
+const RAW_IMPORT_SCHEMA: u32 = 3;
+
+fn raw_data(raws: &std::collections::BTreeMap<String, RawImage>) -> kirin_project::ExtensionData {
+    kirin_project::ExtensionData {
+        schema: RAW_IMPORT_SCHEMA,
+        value: serde_json::json!({ "images": raws }),
+    }
+}
+fn raws_of(
+    extensions: &std::collections::BTreeMap<String, kirin_project::ExtensionData>,
+) -> Result<std::collections::BTreeMap<String, RawImage>, String> {
+    match extensions.get(RAW_IMPORT) {
+        Some(data) if data.schema != RAW_IMPORT_SCHEMA => Err(
+            "This project was saved by an older version of Kirin. Import the binary again.".into(),
+        ),
+        Some(data) => serde_json::from_value(data.value["images"].clone())
+            .map_err(|e| format!("The project's import settings are invalid: {e}")),
+        None => Ok(Default::default()),
+    }
+}
+
+/// Other files a raw import's regions read, chosen in the import wizard.
+fn other_files(
+    program: &Program,
+    cancel: &kirin_kuna::Cancellation,
+) -> Result<Vec<(SourceFile, kirin_domain::bytes::Bytes)>, String> {
+    program
+        .raw_image
+        .iter()
+        .flat_map(|raw| raw.other_sources())
+        .map(|id| {
+            let path = kirin_kuna::source::location(id)
+                .ok_or_else(|| format!("A region reads a file that is unavailable ({id})"))?;
+            let file = kirin_kuna::source::verified(&path, id, cancel)
+                .map_err(|e| format!("{} changed: {e}", path.display()))?;
+            Ok((
+                SourceFile {
+                    id: id.to_owned(),
+                    name: file_name(&path),
+                    original_path: path.to_string_lossy().into_owned(),
+                    size: file.bytes.len() as u64,
+                },
+                file.bytes,
+            ))
+        })
+        .collect()
+}
 /// Extension naming the static-library member each of the project's
 /// programs is, by image: `{"members": {image: selector}}`.
 const MEMBERS: &str = "kirin.members";
@@ -212,8 +236,8 @@ fn members_of(
 }
 
 /// Adds a program just imported from `source` to an open project: another
-/// member of a static library, usually. Its source is embedded unless the
-/// project holds it already.
+/// member of a static library, or any other file. Its source (and the files
+/// a raw import's regions read) are embedded unless the project holds them.
 pub fn add_program(
     knowledge: &Knowledge,
     program: &Program,
@@ -235,19 +259,32 @@ pub fn add_program(
         original_path: source.to_string_lossy().into_owned(),
         size: file.bytes.len() as u64,
     };
+    let others = other_files(program, &cancel)?;
     let mut store = Store::open(knowledge.project_path()).map_err(|e| e.to_string())?;
     let snapshot = store.snapshot().map_err(|e| e.to_string())?;
-    let mut members = members_of(&snapshot.extensions)?;
-    let extension = program.member.as_ref().map(|member| {
+    let mut extensions = Vec::new();
+    if let Some(member) = &program.member {
+        let mut members = members_of(&snapshot.extensions)?;
         members.insert(program.image.clone(), member.selector.clone());
-        members_data(&members)
-    });
+        extensions.push((MEMBERS, members_data(&members)));
+    }
+    if let Some(raw) = &program.raw_image {
+        let mut raws = raws_of(&snapshot.extensions)?;
+        raws.insert(program.image.clone(), raw.clone());
+        extensions.push((RAW_IMPORT, raw_data(&raws)));
+    }
+    let mut sources: Vec<(&SourceFile, &[u8])> = vec![(&embedded, &file.bytes[..])];
+    sources.extend(others.iter().map(|(file, bytes)| (file, &bytes[..])));
+    let extensions: Vec<(&str, &kirin_project::ExtensionData)> = extensions
+        .iter()
+        .map(|(name, data)| (*name, data))
+        .collect();
     store
         .add_image(
             knowledge.revision(),
             &image_identity(program, Some(source)),
-            Some((&embedded, &file.bytes)),
-            extension.as_ref().map(|data| (MEMBERS, data)),
+            &sources,
+            &extensions,
         )
         .map_err(|e| format!("The program could not be added to the project: {e}"))?;
     drop(store);
@@ -259,6 +296,8 @@ pub fn add_program(
 #[derive(Clone, Debug)]
 pub struct ProjectProgram {
     pub image: String,
+    /// What to call it: its member name, else its file's name.
+    pub name: String,
     /// A path holding its source's bytes for the engine: the original file
     /// when it is unchanged, else an unpacked copy.
     pub source: PathBuf,
@@ -317,13 +356,7 @@ pub fn open_in(dirs: &Directories, file: &Path) -> Result<Opened, String> {
                 locate(&store, &snapshot.sources, &source.id, &dirs.unpacked)?,
             );
         }
-        let raw = match snapshot.extensions.get(RAW_IMPORT) {
-            Some(data) => Some(
-                serde_json::from_value::<RawImage>(data.value["settings"].clone())
-                    .map_err(|e| format!("The project's import settings are invalid: {e}"))?,
-            ),
-            None => None,
-        };
+        let raws = raws_of(&snapshot.extensions)?;
         let programs = snapshot
             .images
             .iter()
@@ -333,14 +366,19 @@ pub fn open_in(dirs: &Directories, file: &Path) -> Result<Opened, String> {
                     .as_ref()
                     .ok_or("The project has no embedded source file")?;
                 let member = members.get(&image.id).cloned();
+                let name = member.clone().unwrap_or_else(|| {
+                    Path::new(&image.original_path)
+                        .file_name()
+                        .map_or_else(|| "program".into(), |n| n.to_string_lossy().into_owned())
+                });
                 Ok(ProjectProgram {
                     image: image.id.clone(),
+                    name,
                     source: located
                         .get(primary)
                         .cloned()
                         .ok_or("The project is missing a program's source")?,
-                    // A raw interpretation belongs to the program that is no member.
-                    raw: raw.clone().filter(|_| member.is_none()),
+                    raw: raws.get(&image.id).cloned(),
                     member,
                 })
             })
@@ -685,5 +723,50 @@ mod tests {
         assert_eq!(mapped.memory[0].bytes.as_ref(), b"CONT");
         discard(&opened.knowledge);
         assert!(add_source(&opened.knowledge, &dir.0.join("missing")).is_err());
+    }
+
+    #[test]
+    fn a_project_keeps_each_added_programs_own_import_settings() {
+        let dir = scratch();
+        let dirs = Directories {
+            working: dir.0.join("state/kirin/working"),
+            unpacked: dir.0.join("cache/kirin/sources"),
+        };
+        let first_path = dir.0.join("tool");
+        let first = imported(&first_path);
+        let created = create_in(&dirs, &first, Some(&first_path)).unwrap();
+        let raw_path = dir.0.join("firmware.bin");
+        let mut raw = imported(&raw_path);
+        let settings = RawImage {
+            target: "x86:LE:64:default".into(),
+            isa: None,
+            base: 0x8000,
+            entry: 0x8000,
+            block_name: "ram".into(),
+            writable: false,
+            source_identity: raw.image.clone(),
+            regions: Vec::new(),
+        };
+        raw.image = format!("raw:{}", raw.image);
+        raw.raw_image = Some(settings.clone());
+        let added = add_program(&created, &raw, &raw_path).unwrap();
+        assert!(added.revision() > created.revision());
+        let file = with_extension(&dir.0.join("mixed"));
+        save(&added, &file).unwrap();
+        discard(&added);
+        let opened = open_in(&dirs, &file).unwrap();
+        let programs: Vec<_> = opened
+            .programs
+            .iter()
+            .map(|p| (p.image.clone(), p.raw.clone()))
+            .collect();
+        assert_eq!(
+            programs,
+            [
+                (first.image.clone(), None),
+                (raw.image.clone(), Some(settings))
+            ]
+        );
+        discard(&opened.knowledge);
     }
 }

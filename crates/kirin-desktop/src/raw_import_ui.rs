@@ -25,7 +25,7 @@ impl Workspace {
             let _ = this.update_in(cx, |this, window, cx| match result {
                 Ok(Ok(Some(paths))) => {
                     if let Some(path) = paths.into_iter().next() {
-                        this.raw_import_form(path, false, window, cx);
+                        this.begin_import(path, true, window, cx);
                     }
                 }
                 Ok(Ok(None)) => {}

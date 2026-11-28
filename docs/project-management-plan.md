@@ -148,3 +148,22 @@ filter, Select none, two members imported, all eleven imported, Save As,
 quit and restore (`target/ui/ar/`, `target/ui/ar2/`). Not yet: adding
 members to an open project later, and cross-member navigation (a call to
 another member's export lands in External symbols).
+
+## One project per window (2026-11-28)
+
+Done. Each main window holds at most one project. Import binary in a window
+with a project asks Add to it or New window; added files (any format,
+archive members, raw images) become more programs of that project, with raw
+settings stored per image (`kirin.raw-import` schema 3). Open project and
+recent projects use the window unless it is occupied, else a new window; a
+project or file open already is shown where it is. New window, Close window
+(and the title bar's ×, which used to skip the unsaved prompt) close the
+window's project first; the last window quits. The session saves every
+window (`workspace.json` version 2; older files reset to the default
+layout with a notice). Verified in fakeland with `target/debug/kirin`
+(`target/ui/mw/`): old layout notice, project opened from recent, new
+window, reopening an open project from another window, CLI import asking
+Add/New window both ways, `true` added to the sysprof project, saved and
+restored, closing a modified non-last window (Don't save) and the last
+window's quit prompt. Not yet: raising another window is up to the
+compositor (fakeland ignores it, so a toast says where the project is).

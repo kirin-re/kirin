@@ -1395,7 +1395,8 @@ impl Render for CompanionPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let hub = panel_hub::hub(cx);
         let hub = hub.read(cx);
-        self.state.refresh(&hub.sources, &hub.contexts, 1);
+        self.state
+            .refresh(&hub.sources, &hub.contexts, crate::workspaces::id(window));
         // The references table scrolls itself; the details view scrolls as a page.
         let table_tab = self.role == Companion::Context && self.references_tab;
         let mut content = div()

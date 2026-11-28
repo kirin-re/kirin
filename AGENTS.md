@@ -106,7 +106,8 @@ workspace-layout, preferences and recent-file JSON are not the project database.
 Structured extension payloads can live inside SQLite.
 
 Projects are saved explicitly (`docs/project-management-plan.md`). Import binary
-(`kirin.import`, Ctrl+I) makes an untitled project; Open project
+(`kirin.import`, Ctrl+I) makes an untitled project, or adds to the window's
+project (see one project per window below); Open project
 (`kirin.open-project`, Ctrl+O) opens a file; Save / Save As / Close project and
 Quit act on it, asking Save / Don't save / Cancel when it changed. Each open
 project edits a private working copy under `$XDG_STATE_HOME/kirin/working`
@@ -131,18 +132,36 @@ import's regions read). Remapping an object's region to another file excludes
 that range from native analysis, like any other remapping.
 Desktop project state (file, saved revision, modified) is `knowledge_ui::State`
 keyed by image; `project_ui.rs` holds the commands and prompts. Session restore
-reopens saved projects only. The old hidden per-binary projects under
+reopens saved projects only (an untitled project's window comes back empty). The old hidden per-binary projects under
 `$XDG_DATA_HOME/kirin/projects` are ignored: never read, move or delete them.
 Leftover working copies (after a crash) are not yet offered for recovery.
 
-A project may hold several programs: the members of a static library. The
-store's `images` keep insertion order (`ORDER BY rowid`); `project::open`
-returns `Opened::programs` (each with source, raw settings or `member`
-selector, from the `kirin.members` extension) and `project::add_program`
-adds one. The desktop's `hub.knowledge` is `knowledge_ui::Projects`: one
-`State` found by any of its images (`State::images`, per-image `sources`);
-closing a project closes every view of all its programs, and their tabs read
-"project › member".
+A project may hold several programs: the members of a static library, or
+any files added to it. The store's `images` keep insertion order (`ORDER BY
+rowid`); `project::open` returns `Opened::programs` (each with name, source,
+raw settings from `kirin.raw-import` and `member` selector from
+`kirin.members`, both keyed by image) and `project::add_program` adds one,
+embedding its source and the files its raw regions read. The desktop's
+`hub.knowledge` is `knowledge_ui::Projects`: one `State` found by any of its
+images (`State::images`, per-image `sources` and `names`); closing a project
+closes every view of all its programs, and their tabs read "project › member".
+
+One project per main window, as VS Code holds one folder per window
+(`workspaces.rs`). `State::window` is the window's id (`workspaces::id`,
+the `WindowId` of `navigation::Sources`; program views register under the
+window the dock placed them in, so never hard-code a window). Import binary
+in a window with a project asks Add to it or New window
+(`import_target.rs`; `Workspace::import_into` carries the choice through the
+raw and archive wizards). Open project uses the window unless it is occupied,
+then a new one; a project or file open already is shown where it is, with a
+toast in the asking window, since compositors may refuse to raise another.
+New window (Ctrl+Shift+N) and Close window (Ctrl+Shift+W, also the title
+bar's ×) exist; closing a window asks about its unsaved project, and closing
+the last one quits. The session (`workspace.json`, version 2) lists every
+window's size and dock layout; an older single-window file is replaced by
+the default layout with a notice. Recent files are app-wide too. Events on
+the shared `PanelHub` (`RevealProgram`, `ViewsClosed`) are handled only by
+the workspace of the window they concern.
 
 Preserve these distinctions:
 
@@ -301,7 +320,8 @@ calls only on x86; elsewhere it gap-walks into extents spanning many functions, 
 Kirin's own analysis (below) treats raw extents as guesses.
 
 Raw import settings are persisted in the project's SQLite extension
-`kirin.raw-import`; the bytes are the project's primary source. Opening a saved
+`kirin.raw-import` (schema 3: settings by image, so a project can mix raw and
+other files; older schemas are refused); the bytes are that program's source. Opening a saved
 raw project reruns the import from those settings when the cache is gone. Failed function discovery
 can leave the raw bytes mapped for inspection. Strings come from Kuna's strings
 command on the container; pointers are typed by a relocation-free scan.

@@ -84,7 +84,12 @@ impl ProgramPanel {
         };
         // Only the active view supplies priority; a pinned view cannot keep
         // replacing the user's navigation hint during unrelated redraws.
-        let active = hub.read(cx).sources.last_active.get(&1).copied();
+        let active = hub
+            .read(cx)
+            .sources
+            .last_active
+            .get(&crate::workspaces::id(window))
+            .copied();
         let priority = (active == Some(self.id))
             .then(|| {
                 self.view

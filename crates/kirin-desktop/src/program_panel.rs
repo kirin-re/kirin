@@ -127,6 +127,9 @@ pub fn init(cx: &mut App) {
 
 pub struct ProgramPanel {
     pub(super) id: u64,
+    /// The main window showing the view (`workspaces::id`), once the dock
+    /// has placed it; it registers there.
+    pub(super) window: Option<u64>,
     /// Saved signatures spelled for headings, by project revision.
     saved_signatures: Option<(u64, std::rc::Rc<std::collections::BTreeMap<u64, String>>)>,
     pub(super) selection_anchor: Option<(u64, u64)>,
@@ -214,6 +217,7 @@ impl ProgramPanel {
             .detach();
         let panel = Self {
             id: kirin_application::identity::allocate(),
+            window: None,
             saved_signatures: None,
             selection_anchor: None,
             row_drag: None,
@@ -291,6 +295,7 @@ impl ProgramPanel {
     /// view already did) and restores the cached analysis.
     pub fn prepare_restore(
         value: &serde_json::Value,
+        window: u64,
         cx: &mut App,
     ) -> Result<(ProgramView, Vec<String>, Option<std::path::PathBuf>), String> {
         let (program, notes, source) = match value["image"].as_str() {
@@ -330,6 +335,7 @@ impl ProgramPanel {
                             name,
                             opened.knowledge,
                             Some(file.clone()),
+                            window,
                             cx,
                         );
                         (source, true)
@@ -381,6 +387,10 @@ impl ProgramPanel {
         self.publish_context(active, active, cx);
     }
     fn publish_context(&self, active: bool, claim_selection: bool, cx: &mut Context<Self>) {
+        // Not placed in a window yet: nothing to register under.
+        let Some(window) = self.window else {
+            return;
+        };
         let hub = panel_hub::hub(cx);
         let weak = cx.entity().downgrade();
         hub.update(cx, |hub, cx| {
@@ -389,10 +399,10 @@ impl ProgramPanel {
                 context.selection != selection
                     || context.program.revision != self.view.program.revision
             });
-            let newly_active = active && hub.sources.last_active.get(&1) != Some(&self.id);
+            let newly_active = active && hub.sources.last_active.get(&window) != Some(&self.id);
             let owner_changed =
                 claim_selection && hub.selection_owners.insert(self.id, self.id) != Some(self.id);
-            hub.sources.programs.insert(self.id, 1);
+            hub.sources.programs.insert(self.id, window);
             hub.views.insert(self.id, weak);
             hub.contexts.insert(
                 self.id,
@@ -403,14 +413,14 @@ impl ProgramPanel {
                     selection,
                 },
             );
-            if active || !hub.sources.last_active.contains_key(&1) {
+            if active || !hub.sources.last_active.contains_key(&window) {
                 hub.sources.activate_program(self.id);
             }
             if changed || newly_active || owner_changed {
                 cx.notify();
             }
         });
-        crate::knowledge_ui::ensure(self.view.program.clone(), self.source.clone(), cx);
+        crate::knowledge_ui::ensure(self.view.program.clone(), self.source.clone(), window, cx);
     }
     /// Where the sticky function heading goes, as CSS `position: sticky`
     /// would put it: the heading row of the function at the top of the
@@ -939,12 +949,14 @@ impl BasePanel for ProgramPanel {
     fn on_added_to(
         &mut self,
         _: WeakEntity<gpui_kit::component::dock::TabGroup>,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.window = Some(crate::workspaces::id(window));
         self.publish(false, cx);
     }
-    fn set_active(&mut self, active: bool, _: &mut Window, cx: &mut Context<Self>) {
+    fn set_active(&mut self, active: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.window = Some(crate::workspaces::id(window));
         self.publish_context(active, false, cx);
     }
     fn on_removed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1023,6 +1035,7 @@ impl Panel for ProgramPanel {
 impl Render for ProgramPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.track_device_scale(window.scale_factor());
+        self.window = Some(crate::workspaces::id(window));
         self.refresh_decoding(window, cx);
         self.publish(false, cx);
         let selected = self.selected_address();

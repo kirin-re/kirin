@@ -330,25 +330,26 @@ impl Store {
         tx.commit()?;
         Ok(next)
     }
-    /// Adds a program to the project in one step: its image, the file it
-    /// reads when the project does not hold it yet, and an extension
-    /// payload describing it. Adding an image already present is refused.
+    /// Adds a program to the project in one step: its image, the files it
+    /// reads that the project does not hold yet, and extension payloads
+    /// describing it. Adding an image already present is refused.
     pub fn add_image(
         &mut self,
         expected: u64,
         image: &ImageIdentity,
-        source: Option<(&SourceFile, &[u8])>,
-        extension: Option<(&str, &ExtensionData)>,
+        added: &[(&SourceFile, &[u8])],
+        extensions: &[(&str, &ExtensionData)],
     ) -> Result<u64> {
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (revision, cursor) = meta(&tx)?;
         check_revision(revision, expected)?;
-        if let Some((source, bytes)) = source
-            && !sources(&tx)?.iter().any(|s| s.id == source.id)
-        {
-            insert_source(&tx, source, bytes)?;
+        let held = sources(&tx)?;
+        for (source, bytes) in added {
+            if !held.iter().any(|s| s.id == source.id) {
+                insert_source(&tx, source, bytes)?;
+            }
         }
         tx.execute(
             "INSERT INTO images VALUES(?1,?2,?3,?4,?5,?6,?7)",
@@ -362,7 +363,7 @@ impl Store {
                 image.primary_source
             ],
         )?;
-        if let Some((namespace, data)) = extension {
+        for (namespace, data) in extensions {
             let payload =
                 serde_json::to_string(&data.value).map_err(|e| Error::Invalid(e.to_string()))?;
             tx.execute("INSERT INTO extension_data VALUES(?1,?2,?3) ON CONFLICT(namespace) DO UPDATE SET schema_version=excluded.schema_version,payload=excluded.payload",params![namespace,data.schema,payload])?;
