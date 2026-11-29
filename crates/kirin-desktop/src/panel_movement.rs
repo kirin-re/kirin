@@ -73,7 +73,7 @@ impl Workspace {
                             "Context".into()
                         }
                     }
-                    "kirin.pseudocode" => "Decompiler".into(),
+                    "kirin.decompiler" => "Decompiler".into(),
                     "kirin.welcome" => "Welcome".into(),
                     _ => value["title"]
                         .as_str()

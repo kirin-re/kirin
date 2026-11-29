@@ -962,7 +962,7 @@ fn main() {
                 };
                 panel_handle(cx.new(|cx| welcome_panel::WelcomePanel::new(id, cx)))
             });
-            register_panel(cx, "kirin.pseudocode", |build, window, cx| {
+            register_panel(cx, "kirin.decompiler", |build, window, cx| {
                 if let Some(panel) = layout::reuse_panel(build.state(), cx) {
                     return panel;
                 }

@@ -646,10 +646,10 @@ impl BasePanel for DecompilerPanel {
         self.edit_state.is_none()
     }
     fn panel_name(&self) -> &'static str {
-        "kirin.pseudocode"
+        "kirin.decompiler"
     }
     fn dump(&self, _: &App) -> PanelState {
-        let mut state = PanelState::new("kirin.pseudocode");
+        let mut state = PanelState::new("kirin.decompiler");
         state.info = PanelInfo::panel(serde_json::json!({
             "version": 1,
             "id": self.id,

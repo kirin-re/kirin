@@ -466,7 +466,7 @@ impl Workspace {
                 self.save(cx);
             }
             "kirin.restore-layout" => self.restore_previous_layout(window, cx),
-            "kirin.pseudocode" => {
+            "kirin.decompiler" => {
                 let binding = panel_hub::hub(cx)
                     .read(cx)
                     .sources

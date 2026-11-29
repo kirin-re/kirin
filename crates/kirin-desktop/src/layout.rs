@@ -39,7 +39,7 @@ impl Workspace {
                                 has_context = true;
                                 2
                             }
-                            ("kirin.pseudocode", _) => {
+                            ("kirin.decompiler", _) => {
                                 decompiler.get_or_insert(id);
                                 2
                             }

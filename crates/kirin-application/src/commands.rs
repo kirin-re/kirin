@@ -44,7 +44,7 @@ pub const MENUS: &[Menu] = &[
         commands: &[
             "kirin.inventory",
             "kirin.context",
-            "kirin.pseudocode",
+            "kirin.decompiler",
             "kirin.memory-blocks",
             "kirin.types",
             "kirin.strings",
@@ -518,7 +518,7 @@ pub fn builtins() -> Registry {
             Some("previous-layout"),
         ),
         (
-            "kirin.pseudocode",
+            "kirin.decompiler",
             "Open Decompiler",
             "Decompile the selection in a separate panel linked to its source",
             None,
@@ -634,9 +634,9 @@ pub fn builtins() -> Registry {
             [320., 240.],
         ),
         (
-            "kirin.pseudocode",
+            "kirin.decompiler",
             "Decompiler",
-            "kirin.pseudocode",
+            "kirin.decompiler",
             "center",
             [280., 200.],
         ),
@@ -658,7 +658,7 @@ pub fn builtins() -> Registry {
                 minimum_size,
                 default_placement: placement.into(),
                 state_version: 1,
-                binding_modes: if type_id == "kirin.companion" || type_id == "kirin.pseudocode" {
+                binding_modes: if type_id == "kirin.companion" || type_id == "kirin.decompiler" {
                     vec!["linked".into(), "unlinked".into()]
                 } else {
                     vec![]
