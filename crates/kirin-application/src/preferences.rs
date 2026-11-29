@@ -12,6 +12,32 @@ pub struct Preferences {
     pub linear_arrows: bool,
     pub engine_memory: EngineMemory,
     pub background_engines: BackgroundEngines,
+    pub analysis_memory: AnalysisMemory,
+}
+/// How much memory Kirin's own analysis may hold before background
+/// decoding pauses (`decode::background::Allowance`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", tag = "mode", content = "gib")]
+pub enum AnalysisMemory {
+    #[default]
+    Automatic,
+    /// At most this many GiB.
+    Limit(f64),
+    Unlimited,
+}
+impl AnalysisMemory {
+    pub fn allowance(self) -> crate::decode::background::Allowance {
+        use crate::decode::background::Allowance;
+        match self {
+            Self::Automatic => Allowance::Automatic,
+            Self::Limit(gib) => Allowance::Limit((gib.max(0.5) * (1u64 << 30) as f64) as u64),
+            Self::Unlimited => Allowance::Unlimited,
+        }
+    }
+}
+/// Kirin's automatic analysis allowance on this machine, in bytes.
+pub fn automatic_analysis_memory() -> Option<u64> {
+    crate::decode::background::automatic_allowance()
 }
 /// How many analysis engines decode in the background at once.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,6 +88,7 @@ impl Default for Preferences {
             linear_arrows: true,
             engine_memory: EngineMemory::Automatic,
             background_engines: BackgroundEngines::Automatic,
+            analysis_memory: AnalysisMemory::Automatic,
         }
     }
 }
@@ -77,6 +104,7 @@ pub fn engine_ceiling() -> usize {
 pub fn apply(preferences: &Preferences) {
     kirin_kuna::set_memory_policy(preferences.engine_memory.policy());
     kirin_kuna::set_engine_count(preferences.background_engines.count());
+    crate::decode::background::set_allowance(preferences.analysis_memory.allowance());
 }
 pub fn path() -> PathBuf {
     std::env::var_os("XDG_CONFIG_HOME")

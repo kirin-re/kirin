@@ -14,8 +14,11 @@ struct Queue {
     initialized: bool,
     excluded: BTreeSet<u64>,
     ranges: Vec<ClassifiedRange>,
-    instruction_budget: usize,
+    /// Paused because analysis reached its memory allowance.
     budget_pause: bool,
+    /// Memory when the user last resumed past the allowance: analysis
+    /// goes on from there by another step.
+    resumed: Option<kirin_kuna::Memory>,
     pending: BTreeSet<u64>,
     attempted: BTreeSet<u64>,
     priority: Option<u64>,
@@ -80,7 +83,7 @@ impl BackgroundAnalysis {
     pub fn toggle_pause(&self) {
         let mut q = self.queue.lock().unwrap();
         if q.budget_pause {
-            q.instruction_budget = q.instruction_budget.saturating_add(1_000_000);
+            q.resumed = Some(kirin_kuna::memory_now());
             q.budget_pause = false;
         }
         q.paused = !q.paused;
@@ -271,7 +274,6 @@ impl BackgroundAnalysis {
                     q.excluded.insert(address);
                 }
                 q.initialized = true;
-                q.instruction_budget = baseline.instructions.len().saturating_add(1_000_000);
             }
         }
         let batch_started = Instant::now();
@@ -309,10 +311,24 @@ impl BackgroundAnalysis {
         }
         {
             let mut q = self.queue.lock().unwrap();
-            if baseline.instructions.len() >= q.instruction_budget && !q.pending.is_empty() {
-                q.paused = true;
-                q.budget_pause = true;
-                notes.push("Automatic analysis paused at its instruction budget to bound memory. Resume from the status bar to analyze another million instructions.".into());
+            if !q.pending.is_empty() && !q.paused {
+                let memory = kirin_kuna::memory_now();
+                if over_allowance(allowance(), memory, q.resumed) {
+                    q.paused = true;
+                    q.budget_pause = true;
+                    let gib = |bytes: Option<u64>| {
+                        bytes.map_or("?".into(), |bytes| {
+                            format!("{:.1}", bytes as f64 / (1u64 << 30) as f64)
+                        })
+                    };
+                    notes.push(format!(
+                        "Automatic analysis paused to keep memory free: Kirin holds {} GiB and \
+                         {} GiB of memory is available. Resume from the status bar to go on, \
+                         or change Analysis memory in Preferences → Analysis.",
+                        gib(memory.resident),
+                        gib(memory.available)
+                    ));
+                }
             }
         }
         let mut session = self.session.lock().unwrap();
@@ -648,9 +664,97 @@ fn job_range(
     (function..end, group)
 }
 
+/// How much memory Kirin's own analysis may hold: background decoding
+/// pauses beyond it, so a large binary uses the machine without running
+/// it out of memory.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Allowance {
+    /// Kirin up to 60% of the machine's memory, while a tenth of it (at
+    /// least 1 GiB) stays available to the engines and everything else.
+    #[default]
+    Automatic,
+    /// Kirin up to this many bytes, with the same reserve.
+    Limit(u64),
+    Unlimited,
+}
+static ALLOWANCE: std::sync::RwLock<Allowance> = std::sync::RwLock::new(Allowance::Automatic);
+/// Applies from the next batch on.
+pub fn set_allowance(allowance: Allowance) {
+    *ALLOWANCE.write().unwrap() = allowance;
+}
+fn allowance() -> Allowance {
+    *ALLOWANCE.read().unwrap()
+}
+/// Kirin's automatic allowance on this machine, in bytes, for display.
+pub fn automatic_allowance() -> Option<u64> {
+    kirin_kuna::memory_now().total.map(|total| total / 10 * 6)
+}
+/// Whether analysis holding `memory` is past `allowance`. After the user
+/// resumed past it (`resumed`), it goes on for another step (a twentieth
+/// of the machine, at least 1 GiB) beyond the memory then.
+fn over_allowance(
+    allowance: Allowance,
+    memory: kirin_kuna::Memory,
+    resumed: Option<kirin_kuna::Memory>,
+) -> bool {
+    const GIB: u64 = 1 << 30;
+    let total = memory.total.unwrap_or(0);
+    let step = (total / 20).max(GIB);
+    let (cap, reserve) = match allowance {
+        Allowance::Unlimited => return false,
+        Allowance::Automatic => (total / 10 * 6, (total / 10).max(GIB)),
+        Allowance::Limit(bytes) => (bytes, (total / 10).max(GIB)),
+    };
+    let (cap, reserve) = match resumed {
+        Some(resumed) => (
+            cap.max(resumed.resident.unwrap_or(0)).saturating_add(step),
+            reserve
+                .min(resumed.available.unwrap_or(u64::MAX))
+                .saturating_sub(step)
+                .max(GIB / 2),
+        ),
+        None => (cap, reserve),
+    };
+    // A platform that reports nothing is never paused for it.
+    memory
+        .resident
+        .is_some_and(|resident| cap > 0 && resident > cap)
+        || memory
+            .available
+            .is_some_and(|available| available < reserve)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn memory_allowance_pauses_before_the_machine_runs_short() {
+        const GIB: u64 = 1 << 30;
+        let at = |resident: u64, available: u64| kirin_kuna::Memory {
+            resident: Some(resident * GIB),
+            available: Some(available * GIB),
+            total: Some(32 * GIB),
+        };
+        // Automatic: Kirin up to 60% (19.2 GiB), 3.2 GiB kept available.
+        assert!(!over_allowance(Allowance::Automatic, at(8, 16), None));
+        assert!(over_allowance(Allowance::Automatic, at(20, 10), None));
+        assert!(over_allowance(Allowance::Automatic, at(4, 3), None));
+        assert!(over_allowance(Allowance::Limit(4 * GIB), at(5, 16), None));
+        assert!(!over_allowance(Allowance::Unlimited, at(31, 0), None));
+        // Resuming goes on by a step (1.6 GiB here) from where it stood.
+        let resumed = Some(at(20, 10));
+        assert!(!over_allowance(Allowance::Automatic, at(21, 9), resumed));
+        assert!(over_allowance(Allowance::Automatic, at(22, 8), resumed));
+        let resumed = Some(at(4, 3));
+        assert!(!over_allowance(Allowance::Automatic, at(5, 2), resumed));
+        assert!(over_allowance(Allowance::Automatic, at(5, 1), resumed));
+        // Nothing reported, nothing paused.
+        assert!(!over_allowance(
+            Allowance::Automatic,
+            kirin_kuna::Memory::default(),
+            None
+        ));
+    }
     #[test]
     fn budget_resume_is_shared_but_reopened_sessions_have_independent_cancellation() {
         let original = BackgroundAnalysis::default();
@@ -659,12 +763,11 @@ mod tests {
             let mut q = original.queue.lock().unwrap();
             q.paused = true;
             q.budget_pause = true;
-            q.instruction_budget = 1_000_000;
         }
         assert!(second_view.progress().budget_paused);
         second_view.toggle_pause();
         assert!(!original.progress().paused);
-        assert_eq!(original.queue.lock().unwrap().instruction_budget, 2_000_000);
+        assert!(original.queue.lock().unwrap().resumed.is_some());
         original.cancel();
         let reopened = BackgroundAnalysis::default();
         assert!(second_view.is_cancelled());

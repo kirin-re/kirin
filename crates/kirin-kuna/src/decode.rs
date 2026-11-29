@@ -519,6 +519,7 @@ fn window_args(
     isa: Option<&str>,
 ) -> Vec<OsString> {
     let limit = (range.end - range.start).to_string();
+    // `with_range` rewrites the range (third) and both limits.
     [
         OsString::from("raw-pcode"),
         engine.path.clone().into_os_string(),
@@ -579,16 +580,94 @@ fn run_window(
     program: &Program,
     requested: &Range<u64>,
 ) -> Result<(std::sync::Arc<Window>, usize)> {
-    let output = process::run_output_with_priority(
+    let listing = run_listing(executable, args, cancel, verified, requested.clone())?;
+    let window = convert_window(listing, program, requested.clone());
+    let size = window.size();
+    Ok((std::sync::Arc::new(window), size))
+}
+
+/// The output of one linear decode run. Dense code can print more than
+/// the runner keeps (a 64 KiB window of QEMU's x86-64 code prints over
+/// 64 MB of p-code), so a run that overflows is read again in halves,
+/// the second from where the first stopped at its end: the same listing,
+/// in two runs.
+fn run_listing(
+    executable: &Path,
+    args: &[&OsStr],
+    cancel: &Cancellation,
+    verified: bool,
+    range: Range<u64>,
+) -> Result<wire::Disassembly> {
+    let output = match process::run_output_with_priority(
         executable,
         args,
         cancel,
         Duration::from_secs(if verified { 2 } else { 120 }),
         verified,
-    )?;
-    let window = convert_window(decode_listing(output)?, program, requested.clone());
-    let size = window.size();
-    Ok((std::sync::Arc::new(window), size))
+    ) {
+        Err(Error::Engine(message))
+            if message == process::OUTPUT_OVERFLOW && range.end - range.start >= 2 * MIN_SPLIT =>
+        {
+            return split_listing(executable, args, cancel, verified, range);
+        }
+        output => output?,
+    };
+    decode_listing(output)
+}
+
+/// Halves no shorter than this; a shorter run that overflows fails.
+const MIN_SPLIT: u64 = 1024;
+
+fn split_listing(
+    executable: &Path,
+    args: &[&OsStr],
+    cancel: &Cancellation,
+    verified: bool,
+    range: Range<u64>,
+) -> Result<wire::Disassembly> {
+    let middle = range.start + (range.end - range.start) / 2;
+    let run = |range: Range<u64>| {
+        let args = with_range(args, &range);
+        let args: Vec<&OsStr> = args.iter().map(OsString::as_os_str).collect();
+        run_listing(executable, &args, cancel, verified, range)
+    };
+    let mut first = run(range.start..middle)?;
+    let end = first
+        .instructions
+        .last()
+        .map_or(range.start, |i| i.address + i.size);
+    // The first half stops at its end, before an instruction that crosses
+    // it, or where the whole run would have stopped too.
+    let resume = match &first.error {
+        Some(error) if error.address == end && error.message.contains("crosses the requested") => {
+            Some(error.address)
+        }
+        None if end >= middle => Some(end),
+        _ => None,
+    };
+    let Some(resume) = resume.filter(|resume| *resume < range.end) else {
+        return Ok(first);
+    };
+    let second = run(resume..range.end)?;
+    first.instructions.extend(second.instructions);
+    first.notes.extend(second.notes);
+    first.error = second.error;
+    first.stop_reason = second.stop_reason;
+    first.truncated = second.truncated;
+    Ok(first)
+}
+
+/// `args` of a linear decode (`window_args`) for `range` instead.
+fn with_range(args: &[&OsStr], range: &Range<u64>) -> Vec<OsString> {
+    let length = (range.end - range.start).to_string();
+    let mut out: Vec<OsString> = args.iter().map(|arg| arg.to_os_string()).collect();
+    out[2] = format!("0x{:x}-0x{:x}", range.start, range.end).into();
+    for (index, arg) in args.iter().enumerate() {
+        if (*arg == "--count" || *arg == "--bytes") && index + 1 < out.len() {
+            out[index + 1] = length.clone().into();
+        }
+    }
+    out
 }
 
 /// The instructions of one linear decode from `requested.start`, as far as
@@ -2048,6 +2127,39 @@ impl DecodeSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn split_windows_rewrite_their_range_and_limits() {
+        let args = [
+            "raw-pcode",
+            "input.elf",
+            "0x1000-0x11000",
+            "--count",
+            "65536",
+            "--bytes",
+            "65536",
+            "--json",
+            "--isa",
+            "thumb",
+        ]
+        .map(OsStr::new);
+        let split = with_range(&args, &(0x1000..0x9000));
+        assert_eq!(
+            split,
+            [
+                "raw-pcode",
+                "input.elf",
+                "0x1000-0x9000",
+                "--count",
+                "32768",
+                "--bytes",
+                "32768",
+                "--json",
+                "--isa",
+                "thumb",
+            ]
+            .map(OsString::from)
+        );
+    }
     #[test]
     fn reachable_code_follows_fallthrough_and_jumps_but_not_past_stops() {
         use flow::Flow;

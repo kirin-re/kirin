@@ -570,16 +570,31 @@ analysis consumes them in job order, so results never depend on timing.
   as Go's marker words among the code), the first resume past that point
   reads the rest of the job's window in one 64 KiB run instead of 4 KiB
   steps (not on 32-bit ARM). One dockerd job had taken 12 runs, 2 s.
-- Measure throughput as the time background takes to reach its
-  instruction budget (`background_seconds` in `analysis_benchmark`'s
-  output, with `paused`), not as functions decoded in a fixed time: the
-  budget caps those counts, so comparisons by count understate
-  differences. On dockerd (warm cache, 14 GB cap), the first million
-  instructions take 11-14 s at ~4.5 cores, against 20-35 s for parallel
-  windows of the whole decode container. Bash background 8.7 s to 2.9 s,
-  with byte-identical analysis.
-- A 64 KiB x86-64 window prints ~48 MB of JSON, near the runner's 64 MB
-  output limit.
+- Background decoding pauses only for memory (`decode::background::
+  Allowance`, Preferences → Analysis → Analysis memory): Automatic lets
+  Kirin hold 60% of the machine while a tenth of it (at least 1 GiB) stays
+  available; Custom sets Kirin's share; No limit never pauses. Resuming
+  from the status bar goes on a twentieth of the machine further each time
+  (`over_allowance`). It replaced a fixed budget of a million instructions
+  per session, which stopped dockerd near 14k functions on any machine.
+  Kirin holds roughly 0.85 KB per decoded instruction.
+- Measure throughput as the time to decode a fixed amount (instructions
+  or a whole binary: `background_seconds` in `analysis_benchmark`'s
+  output, `idle` when complete), not as functions decoded in a fixed time
+  when something else caps the count. On dockerd (warm cache, 14 GB cap),
+  the first million instructions took 11-14 s at ~4.5 cores, against
+  20-35 s for parallel windows of the whole decode container; in 60 s it
+  decodes 56.6k of 109k functions (4.2M instructions, 3.6 GB peak). QEMU
+  (`qemu-system-mips64el`, 14 MB) completes in 15 s. Bash background 8.7 s
+  to 2.9 s, with byte-identical analysis.
+- A 64 KiB x86-64 window prints ~48 MB of JSON; dense code prints more
+  than the runner's 64 MB output limit (`OUTPUT_LIMIT`; QEMU's
+  `qemu-system-mips64el`: 81 MB). Such a run is read again in halves
+  (`decode::split_listing`), the second resuming at the instruction that
+  crossed the first's end, which gives the same listing (checked). Before,
+  every such job failed and decoding stalled at one function per batch
+  (QEMU: 5.9k of 28.8k functions, then ~1 a second; now all of it in
+  15 s). A 256 MiB limit measured no faster, so it stays.
 
 Decoding runs (`raw-pcode`, `disassemble --as code`) pass `--mode fast`
 plus `--option listing off --option fast_funcdisc off`

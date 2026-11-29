@@ -38,7 +38,7 @@ pub fn render(
                 format!("Analysis idle, {} deferred", progress.failed)
             }
         } else if progress.budget_paused {
-            "Analysis paused (limit)".into()
+            "Analysis paused (memory)".into()
         } else if progress.total == 0 && !progress.paused {
             "Preparing analysis".into()
         } else {
@@ -56,7 +56,7 @@ pub fn render(
     });
     let description = progress.map(|progress| {
         if progress.budget_paused {
-            format!("Analysis paused to limit memory: {} / {} functions. Resume to analyze another million instructions.", progress.completed, progress.total)
+            format!("Analysis paused to keep memory free: {} / {} functions. Resume to go on, or change Analysis memory in Preferences → Analysis.", progress.completed, progress.total)
         } else if progress.stopped {
             "Analysis stopped. See analysis notes for details.".into()
         } else if idle {
@@ -127,7 +127,7 @@ pub fn render(
                             IconName::Pause
                         })
                         .tooltip(if progress.budget_paused {
-                            "Resume another million instructions"
+                            "Resume past the memory limit"
                         } else if progress.paused {
                             "Resume analysis"
                         } else {

@@ -24,6 +24,8 @@ impl Cancellation {
     }
 }
 const OUTPUT_LIMIT: u64 = 64 * 1024 * 1024;
+/// The error of a run whose output passed `OUTPUT_LIMIT`.
+pub(crate) const OUTPUT_OVERFLOW: &str = "Kuna output exceeded the query limit";
 fn drain(mut stream: impl Read, overflow: Arc<AtomicBool>) -> std::io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     stream
@@ -114,6 +116,26 @@ fn available_memory() -> Option<u64> {
     let mut system = sysinfo::System::new();
     system.refresh_memory();
     Some(system.available_memory()).filter(|&bytes| bytes > 0)
+}
+/// This process's resident memory and the system's available and total
+/// memory, in bytes, where the platform reports them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Memory {
+    pub resident: Option<u64>,
+    pub available: Option<u64>,
+    pub total: Option<u64>,
+}
+/// Reads [`Memory`] now.
+pub fn memory_now() -> Memory {
+    let mut system = sysinfo::System::new();
+    system.refresh_memory();
+    let mut watch = MemoryWatch::new(std::process::id());
+    watch.sampled = Instant::now() - MemoryWatch::INTERVAL;
+    Memory {
+        resident: watch.resident(),
+        available: Some(system.available_memory()).filter(|&bytes| bytes > 0),
+        total: Some(system.total_memory()).filter(|&bytes| bytes > 0),
+    }
 }
 /// Samples one process's resident memory on any supported platform.
 pub(crate) struct MemoryWatch {
@@ -532,7 +554,7 @@ fn run_permitted(
             break Err(if cancel.is_cancelled() {
                 Error::Cancelled
             } else if overflow.load(Ordering::Relaxed) {
-                Error::Engine("Kuna output exceeded the query limit".into())
+                Error::Engine(OUTPUT_OVERFLOW.into())
             } else {
                 Error::Engine("Kuna query timed out".into())
             });
@@ -568,7 +590,7 @@ fn run_permitted(
     }
     drop(permit);
     if overflow.load(Ordering::Relaxed) {
-        return Err(Error::Engine("Kuna output exceeded the query limit".into()));
+        return Err(Error::Engine(OUTPUT_OVERFLOW.into()));
     }
     Ok(std::process::Output {
         status,

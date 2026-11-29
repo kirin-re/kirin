@@ -21,8 +21,8 @@ pub mod source;
 mod wire;
 use kirin_domain::program::{Function, Program};
 pub use process::{
-    Cancellation, EngineCount, MINIMUM_LIMIT, MemoryPolicy, automatic_limit,
-    background_parallelism, engine_ceiling, set_engine_count, set_memory_policy,
+    Cancellation, EngineCount, MINIMUM_LIMIT, Memory, MemoryPolicy, automatic_limit,
+    background_parallelism, engine_ceiling, memory_now, set_engine_count, set_memory_policy,
 };
 use std::{
     ffi::OsStr,

@@ -364,7 +364,7 @@ fn decompiler_page(cx: &App) -> SettingPage {
     use kirin_application::preferences::EngineMemory;
     let automatic = kirin_kuna_limit_text();
     let mode = values(cx).engine_memory;
-    let mut group = SettingGroup::new().title("Memory").item(
+    let mut group = SettingGroup::new().title("Engine memory").item(
         SettingItem::new(
             "Memory limit",
             SettingField::dropdown(
@@ -444,6 +444,90 @@ fn decompiler_page(cx: &App) -> SettingPage {
         .description("Applies to analysis and decompilation started from now on.")
         .group(group)
         .group(engines_group(cx))
+        .group(analysis_memory_group(cx))
+}
+
+/// How much memory Kirin's own analysis may hold before background
+/// decoding pauses.
+fn analysis_memory_group(cx: &App) -> SettingGroup {
+    use kirin_application::preferences::AnalysisMemory;
+    let automatic = kirin_application::preferences::automatic_analysis_memory()
+        .map_or("60% of memory".into(), |bytes| {
+            format!("{:.1} GiB", bytes as f64 / (1u64 << 30) as f64)
+        });
+    let mode = values(cx).analysis_memory;
+    let mut group = SettingGroup::new().title("Kirin memory").item(
+        SettingItem::new(
+            "Analysis memory",
+            SettingField::dropdown(
+                vec![
+                    (
+                        "automatic".into(),
+                        format!("Automatic (up to {automatic})").into(),
+                    ),
+                    ("custom".into(), "Custom".into()),
+                    ("unlimited".into(), "No limit".into()),
+                ],
+                |cx| {
+                    match values(cx).analysis_memory {
+                        AnalysisMemory::Automatic => "automatic",
+                        AnalysisMemory::Limit(_) => "custom",
+                        AnalysisMemory::Unlimited => "unlimited",
+                    }
+                    .into()
+                },
+                |mode, cx| {
+                    update(cx, |values| {
+                        values.analysis_memory = match mode.as_ref() {
+                            "custom" => AnalysisMemory::Limit(match values.analysis_memory {
+                                AnalysisMemory::Limit(gib) => gib,
+                                _ => 8.,
+                            }),
+                            "unlimited" => AnalysisMemory::Unlimited,
+                            _ => AnalysisMemory::Automatic,
+                        }
+                    })
+                },
+            )
+            .default_value("automatic"),
+        )
+        .description(
+            "Memory Kirin may hold for decoded code before background analysis pauses. \
+             It also pauses while less than a tenth of the machine's memory is free. \
+             Resuming from the status bar goes on past it.",
+        ),
+    );
+    if let AnalysisMemory::Limit(_) = mode {
+        group = group.item(SettingItem::new(
+            "Limit (GiB)",
+            SettingField::number_input(
+                gpui_kit::component::setting::NumberFieldOptions {
+                    min: 0.5,
+                    max: 4096.,
+                    step: 1.,
+                },
+                |cx| match values(cx).analysis_memory {
+                    AnalysisMemory::Limit(gib) => gib,
+                    _ => 8.,
+                },
+                |gib, cx| {
+                    update(cx, |values| {
+                        values.analysis_memory = AnalysisMemory::Limit(gib.max(0.5))
+                    })
+                },
+            )
+            .default_value(8.),
+        ));
+    }
+    if mode == AnalysisMemory::Unlimited {
+        group = group.item(SettingItem::render(|_, _, cx| {
+            div().text_sm().text_color(cx.theme().warning).child(
+                "Without a limit, analysing a large binary can exhaust memory and close other \
+                 applications.",
+            )
+        }));
+    }
+    group
 }
 
 /// How many engines decode in the background at once.
