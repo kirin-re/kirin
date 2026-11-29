@@ -325,17 +325,30 @@ impl Kuna {
             None => load_object(&input, &source, member)?,
         };
         let engine = container::input(&input, &program, cancel)?;
-        let inventory = self.query::<wire::Inventory>(
-            &[
-                OsStr::new("functions"),
-                engine.path.as_os_str(),
-                OsStr::new("--json"),
-            ]
-            .into_iter()
-            .chain(engine.args())
-            .collect::<Vec<_>>(),
-            cancel,
-        );
+        // Discovery walks on parallel lanes inside the engine, with the
+        // serial inventory byte for byte: typst (30 MB of Rust) 7.5 s to
+        // 3.1 s; where the engine declines (Go's pclntab, most ELFs it
+        // reads from metadata) it costs ~0.1 s. Lanes take memory; one run
+        // the watchdog stops goes again on one.
+        let inventory = |jobs: &str| {
+            self.query::<wire::Inventory>(
+                &[
+                    OsStr::new("functions"),
+                    engine.path.as_os_str(),
+                    OsStr::new("--json"),
+                    OsStr::new("--jobs"),
+                    OsStr::new(jobs),
+                ]
+                .into_iter()
+                .chain(engine.args())
+                .collect::<Vec<_>>(),
+                cancel,
+            )
+        };
+        let inventory = match inventory("auto") {
+            Err(Error::Memory { .. }) => inventory("1"),
+            result => result,
+        };
         let mut notes = Vec::new();
         // Nothing names a function: hand-written code without function
         // symbols (an assembly file's labels are untyped). The program still

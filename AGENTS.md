@@ -286,6 +286,13 @@ live tests.
   (`net/http.(*conn).serve`), where Go names are mostly not identifiers.
   Now a dockerd decompile spends 0.2-0.5 s in the engine and 0.1-0.25 s in
   Kirin; the first one in a session also starts the server (~3 s).
+- Import (the "Importing" banner) is mostly Kuna's function inventory
+  (`kuna functions`, 70-90% of it). It runs with `--jobs auto` (parallel
+  discovery lanes, the serial inventory byte for byte; serial again if the
+  watchdog stops it): typst (30 MB Rust) imports in 3.8 s instead of 9.4 s.
+  Go and metadata-driven inventories do not use the lanes. Kirin's own
+  share on dockerd is ~1.5 s: hashing 0.4, load and entry decode 0.5,
+  inference 0.3, the first cache write 0.4.
 - Background known-function decoding is bounded, cancellable, fair and supports
   pause/resume. Large functions may be deferred; do not remove budgets to make a
   fixture appear complete. A job joins touching functions up to 64 KiB; one
