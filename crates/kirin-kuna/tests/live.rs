@@ -836,7 +836,7 @@ fn archive_members_load_in_the_engine_layout_with_relocated_bytes() {
 /// function (later labels may name data), and its external is placed.
 #[test]
 #[ignore = "requires the pinned Kuna executable and an x86 assembler (cc)"]
-fn object_without_function_symbols_opens_with_labels_only() {
+fn object_without_function_symbols_decodes_its_first_label() {
     let unique = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -864,36 +864,27 @@ fn object_without_function_symbols_opens_with_labels_only() {
     let analysis = Kuna::discover()
         .analyze_initial(&object, &Cancellation::default())
         .unwrap();
-    // Nothing says either label is a function or code: both stay labels,
-    // and nothing is decoded until the user disassembles.
+    // Nothing says either label is a function: both stay labels. The code
+    // section's first label is code, decoded along its flow into no
+    // function; the later one, a string, is not reached.
     let program = &analysis.program;
     assert!(program.functions.is_empty());
-    assert!(program.instructions.is_empty());
     let labels: Vec<_> = program
         .labels
         .iter()
         .map(|(address, name)| (*address, name.as_str()))
         .collect();
     assert_eq!(labels, [(0x400000, "code"), (0x400012, "message")]);
-    // Disassembling at `code` decodes what its flow reaches and makes no
-    // function. Relocated code names its data by absolute address, as a raw
-    // image's, and its call reaches the external where Kirin placed it.
-    assert!(program.relocatable);
-    let mut program = program.clone();
-    program.seeds.insert(0x400000, None);
-    let session =
-        kirin_kuna::DecodeSession::new(&object, &program, &Cancellation::default()).unwrap();
-    let end = program.mapped_end(0x400000, true).unwrap();
-    session
-        .decode_seed(&mut program, 0x400000..end, &Cancellation::default())
-        .unwrap();
-    assert!(program.functions.is_empty());
+    assert_eq!(program.instructions.first().unwrap().address, 0x400000);
     let last = program.instructions.last().unwrap();
     assert_eq!(
         last.address + last.bytes.len() as u64,
         0x400012,
         "only code"
     );
+    // Relocated code names its data by absolute address, as a raw image's,
+    // and its call reaches the external where Kirin placed it.
+    assert!(program.relocatable);
     assert!(program.instructions.iter().any(|i| {
         i.memory_references.iter().any(|r| {
             r.address == 0x400012 && r.kind == kirin_domain::program::ReferenceKind::Address

@@ -21,7 +21,8 @@ gpui_kit::assets::icon_assets!(
         SquareArrowRightEnter,
         SquareArrowRightExit,
         Variable,
-        Quote
+        Quote,
+        Tag
     ]
 );
 

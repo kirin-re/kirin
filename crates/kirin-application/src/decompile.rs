@@ -180,6 +180,75 @@ pub fn inputs(program: &Program, function: u64) -> Option<Inputs> {
         })
 }
 
+/// What decides a preview's text, as [`inputs`] does a function's.
+pub fn preview_inputs(program: &Program, run: &std::ops::Range<u64>) -> Inputs {
+    Inputs {
+        image: program.image.clone(),
+        address_space: program.address_space.clone(),
+        function: run.start,
+        isa: kirin_kuna::isa::at(program, run.start),
+        exclusions: program.analysis_exclusions.clone(),
+    }
+}
+
+/// The code a read-only preview decompiles at `address`, outside every
+/// function: the run of decoded instructions holding it, when the run
+/// starts where code is known to begin (a seed, or a label: the first label
+/// of an object's code section is decoded from at load). A label reached
+/// only partway through other code starts no run, so it is not previewed:
+/// the engine would print a fragment as a function.
+pub fn preview(
+    program: &Program,
+    knowledge: Option<&crate::knowledge::Knowledge>,
+    address: u64,
+) -> Option<std::ops::Range<u64>> {
+    /// Runs longer than this are not walked to find their start.
+    const LIMIT: usize = 65_536;
+    if program.function_at(address).is_some() {
+        return None;
+    }
+    let instructions = &program.instructions;
+    let mut index = instructions
+        .partition_point(|i| i.address <= address)
+        .checked_sub(1)?;
+    let end_of =
+        |i: &kirin_domain::program::Instruction| i.address.saturating_add(i.bytes.len() as u64);
+    if address >= end_of(&instructions[index]) {
+        return None;
+    }
+    let contiguous = |before: &kirin_domain::program::Instruction,
+                      after: &kirin_domain::program::Instruction| {
+        end_of(before) == after.address && program.function_at(after.address).is_none()
+    };
+    let mut steps = 0;
+    while index > 0
+        && contiguous(&instructions[index - 1], &instructions[index])
+        && program
+            .function_at(instructions[index - 1].address)
+            .is_none()
+    {
+        index -= 1;
+        steps += 1;
+        if steps > LIMIT {
+            return None;
+        }
+    }
+    let start = instructions[index].address;
+    if !program.seeds.contains_key(&start)
+        && crate::symbols::label(program, knowledge, start).is_none()
+    {
+        return None;
+    }
+    let mut last = index;
+    while last + 1 < instructions.len()
+        && contiguous(&instructions[last], &instructions[last + 1])
+        && last - index < LIMIT
+    {
+        last += 1;
+    }
+    Some(start..end_of(&instructions[last]))
+}
+
 /// Carries a result to `revision` of a program with the same [`inputs`].
 pub fn rebase(result: &mut DecompilerOutput, revision: u64) {
     result.revision = revision;
@@ -749,6 +818,33 @@ impl DecompileRequest {
         result.identifiers.bindings = Some(calls::resolve(&result, program, |_| None).bindings);
         result.identifiers.references = Some(references::resolve(&result, program, None));
         Ok(result)
+    }
+
+    /// Decompiles the code `run` (see [`preview`]) as if a function began
+    /// there, for reading only: the program is unchanged and nothing is
+    /// saved, but the user's names and comments show as they would.
+    pub fn run_preview(
+        &self,
+        source: &Path,
+        program: &Program,
+        run: std::ops::Range<u64>,
+        knowledge: Option<&crate::knowledge::Knowledge>,
+    ) -> Result<Decompilation, String> {
+        let mut program = program.clone();
+        let index = program.functions.partition_point(|f| f.start < run.start);
+        program.functions.insert(
+            index,
+            kirin_domain::program::Function {
+                name: crate::symbols::label(&program, knowledge, run.start)
+                    .map_or_else(|| format!("sub_{:x}", run.start), str::to_owned),
+                start: run.start,
+                end: run.end,
+                blocks: vec![],
+                isa: program.seeds.get(&run.start).cloned().flatten(),
+                noreturn: false,
+            },
+        );
+        self.run_with_knowledge(source, &program, run.start, knowledge)
     }
 
     pub fn run_with_knowledge(
@@ -1618,6 +1714,35 @@ pub fn function_for_address(
 mod engine_error_tests {
     use super::*;
     use kirin_domain::program::sample;
+    #[test]
+    fn previews_code_outside_functions_from_where_it_starts() {
+        let mut program = sample();
+        // The first function's code, with no function: a run of contiguous
+        // instructions.
+        let main = program.functions.remove(0);
+        let run: Vec<_> = program
+            .instructions
+            .iter()
+            .filter(|i| main.start <= i.address && i.address < main.end)
+            .map(|i| (i.address, i.bytes.len() as u64))
+            .collect();
+        let end = run.last().map(|(a, n)| a + n).unwrap();
+        let inner = run[2].0;
+        // Nothing says where it begins: no preview.
+        assert_eq!(preview(&program, None, inner), None);
+        // A label at its start does; a label inside it does not.
+        program.labels.insert(inner, "loop".into());
+        assert_eq!(preview(&program, None, inner), None);
+        program.labels.insert(main.start, "code".into());
+        assert_eq!(preview(&program, None, inner), Some(main.start..end));
+        // So does a seed.
+        program.labels.remove(&main.start);
+        program.seeds.insert(main.start, None);
+        assert_eq!(preview(&program, None, main.start), Some(main.start..end));
+        // Inside a function, or off code, there is nothing to preview.
+        assert_eq!(preview(&sample(), None, main.start), None);
+        assert_eq!(preview(&program, None, 0x2000), None);
+    }
     #[test]
     fn running_out_of_memory_is_explained() {
         let program = sample();

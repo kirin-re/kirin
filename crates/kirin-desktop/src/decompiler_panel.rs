@@ -100,6 +100,9 @@ pub struct DecompilerPanel {
     zoom: f32,
     /// What type-name completion in declaration drafts reads.
     type_scope: type_completion::Shared,
+    /// The code outside every function shown read-only, when the result
+    /// is a preview (`decompile::preview`) rather than a function's.
+    preview: Option<std::ops::Range<u64>>,
 }
 impl DecompilerPanel {
     pub fn tab_label(&self) -> String {
@@ -249,6 +252,7 @@ impl DecompilerPanel {
             suggested: Default::default(),
             zoom: 1.,
             type_scope,
+            preview: None,
             fields: vec![],
             edit_state: None,
             edit_error: None,
@@ -438,6 +442,15 @@ impl DecompilerPanel {
             )
             .map(|entry| (c.program.image.clone(), c.program.revision, entry))
         });
+        // Code outside every function is previewed from where it starts.
+        let preview = context.as_ref().filter(|_| key.is_none()).and_then(|c| {
+            kirin_application::decompile::preview(&c.program, knowledge.as_deref(), c.address())
+        });
+        let key = key.or_else(|| {
+            let c = context.as_ref()?;
+            let run = preview.as_ref()?;
+            Some((c.program.image.clone(), c.program.revision, run.start))
+        });
         // Without a function, what the selection is decides the message,
         // which changes as analysis decodes it.
         let empty = key
@@ -447,15 +460,20 @@ impl DecompilerPanel {
             && self.annotation_revision == annotation_revision
             && !retry
             && (empty.is_none() || self.status == empty)
+            && self.preview.as_ref().map(|run| run.start) == preview.as_ref().map(|run| run.start)
         {
             return;
         }
-        let inputs = context
-            .as_ref()
-            .zip(key.as_ref())
-            .and_then(|(c, (_, _, entry))| {
-                kirin_application::decompile::inputs(&c.program, *entry)
-            });
+        let inputs =
+            context
+                .as_ref()
+                .zip(key.as_ref())
+                .and_then(|(c, (_, _, entry))| match &preview {
+                    Some(run) => Some(kirin_application::decompile::preview_inputs(
+                        &c.program, run,
+                    )),
+                    None => kirin_application::decompile::inputs(&c.program, *entry),
+                });
         // Only the revision moved, as background analysis does elsewhere in
         // the program: keep the result (or the pending one) and carry it to
         // the new revision, so it stays current and its references followable.
@@ -463,6 +481,7 @@ impl DecompilerPanel {
             && self.annotation_revision == annotation_revision
             && inputs.is_some()
             && inputs == self.inputs
+            && self.preview.is_some() == preview.is_some()
             && let (Some(old), Some(new)) = (&self.key, &key)
             && old.0 == new.0
             && old.2 == new.2
@@ -478,6 +497,7 @@ impl DecompilerPanel {
             return;
         }
         self.inputs = inputs;
+        self.preview = preview.clone();
         self.key = key.clone();
         self.annotation_revision = annotation_revision;
         self.generation += 1;
@@ -524,7 +544,17 @@ impl DecompilerPanel {
         self.pending = Some(request.clone());
         let generation = self.generation;
         let work = cx.background_executor().spawn(async move {
-            request.run_with_knowledge(&source, &context.program, function, knowledge.as_deref())
+            match preview {
+                Some(run) => {
+                    request.run_preview(&source, &context.program, run, knowledge.as_deref())
+                }
+                None => request.run_with_knowledge(
+                    &source,
+                    &context.program,
+                    function,
+                    knowledge.as_deref(),
+                ),
+            }
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = work.await;
@@ -585,7 +615,10 @@ impl DecompilerPanel {
                                 .as_ref()
                                 .map(|context| context.program.as_ref()),
                         );
-                        publish_signature(&result, cx);
+                        // A preview's prototype heads no function.
+                        if this.preview.is_none() {
+                            publish_signature(&result, cx);
+                        }
                         this.type_scope.borrow_mut().show(
                             this.state
                                 .retained
@@ -613,6 +646,10 @@ impl DecompilerPanel {
         let (_, _, address) = self.key.as_ref()?;
         let function = context.program.function_at(*address)?;
         Some(function.name.clone())
+    }
+    /// The text may be edited: a current function's, not a preview's.
+    fn editable(&self) -> bool {
+        self.is_current() && self.preview.is_none()
     }
     fn is_current(&self) -> bool {
         self.valid
@@ -995,6 +1032,7 @@ impl Render for DecompilerPanel {
                             .tooltip("Add or edit statement comment")
                             .disabled(
                                 !current
+                                    || self.preview.is_some()
                                     || !source_available
                                     || self.edit_state.is_some()
                                     || matches!(self.state.binding, Binding::Pinned { .. })
@@ -1133,6 +1171,18 @@ impl Render for DecompilerPanel {
                 cx,
             ));
         }
+        if self.preview.is_some() && self.result.is_some() {
+            body = body.child(panel_state::notice(
+                format!(
+                    "Preview: this code isn't assigned a function. Create a function at its start{} to edit it.",
+                    crate::keybindings::first_text("kirin.create-function", cx)
+                        .map_or_else(String::new, |key| format!(" ({key})"))
+                ),
+                Tone::Neutral,
+                false,
+                cx,
+            ));
+        }
         if self.edit_state.is_none() {
             let refreshing = self.pending.is_some();
             match (&self.status, self.result.is_some()) {
@@ -1241,7 +1291,11 @@ impl Render for DecompilerPanel {
                                     menu
                                 }
                             })
-                            .readonly(self.saving || (!current && self.edit_state.is_none()))
+                            .readonly(
+                                self.saving
+                                    || (!(current && self.preview.is_none())
+                                        && self.edit_state.is_none()),
+                            )
                             .appearance(false)
                             .bordered(false)
                             .h_full(),

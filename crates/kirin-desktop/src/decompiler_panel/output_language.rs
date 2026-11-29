@@ -31,7 +31,8 @@ impl DecompilerPanel {
             .ghost()
             .label(label)
             .child(Icon::new(IconName::ChevronDown).size_3())
-            .disabled(!ready || self.saving || self.edit_state.is_some())
+            // A choice is saved per function; a preview has none.
+            .disabled(!ready || self.saving || self.edit_state.is_some() || self.preview.is_some())
             .tooltip(if chosen.is_some() {
                 "Output language chosen for this function"
             } else {

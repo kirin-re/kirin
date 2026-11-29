@@ -31,11 +31,11 @@ const GROUPS: [(Category, &str); 4] = [
 const SYMBOLS: [(Category, &str); 4] = [
     (Category::Imports, "Imports"),
     (Category::Exports, "Exports"),
-    (Category::Functions, "Functions"),
+    (Category::Code, "Code"),
     (Category::Data, "Data"),
 ];
 /// A symbol row's icon and colour, Ghidra-style: imports and exports are
-/// marked wherever they are listed, including among Functions. Colours come
+/// marked wherever they are listed, including among Code. Colours come
 /// from the theme's base palette, whose hues stay distinct in every theme
 /// (syntax colours often coincide, such as keyword and function).
 fn symbol_icon(
@@ -49,6 +49,7 @@ fn symbol_icon(
         Symbol::Function => (I::SquareFunction, theme.blue),
         Symbol::Data => (I::Variable, theme.cyan),
         Symbol::String => (I::Quote, theme.green),
+        Symbol::Label => (I::Tag, theme.yellow),
     }
 }
 
@@ -883,7 +884,7 @@ impl CompanionPanel {
                                 .into_any_element();
                         }
                         let renamable = !source_closed
-                            && matches!(row.category, Category::Functions | Category::Data);
+                            && matches!(row.category, Category::Code | Category::Data);
                         let category = row.category;
                         let rename_view = weak.clone();
                         let button = Button::new(("inventory", index))

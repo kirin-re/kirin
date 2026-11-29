@@ -320,10 +320,12 @@ KiB boundary plus 4 KiB), 0x10 apart, without bytes. Kuna lists an ELF
 object's externals as functions; a COFF object's it places silently, in
 symbol table order, so Kirin assigns those itself (`Layout::unlisted_externals`).
 When the engine discovers no functions (hand-written assembly: only
-untyped labels), the object still opens with no functions and nothing
-decoded: its labels stay plain labels (a label may name data, such as a
-string passed to `printf`) and its externals are placed as unlisted ones.
-The user disassembles (C) and creates functions (P), which take the
+untyped labels), the object still opens with no functions: its labels
+stay plain labels and its externals are placed as unlisted ones. The first
+label of each executable section is decoded along its flow at load, as a
+seed is (`Decoding::Seed`, into no function); later labels may name data,
+such as a string passed to `printf`, and decode only if flow reaches them
+or the user disassembles there (C). Functions the user creates (P) take the
 loader label at their start as their name (`knowledge::functions::apply`).
 Every named symbol is kept as a plain label (`Program::labels`, the loader's;
 functions' own names are dropped from it): `symbols::label` (the user's,
@@ -378,8 +380,13 @@ root; `function_complete` waits for it), and a seed outside every function
 (`decode::seed_job`, `DecodeSession::decode_seed`, `Decoding::Seed`)
 whose code belongs to no function. Its calls still name functions and a raw
 image's crawl still goes on after it; free seeds bound raw extents like
-function starts. The decompiler says "Not in a function" there, naming the
-create-function key. This works on every program, not only raw images. `Program::seeds` records
+function starts. The decompiler previews such code read-only
+(`decompile::preview`, `DecompileRequest::run_preview`): the run of
+contiguous code outside functions holding the cursor, when it starts at a
+seed or a label, decompiled against a copy of the program with a temporary
+function there. Nothing is saved; editing, comments, the language menu and
+the heading prototype are off, and a notice names the create-function key.
+Code a run does not start at a seed or label shows "Not in a function". This works on every program, not only raw images. `Program::seeds` records
 the seeds a baseline grew from: one the project no longer has (undo, or a
 project closed unsaved) rebuilds the baseline from a fresh analysis
 (`OpenRequest::reanalyze`, `decode_ui::rebuild`) with a later revision. Raw
@@ -474,7 +481,7 @@ across architectures; ARM specifics live in `kirin-kuna/src/isa.rs`.
 Benchmarks: `target/benchmarks/arch/` (`gen.py` corpus, `build.sh` for nine
 targets with clang + rust-lld, `run.py BENCH TAG` scoring ELF, raw and regions
 imports against symbols/objdump, `table.py NEW OLD`), and
-`target/benchmarks/vexide/score.py`. At `ANALYSIS_VERSION` 14 and 15 (raw images
+`target/benchmarks/vexide/score.py`. At `ANALYSIS_VERSION` 14 to 16 (raw images
 seeded only by their entry, without engine discovery) every corpus (nine
 targets; ELF, raw and regions imports) finds 163/163 functions with 0-1
 spurious; x86 raw instruction coverage is 97% (bytes between
@@ -732,10 +739,10 @@ ARM and Thumb stay distinguishable.
 - The Inventory (named Explorer before 2026-11-28; `Companion::Inventory`,
   `kirin.inventory`, saved role `inventory`, still reading `explorer`) has
   top-level groups Symbols, Annotations, Types and Memory regions. Symbols
-  is one virtualized list holding subgroups Imports, Exports, Functions and
+  is one virtualized list holding subgroups Imports, Exports, Code and
   Data: their headers are rows (`Item::Header`), the current one pinned by
   `SubgroupSticky`, a list decoration; the Symbols header counts distinct
-    symbol addresses (stubs and exports also appear under Functions/Data),
+    symbol addresses (stubs and exports also appear under Code/Data),
     collapsed or not; collapsing from the pinned copy
   scrolls that header back to the top. Subgroups open and close in the same
   motion as groups: their rows share one height, so the first rows that fit
@@ -746,7 +753,11 @@ ARM and Thumb stay distinguishable.
   its layouts before and after, with its content laid out open and clipped.
   The scrollbar gutter follows the computed layout, never a measurement.
   Symbol rows carry a coloured icon by kind (`inventory::Symbol`):
-  function, data or string. Imports and exports have no icon of their own,
+  function, data, string or label. Code lists functions and the labels in
+  executable memory (the loader's and the user's names on addresses that
+  start no function or data item), in address order; labels elsewhere are
+  listed under Data. Icons must be registered in `desktop/assets.rs`
+  (`icon_assets!`), or they draw nothing. Imports and exports have no icon of their own,
   at the user's request, so linked functions and data stay distinct (a
   stub is a function, a slot data). Imports and exports
   are loader facts (`Program::linkage`, read in `kirin-kuna/src/linkage.rs`:

@@ -292,9 +292,9 @@ impl Kuna {
         let mut notes = Vec::new();
         // Nothing names a function: hand-written code without function
         // symbols (an assembly file's labels are untyped). The program still
-        // opens, its symbols as plain labels and nothing decoded, since a
-        // label may name data as well as code; analysis grows from where the
-        // user disassembles.
+        // opens with its symbols as plain labels and no functions, and only
+        // the first label of each code section is decoded (below): a later
+        // label may name data as well as code.
         let mut unknown = false;
         let inventory = match inventory {
             Ok(inventory) => inventory,
@@ -393,6 +393,35 @@ impl Kuna {
             }
             None => false,
         };
+        // A code section starts with code: decode along the flow from its
+        // first label, as a seed does, into no function. Calls name
+        // functions in the background; later labels decode only if reached.
+        if unknown {
+            let starts: Vec<_> = program
+                .regions
+                .iter()
+                .filter(|region| region.executable)
+                .filter_map(|region| {
+                    let end = region.end()?;
+                    let (start, _) = program.labels.range(region.start..end).next()?;
+                    Some(*start..end.min(start.saturating_add(64 * 1024)))
+                })
+                .collect();
+            for range in starts {
+                match self.decode_range_mut(
+                    &input,
+                    &mut program,
+                    range,
+                    cancel,
+                    false,
+                    decode::Decoding::Seed,
+                ) {
+                    Ok(more) => notes.extend(more.notes),
+                    Err(Error::Cancelled) => return Err(Error::Cancelled),
+                    Err(error) => notes.push(format!("Label decoding unavailable: {error}")),
+                }
+            }
+        }
         for region in program
             .regions
             .iter()

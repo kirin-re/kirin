@@ -5,13 +5,14 @@ use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Category {
-    Functions,
+    /// Functions and the labels in executable memory.
+    Code,
     Data,
     Annotations,
     Regions,
     /// User types; a row's `address` is its type identity, not an address.
     Types,
-    /// Inventory's parent group of Functions, Imports, Exports and Data; it
+    /// Inventory's parent group of Imports, Exports, Code and Data; it
     /// has no rows of its own.
     Symbols,
     Imports,
@@ -24,6 +25,8 @@ pub enum Symbol {
     Function,
     Data,
     String,
+    /// A name on an address that is not a function or data item.
+    Label,
 }
 
 pub fn visible_indices(rows: &[Row], collapsed: &BTreeSet<Category>) -> Vec<usize> {
@@ -174,65 +177,141 @@ pub fn rows_with_knowledge(
             })
             .collect(),
     );
-    section(
-        Category::Functions,
-        "Functions",
+    // Labels: the user's names and the loader's symbols on addresses that
+    // are not a function's start or a data item, which list their names.
+    let executable = |address: u64| {
         program
-            .functions
+            .regions
             .iter()
-            .filter(|f| {
-                matches(
-                    crate::symbols::user_name(program, knowledge, f.start).unwrap_or(&f.name),
-                    &f.name,
-                    f.start,
-                )
-            })
-            .map(|f| Row {
-                symbol: Some(Symbol::Function),
-                aside: None,
-                function: true,
-                category: Category::Functions,
-                label: crate::symbols::user_name(program, knowledge, f.start)
-                    .unwrap_or(&f.name)
-                    .to_owned(),
-                detail: format!("0x{:x}–0x{:x}, analysis name {}", f.start, f.end, f.name),
-                address: Some(f.start),
-                length: f.end.saturating_sub(f.start),
-            })
-            .collect(),
+            .any(|region| region.executable && region.contains(address))
+    };
+    let mut labels: std::collections::BTreeMap<u64, &str> = program
+        .labels
+        .iter()
+        .map(|(address, name)| (*address, name.as_str()))
+        .collect();
+    if let Some(knowledge) = knowledge {
+        for (location, property, value) in knowledge.annotations(program) {
+            if property == crate::knowledge::Property::Name && !value.is_empty() {
+                labels.insert(location.virtual_address, value);
+            }
+        }
+    }
+    labels.retain(|address, _| {
+        !function_ends.contains_key(address)
+            && program
+                .data
+                .binary_search_by_key(address, |data| data.address)
+                .is_err()
+    });
+    let label_row = |category: Category, address: u64, name: &str| {
+        let length = program
+            .instructions
+            .binary_search_by_key(&address, |i| i.address)
+            .map_or(1, |index| program.instructions[index].bytes.len() as u64);
+        let detail = match program.function_at(address) {
+            Some(function) => format!(
+                "Label at 0x{address:x} in {}",
+                crate::symbols::name(program, knowledge, function.start).unwrap_or(&function.name)
+            ),
+            None => format!("Label at 0x{address:x}"),
+        };
+        Row {
+            symbol: Some(Symbol::Label),
+            aside: None,
+            function: false,
+            category,
+            label: name.to_owned(),
+            detail,
+            address: Some(address),
+            length: length.max(1),
+        }
+    };
+    let mut code: Vec<(u64, Row)> = program
+        .functions
+        .iter()
+        .filter(|f| {
+            matches(
+                crate::symbols::user_name(program, knowledge, f.start).unwrap_or(&f.name),
+                &f.name,
+                f.start,
+            )
+        })
+        .map(|f| {
+            (
+                f.start,
+                Row {
+                    symbol: Some(Symbol::Function),
+                    aside: None,
+                    function: true,
+                    category: Category::Code,
+                    label: crate::symbols::user_name(program, knowledge, f.start)
+                        .unwrap_or(&f.name)
+                        .to_owned(),
+                    detail: format!("0x{:x}–0x{:x}, analysis name {}", f.start, f.end, f.name),
+                    address: Some(f.start),
+                    length: f.end.saturating_sub(f.start),
+                },
+            )
+        })
+        .collect();
+    let mut data_labels = Vec::new();
+    for (address, name) in &labels {
+        if !matches(name, "", *address) {
+            continue;
+        }
+        if executable(*address) {
+            code.push((*address, label_row(Category::Code, *address, name)));
+        } else {
+            data_labels.push((*address, label_row(Category::Data, *address, name)));
+        }
+    }
+    code.sort_by_key(|(address, row)| (*address, !row.function));
+    section(
+        Category::Code,
+        "Code",
+        code.into_iter().map(|(_, row)| row).collect(),
     );
+    let mut data: Vec<(u64, Row)> = program
+        .data
+        .iter()
+        .filter(|d| {
+            matches(
+                crate::symbols::label(program, knowledge, d.address).unwrap_or(&d.label),
+                &d.display,
+                d.address,
+            ) || matches(&d.label, "", d.address)
+        })
+        .map(|d| {
+            (
+                d.address,
+                Row {
+                    symbol: Some(
+                        if matches!(d.kind, kirin_domain::data::DataType::String(_)) {
+                            Symbol::String
+                        } else {
+                            Symbol::Data
+                        },
+                    ),
+                    aside: None,
+                    function: false,
+                    category: Category::Data,
+                    label: crate::symbols::label(program, knowledge, d.address)
+                        .unwrap_or(&d.label)
+                        .to_owned(),
+                    detail: format!("0x{:x}: {}", d.address, d.display),
+                    address: Some(d.address),
+                    length: d.bytes.len() as u64,
+                },
+            )
+        })
+        .chain(data_labels)
+        .collect();
+    data.sort_by_key(|(address, _)| *address);
     section(
         Category::Data,
         "Data",
-        program
-            .data
-            .iter()
-            .filter(|d| {
-                matches(
-                    crate::symbols::label(program, knowledge, d.address).unwrap_or(&d.label),
-                    &d.display,
-                    d.address,
-                ) || matches(&d.label, "", d.address)
-            })
-            .map(|d| Row {
-                symbol: Some(
-                    if matches!(d.kind, kirin_domain::data::DataType::String(_)) {
-                        Symbol::String
-                    } else {
-                        Symbol::Data
-                    },
-                ),
-                aside: None,
-                function: false,
-                category: Category::Data,
-                label: crate::symbols::label(program, knowledge, d.address)
-                    .unwrap_or(&d.label)
-                    .to_owned(),
-                detail: format!("0x{:x}: {}", d.address, d.display),
-                address: Some(d.address),
-                length: d.bytes.len() as u64,
-            })
-            .collect(),
+        data.into_iter().map(|(_, row)| row).collect(),
     );
     let mut types: Vec<_> = program.types.iter().collect();
     types.sort_by_key(|(_, def)| def.name.to_lowercase());
@@ -316,6 +395,40 @@ pub fn rows_with_knowledge(
 mod tests {
     use super::*;
     #[test]
+    fn labels_are_listed_with_code_or_data_where_they_are() {
+        let mut program = kirin_domain::program::sample();
+        let main = program.functions[0].start;
+        let inner = program.instructions[1].address;
+        let data = program.data[0].address;
+        program.labels.insert(inner, "loop".into());
+        program.labels.insert(0x2030, "table".into());
+        // Function starts and data items have rows of their own.
+        program.labels.insert(main, "ignored".into());
+        program.labels.insert(data, "ignored".into());
+        let rows = rows(&program, "");
+        let listed = |category: Category| -> Vec<(&str, Option<Symbol>)> {
+            rows.iter()
+                .filter(|row| row.category == category && row.address.is_some())
+                .map(|row| (row.label.as_str(), row.symbol))
+                .collect()
+        };
+        let code = listed(Category::Code);
+        assert!(code.contains(&("loop", Some(Symbol::Label))));
+        assert!(!code.contains(&("ignored", Some(Symbol::Label))));
+        assert!(rows.iter().any(|row| row.label.starts_with("Code (")));
+        let data = listed(Category::Data);
+        assert!(data.contains(&("table", Some(Symbol::Label))));
+        // The data item takes the label as its name; no second row.
+        assert_eq!(
+            data.iter().filter(|(name, _)| *name == "ignored").count(),
+            1
+        );
+        assert!(!data.contains(&("ignored", Some(Symbol::Label))));
+        // In address order, after the function starting before them.
+        let at = |name: &str| rows.iter().position(|row| row.label == name).unwrap();
+        assert!(at(&program.functions[0].name) < at("loop"));
+    }
+    #[test]
     fn selection_matches_overlapping_categories_and_groups_collapse_independently() {
         let program = kirin_domain::program::sample();
         let inventory = rows(&program, "");
@@ -337,8 +450,8 @@ mod tests {
                 .any(|row| row.contains(0x1001))
         );
         for collapsed in [
-            BTreeSet::from([Category::Functions]),
-            BTreeSet::from([Category::Functions, Category::Regions]),
+            BTreeSet::from([Category::Code]),
+            BTreeSet::from([Category::Code, Category::Regions]),
         ] {
             let visible = visible_indices(&inventory, &collapsed);
             assert!(visible.iter().any(|&i| inventory[i].label == "greeting"));
@@ -404,7 +517,7 @@ mod tests {
         );
         let symbol_at = |address| {
             all.iter()
-                .find(|row| row.category == Category::Functions && row.address == Some(address))
+                .find(|row| row.category == Category::Code && row.address == Some(address))
                 .and_then(|row| row.symbol)
         };
         assert_eq!(symbol_at(stub.start), Some(Symbol::Function));

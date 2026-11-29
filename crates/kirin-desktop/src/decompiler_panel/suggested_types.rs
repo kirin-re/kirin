@@ -15,7 +15,7 @@ impl DecompilerPanel {
         let (Some(baseline), Some(context)) = (&self.baseline, &self.state.retained) else {
             return Vec::new();
         };
-        if !self.is_current() || self.state.source_closed {
+        if !self.editable() || self.state.source_closed {
             return Vec::new();
         }
         let Some(document) = crate::knowledge_ui::snapshot(&context.program.image, cx) else {

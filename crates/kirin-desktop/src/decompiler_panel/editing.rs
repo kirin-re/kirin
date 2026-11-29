@@ -108,7 +108,7 @@ impl DecompilerPanel {
             self.replay_edit(redo, window, cx);
             return;
         }
-        if !self.is_current()
+        if !self.editable()
             || self.state.source_closed
             || matches!(self.state.binding, Binding::Pinned { .. })
         {
@@ -160,7 +160,7 @@ impl DecompilerPanel {
     }
 
     pub(super) fn begin_comment(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.edit_state.is_some() || self.saving {
+        if self.edit_state.is_some() || self.saving || self.preview.is_some() {
             return;
         }
         let Some(result) = &self.result else {
@@ -207,7 +207,7 @@ impl DecompilerPanel {
             }
             return accepted;
         }
-        if !self.is_current()
+        if !self.editable()
             || self.state.source_closed
             || matches!(self.state.binding, Binding::Pinned { .. })
         {

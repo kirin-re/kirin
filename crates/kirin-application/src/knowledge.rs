@@ -335,7 +335,7 @@ mod tests {
         let inventory =
             crate::inventory::rows_with_knowledge(&program, Some(&commented), "ENTRY_CHECKED");
         assert_eq!(inventory.len(), 4);
-        assert!(inventory[0].label.starts_with("Functions"));
+        assert!(inventory[0].label.starts_with("Code"));
         assert_eq!(inventory[1].label, "entry_checked");
         assert_eq!(inventory[1].address, Some(0x1000));
         assert!(inventory[2].label.starts_with("Annotations"));

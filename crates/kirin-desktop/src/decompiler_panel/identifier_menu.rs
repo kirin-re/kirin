@@ -28,10 +28,7 @@ impl DecompilerPanel {
         &self,
         offset: usize,
     ) -> Option<(kirin_domain::decompiler::Variable, String)> {
-        if !self.is_current()
-            || self.saving
-            || self.edit_state.is_some()
-            || self.state.source_closed
+        if !self.editable() || self.saving || self.edit_state.is_some() || self.state.source_closed
         {
             return None;
         }
@@ -47,7 +44,7 @@ impl DecompilerPanel {
         .ok()
     }
     fn can_edit_signature(&self) -> bool {
-        self.is_current()
+        self.editable()
             && !self.saving
             && self.edit_state.is_none()
             && !self.state.source_closed
@@ -91,7 +88,7 @@ impl DecompilerPanel {
     }
 
     fn identifier_at(&self, offset: usize, cx: &App) -> Option<Range<usize>> {
-        if !self.is_current()
+        if !self.editable()
             || self.saving
             || self.edit_state.is_some()
             || self.state.source_closed
@@ -143,7 +140,7 @@ impl DecompilerPanel {
                 |name| format!("Rename {name}"),
             );
         let selected = !editor.selected_range().is_empty();
-        let editable = !self.saving && (self.is_current() || self.edit_state.is_some());
+        let editable = !self.saving && (self.editable() || self.edit_state.is_some());
         let local = self.local_at(offset);
         let target = local
             .as_ref()
