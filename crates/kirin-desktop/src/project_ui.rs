@@ -785,13 +785,18 @@ impl Workspace {
     /// in every window, deletes every working copy and quits.
     fn finish_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         for (handle, workspace) in crate::workspaces::all(cx) {
+            // This window's workspace is the one being updated: read it as
+            // `self`, never through its entity.
+            let window_id = if workspace == cx.entity() {
+                self.window_id
+            } else {
+                workspace.read(cx).window_id
+            };
             let untitled: Vec<String> = panel_hub::hub(cx)
                 .read(cx)
                 .knowledge
                 .iter()
-                .filter(|(_, state)| {
-                    state.file.is_none() && state.window == workspace.read(cx).window_id
-                })
+                .filter(|(_, state)| state.file.is_none() && state.window == window_id)
                 .map(|(image, _)| image.clone())
                 .collect();
             if untitled.is_empty() {

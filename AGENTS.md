@@ -948,7 +948,10 @@ starts Kirin in a private session with its own config, cache, data and state
 under `DIR` (never the user's saved layout or recent files), waits for the
 window to settle and prints the control socket. Then drive it with
 `fakeland ctl --socket DIR/ctl.sock shot|click X Y|key ctrl+o|type TEXT|wait settled|stop`.
-Running fakeland without that isolation restores the user's real session.
+Running fakeland without that isolation restores the user's real session. The app's own stderr
+(panics, `eprintln!`) is not in `serve.log`: pass `--app` a wrapper script
+that runs Kirin with `2>>FILE` (and `RUST_BACKTRACE=1`), or a panic on
+exit goes unseen.
 
 The older Sway harness `tools/headless_ui.py` relied on unpacked tools under
 `/dev/shm/kirin-wayland/root/usr/bin`, which are lost whenever `/dev/shm` is
