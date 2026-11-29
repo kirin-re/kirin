@@ -144,7 +144,34 @@ fn debug_info_types_import_with_their_layouts() {
         let where_field = fields_of(&table, "point_t");
         assert_eq!(where_field[0].ty, TypeExpr::Scalar(Scalar::Unsigned(2)));
     }
+    // The same file as a program's derived layer: numbered above every user
+    // type, marked as debug info.
+    let mut program = kirin_domain::program::sample();
+    program.raw_image = None;
+    program.member = None;
+    let layer = kirin_application::types::debug::layer(&program, &root.join("types")).unwrap();
+    let node = layer
+        .types
+        .by_name("node")
+        .expect("node in the debug layer");
+    assert!(node.0 >= DERIVED_BASE);
+    assert_eq!(
+        layer.types.get(node).unwrap().provenance,
+        Provenance::Imported(kirin_application::types::debug::PROVENANCE.into())
+    );
     std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn files_without_debug_info_have_an_empty_layer() {
+    let mut program = kirin_domain::program::sample();
+    program.raw_image = None;
+    program.member = None;
+    let path = std::env::temp_dir().join(format!("kirin-no-debug-{}", std::process::id()));
+    std::fs::copy("/bin/sh", &path).unwrap();
+    let layer = kirin_application::types::debug::layer(&program, &path);
+    std::fs::remove_file(&path).unwrap();
+    assert!(layer.unwrap().is_empty());
 }
 
 fn fields_of(table: &TypeTable, name: &str) -> Vec<Field> {

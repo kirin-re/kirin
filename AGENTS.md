@@ -196,10 +196,28 @@ must not allow an older snapshot to overwrite a newer published revision.
 
 ## Analysis and performance
 
-Kuna is pinned to **1.1007**, bundled at `runtime/kuna/kuna`. Verify compatibility
-rather than silently accepting a different executable. `KIRIN_KUNA` selects an
-explicit engine for tests. The bundled binary embeds processor specifications;
-`kuna specs` is not a language catalog.
+Kuna is pinned to **1.1007-kirin.1**, bundled at `runtime/kuna/kuna`. Verify
+compatibility rather than silently accepting a different executable.
+`KIRIN_KUNA` selects an explicit engine for tests. The bundled binary embeds
+processor specifications; `kuna specs` is not a language catalog.
+
+That version is a private fork, `~/Projects/kuna` (GitHub
+`tropicaaal/kuna-kirin`, private; pushing to upstream is disabled there). It is
+upstream v1.1007 plus a short patch series; read its `kirin/README.md` before
+changing it. Every patch is opt-in, so default output stays upstream's. Today
+there are two:
+
+- `--tokens` adds a verified token map to `decompile --json`. Field tokens name
+  their owning type and offset.
+- `--types-first` parses `typedef` directives before the load-time passes, so
+  Kirin's layouts win over those Kuna's DWARF pass interns (it does so even
+  with `--option dwarf off`, which Kirin passes for C).
+
+Keep new fork code in `kirin_*` files with marked one-line hooks, and list every
+hook in the fork README. Move to a new upstream release with
+`kirin/rebase.sh latest`, then `kirin/check.sh`, then
+`kirin/build.sh runtime/kuna/kuna`, then update `TESTED_VERSION` and run the
+live tests.
 
 - Keep expensive IO, hashing, analysis and indexing off the GUI thread.
 - Preserve cancellation and generation guards. Never publish results for an old
@@ -501,6 +519,73 @@ ARM and Thumb stay distinguishable.
   reserved names (`__x`, `_X`) appear only when used. Compressed debug
   sections and split debug files are not read yet. Test:
   `kirin-application --test debug_types` (ignored; needs cc).
+- The same reader runs automatically when a program is analysed
+  (`types::debug::layer`, in `open::finish`) into `Program::debug`
+  (`DebugInfo`, cached with the analysis): types with IDs from
+  `types::DERIVED_BASE`, plus signatures and global types by address
+  (relocatable objects match by unique name, since their DWARF addresses
+  are section offsets; `DW_OP_addr` plus a constant covers clang's merged
+  globals) and each function's named stack locals (`DebugLocal`, offset from
+  the stack pointer at entry as Kuna prints it; parameter homes are named
+  `name_1`, as Kuna's own pass does).
+  - `Knowledge::types` composes that layer beneath the user's type assertions.
+  - Editing a debug type stores the edit under the same ID. Setting it back to
+    the debug-info definition stores nothing, and deleting one stores a
+    tombstone (`"null"`).
+  - User IDs (`TypeTable::next_id`) stay below `DERIVED_BASE`.
+  - One type system for C (`DW_AT_language` C or assembly;
+    `DebugInfo::from_kirin`): Kirin's reading is the one the decompiler uses.
+    Kuna runs with `--option dwarf off --types-first`. Its DWARF pass still
+    interns record layouts by name even when off, so `--types-first` is still
+    needed, or Kirin's declarations are refused as redefinitions.
+    `decompile::type_annotations` (and `debug_baseline` for the baseline run)
+    sends declarations, the function's prototype, its callees' prototypes
+    (`Annotation::PrototypeAt`, `prototype 0xADDR …`), and `data` types for
+    globals it references: directly, inside one, through a literal-pool
+    pointer, by a token's `global`, or anywhere inside a referenced sized
+    symbol (merged globals). The user's signature or typed global wins over
+    the debug info's. Debug locals are retyped with `type` when one engine
+    local alone sits at their offset (a saved local type wins). They are named
+    in the display step (`local_labels::apply`, matched in the result by
+    offset, since a retype resizes them), beneath saved labels; a colliding
+    name stays the engine's.
+  - Other languages (C++, Rust, Go, …: `DebugInfo::engine_language`) carry
+    what Kirin's C model cannot state, so Kuna reads their debug info itself.
+    Their types are reference only: `type_changes` refuses edits naming the
+    language, and they are never declared to the engine.
+  - What Kuna's C parser cannot take is approximated
+    (`TypeTable::kuna_declarations_beside`): misaligned or packed fields as
+    byte arrays, and flexible array members left out. An unedited debug
+    record that needs this is not declared at all, because the engine
+    already holds its exact layout, unless a declared record holds it by
+    value. Scalar debug locals are retyped only at their own width; arrays
+    of pointers and zero-length globals are not sent (Kuna refuses them). Bit-fields are sent as bit-fields in the
+    engine's low-bit-first order, with `_bits_N` fillers.
+  - `Bits::start` counts from the unit's low bit. On big-endian targets C
+    fills from the high bit (`TypeTable::storage_order`, applied after every
+    packing); C text and listing lines keep declaration order.
+  - Directive text over 16 KiB goes to Kuna as an `@FILE` (kirin-kuna
+    `DIRECTIVE_FILE_BYTES`); directives containing `#` or a newline stay
+    arguments.
+  - Parity harness: `kirin-application --test debug_parity` (ignored; needs
+    gcc, clang and rust-lld from the Rust sysroot, and for the second test
+    g++ and rustc). It builds `tests/fixtures/debug_parity*.c` eight ways
+    (gcc x86-64 O0/O2, i386, a `.o`; clang Thumb, AArch64, MIPS BE, RV64),
+    decompiles every function both ways, writes the differences to
+    `target/debug-parity/`, and fails on refused directives or lost
+    functions. `KIRIN_PARITY_INPUT=PATH` adds a binary. The second test
+    checks that C++ and Rust debug info stays the engine's.
+- Decompiler results carry Kuna's token map (`Pseudocode::tokens`, byte ranges
+  checked against the final text, carried through the preamble strip and the
+  comment rewrite; empty when it doesn't check out). Every display rewrite
+  calls `Pseudocode::shift_tokens`. Member drafts (`decompile::members`)
+  resolve fields from field tokens in any output language, by owner, name
+  and offset. They fall back to the C syntax tree without a map, and for
+  bit-fields, whose tokens carry no owner. The fork is not to be changed
+  further without the user's go-ahead: bit-field owners, non-C type names
+  (C++ scopes, Rust generics) and a DWARF switch that also stops layout
+  interning need engine work. Ctrl+click (`decompile::lookup`)
+  follows the engine's callee and global links first.
 - Bookmarks were removed at the user's request. Do not reintroduce them until asked.
 
 - Single-purpose forms and reference sheets open as dialog windows through

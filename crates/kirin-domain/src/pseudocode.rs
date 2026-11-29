@@ -28,8 +28,92 @@ pub struct Pseudocode {
     /// Requested type knowledge the engine did not apply.
     #[serde(default)]
     pub rejected: Vec<Rejection>,
+    /// What each piece of `code` stands for, as the engine printed it, in
+    /// order. Empty when the engine could not give an exact map; then the
+    /// text is all there is.
+    #[serde(default)]
+    pub tokens: Vec<Token>,
     #[serde(skip)]
     pub identifiers: identifiers::Identifiers,
+}
+
+impl Pseudocode {
+    /// Keep `tokens` on the text after `range` of `code` is replaced by `len`
+    /// bytes: a token containing `range` stands for the same thing under its
+    /// new spelling, later ones move, overlapping ones go. Call it with the
+    /// old range, before replacing the text.
+    pub fn shift_tokens(&mut self, range: Range<usize>, len: usize) {
+        self.tokens.retain_mut(|token| {
+            // Text inserted at a token's edge is beside it, not part of it.
+            let inside = token.range.start <= range.start
+                && range.end <= token.range.end
+                && (!range.is_empty()
+                    || (token.range.start < range.start && range.start < token.range.end));
+            if inside {
+                token.range = token.range.start..token.range.end - range.len() + len;
+            } else if token.range.start >= range.end {
+                token.range =
+                    token.range.start - range.len() + len..token.range.end - range.len() + len;
+            } else if token.range.end > range.start {
+                return false;
+            }
+            true
+        });
+    }
+}
+
+/// One token of the engine's text: `range` (bytes of `Pseudocode::code`)
+/// reads exactly `text`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Token {
+    pub range: Range<usize>,
+    pub kind: TokenKind,
+    /// The instruction the token stands for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<u64>,
+    /// A called function's entry, on its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub callee: Option<u64>,
+    /// Index into `Pseudocode::variables`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variable: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub declaration: Option<Declaration>,
+    /// A type token's type; a field token's owning type.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ty: Option<String>,
+    /// A field's identity in its owner: the byte offset in a structure, the
+    /// member's position in a union.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<i64>,
+    /// The global data a variable token names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub global: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TokenKind {
+    Syntax,
+    Variable,
+    Op,
+    #[serde(rename = "funcname")]
+    Function,
+    Type,
+    Field,
+    Comment,
+    Label,
+    Value,
+}
+
+/// Which declaration a token belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Declaration {
+    Local,
+    Param,
+    Return,
+    Function,
 }
 
 /// Exact displayed body of a project comment, excluding comment delimiters.
@@ -90,6 +174,11 @@ pub enum Annotation {
     },
     /// The decompiled function's signature.
     Prototype {
+        declaration: String,
+    },
+    /// Another function's signature (one the decompiled function calls).
+    PrototypeAt {
+        address: u64,
         declaration: String,
     },
     /// A global's type, as `T name` with the global's name.
@@ -270,9 +359,45 @@ impl Pseudocode {
 mod tests {
     use super::*;
     #[test]
+    fn tokens_follow_replacements_inside_beside_and_across_them() {
+        let token = |range: Range<usize>| Token {
+            range,
+            kind: TokenKind::Type,
+            address: None,
+            callee: None,
+            variable: None,
+            declaration: None,
+            ty: None,
+            field: None,
+            global: None,
+        };
+        // `node *p; q` with tokens `node *`, `p`, `q`.
+        let mut result: Pseudocode = serde_json::from_value(serde_json::json!({
+            "function": {"image": "i", "address_space": "ram", "virtual_address": 0},
+            "revision": 0, "name": "f", "language": "c", "code": "node *p; q",
+            "warnings": [], "comments": [], "variables": [], "mappings": [],
+        }))
+        .unwrap();
+        result.tokens = vec![token(0..6), token(6..7), token(9..10)];
+        // Inside one: `node` becomes `list_node`.
+        result.shift_tokens(0..4, 9);
+        assert_eq!(result.tokens[0].range, 0..11);
+        assert_eq!(result.tokens[1].range, 11..12);
+        // At a token's edge: beside it, moving what follows.
+        result.shift_tokens(11..11, 2);
+        assert_eq!(result.tokens[0].range, 0..11);
+        assert_eq!(result.tokens[1].range, 13..14);
+        // Across two tokens: both go.
+        result.shift_tokens(10..14, 1);
+        assert_eq!(result.tokens.len(), 1);
+        assert_eq!(result.tokens[0].range, 13..14);
+    }
+
+    #[test]
     fn sparse_many_to_many_mappings_use_byte_offsets() {
         let code = Pseudocode {
             rejected: Vec::new(),
+            tokens: Vec::new(),
             types: Vec::new(),
             body: Vec::new(),
             identifiers: Default::default(),

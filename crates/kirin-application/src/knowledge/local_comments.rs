@@ -160,6 +160,7 @@ mod tests {
             addresses: vec![0x1001],
         };
         let baseline = Pseudocode {
+            tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),
             body: Vec::new(),

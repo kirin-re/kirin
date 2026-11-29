@@ -68,6 +68,7 @@ pub(super) fn rename_declaration(result: &mut Pseudocode, name: &str) -> Result<
     renamed.identifiers.declaration = Some(range.clone());
     renamed.identifiers.locals = super::fields::local_fields(result).ok();
     renamed.identifiers.replace(range.clone(), name.len());
+    renamed.shift_tokens(range.clone(), name.len());
     renamed.code.replace_range(range.clone(), name);
     renamed.name = name.into();
     // Keep the renamed output structurally valid before publishing it.
@@ -106,6 +107,7 @@ mod tests {
             "/* helper */\nint *helper(int value) {\n  /* α note */\n  return helper(value);\n}";
         let start = code.find("α note").unwrap();
         Pseudocode {
+            tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),
             body: Vec::new(),

@@ -27,6 +27,26 @@ pub(super) fn apply(
                 .map(|index| (index, record.name))
         })
         .collect();
+    // Beneath them, the debug info's names for stack locals (C debug info,
+    // whose locals the engine is not given), found in this output by stack
+    // offset, since a debug-info type may have resized them.
+    let from_debug: std::collections::BTreeMap<usize, String> = program
+        .debug
+        .from_kirin()
+        .then(|| program.debug.locals.get(&result.function.virtual_address))
+        .flatten()
+        .map(|locals| {
+            result
+                .variables
+                .iter()
+                .enumerate()
+                .filter_map(|(index, variable)| {
+                    super::debug_local(locals, result, variable)
+                        .map(|local| (index, local.name.clone()))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     let proposed_variable = if let Some((selector, name)) = proposed {
         let baseline_fields = fields::local_fields(baseline)?;
         let mut targets = baseline_fields
@@ -50,7 +70,7 @@ pub(super) fn apply(
     } else {
         None
     };
-    if names.is_empty() {
+    if names.is_empty() && from_debug.is_empty() {
         return Ok(());
     }
     let fields = fields::local_fields(result)?;
@@ -80,18 +100,26 @@ pub(super) fn apply(
                         .position(|candidate| *candidate == variable)
                 })
         });
-        let Some(variable) = *identity else {
-            continue;
+        let saved = identity.and_then(|variable| Some((variable, names.get(&variable)?)));
+        let (variable, name) = match saved {
+            Some((variable, name)) => {
+                matched.insert(variable);
+                (Some(variable), name)
+            }
+            None => match from_debug.get(&field.variable) {
+                Some(name) => (None, name),
+                None => continue,
+            },
         };
-        let Some(name) = names.get(&variable) else {
-            continue;
-        };
-        matched.insert(variable);
         if let Err(error) = labels::validate_local_label(name).and_then(|_| {
             symbols::validate_local_reference_collisions(result, program, knowledge, name)
         }) {
-            if proposed_variable == Some(variable) {
+            if proposed_variable.is_some() && proposed_variable == variable {
                 return Err(error.into());
+            }
+            // A debug-info name that would collide stays the engine's.
+            if variable.is_none() {
+                continue;
             }
             let warning = format!("Saved local label ‘{name}’ was not applied: {error}");
             if !result.warnings.contains(&warning) {
@@ -131,6 +159,7 @@ pub(super) fn apply(
             return Err("Local label overlaps an annotation".into());
         }
         result.identifiers.replace(range.clone(), name.len());
+        result.shift_tokens(range.clone(), name.len());
         result.code.replace_range(range.clone(), &name);
         for comment in &mut result.comments {
             if comment.range.start >= range.end {
@@ -150,6 +179,7 @@ mod tests {
     fn language_specific_selector_changes_keep_the_same_durable_variable_record() {
         let program = kirin_domain::program::sample();
         let baseline = Pseudocode {
+            tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),
             function: program.location(0x1000),
@@ -250,6 +280,7 @@ mod tests {
             let function = &response["functions"][0];
             let program = kirin_domain::program::sample();
             let baseline = Pseudocode {
+                tokens: Vec::new(),
                 rejected: Vec::new(),
                 types: Vec::new(),
                 function: program.location(0x1000),

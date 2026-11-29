@@ -56,6 +56,20 @@ pub fn parse(
     Ok(parser.finish())
 }
 
+/// [`parse`], numbering the new types from `first` instead of after `table`'s.
+pub fn parse_numbered(
+    text: &str,
+    table: &TypeTable,
+    layout: DataLayout,
+    provenance: Provenance,
+    first: TypeId,
+) -> Result<Parsed, ParseError> {
+    let mut parser = Parser::new(text, table, layout, provenance)?;
+    parser.next = first.0;
+    parser.unit()?;
+    Ok(parser.finish())
+}
+
 /// One type use, such as `struct Node *`, `u32[4]` or `int (*)(void *)`,
 /// for the editor's type column. Kirin's short names are accepted.
 pub fn parse_type(text: &str, table: &TypeTable, layout: DataLayout) -> Result<TypeExpr, String> {
@@ -1012,6 +1026,7 @@ impl<'a> Parser<'a> {
                 end = end.max(field.offset + field_size);
             }
             size = end.max(gaps_end);
+            table.storage_order(&mut fields, self.layout);
         } else {
             fields = natural.1;
         }
@@ -1480,6 +1495,7 @@ fn pack_capped(
                 field.offset = end.div_ceil(align) * align;
                 end = field.offset + size;
             }
+            table.storage_order(fields, layout);
             end.max(1).div_ceil(align_all) * align_all
         }
     };

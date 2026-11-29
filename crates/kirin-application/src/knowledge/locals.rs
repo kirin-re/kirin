@@ -264,6 +264,7 @@ mod tests {
             addresses: vec![0x1000 + index],
         };
         let baseline = Pseudocode {
+            tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),
             body: Vec::new(),
@@ -393,6 +394,7 @@ mod tests {
             addresses: vec![0x1001],
         };
         let baseline = Pseudocode {
+            tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),
             body: Vec::new(),

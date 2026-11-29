@@ -87,6 +87,30 @@ pub fn tokens(
     if let Ok(locals) = super::fields::local_fields(result) {
         excluded.extend(locals.into_iter().map(|field| field.range));
     }
+    // The engine's own links: the function a call names, the global a name
+    // reads. Exact where a name lookup can only guess.
+    let mut linked = Vec::new();
+    for token in &result.tokens {
+        let Some(address) = token.callee.or(token.global) else {
+            continue;
+        };
+        if excluded
+            .iter()
+            .any(|e| e.start <= token.range.start && token.range.end <= e.end)
+        {
+            continue;
+        }
+        excluded.push(token.range.clone());
+        linked.push(Token {
+            range: token.range.clone(),
+            text: result.code[token.range.clone()].to_owned(),
+            outcome: if mapped(program, address) {
+                Outcome::Address(address)
+            } else {
+                Outcome::Unmapped(address)
+            },
+        });
+    }
     excluded.extend(super::labels::declaration_name(result).ok());
     let bindings = result
         .identifiers
@@ -98,7 +122,7 @@ pub fn tokens(
             .iter()
             .any(|e| e.start <= range.start && range.end <= e.end)
     };
-    let mut tokens = Vec::new();
+    let mut tokens = linked;
     let mut nodes = vec![tree.root_node()];
     while let Some(node) = nodes.pop() {
         let mut cursor = node.walk();
@@ -285,6 +309,7 @@ mod tests {
 
     fn result(program: &Program, code: &str) -> Pseudocode {
         Pseudocode {
+            tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),
             body: Vec::new(),

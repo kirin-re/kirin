@@ -24,6 +24,32 @@ pub struct Declarations {
     pub count: usize,
     /// Definitions skipped because an earlier one had the same name.
     pub duplicates: usize,
+    /// Functions with code, as C declarations (`long sum(struct node *list)`)
+    /// using the types in `text`.
+    pub functions: Vec<Entity>,
+    /// Variables at fixed addresses, as C declarations (`struct cfg config`).
+    pub globals: Vec<Entity>,
+    /// Each compilation unit's source language (`DW_LANG_C99`), once.
+    pub languages: Vec<String>,
+    /// A relocatable object: its addresses are section offsets, so entities
+    /// are matched by name.
+    pub relocatable: bool,
+    /// Where the call frame address is relative to the stack pointer at a
+    /// function's entry, for this architecture (the engine's convention);
+    /// `None` where it has none, and locals are not placed.
+    pub cfa: Option<i64>,
+}
+
+/// A function or variable the debug info places.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Entity {
+    pub name: String,
+    pub address: u64,
+    pub declaration: String,
+    /// A function's named stack locals: name, frame-base offset
+    /// (`DW_OP_fbreg`) and declaration; direct children only, as the
+    /// engine reads them.
+    pub locals: Vec<(String, i64, String)>,
 }
 
 /// Deepest nesting followed while spelling a type.
@@ -64,6 +90,10 @@ enum Tag {
     Parameter,
     Variadic,
     Subrange,
+    /// A function: its code's address, return type and parameters.
+    Subprogram,
+    /// A variable: its address when it has a fixed one.
+    Variable,
     Other,
 }
 
@@ -84,6 +114,13 @@ struct Die {
     count: Option<u64>,
     /// A function type without a prototype takes any arguments.
     prototyped: bool,
+    /// A subprogram's entry, a variable's fixed address.
+    address: Option<u64>,
+    /// A local's offset from the frame base (`DW_OP_fbreg`).
+    frame_offset: Option<i64>,
+    /// The declaration this one completes (`DW_AT_specification`) or the
+    /// abstract instance it is a copy of (`DW_AT_abstract_origin`).
+    origin: Option<usize>,
     children: Vec<usize>,
 }
 
@@ -141,13 +178,27 @@ pub fn declarations(object: &[u8]) -> Result<Declarations, String> {
         dies.read_unit(&dwarf, &unit)
             .map_err(|e| format!("Invalid debug info: {e}"))?;
     }
-    Ok(Writer::new(&dies.dies, file.is_64() as usize * 4 + 4).write())
+    let mut declarations = Writer::new(&dies.dies, file.is_64() as usize * 4 + 4).write();
+    declarations.languages = dies.languages;
+    declarations.relocatable = file.kind() == object::ObjectKind::Relocatable;
+    declarations.cfa = {
+        use object::Architecture as A;
+        match file.architecture() {
+            A::X86_64 | A::X86_64_X32 => Some(8),
+            A::I386 => Some(4),
+            A::Aarch64 | A::Arm | A::Sparc64 | A::PowerPc | A::PowerPc64 => Some(0),
+            A::Riscv64 => Some(8),
+            _ => None,
+        }
+    };
+    Ok(declarations)
 }
 
 #[derive(Default)]
 struct Dies {
     /// By `.debug_info` offset.
     dies: HashMap<usize, Die>,
+    languages: Vec<String>,
 }
 impl Dies {
     fn read_unit(
@@ -157,6 +208,16 @@ impl Dies {
     ) -> gimli::Result<()> {
         let mut tree = unit.entries_tree(None)?;
         let root = tree.root()?;
+        if let Some(AttributeValue::Language(language)) =
+            root.entry().attr_value(gimli::DW_AT_language)
+        {
+            let name = language
+                .static_string()
+                .map_or_else(|| format!("DW_LANG_{:#x}", language.0), str::to_owned);
+            if !self.languages.contains(&name) {
+                self.languages.push(name);
+            }
+        }
         self.read_node(dwarf, unit, root)?;
         Ok(())
     }
@@ -190,6 +251,8 @@ impl Dies {
             gimli::DW_TAG_formal_parameter => Tag::Parameter,
             gimli::DW_TAG_unspecified_parameters => Tag::Variadic,
             gimli::DW_TAG_subrange_type => Tag::Subrange,
+            gimli::DW_TAG_subprogram => Tag::Subprogram,
+            gimli::DW_TAG_variable => Tag::Variable,
             _ => Tag::Other,
         };
         let mut die = Die {
@@ -204,6 +267,9 @@ impl Dies {
             data_bit_offset: None,
             count: None,
             prototyped: false,
+            address: None,
+            frame_offset: None,
+            origin: None,
             children: Vec::new(),
         };
         let mut upper = None;
@@ -246,6 +312,16 @@ impl Dies {
                     gimli::DW_AT_count => die.count = attribute.udata_value(),
                     gimli::DW_AT_upper_bound => upper = attribute.sdata_value(),
                     gimli::DW_AT_lower_bound => lower = attribute.sdata_value().unwrap_or(0),
+                    gimli::DW_AT_low_pc => die.address = dwarf.attr_address(unit, value)?,
+                    gimli::DW_AT_location => {
+                        if let AttributeValue::Exprloc(expression) = value {
+                            die.frame_offset = frame_offset(unit, expression.clone());
+                            die.address = fixed_address(dwarf, unit, expression);
+                        }
+                    }
+                    gimli::DW_AT_specification | gimli::DW_AT_abstract_origin => {
+                        die.origin = reference(unit, value)
+                    }
                     _ => {}
                 }
             }
@@ -269,6 +345,44 @@ impl Dies {
         self.dies.insert(offset, die);
         Ok(Some(offset))
     }
+}
+
+/// A location that is one fixed address (`DW_OP_addr`, `DW_OP_addrx`),
+/// possibly plus a constant.
+fn fixed_address(
+    dwarf: &gimli::Dwarf<Reader<'_>>,
+    unit: &gimli::Unit<Reader<'_>>,
+    expression: gimli::Expression<Reader<'_>>,
+) -> Option<u64> {
+    let mut operations = expression.operations(unit.encoding());
+    let address = match operations.next().ok()?? {
+        gimli::Operation::Address { address } => address,
+        gimli::Operation::AddressIndex { index } => dwarf.address(unit, index).ok()?,
+        _ => return None,
+    };
+    // A merged global (clang's global merging) is an offset into the block.
+    match operations.next().ok()? {
+        None => Some(address),
+        Some(gimli::Operation::PlusConstant { value }) => operations
+            .next()
+            .ok()?
+            .is_none()
+            .then(|| address.checked_add(value))
+            .flatten(),
+        Some(_) => None,
+    }
+}
+
+/// A location that is one offset from the frame base (`DW_OP_fbreg`).
+fn frame_offset(
+    unit: &gimli::Unit<Reader<'_>>,
+    expression: gimli::Expression<Reader<'_>>,
+) -> Option<i64> {
+    let mut operations = expression.operations(unit.encoding());
+    let gimli::Operation::FrameOffset { offset } = operations.next().ok()?? else {
+        return None;
+    };
+    operations.next().ok()?.is_none().then_some(offset)
 }
 
 fn global(unit: &gimli::Unit<Reader<'_>>, offset: gimli::UnitOffset) -> usize {
@@ -428,10 +542,199 @@ impl<'a> Writer<'a> {
         for offset in chosen {
             self.emit(offset);
         }
+        let (functions, globals) = self.entities(&offsets);
         Declarations {
             text: self.text,
             count: self.count,
             duplicates: self.duplicates,
+            functions,
+            globals,
+            ..Default::default()
+        }
+    }
+
+    /// The functions with code and the variables at fixed addresses, as C
+    /// declarations; the types they name are written first, even behind a
+    /// pointer, so every declaration parses against the text.
+    fn entities(&mut self, offsets: &[usize]) -> (Vec<Entity>, Vec<Entity>) {
+        let mut functions = Vec::new();
+        let mut globals = Vec::new();
+        let mut placed = HashSet::new();
+        for offset in offsets {
+            let die = &self.dies[offset];
+            let Some(address) = die.address else {
+                continue;
+            };
+            if die.declaration || !matches!(die.tag, Tag::Subprogram | Tag::Variable) {
+                continue;
+            }
+            if !placed.insert((die.tag == Tag::Subprogram, address)) {
+                continue;
+            }
+            let chain = self.origins(*offset);
+            let Some(name) = chain
+                .iter()
+                .find_map(|o| self.dies[o].name.clone())
+                .filter(|name| kirin_domain::types::identifier(name))
+            else {
+                continue;
+            };
+            let ty = chain.iter().find_map(|o| self.dies[o].ty);
+            if die.tag == Tag::Variable {
+                let Some(ty) = ty else {
+                    continue;
+                };
+                self.require(ty, 0);
+                let declaration = self.declare(Some(ty), &name, 0);
+                globals.push(Entity {
+                    name,
+                    address,
+                    declaration,
+                    locals: Vec::new(),
+                });
+                continue;
+            }
+            // The parameters as the most complete entry lists them: an
+            // abstract instance has them all, an optimized copy may not.
+            let source = chain
+                .iter()
+                .rev()
+                .copied()
+                .find(|o| {
+                    self.dies[o]
+                        .children
+                        .iter()
+                        .any(|c| matches!(self.dies[c].tag, Tag::Parameter | Tag::Variadic))
+                })
+                .unwrap_or(*offset);
+            let prototyped = chain.iter().any(|o| self.dies[o].prototyped);
+            let mut params = Vec::new();
+            let mut variadic = false;
+            let mut known = HashSet::new();
+            for child in &self.dies[&source].children {
+                let param = &self.dies[child];
+                match param.tag {
+                    Tag::Variadic => variadic = true,
+                    Tag::Parameter => {
+                        let links = self.origins(*child);
+                        let ty = links.iter().find_map(|o| self.dies[o].ty);
+                        let name = links
+                            .iter()
+                            .find_map(|o| self.dies[o].name.clone())
+                            .filter(|n| {
+                                kirin_domain::types::identifier(n) && known.insert(n.clone())
+                            })
+                            .unwrap_or_default();
+                        params.push((ty, name));
+                    }
+                    _ => {}
+                }
+            }
+            // Without a prototype and parameters, the arguments are unknown.
+            if !prototyped && params.is_empty() {
+                continue;
+            }
+            if params.iter().any(|(ty, _)| ty.is_none()) {
+                continue;
+            }
+            for (ty, _) in &params {
+                self.require(ty.unwrap(), 0);
+            }
+            if let Some(ty) = ty {
+                self.require(ty, 0);
+            }
+            let mut list: Vec<String> = params
+                .iter()
+                .map(|(ty, name)| self.declare(*ty, name, 1))
+                .collect();
+            if variadic {
+                list.push("...".into());
+            }
+            if list.is_empty() {
+                list.push("void".into());
+            }
+            let declaration = self.declare(ty, &format!("{name}({})", list.join(", ")), 0);
+            let found: Vec<_> = self.dies[offset]
+                .children
+                .iter()
+                .map(|c| &self.dies[c])
+                .filter_map(|c| {
+                    // A parameter's home on the stack is a local the engine
+                    // names after it (`count_1`), as its own pass does.
+                    let name = match c.tag {
+                        Tag::Variable => c.name.clone()?,
+                        Tag::Parameter => format!("{}_1", c.name.as_ref()?),
+                        _ => return None,
+                    };
+                    Some((name, c.frame_offset?, c.ty?))
+                })
+                .filter(|(name, _, _)| kirin_domain::types::identifier(name))
+                .collect();
+            let mut locals = Vec::new();
+            for (local, frame, ty) in found {
+                self.require(ty, 0);
+                let declaration = self.declare(Some(ty), &local, 1);
+                locals.push((local, frame, declaration));
+            }
+            functions.push(Entity {
+                name,
+                address,
+                declaration,
+                locals,
+            });
+        }
+        (functions, globals)
+    }
+
+    /// `offset` and the entries it completes or copies, nearest first.
+    fn origins(&self, offset: usize) -> Vec<usize> {
+        let mut chain = vec![offset];
+        while chain.len() < 8 {
+            match self.dies[chain.last().unwrap()].origin {
+                Some(next) if self.dies.contains_key(&next) && !chain.contains(&next) => {
+                    chain.push(next)
+                }
+                _ => break,
+            }
+        }
+        chain
+    }
+
+    /// Writes every named type `ty` reaches, behind pointers too.
+    fn require(&mut self, ty: usize, depth: usize) {
+        if depth > DEPTH {
+            return;
+        }
+        let Some(die) = self.dies.get(&ty) else {
+            return;
+        };
+        match die.tag {
+            Tag::Pointer | Tag::Array | Tag::Qualifier => {
+                if let Some(next) = die.ty {
+                    self.require(next, depth + 1);
+                }
+            }
+            Tag::Function => {
+                let mut uses: Vec<usize> = die.ty.into_iter().collect();
+                uses.extend(die.children.iter().filter_map(|c| self.dies[c].ty));
+                for used in uses {
+                    self.require(used, depth + 1);
+                }
+            }
+            Tag::Struct | Tag::Union | Tag::Enum | Tag::Typedef => {
+                if let Some(name) = self.writable_name(ty)
+                    && self.chosen.get(&name) == Some(&ty)
+                {
+                    self.emit(ty);
+                } else if die.tag == Tag::Typedef
+                    && let Some(next) = die.ty
+                {
+                    self.require(next, depth + 1);
+                } else {
+                    self.prepare(ty, depth);
+                }
+            }
+            _ => {}
         }
     }
 

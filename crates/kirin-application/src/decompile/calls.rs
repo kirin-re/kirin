@@ -115,6 +115,7 @@ mod tests {
 
     fn output(program: &Program, code: &str) -> Pseudocode {
         Pseudocode {
+            tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),
             body: Vec::new(),

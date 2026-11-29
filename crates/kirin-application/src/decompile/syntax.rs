@@ -329,6 +329,7 @@ mod tests {
             let function = &response["functions"][0];
             let program = kirin_domain::program::sample();
             let mut result = Pseudocode {
+                tokens: Vec::new(),
                 rejected: Vec::new(),
                 types: Vec::new(),
                 function: program.location(function["address"].as_u64().unwrap()),

@@ -817,3 +817,274 @@ fn prototype_drafts_save_and_undo_as_one_change() {
         .display;
     assert_eq!(after.code, before.display.code);
 }
+
+#[test]
+#[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
+fn debug_info_types_are_edited_where_the_debug_info_uses_them() {
+    let fixture = Fixture(std::env::temp_dir().join(format!(
+        "kirin-debug-layer-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    )));
+    std::fs::create_dir(&fixture.0).unwrap();
+    let source = fixture.0.join("list.c");
+    std::fs::write(
+        &source,
+        "struct node { struct node *next; long val; };\n\
+         __attribute__((noinline)) long sum(struct node *list) {\n\
+           long total = 0;\n\
+           while (list) { total += list->val; list = list->next; }\n\
+           return total;\n\
+         }\n\
+         void _start(void) { sum(0); for (;;) {} }\n",
+    )
+    .unwrap();
+    let binary = fixture.0.join("list");
+    assert!(
+        Command::new("cc")
+            .args(["-g", "-O1", "-nostdlib", "-no-pie", "-fno-stack-protector"])
+            .arg(&source)
+            .arg("-o")
+            .arg(&binary)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let mut analysis = Kuna::discover()
+        .analyze(&binary, &Cancellation::default())
+        .unwrap();
+    // What opening the program does: the debug info becomes a type layer.
+    analysis.program.debug = std::sync::Arc::new(
+        kirin_application::types::debug::layer(&analysis.program, &binary).unwrap(),
+    );
+    let baseline = &analysis.program;
+    let sum = baseline
+        .functions
+        .iter()
+        .find(|f| f.name == "sum")
+        .unwrap()
+        .start;
+    let knowledge = Knowledge::load_at(baseline, Some(&binary), fixture.0.join("p.kirin")).unwrap();
+    let table = knowledge.types(baseline);
+    let node = table.by_name("node").expect("node from debug info");
+    assert!(node.0 >= kirin_domain::types::DERIVED_BASE);
+
+    let request = DecompileRequest::default();
+    let decompile = |knowledge: &Knowledge| {
+        let program = ClassificationRequest::default()
+            .run(Some(&binary), baseline, knowledge)
+            .unwrap()
+            .0;
+        request
+            .run_with_knowledge(&binary, &program, sum, Some(knowledge))
+            .unwrap()
+    };
+    let before = decompile(&knowledge);
+    let code = &before.display.code;
+    assert!(code.contains("->val") && code.contains("->next"), "{code}");
+    // The engine's token map names the debug type's fields.
+    let members =
+        kirin_application::decompile::members::members(&before.display, &table, baseline.layout);
+    assert!(
+        members
+            .iter()
+            .any(|m| m.owner == node && m.index == 1 && &code[m.range.clone()] == "val"),
+        "{code}\n{members:?}"
+    );
+
+    // Renaming a field of the debug-info type reaches the prototype the
+    // engine built from the same debug info.
+    let mut def = table.get(node).unwrap().clone();
+    let kirin_domain::types::TypeKind::Struct { fields, .. } = &mut def.kind else {
+        panic!("node is a structure");
+    };
+    fields[1].name = "value".into();
+    let edited = knowledge
+        .edit_types(
+            knowledge.revision(),
+            baseline,
+            "Edit struct node",
+            &[TypeEdit::Set(node, def)],
+        )
+        .unwrap();
+    let after = decompile(&edited);
+    let code = &after.display.code;
+    assert!(
+        code.contains("->value") && !code.contains("->val;"),
+        "{code}\n{:?}",
+        after.display.warnings
+    );
+    assert!(
+        after.display.rejected.is_empty(),
+        "{:?}",
+        after.display.rejected
+    );
+
+    // Renaming the type itself: the engine still adopts it under its
+    // debug-info name, and the output reads the new one.
+    let table = edited.types(baseline);
+    let mut def = table.get(node).unwrap().clone();
+    def.name = "list_node".into();
+    let renamed = edited
+        .edit_types(
+            edited.revision(),
+            baseline,
+            "Rename struct node",
+            &[TypeEdit::Set(node, def)],
+        )
+        .unwrap();
+    let after = decompile(&renamed);
+    let code = &after.display.code;
+    assert!(
+        code.contains("list_node *") && code.contains("->value") && !code.contains("(node *"),
+        "{code}\n{:?}",
+        after.display.warnings
+    );
+    let table = renamed.types(baseline);
+    let members =
+        kirin_application::decompile::members::members(&after.display, &table, baseline.layout);
+    assert!(
+        members
+            .iter()
+            .any(|m| m.owner == node && &code[m.range.clone()] == "value"),
+        "{members:?}"
+    );
+}
+
+#[test]
+#[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
+fn debug_info_bit_fields_resolve_without_an_engine_owner() {
+    let fixture = Fixture(std::env::temp_dir().join(format!(
+        "kirin-debug-bits-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    )));
+    std::fs::create_dir(&fixture.0).unwrap();
+    let source = fixture.0.join("bits.c");
+    std::fs::write(
+        &source,
+        "struct flags { struct flags *next; unsigned kind : 3; unsigned mark : 1; long weight; };\n\
+         __attribute__((noinline)) long probe(struct flags *f) { return f->kind + f->mark + f->weight; }\n\
+         void _start(void) { probe(0); for (;;) {} }\n",
+    )
+    .unwrap();
+    let binary = fixture.0.join("bits");
+    assert!(
+        Command::new("cc")
+            .args(["-g", "-O1", "-nostdlib", "-no-pie", "-fno-stack-protector"])
+            .arg(&source)
+            .arg("-o")
+            .arg(&binary)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let mut analysis = Kuna::discover()
+        .analyze(&binary, &Cancellation::default())
+        .unwrap();
+    analysis.program.debug = std::sync::Arc::new(
+        kirin_application::types::debug::layer(&analysis.program, &binary).unwrap(),
+    );
+    let baseline = &analysis.program;
+    let probe = baseline
+        .functions
+        .iter()
+        .find(|f| f.name == "probe")
+        .unwrap()
+        .start;
+    let knowledge = Knowledge::load_at(baseline, Some(&binary), fixture.0.join("p.kirin")).unwrap();
+    let program = ClassificationRequest::default()
+        .run(Some(&binary), baseline, &knowledge)
+        .unwrap()
+        .0;
+    let output = DecompileRequest::default()
+        .run_with_knowledge(&binary, &program, probe, Some(&knowledge))
+        .unwrap();
+    let code = &output.display.code;
+    let table = knowledge.types(baseline);
+    let found: Vec<_> =
+        kirin_application::decompile::members::members(&output.display, &table, baseline.layout)
+            .into_iter()
+            .map(|m| (code[m.range].to_owned(), m.index))
+            .collect();
+    // `weight` from its token; the bit-fields from the text.
+    for (name, index) in [("kind", 1), ("mark", 2), ("weight", 3)] {
+        assert!(
+            found.contains(&(name.to_owned(), index)),
+            "{code}\n{found:?}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
+fn unnamed_records_of_one_shape_keep_their_own_fields() {
+    let fixture = Fixture(std::env::temp_dir().join(format!(
+        "kirin-debug-anon-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    )));
+    std::fs::create_dir(&fixture.0).unwrap();
+    let source = fixture.0.join("regs.c");
+    // Both unnamed records are 8 bytes of two members: Kuna gives both the
+    // first one's layout unless Kirin declares `regs`.
+    std::fs::write(
+        &source,
+        "struct regs { struct { unsigned a; unsigned b; } x[2]; struct { unsigned c; unsigned d; } y[2]; };\n\
+         __attribute__((noinline)) unsigned probe(struct regs *r) { return r->y[1].d; }\n\
+         void _start(void) { probe(0); for (;;) {} }\n",
+    )
+    .unwrap();
+    let binary = fixture.0.join("regs");
+    assert!(
+        Command::new("cc")
+            .args(["-g", "-O1", "-nostdlib", "-no-pie", "-fno-stack-protector"])
+            .arg(&source)
+            .arg("-o")
+            .arg(&binary)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let mut analysis = Kuna::discover()
+        .analyze(&binary, &Cancellation::default())
+        .unwrap();
+    analysis.program.debug = std::sync::Arc::new(
+        kirin_application::types::debug::layer(&analysis.program, &binary).unwrap(),
+    );
+    let baseline = &analysis.program;
+    let probe = baseline
+        .functions
+        .iter()
+        .find(|f| f.name == "probe")
+        .unwrap()
+        .start;
+    let knowledge = Knowledge::load_at(baseline, Some(&binary), fixture.0.join("p.kirin")).unwrap();
+    let program = ClassificationRequest::default()
+        .run(Some(&binary), baseline, &knowledge)
+        .unwrap()
+        .0;
+    let output = DecompileRequest::default()
+        .run_with_knowledge(&binary, &program, probe, Some(&knowledge))
+        .unwrap();
+    let code = &output.display.code;
+    assert!(
+        code.contains("y[1].d"),
+        "{code}\nengine: {}",
+        output.baseline.code
+    );
+    assert!(
+        output.display.rejected.is_empty(),
+        "{:?}",
+        output.display.rejected
+    );
+}

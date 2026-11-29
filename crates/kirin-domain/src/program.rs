@@ -169,6 +169,11 @@ pub struct Program {
     /// project database is their only source.
     #[serde(skip)]
     pub types: std::sync::Arc<crate::types::TypeTable>,
+    /// What the program's debug info says: types beneath the user's
+    /// (`Knowledge::types` composes them), signatures and global types.
+    /// Cached with analysis, rebuilt with it.
+    #[serde(default)]
+    pub debug: std::sync::Arc<crate::types::DebugInfo>,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Row {
@@ -1346,6 +1351,7 @@ pub fn sample() -> Program {
     };
     Program {
         types: Default::default(),
+        debug: Default::default(),
         raw_image: None,
         member: None,
         image: "kirin.sample.v1".into(),

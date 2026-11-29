@@ -170,6 +170,7 @@ pub(super) fn apply(
             continue;
         }
         result.identifiers.replace(range.clone(), name.len());
+        result.shift_tokens(range.clone(), name.len());
         result.code.replace_range(range.clone(), &name);
         for comment in &mut result.comments {
             if comment.range.start >= range.end {
@@ -236,6 +237,7 @@ mod tests {
         let code = "long main(long count) {\nreturn helper() + dat_2000; /* note */\n}";
         let start = code.find("note").unwrap();
         let baseline = Pseudocode {
+            tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),
             body: Vec::new(),

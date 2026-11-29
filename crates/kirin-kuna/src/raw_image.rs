@@ -38,6 +38,7 @@ pub(crate) fn inspect(
     Ok((
         Program {
             types: Default::default(),
+            debug: Default::default(),
             raw_image: Some(raw.clone()),
             member: None,
             image: identity(raw)?,

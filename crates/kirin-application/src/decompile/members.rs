@@ -25,9 +25,39 @@ pub struct Member {
     pub index: usize,
 }
 
-/// Every member name of a C result that names a field of a user type.
+/// Every member name of a result that names a field of a user type: from the
+/// engine's token map when it gave one (any output language), else from the
+/// C text.
 pub fn members(result: &Pseudocode, table: &TypeTable, layout: DataLayout) -> Vec<Member> {
-    if result.language != "c" || table.is_empty() {
+    use kirin_domain::pseudocode::TokenKind;
+    if table.is_empty() {
+        return Vec::new();
+    }
+    if result.tokens.is_empty() {
+        return from_text(result, table, layout);
+    }
+    let mut members = from_tokens(result, table);
+    // The engine names no owner for a bit-field: the C text may.
+    let ownerless: Vec<_> = result
+        .tokens
+        .iter()
+        .filter(|token| token.kind == TokenKind::Field && token.ty.is_none())
+        .map(|token| token.range.clone())
+        .collect();
+    if !ownerless.is_empty() {
+        members.extend(
+            from_text(result, table, layout)
+                .into_iter()
+                .filter(|member| ownerless.contains(&member.range)),
+        );
+        members.sort_by_key(|member| member.range.start);
+    }
+    members
+}
+
+/// Members found from the C text: the base expression's type, as declared.
+fn from_text(result: &Pseudocode, table: &TypeTable, layout: DataLayout) -> Vec<Member> {
+    if result.language != "c" {
         return Vec::new();
     }
     let Ok(tree) = super::syntax::parse(result, [result.name.as_str()]) else {
@@ -63,6 +93,50 @@ pub fn members(result: &Pseudocode, table: &TypeTable, layout: DataLayout) -> Ve
     }
     members.sort_by_key(|member| member.range.start);
     members
+}
+
+/// Field tokens name their owner as the engine spells it and the field's
+/// offset (a union's member position): the type of that name, followed
+/// through typedefs, and its field there.
+fn from_tokens(result: &Pseudocode, table: &TypeTable) -> Vec<Member> {
+    use kirin_domain::pseudocode::TokenKind;
+    let owner = |name: &str| {
+        let mut id = table.by_name(name)?;
+        for _ in 0..8 {
+            match &table.get(id)?.kind {
+                TypeKind::Typedef(TypeExpr::Named(next)) => id = *next,
+                TypeKind::Struct { .. } | TypeKind::Union { .. } => return Some(id),
+                _ => return None,
+            }
+        }
+        None
+    };
+    result
+        .tokens
+        .iter()
+        .filter(|token| token.kind == TokenKind::Field)
+        .filter_map(|token| {
+            let id = owner(token.ty.as_deref()?)?;
+            let text = &result.code[token.range.clone()];
+            let fields = table.get(id)?.kind.fields();
+            let union = matches!(table.get(id)?.kind, TypeKind::Union { .. });
+            // The name must agree: a layout the engine read differently
+            // (its fused `anon_struct_*`) names no field of Kirin's.
+            let index = fields.iter().enumerate().position(|(index, field)| {
+                field.name == text
+                    && match token.field {
+                        None => true,
+                        Some(at) if union => at == index as i64,
+                        Some(at) => at == field.offset as i64,
+                    }
+            })?;
+            Some(Member {
+                range: token.range.clone(),
+                owner: id,
+                index,
+            })
+        })
+        .collect()
 }
 
 /// Whether `name` can replace field `index` of `owner`: a C identifier that
@@ -327,6 +401,7 @@ mod tests {
 
     fn result(code: &str) -> Pseudocode {
         Pseudocode {
+            tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),
             body: Vec::new(),

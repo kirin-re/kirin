@@ -40,12 +40,113 @@ struct Function {
     variables: Vec<Variable>,
     #[serde(default)]
     types: Vec<EngineType>,
+    /// `--tokens`: the verified token map (empty with `tokens_error` when the
+    /// engine could not verify one).
+    #[serde(default)]
+    tokens: Vec<EngineToken>,
+}
+
+/// One token as the engine reports it: 1-based line, UTF-16 column and length.
+#[derive(Clone, Debug, Deserialize)]
+struct EngineToken {
+    line: usize,
+    col: usize,
+    len: usize,
+    kind: kirin_domain::pseudocode::TokenKind,
+    text: String,
+    address: Option<u64>,
+    callee: Option<u64>,
+    var: Option<usize>,
+    decl: Option<kirin_domain::pseudocode::Declaration>,
+    #[serde(rename = "type")]
+    ty: Option<String>,
+    field: Option<i64>,
+    global: Option<u64>,
+}
+
+/// The tokens as byte ranges of `code`, or none at all unless every one reads
+/// its own text there: a map that does not match the text is worse than none.
+fn tokens(code: &str, tokens: Vec<EngineToken>) -> Vec<kirin_domain::pseudocode::Token> {
+    let starts: Vec<usize> = std::iter::once(0)
+        .chain(code.match_indices('\n').map(|(i, _)| i + 1))
+        .collect();
+    // A UTF-16 column of `line` as a byte offset of `code`.
+    let byte = |line: &str, start: usize, col: usize| -> Option<usize> {
+        let mut units = 0;
+        for (index, c) in line.char_indices() {
+            if units == col {
+                return Some(start + index);
+            }
+            units += c.len_utf16();
+        }
+        (units == col).then_some(start + line.len())
+    };
+    let mut out = Vec::with_capacity(tokens.len());
+    for token in tokens {
+        let Some(&start) = token.line.checked_sub(1).and_then(|l| starts.get(l)) else {
+            return Vec::new();
+        };
+        let line = code[start..].split('\n').next().unwrap_or("");
+        let units: usize = token.text.chars().map(char::len_utf16).sum();
+        let Some(begin) = byte(line, start, token.col) else {
+            return Vec::new();
+        };
+        let end = begin + token.text.len();
+        if units != token.len || code.get(begin..end) != Some(token.text.as_str()) {
+            return Vec::new();
+        }
+        out.push(kirin_domain::pseudocode::Token {
+            range: begin..end,
+            kind: token.kind,
+            address: token.address,
+            callee: token.callee,
+            variable: token.var,
+            declaration: token.decl,
+            ty: token.ty,
+            field: token.field,
+            global: token.global,
+        });
+    }
+    out
 }
 
 #[derive(Deserialize)]
 struct BodyRange {
     start: u64,
     end: u64,
+}
+
+/// Directive text past which directives are passed in a file.
+const DIRECTIVE_FILE_BYTES: usize = 16 * 1024;
+
+/// A file of directives for one engine run, removed when dropped.
+struct DirectiveFile {
+    path: std::path::PathBuf,
+}
+impl DirectiveFile {
+    fn write(directives: &[&String]) -> Result<Self> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "kirin-directives-{}-{}.txt",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let mut text = String::new();
+        for directive in directives {
+            text.push_str(directive.trim());
+            text.push('\n');
+        }
+        std::fs::write(&path, text).map_err(|e| {
+            Error::Protocol(format!("Could not write the decompiler's directives: {e}"))
+        })?;
+        Ok(Self { path })
+    }
+}
+impl Drop for DirectiveFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
 }
 
 fn directive(annotation: &Annotation) -> Result<String> {
@@ -90,6 +191,13 @@ fn directive(annotation: &Annotation) -> Result<String> {
             declaration(text)?;
             Ok(format!("prototype {{function}} {text}"))
         }
+        Annotation::PrototypeAt {
+            address,
+            declaration: text,
+        } => {
+            declaration(text)?;
+            Ok(format!("prototype 0x{address:x} {text}"))
+        }
         Annotation::GlobalType {
             address,
             declaration: text,
@@ -119,13 +227,15 @@ fn strip_preamble(function: &mut Function) {
     let mut body = false;
     for line in code.split_inclusive('\n') {
         let trimmed = line.trim();
+        // `struct S {` or `typedef enum E {`, closed by `};` or `} E;`.
+        let definition = trimmed.strip_prefix("typedef ").unwrap_or(trimmed);
         let header = !body
             && ["struct ", "union ", "enum "]
                 .iter()
-                .any(|kind| trimmed.starts_with(kind))
+                .any(|kind| definition.starts_with(kind))
             && trimmed.ends_with('{');
         if body {
-            if trimmed == "};" {
+            if trimmed.starts_with('}') && trimmed.ends_with(';') {
                 body = false;
             }
         } else if header {
@@ -153,6 +263,11 @@ fn strip_preamble(function: &mut Function) {
             shift(line);
         }
     }
+    function.tokens.retain(|token| token.line > removed);
+    function
+        .tokens
+        .iter_mut()
+        .for_each(|token| token.line -= removed);
 }
 
 fn comment_marker(address: u64, text: &str) -> String {
@@ -244,6 +359,13 @@ fn restore_comments(
         if let Some(line) = &mut warning.line {
             *line = translate(*line);
         }
+    }
+    // A comment line is rewritten; the rest are copied whole.
+    function
+        .tokens
+        .retain(|token| !expanded.iter().any(|(at, _)| *at == token.line));
+    for token in &mut function.tokens {
+        token.line = translate(token.line);
     }
     function.code = Some(output);
     Ok(spans)
@@ -381,17 +503,49 @@ impl Kuna {
             OsStr::new("--option"),
             OsStr::new("structdefs"),
             OsStr::new("on"),
+            OsStr::new("--tokens"),
         ];
+        // C debug info reaches the engine as Kirin's directives (one type
+        // system); it reads other languages' itself. With its pass off the
+        // engine still interns the debug info's layouts by name, so Kirin's
+        // declarations are parsed first (`--types-first`) and those adopt them.
+        if program.debug.from_kirin() {
+            arguments.extend([
+                OsStr::new("--option"),
+                OsStr::new("dwarf"),
+                OsStr::new("off"),
+                OsStr::new("--types-first"),
+            ]);
+        }
         arguments.extend(engine.args());
         if let Some(language) = language {
             arguments.extend([OsStr::new("--language"), OsStr::new(language.id())]);
         }
         let isa = crate::isa::args(crate::isa::at(program, address).as_deref());
         arguments.extend(isa.iter().map(|arg| arg.as_os_str()));
-        for directive in &directives {
+        // Many directives (a program's debug info) go in a file: command
+        // lines are limited. A file holds one per line, `#` starting a
+        // comment, so a directive containing either stays an argument.
+        let total: usize = directives.iter().map(String::len).sum();
+        let (filed, inline): (Vec<&String>, Vec<&String>) = directives
+            .iter()
+            .partition(|d| total > DIRECTIVE_FILE_BYTES && !d.contains(['#', '\n']));
+        let file = if filed.is_empty() {
+            None
+        } else {
+            Some(DirectiveFile::write(&filed)?)
+        };
+        let at = file
+            .as_ref()
+            .map(|file| format!("@{}", file.path.display()));
+        if let Some(at) = &at {
+            arguments.extend([OsStr::new("--assert"), OsStr::new(at)]);
+        }
+        for directive in inline {
             arguments.extend([OsStr::new("--assert"), OsStr::new(directive)]);
         }
         let mut response: Response = self.query(&arguments, cancel)?;
+        drop(file);
         verify()?;
         if let Some(error) = response.error {
             return Err(Error::Engine(error));
@@ -419,7 +573,11 @@ impl Kuna {
                 "Decompiler returned an invalid function body".into(),
             ));
         }
+        let code = function
+            .code
+            .ok_or_else(|| Error::Protocol("Decompiler omitted its text".into()))?;
         let result = Pseudocode {
+            tokens: tokens(&code, std::mem::take(&mut function.tokens)),
             body: function
                 .ranges
                 .into_iter()
@@ -442,9 +600,7 @@ impl Kuna {
                 .strip_suffix("-language")
                 .unwrap_or(&response.language)
                 .to_owned(),
-            code: function
-                .code
-                .ok_or_else(|| Error::Protocol("Decompiler omitted its text".into()))?,
+            code,
             mappings: function
                 .line_mappings
                 .into_iter()
@@ -477,6 +633,63 @@ impl Kuna {
 mod tests {
     use super::*;
 
+    fn engine_token(line: usize, col: usize, text: &str, kind: &str) -> EngineToken {
+        serde_json::from_value(serde_json::json!({
+            "line": line, "col": col, "len": text.encode_utf16().count(),
+            "kind": kind, "text": text,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn typedef_definitions_are_part_of_the_preamble() {
+        let mut function: Function = serde_json::from_value(serde_json::json!({
+            "address": 10, "name": "f", "code": "typedef struct T T;\n\nstruct T {\n    int a;\n};\n\ntypedef enum E {\n    A = 0x0,\n    B = 0x1\n} E;\n\nint f(void)\n{\n  return A;\n}",
+            "error": null, "warnings": [], "line_mappings": [{"line_number": 14, "addresses": [10]}],
+        }))
+        .unwrap();
+        strip_preamble(&mut function);
+        assert!(
+            function.code.as_deref().unwrap().starts_with("int f(void)"),
+            "{:?}",
+            function.code
+        );
+        assert_eq!(function.line_mappings[0].line_number, 3);
+    }
+
+    #[test]
+    fn tokens_follow_the_preamble_and_comment_rewrites_and_are_all_or_nothing() {
+        let note = Annotation::Comment {
+            address: 10,
+            text: "two\nlines".into(),
+        };
+        let marker = comment_marker(10, "two\nlines");
+        let mut function: Function = serde_json::from_value(serde_json::json!({
+            "address": 10, "name": "f", "code": format!(
+                "typedef struct S S;\n\nint f(void)\n{{\n  // {marker}\n  return \"é\" + s.next;\n}}"),
+            "error": null, "warnings": [], "line_mappings": [],
+        }))
+        .unwrap();
+        function.tokens = vec![
+            engine_token(1, 0, "typedef", "syntax"),
+            engine_token(3, 4, "f", "funcname"),
+            engine_token(5, 2, &format!("// {marker}"), "comment"),
+            engine_token(6, 2, "return", "syntax"),
+            // UTF-16 column 15 is past the two-byte `é`.
+            engine_token(6, 15, "s", "variable"),
+            engine_token(6, 17, "next", "field"),
+        ];
+        strip_preamble(&mut function);
+        restore_comments(&mut function, &[note]).unwrap();
+        let code = function.code.clone().unwrap();
+        let mapped = tokens(&code, std::mem::take(&mut function.tokens));
+        let texts: Vec<_> = mapped.iter().map(|t| &code[t.range.clone()]).collect();
+        assert_eq!(texts, ["f", "return", "s", "next"], "{code}");
+        assert_eq!(mapped[3].kind, kirin_domain::pseudocode::TokenKind::Field);
+        // One token that does not read its text drops the whole map.
+        assert!(tokens(&code, vec![engine_token(1, 4, "g", "funcname")]).is_empty());
+    }
+
     #[test]
     fn comment_expansion_translates_mappings_variables_and_warnings_together() {
         let first = "one\n*/ two";
@@ -492,6 +705,7 @@ mod tests {
             },
         ];
         let mut function = Function {
+            tokens: Vec::new(),
             ranges: Vec::new(),
             address: 10,
             name: "test".into(),
@@ -605,6 +819,7 @@ mod tests {
     #[test]
     fn structdefs_preamble_is_removed_and_lines_move_up() {
         let mut function = Function {
+            tokens: Vec::new(),
             ranges: Vec::new(),
             address: 10,
             name: "f".into(),

@@ -16,7 +16,7 @@ pub const SUPPORTED_ENGINE_VERSION: &str = kirin_kuna::TESTED_VERSION;
 /// keeps being reloaded and saved again, so results from older analysis code
 /// would otherwise survive every later fix (bogus functions crawled into a
 /// string table did).
-pub const ANALYSIS_VERSION: u32 = 7;
+pub const ANALYSIS_VERSION: u32 = 10;
 
 #[derive(Serialize, Deserialize)]
 pub struct OpenedProgram {
@@ -160,6 +160,10 @@ impl OpenRequest {
     }
     fn finish(&self, mut result: kirin_kuna::Analysis) -> Result<OpenedProgram, String> {
         crate::data_analysis::infer(&mut result.program);
+        match crate::types::debug::layer(&result.program, &result.input) {
+            Ok(debug) => result.program.debug = std::sync::Arc::new(debug),
+            Err(error) => result.notes.push(error),
+        }
         let mut opened = OpenedProgram {
             program: result.program,
             source: result.input,

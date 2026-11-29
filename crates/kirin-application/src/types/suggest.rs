@@ -322,6 +322,7 @@ mod tests {
 
     fn result(types: Vec<EngineType>, variables: Vec<Variable>) -> Pseudocode {
         Pseudocode {
+            tokens: Vec::new(),
             function: Location {
                 image: "test".into(),
                 address_space: "ram".into(),

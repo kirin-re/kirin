@@ -639,6 +639,7 @@ mod tests {
     }
     fn code(text: &str) -> Pseudocode {
         Pseudocode {
+            tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),
             body: Vec::new(),

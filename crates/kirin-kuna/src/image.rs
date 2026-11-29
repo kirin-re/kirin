@@ -99,6 +99,7 @@ pub fn inspect_at(path: &Path, bytes: &Bytes, offset: u64) -> Result<(Program, u
     let linkage = crate::linkage::collect(&object);
     let program = Program {
         types: Default::default(),
+        debug: Default::default(),
         raw_image: None,
         member: None,
         image: format!("sha256:{:x}", Sha256::digest(bytes)),
@@ -153,6 +154,7 @@ fn relocatable(
         .map_or(crate::relocatable::BASE, |region| region.start);
     let program = Program {
         types: Default::default(),
+        debug: Default::default(),
         raw_image: None,
         member: None,
         image: format!("sha256:{:x}", Sha256::digest(&**bytes)),

@@ -13,6 +13,8 @@ use std::ops::Range;
 /// Address space of type assertions; never a program's own space.
 pub const SPACE: &str = "kirin.types";
 const PROPERTY: &str = "type.definition";
+/// The value of a type assertion that deletes a debug-info type.
+const DELETED: &str = "null";
 
 #[derive(Clone, Debug)]
 pub enum TypeEdit {
@@ -39,10 +41,17 @@ fn location(program: &Program, id: TypeId) -> Location {
 }
 
 impl Knowledge {
-    /// The program's user types. A record that no longer parses is skipped
-    /// rather than making the whole project unreadable.
+    /// The program's types: its debug-info types (`Program::debug`)
+    /// with the user's on top, which replace or delete them by identity. A
+    /// record that no longer parses is skipped rather than making the whole
+    /// project unreadable.
     pub fn types(&self, program: &Program) -> TypeTable {
-        let mut types = std::collections::BTreeMap::new();
+        let mut types: std::collections::BTreeMap<_, _> = program
+            .debug
+            .types
+            .iter()
+            .map(|(id, def)| (id, def.clone()))
+            .collect();
         for (key, assertion) in self.project.assertions() {
             if key.property != PROPERTY
                 || key.location.image != program.image
@@ -53,7 +62,9 @@ impl Knowledge {
             let Ok(id) = u32::try_from(key.location.virtual_address) else {
                 continue;
             };
-            if let Ok(def) = serde_json::from_str::<TypeDef>(&assertion.value) {
+            if assertion.value == DELETED {
+                types.remove(&TypeId(id));
+            } else if let Ok(def) = serde_json::from_str::<TypeDef>(&assertion.value) {
                 types.insert(TypeId(id), def);
             }
         }
@@ -104,6 +115,25 @@ impl Knowledge {
         edits: &[TypeEdit],
     ) -> Result<Vec<Change>, String> {
         let before = self.types(program);
+        // The engine reads such debug info itself, so an edit would not
+        // reach the decompiler.
+        if let Some(language) = &program.debug.engine_language {
+            let debug = &program.debug.types;
+            if let Some(id) = edits.iter().find_map(|edit| match edit {
+                TypeEdit::Set(id, def)
+                    if debug.get(*id).is_some() && before.get(*id) != Some(def) =>
+                {
+                    Some(*id)
+                }
+                TypeEdit::Remove(id) if debug.get(*id).is_some() => Some(*id),
+                _ => None,
+            }) {
+                let name = debug.get(id).map_or("This type", |d| d.name.as_str());
+                return Err(format!(
+                    "{name} comes from {language} debug info, which the decompiler reads itself, so it is shown for reference and cannot be edited"
+                ));
+            }
+        }
         let mut after = before.clone();
         let mut removed = Vec::new();
         for edit in edits {
@@ -159,7 +189,14 @@ impl Knowledge {
                 property: PROPERTY.into(),
             };
             let old = self.project.assertion(&key).cloned();
+            // Only differences from the debug-info layer are knowledge.
+            let derived = program.debug.types.get(id);
             let new = match after.get(id) {
+                Some(def) if derived == Some(def) => None,
+                None if derived.is_some() => Some(Assertion {
+                    value: DELETED.into(),
+                    origin: Origin::User,
+                }),
                 Some(def) => Some(Assertion {
                     value: serde_json::to_string(def).map_err(|e| e.to_string())?,
                     origin: match &def.provenance {
@@ -279,6 +316,47 @@ mod tests {
             provenance: Provenance::User,
         }
     }
+    #[test]
+    fn debug_info_types_are_a_layer_beneath_user_edits() {
+        let mut program = kirin_domain::program::sample();
+        let derived = TypeId(kirin_domain::types::DERIVED_BASE);
+        program.debug = std::sync::Arc::new(kirin_domain::types::DebugInfo {
+            types: TypeTable::new([(derived, header(4))].into_iter().collect()),
+            ..Default::default()
+        });
+        let path = Database(
+            std::env::temp_dir().join(format!("kirin-debug-types-{}.kirin", std::process::id())),
+        );
+        let _ = std::fs::remove_file(&path.0);
+        let knowledge = Knowledge::load_at(&program, None, path.0.clone()).unwrap();
+        // Present without any knowledge, and new user types number below it.
+        assert_eq!(knowledge.types(&program).get(derived), Some(&header(4)));
+        assert_eq!(knowledge.types(&program).next_id(), TypeId(1));
+        // An edit is stored over the same identity and survives a reopen.
+        let edited = knowledge
+            .edit_types(0, &program, "Edit", &[TypeEdit::Set(derived, header(8))])
+            .unwrap();
+        let reopened = Knowledge::load_at(&program, None, path.0.clone()).unwrap();
+        assert_eq!(reopened.types(&program).get(derived), Some(&header(8)));
+        // Setting it back to the debug-info definition leaves no knowledge.
+        let restored = edited
+            .edit_types(1, &program, "Restore", &[TypeEdit::Set(derived, header(4))])
+            .unwrap();
+        assert!(
+            restored
+                .project
+                .assertions()
+                .all(|(key, _)| key.property != PROPERTY)
+        );
+        // Deleting it hides it, and undo brings it back.
+        let deleted = restored
+            .edit_types(2, &program, "Delete", &[TypeEdit::Remove(derived)])
+            .unwrap();
+        assert!(deleted.types(&program).get(derived).is_none());
+        let undone = deleted.undo(3).unwrap();
+        assert_eq!(undone.types(&program).get(derived), Some(&header(4)));
+    }
+
     #[test]
     fn types_persist_resize_their_data_refuse_dangling_uses_and_undo() {
         let program = kirin_domain::program::sample();

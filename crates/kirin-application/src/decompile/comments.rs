@@ -92,6 +92,7 @@ pub(super) fn apply_locals(
         }
         shift_warnings(result, line, lines);
         result.identifiers.replace(position..position, text.len());
+        result.shift_tokens(position..position, text.len());
         result.code.insert_str(position, &text);
         result.comments.push(CommentSpan {
             address,
@@ -140,6 +141,7 @@ pub(super) fn prepend_function(result: &mut Pseudocode, text: &str) {
     // addresses and messages while translating the displayed line references.
     shift_warnings(result, 0, lines);
     result.identifiers.replace(0..0, header.len());
+    result.shift_tokens(0..0, header.len());
     result.code.insert_str(0, &header);
     result.comments.insert(
         0,
@@ -168,6 +170,7 @@ mod tests {
         ));
         let knowledge = crate::knowledge::Knowledge::load_at(&program, None, path.clone()).unwrap();
         let baseline = Pseudocode {
+            tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),
             body: Vec::new(),
@@ -277,6 +280,7 @@ mod tests {
     #[test]
     fn header_comments_translate_all_display_locations_and_keep_anchors_distinct() {
         let mut result = Pseudocode {
+            tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),
             body: Vec::new(),

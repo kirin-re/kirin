@@ -427,6 +427,7 @@ mod tests {
 
     fn result(code: &str, variables: Vec<(&str, &str, Option<u64>)>) -> Pseudocode {
         Pseudocode {
+            tokens: Vec::new(),
             function: Location {
                 image: "test".into(),
                 address_space: "ram".into(),

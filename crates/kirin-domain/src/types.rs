@@ -42,7 +42,18 @@ pub struct Param {
     pub ty: TypeExpr,
 }
 
-/// Bits `start..start + width` of the field's storage unit.
+/// Where `bits` comes in its unit's declaration: C fills a unit from its
+/// high bit on a big-endian target.
+fn declared(bits: Bits, layout: DataLayout) -> u8 {
+    if layout.big_endian {
+        u8::MAX - bits.start
+    } else {
+        bits.start
+    }
+}
+
+/// Bits `start..start + width` of the field's storage unit, counted from its
+/// low bit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Bits {
     pub start: u8,
@@ -183,6 +194,50 @@ impl TypeKind {
     }
 }
 
+/// The first identity of a derived (debug-info) type. User types are
+/// numbered from 1 and stay below it.
+pub const DERIVED_BASE: u32 = 0x8000_0000;
+
+/// What a program's debug info says, in Kirin's types: a derived layer
+/// beneath the user's knowledge, rebuilt with analysis.
+/// A stack local the debug info names: its offset from the stack pointer at
+/// the function's entry, as the engine prints stack offsets.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DebugLocal {
+    pub name: String,
+    pub offset: i64,
+    pub ty: TypeExpr,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DebugInfo {
+    /// Types, with identities from [`DERIVED_BASE`].
+    pub types: TypeTable,
+    /// Signatures of functions, by entry address.
+    pub functions: BTreeMap<u64, Signature>,
+    /// Types of variables at fixed addresses, with their names.
+    pub globals: BTreeMap<u64, (String, TypeExpr)>,
+    /// Named stack locals of functions, by entry address: name and offset
+    /// from the stack pointer at entry, as the engine prints offsets.
+    #[serde(default)]
+    pub locals: BTreeMap<u64, Vec<DebugLocal>>,
+    /// A language whose debug info only the engine can model (C++, Rust,
+    /// Go, ...): the engine then reads the debug info itself, and these types
+    /// are reference only. `None` for C, where Kirin's types are the ones the
+    /// decompiler uses.
+    pub engine_language: Option<String>,
+}
+impl DebugInfo {
+    pub fn is_empty(&self) -> bool {
+        self.types.is_empty() && self.functions.is_empty() && self.globals.is_empty()
+    }
+    /// Whether Kirin hands the decompiler this program's debug info, in
+    /// place of the engine reading it.
+    pub fn from_kirin(&self) -> bool {
+        self.engine_language.is_none() && !self.is_empty()
+    }
+}
+
 /// Every user type of one program, by identity.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TypeTable {
@@ -211,8 +266,15 @@ impl TypeTable {
             .find(|(_, def)| def.name == name)
             .map(|(id, _)| *id)
     }
+    /// The next identity for a user type; derived identities
+    /// ([`DERIVED_BASE`] and above) are never handed out.
     pub fn next_id(&self) -> TypeId {
-        TypeId(self.types.keys().next_back().map_or(1, |id| id.0 + 1))
+        TypeId(
+            self.types
+                .range(..TypeId(DERIVED_BASE))
+                .next_back()
+                .map_or(1, |(id, _)| id.0 + 1),
+        )
     }
     pub fn insert(&mut self, id: TypeId, def: TypeDef) {
         self.types.insert(id, def);
@@ -587,7 +649,33 @@ impl TypeTable {
         }
         out
     }
+    /// Lays out `fields` as C does. Bit fields fill a unit from its low bit,
+    /// or from its high bit on a big-endian target (`Bits::start` always
+    /// counts from the low bit).
     pub fn pack(&self, fields: &mut [Field], union: bool, layout: DataLayout) -> u64 {
+        let size = self.pack_low_first(fields, union, layout);
+        self.storage_order(fields, layout);
+        size
+    }
+
+    /// Turns bit fields placed in declaration order from each unit's low
+    /// bit into where they are stored: unchanged on a little-endian target,
+    /// counted from the unit's high bit on a big-endian one.
+    pub fn storage_order(&self, fields: &mut [Field], layout: DataLayout) {
+        if !layout.big_endian {
+            return;
+        }
+        for field in fields {
+            let unit = self.size_of(&field.ty, layout).unwrap_or(1) * 8;
+            if let Some(bits) = &mut field.bits
+                && u64::from(bits.start) + u64::from(bits.width) <= unit
+            {
+                bits.start = (unit - u64::from(bits.start) - u64::from(bits.width)) as u8;
+            }
+        }
+    }
+
+    fn pack_low_first(&self, fields: &mut [Field], union: bool, layout: DataLayout) -> u64 {
         let mut end = 0u64;
         let mut align = 1u64;
         let mut unit: Option<(u64, TypeExpr, u8, u64)> = None; // offset, type, next bit, size
@@ -737,7 +825,7 @@ impl TypeTable {
                     }
                 );
                 let mut order: Vec<_> = fields.iter().collect();
-                order.sort_by_key(|f| (f.offset, f.bits.map(|b| b.start)));
+                order.sort_by_key(|f| (f.offset, f.bits.map(|b| declared(b, layout))));
                 let mut end = 0u64;
                 let line = |out: &mut String, offset: u64, text: String, comment: &str| {
                     let mut text = format!("    {text};");
@@ -863,6 +951,18 @@ impl TypeTable {
         roots: &[TypeId],
         layout: DataLayout,
     ) -> (Vec<String>, Vec<(TypeId, String)>) {
+        self.kuna_declarations_beside(roots, layout, &|_| false)
+    }
+
+    /// [`Self::kuna_declarations`], leaving out the body of a record the
+    /// engine already holds exactly (`engine_has`) when it could only be
+    /// approximated: the engine's own layout is then the better one.
+    pub fn kuna_declarations_beside(
+        &self,
+        roots: &[TypeId],
+        layout: DataLayout,
+        engine_has: &dyn Fn(TypeId) -> bool,
+    ) -> (Vec<String>, Vec<(TypeId, String)>) {
         let ids = self.closure(roots);
         let mut out = Vec::new();
         let mut approximated = Vec::new();
@@ -908,8 +1008,46 @@ impl TypeTable {
                 ));
             }
         }
+        // Records left to the engine: approximated ones it holds exactly,
+        // unless a record that is declared holds one by value, which the
+        // engine could not then complete.
+        let records: Vec<TypeId> = ids
+            .iter()
+            .copied()
+            .filter(|id| {
+                matches!(
+                    self.get(*id).map(|d| &d.kind),
+                    Some(TypeKind::Struct { .. } | TypeKind::Union { .. })
+                )
+            })
+            .collect();
+        let mut skipped: std::collections::BTreeSet<TypeId> = records
+            .iter()
+            .copied()
+            .filter(|id| engine_has(*id) && !self.engine_body(*id, layout).1.is_empty())
+            .collect();
+        loop {
+            let mut needed = Vec::new();
+            for id in records.iter().filter(|id| !skipped.contains(id)) {
+                if let Some(TypeKind::Struct { fields, .. } | TypeKind::Union { fields, .. }) =
+                    self.get(*id).map(|d| &d.kind)
+                {
+                    for field in fields {
+                        by_value(self, &field.ty, &mut needed, 0);
+                    }
+                }
+            }
+            let before = skipped.len();
+            for id in needed {
+                skipped.remove(&id);
+            }
+            if skipped.len() == before {
+                break;
+            }
+        }
         // Record bodies in by-value dependency order.
         let mut done = std::collections::BTreeSet::new();
+        #[allow(clippy::too_many_arguments)]
         fn visit(
             table: &TypeTable,
             id: TypeId,
@@ -917,6 +1055,7 @@ impl TypeTable {
             done: &mut std::collections::BTreeSet<TypeId>,
             out: &mut Vec<String>,
             approximated: &mut Vec<(TypeId, String)>,
+            skipped: &std::collections::BTreeSet<TypeId>,
             depth: usize,
         ) {
             if depth > DEPTH || !done.insert(id) {
@@ -938,9 +1077,13 @@ impl TypeTable {
                         done,
                         out,
                         approximated,
+                        skipped,
                         depth + 1,
                     );
                 }
+            }
+            if skipped.contains(&id) {
+                return;
             }
             let (body, notes) = table.engine_body(id, layout);
             if !notes.is_empty() {
@@ -963,7 +1106,16 @@ impl TypeTable {
             }
         }
         for id in &ids {
-            visit(self, *id, layout, &mut done, &mut out, &mut approximated, 0);
+            visit(
+                self,
+                *id,
+                layout,
+                &mut done,
+                &mut out,
+                &mut approximated,
+                &skipped,
+                0,
+            );
         }
         (out, approximated)
     }
@@ -1001,15 +1153,48 @@ impl TypeTable {
             let align = self.align_of(&field.ty, layout);
             let placeable = field.offset % align == 0 && align <= limit;
             if field.bits.is_some() {
-                // One storage member per unit, named after its bit fields.
-                let mut names = vec![field.name.clone()];
+                let mut run = vec![field];
                 while index + 1 < order.len()
                     && order[index + 1].offset == field.offset
                     && order[index + 1].bits.is_some()
                 {
                     index += 1;
-                    names.push(order[index].name.clone());
+                    run.push(order[index]);
                 }
+                // The engine fills a unit from its low bit on every target,
+                // so a unit's bit fields go in that order, with named fillers
+                // between them; overlapping ones are one storage member
+                // named after them.
+                run.sort_by_key(|f| f.bits.unwrap().start);
+                let mut next = 0u32;
+                let mut declared = Vec::new();
+                let fits = run.iter().all(|f| {
+                    let bits = f.bits.unwrap();
+                    let start = u32::from(bits.start);
+                    let fits = start >= next
+                        && bits.width > 0
+                        && self.size_of(&f.ty, layout).ok() == Some(field_size);
+                    if fits {
+                        let ty = self.declare(&f.ty, "", Spelling::Engine);
+                        if start > next {
+                            declared.push(format!("{ty} _bits_{next} : {};", start - next));
+                        }
+                        declared.push(format!(
+                            "{} : {};",
+                            self.declare(&f.ty, &f.name, Spelling::Engine),
+                            bits.width
+                        ));
+                    }
+                    next = start + u32::from(bits.width);
+                    fits
+                }) && u64::from(next) <= field_size * 8;
+                if placeable && fits {
+                    members.extend(declared);
+                    end = field.offset + field_size;
+                    index += 1;
+                    continue;
+                }
+                let names: Vec<String> = run.iter().map(|f| f.name.clone()).collect();
                 let name = names.join("_");
                 if placeable {
                     members.push(format!(
@@ -1020,6 +1205,10 @@ impl TypeTable {
                     members.push(format!("unsigned char {name}[{field_size}];"));
                 }
                 notes.push(format!("bit fields {} are one member", names.join(", ")));
+            } else if matches!(field.ty, TypeExpr::Array(_, 0)) {
+                // A flexible array member: the engine reads neither `[]` nor
+                // `[0]`, so the record ends before it.
+                notes.push(format!("flexible array {} is left out", field.name));
             } else if placeable {
                 members.push(format!(
                     "{};",
@@ -1092,7 +1281,7 @@ impl TypeTable {
                     TypeKind::Struct { size, fields } | TypeKind::Union { size, fields } => {
                         let union = matches!(def.kind, TypeKind::Union { .. });
                         let mut order: Vec<_> = fields.iter().collect();
-                        order.sort_by_key(|f| (f.offset, f.bits.map(|b| b.start)));
+                        order.sort_by_key(|f| (f.offset, f.bits.map(|b| declared(b, layout))));
                         let mut end = 0;
                         for field in order {
                             let field_size = self.size_of(&field.ty, layout).unwrap_or(0);
@@ -1673,6 +1862,35 @@ mod tests {
         ];
         assert_eq!(table.pack(&mut bits, false, LP64), 4);
         assert_eq!(bits[1].bits.unwrap().start, 3);
+        // A big-endian target fills the unit from its high bit; C text keeps
+        // the declaration order and the engine is told the low bit first.
+        let big = DataLayout {
+            big_endian: true,
+            ..LP64
+        };
+        assert_eq!(table.pack(&mut bits, false, big), 4);
+        assert_eq!(bits[0].bits.unwrap().start, 29);
+        assert_eq!(bits[1].bits.unwrap().start, 24);
+        let mut table = TypeTable::default();
+        table.insert(
+            TypeId(1),
+            def(
+                "flags",
+                TypeKind::Struct {
+                    size: 4,
+                    fields: bits,
+                },
+            ),
+        );
+        let c = table.to_c(TypeId(1), big, false);
+        assert!(c.find("a : 3").unwrap() < c.find("b : 5").unwrap(), "{c}");
+        let (declarations, notes) = table.kuna_declarations(&[TypeId(1)], big);
+        assert!(
+            declarations[1]
+                .contains("unsigned int _bits_0 : 24; unsigned int b : 5; unsigned int a : 3;"),
+            "{declarations:?}"
+        );
+        assert!(notes.is_empty());
     }
 
     #[test]
@@ -1705,8 +1923,13 @@ mod tests {
                 .iter()
                 .any(|d| d.starts_with("typedef enum Color : unsigned char"))
         );
-        assert!(declarations[node].contains("unsigned int kind_dirty;"));
-        assert_eq!(notes.len(), 1, "{notes:?}");
+        // Bit fields in declaration order are sent as bit fields.
+        assert!(
+            declarations[node].contains("unsigned int kind : 3; unsigned int dirty : 1;"),
+            "{}",
+            declarations[node]
+        );
+        assert!(notes.is_empty(), "{notes:?}");
         // A misaligned field is sent as bytes and reported.
         let mut odd = TypeTable::default();
         odd.insert(
