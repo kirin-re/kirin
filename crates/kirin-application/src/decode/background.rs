@@ -181,6 +181,13 @@ impl BackgroundAnalysis {
                     .iter()
                     .filter(|f| !super::function_complete(baseline, f))
                     .map(|f| f.start)
+                    .chain(
+                        baseline
+                            .seeds
+                            .keys()
+                            .copied()
+                            .filter(|seed| super::undecoded_seed(baseline, *seed)),
+                    )
                     .collect();
                 q.total = q.pending.len();
                 let excluded = baseline
@@ -191,6 +198,11 @@ impl BackgroundAnalysis {
                             && automatic_target(baseline, f.start, ranges).is_err()
                     })
                     .map(|f| f.start)
+                    .chain(baseline.seeds.keys().copied().filter(|seed| {
+                        q.pending.contains(seed)
+                            && !q.excluded.contains(seed)
+                            && super::seed_excluded(*seed, ranges)
+                    }))
                     .collect::<Vec<_>>();
                 for address in excluded {
                     q.pending.remove(&address);
@@ -205,13 +217,18 @@ impl BackgroundAnalysis {
         let mut attempted = Vec::new();
         let mut notes = Vec::new();
         if program.seeds != *seeds {
-            let mut queued = Vec::new();
-            for (address, isa) in seeds {
-                if program.seeds.get(address) != Some(isa) {
-                    queued.extend(super::seed_function(&mut program, *address, isa.as_deref()));
-                }
-            }
+            // Seeds bound one another's code, so all are known before any
+            // job is chosen.
+            let added: Vec<_> = seeds
+                .iter()
+                .filter(|(address, isa)| program.seeds.get(address) != Some(isa))
+                .map(|(address, isa)| (*address, isa.clone()))
+                .collect();
             program.seeds = seeds.clone();
+            let mut queued = Vec::new();
+            for (address, isa) in added {
+                queued.extend(super::seed_job(&mut program, address, isa.as_deref()));
+            }
             program.revision += 1;
             let mut q = self.queue.lock().unwrap();
             q.total += queued.len();
@@ -266,8 +283,26 @@ impl BackgroundAnalysis {
             let Some(function) = self.take() else {
                 break;
             };
+            // A job is a function start, or a seed outside every function
+            // (unless analysis has since made it one or reached it).
+            let seed = program
+                .functions
+                .binary_search_by_key(&function, |f| f.start)
+                .is_err();
+            if seed {
+                let excluded = super::seed_excluded(function, ranges);
+                if excluded || !super::undecoded_seed(&program, function) {
+                    attempted.push(function);
+                    let mut q = self.queue.lock().unwrap();
+                    q.in_flight.remove(&function);
+                    if excluded {
+                        q.excluded.insert(function);
+                    }
+                    continue;
+                }
+            }
             let recrawl = self.queue.lock().unwrap().recrawl.remove(&function);
-            if !recrawl && automatic_target(&program, function, ranges).is_err() {
+            if !seed && !recrawl && automatic_target(&program, function, ranges).is_err() {
                 attempted.push(function);
                 let mut q = self.queue.lock().unwrap();
                 q.in_flight.remove(&function);
@@ -275,12 +310,17 @@ impl BackgroundAnalysis {
                 continue;
             }
             let first = program.functions.partition_point(|f| f.start < function);
-            let mut end = program.functions[first].end;
+            let mut end = if seed {
+                super::seed_end(&program, function)
+            } else {
+                program.functions[first].end
+            };
             let mut group = vec![function];
             // Only join touching known functions. Never sweep an intervening gap,
             // data object or manually classified range to save a process launch.
-            for f in &program.functions[first + 1..] {
-                if f.start != end
+            for f in &program.functions[first + usize::from(!seed)..] {
+                if seed
+                    || f.start != end
                     || f.end - function > 64 * 1024
                     || ranges
                         .iter()
@@ -304,12 +344,14 @@ impl BackgroundAnalysis {
             // A raw image's function extents come from its flow, so the gap
             // after the group is undiscovered code or data: decoding goes on
             // into it, up to the next function, where the crawl decides.
-            if program.raw_image.is_some() {
+            if program.raw_image.is_some() && !seed {
                 let next = program
                     .functions
                     .iter()
                     .map(|f| f.start)
-                    .find(|start| *start >= end)
+                    .chain(kirin_kuna::free_seeds(&program))
+                    .filter(|start| *start >= end)
+                    .min()
                     .unwrap_or(u64::MAX);
                 let mapped = program.mapped_end(function, true).unwrap_or(end);
                 let manual = ranges
@@ -333,11 +375,12 @@ impl BackgroundAnalysis {
                     .data
                     .retain(|d| d.address >= end || d.address + d.bytes.len() as u64 <= function);
             }
-            let result = session.as_ref().unwrap().decode_functions(
-                &mut program,
-                function..end,
-                &self.cancel,
-            );
+            let session = session.as_ref().unwrap();
+            let result = if seed {
+                session.decode_seed(&mut program, function..end, &self.cancel)
+            } else {
+                session.decode_functions(&mut program, function..end, &self.cancel)
+            };
             let successful = result.is_ok();
             // A crawl that ran out of budget leaves the rest of its gap: the
             // function before the stop is decoded again, crawling on from
@@ -363,12 +406,15 @@ impl BackgroundAnalysis {
             // budget for, or could not reach, is queued again on its own.
             for (index, address) in group.into_iter().enumerate() {
                 self.queue.lock().unwrap().in_flight.remove(&address);
-                if successful
-                    && program
+                let complete = if seed {
+                    !super::undecoded_seed(&program, address)
+                } else {
+                    program
                         .functions
                         .get(program.functions.partition_point(|f| f.start < address))
                         .is_some_and(|f| super::function_complete(&program, f))
-                {
+                };
+                if successful && complete {
                     attempted.push(address);
                 } else if index == 0 {
                     attempted.push(address);

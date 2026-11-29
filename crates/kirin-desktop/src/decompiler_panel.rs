@@ -438,7 +438,16 @@ impl DecompilerPanel {
             )
             .map(|entry| (c.program.image.clone(), c.program.revision, entry))
         });
-        if self.key == key && self.annotation_revision == annotation_revision && !retry {
+        // Without a function, what the selection is decides the message,
+        // which changes as analysis decodes it.
+        let empty = key
+            .is_none()
+            .then(|| empty_status(context.as_ref(), knowledge.as_ref(), cx));
+        if self.key == key
+            && self.annotation_revision == annotation_revision
+            && !retry
+            && (empty.is_none() || self.status == empty)
+        {
             return;
         }
         let inputs = context
@@ -484,19 +493,7 @@ impl DecompilerPanel {
             self.baseline = None;
             self.editor
                 .update(cx, |editor, cx| editor.set_value("", window, cx));
-            // Bytes the user undefined are not code, even where a function
-            // began before; say so rather than "no function".
-            let unclassified = context
-                .as_ref()
-                .zip(knowledge.as_ref())
-                .is_some_and(|(c, k)| {
-                    kirin_application::decompile::manually_unclassified(&c.program, k, c.address())
-                });
-            self.status = Some(if unclassified {
-                Status::Unclassified(crate::keybindings::first_text("kirin.disassemble", cx))
-            } else {
-                Status::NoFunction
-            });
+            self.status = empty;
             return;
         };
         let context = context.expect("function requires context");
@@ -1398,12 +1395,48 @@ impl Render for DecompilerPanel {
     }
 }
 
+/// Why there is nothing to decompile at the selection.
+fn empty_status(
+    context: Option<&kirin_application::context::ProgramContext>,
+    knowledge: Option<&std::sync::Arc<kirin_application::knowledge::Knowledge>>,
+    cx: &App,
+) -> Status {
+    // Bytes the user undefined are not code, even where a function began
+    // before; say so rather than "no function".
+    let unclassified = context.zip(knowledge).is_some_and(|(c, k)| {
+        kirin_application::decompile::manually_unclassified(&c.program, k, c.address())
+    });
+    // Code disassembled outside every function: only a function is
+    // decompiled.
+    let code = context.is_some_and(|c| {
+        let program = &c.program;
+        let address = c.address();
+        let next = program
+            .instructions
+            .partition_point(|i| i.address <= address);
+        program.instructions[..next]
+            .last()
+            .is_some_and(|i| address < i.address.saturating_add(i.bytes.len() as u64))
+    });
+    if unclassified {
+        Status::Unclassified(crate::keybindings::first_text("kirin.disassemble", cx))
+    } else if code {
+        Status::OutsideFunction(crate::keybindings::first_text("kirin.create-function", cx))
+    } else {
+        Status::NoFunction
+    }
+}
+
 /// Why the decompiler has no current text.
+#[derive(Clone, PartialEq)]
 enum Status {
     NoFunction,
     /// The selection is in bytes the user marked unclassified; the
     /// disassemble shortcut, if bound.
     Unclassified(Option<String>),
+    /// The selection is code that belongs to no function; the create
+    /// function shortcut, if bound.
+    OutsideFunction(Option<String>),
     SourceUnavailable,
     Failed(String),
 }
@@ -1412,6 +1445,7 @@ impl Status {
         match self {
             Self::NoFunction => "No function selected",
             Self::Unclassified(_) => "Marked unclassified",
+            Self::OutsideFunction(_) => "Not in a function",
             Self::SourceUnavailable => "Source binary unavailable",
             Self::Failed(_) => "Decompilation failed",
         }
@@ -1425,6 +1459,12 @@ impl Status {
                     .as_ref()
                     .map_or_else(String::new, |key| format!(" ({key})"))
             )),
+            Self::OutsideFunction(shortcut) => Some(format!(
+                "This code belongs to no function. Create a function where it starts{} to decompile it.",
+                shortcut
+                    .as_ref()
+                    .map_or_else(String::new, |key| format!(" ({key})"))
+            )),
             Self::SourceUnavailable => {
                 Some("Import the binary again to decompile this function.".into())
             }
@@ -1433,14 +1473,16 @@ impl Status {
     }
     fn icon(&self) -> IconName {
         match self {
-            Self::NoFunction | Self::Unclassified(_) => IconName::FileText,
+            Self::NoFunction | Self::Unclassified(_) | Self::OutsideFunction(_) => {
+                IconName::FileText
+            }
             Self::SourceUnavailable => IconName::File,
             Self::Failed(_) => IconName::TriangleAlert,
         }
     }
     fn tone(&self) -> Tone {
         match self {
-            Self::NoFunction | Self::Unclassified(_) => Tone::Neutral,
+            Self::NoFunction | Self::Unclassified(_) | Self::OutsideFunction(_) => Tone::Neutral,
             Self::SourceUnavailable | Self::Failed(_) => Tone::Warning,
         }
     }

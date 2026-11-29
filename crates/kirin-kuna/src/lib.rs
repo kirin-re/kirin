@@ -2,7 +2,7 @@
 //! The process boundary provides cancellation and crash isolation, not a sandbox.
 pub mod archive;
 mod decode;
-pub use decode::DecodeSession;
+pub use decode::{DecodeSession, free_seeds};
 mod constprop;
 mod container;
 mod data_evidence;
@@ -192,7 +192,7 @@ impl Kuna {
     ) -> Result<Vec<kirin_domain::program::MemoryBlock>> {
         let cancel = Cancellation::default();
         let source = source::open(input, &cancel)?;
-        let (mut loaded, _, layout, _) = load_object(
+        let (mut loaded, _, layout) = load_object(
             input,
             &source,
             program.member.as_ref().map(|m| m.selector.as_str()),
@@ -257,7 +257,7 @@ impl Kuna {
         let input = input.canonicalize()?;
         let engine_version = self.version(cancel)?;
         let source = source::open(&input, cancel)?;
-        let (mut program, entry, mut layout, symbols) = match raw {
+        let (mut program, entry, mut layout) = match raw {
             Some(raw) => {
                 // A raw image runs no engine discovery or decoding when it
                 // opens: automatic analysis grows in the background from its
@@ -290,19 +290,17 @@ impl Kuna {
             cancel,
         );
         let mut notes = Vec::new();
+        // Nothing names a function: hand-written code without function
+        // symbols (an assembly file's labels are untyped). The program still
+        // opens, its symbols as plain labels and nothing decoded, since a
+        // label may name data as well as code; analysis grows from where the
+        // user disassembles.
+        let mut unknown = false;
         let inventory = match inventory {
             Ok(inventory) => inventory,
             Err(Error::Cancelled) => return Err(Error::Cancelled),
-            // Hand-written code often has no function symbols (an assembly
-            // file's labels are untyped). The program still opens: its code
-            // labels start functions, and analysis grows from them and from
-            // where the user disassembles.
             Err(error) if error.to_string().contains("no functions discovered") => {
-                if !symbols.is_empty() {
-                    notes.push(
-                        "The engine found no functions; analysis starts at the first label of each code section".into(),
-                    );
-                }
+                unknown = true;
                 // The engine lists an ELF object's externals as functions;
                 // without a list it places them as it does a COFF object's.
                 if let Some(layout) = &mut layout {
@@ -310,7 +308,7 @@ impl Kuna {
                 }
                 wire::Inventory {
                     error: None,
-                    functions: symbols,
+                    functions: vec![],
                 }
             }
             Err(error) => return Err(error),
@@ -379,7 +377,14 @@ impl Kuna {
         let followed = match entry_function.filter(|_| initial) {
             Some(range) => {
                 program.functions.sort_by_key(|f| f.start);
-                match self.decode_range_mut(&input, &mut program, range, cancel, false, true) {
+                match self.decode_range_mut(
+                    &input,
+                    &mut program,
+                    range,
+                    cancel,
+                    false,
+                    decode::Decoding::Functions,
+                ) {
                     Ok(more) => notes.extend(more.notes),
                     Err(Error::Cancelled) => return Err(Error::Cancelled),
                     Err(error) => notes.push(format!("Entry decoding unavailable: {error}")),
@@ -388,7 +393,11 @@ impl Kuna {
             }
             None => false,
         };
-        for region in program.regions.iter().filter(|r| r.executable && !followed) {
+        for region in program
+            .regions
+            .iter()
+            .filter(|r| r.executable && !followed && !unknown)
+        {
             // This is an explicit initial-analysis budget; remaining bytes stay mapped and undecoded.
             let start = if initial {
                 if region.contains(entry) {
@@ -533,12 +542,7 @@ fn load_object(
     input: &Path,
     source: &source::Source,
     member: Option<&str>,
-) -> Result<(
-    Program,
-    u64,
-    Option<relocatable::Layout>,
-    Vec<wire::Function>,
-)> {
+) -> Result<(Program, u64, Option<relocatable::Layout>)> {
     let (bytes, offset) = match member {
         Some(selector) => archive::member_bytes(&source.bytes, selector)?,
         None if archive::is_archive(&source.bytes) => {
@@ -563,9 +567,8 @@ fn load_object(
         program.name = selector.into();
         program.member = Some(member);
     }
-    let symbols = code_symbols(&object, layout.as_ref());
     program.labels = labels(&object, layout.as_ref());
-    Ok((program, entry, layout, symbols))
+    Ok((program, entry, layout))
 }
 
 /// Every named symbol of the object at its address: the labels plain
@@ -610,85 +613,6 @@ fn labels(
         }
     }
     labels
-}
-
-/// Function starts where the engine discovers none: the first defined
-/// symbol of each executable section, up to the next symbol there (or its
-/// stated size, or the section's end). Other labels of hand-written code
-/// may name data (a string passed to `printf`), so only analysis decides
-/// what they are; they still bound the first function.
-fn code_symbols(
-    object: &object::File,
-    layout: Option<&relocatable::Layout>,
-) -> Vec<wire::Function> {
-    use object::{Object, ObjectSection, ObjectSymbol, SectionKind, SymbolKind};
-    let arm = object.architecture() == object::Architecture::Arm;
-    let mut found: Vec<(u64, u64, String, u64)> = Vec::new();
-    for symbol in object.symbols() {
-        let (Some(index), Ok(name)) = (symbol.section_index(), symbol.name()) else {
-            continue;
-        };
-        if name.is_empty()
-            || matches!(symbol.kind(), SymbolKind::Section | SymbolKind::File)
-            || name.starts_with('$')
-        {
-            continue;
-        }
-        let Ok(section) = object.section_by_index(index) else {
-            continue;
-        };
-        if section.kind() != SectionKind::Text {
-            continue;
-        }
-        let base = match layout {
-            Some(layout) => match layout.start_of(index.0) {
-                Some(start) => start,
-                None => continue,
-            },
-            None => 0,
-        };
-        let offset = if arm {
-            symbol.address() & !1
-        } else {
-            symbol.address()
-        };
-        let section_end = match layout {
-            Some(_) => base.saturating_add(section.size()),
-            None => section.address().saturating_add(section.size()),
-        };
-        found.push((
-            base.saturating_add(offset),
-            symbol.size(),
-            name.into(),
-            section_end,
-        ));
-    }
-    found.sort();
-    found.dedup_by_key(|(address, ..)| *address);
-    let starts: Vec<u64> = found.iter().map(|(address, ..)| *address).collect();
-    found
-        .iter()
-        .enumerate()
-        .filter_map(|(index, (address, size, name, end))| {
-            let next = starts
-                .get(index + 1)
-                .copied()
-                .filter(|next| next < end)
-                .unwrap_or(*end);
-            let size = if *size > 0 {
-                *size
-            } else {
-                next.saturating_sub(*address)
-            };
-            let first = index == 0 || found[index - 1].3 != *end;
-            (first && size > 0).then(|| wire::Function {
-                name: name.clone(),
-                address: *address,
-                size,
-                object_location: None,
-            })
-        })
-        .collect()
 }
 
 /// Kuna keeps valid instructions in its JSON when the walk reaches an undecodable

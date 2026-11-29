@@ -251,13 +251,17 @@ fn raw_import_without_entry_grows_from_seeds() {
     let seeds = [(0x4000, None)].into();
     let grown = grow(opened.program, &seeds);
     assert_eq!(grown.seeds, seeds);
+    // Disassembling makes code, not a function: the seed's code belongs to
+    // none, and only the call target becomes one.
     let starts: Vec<u64> = grown.functions.iter().map(|f| f.start).collect();
-    assert_eq!(
-        starts,
-        [0x4000, 0x400c],
-        "the call target becomes a function"
-    );
-    assert!(grown.instructions.iter().any(|i| i.address == 0x400c));
+    assert_eq!(starts, [0x400c], "the call target becomes a function");
+    assert!(grown.function_at(0x4000).is_none());
+    for address in [0x4000, 0x4005, 0x400c] {
+        assert!(
+            grown.instructions.iter().any(|i| i.address == address),
+            "0x{address:x} is decoded"
+        );
+    }
     assert!(!grown.instructions.iter().any(|i| i.address == 0x4006));
     // Firmware based at zero grows through calls in its first page too.
     let mut zero = raw.clone();
@@ -265,7 +269,8 @@ fn raw_import_without_entry_grows_from_seeds() {
     let opened = OpenRequest::default().run_raw(&input, &zero).unwrap();
     let grown = grow(opened.program, &[(0, None)].into());
     let starts: Vec<u64> = grown.functions.iter().map(|f| f.start).collect();
-    assert_eq!(starts, [0, 0xc]);
+    assert_eq!(starts, [0xc]);
+    assert!(grown.instructions.iter().any(|i| i.address == 0));
     // An entry is where analysis starts on its own.
     raw.entry = Some(0x4000);
     let opened = OpenRequest::default().run_raw(&input, &raw).unwrap();

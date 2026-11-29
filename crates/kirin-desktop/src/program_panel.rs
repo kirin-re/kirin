@@ -1344,6 +1344,28 @@ impl Render for ProgramPanel {
                     let inline_label =
                         kirin_application::symbols::label(&program, knowledge.as_deref(), address)
                             .filter(|_| !matches!(&row, Row::Function { .. } | Row::Data { .. }))
+                            // Once per address. A byte row's label sits past
+                            // its text column, often out of sight, so the
+                            // heading just above it takes the label instead;
+                            // other rows show their own.
+                            .filter(|_| {
+                                let at = |index: u64| {
+                                    listing.row(index).filter(|r| r.address() == address)
+                                };
+                                match &row {
+                                    Row::Region { .. } | Row::Gap { .. } => {
+                                        matches!(at(index as u64 + 1), Some(Row::Undefined { .. }))
+                                    }
+                                    Row::Undefined { .. } => {
+                                        index == 0
+                                            || !matches!(
+                                                at(index as u64 - 1),
+                                                Some(Row::Region { .. } | Row::Gap { .. })
+                                            )
+                                    }
+                                    _ => true,
+                                }
+                            })
                             .filter(|_| {
                                 !program
                                     .functions
@@ -1691,7 +1713,19 @@ impl Render for ProgramPanel {
                             row.child(
                                 div()
                                     .font_family("Noto Sans Mono")
-                                    .w(px(if wide { 360. } else { BYTE_PREVIEW_WIDTH } * scale))
+                                    // A heading's text may be longer than the
+                                    // column: it widens rather than running
+                                    // under the label beside it.
+                                    .map(|column| {
+                                        let width =
+                                            px(if wide { 360. } else { BYTE_PREVIEW_WIDTH }
+                                                * scale);
+                                        if span.is_some() {
+                                            column.min_w(width).whitespace_nowrap()
+                                        } else {
+                                            column.w(width)
+                                        }
+                                    })
                                     .flex_shrink_0()
                                     .text_size(font_size * 0.75)
                                     .text_color(if region {

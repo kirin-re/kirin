@@ -16,7 +16,7 @@ pub const SUPPORTED_ENGINE_VERSION: &str = kirin_kuna::TESTED_VERSION;
 /// keeps being reloaded and saved again, so results from older analysis code
 /// would otherwise survive every later fix (bogus functions crawled into a
 /// string table did).
-pub const ANALYSIS_VERSION: u32 = 14;
+pub const ANALYSIS_VERSION: u32 = 15;
 
 #[derive(Serialize, Deserialize)]
 pub struct OpenedProgram {

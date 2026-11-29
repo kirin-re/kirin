@@ -10,8 +10,16 @@ pub fn undecoded_function(program: &Program, address: u64) -> Option<u64> {
 }
 /// Decoded through its extent, or through all of its reachable code: blocks
 /// exist only when every successor inside the function was decoded, which
-/// leaves embedded data such as literal pools undecoded.
+/// leaves embedded data such as literal pools undecoded. A seed inside its
+/// extent must be decoded too, as part of it.
 fn function_complete(program: &Program, function: &kirin_domain::program::Function) -> bool {
+    if program
+        .seeds
+        .range(function.start..function.end)
+        .any(|(seed, _)| !decoded_at(program, *seed))
+    {
+        return false;
+    }
     if !function.blocks.is_empty() {
         return function
             .blocks
@@ -19,6 +27,15 @@ fn function_complete(program: &Program, function: &kirin_domain::program::Functi
             .all(|block| covered(program, block.start..block.end));
     }
     covered(program, function.start..function.end)
+}
+/// An instruction starts at, or holds, `address`.
+fn decoded_at(program: &Program, address: u64) -> bool {
+    let next = program
+        .instructions
+        .partition_point(|i| i.address <= address);
+    program.instructions[..next]
+        .last()
+        .is_some_and(|i| address < i.address.saturating_add(i.bytes.len() as u64))
 }
 /// Instructions tile `range` without a gap.
 fn covered(program: &Program, range: std::ops::Range<u64>) -> bool {
@@ -188,10 +205,12 @@ pub(crate) fn call_targets(program: &mut Program) -> CallTargets {
                 }
                 function.end
             }
+            // Up to the next function, or code a seed owns.
             None => program
                 .functions
                 .get(index)
                 .map_or(u64::MAX, |f| f.start)
+                .min(next_free_seed(program, target))
                 .min(program.mapped_end(target, true).unwrap_or(target)),
         };
         if end <= target {
@@ -220,19 +239,18 @@ pub(crate) fn call_targets(program: &mut Program) -> CallTargets {
     }
     result
 }
-/// Makes the user's seed at `start` a function start, as a call target
-/// becomes one: a function up to the next known start (or the end of its
-/// mapped memory), taken from an extent that holds it unless code was
-/// already decoded there. A chosen instruction set overrides evidence.
-/// Returns the functions to decode (again).
-pub(crate) fn seed_function(program: &mut Program, start: u64, isa: Option<&str>) -> Vec<u64> {
-    use kirin_domain::program::Function;
+/// What decodes the user's seed at `start`, to queue: the function whose
+/// extent holds it, which decodes it as its own code, or else the seed
+/// itself, whose code belongs to no function. A chosen instruction set
+/// changes the mode of a function starting there. Nothing when it is
+/// decoded already or outside executable memory.
+pub(crate) fn seed_job(program: &mut Program, start: u64, isa: Option<&str>) -> Option<u64> {
     if !program
         .regions
         .iter()
         .any(|r| r.executable && r.contains(start))
     {
-        return vec![];
+        return None;
     }
     let index = program.functions.partition_point(|f| f.start < start);
     if program
@@ -240,61 +258,56 @@ pub(crate) fn seed_function(program: &mut Program, start: u64, isa: Option<&str>
         .get(index)
         .is_some_and(|f| f.start == start)
     {
-        let Some(isa) = isa else {
-            return vec![];
-        };
+        let isa = isa?;
         if program.functions[index].isa.as_deref() == Some(isa) {
-            return vec![];
+            return None;
         }
         program.functions[index].isa = None;
         if set_mode(program, start, isa) {
             program.revision += 1;
-            return vec![start];
+            return Some(start);
         }
-        return vec![];
+        return None;
     }
-    let next = program.instructions.partition_point(|i| i.address <= start);
-    // Code already decoded here (or an instruction holding these bytes):
-    // the seed adds nothing analysis has not found.
-    if program.instructions[..next]
-        .last()
-        .is_some_and(|i| i.address <= start && start < i.address + i.bytes.len() as u64)
-    {
-        return vec![];
+    if decoded_at(program, start) {
+        return None;
     }
-    let containing = index
-        .checked_sub(1)
-        .filter(|i| start < program.functions[*i].end);
-    let end = match containing {
-        Some(i) => program.functions[i].end,
-        None => program
-            .functions
-            .get(index)
-            .map_or(u64::MAX, |f| f.start)
-            .min(program.mapped_end(start, true).unwrap_or(start)),
-    };
-    if end <= start {
-        return vec![];
-    }
-    let mut decode = vec![start];
-    if let Some(i) = containing {
-        program.functions[i].end = start;
-        program.functions[i].blocks.clear();
-        decode.push(program.functions[i].start);
-    }
-    program.functions.insert(
-        index,
-        Function {
-            name: format!("sub_{start:x}"),
-            start,
-            end,
-            blocks: vec![],
-            isa: isa.map(str::to_owned),
-            noreturn: false,
-        },
-    );
-    program.revision += 1;
-    decode
+    Some(program.function_at(start).map_or(start, |f| f.start))
+}
+/// The first seed after `address` outside every function, whose code no
+/// function's extent may take.
+fn next_free_seed(program: &Program, address: u64) -> u64 {
+    kirin_kuna::free_seeds(program)
+        .into_iter()
+        .find(|seed| *seed > address)
+        .unwrap_or(u64::MAX)
+}
+/// Where a seed's code may reach: the next function start or free seed,
+/// the end of its executable memory, at most 64 KiB on.
+pub(crate) fn seed_end(program: &Program, start: u64) -> u64 {
+    program
+        .functions
+        .iter()
+        .map(|f| f.start)
+        .chain(kirin_kuna::free_seeds(program))
+        .filter(|next| *next > start)
+        .min()
+        .unwrap_or(u64::MAX)
+        .min(program.mapped_end(start, true).unwrap_or(start))
+        .min(start.saturating_add(64 * 1024))
+}
+/// The user declared a seed's bytes something other than code.
+pub(crate) fn seed_excluded(address: u64, ranges: &[crate::knowledge::ClassifiedRange]) -> bool {
+    ranges.iter().any(|entry| {
+        entry.classification != crate::knowledge::Classification::Code
+            && entry.range.contains(&address)
+    })
+}
+/// A seed outside every function whose code is not decoded yet.
+pub(crate) fn undecoded_seed(program: &Program, address: u64) -> bool {
+    program.seeds.contains_key(&address)
+        && program.function_at(address).is_none()
+        && !decoded_at(program, address)
 }
 /// Raw-image functions that are really part of the function before them.
 /// Discovery starts a function after each return it walks past, so a block
@@ -402,7 +415,8 @@ fn set_mode(program: &mut Program, start: u64, isa: &str) -> bool {
     let next = program
         .functions
         .get(index + 1)
-        .map_or(u64::MAX, |f| f.start);
+        .map_or(u64::MAX, |f| f.start)
+        .min(next_free_seed(program, start));
     let end = next
         .min(program.mapped_end(start, true).unwrap_or(decoded_end))
         .max(decoded_end);
@@ -547,7 +561,7 @@ mod tests {
     }
 
     #[test]
-    fn seeds_start_functions_in_gaps_and_inside_unreached_extents() {
+    fn seeds_decode_as_their_functions_code_or_as_code_of_none() {
         let mut program = kirin_domain::program::sample();
         program.instructions.clear();
         for function in &mut program.functions {
@@ -555,20 +569,30 @@ mod tests {
         }
         let first = program.functions[0].clone();
         let inner = first.start + 2;
-        // Inside an extent nothing decoded there: the extent is split.
-        assert_eq!(
-            seed_function(&mut program, inner, None),
-            [inner, first.start]
-        );
-        assert_eq!(program.functions[0].end, inner);
-        assert_eq!(program.functions[1].start, inner);
-        assert_eq!(program.functions[1].end, first.end);
+        let count = program.functions.len();
+        // Inside an extent: its function decodes it, and is incomplete until
+        // it has.
+        assert_eq!(seed_job(&mut program, inner, None), Some(first.start));
+        program.seeds.insert(inner, None);
+        assert!(!function_complete(&program, &program.functions[0]));
+        assert_eq!(program.functions.len(), count, "no function is made");
+        assert!(!undecoded_seed(&program, inner));
         // An existing start only changes its mode when one is chosen.
-        assert!(seed_function(&mut program, inner, None).is_empty());
-        assert_eq!(seed_function(&mut program, inner, Some("thumb")), [inner]);
-        assert_eq!(program.functions[1].isa.as_deref(), Some("thumb"));
+        assert_eq!(seed_job(&mut program, first.start, None), None);
+        assert_eq!(
+            seed_job(&mut program, first.start, Some("thumb")),
+            Some(first.start)
+        );
+        assert_eq!(program.functions[0].isa.as_deref(), Some("thumb"));
+        // Outside every function: the seed is its own job.
+        let gap = (0x1000..0x1080)
+            .find(|address| program.function_at(*address).is_none())
+            .expect("a gap in .text");
+        assert_eq!(seed_job(&mut program, gap, None), Some(gap));
+        program.seeds.insert(gap, None);
+        assert!(undecoded_seed(&program, gap));
         // Outside executable memory: nothing.
-        assert!(seed_function(&mut program, 0x10, None).is_empty());
+        assert_eq!(seed_job(&mut program, 0x10, None), None);
     }
     #[test]
     fn call_targets_split_engine_extents_and_switch_arm_modes() {

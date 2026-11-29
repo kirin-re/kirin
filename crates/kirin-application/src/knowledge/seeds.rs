@@ -67,7 +67,7 @@ impl Knowledge {
         });
         let before = self.project.assertion(&key).cloned();
         if before == after {
-            return Err("Analysis already starts here".into());
+            return Err("Disassembly already starts here".into());
         }
         self.commit_changes(
             expected_revision,

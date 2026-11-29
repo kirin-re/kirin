@@ -123,7 +123,13 @@ pub fn apply(program: &mut Program, edits: &BTreeMap<u64, FunctionEdit>) {
                 program.functions.insert(
                     index,
                     kirin_domain::program::Function {
-                        name: format!("sub_{start:x}"),
+                        // A loader label there names it, as a symbol names
+                        // the functions analysis finds.
+                        name: program
+                            .labels
+                            .get(start)
+                            .cloned()
+                            .unwrap_or_else(|| format!("sub_{start:x}")),
                         start: *start,
                         end,
                         blocks: vec![],
@@ -205,6 +211,17 @@ mod tests {
         assert!(edited.blocks.is_empty());
         let created = program.functions.iter().find(|f| f.start == inner).unwrap();
         assert_eq!(created.name, format!("sub_{inner:x}"));
+        // At a loader label, the function takes its name.
+        let mut labelled = program.clone();
+        labelled.functions.retain(|f| f.start != inner);
+        labelled.labels.insert(inner, "code".into());
+        apply(&mut labelled, &edits);
+        let created = labelled
+            .functions
+            .iter()
+            .find(|f| f.start == inner)
+            .unwrap();
+        assert_eq!(created.name, "code");
         assert!(created.end > inner);
         assert!(program.functions.is_sorted_by_key(|f| f.start));
         let mut deleted = BTreeMap::new();

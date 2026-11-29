@@ -30,7 +30,13 @@ fn of_function(program: &Program, address: u64) -> String {
             .clone()
             .or_else(|| guess(program, function.start, function.end))
             .unwrap_or_else(|| image(program)),
-        None => image(program),
+        // Code outside functions starts at a seed, decoded in its mode.
+        None => program
+            .seeds
+            .get(&address)
+            .cloned()
+            .flatten()
+            .unwrap_or_else(|| image(program)),
     }
 }
 

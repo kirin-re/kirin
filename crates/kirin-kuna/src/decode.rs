@@ -77,7 +77,7 @@ impl Kuna {
                 function.start..function.end,
                 cancel,
                 false,
-                true,
+                Decoding::Functions,
             )?
             .notes;
         Ok((updated, notes))
@@ -155,7 +155,14 @@ impl Kuna {
     ) -> Result<(Program, Vec<String>)> {
         let mut updated = program.clone();
         let notes = self
-            .decode_range_mut(input, &mut updated, requested, cancel, false, false)?
+            .decode_range_mut(
+                input,
+                &mut updated,
+                requested,
+                cancel,
+                false,
+                Decoding::Linear,
+            )?
             .notes;
         Ok((updated, notes))
     }
@@ -167,11 +174,12 @@ impl Kuna {
         requested: Range<u64>,
         cancel: &Cancellation,
         verified: bool,
-        // Automatic function decoding follows control flow from each known
-        // function start. Never set for a range the user asked to disassemble,
-        // which is decoded linearly as asked.
-        follow_flow: bool,
+        // Automatic decoding follows control flow from each known function
+        // start, or from a seed. A range the user asked to disassemble is
+        // decoded linearly as asked.
+        mode: Decoding,
     ) -> Result<Decoded> {
+        let follow_flow = mode != Decoding::Linear;
         let mut crawl_stop = None;
         if program
             .analysis_exclusions
@@ -242,7 +250,8 @@ impl Kuna {
         {
             let mut calls = 0;
             let started = std::time::Instant::now();
-            let reach = descend(program, requested.clone(), &linear, |address, isa| {
+            let seed = mode == Decoding::Seed;
+            let reach = descend(program, requested.clone(), &linear, seed, |address, isa| {
                 calls += 1;
                 if calls > MAX_RESUMES || started.elapsed() > RESUME_TIME {
                     return Ok(None);
@@ -320,8 +329,12 @@ impl Kuna {
         let mut functions = std::mem::take(&mut updated.functions);
         if updated.raw_image.is_some() {
             functions.retain(|f| !absorbed.contains(&f.start));
-            // Functions the gap crawl found, in the mode they decoded in.
+            // Functions the gap crawl found, in the mode they decoded in. A
+            // seed's own code belongs to no function.
             for (start, end) in &extents {
+                if mode == Decoding::Seed && *start == requested.start {
+                    continue;
+                }
                 if !functions.iter().any(|f| f.start == *start) {
                     let isa = crawled.get(start).cloned().flatten().or_else(|| {
                         functions
@@ -678,6 +691,30 @@ pub(crate) fn memory_reader(program: &Program) -> impl Fn(u64, u64) -> Option<u6
 }
 
 /// What a decode produced besides the updated program.
+/// How a range is decoded.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Decoding {
+    /// Linearly, as a user's range disassembly asks.
+    Linear,
+    /// By control flow from each known function start in it.
+    Functions,
+    /// By control flow from its start, a seed outside every function: the
+    /// code it reaches belongs to no function.
+    Seed,
+}
+
+/// The user's seeds outside every function's extent. Code decoded from one
+/// belongs to no function; a seed inside an extent is decoded as part of
+/// that function.
+pub fn free_seeds(program: &Program) -> Vec<u64> {
+    program
+        .seeds
+        .keys()
+        .copied()
+        .filter(|seed| program.function_at(*seed).is_none())
+        .collect()
+}
+
 pub(crate) struct Decoded {
     pub notes: Vec<String>,
     /// Where a raw image's gap crawl ran out of budget: the rest of that gap
@@ -893,6 +930,8 @@ fn descend(
     program: &Program,
     range: Range<u64>,
     linear: &[(Instruction, flow::Flow)],
+    // `range.start` is a seed outside every function (`Decoding::Seed`).
+    seed: bool,
     mut resume: impl FnMut(u64, Option<&str>) -> Result<Option<Vec<(Instruction, flow::Flow)>>>,
 ) -> Result<Reach> {
     // Decodes per instruction set: a function in another mode than the
@@ -928,12 +967,17 @@ fn descend(
     // A raw image's extents are the engine's guesses or earlier flow, so each
     // function may reach up to the next one it cannot continue into; what it
     // does not reach is crawled.
+    // The user's seeds are flow roots too: one inside a function's extent
+    // is decoded as part of it.
+    let roots: BTreeSet<u64> = program.seeds.keys().copied().collect();
     if program.raw_image.is_some() {
+        // Free seeds' code belongs to no function: none reaches past one.
         let starts: Vec<u64> = program
             .functions
             .iter()
             .map(|f| f.start)
             .filter(|s| !weak.contains(s))
+            .chain(free_seeds(program))
             .collect();
         for (start, bound, _) in &mut functions {
             let next = starts
@@ -1046,6 +1090,9 @@ fn descend(
             }
             let decoded = candidates.entry(isa.clone()).or_default();
             let mut pending = vec![start];
+            if !speculative && bound > start {
+                pending.extend(roots.range(start + 1..bound));
+            }
             let mut seen = BTreeSet::new();
             let mut crawl_resumes = 0;
             // Weak starts reached by a jump or after a call, and by flow
@@ -1248,6 +1295,15 @@ fn descend(
                     && !(indirect && reached.len() < 3)
                     && text * 2 < size
                     && reached.iter().all(|(i, _)| !kept.contains_key(&i.address))
+            } else if seed {
+                // A seed's code is what its flow reaches, however far that
+                // is; the rest stays undecoded.
+                if missing {
+                    notes.push(format!(
+                        "Code from 0x{start:x} reaches bytes that do not decode"
+                    ));
+                }
+                !overlapping
             } else {
                 // A raw image's computed jump bounds its function by the
                 // other paths; an object's extent comes from its symbols.
@@ -1386,7 +1442,9 @@ fn descend(
             break 'settle (kept, flows, extents, notes);
         }
     };
-    if program.raw_image.is_none() {
+    // Objects keep linear code outside function extents; a seed's code is
+    // only what it reaches.
+    if program.raw_image.is_none() && !seed {
         let covered = |address: u64| {
             program
                 .functions
@@ -1630,6 +1688,7 @@ impl DecodeSession {
                 .functions
                 .iter()
                 .map(|f| f.start)
+                .chain(free_seeds(program))
                 .filter(|s| *s > start)
                 .min()
                 .unwrap_or(u64::MAX);
@@ -1696,7 +1755,7 @@ impl DecodeSession {
         }
         let notes = self
             .kuna
-            .decode_range_mut(&self.source, program, range, cancel, true, false)?
+            .decode_range_mut(&self.source, program, range, cancel, true, Decoding::Linear)?
             .notes;
         self.unchanged()?;
         Ok(notes)
@@ -1717,9 +1776,40 @@ impl DecodeSession {
         if range.end.saturating_sub(range.start) > 64 * 1024 {
             return Err(Error::Unsupported("Function exceeds the automatic 64 KiB job budget; disassemble a smaller range manually".into()));
         }
-        let decoded =
-            self.kuna
-                .decode_range_mut(&self.source, program, range, cancel, true, true)?;
+        let decoded = self.kuna.decode_range_mut(
+            &self.source,
+            program,
+            range,
+            cancel,
+            true,
+            Decoding::Functions,
+        )?;
+        self.unchanged()?;
+        Ok((decoded.notes, decoded.crawl_stop))
+    }
+    /// Decode by control flow from `range.start`, a seed outside every
+    /// function, up to `range.end`. Its code belongs to no function; calls
+    /// still name functions, and a raw image's crawl goes on after it.
+    pub fn decode_seed(
+        &self,
+        program: &mut Program,
+        range: Range<u64>,
+        cancel: &Cancellation,
+    ) -> Result<(Vec<String>, Option<u64>)> {
+        if program.image != self.image {
+            return Err(Error::Protocol("Different analysis image".into()));
+        }
+        if range.end.saturating_sub(range.start) > 64 * 1024 {
+            return Err(Error::Unsupported("Function exceeds the automatic 64 KiB job budget; disassemble a smaller range manually".into()));
+        }
+        let decoded = self.kuna.decode_range_mut(
+            &self.source,
+            program,
+            range,
+            cancel,
+            true,
+            Decoding::Seed,
+        )?;
         self.unchanged()?;
         Ok((decoded.notes, decoded.crawl_stop))
     }
@@ -1815,7 +1905,7 @@ mod tests {
             })
             .collect();
         let none = |_, _: Option<&str>| -> Result<Option<Vec<_>>> { Ok(Some(vec![])) };
-        let reach = descend(&program, 0x1000..0x1080, &linear, none).unwrap();
+        let reach = descend(&program, 0x1000..0x1080, &linear, false, none).unwrap();
         assert_eq!(
             reach.extents,
             [
@@ -1851,7 +1941,7 @@ mod tests {
                 .concat()
                 .into(),
         }];
-        let reach = descend(&program, 0x1000..0x1080, &linear, none).unwrap();
+        let reach = descend(&program, 0x1000..0x1080, &linear, false, none).unwrap();
         assert_eq!(reach.extents[0], (0x1000, 0x1014));
         assert!(reach.data.contains_key(&0x1004));
         assert!(!reach.instructions.iter().any(|i| i.address == 0x1004));
@@ -1901,13 +1991,13 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let none = |_, _: Option<&str>| -> Result<Option<Vec<_>>> { panic!("nothing to resume") };
-        let reach = descend(&program, 0x1000..0x1040, &linear(&flows), none).unwrap();
+        let reach = descend(&program, 0x1000..0x1040, &linear(&flows), false, none).unwrap();
         assert_eq!(addresses(&reach), [0x1000, 0x1004, 0x1008, 0x100c]);
         assert_eq!(reach.extents, [(0x1000, 0x1010)]);
         // A linear pass that stopped early resumes at the reachable address.
         let all = linear(&flows);
         let mut resumed = vec![];
-        let reach = descend(&program, 0x1000..0x1040, &all[..2], |address, _| {
+        let reach = descend(&program, 0x1000..0x1040, &all[..2], false, |address, _| {
             resumed.push(address);
             Ok(Some(
                 all.iter()
@@ -1923,20 +2013,24 @@ mod tests {
         {
             let mut flows = flows.clone();
             flows.insert(0x1008, Indirect);
-            let reach = descend(&program, 0x1000..0x1040, &linear(&flows), none).unwrap();
+            let reach = descend(&program, 0x1000..0x1040, &linear(&flows), false, none).unwrap();
             assert_eq!(reach.instructions.len(), 16);
             assert!(reach.extents.is_empty());
         }
         // So does a jump into an instruction that cannot also be listed.
         let mut into = flows.clone();
         into.insert(0x100c, Jump(0x1002));
-        let reach = descend(&program, 0x1000..0x1040, &linear(&into), |address, _| {
-            Ok(Some(vec![(instruction(address), Stop)]))
-        })
+        let reach = descend(
+            &program,
+            0x1000..0x1040,
+            &linear(&into),
+            false,
+            |address, _| Ok(Some(vec![(instruction(address), Stop)])),
+        )
         .unwrap();
         assert!(reach.extents.is_empty());
         assert_eq!(reach.instructions.len(), 16);
-        let reach = descend(&program, 0x1000..0x1040, &linear(&into), |_, _| {
+        let reach = descend(&program, 0x1000..0x1040, &linear(&into), false, |_, _| {
             Ok(Some(vec![]))
         })
         .unwrap();

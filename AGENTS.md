@@ -320,10 +320,11 @@ KiB boundary plus 4 KiB), 0x10 apart, without bytes. Kuna lists an ELF
 object's externals as functions; a COFF object's it places silently, in
 symbol table order, so Kirin assigns those itself (`Layout::unlisted_externals`).
 When the engine discovers no functions (hand-written assembly: only
-untyped labels), the object still opens (`code_symbols` in
-`kirin-kuna/src/lib.rs`): the first label of each code section starts a
-function up to the next label (later labels may name data, such as a string
-passed to `printf`), and its externals are placed as unlisted ones.
+untyped labels), the object still opens with no functions and nothing
+decoded: its labels stay plain labels (a label may name data, such as a
+string passed to `printf`) and its externals are placed as unlisted ones.
+The user disassembles (C) and creates functions (P), which take the
+loader label at their start as their name (`knowledge::functions::apply`).
 Every named symbol is kept as a plain label (`Program::labels`, the loader's;
 functions' own names are dropped from it): `symbols::label` (the user's,
 else the loader's) shows inline in the listing, names data analysis only
@@ -369,10 +370,16 @@ Automatic analysis grows in the background from its entry (a function named
 at a cursor on unclassified bytes stores a seed (`analysis.seed` assertion,
 `Knowledge::seeds`/`add_seed`, one undo step), as do Disassemble as ARM/Thumb
 on ARM raw images, which set the seed's mode. A selection is still
-disassembled linearly as classified code. The background queue makes each
-new seed a function start (`decode::seed_function`, splitting an extent
-nothing decoded at the seed) and follows calls, pointers and crawls from it;
-this works on every program, not only raw images. `Program::seeds` records
+disassembled linearly as classified code. Disassembling is not creating a
+function (P, `kirin.create-function`), as in IDA and Ghidra: a seed inside
+a function's extent is decoded as part of that function (an extra flow
+root; `function_complete` waits for it), and a seed outside every function
+(`kirin_kuna::free_seeds`) is a background job of its own
+(`decode::seed_job`, `DecodeSession::decode_seed`, `Decoding::Seed`)
+whose code belongs to no function. Its calls still name functions and a raw
+image's crawl still goes on after it; free seeds bound raw extents like
+function starts. The decompiler says "Not in a function" there, naming the
+create-function key. This works on every program, not only raw images. `Program::seeds` records
 the seeds a baseline grew from: one the project no longer has (undo, or a
 project closed unsaved) rebuilds the baseline from a fresh analysis
 (`OpenRequest::reanalyze`, `decode_ui::rebuild`) with a later revision. Raw
@@ -467,7 +474,7 @@ across architectures; ARM specifics live in `kirin-kuna/src/isa.rs`.
 Benchmarks: `target/benchmarks/arch/` (`gen.py` corpus, `build.sh` for nine
 targets with clang + rust-lld, `run.py BENCH TAG` scoring ELF, raw and regions
 imports against symbols/objdump, `table.py NEW OLD`), and
-`target/benchmarks/vexide/score.py`. At `ANALYSIS_VERSION` 14 (raw images
+`target/benchmarks/vexide/score.py`. At `ANALYSIS_VERSION` 14 and 15 (raw images
 seeded only by their entry, without engine discovery) every corpus (nine
 targets; ELF, raw and regions imports) finds 163/163 functions with 0-1
 spurious; x86 raw instruction coverage is 97% (bytes between
