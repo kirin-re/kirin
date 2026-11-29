@@ -246,24 +246,27 @@ impl Workspace {
         let Some(group) = group else {
             return;
         };
-        if group.is_panel_closable(panel, cx) {
-            group.close(panel, window, cx);
-            return;
-        }
-        // A dock's last panel, which its group keeps: closed as its
-        // title bar's close button does. A program view's unsaved edits
-        // are settled first.
-        let program = group
-            .panels()
-            .iter()
-            .any(|candidate| candidate.panel_id(cx) == panel && is_program(candidate));
-        if program && !crate::panel_hub::allow_discarding_views(window, cx) {
-            return;
-        }
-        self.dock.update(cx, |dock, cx| {
-            crate::dock_skin::close_sole_panel(dock, panel, window, cx)
+        // A project's last view asks about its unsaved changes first.
+        self.close_view_asking(panel, window, cx, move |this, window, cx| {
+            if group.is_panel_closable(panel, cx) {
+                group.close(panel, window, cx);
+                return;
+            }
+            // A dock's last panel, which its group keeps: closed as its
+            // title bar's close button does. A program view's unsaved edits
+            // are settled first.
+            let program = group
+                .panels()
+                .iter()
+                .any(|candidate| candidate.panel_id(cx) == panel && is_program(candidate));
+            if program && !crate::panel_hub::allow_discarding_views(window, cx) {
+                return;
+            }
+            this.dock.update(cx, |dock, cx| {
+                crate::dock_skin::close_sole_panel(dock, panel, window, cx)
+            });
+            this.save(cx);
         });
-        self.save(cx);
     }
 
     /// Names the active program's project in the window title ("libfoo ›

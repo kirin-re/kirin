@@ -368,10 +368,23 @@ impl TabGroupRenderer for PanelHeaders {
                         .tooltip("Close panel")
                         .mr_1()
                         .on_click(move |_, window, cx| {
-                            let handled =
-                                area.update(cx, |area, cx| close_sole_panel(area, id, window, cx));
-                            if matches!(handled, Ok(false)) {
-                                group.close(id, window, cx);
+                            let (area, group) = (area.clone(), group.clone());
+                            let close = move |window: &mut Window, cx: &mut App| {
+                                let handled = area
+                                    .update(cx, |area, cx| close_sole_panel(area, id, window, cx));
+                                if matches!(handled, Ok(false)) {
+                                    group.close(id, window, cx);
+                                }
+                            };
+                            // A project's last view asks about its unsaved
+                            // changes first.
+                            match crate::workspaces::by_id(crate::workspaces::id(window), cx) {
+                                Some((_, workspace)) => workspace.update(cx, |this, cx| {
+                                    this.close_view_asking(id, window, cx, move |_, window, cx| {
+                                        close(window, cx)
+                                    })
+                                }),
+                                None => close(window, cx),
                             }
                         }),
                 )

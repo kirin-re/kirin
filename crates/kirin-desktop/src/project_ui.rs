@@ -55,6 +55,23 @@ pub fn view_removed(image: String, panel: Entity<ProgramPanel>, window: &mut Win
     });
 }
 
+/// The project of program view `panel` and its title, when the view is the
+/// project's last and the project has unsaved changes.
+fn last_view_of_modified(panel: component::dock::PanelId, cx: &App) -> Option<(String, String)> {
+    let hub = panel_hub::hub(cx).read(cx);
+    let (id, view) = hub.views.iter().find_map(|(id, view)| {
+        let view = view.upgrade()?;
+        (component::dock::PanelId::from(view.entity_id()) == panel).then_some((*id, view))
+    })?;
+    let image = view.read(cx).view.program.image.clone();
+    let project = hub.knowledge.get(&image)?;
+    let others = hub
+        .contexts
+        .iter()
+        .any(|(other, context)| *other != id && project.images.contains(&context.program.image));
+    (!others && project.modified()).then(|| (image, project.title()))
+}
+
 /// What to do with unsaved changes.
 #[derive(Clone, Copy)]
 enum Choice {
@@ -565,7 +582,57 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The last view of a project was closed from its tab.
+    /// Closes a dock panel with `close`, first asking about unsaved changes
+    /// when it is the last view of a modified project: Save (once saved) or
+    /// Don't save close it, Cancel leaves everything as it was.
+    pub(crate) fn close_view_asking(
+        &mut self,
+        panel: component::dock::PanelId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        close: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let Some((image, title)) = last_view_of_modified(panel, cx) else {
+            close(self, window, cx);
+            return;
+        };
+        let workspace = cx.entity().downgrade();
+        let close = Rc::new(Cell::new(Some(close)));
+        ask_unsaved(
+            format!("Save changes to {title}?"),
+            "This is its last open view. Your changes are lost if you don't save them.".into(),
+            "Save",
+            window,
+            cx,
+            move |choice, window, cx| {
+                let Some(close) = close.take() else { return };
+                let image = image.clone();
+                let _ = workspace.update(cx, |this, cx| match choice {
+                    Choice::Save => this.save_project(
+                        image,
+                        false,
+                        move |this, saved, window, cx| {
+                            if saved {
+                                close(this, window, cx);
+                            }
+                        },
+                        window,
+                        cx,
+                    ),
+                    Choice::Discard => {
+                        // Forgotten first, so the view closing does not ask.
+                        knowledge_ui::close(&image, cx);
+                        close(this, window, cx);
+                    }
+                    Choice::Cancel => {}
+                });
+            },
+        );
+    }
+
+    /// The last view of a project closed without its unsaved changes being
+    /// settled first (every close command asks before, `close_view_asking`):
+    /// asks now, and Cancel puts the view back.
     pub(crate) fn views_closed(
         &mut self,
         event: &ViewsClosed,
