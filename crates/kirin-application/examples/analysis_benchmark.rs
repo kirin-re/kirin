@@ -63,7 +63,13 @@ fn main() {
     {
         let start = Instant::now();
         let batch = analysis
-            .run_batch(&opened.source, &program, &[], &Default::default())
+            .run_batch(
+                &opened.source,
+                &program,
+                &[],
+                &Default::default(),
+                &Default::default(),
+            )
             .unwrap();
         batches.push(start.elapsed().as_secs_f64());
         snapshots.push(batch.snapshot_seconds);

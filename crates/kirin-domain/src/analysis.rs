@@ -14,9 +14,11 @@ pub struct AnalysisOptions {
     pub pdb: bool,
     /// How many discovery lanes the engine's function inventory walks.
     pub lanes: Lanes,
+    /// Whether the signature folder's files are matched.
+    pub folder: bool,
     /// Signature files naming library functions (FLIRT `.sig`, Kuna
     /// `.fid`), as resolved when the analysis was chosen: the signature
-    /// folders' files and any chosen for this program alone.
+    /// folder's files (with `folder`) and any chosen for this program alone.
     pub signatures: Vec<PathBuf>,
 }
 
@@ -26,6 +28,7 @@ impl Default for AnalysisOptions {
             dwarf: true,
             pdb: true,
             lanes: Lanes::Automatic,
+            folder: true,
             signatures: Vec::new(),
         }
     }
@@ -52,7 +55,8 @@ pub enum Lanes {
 }
 
 /// The signature formats the engine matches.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum SignatureKind {
     /// IDA FLIRT signatures (`.sig`).
     Flirt,
@@ -74,6 +78,35 @@ impl SignatureKind {
             Self::Flirt => "FLIRT",
             Self::Fid => "Function ID",
         }
+    }
+}
+
+/// What named a library function: the kind of match, the signature file
+/// or database that matched and, for FLIRT, the library its header names.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LibraryMatch {
+    /// The name it matched, which also names a function the user creates
+    /// there later.
+    pub name: String,
+    pub by: SignatureKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub library: Option<String>,
+}
+
+impl LibraryMatch {
+    /// The file's name, else the kind of match: "libc.sig", "FLIRT".
+    pub fn source(&self) -> String {
+        self.file
+            .as_deref()
+            .and_then(Path::file_name)
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| self.by.label().to_owned())
+    }
+    /// A lowercase phrase for headings and titles: "matched by libc.sig".
+    pub fn describe(&self) -> String {
+        format!("matched by {}", self.source())
     }
 }
 

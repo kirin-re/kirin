@@ -47,6 +47,8 @@ fn symbol_icon(
     let theme = cx.theme();
     match symbol {
         Symbol::Function => (I::SquareFunction, theme.blue),
+        // A function a signature named: still a function, so still blue.
+        Symbol::Library => (I::SquareLibrary, theme.blue),
         Symbol::Data => (I::Variable, theme.cyan),
         Symbol::String => (I::Quote, theme.green),
         Symbol::Label => (I::Tag, theme.yellow),
@@ -1110,6 +1112,48 @@ impl CompanionPanel {
                             .text_color(color),
                     )
                     .child(div().min_w_0().text_ellipsis().child(text)),
+                cx,
+            ));
+        }
+        // What named the function here, when a signature did.
+        if let Some(matched) = program
+            .function_at(address)
+            .and_then(|function| program.library_functions.get(&function.start))
+        {
+            let source = matched.source();
+            let text = match &matched.library {
+                Some(library) => format!("{library} · {source}"),
+                None if matched.file.is_some() => {
+                    format!("{source} ({})", matched.by.label())
+                }
+                None => source,
+            };
+            let path = matched
+                .file
+                .as_ref()
+                .map(|file| SharedString::from(file.display().to_string()));
+            let (icon, color) = symbol_icon(kirin_application::inventory::Symbol::Library, cx);
+            details = details.child(detail(
+                "Library",
+                div()
+                    .id("context-library")
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .min_w_0()
+                    .child(
+                        gpui_kit::component::Icon::new(icon)
+                            .xsmall()
+                            .flex_shrink_0()
+                            .text_color(color),
+                    )
+                    .child(div().min_w_0().text_ellipsis().child(text))
+                    .when_some(path, |this, path| {
+                        this.tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(path.clone())
+                                .build(window, cx)
+                        })
+                    }),
                 cx,
             ));
         }

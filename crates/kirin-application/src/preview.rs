@@ -131,6 +131,9 @@ pub fn target(
     if let Some(link) = crate::linkage::at(program, address) {
         title = format!("{title} · {}", link.describe());
     }
+    if let Some(matched) = program.library_functions.get(&address) {
+        title = format!("{title} · {}", matched.describe());
+    }
     let Some(first) = listing.row_for_address(address) else {
         return Preview {
             title,

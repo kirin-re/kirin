@@ -187,6 +187,7 @@ impl Workspace {
                             raw: None,
                             member: project.members.get(&image).cloned(),
                             analysis: project.analyses.get(&image).cloned(),
+                            manual: project.manual.contains(&image),
                         },
                         project.file.clone(),
                     ))
@@ -210,7 +211,7 @@ impl Workspace {
                             vec![target],
                             crate::analysis_ui::Choice {
                                 options,
-                                use_folder: false,
+                                scan_folder: false,
                             },
                             cx,
                         );

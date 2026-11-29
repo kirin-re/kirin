@@ -447,28 +447,15 @@ fn decompiler_page(cx: &App) -> SettingPage {
     SettingPage::new("Analysis")
         .description("Applies to analysis and decompilation started from now on.")
         .group(group)
-        .group(imports_group())
+        .group(signatures_group())
         .group(engines_group(cx))
         .group(analysis_memory_group(cx))
 }
 
-/// Analysis after import: whether to ask, and where signature files go.
-fn imports_group() -> SettingGroup {
+/// Where library signature files go.
+fn signatures_group() -> SettingGroup {
     SettingGroup::new()
-        .title("After import")
-        .item(
-            SettingItem::new(
-                "Ask how to analyze",
-                SettingField::switch(
-                    |cx| values(cx).ask_analysis,
-                    |ask, cx| update(cx, |values| values.ask_analysis = ask),
-                ),
-            )
-            .description(
-                "Show the Analysis options after each import. Off analyzes imports at once \
-                 with the options last chosen there.",
-            ),
-        )
+        .title("Signatures")
         .item(SettingItem::render(|_, _, cx| {
             let folder = kirin_application::preferences::signature_folder();
             div()

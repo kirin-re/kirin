@@ -6,7 +6,32 @@ pub struct Menu {
     pub title: &'static str,
     pub commands: &'static [&'static str],
 }
-/// Empty IDs separate command groups. These IDs also drive the command palette.
+impl Menu {
+    /// The command IDs of the menu and its submenus, in order.
+    pub fn ids(&self) -> Vec<&'static str> {
+        self.commands
+            .iter()
+            .flat_map(|&entry| match submenu(entry) {
+                Some(menu) => menu.ids(),
+                None if entry.is_empty() => vec![],
+                None => vec![entry],
+            })
+            .collect()
+    }
+}
+/// The submenu an entry such as `">Export"` names.
+pub fn submenu(entry: &str) -> Option<&'static Menu> {
+    let title = entry.strip_prefix('>')?;
+    SUBMENUS.iter().find(|menu| menu.title == title)
+}
+/// Submenus, named in a menu by `">Title"`. Their items drop the title
+/// from their labels ("Export FLIRT signatures…" reads "FLIRT signatures…"
+/// under Export), which the palette and shortcut editor keep.
+pub const SUBMENUS: &[Menu] = &[Menu {
+    title: "Export",
+    commands: &["kirin.export-flirt", "kirin.export-fid"],
+}];
+/// Empty IDs separate command groups; `">Title"` places a submenu. These IDs also drive the command palette.
 pub const MENUS: &[Menu] = &[
     Menu {
         title: "File",
@@ -19,7 +44,7 @@ pub const MENUS: &[Menu] = &[
             "kirin.save-as",
             "kirin.close-project",
             "",
-            "kirin.cancel-analysis",
+            ">Export",
             "",
             "kirin.close-window",
             "kirin.quit",
@@ -88,6 +113,7 @@ pub const MENUS: &[Menu] = &[
         title: "Analysis",
         commands: &[
             "kirin.analyze",
+            "kirin.cancel-analysis",
             "",
             "kirin.disassemble",
             "kirin.disassemble-arm",
@@ -102,8 +128,6 @@ pub const MENUS: &[Menu] = &[
             "kirin.create-function",
             "kirin.edit-function",
             "kirin.delete-function",
-            "",
-            "kirin.retry-decoding",
         ],
     },
     Menu {
@@ -268,13 +292,6 @@ pub fn builtins() -> Registry {
             "Configure application display preferences",
             None,
             None,
-        ),
-        (
-            "kirin.retry-decoding",
-            "Retry function decoding",
-            "Retry an incomplete automatic decode of the current function",
-            None,
-            Some("program"),
         ),
         (
             "kirin.disassemble",
@@ -494,6 +511,20 @@ pub fn builtins() -> Registry {
             Some("program"),
         ),
         (
+            "kirin.export-flirt",
+            "Export FLIRT signatures…",
+            "Write the active program's named functions as a FLIRT .sig file",
+            None,
+            Some("program"),
+        ),
+        (
+            "kirin.export-fid",
+            "Export Function ID database…",
+            "Write the active program's named functions as a Function ID .fid database",
+            None,
+            Some("program"),
+        ),
+        (
             "kirin.close-project",
             "Close project",
             "Close this window's project, keeping the window open",
@@ -510,7 +541,7 @@ pub fn builtins() -> Registry {
         (
             "kirin.cancel-analysis",
             "Cancel analysis",
-            "Stop importing the pending file, or analyzing the current program",
+            "Stop analyzing the current program, or importing the pending file",
             None,
             Some("analysis"),
         ),
@@ -705,9 +736,16 @@ mod menu_tests {
             assert_ne!(menu.commands.first(), Some(&""));
             assert_ne!(menu.commands.last(), Some(&""));
             assert!(!menu.commands.windows(2).any(|pair| pair == ["", ""]));
-            for id in menu.commands.iter().filter(|id| !id.is_empty()) {
+            for entry in menu.commands.iter().filter(|e| e.starts_with('>')) {
                 assert!(
-                    registry.commands.contains_key(*id),
+                    super::submenu(entry).is_some(),
+                    "{} names {entry}",
+                    menu.title
+                );
+            }
+            for id in menu.ids() {
+                assert!(
+                    registry.commands.contains_key(id),
                     "{} references {id}",
                     menu.title
                 );

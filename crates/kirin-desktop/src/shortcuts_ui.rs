@@ -293,16 +293,7 @@ impl Render for Editor {
         };
         let mut sections: Vec<(&str, Vec<&str>)> = commands::MENUS
             .iter()
-            .map(|menu| {
-                (
-                    menu.title,
-                    menu.commands
-                        .iter()
-                        .copied()
-                        .filter(|id| !id.is_empty())
-                        .collect(),
-                )
-            })
+            .map(|menu| (menu.title, menu.ids()))
             .collect();
         let in_menus: Vec<&str> = sections.iter().flat_map(|(_, ids)| ids.clone()).collect();
         let others: Vec<&str> = registry

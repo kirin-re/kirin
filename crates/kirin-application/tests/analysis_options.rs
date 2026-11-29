@@ -6,9 +6,9 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_application::{
     open::{self, OpenRequest},
-    project,
+    project, signature_export,
 };
-use kirin_domain::analysis::AnalysisOptions;
+use kirin_domain::analysis::{AnalysisOptions, SignatureKind};
 use std::{path::Path, process::Command};
 
 const LIBRARY: &str = r#"
@@ -172,7 +172,13 @@ fn programs_load_then_analyze_with_their_options() {
         .find(|f| f.start == helper)
         .expect("a function at helper_sum");
     assert_eq!(function.name, "helper_sum");
-    assert!(identified.program.library_functions.contains(&helper));
+    let matched = &identified.program.library_functions[&helper];
+    assert_eq!(matched.by, kirin_domain::analysis::SignatureKind::Flirt);
+    assert_eq!(
+        matched.file.as_deref(),
+        Some(root.join("library.sig").as_path())
+    );
+    assert_eq!(matched.describe(), "matched by library.sig");
     assert!(
         identified
             .notes
@@ -180,6 +186,39 @@ fn programs_load_then_analyze_with_their_options() {
             .any(|note| note.contains("missing.fid")),
         "{:?}",
         identified.notes
+    );
+
+    // A function the user creates where analysis found none is matched once
+    // background decoding drains, and composition names it from the match.
+    let mut unfound = identified.program.clone();
+    unfound.functions.retain(|f| f.start != helper);
+    unfound.library_functions.clear();
+    unfound.identified.remove(&helper);
+    let created: std::collections::BTreeSet<u64> = [helper].into();
+    assert!(!open::identification_owed(&unfound, &Default::default()));
+    assert!(open::identification_owed(&unfound, &created));
+    let analysis = kirin_application::decode::background::BackgroundAnalysis::default();
+    analysis.reconcile_unmatched(true);
+    let mut program = std::sync::Arc::new(unfound);
+    let started = std::time::Instant::now();
+    while !analysis.idle() {
+        program = analysis
+            .run_batch(&stripped, &program, &[], &Default::default(), &created)
+            .unwrap()
+            .view
+            .program;
+        assert!(started.elapsed() < std::time::Duration::from_secs(60));
+    }
+    assert_eq!(program.library_functions[&helper].name, "helper_sum");
+    assert!(!open::identification_owed(&program, &created));
+    let mut composed = (*program).clone();
+    kirin_application::knowledge::apply_function_edits(
+        &mut composed,
+        &[(helper, Default::default())].into(),
+    );
+    assert_eq!(
+        composed.functions.starting_at(helper).unwrap().name,
+        "helper_sum"
     );
 
     // The project records the analysis; reopened, the cache restores it,
@@ -194,7 +233,7 @@ fn programs_load_then_analyze_with_their_options() {
     assert_eq!(program.analysis.as_ref(), Some(&signed));
     let (cached, pending) = OpenRequest::default().load_program(program).unwrap();
     assert!(pending.is_none());
-    assert!(cached.program.library_functions.contains(&helper));
+    assert!(cached.program.library_functions.contains_key(&helper));
     std::fs::remove_dir_all(root.join("cache")).unwrap();
     let (fresh, pending) = OpenRequest::default().load_program(program).unwrap();
     assert!(fresh.program.analysis.is_none());
@@ -275,7 +314,13 @@ fn programs_load_then_analyze_with_their_options() {
     let started = std::time::Instant::now();
     while !analysis.idle() {
         program = analysis
-            .run_batch(&input, &program, &[], &Default::default())
+            .run_batch(
+                &input,
+                &program,
+                &[],
+                &Default::default(),
+                &Default::default(),
+            )
             .unwrap()
             .view
             .program;
@@ -287,7 +332,7 @@ fn programs_load_then_analyze_with_their_options() {
         .find(|f| f.start == helper)
         .expect("background decoding reaches helper_sum");
     assert_eq!(function.name, "helper_sum");
-    assert!(program.library_functions.contains(&helper));
+    assert!(program.library_functions.contains_key(&helper));
     assert!(
         program
             .functions
@@ -327,4 +372,105 @@ fn section_address(root: &Path, name: &str) -> u64 {
             u64::from_str_radix(fields.get(at + 2)?, 16).ok()
         })
         .unwrap()
+}
+
+const OTHER_MAIN: &str = r#"
+#include <stdlib.h>
+int helper_sum(const int *values, int count);
+static int noise(int q) { int r = 0; for (int i = 0; i < q; i++) r += rand() % (i + 1); return r; }
+int main(int argc, char **argv) {
+    int values[3] = { argc, noise(argc), 3 };
+    return helper_sum(values, 3) * 7 + (argv != 0);
+}
+"#;
+
+/// Signature files exported from one program's named functions name the
+/// same functions in another, stripped program placed elsewhere.
+#[test]
+#[ignore = "requires the pinned Kuna executable and an x86-64 C toolchain"]
+fn exported_signatures_name_another_programs_functions() {
+    let Some(root) = std::env::var_os("KIRIN_EXPORT_TEST_ROOT") else {
+        let root = std::env::temp_dir().join(format!("kirin-export-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let result = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "exported_signatures_name_another_programs_functions",
+                "--ignored",
+                "--nocapture",
+            ])
+            .env("KIRIN_EXPORT_TEST_ROOT", &root)
+            .env("XDG_DATA_HOME", root.join("data"))
+            .env("XDG_STATE_HOME", root.join("state"))
+            .env("XDG_CACHE_HOME", root.join("cache"))
+            .status()
+            .unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+        assert!(result.success());
+        return;
+    };
+    let root = std::path::PathBuf::from(root);
+    std::fs::write(root.join("library.c"), LIBRARY).unwrap();
+    std::fs::write(root.join("main.c"), MAIN).unwrap();
+    std::fs::write(root.join("other.c"), OTHER_MAIN).unwrap();
+    run(&root, "cc", &["-c", "-O1", "-fno-pic", "library.c"]);
+    run(
+        &root,
+        "cc",
+        &["-O1", "-no-pie", "main.c", "library.o", "-o", "first"],
+    );
+    run(
+        &root,
+        "cc",
+        &["-O1", "-no-pie", "other.c", "library.o", "-o", "other"],
+    );
+    run(&root, "strip", &["-o", "other.stripped", "other"]);
+    let (first_at, other_at) = (
+        symbol_in(&root.join("first"), "helper_sum"),
+        symbol_in(&root.join("other"), "helper_sum"),
+    );
+    assert_ne!(first_at, other_at, "the function moved");
+
+    let request = OpenRequest::default();
+    let defaults = AnalysisOptions::default();
+    let first = root.join("first");
+    let loaded = request.open(&first, None).unwrap();
+    let program = request
+        .analyze(&loaded.program, &first, &defaults)
+        .unwrap()
+        .program;
+    let functions = signature_export::exportable(&program, None);
+    assert!(
+        functions.contains(&(first_at, "helper_sum".to_owned())),
+        "{functions:?}"
+    );
+
+    let other = root.join("other.stripped");
+    let loaded = request.open(&other, None).unwrap();
+    for (kind, file) in [
+        (SignatureKind::Flirt, "mine.sig"),
+        (SignatureKind::Fid, "mine.fid"),
+    ] {
+        let path = root.join(file);
+        let exported = signature_export::export(&program, &functions, &first, kind, &path).unwrap();
+        assert!(exported.written >= 1, "{kind:?}: {exported:?}");
+        let options = AnalysisOptions {
+            signatures: vec![path.clone()],
+            ..AnalysisOptions::default()
+        };
+        let named = request
+            .analyze(&loaded.program, &other, &options)
+            .unwrap()
+            .program;
+        let function = named
+            .functions
+            .starting_at(other_at)
+            .expect("helper_sum found");
+        assert_eq!(function.name, "helper_sum", "{kind:?}");
+        let matched = &named.library_functions[&other_at];
+        assert_eq!((matched.by, matched.file.as_ref()), (kind, Some(&path)));
+        if kind == SignatureKind::Flirt {
+            assert_eq!(matched.library.as_deref(), Some("mine"));
+        }
+    }
 }

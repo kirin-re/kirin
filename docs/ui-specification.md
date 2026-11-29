@@ -284,6 +284,18 @@ at that statement's end. Unmapped lines do not offer comment creation.
 
 Hex and future intermediate-representation panels use the same location, binding, and docking contracts. Expose intermediate representations only when supported by the backend.
 
+## Analysis after import
+
+Importing opens the program at once with what the loader states (bytes, regions, symbols). Analysis is a separate, visible step: a modal dialog over the new view chooses how to analyze, and the analysis runs in the background with progress and Cancel in the view. Declining leaves the program usable and unanalyzed, with a notice and a menu command to analyze later or again with other options.
+
+The dialog uses the same setting rows as Preferences: a short title and one-line description on the left, the control on the right, grouped by subject. It remembers the last choices as defaults. Whether it appears at all is a preference; without it, imports are analyzed with those defaults.
+
+The dialog on an analyzed program starts from that program's options and offers Apply beside Reanalyze. Apply changes how functions are named from now on (turning signatures off, or adding files that then match unnamed functions) without analyzing again; debug information changes need Reanalyze. Someone who labels a program entirely by hand closes the notice of an unanalyzed program, and the project remembers that it should not ask again.
+
+File → Export → FLIRT signatures… and Function ID database… save the program's named functions as a signature file, so other programs built from the same code are named by it. The save dialog starts in the signatures folder; a toast says how many functions were written and which were left out (too short, or identical to another).
+
+Library signatures come from one fixed folder that the user fills (Preferences and the dialog open it) and from files added for one analysis. Names from signatures replace only placeholder names, never a loader's or the user's. A function named this way says so wherever its identity is shown: the Inventory icon, the listing heading and hover title ("matched by libc.sig"), and a Library row in Context naming the library and file.
+
 ## Navigation and selection
 
 | Interaction | Required behavior |

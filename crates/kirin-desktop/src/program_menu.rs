@@ -297,90 +297,91 @@ pub fn build(
             }),
         );
     }
-    if let Some(start) = function_start {
-        let mut function_context = context.clone();
-        function_context.selection = kirin_domain::Selection::Object(program.location(start));
-        menu = menu.item(
-            PopupMenuItem::new(if ready {
-                "Edit function comment…"
-            } else {
-                "Edit function comment… (annotations unavailable)"
-            })
-            .disabled(!ready)
-            .on_click(move |_, window, cx| {
-                knowledge_ui::open_editor(
-                    function_context.clone(),
-                    Property::FunctionComment,
-                    window,
-                    cx,
-                )
-            }),
-        );
-    }
+    // What concerns the function: its comment and extent, creating or
+    // deleting it, and decoding it again.
     {
         let source = view
             .upgrade()
             .and_then(|view| view.read(cx).source().cloned());
-        let suffix = if ready {
-            ""
-        } else {
-            " (annotations unavailable)"
-        };
-        let command = |id: &str| Box::new(crate::commands::InvokeCommand { id: id.into() });
-        if function_start.is_some() {
-            let (edit, delete) = (context.clone(), context.clone());
-            let edit_source = source.clone();
-            menu = menu
-                .item(
-                    PopupMenuItem::new(format!("Edit function…{suffix}"))
-                        .action(command("kirin.edit-function"))
-                        .disabled(!ready)
-                        .on_click(move |_, window, cx| {
-                            crate::function_ui::open_edit(
-                                edit.clone(),
-                                edit_source.clone(),
-                                window,
-                                cx,
-                            )
-                        }),
-                )
-                .item(
-                    PopupMenuItem::new(format!("Delete function{suffix}"))
-                        .disabled(!ready)
-                        .on_click(move |_, window, cx| {
-                            crate::function_ui::delete(delete.clone(), window, cx)
-                        }),
-                );
-        }
-        let create = context.clone();
         let starts_here =
             function_start == Some(kirin_application::cursor::item_span(program, address).start);
-        if !starts_here {
-            menu = menu.item(
-                PopupMenuItem::new(format!("Create function here{suffix}"))
-                    .action(command("kirin.create-function"))
-                    .disabled(!ready)
+        let retry_reason = view
+            .upgrade()
+            .map(|panel| panel.read(cx).retry_decode_target(address, cx).err())
+            .unwrap_or(Some("Source view closed"));
+        let function_context = function_start.map(|start| {
+            let mut function_context = context.clone();
+            function_context.selection = kirin_domain::Selection::Object(program.location(start));
+            function_context
+        });
+        let (context, view) = (context.clone(), view.clone());
+        menu = menu.submenu("Function", window, cx, move |mut menu, _, _| {
+            let suffix = if ready {
+                ""
+            } else {
+                " (annotations unavailable)"
+            };
+            let command = |id: &str| Box::new(crate::commands::InvokeCommand { id: id.into() });
+            if let Some(function_context) = function_context.clone() {
+                let (edit, delete) = (context.clone(), context.clone());
+                let edit_source = source.clone();
+                menu = menu
+                    .item(
+                        PopupMenuItem::new(format!("Edit function comment…{suffix}"))
+                            .disabled(!ready)
+                            .on_click(move |_, window, cx| {
+                                knowledge_ui::open_editor(
+                                    function_context.clone(),
+                                    Property::FunctionComment,
+                                    window,
+                                    cx,
+                                )
+                            }),
+                    )
+                    .item(
+                        PopupMenuItem::new(format!("Edit function…{suffix}"))
+                            .action(command("kirin.edit-function"))
+                            .disabled(!ready)
+                            .on_click(move |_, window, cx| {
+                                crate::function_ui::open_edit(
+                                    edit.clone(),
+                                    edit_source.clone(),
+                                    window,
+                                    cx,
+                                )
+                            }),
+                    )
+                    .item(
+                        PopupMenuItem::new(format!("Delete function{suffix}"))
+                            .disabled(!ready)
+                            .on_click(move |_, window, cx| {
+                                crate::function_ui::delete(delete.clone(), window, cx)
+                            }),
+                    );
+            }
+            if !starts_here {
+                let (create, source) = (context.clone(), source.clone());
+                menu = menu.item(
+                    PopupMenuItem::new(format!("Create function here{suffix}"))
+                        .action(command("kirin.create-function"))
+                        .disabled(!ready)
+                        .on_click(move |_, window, cx| {
+                            crate::function_ui::create(create.clone(), source.clone(), window, cx)
+                        }),
+                );
+            }
+            let retry_view = view.clone();
+            menu.item(
+                // Unavailable is plain enough: greyed out, without a reason.
+                PopupMenuItem::new("Retry function decoding")
+                    .disabled(retry_reason.is_some())
                     .on_click(move |_, window, cx| {
-                        crate::function_ui::create(create.clone(), source.clone(), window, cx)
+                        let _ = retry_view
+                            .update(cx, |panel, cx| panel.retry_decoding(address, window, cx));
                     }),
-            );
-        }
+            )
+        });
     }
-    let retry_reason = view
-        .upgrade()
-        .map(|panel| panel.read(cx).retry_decode_target(address, cx).err())
-        .unwrap_or(Some("Source view closed"));
-    let retry_view = view.clone();
-    menu = menu.item(
-        PopupMenuItem::new(retry_reason.map_or_else(
-            || "Retry function decoding".to_owned(),
-            |reason| format!("Retry function decoding ({reason})"),
-        ))
-        .disabled(retry_reason.is_some())
-        .on_click(move |_, window, cx| {
-            let _ = retry_view.update(cx, |panel, cx| panel.retry_decoding(address, window, cx));
-        }),
-    );
     let source = view
         .upgrade()
         .and_then(|view| view.read(cx).source().cloned());

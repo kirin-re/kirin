@@ -198,7 +198,7 @@ must not allow an older snapshot to overwrite a newer published revision.
 
 ## Analysis and performance
 
-Kuna is pinned to **1.1007-kirin.4**, bundled at `runtime/kuna/kuna`. Verify
+Kuna is pinned to **1.1007-kirin.6**, bundled at `runtime/kuna/kuna`. Verify
 compatibility rather than silently accepting a different executable.
 `KIRIN_KUNA` selects an explicit engine for tests. The bundled binary embeds
 processor specifications; `kuna specs` is not a language catalog.
@@ -221,9 +221,12 @@ stays upstream's. Today there are three:
   need no grammar extension. On Unix each request runs in a forked
   copy-on-write child, so answers equal a fresh `kuna decompile`, requests run
   in parallel, and `cancel` or a crash loses only that request.
-  Its `identify` request (PATCHLEVEL 4) runs the engine's FLIRT and
+  Its `identify` request (PATCHLEVEL 4; 5 adds each name's file) runs the engine's FLIRT and
   function-ID matchers at function starts the caller lists, over a listing
   grown from them, so raw images and later finds are matched too.
+  `signature-records` and `write-signatures` (PATCHLEVEL 6) are its
+  reverse: they fingerprint named functions with the same code and write
+  a `.fid` or `.sig` (address-encoding operand bytes left variable).
 
 (Branch `kirin`, PATCHLEVEL 2, holds the older grammar patch for
 `__attribute__((packed))`; the server replaced it.)
@@ -423,13 +426,24 @@ decompiler), library signatures (the fixed folder
 `$XDG_DATA_HOME/kirin/signatures` and its subfolders, which the user does
 not configure, plus files chosen for this analysis alone), and discovery lanes (`--jobs`). Not now leaves it
 unanalyzed: the view's notice offers Analyze…, as does Analysis → Analyze
-program… (`kirin.analyze`, also to analyze again with other options).
+program… (`kirin.analyze`). The notice's × labels the program by hand
+(`project::set_manual`, the `manual` list of `kirin.analysis`; analyzing
+clears it), so it stops asking. On an analyzed program the dialog starts
+from that program's options (`AnalysisOptions::folder` says whether the
+folder was used; its own files are those outside the folder) and offers
+Cancel, Reanalyze and Apply: Apply (`analysis_ui::apply`) changes only how
+functions are named from now on, without analyzing again: a new baseline
+revision with the options, `identified` cleared when files were added, the
+cache checkpointed and the options recorded. Matches whose file is no
+longer used do not name functions created later. DWARF/PDB changes need
+Reanalyze. Retry function decoding is only in the listing's context menu,
+under its Function submenu with the other function commands.
 Analyze saves its choices (not the one-off files) as the defaults the
-dialog starts from; Preferences `ask_analysis` off analyzes imports at once
-with them. Raw images are analyzed at import (the wizard is their choice).
+dialog starts from; every import asks (there is no preference to skip the
+dialog, at the user's request). Raw images are analyzed at import (the wizard is their choice).
 
 `analysis_ui::start` runs `OpenRequest::analyze` in the background
-(`PanelHub::analyzing`, a notice with Cancel in the view, File → Cancel
+(`PanelHub::analyzing`, a notice with Cancel in the view, Analysis → Cancel
 analysis); the result replaces the loaded baseline with a later revision
 (`decode_ui::replace_baseline`, as a seed rebuild does). The cache is reused
 only when its `Program::analysis` equals the options asked for. The project
@@ -450,14 +464,26 @@ program already uses, is dropped; FLIRT wins over Function ID, whose
 databases keep shorter names (`alloc::vec::Vec::write`). The server
 demangles FLIRT names with the engine's `demangle_name` (C++, Rust, MSVC,
 Swift; name-only, as the engine names a program's own symbols). Named starts are
-`Program::library_functions`; matched starts `Program::identified`.
+`Program::library_functions`, each with its `LibraryMatch` (kind, file,
+FLIRT library name), shown by the Inventory's library icon, "matched by
+FILE" in headings and hover titles, and Context's Library row; matched
+starts are `Program::identified`. Functions the user creates (P) where the
+baseline has none are matched too: `Knowledge::created_functions` goes to
+`run_batch`, `reconcile_unmatched` wakes an idle analysis, the match is kept
+in the baseline's `library_functions` (by start, with its `name`), and
+`functions::apply` names the created function from it when no loader label
+does.
 Analysis matches its inventory (`open::derived`), and background decoding
 matches again once its queue drains with unmatched placeholders
 (`open::identification_owed`): raw images (analyzed at import with the
 saved defaults, `run_raw(.., options)`), objects and functions found later
 are named that way. On 32-bit ARM each instruction set gets its own request.
-Missing or unusable files become notes. Not yet: Rust signature-bank
-manifests. Test:
+Missing or unusable files become notes. File → Export →
+FLIRT signatures… and Function ID database… (`signature_export_ui.rs`,
+`kirin_application::signature_export`, `kirin_kuna::signature_export`)
+write the active program's named functions (not placeholders or import
+stubs) to a file, by default in the signatures folder; a FLIRT file's
+library is its file name. Not yet: Rust signature-bank manifests. Test:
 `kirin-application --test analysis_options` (ignored; needs cc, c++ and
 Kuna).
 

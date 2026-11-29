@@ -35,6 +35,8 @@ struct Queue {
     recrawl: BTreeSet<u64>,
     /// The project has seeds the baseline has not grown from yet.
     unseeded: bool,
+    /// Created functions wait for signature matching.
+    unmatched: bool,
     paused: bool,
     stopped: bool,
 }
@@ -99,12 +101,13 @@ impl BackgroundAnalysis {
             stopped: q.stopped,
         }
     }
+    /// Whether background decoding has tried `function` and is not trying it
+    /// now (the context menu's Retry function decoding).
     pub fn attempted(&self, function: u64) -> bool {
-        {
-            let q = self.queue.lock().unwrap();
-            q.attempted.contains(&function) && !q.in_flight.contains(&function)
-        }
+        let q = self.queue.lock().unwrap();
+        q.attempted.contains(&function) && !q.in_flight.contains(&function)
     }
+    /// Decodes `function` again, first.
     pub fn retry(&self, function: u64) {
         let mut q = self.queue.lock().unwrap();
         q.attempted.remove(&function);
@@ -142,13 +145,24 @@ impl BackgroundAnalysis {
         }
         q.unseeded = unseeded;
     }
+    /// Notes whether functions the user created were not yet matched
+    /// against the signature files (`open::identification_owed`), which
+    /// wakes an idle analysis to match them.
+    pub fn reconcile_unmatched(&self, unmatched: bool) {
+        let mut q = self.queue.lock().unwrap();
+        if unmatched && !q.unmatched {
+            q.stopped = false;
+        }
+        q.unmatched = unmatched;
+    }
     pub fn stop(&self) {
         self.queue.lock().unwrap().stopped = true;
     }
     pub fn idle(&self) -> bool {
         let q = self.queue.lock().unwrap();
         q.initialized
-            && ((q.pending.is_empty() && q.in_flight.is_empty() && !q.unseeded) || q.stopped)
+            && ((q.pending.is_empty() && q.in_flight.is_empty() && !q.unseeded && !q.unmatched)
+                || q.stopped)
     }
     /// The ranges of the next `count` jobs, as `take` and `job_range` would
     /// choose them from `program` now. Later jobs see what earlier ones
@@ -233,6 +247,7 @@ impl BackgroundAnalysis {
         baseline: &Program,
         ranges: &[ClassifiedRange],
         seeds: &std::collections::BTreeMap<u64, Option<String>>,
+        created: &std::collections::BTreeSet<u64>,
     ) -> Result<Batch, String> {
         self.reconcile_assertions(ranges);
         {
@@ -580,9 +595,19 @@ impl BackgroundAnalysis {
             q.pending.is_empty() && q.in_flight.is_empty()
         };
         let mut changed = changed;
-        if drained && crate::open::identification_owed(&program) {
-            crate::open::identify(&mut program, source, &mut notes, &self.cancel, true)?;
+        if drained && crate::open::identification_owed(&program, created) {
+            crate::open::identify(
+                &mut program,
+                created,
+                source,
+                &mut notes,
+                &self.cancel,
+                true,
+            )?;
             changed = true;
+        }
+        if drained {
+            self.queue.lock().unwrap().unmatched = false;
         }
         let snapshot_started = Instant::now();
         let view = ProgramView::new(program).map_err(str::to_owned)?;

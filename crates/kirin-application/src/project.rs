@@ -186,7 +186,10 @@ pub fn create_in(
             .map_err(|e| e.to_string())?;
     }
     if let Some(options) = &program.analysis {
-        let analyses = std::collections::BTreeMap::from([(program.image.clone(), options.clone())]);
+        let analyses = Analyses {
+            images: std::collections::BTreeMap::from([(program.image.clone(), options.clone())]),
+            manual: Default::default(),
+        };
         store
             .set_extension(
                 store.revision().map_err(|e| e.to_string())?,
@@ -289,26 +292,54 @@ fn members_of(
 }
 
 /// Extension holding how each program was analyzed, by image:
-/// `{"images": {image: options}}`. A program it does not list is only
-/// loaded, and opens so until the user analyzes it.
+/// `{"images": {image: options}, "manual": [image]}`. A program `images`
+/// does not list is only loaded, and opens so until the user analyzes it;
+/// one in `manual` is labelled by hand, so it does not ask to be analyzed.
 const ANALYSIS: &str = "kirin.analysis";
 
-fn analysis_data(
-    analyses: &std::collections::BTreeMap<String, kirin_domain::analysis::AnalysisOptions>,
-) -> kirin_project::ExtensionData {
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct Analyses {
+    #[serde(default)]
+    images: std::collections::BTreeMap<String, kirin_domain::analysis::AnalysisOptions>,
+    #[serde(default)]
+    manual: std::collections::BTreeSet<String>,
+}
+
+fn analysis_data(analyses: &Analyses) -> kirin_project::ExtensionData {
     kirin_project::ExtensionData {
         schema: 1,
-        value: serde_json::json!({ "images": analyses }),
+        value: serde_json::to_value(analyses).unwrap_or_default(),
     }
 }
 fn analyses_of(
     extensions: &std::collections::BTreeMap<String, kirin_project::ExtensionData>,
-) -> Result<std::collections::BTreeMap<String, kirin_domain::analysis::AnalysisOptions>, String> {
+) -> Result<Analyses, String> {
     match extensions.get(ANALYSIS) {
-        Some(data) => serde_json::from_value(data.value["images"].clone())
+        Some(data) => serde_json::from_value(data.value.clone())
             .map_err(|e| format!("The project's analysis options are invalid: {e}")),
         None => Ok(Default::default()),
     }
+}
+
+/// Records that `image` is labelled by hand (or, `manual` false, no longer):
+/// it opens unanalyzed without asking to be analyzed.
+pub fn set_manual(knowledge: &Knowledge, image: &str, manual: bool) -> Result<Knowledge, String> {
+    let mut store = Store::open(knowledge.project_path()).map_err(|e| e.to_string())?;
+    let snapshot = store.snapshot().map_err(|e| e.to_string())?;
+    let mut analyses = analyses_of(&snapshot.extensions)?;
+    let changed = if manual {
+        analyses.manual.insert(image.to_owned())
+    } else {
+        analyses.manual.remove(image)
+    };
+    if !changed {
+        return Ok(knowledge.clone());
+    }
+    store
+        .set_extension(knowledge.revision(), ANALYSIS, &analysis_data(&analyses))
+        .map_err(|e| e.to_string())?;
+    drop(store);
+    Knowledge::open_working(knowledge.project_path())
 }
 
 /// Records that `program` was analyzed (with `program.analysis`), and
@@ -322,7 +353,9 @@ pub fn record_analysis(knowledge: &Knowledge, program: &Program) -> Result<Knowl
     let mut store = Store::open(knowledge.project_path()).map_err(|e| e.to_string())?;
     let snapshot = store.snapshot().map_err(|e| e.to_string())?;
     let mut analyses = analyses_of(&snapshot.extensions)?;
-    let unchanged = analyses.get(&program.image) == Some(options);
+    // Analyzed, it is no longer labelled by hand.
+    let unchanged = analyses.images.get(&program.image) == Some(options)
+        && !analyses.manual.contains(&program.image);
     let missing: Vec<_> = other_files(program, &cancel)?
         .into_iter()
         .filter(|(file, _)| !snapshot.sources.iter().any(|source| source.id == file.id))
@@ -337,7 +370,10 @@ pub fn record_analysis(knowledge: &Knowledge, program: &Program) -> Result<Knowl
             .map_err(|e| format!("A file the analysis read could not be added: {e}"))?;
     }
     if !unchanged {
-        analyses.insert(program.image.clone(), options.clone());
+        analyses
+            .images
+            .insert(program.image.clone(), options.clone());
+        analyses.manual.remove(&program.image);
         store
             .set_extension(revision, ANALYSIS, &analysis_data(&analyses))
             .map_err(|e| e.to_string())?;
@@ -381,7 +417,9 @@ pub fn add_program(
     }
     if let Some(options) = &program.analysis {
         let mut analyses = analyses_of(&snapshot.extensions)?;
-        analyses.insert(program.image.clone(), options.clone());
+        analyses
+            .images
+            .insert(program.image.clone(), options.clone());
         extensions.push((ANALYSIS, analysis_data(&analyses)));
     }
     if let Some(raw) = &program.raw_image {
@@ -423,6 +461,8 @@ pub struct ProjectProgram {
     pub member: Option<String>,
     /// How it was analyzed; `None` while it is only loaded.
     pub analysis: Option<kirin_domain::analysis::AnalysisOptions>,
+    /// Labelled by hand: left unanalyzed on purpose.
+    pub manual: bool,
 }
 
 /// A project file opened into a working copy, ready to be analyzed.
@@ -516,7 +556,8 @@ pub fn open_in(dirs: &Directories, file: &Path) -> Result<Opened, String> {
                         .cloned()
                         .ok_or("The project is missing a program's source")?,
                     raw: raws.get(&image.id).cloned(),
-                    analysis: analyses.get(&image.id).cloned(),
+                    analysis: analyses.images.get(&image.id).cloned(),
+                    manual: analyses.manual.contains(&image.id),
                     member,
                 })
             })
@@ -704,6 +745,35 @@ mod tests {
         let mut program = kirin_domain::program::sample();
         program.image = identity;
         program
+    }
+
+    #[test]
+    fn a_program_labelled_by_hand_stays_so_until_analyzed() {
+        let dir = scratch();
+        let dirs = Directories {
+            working: dir.0.join("state/kirin/working"),
+            unpacked: dir.0.join("cache/kirin/sources"),
+        };
+        let binary = dir.0.join("tool");
+        let mut program = imported(&binary);
+        program.analysis = None;
+        let created = create_in(&dirs, &program, Some(&binary)).unwrap();
+        let manual = set_manual(&created, &program.image, true).unwrap();
+        let file = dir.0.join("manual.kirin");
+        save(&manual, &file).unwrap();
+        discard(&manual);
+        let opened = open_in(&dirs, &file).unwrap();
+        assert!(opened.programs[0].manual);
+        assert!(opened.programs[0].analysis.is_none());
+        // Analyzing it ends that.
+        program.analysis = Some(Default::default());
+        let analyzed = record_analysis(&opened.knowledge, &program).unwrap();
+        save(&analyzed, &file).unwrap();
+        discard(&analyzed);
+        let again = open_in(&dirs, &file).unwrap();
+        assert!(!again.programs[0].manual);
+        assert!(again.programs[0].analysis.is_some());
+        discard(&again.knowledge);
     }
 
     #[test]

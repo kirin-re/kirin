@@ -7,7 +7,11 @@
 //! decoding finds later are matched too, and the server is the one
 //! decompiles use, so it is loaded once.
 use crate::{Cancellation, Kuna, Result};
-use kirin_domain::{analysis::SignatureKind, program::Program, types::EngineTypes};
+use kirin_domain::{
+    analysis::{LibraryMatch, SignatureKind},
+    program::Program,
+    types::EngineTypes,
+};
 use serde::Deserialize;
 use serde_json::json;
 use std::{
@@ -34,6 +38,10 @@ struct Name {
     address: u64,
     name: String,
     by: String,
+    #[serde(default)]
+    file: Option<PathBuf>,
+    #[serde(default)]
+    library: Option<String>,
 }
 #[derive(Deserialize)]
 struct Report {
@@ -43,25 +51,28 @@ struct Report {
     reason: Option<String>,
 }
 
-/// Names by function start, and notes on signature files that were not used.
+/// Names by function start with what matched them, and notes on signature
+/// files that were not used.
 #[derive(Default, Debug)]
 pub struct Identified {
-    pub names: BTreeMap<u64, String>,
+    pub names: BTreeMap<u64, LibraryMatch>,
     pub notes: Vec<String>,
 }
 
 impl Kuna {
     /// Matches the signature files of `program`'s analysis options at its
-    /// function starts. Every start is matched, so a name the program
-    /// already gives another function is not handed out again; the caller
-    /// applies names only to functions still carrying a placeholder
-    /// ([`apply`]). `types` selects the decompiler's server for the program
+    /// function starts and at `created`, starts of functions the user made
+    /// that `program` (a baseline) does not hold. Every start is matched, so
+    /// a name the program already gives another function is not handed out
+    /// again; the caller applies names only to functions still carrying a
+    /// placeholder ([`apply`]). `types` selects the decompiler's server for the program
     /// (`decompile::engine_types`). A `background` request waits for a
     /// background engine slot.
     pub fn identify(
         &self,
         input: &Path,
         program: &Program,
+        created: &BTreeSet<u64>,
         types: &EngineTypes,
         cancel: &Cancellation,
         background: bool,
@@ -85,7 +96,14 @@ impl Kuna {
             }
         }
         let (flirt, fid) = (present(SignatureKind::Flirt), present(SignatureKind::Fid));
-        if (flirt.is_empty() && fid.is_empty()) || program.functions.is_empty() {
+        let created: Vec<u64> = created
+            .iter()
+            .copied()
+            .filter(|start| program.functions.starting_at(*start).is_none())
+            .collect();
+        if (flirt.is_empty() && fid.is_empty())
+            || (program.functions.is_empty() && created.is_empty())
+        {
             return Ok(identified);
         }
         self.version(cancel)?;
@@ -100,17 +118,22 @@ impl Kuna {
         // server for (32-bit ARM with ARM and Thumb functions); every request
         // reads every named function for FLIRT's reference checks.
         let mut by_isa: BTreeMap<Option<String>, Vec<u64>> = BTreeMap::new();
-        for function in program.functions.iter() {
+        for start in program
+            .functions
+            .iter()
+            .map(|f| f.start)
+            .chain(created.iter().copied())
+        {
             by_isa
-                .entry(crate::isa::at(program, function.start))
+                .entry(crate::isa::at(program, start))
                 .or_default()
-                .push(function.start);
+                .push(start);
         }
         let lanes = match options.lanes {
             kirin_domain::analysis::Lanes::Automatic => None,
             kirin_domain::analysis::Lanes::Fixed(count) => Some(count.max(1)),
         };
-        let mut found: BTreeMap<u64, String> = BTreeMap::new();
+        let mut found: BTreeMap<u64, LibraryMatch> = BTreeMap::new();
         let mut claimed: BTreeMap<String, BTreeSet<u64>> = BTreeMap::new();
         let mut reported = BTreeSet::new();
         for (isa, starts) in by_isa {
@@ -123,7 +146,7 @@ impl Kuna {
                         program
                             .functions
                             .starting_at(**start)
-                            .is_some_and(|f| is_placeholder(&f.name))
+                            .is_none_or(|f| is_placeholder(&f.name))
                     })
                     .map(|start| json!({ "address": start })),
             );
@@ -165,7 +188,17 @@ impl Kuna {
                     .entry(name.name.clone())
                     .or_default()
                     .insert(name.address);
-                found.entry(name.address).or_insert(name.name);
+                let by = if name.by == "flirt" {
+                    SignatureKind::Flirt
+                } else {
+                    SignatureKind::Fid
+                };
+                found.entry(name.address).or_insert(LibraryMatch {
+                    name: name.name,
+                    by,
+                    file: name.file,
+                    library: name.library,
+                });
             }
         }
         // A name two starts claim names neither, as the engine withholds it,
@@ -174,28 +207,33 @@ impl Kuna {
             program.functions.iter().map(|f| f.name.as_str()).collect();
         identified.names = found
             .into_iter()
-            .filter(|(_, name)| claimed.get(name).is_some_and(|starts| starts.len() == 1))
-            .filter(|(_, name)| !used.contains(name.as_str()))
+            .filter(|(_, matched)| {
+                claimed
+                    .get(&matched.name)
+                    .is_some_and(|starts| starts.len() == 1)
+            })
+            .filter(|(_, matched)| !used.contains(matched.name.as_str()))
             .collect();
         Ok(identified)
     }
 }
 
 /// Names `program`'s functions that still carry a placeholder from
-/// `identified`, marking them library functions. Returns how many.
+/// `identified`, marking them library functions, and keeps the matches at
+/// starts it holds no function at (functions the user created, which
+/// composition names from them). Returns how many matches were kept.
 pub fn apply(program: &mut Program, identified: &Identified) -> usize {
-    if identified.names.is_empty() {
-        return 0;
-    }
     let mut applied = 0;
-    for function in program.functions.iter_mut() {
-        if is_placeholder(&function.name)
-            && let Some(name) = identified.names.get(&function.start)
-        {
-            function.name = name.clone();
-            program.library_functions.insert(function.start);
-            applied += 1;
+    for (start, matched) in &identified.names {
+        if let Ok(index) = program.functions.binary_search_by_key(start, |f| f.start) {
+            let function = &mut program.functions[index];
+            if !is_placeholder(&function.name) {
+                continue;
+            }
+            function.name = matched.name.clone();
         }
+        program.library_functions.insert(*start, matched.clone());
+        applied += 1;
     }
     applied
 }

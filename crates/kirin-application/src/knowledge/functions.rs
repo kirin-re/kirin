@@ -42,6 +42,21 @@ impl Knowledge {
         }
         Ok(edits)
     }
+    /// Starts of the functions the user created where `baseline` has none,
+    /// which background analysis matches against the signature files.
+    pub fn created_functions(
+        &self,
+        baseline: &Program,
+    ) -> Result<std::collections::BTreeSet<u64>, String> {
+        Ok(self
+            .function_edits(baseline)?
+            .into_iter()
+            .filter(|(start, edit)| {
+                !edit.deleted && baseline.functions.starting_at(*start).is_none()
+            })
+            .map(|(start, _)| start)
+            .collect())
+    }
 
     /// Sets (or with `None` removes) the edit at `start`, together with a new
     /// name and code to classify, as one undoable step.
@@ -124,11 +139,24 @@ pub fn apply(program: &mut Program, edits: &BTreeMap<u64, FunctionEdit>) {
                     index,
                     kirin_domain::program::Function {
                         // A loader label there names it, as a symbol names
-                        // the functions analysis finds.
+                        // the functions analysis finds; else a signature
+                        // match background analysis made there.
                         name: program
                             .labels
                             .get(start)
                             .cloned()
+                            .or_else(|| {
+                                // Only while its file is still matched: one
+                                // the user turned off names nothing more.
+                                let matched = program.library_functions.get(start)?;
+                                let file = matched.file.as_ref()?;
+                                program
+                                    .analysis
+                                    .as_ref()?
+                                    .signatures
+                                    .contains(file)
+                                    .then(|| matched.name.clone())
+                            })
                             .unwrap_or_else(|| format!("sub_{start:x}")),
                         start: *start,
                         end,

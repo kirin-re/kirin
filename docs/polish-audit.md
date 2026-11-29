@@ -991,3 +991,38 @@ selection) and stores a per-function, undoable choice. Rust prototypes in
 listing headings no longer show the `#[allow(…)]` line. Verified in fakeland
 with `target/debug/kirin` on `/usr/bin/append2simg`: Automatic → Rust →
 Ctrl+Z back to C (`target/ui/lang/`).
+
+## Analysis options and library signatures (2026-11-29)
+
+The Analysis options dialog was rebuilt to match Preferences: titled groups
+of setting rows with switches, a select for discovery lanes (a Count row
+appears for Custom), concise descriptions, and a grammatical folder summary
+("1 FLIRT signature and 1 Function ID database in ~/.local/share/kirin/signatures").
+Not now and Analyze sit in the kit dialog's footer, so they stay visible
+while the options scroll in short windows (checked at 1200×620). The
+footer's "use for later imports" and "ask after every import" checkboxes
+were removed: choices are always remembered and asking is a preference.
+Signature folders are no longer configurable; Preferences shows an **Open
+signatures folder** button like the themes folder, and the dialog's row
+counts the folder again when Kirin regains focus.
+
+Library matches are now visible: a `square-library` icon in the Inventory,
+"matched by FILE" in the heading, hover title and row tooltip, and a Context
+**Library** row. The fork's `identify` answer reports each name's file and
+FLIRT library name (Kuna 1.1007-kirin.5; `ANALYSIS_VERSION` 21).
+
+Verified in fakeland with `target/debug/kirin` and the bundled engine on a
+stripped Rust sample with one `.sig` and one `.fid`: dialog states (Automatic,
+Custom, short window), Analyze from the footer, the Preferences page, and a
+matched `core::fmt` function in the Inventory and Context
+(temporary captures, not kept under `target/ui/`).
+
+## Menu applicability (2026-11-29)
+
+Cancel analysis moved from File to Analysis, beside Analyze program… (it
+still also cancels an import in progress). Commands that cannot apply to
+the active program are left out of the menu bar and palette instead of
+shown disabled (`Workspace::command_applies`): Disassemble as ARM/Thumb
+appear only for ARM raw images. Disabled items remain for commands that
+apply but are unavailable now.
+

@@ -338,7 +338,7 @@ impl Workspace {
                                     vec![target],
                                     crate::analysis_ui::Choice {
                                         options,
-                                        use_folder: false,
+                                        scan_folder: false,
                                     },
                                     cx,
                                 );

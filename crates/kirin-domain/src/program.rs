@@ -199,9 +199,10 @@ pub struct Program {
     /// loaded (bytes, regions and loader symbols, no discovery yet).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub analysis: Option<crate::analysis::AnalysisOptions>,
-    /// Functions named by a signature match rather than the loader, by start.
-    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
-    pub library_functions: std::collections::BTreeSet<u64>,
+    /// Functions named by a signature match rather than the loader, by
+    /// start, with what matched them.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub library_functions: std::collections::BTreeMap<u64, crate::analysis::LibraryMatch>,
     /// Function starts already matched against the analysis's signature
     /// files, so background decoding matches again only once it finds
     /// others.

@@ -16,6 +16,7 @@ gpui_kit::assets::icon_assets!(
         Pencil,
         Hash,
         SquareFunction,
+        SquareLibrary,
         Database,
         Braces,
         SquareArrowRightEnter,

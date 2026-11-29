@@ -55,6 +55,7 @@ mod location_menu;
 mod program_menu;
 mod program_panel;
 mod project_ui;
+mod signature_export_ui;
 use gpui_kit::component::{
     ActiveTheme, Disableable, Sizable, TitleBar,
     button::{Button, ButtonVariants},
@@ -691,17 +692,23 @@ impl Render for Workspace {
             .iter()
             .map(|menu| self.command_menu(menu.title, menu.commands, cx))
             .collect();
-        let signature: Vec<_> = menus
-            .iter()
-            .flat_map(|menu| menu.items.iter())
-            .filter_map(|item| {
-                if let OwnedMenuItem::Action { name, disabled, .. } = item {
-                    Some((name.clone(), *disabled))
-                } else {
-                    None
+        // Labels and availability, submenus included: a change reloads the bar.
+        fn signature(items: &[OwnedMenuItem], out: &mut Vec<(String, bool)>) {
+            for item in items {
+                match item {
+                    OwnedMenuItem::Action { name, disabled, .. } => {
+                        out.push((name.clone(), *disabled))
+                    }
+                    OwnedMenuItem::Submenu(menu) => signature(&menu.items, out),
+                    _ => {}
                 }
-            })
-            .collect();
+            }
+        }
+        let mut signature_now = Vec::new();
+        for menu in &menus {
+            signature(&menu.items, &mut signature_now);
+        }
+        let signature = signature_now;
         if signature != self.menu_signature {
             self.menu_signature = signature;
             gpui_kit::component::GlobalState::global_mut(cx).set_app_menus(menus);

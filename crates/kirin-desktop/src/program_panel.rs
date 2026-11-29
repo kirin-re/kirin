@@ -1491,6 +1491,9 @@ impl Render for ProgramPanel {
                             if let Some(link) = kirin_application::linkage::at(&program, address) {
                                 facts = format!("{facts} · {}", link.describe());
                             }
+                            if let Some(matched) = program.library_functions.get(&function.start) {
+                                facts = format!("{facts} · {}", matched.describe());
+                            }
                             facts
                         });
                     let muted = matches!(

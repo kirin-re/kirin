@@ -21,7 +21,13 @@ fn automatic_queue_finishes_without_navigation_preserves_override_and_detects_mu
     let started = std::time::Instant::now();
     while !analysis.idle() {
         let batch = analysis
-            .run_batch(&path, &program, &ranges, &Default::default())
+            .run_batch(
+                &path,
+                &program,
+                &ranges,
+                &Default::default(),
+                &Default::default(),
+            )
             .unwrap();
         program = batch.view.program;
         assert!(started.elapsed() < std::time::Duration::from_secs(30));
@@ -37,7 +43,13 @@ fn automatic_queue_finishes_without_navigation_preserves_override_and_detects_mu
     analysis.reconcile_assertions(&[]); // Undo must restore excluded work to the queue.
     assert!(!analysis.idle());
     let batch = analysis
-        .run_batch(&path, &program, &[], &Default::default())
+        .run_batch(
+            &path,
+            &program,
+            &[],
+            &Default::default(),
+            &Default::default(),
+        )
         .unwrap();
     program = batch.view.program;
     assert!(undecoded_function(&program, excluded.start).is_none());
@@ -45,7 +57,13 @@ fn automatic_queue_finishes_without_navigation_preserves_override_and_detects_mu
     bytes[0] ^= 1;
     std::fs::write(&path, bytes).unwrap();
     let error = analysis
-        .run_batch(&path, &program, &[], &Default::default())
+        .run_batch(
+            &path,
+            &program,
+            &[],
+            &Default::default(),
+            &Default::default(),
+        )
         .err()
         .unwrap();
     assert!(error.contains("Input changed"), "{error}");

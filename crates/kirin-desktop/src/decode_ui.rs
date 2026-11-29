@@ -115,6 +115,10 @@ impl ProgramPanel {
             .and_then(|d| d.classifications(&self.view.program).ok());
         let baseline = hub.read(cx).expanded[&image].0.program.clone();
         let seeds = document.as_ref().and_then(|d| d.seeds(&baseline).ok());
+        let created = document
+            .as_ref()
+            .and_then(|d| d.created_functions(&baseline).ok())
+            .unwrap_or_default();
         let reset = hub.update(cx, |hub, _| {
             let state = hub.analysis.entry(image.clone()).or_default();
             if state.resetting {
@@ -137,6 +141,11 @@ impl ProgramPanel {
                 return true;
             }
             state.analysis.reconcile_seeds(baseline.seeds != *seeds);
+            state
+                .analysis
+                .reconcile_unmatched(kirin_application::open::identification_owed(
+                    &baseline, &created,
+                ));
             false
         });
         if reset {
@@ -186,11 +195,12 @@ fn start(image: String, source: PathBuf, cx: &mut App) {
                             .seeds(&baseline)
                             .ok()
                             .filter(|seeds| !outgrown(&baseline, seeds))?;
-                        Some((baseline, ranges, seeds))
+                        let created = document.created_functions(&baseline).ok()?;
+                        Some((baseline, ranges, seeds, created))
                     })
                     .ok()
                     .flatten();
-                let Some((baseline, ranges, seeds)) = input else {
+                let Some((baseline, ranges, seeds, created)) = input else {
                     cx.background_executor()
                         .timer(Duration::from_millis(100))
                         .await;
@@ -205,7 +215,7 @@ fn start(image: String, source: PathBuf, cx: &mut App) {
                     cx.notify();
                 });
                 let work = cx.background_executor().spawn(async move {
-                    request.run_batch(&path, &baseline, &worker_ranges, &seeds)
+                    request.run_batch(&path, &baseline, &worker_ranges, &seeds, &created)
                 });
                 let result = work.await;
                 let accepted = this

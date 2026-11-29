@@ -242,7 +242,7 @@ fn raw_import_without_entry_grows_from_seeds() {
                 break;
             }
             program = analysis
-                .run_batch(&input, &program, &[], seeds)
+                .run_batch(&input, &program, &[], seeds, &Default::default())
                 .unwrap()
                 .view
                 .program;

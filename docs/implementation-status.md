@@ -16,6 +16,7 @@ Audit date: 2026-11-27. This is a current-state overview; the [program-view work
 | Typed data | Data items carry a type: u8–u64, i8–i64, f32/f64, pointer (loader-supplied width and byte order), ASCII/UTF-16 strings and arrays of scalars. Users define data from the listing context menu (Define data submenu, Other type… form) or Analysis → Define data; definitions are SQLite classification assertions with undo/redo, tile selected ranges, and redefinition releases only whole touched items. Arrays are one object listed as rows of elements. Pointers into mapped, non-null memory are indexed as Pointer references, show their destination and follow with Enter. Automatic typing (`data_analysis`) rebuilds derived data from loader evidence (ELF/PE data symbols with sizes, REL/RELA/RELR and PE base-relocated pointer words, terminated ASCII/UTF-16 engine strings) and instruction access widths, on open and at most every two seconds during background decoding. It may type executable memory (raw images map everything executable) but never decoded instructions, known function extents, branch/call targets or remapped ranges; background decoding discards automatic items it overlaps. Raw images, which have no object metadata, additionally get: a one-time scan for terminated ASCII/UTF-16 runs of 5+ characters; strings at referenced addresses and at the targets of loaded pointer words; Address references for immediates inside the mapped image and Read/Write widths for constant-base indexed accesses; and function extents bounded by control flow (decoding keeps the prefix through the last reachable instruction unless an indirect jump leaves successors unknown). `tests/fixtures/raw-data` checks a flat x86-64 image against its source. On installed bash it types 6,164 items (699 named) in about 25 ms (debug) | Raw tables are typed by their first element only (no array length inference); split address constants (MIPS `lui`/`addiu`, ARM `movw`/`movt`) need constant propagation; non-returning calls are not modelled, so code after one stays in the extent. Mach-O chained fixups, MIPS/PowerPC/SPARC relocations and relocatable objects are not read for pointers; structs/enums, header import, keyboard shortcuts for common types and 16-byte realignment of undefined rows after an odd-sized item |
 | Byte inspection | Virtualized hex/ASCII inspector, byte-range dragging and keyboard selection, address/symbol input, exact hex/UTF-8 copying, source navigation and explicit unavailable-byte errors | Dedicated dockable hex panel and broader large-range interaction acceptance |
 | Themes and preferences | Preferences and About windows, custom theme files, live theme reload and starter palettes including Lume, Solarized, Ayu, VS Code Dark and Monokai Pro | Full accessibility/contrast audit across every control |
+| Analysis and signatures | Import only loads a program; the modal Analysis options dialog chooses DWARF/PDB types, library signatures and discovery lanes, and analysis runs cancellably in the background (Analysis → Analyze program… retries or reruns it). FLIRT `.sig` and Function ID `.fid` files from `$XDG_DATA_HOME/kirin/signatures` plus one-off files are matched by the program's Kuna server at Kirin's own function starts, including raw images, objects and functions found later; matched functions show where they came from. File → Export writes a program's named functions as a `.sig` or `.fid` | Rust signature-bank manifests, choosing a subset of the folder per architecture, and starting the server before the inventory finishes |
 | Search and supporting panels | Inventory groups remain visible with virtualized entries; imports (with library) and exports from loader metadata; a Strings window; Context Details/References, background search with revision guards and statusbar activity (the byte inspector was removed on 2026-11-28) | Shared search-result panels, previews/export, types, notes, bookmarks, image overview and dedicated jobs/diagnostics panels |
 | Extensions | Registry metadata and persisted opaque extension payloads | Runtime registration, declarative UI, capability grants, scripting and visualization contributions |
 | Responsiveness and accessibility | Virtualized listings with binary address lookup, shared immutable instruction text, worker analysis/decompilation, cancellation, source/revision checks and selected keyboard/narrow-window checks | Complete large-project and large-graph acceptance, peak-memory limits and full keyboard/accessibility audit |
@@ -50,3 +51,47 @@ See `docs/types-roadmap.md` (Progress) for detail and remaining gaps.
   menu; **Adopt** creates the type and retypes the locals that used it.
 - Live tests: `KIRIN_KUNA="$PWD/runtime/kuna/kuna" cargo test -p
   kirin-application --test user_types -- --ignored`.
+
+## Analysis options and library signatures (2026-11-29)
+
+- Importing loads bytes, regions and loader symbols only; the **Analysis
+  options** dialog (`analysis_ui.rs`) then asks how to analyze. Its groups
+  follow Preferences' setting rows: Debug information (DWARF, PDB switches),
+  Library signatures (the signature folder switch with its contents and an
+  Open button, plus files added for this analysis alone) and Function
+  discovery (Automatic or a custom lane count). **Not now** leaves the
+  program unanalyzed with a notice offering Analyze…; **Analyze** saves the
+  choices (not one-off files) as the next defaults.
+- The signature folder is fixed at `$XDG_DATA_HOME/kirin/signatures` (and its
+  subfolders); Preferences → Analysis → Signatures only opens it. Every
+  import asks how to analyze (raw images take their wizard's choice).
+- Matching runs in the program's decompile server (the fork's `identify`
+  request) over Kirin's function starts: at analysis, and again once
+  background decoding drains with unmatched placeholders. Only `sub_`/`FUN_`
+  names are replaced; FLIRT wins over Function ID; names two starts claim, or
+  that the program already uses, are dropped. C++, Rust, MSVC and Swift
+  names are demangled as the engine demangles a program's symbols.
+- Every matched function records what matched it
+  (`Program::library_functions`, `LibraryMatch`: kind, file, and the FLIRT
+  header's library name). The Inventory draws it with a library icon (the
+  row tooltip says "matched by libc.sig"), the listing heading and hover
+  title add the same phrase, and Context shows a **Library** row such as
+  "rust-std-1.99 · std.sig" with the file's path as tooltip.
+- Live test: `KIRIN_KUNA="$PWD/runtime/kuna/kuna" cargo test -p
+  kirin-application --test analysis_options -- --ignored` (needs cc and c++).
+- Analysis → Analyze program… on an analyzed program opens with its options
+  and offers **Apply** (names from now on, no reanalysis; DWARF/PDB need
+  **Reanalyze**). Closing the "Not analyzed yet" notice labels the program
+  by hand, saved in the project. Retry function decoding left the Analysis
+  menu and palette; it stays in the listing's context menu, whose function
+  commands now sit in a **Function** submenu.
+- File → Export → **FLIRT signatures…** and **Function ID database…**
+  write the active program's named functions (the user's names included;
+  not `sub_` placeholders or import stubs) through the program's Kuna
+  server, which fingerprints them with the matchers' own code. The save
+  dialog opens in the signatures folder, so later analyses use the file.
+  FLIRT patterns leave variable the bytes that encode addresses outside
+  the function. On libc, 1,867 exported functions took 0.7 s; matching
+  libc against its own files named 1,288 (FLIRT) and 1,186 (Function ID),
+  none wrongly. Live test: `analysis_options`
+  (`exported_signatures_name_another_programs_functions`).

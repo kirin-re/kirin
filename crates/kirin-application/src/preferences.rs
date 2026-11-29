@@ -16,11 +16,6 @@ pub struct Preferences {
     /// The analysis options a new import starts from (signature files
     /// chosen for one program are not remembered).
     pub analysis: kirin_domain::analysis::AnalysisOptions,
-    /// Whether new imports match the files in [`signature_folder`].
-    pub use_signature_folder: bool,
-    /// Whether the Analysis options dialog opens after each import; when
-    /// not, imports are analyzed with the defaults at once.
-    pub ask_analysis: bool,
 }
 /// How much memory Kirin's own analysis may hold before background
 /// decoding pauses (`decode::background::Allowance`).
@@ -98,8 +93,6 @@ impl Default for Preferences {
             background_engines: BackgroundEngines::Automatic,
             analysis_memory: AnalysisMemory::Automatic,
             analysis: Default::default(),
-            use_signature_folder: true,
-            ask_analysis: true,
         }
     }
 }

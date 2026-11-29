@@ -18,6 +18,7 @@ mod process;
 mod raw_image;
 mod relocatable;
 pub mod server;
+pub mod signature_export;
 pub mod source;
 mod unwind;
 mod wire;
@@ -33,7 +34,7 @@ use std::{
     time::Duration,
 };
 
-pub const TESTED_VERSION: &str = "1.1007-kirin.4";
+pub const TESTED_VERSION: &str = "1.1007-kirin.6";
 #[derive(Debug)]
 pub enum Error {
     Io(std::io::Error),

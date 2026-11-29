@@ -2,13 +2,13 @@
 //! loader symbols) and opens its view; the Analysis options dialog then
 //! asks how to analyze it: debug info, signature files, discovery lanes.
 //! Analysis runs in the background, can be cancelled from the view's
-//! notice or File → Cancel analysis, and replaces the loaded baseline in
+//! notice or Analysis → Cancel analysis, and replaces the loaded baseline in
 //! every view when it finishes. A program left unanalyzed says so in its
 //! view and is analyzed later with Analysis → Analyze program….
 use crate::{alerts, knowledge_ui, panel_hub, preferences_ui};
 use gpui_kit::{
     component::{
-        ActiveTheme, Icon, IconName, IndexPath, Sizable, WindowExt,
+        ActiveTheme, Disableable, Icon, IconName, IndexPath, Sizable, WindowExt,
         button::{Button, ButtonVariants},
         group_box::GroupBox,
         input::{Input, InputState},
@@ -51,12 +51,13 @@ pub enum Run {
 }
 
 /// What the dialog chose: options with only this program's own signature
-/// files, and whether the signature folder's files join them.
+/// files, to which `resolve` adds the signature folder's (with `folder`),
+/// or options a project recorded, already resolved.
 #[derive(Clone)]
 pub struct Choice {
     pub options: AnalysisOptions,
-    /// Whether the signature folder's files join them.
-    pub use_folder: bool,
+    /// Whether `options.signatures` still lacks the folder's files.
+    pub scan_folder: bool,
 }
 impl Choice {
     /// The defaults new imports start from.
@@ -67,14 +68,14 @@ impl Choice {
                 signatures: Vec::new(),
                 ..preferences.analysis
             },
-            use_folder: preferences.use_signature_folder,
+            scan_folder: true,
         }
     }
     /// The options to analyze with: the signature folder's files, then the
     /// program's own. Reads directories; belongs on a worker.
     pub fn resolve(self) -> AnalysisOptions {
         use kirin_application::preferences::{signature_files, signature_folder};
-        let mut files = if self.use_folder {
+        let mut files = if self.scan_folder && self.options.folder {
             signature_files(&signature_folder())
         } else {
             Vec::new()
@@ -91,8 +92,7 @@ impl Choice {
     }
 }
 
-/// Programs just imported: asks how to analyze them, or analyzes them with
-/// the defaults when the dialog is turned off.
+/// Programs just imported: asks how to analyze them.
 pub fn after_import(targets: Vec<Target>, window: &mut Window, cx: &mut App) {
     let targets: Vec<_> = targets
         .into_iter()
@@ -101,12 +101,8 @@ pub fn after_import(targets: Vec<Target>, window: &mut Window, cx: &mut App) {
     if targets.is_empty() {
         return;
     }
-    if preferences_ui::values(cx).ask_analysis {
-        // After the view that opened takes focus.
-        window.defer(cx, move |window, cx| prompt(targets, window, cx));
-    } else {
-        start(targets, Choice::defaults(cx), cx);
-    }
+    // After the view that opened takes focus.
+    window.defer(cx, move |window, cx| prompt(targets, window, cx));
 }
 
 /// The program's baseline as analysis last published it, else as a view
@@ -224,29 +220,152 @@ pub fn start(targets: Vec<Target>, choice: Choice, cx: &mut App) {
     }
 }
 
-/// Saves in the project that `program` was analyzed, once the project can
-/// take the edit (an import's project may still be being created).
-async fn record(image: String, program: Arc<Program>, cx: &mut AsyncApp) {
-    let document = loop {
+/// Gives each analyzed program of `targets` the options of `choice` without
+/// analyzing it again: they decide how functions are named from now on.
+/// Signature files it did not have before are matched against its unnamed
+/// functions in the background; files it no longer has name nothing more,
+/// though names they gave stay. The new baseline is cached and recorded in
+/// the project like an analysis.
+pub fn apply(targets: Vec<Target>, choice: Choice, cx: &mut App) {
+    for target in targets {
+        let Some(program) = baseline(&target.image, cx) else {
+            continue;
+        };
+        if program.analysis.is_none() || running(&target.image, cx) {
+            continue;
+        }
+        let entity = panel_hub::hub(cx);
+        let notes = entity
+            .read(cx)
+            .expanded
+            .get(&target.image)
+            .map(|(_, notes)| notes.clone())
+            .unwrap_or_default();
+        let revision = program.revision;
+        let (worker_choice, source) = (choice.clone(), target.source.clone());
+        let work = cx.background_executor().spawn(async move {
+            let options = worker_choice.resolve();
+            let mut program = (*program).clone();
+            let old = program.analysis.take().unwrap_or_default();
+            if options
+                .signatures
+                .iter()
+                .any(|file| !old.signatures.contains(file))
+            {
+                // Matched again, now with the new files too; names are only
+                // given to functions still unnamed.
+                program.identified.clear();
+            }
+            program.analysis = Some(options);
+            program.revision += 1;
+            // A reopened project finds the cache with the options it records.
+            let _ =
+                kirin_application::decode::background::checkpoint(&program, source, notes.clone());
+            kirin_application::program_view::ProgramView::new(program)
+                .map(|view| (view, notes))
+                .map_err(str::to_owned)
+        });
+        let (image, choice) = (target.image.clone(), choice.clone());
+        cx.spawn(async move |cx| {
+            let Ok((view, notes)) = work.await else {
+                return;
+            };
+            let stale = entity.update(cx, |hub, cx| {
+                // Background decoding published meanwhile: apply to that.
+                if hub
+                    .expanded
+                    .get(&image)
+                    .is_some_and(|(view, _)| view.program.revision != revision)
+                {
+                    return true;
+                }
+                crate::decode_ui::replace_baseline(
+                    hub,
+                    &image,
+                    view,
+                    notes,
+                    target.source.clone(),
+                    cx,
+                );
+                cx.notify();
+                false
+            });
+            if stale {
+                cx.update(|cx| apply(vec![target], choice, cx));
+                return;
+            }
+            let program = cx.update(|cx| baseline(&image, cx));
+            if let Some(program) = program {
+                record(image, program, cx).await;
+            }
+        })
+        .detach();
+    }
+}
+
+/// Records that `image` is labelled by hand: its view stops offering
+/// analysis (Analysis → Analyze program… still does).
+fn label_by_hand(image: String, cx: &mut App) {
+    panel_hub::hub(cx).update(cx, |hub, cx| {
+        if let Some(state) = hub.knowledge.get_mut(&image) {
+            state.manual.insert(image.clone());
+        }
+        cx.notify();
+    });
+    cx.spawn(async move |cx| {
+        let Some(document) = project_document(&image, cx).await else {
+            return;
+        };
+        cx.update(|cx| {
+            panel_hub::hub(cx).update(cx, |hub, _| {
+                if let Some(state) = hub.knowledge.get_mut(&image) {
+                    state.busy = true;
+                }
+            })
+        });
+        let worker = image.clone();
+        let result = cx
+            .background_executor()
+            .spawn(async move { kirin_application::project::set_manual(&document, &worker, true) })
+            .await;
+        cx.update(|cx| knowledge_ui::finish(&image, result, false, cx));
+    })
+    .detach();
+}
+
+/// The project holding `image` once it can take an edit (an import's
+/// project may still be being created); `None` when it closed.
+async fn project_document(
+    image: &str,
+    cx: &mut AsyncApp,
+) -> Option<Arc<kirin_application::knowledge::Knowledge>> {
+    loop {
         let state = cx.update(|cx| {
             let hub = panel_hub::hub(cx).read(cx);
-            let project = hub.knowledge.get(&image)?;
+            let project = hub.knowledge.get(image)?;
             Some(
-                knowledge_ui::ready(&image, cx)
+                knowledge_ui::ready(image, cx)
                     .then(|| project.document.clone())
                     .flatten(),
             )
         });
         match state {
-            // The project closed.
-            None => return,
-            Some(Some(document)) => break document,
+            None => return None,
+            Some(Some(document)) => return Some(document),
             Some(None) => {
                 cx.background_executor()
                     .timer(Duration::from_millis(200))
                     .await
             }
         }
+    }
+}
+
+/// Saves in the project that `program` was analyzed, once the project can
+/// take the edit (an import's project may still be being created).
+async fn record(image: String, program: Arc<Program>, cx: &mut AsyncApp) {
+    let Some(document) = project_document(&image, cx).await else {
+        return;
     };
     cx.update(|cx| {
         panel_hub::hub(cx).update(cx, |hub, cx| {
@@ -255,6 +374,7 @@ async fn record(image: String, program: Arc<Program>, cx: &mut AsyncApp) {
                 if let Some(options) = &program.analysis {
                     state.analyses.insert(image.clone(), options.clone());
                 }
+                state.manual.remove(&image);
             }
             cx.notify();
         })
@@ -278,34 +398,51 @@ pub fn notice(program: &Arc<Program>, source: Option<PathBuf>, cx: &App) -> Opti
         source,
         program: program.clone(),
     });
-    let (tone, message, button): (_, String, Option<Button>) =
-        match panel_hub::hub(cx).read(cx).analyzing.get(&image) {
-            Some(Run::Running { .. }) => (
-                alerts::Tone::Progress,
-                format!("Analyzing {}…", program.name),
-                Some(
-                    Button::new("analysis-cancel")
-                        .label("Cancel")
-                        .xsmall()
-                        .ghost()
-                        .on_click(move |_, _, cx| cancel(&image, cx)),
-                ),
+    let hub = panel_hub::hub(cx).read(cx);
+    let manual = hub
+        .knowledge
+        .get(&image)
+        .is_some_and(|state| state.manual.contains(&image));
+    let mut dismiss = None;
+    let (tone, message, button): (_, String, Option<Button>) = match hub.analyzing.get(&image) {
+        Some(Run::Running { .. }) => (
+            alerts::Tone::Progress,
+            format!("Analyzing {}…", program.name),
+            Some(
+                Button::new("analysis-cancel")
+                    .label("Cancel")
+                    .xsmall()
+                    .ghost()
+                    .on_click(move |_, _, cx| cancel(&image, cx)),
             ),
-            Some(Run::Failed(error)) => (
-                alerts::Tone::Error,
-                format!("Analysis failed: {error}"),
-                target.map(|target| analyze_button("Try again", target)),
-            ),
-            None if program.analysis.is_none() => (
+        ),
+        Some(Run::Failed(error)) => (
+            alerts::Tone::Error,
+            format!("Analysis failed: {error}"),
+            target.map(|target| analyze_button("Try again", target)),
+        ),
+        None if program.analysis.is_none() && !manual => {
+            let image = image.clone();
+            dismiss = Some(
+                Button::new("analysis-dismiss")
+                    .icon(IconName::Close)
+                    .xsmall()
+                    .ghost()
+                    .tooltip("Label by hand: don't offer analysis for this program")
+                    .on_click(move |_, _, cx| label_by_hand(image.clone(), cx)),
+            );
+            (
                 alerts::Tone::Info,
                 "Not analyzed yet: the listing shows the loaded bytes and symbols.".into(),
                 target.map(|target| analyze_button("Analyze…", target)),
-            ),
-            None => return None,
-        };
+            )
+        }
+        None => return None,
+    };
     Some(
         alerts::strip(tone, None, message, alerts::Density::Compact, cx)
             .children(button)
+            .children(dismiss)
             .into_any_element(),
     )
 }
@@ -324,12 +461,38 @@ pub fn prompt(targets: Vec<Target>, window: &mut Window, cx: &mut App) {
         return;
     }
     let preferences = preferences_ui::values(cx);
-    let lanes = match preferences.analysis.lanes {
+    // A program already analyzed starts from its own options, its own
+    // signature files being those outside the folder.
+    let current = match targets.as_slice() {
+        [one] => baseline(&one.image, cx)
+            .and_then(|program| program.analysis.clone())
+            .or_else(|| one.program.analysis.clone()),
+        _ => None,
+    };
+    let start = match &current {
+        Some(options) => {
+            let folder = kirin_application::preferences::signature_folder();
+            AnalysisOptions {
+                signatures: options
+                    .signatures
+                    .iter()
+                    .filter(|file| !file.starts_with(&folder))
+                    .cloned()
+                    .collect(),
+                ..options.clone()
+            }
+        }
+        None => AnalysisOptions {
+            signatures: Vec::new(),
+            ..preferences.analysis.clone()
+        },
+    };
+    let lanes = match start.lanes {
         Lanes::Automatic => 2,
         Lanes::Fixed(count) => count,
     };
     let count = cx.new(|cx| InputState::new(window, cx).default_value(lanes.to_string()));
-    let custom = matches!(preferences.analysis.lanes, Lanes::Fixed(_));
+    let custom = matches!(start.lanes, Lanes::Fixed(_));
     let mode = cx.new(|cx| {
         SelectState::new(
             SearchableVec::new(vec![AUTOMATIC.to_owned(), CUSTOM.to_owned()]),
@@ -364,11 +527,8 @@ pub fn prompt(targets: Vec<Target>, window: &mut Window, cx: &mut App) {
         )
         .detach();
         let mut form = Form {
-            options: AnalysisOptions {
-                signatures: Vec::new(),
-                ..preferences.analysis.clone()
-            },
-            use_folder: preferences.use_signature_folder,
+            options: start,
+            current,
             folder_files: None,
             mode,
             count,
@@ -379,10 +539,11 @@ pub fn prompt(targets: Vec<Target>, window: &mut Window, cx: &mut App) {
         form
     });
     let title = match targets.as_slice() {
+        [one] if form.read(cx).current.is_some() => format!("Analysis of {}", one.name),
         [one] => format!("Analyze {}", one.name),
         many => format!("Analyze {} programs", many.len()),
     };
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, _, cx| {
         let form = form.clone();
         dialog
             .title(title.clone())
@@ -390,16 +551,26 @@ pub fn prompt(targets: Vec<Target>, window: &mut Window, cx: &mut App) {
             .overlay_closable(false)
             .child(form.clone())
             // Below the scrolling options, so a short window still shows it.
-            .footer(footer(&form))
-            .on_ok(move |_, window, cx| form.update(cx, |form, cx| form.analyze(window, cx)))
+            .footer(footer(&form, cx))
+            .on_ok(move |_, window, cx| {
+                form.update(cx, |form, cx| {
+                    if form.current.is_some() {
+                        form.apply(cx)
+                    } else {
+                        form.analyze(window, cx)
+                    }
+                })
+            })
     });
 }
 
 struct Form {
     /// The program's own signature files are `options.signatures`.
     options: AnalysisOptions,
-    /// Whether the signature folder's files are matched.
-    use_folder: bool,
+    /// The program's options, when it is analyzed already: then Apply
+    /// changes how functions are named from now on, without analyzing
+    /// again.
+    current: Option<AnalysisOptions>,
     /// The signature folder's files, once read.
     folder_files: Option<Vec<PathBuf>>,
     /// Automatic or custom discovery lanes.
@@ -439,8 +610,32 @@ impl Form {
         }
         Ok(Choice {
             options,
-            use_folder: self.use_folder,
+            scan_folder: true,
         })
+    }
+    /// Whether Apply can take these options: debug information is read only
+    /// by analyzing.
+    fn applicable(&self) -> bool {
+        self.current.as_ref().is_some_and(|current| {
+            current.dwarf == self.options.dwarf && current.pdb == self.options.pdb
+        })
+    }
+    /// Applies the signature and lane options to the analyzed program;
+    /// returns whether the dialog closes.
+    fn apply(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.applicable() {
+            return false;
+        }
+        let choice = match self.choice(cx) {
+            Ok(choice) => choice,
+            Err(error) => {
+                self.error = Some(error);
+                cx.notify();
+                return false;
+            }
+        };
+        apply(self.targets.clone(), choice, cx);
+        true
     }
     /// Starts the analysis; returns whether the dialog closes.
     fn analyze(&mut self, _: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -458,11 +653,7 @@ impl Form {
             signatures: Vec::new(),
             ..choice.options.clone()
         };
-        let use_folder = choice.use_folder;
-        preferences_ui::edit(cx, move |preferences| {
-            preferences.analysis = defaults;
-            preferences.use_signature_folder = use_folder;
-        });
+        preferences_ui::edit(cx, move |preferences| preferences.analysis = defaults);
         start(self.targets.clone(), choice, cx);
         true
     }
@@ -667,15 +858,20 @@ impl Render for Form {
             .flex_col()
             .gap_5()
             .child(hint(
-                "The program is open with its bytes and symbols. Choose how to analyze it, \
-                 or analyze it later from the Analysis menu.",
+                if self.current.is_some() {
+                    "Apply changes how functions are automatically labeled for analysis-related actions. \
+                    \"Reanalyze\" will rerun the analysis sweep across the whole program again."
+                } else {
+                    "Analysis uses available information to identify code and data in the program. Settings \
+                    configured here will also affect future actions through the Analysis menu."
+                },
                 cx,
             ))
             .child(
                 group("Debug information")
                     .child(row(
                         "DWARF",
-                        "Types, prototypes and local names from the program's debug info.",
+                        "If DWARF debugging information is available, use it to import types, function signatures, and labels.",
                         switch("analysis-dwarf", options.dwarf, |f, on| {
                             f.options.dwarf = on
                         }),
@@ -683,10 +879,13 @@ impl Render for Form {
                     ))
                     .child(row(
                         "PDB",
-                        "The same from the program's matching .pdb file.",
+                        "Uses PDB debug info to import types, function signatures, and labels if available.",
                         switch("analysis-pdb", options.pdb, |f, on| f.options.pdb = on),
                         cx,
-                    )),
+                    ))
+                    .when(self.current.is_some() && !self.applicable(), |group| {
+                        group.child(hint("Debug information changes apply by reanalyzing.", cx))
+                    }),
             )
             .child(
                 group("Library signatures")
@@ -702,7 +901,7 @@ impl Render for Form {
                                     .label("Open")
                                     .small()
                                     .ghost()
-                                    .tooltip("Show the folder, to add signature files to it")
+                                    .tooltip("Show the folder to add signature files to it")
                                     .on_click(cx.listener(|_, _, _, cx| {
                                         let folder =
                                             kirin_application::preferences::signature_folder();
@@ -711,8 +910,8 @@ impl Render for Form {
                                         cx.open_with_system(&folder);
                                     })),
                             )
-                            .child(switch("analysis-folder", self.use_folder, |f, on| {
-                                f.use_folder = on
+                            .child(switch("analysis-folder", self.options.folder, |f, on| {
+                                f.options.folder = on
                             })),
                         cx,
                     ))
@@ -748,8 +947,7 @@ impl Render for Form {
                 group("Function discovery")
                     .child(row(
                         "Lanes",
-                        "Discovery walks code on parallel lanes, with the same result. \
-                         Fewer use less memory.",
+                        "Function discovery analyzes code in parallel. Fewer lanes use less memory, but will be slower.",
                         div().w(px(140.)).child(Select::new(&self.mode).small()),
                         cx,
                     ))
@@ -768,9 +966,19 @@ impl Render for Form {
     }
 }
 
-/// The dialog's footer: Not now and Analyze.
-fn footer(form: &Entity<Form>) -> AnyElement {
-    let run = form.clone();
+/// The dialog's footer: Not now and Analyze, or for an analyzed program
+/// Cancel, Reanalyze and Apply.
+fn footer(form: &Entity<Form>, cx: &App) -> AnyElement {
+    let state = form.read(cx);
+    let (run, apply) = (form.clone(), form.clone());
+    let analyzed = state.current.is_some();
+    let analyze = Button::new("analysis-run")
+        .label(if analyzed { "Reanalyze" } else { "Analyze" })
+        .on_click(move |_, window, cx| {
+            if run.update(cx, |this, cx| this.analyze(window, cx)) {
+                window.close_dialog(cx);
+            }
+        });
     div()
         .flex()
         .justify_end()
@@ -778,19 +986,30 @@ fn footer(form: &Entity<Form>) -> AnyElement {
         .w_full()
         .child(
             Button::new("analysis-later")
-                .label("Not now")
+                .label(if analyzed { "Cancel" } else { "Not now" })
                 .outline()
                 .on_click(|_, window, cx| window.close_dialog(cx)),
         )
-        .child(
-            Button::new("analysis-run")
-                .label("Analyze")
-                .primary()
-                .on_click(move |_, window, cx| {
-                    if run.update(cx, |this, cx| this.analyze(window, cx)) {
-                        window.close_dialog(cx);
-                    }
-                }),
-        )
+        .map(|row| {
+            if analyzed {
+                let applicable = state.applicable();
+                row.child(analyze.outline()).child(
+                    Button::new("analysis-apply")
+                        .label("Apply")
+                        .primary()
+                        .disabled(!applicable)
+                        .when(!applicable, |button| {
+                            button.tooltip("Debug information changes need Reanalyze")
+                        })
+                        .on_click(move |_, window, cx| {
+                            if apply.update(cx, |this, cx| this.apply(cx)) {
+                                window.close_dialog(cx);
+                            }
+                        }),
+                )
+            } else {
+                row.child(analyze.primary())
+            }
+        })
         .into_any_element()
 }

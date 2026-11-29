@@ -177,6 +177,7 @@ impl Workspace {
                                     source: p.source.clone(),
                                     raw: None,
                                     analysis: p.view.program.analysis.clone(),
+                                    manual: false,
                                     member: p
                                         .view
                                         .program

@@ -23,6 +23,8 @@ pub enum Category {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Symbol {
     Function,
+    /// A function a signature file named (`Program::library_functions`).
+    Library,
     Data,
     String,
     /// A name on an address that is not a function or data item.
@@ -238,17 +240,26 @@ pub fn rows_with_knowledge(
             )
         })
         .map(|f| {
+            let matched = program.library_functions.get(&f.start);
+            let mut detail = format!("0x{:x}–0x{:x}, analysis name {}", f.start, f.end, f.name);
+            if let Some(matched) = matched {
+                detail = format!("{detail}, {}", matched.describe());
+            }
             (
                 f.start,
                 Row {
-                    symbol: Some(Symbol::Function),
+                    symbol: Some(if matched.is_some() {
+                        Symbol::Library
+                    } else {
+                        Symbol::Function
+                    }),
                     aside: None,
                     function: true,
                     category: Category::Code,
                     label: crate::symbols::user_name(program, knowledge, f.start)
                         .unwrap_or(&f.name)
                         .to_owned(),
-                    detail: format!("0x{:x}–0x{:x}, analysis name {}", f.start, f.end, f.name),
+                    detail,
                     address: Some(f.start),
                     length: f.end.saturating_sub(f.start),
                 },

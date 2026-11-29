@@ -2,7 +2,10 @@
 //! The desktop only receives domain objects, paths, and diagnostics.
 use kirin_domain::program::Program;
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeSet,
+    path::{Path, PathBuf},
+};
 
 pub fn source_identity(path: &Path) -> Result<String, String> {
     kirin_kuna::Kuna::image_identity(path).map_err(|e| e.to_string())
@@ -16,7 +19,7 @@ pub const SUPPORTED_ENGINE_VERSION: &str = kirin_kuna::TESTED_VERSION;
 /// keeps being reloaded and saved again, so results from older analysis code
 /// would otherwise survive every later fix (bogus functions crawled into a
 /// string table did).
-pub const ANALYSIS_VERSION: u32 = 20;
+pub const ANALYSIS_VERSION: u32 = 21;
 
 #[derive(Serialize, Deserialize)]
 pub struct OpenedProgram {
@@ -326,7 +329,14 @@ impl OpenRequest {
             Err(error) => result.notes.push(error),
         }
         let (program, notes) = (&mut result.program, &mut result.notes);
-        identify(program, &result.input, notes, &self.cancellation, false)?;
+        identify(
+            program,
+            &BTreeSet::new(),
+            &result.input,
+            notes,
+            &self.cancellation,
+            false,
+        )?;
         self.opened(result)
     }
     /// The program at `path` analyzed with default options. Must be
@@ -471,10 +481,13 @@ fn save_cache_at(path: &Path, opened: &OpenedProgram) -> Result<(), String> {
 /// Names `program`'s placeholder functions from the signature files of its
 /// analysis options (none: nothing to do), through the server its baseline
 /// decompiles use, and records its starts as matched
-/// (`Program::identified`). Either takes a new revision. Notes say which
-/// files were not used and why matching failed.
+/// (`Program::identified`). `created` are starts of functions the user made
+/// that the baseline lacks; their matches are kept for composition to name
+/// them. Either takes a new revision. Notes say which files were not used
+/// and why matching failed.
 pub(crate) fn identify(
     program: &mut Program,
+    created: &BTreeSet<u64>,
     source: &Path,
     notes: &mut Vec<String>,
     cancel: &kirin_kuna::Cancellation,
@@ -488,7 +501,9 @@ pub(crate) fn identify(
         return Ok(());
     }
     let types = crate::decompile::engine_types(program, &program.debug.types);
-    match kirin_kuna::Kuna::discover().identify(source, program, &types, cancel, background) {
+    match kirin_kuna::Kuna::discover()
+        .identify(source, program, created, &types, cancel, background)
+    {
         Ok(identified) => {
             notes.extend(identified.notes.iter().cloned());
             kirin_kuna::identify::apply(program, &identified);
@@ -498,22 +513,30 @@ pub(crate) fn identify(
         // are found.
         Err(error) => notes.push(format!("Signature matching failed: {error}")),
     }
-    program.identified = program.functions.iter().map(|f| f.start).collect();
+    program.identified = program
+        .functions
+        .iter()
+        .map(|f| f.start)
+        .chain(created.iter().copied())
+        .collect();
     program.revision += 1;
     Ok(())
 }
 
 /// Whether `program` has functions its signature files were not matched
 /// against yet (raw images grow them in the background; any program's
-/// background decoding finds more).
-pub(crate) fn identification_owed(program: &Program) -> bool {
+/// background decoding finds more), or `created` starts (functions the user
+/// made, which the baseline lacks) that were not.
+pub fn identification_owed(program: &Program, created: &BTreeSet<u64>) -> bool {
     program
         .analysis
         .as_ref()
         .is_some_and(|options| !options.signatures.is_empty())
-        && program.functions.iter().any(|f| {
+        && (program.functions.iter().any(|f| {
             kirin_kuna::identify::is_placeholder(&f.name) && !program.identified.contains(&f.start)
-        })
+        }) || created
+            .iter()
+            .any(|start| !program.identified.contains(start)))
 }
 
 #[cfg(test)]

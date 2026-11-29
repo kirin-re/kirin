@@ -103,7 +103,22 @@ impl Workspace {
                     if id.is_empty() {
                         return Some(OwnedMenuItem::Separator);
                     }
+                    if let Some(menu) = kirin_application::commands::submenu(id) {
+                        let mut submenu = self.command_menu(menu.title, menu.commands, cx);
+                        let prefix = format!("{} ", menu.title);
+                        for item in &mut submenu.items {
+                            if let OwnedMenuItem::Action { name, .. } = item
+                                && let Some(rest) = name.strip_prefix(&prefix)
+                            {
+                                *name = rest.to_owned();
+                            }
+                        }
+                        return Some(OwnedMenuItem::Submenu(submenu));
+                    }
                     self.registry.commands.get(id)?;
+                    if !self.command_applies(id, cx) {
+                        return None;
+                    }
                     let action = crate::keybindings::command_action(id);
                     Some(OwnedMenuItem::Action {
                         name: self.command_label(id, cx),
@@ -115,6 +130,30 @@ impl Workspace {
                 })
                 .collect(),
         }
+    }
+    /// Whether `id` can apply to the active program at all; menus and the
+    /// palette leave out those that cannot (rather than disabling them), as
+    /// choosing ARM or Thumb on an x86 program.
+    pub(super) fn command_applies(&self, id: &str, cx: &App) -> bool {
+        if matches!(id, "kirin.disassemble-arm" | "kirin.disassemble-thumb") {
+            let hub = panel_hub::hub(cx).read(cx);
+            return hub
+                .sources
+                .last_active
+                .get(&self.window_id)
+                .and_then(|id| hub.views.get(id))
+                .and_then(|view| view.upgrade())
+                .is_some_and(|panel| {
+                    panel
+                        .read(cx)
+                        .view
+                        .program
+                        .raw_image
+                        .as_ref()
+                        .is_some_and(|raw| raw.isa.is_some())
+                });
+        }
+        true
     }
     pub(super) fn command_reason(&self, id: &str, cx: &App) -> Option<String> {
         if id == "kirin.analyze"
@@ -157,23 +196,6 @@ impl Workspace {
             {
                 return Some("Only ARM raw images choose an instruction set".into());
             }
-        }
-        if id == "kirin.retry-decoding" {
-            let hub = panel_hub::hub(cx).read(cx);
-            let panel = hub
-                .sources
-                .last_active
-                .get(&self.window_id)
-                .and_then(|id| hub.views.get(id))
-                .and_then(|view| view.upgrade());
-            let Some(panel) = panel else {
-                return Some("Open a program first".into());
-            };
-            let panel = panel.read(cx);
-            return panel
-                .retry_decode_target(panel.view.selected_address(), cx)
-                .err()
-                .map(str::to_owned);
         }
         if navigation_jump(id).is_some() || matches!(id, "kirin.back" | "kirin.forward") {
             let hub = panel_hub::hub(cx).read(cx);
@@ -336,7 +358,6 @@ impl Workspace {
             | "kirin.types"
             | "kirin.strings"
             | "kirin.references"
-            | "kirin.retry-decoding"
             | "kirin.disassemble"
             | "kirin.disassemble-arm"
             | "kirin.disassemble-thumb"
@@ -482,8 +503,6 @@ impl Workspace {
                                 window,
                                 cx,
                             );
-                        } else if id == "kirin.retry-decoding" {
-                            panel.retry_decoding(panel.view.selected_address(), window, cx);
                         } else {
                             panel.show_references(panel.view.selected_address(), window, cx);
                         }
@@ -492,6 +511,12 @@ impl Workspace {
             }
             "kirin.import" => self.choose_file(&ImportBinary, window, cx),
             "kirin.open-project" => self.choose_project(window, cx),
+            "kirin.export-flirt" => {
+                self.export_signatures(kirin_domain::analysis::SignatureKind::Flirt, window, cx)
+            }
+            "kirin.export-fid" => {
+                self.export_signatures(kirin_domain::analysis::SignatureKind::Fid, window, cx)
+            }
             "kirin.save" | "kirin.save-as" => {
                 if let Some(image) = self.project(cx) {
                     self.save_project(image, id == "kirin.save-as", |_, _, _, _| {}, window, cx);
@@ -856,7 +881,9 @@ impl Workspace {
                 .registry
                 .commands
                 .values()
-                .filter(|command| command.id != "kirin.commands")
+                .filter(|command| {
+                    command.id != "kirin.commands" && self.command_applies(&command.id, cx)
+                })
                 .cloned()
                 .collect();
             commands.sort_by_key(|command| command.label.to_lowercase());
