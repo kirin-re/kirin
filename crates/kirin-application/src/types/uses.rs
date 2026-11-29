@@ -114,9 +114,11 @@ pub fn measure(
         source,
         program,
         baseline.function.virtual_address,
+        &crate::decompile::engine_types(program, table),
         &[kirin_domain::pseudocode::Annotation::Retype {
             selector: selector.to_owned(),
             declaration: "void *".into(),
+            advisory: false,
         }],
     )?;
     let found = accesses(&probe, selector, table, program.layout);

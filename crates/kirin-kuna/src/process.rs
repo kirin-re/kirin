@@ -114,14 +114,14 @@ fn available_memory() -> Option<u64> {
     Some(system.available_memory()).filter(|&bytes| bytes > 0)
 }
 /// Samples one process's resident memory on any supported platform.
-struct MemoryWatch {
+pub(crate) struct MemoryWatch {
     system: sysinfo::System,
     pid: sysinfo::Pid,
     sampled: Instant,
 }
 impl MemoryWatch {
     const INTERVAL: Duration = Duration::from_millis(50);
-    fn new(pid: u32) -> Self {
+    pub(crate) fn new(pid: u32) -> Self {
         Self {
             system: sysinfo::System::new(),
             pid: sysinfo::Pid::from_u32(pid),
@@ -129,7 +129,7 @@ impl MemoryWatch {
         }
     }
     /// Resident bytes, at most once per interval.
-    fn resident(&mut self) -> Option<u64> {
+    pub(crate) fn resident(&mut self) -> Option<u64> {
         if self.sampled.elapsed() < Self::INTERVAL {
             return None;
         }
@@ -142,7 +142,7 @@ impl MemoryWatch {
     }
 }
 /// Rust's allocation-failure message, printed before the engine aborts.
-fn exhausted_memory(stderr: &[u8]) -> bool {
+pub(crate) fn exhausted_memory(stderr: &[u8]) -> bool {
     String::from_utf8_lossy(stderr).contains("memory allocation of")
 }
 
@@ -155,19 +155,16 @@ static SLOTS: std::sync::Mutex<Slots> = std::sync::Mutex::new(Slots {
     running: 0,
     foreground_waiters: 0,
 });
-struct Permit;
+/// One of the engine slots: two engines run at once at most, and background
+/// work only when nothing else runs or waits.
+pub(crate) struct Permit;
 impl Drop for Permit {
     fn drop(&mut self) {
         SLOTS.lock().unwrap().running -= 1;
     }
 }
-pub(crate) fn run_output_with_priority(
-    executable: &Path,
-    args: &[&OsStr],
-    cancel: &Cancellation,
-    timeout: Duration,
-    background: bool,
-) -> Result<std::process::Output> {
+/// Waits for an engine slot.
+pub(crate) fn acquire(cancel: &Cancellation, background: bool) -> Result<Permit> {
     if !background {
         SLOTS.lock().unwrap().foreground_waiters += 1;
     }
@@ -191,14 +188,13 @@ pub(crate) fn run_output_with_priority(
         drop(slots);
         thread::sleep(Duration::from_millis(10));
     };
-    let _permit = permit;
+    Ok(permit)
+}
+
+/// An engine command in its own process group, with the memory backstop and
+/// no core file. `limit` is the memory cap it runs under.
+pub(crate) fn engine_command(executable: &Path, limit: Option<u64>) -> Command {
     let mut command = Command::new(executable);
-    command
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let limit = memory_limit();
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -226,6 +222,26 @@ pub(crate) fn run_output_with_priority(
             });
         }
     }
+    #[cfg(not(unix))]
+    let _ = limit;
+    command
+}
+
+pub(crate) fn run_output_with_priority(
+    executable: &Path,
+    args: &[&OsStr],
+    cancel: &Cancellation,
+    timeout: Duration,
+    background: bool,
+) -> Result<std::process::Output> {
+    let _permit = acquire(cancel, background)?;
+    let limit = memory_limit();
+    let mut command = engine_command(executable, limit);
+    command
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     let mut child = command
         .spawn()
         .map_err(|e| Error::Engine(format!("Cannot start {}: {e}", executable.display())))?;
@@ -291,7 +307,7 @@ pub(crate) fn run_output_with_priority(
     })
 }
 
-fn terminate(child: &mut std::process::Child) {
+pub(crate) fn terminate(child: &mut std::process::Child) {
     #[cfg(unix)]
     {
         // The child owns a new process group; descendants must not keep output pipes alive.

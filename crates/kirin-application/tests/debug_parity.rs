@@ -235,6 +235,7 @@ fn compare(name: &str, binary: &Path, report: &Path) -> Tally {
             binary,
             &engine_reads,
             function.start,
+            &Default::default(),
             &[],
             None,
             &cancel,

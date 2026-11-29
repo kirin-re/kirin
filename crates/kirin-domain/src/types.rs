@@ -3,7 +3,7 @@
 //!
 //! One model serves every view. The layout editor edits `TypeDef`s, the C view
 //! prints and parses them, the listing reads bytes through `lines`, and the
-//! decompiler receives `kuna_declarations`. Offsets are explicit: reverse
+//! decompiler receives `kuna_types`. Offsets are explicit: reverse
 //! engineering usually knows where a field is before it knows the whole type,
 //! so C packing is an operation (`pack`), not the only way to place fields.
 use crate::data::{DataLayout, Scalar};
@@ -69,6 +69,44 @@ pub struct Field {
     pub comment: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bits: Option<Bits>,
+}
+
+/// Types as the engine installs them ([`TypeTable::kuna_types`]): C
+/// declarations, and records by their exact layout.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct EngineTypes {
+    pub declarations: Vec<String>,
+    pub records: Vec<EngineRecord>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct EngineRecord {
+    pub name: String,
+    pub union: bool,
+    pub size: u64,
+    pub align: u64,
+    pub fields: Vec<EngineField>,
+    pub bits: Vec<EngineBits>,
+}
+
+/// A field: `ty` declares a placeholder name (`struct node *_`).
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct EngineField {
+    pub name: String,
+    pub ty: String,
+    pub offset: u64,
+}
+
+/// A bit-field: its unit at `offset` (`size` bytes) and bits `lsb..lsb +
+/// width` of the unit's value.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct EngineBits {
+    pub name: String,
+    pub ty: String,
+    pub offset: u64,
+    pub size: u64,
+    pub lsb: u32,
+    pub width: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -946,39 +984,80 @@ impl TypeTable {
         seen.into_iter().collect()
     }
 
-    /// Declarations the engine accepts for `roots` and what they need, in an
-    /// order it can read: forward declarations, enumerations, then record
-    /// bodies after the records they hold by value. Returns the declarations
-    /// and the types whose layout had to be approximated, with the reason.
-    pub fn kuna_declarations(
+    /// The types the engine needs for `roots`, as it installs them: C
+    /// declarations (forward declarations, enumerations), then record layouts
+    /// after the records they hold by value. Returns the types and those it
+    /// could only approximate, with the reason.
+    pub fn kuna_types(
         &self,
         roots: &[TypeId],
         layout: DataLayout,
-    ) -> (Vec<String>, Vec<(TypeId, String)>) {
-        self.kuna_declarations_beside(roots, layout, &|_| false)
+    ) -> (EngineTypes, Vec<(TypeId, String)>) {
+        self.kuna_types_beside(roots, layout, &|_| false)
     }
 
-    /// [`Self::kuna_declarations`], leaving out the body of a record the
-    /// engine already holds exactly (`engine_has`) when it could only be
-    /// approximated: the engine's own layout is then the better one.
-    pub fn kuna_declarations_beside(
+    /// [`Self::kuna_types`], leaving out a record the engine already holds
+    /// exactly (`engine_has`) when it could only be approximated: the engine's
+    /// own layout is then the better one.
+    pub fn kuna_types_beside(
         &self,
         roots: &[TypeId],
         layout: DataLayout,
         engine_has: &dyn Fn(TypeId) -> bool,
-    ) -> (Vec<String>, Vec<(TypeId, String)>) {
+    ) -> (EngineTypes, Vec<(TypeId, String)>) {
         let ids = self.closure(roots);
-        let mut out = Vec::new();
+        let mut out = EngineTypes::default();
         let mut approximated = Vec::new();
-        for id in &ids {
-            if let Some(def) = self.get(*id) {
-                match def.kind {
-                    TypeKind::Struct { .. } | TypeKind::Opaque { .. } => {
-                        out.push(format!("typedef struct {};", def.name))
+        let records: Vec<TypeId> = ids
+            .iter()
+            .copied()
+            .filter(|id| {
+                matches!(
+                    self.get(*id).map(|d| &d.kind),
+                    Some(TypeKind::Struct { .. } | TypeKind::Union { .. })
+                )
+            })
+            .collect();
+        // Records left to the engine: approximated ones it holds exactly,
+        // unless a record that is installed holds one by value, which the
+        // engine could not then complete.
+        let mut skipped: std::collections::BTreeSet<TypeId> = records
+            .iter()
+            .copied()
+            .filter(|id| engine_has(*id) && !self.engine_record(*id, layout).1.is_empty())
+            .collect();
+        loop {
+            let mut needed = Vec::new();
+            for id in records.iter().filter(|id| !skipped.contains(id)) {
+                if let Some(TypeKind::Struct { fields, .. } | TypeKind::Union { fields, .. }) =
+                    self.get(*id).map(|d| &d.kind)
+                {
+                    for field in fields {
+                        by_value(self, &field.ty, &mut needed, 0);
                     }
-                    TypeKind::Union { .. } => out.push(format!("typedef union {};", def.name)),
-                    _ => {}
                 }
+            }
+            let before = skipped.len();
+            for id in needed {
+                skipped.remove(&id);
+            }
+            if skipped.len() == before {
+                break;
+            }
+        }
+        // Forward declarations: opaque names, and the records the engine
+        // keeps, which the installed types may point at.
+        for id in &ids {
+            let Some(def) = self.get(*id) else { continue };
+            match def.kind {
+                TypeKind::Opaque { .. } => out.declarations.push(format!("struct {};", def.name)),
+                TypeKind::Struct { .. } if skipped.contains(id) => {
+                    out.declarations.push(format!("struct {};", def.name))
+                }
+                TypeKind::Union { .. } if skipped.contains(id) => {
+                    out.declarations.push(format!("union {};", def.name))
+                }
+                _ => {}
             }
         }
         for id in &ids {
@@ -1006,50 +1085,13 @@ impl TypeTable {
                     .iter()
                     .map(|m| format!("{} = {}", m.name, enum_value(m.value)))
                     .collect();
-                out.push(format!(
-                    "typedef enum {name} : {underlying} {{ {} }};",
+                out.declarations.push(format!(
+                    "enum {name} : {underlying} {{ {} }};",
                     members.join(", ")
                 ));
             }
         }
-        // Records left to the engine: approximated ones it holds exactly,
-        // unless a record that is declared holds one by value, which the
-        // engine could not then complete.
-        let records: Vec<TypeId> = ids
-            .iter()
-            .copied()
-            .filter(|id| {
-                matches!(
-                    self.get(*id).map(|d| &d.kind),
-                    Some(TypeKind::Struct { .. } | TypeKind::Union { .. })
-                )
-            })
-            .collect();
-        let mut skipped: std::collections::BTreeSet<TypeId> = records
-            .iter()
-            .copied()
-            .filter(|id| engine_has(*id) && !self.engine_body(*id, layout).1.is_empty())
-            .collect();
-        loop {
-            let mut needed = Vec::new();
-            for id in records.iter().filter(|id| !skipped.contains(id)) {
-                if let Some(TypeKind::Struct { fields, .. } | TypeKind::Union { fields, .. }) =
-                    self.get(*id).map(|d| &d.kind)
-                {
-                    for field in fields {
-                        by_value(self, &field.ty, &mut needed, 0);
-                    }
-                }
-            }
-            let before = skipped.len();
-            for id in needed {
-                skipped.remove(&id);
-            }
-            if skipped.len() == before {
-                break;
-            }
-        }
-        // Record bodies in by-value dependency order.
+        // Record layouts in by-value dependency order.
         let mut done = std::collections::BTreeSet::new();
         #[allow(clippy::too_many_arguments)]
         fn visit(
@@ -1057,7 +1099,7 @@ impl TypeTable {
             id: TypeId,
             layout: DataLayout,
             done: &mut std::collections::BTreeSet<TypeId>,
-            out: &mut Vec<String>,
+            out: &mut EngineTypes,
             approximated: &mut Vec<(TypeId, String)>,
             skipped: &std::collections::BTreeSet<TypeId>,
             depth: usize,
@@ -1089,11 +1131,11 @@ impl TypeTable {
             if skipped.contains(&id) {
                 return;
             }
-            let (body, notes) = table.engine_body(id, layout);
+            let (record, notes) = table.engine_record(id, layout);
             if !notes.is_empty() {
                 approximated.push((id, notes.join("; ")));
             }
-            out.push(body);
+            out.records.push(record);
         }
         fn by_value(table: &TypeTable, ty: &TypeExpr, out: &mut Vec<TypeId>, depth: usize) {
             if depth > DEPTH {
@@ -1124,146 +1166,84 @@ impl TypeTable {
         (out, approximated)
     }
 
-    /// One record body for the engine, with explicit gaps. A record natural
-    /// alignment cannot lay out is declared `packed`, with the alignment it
-    /// can have (the fork's `__attribute__`), so every field keeps its type.
-    fn engine_body(&self, id: TypeId, layout: DataLayout) -> (String, Vec<String>) {
+    /// One record's layout for the engine: every field at its offset, each
+    /// bit-field in its container, the size and the alignment it can have.
+    /// What the engine cannot hold is left out and reported: overlapping
+    /// fields, flexible array members and bit-fields outside their unit.
+    fn engine_record(&self, id: TypeId, layout: DataLayout) -> (EngineRecord, Vec<String>) {
         let def = self.get(id).expect("caller checked");
         let (union, size, fields) = match &def.kind {
             TypeKind::Struct { size, fields } => (false, *size, fields),
             TypeKind::Union { size, fields } => (true, *size, fields),
             _ => unreachable!(),
         };
-        // The record's alignment must divide its size, or C would round it up.
+        // Its alignment divides its size: the largest field alignment that
+        // does (a packed record's is 1).
         let limit = 1u64 << size.max(1).trailing_zeros().min(4);
-        let natural = |field: &Field| {
-            let align = self.align_of(&field.ty, layout);
-            field.offset.is_multiple_of(align) && align <= limit
-        };
-        let packed = fields
+        let align = fields
             .iter()
-            .any(|f| !matches!(f.ty, TypeExpr::Array(_, 0)) && !natural(f));
+            .map(|f| self.align_of(&f.ty, layout))
+            .max()
+            .unwrap_or(1)
+            .min(limit)
+            .max(1);
+        let mut record = EngineRecord {
+            name: def.name.clone(),
+            union,
+            size,
+            align,
+            fields: Vec::new(),
+            bits: Vec::new(),
+        };
         let mut notes = Vec::new();
-        let mut members = Vec::new();
         let mut order: Vec<_> = fields.iter().collect();
         order.sort_by_key(|f| (f.offset, f.bits.map(|b| b.start)));
         let mut end = 0u64;
-        let mut index = 0;
-        while index < order.len() {
-            let field = order[index];
+        for field in order {
             let field_size = self.size_of(&field.ty, layout).unwrap_or(1);
-            if !union && field.offset < end {
-                index += 1;
+            let ty = self.declare(&field.ty, "_", Spelling::Engine);
+            if matches!(field.ty, TypeExpr::Array(_, 0)) {
+                // The engine reads neither `[]` nor `[0]`.
+                notes.push(format!("flexible array {} is left out", field.name));
                 continue;
             }
-            if !union && field.offset > end {
-                members.push(format!(
-                    "unsigned char _gap_0x{end:x}[{}];",
-                    field.offset - end
-                ));
-            }
-            if field.bits.is_some() {
-                let mut run = vec![field];
-                while index + 1 < order.len()
-                    && order[index + 1].offset == field.offset
-                    && order[index + 1].bits.is_some()
-                {
-                    index += 1;
-                    run.push(order[index]);
-                }
-                // The engine fills a unit from its low bit on every target,
-                // so a unit's bit fields go in that order, with named fillers
-                // between them; overlapping ones are one storage member
-                // named after them.
-                run.sort_by_key(|f| f.bits.unwrap().start);
-                let mut next = 0u32;
-                let mut declared = Vec::new();
-                let fits = run.iter().all(|f| {
-                    let bits = f.bits.unwrap();
-                    let start = u32::from(bits.start);
-                    let fits = start >= next
-                        && bits.width > 0
-                        && self.size_of(&f.ty, layout).ok() == Some(field_size);
-                    if fits {
-                        let ty = self.declare(&f.ty, "", Spelling::Engine);
-                        if start > next {
-                            declared.push(format!("{ty} _bits_{next} : {};", start - next));
-                        }
-                        declared.push(format!(
-                            "{} : {};",
-                            self.declare(&f.ty, &f.name, Spelling::Engine),
-                            bits.width
-                        ));
-                    }
-                    next = start + u32::from(bits.width);
-                    fits
-                }) && u64::from(next) <= field_size * 8;
-                // Packed, the engine's container is only as wide as its bits:
-                // fill it to the unit so what follows stays in place.
-                if packed && fits && u64::from(next) < field_size * 8 {
-                    let ty = self.declare(&field.ty, "", Spelling::Engine);
-                    declared.push(format!(
-                        "{ty} _bits_{next} : {};",
-                        field_size * 8 - u64::from(next)
-                    ));
-                }
-                if fits {
-                    members.extend(declared);
-                    end = field.offset + field_size;
-                    index += 1;
+            if let Some(bits) = field.bits {
+                let start = u32::from(bits.start);
+                let width = u32::from(bits.width);
+                if union || width == 0 || u64::from(start + width) > field_size * 8 {
+                    notes.push(format!("bit field {} is left out", field.name));
                     continue;
                 }
-                let names: Vec<String> = run.iter().map(|f| f.name.clone()).collect();
-                members.push(format!(
-                    "{};",
-                    self.declare(&field.ty, &names.join("_"), Spelling::Engine)
-                ));
-                notes.push(format!("bit fields {} are one member", names.join(", ")));
-            } else if matches!(field.ty, TypeExpr::Array(_, 0)) {
-                // A flexible array member: the engine reads neither `[]` nor
-                // `[0]`, so the record ends before it.
-                notes.push(format!("flexible array {} is left out", field.name));
-            } else {
-                members.push(format!(
-                    "{};",
-                    self.declare(&field.ty, &field.name, Spelling::Engine)
-                ));
+                record.bits.push(EngineBits {
+                    name: field.name.clone(),
+                    ty,
+                    offset: field.offset,
+                    size: field_size,
+                    lsb: start,
+                    width,
+                });
+                end = end.max(field.offset + field_size);
+                continue;
             }
+            if !union && field.offset < end {
+                notes.push(format!(
+                    "{} overlaps the field before it and is left out",
+                    field.name
+                ));
+                continue;
+            }
+            record.fields.push(EngineField {
+                name: field.name.clone(),
+                ty,
+                offset: if union { 0 } else { field.offset },
+            });
             end = if union {
                 end.max(field_size)
             } else {
                 field.offset + field_size
             };
-            index += 1;
         }
-        if end < size {
-            members.push(if union {
-                format!("unsigned char _size[{size}];")
-            } else {
-                format!("unsigned char _gap_0x{end:x}[{}];", size - end)
-            });
-        }
-        let attribute = if packed {
-            let align = fields
-                .iter()
-                .map(|f| self.align_of(&f.ty, layout))
-                .max()
-                .unwrap_or(1)
-                .min(limit)
-                .max(1);
-            format!(" __attribute__((packed, aligned({align})))")
-        } else {
-            String::new()
-        };
-        (
-            format!(
-                "typedef {} {} {{ {} }}{attribute};",
-                if union { "union" } else { "struct" },
-                def.name,
-                members.join(" ")
-            ),
-            notes,
-        )
+        (record, notes)
     }
 
     /// The listing lines of one item of type `id`, flattened in byte order.
@@ -1904,12 +1884,14 @@ mod tests {
         );
         let c = table.to_c(TypeId(1), big, false);
         assert!(c.find("a : 3").unwrap() < c.find("b : 5").unwrap(), "{c}");
-        let (declarations, notes) = table.kuna_declarations(&[TypeId(1)], big);
-        assert!(
-            declarations[1]
-                .contains("unsigned int _bits_0 : 24; unsigned int b : 5; unsigned int a : 3;"),
-            "{declarations:?}"
-        );
+        // The engine is given each bit-field's bits of the unit's value.
+        let (types, notes) = table.kuna_types(&[TypeId(1)], big);
+        let placed: Vec<_> = types.records[0]
+            .bits
+            .iter()
+            .map(|b| (b.name.as_str(), b.offset, b.size, b.lsb, b.width))
+            .collect();
+        assert_eq!(placed, [("b", 0, 4, 24, 5), ("a", 0, 4, 29, 3)]);
         assert!(notes.is_empty());
     }
 
@@ -1927,30 +1909,39 @@ mod tests {
                 .to_c(TypeId(2), LP64, false)
                 .contains("enum Color : unsigned char {")
         );
-        let (declarations, notes) = table.kuna_declarations(&[TypeId(3)], LP64);
-        assert_eq!(declarations[0], "typedef struct Node;");
-        let node = declarations
-            .iter()
-            .position(|d| d.contains("struct Node {"))
-            .unwrap();
-        let list = declarations
-            .iter()
-            .position(|d| d.contains("struct List {"))
-            .unwrap();
-        assert!(node < list, "{declarations:?}");
+        let (types, notes) = table.kuna_types(&[TypeId(3)], LP64);
+        let names: Vec<_> = types.records.iter().map(|r| r.name.as_str()).collect();
+        // A record follows those it holds by value.
+        assert_eq!(names, ["Node", "List"]);
         assert!(
-            declarations
+            types
+                .declarations
                 .iter()
-                .any(|d| d.starts_with("typedef enum Color : unsigned char"))
+                .any(|d| d.starts_with("enum Color : unsigned char"))
         );
-        // Bit fields in declaration order are sent as bit fields.
+        let node = &types.records[0];
+        assert_eq!((node.size, node.align), (32, 8));
+        let fields: Vec<_> = node
+            .fields
+            .iter()
+            .map(|f| (f.name.as_str(), f.ty.as_str(), f.offset))
+            .collect();
         assert!(
-            declarations[node].contains("unsigned int kind : 3; unsigned int dirty : 1;"),
-            "{}",
-            declarations[node]
+            fields.contains(&("next", "struct Node *_", 0)),
+            "{fields:?}"
         );
+        assert!(
+            fields.contains(&("value", "unsigned int _", 8)),
+            "{fields:?}"
+        );
+        let bits: Vec<_> = node
+            .bits
+            .iter()
+            .map(|b| (b.name.as_str(), b.lsb, b.width))
+            .collect();
+        assert_eq!(bits, [("kind", 0, 3), ("dirty", 3, 1)]);
         assert!(notes.is_empty(), "{notes:?}");
-        // A record with a misaligned field is declared packed, its types kept.
+        // A record with a misaligned field is laid out as it is, types kept.
         let mut odd = TypeTable::default();
         odd.insert(
             TypeId(1),
@@ -1965,11 +1956,10 @@ mod tests {
                 },
             ),
         );
-        let (declarations, notes) = odd.kuna_declarations(&[TypeId(1)], LP64);
-        assert_eq!(
-            declarations[1],
-            "typedef struct Odd { char tag; unsigned long long value; } __attribute__((packed, aligned(1)));"
-        );
+        let (types, notes) = odd.kuna_types(&[TypeId(1)], LP64);
+        let odd = &types.records[0];
+        assert_eq!((odd.size, odd.align, odd.fields[1].offset), (9, 1, 1));
+        assert_eq!(odd.fields[1].ty, "unsigned long long _");
         assert!(notes.is_empty(), "{notes:?}");
         // Aliases and signatures are expanded for the engine.
         let mut alias = table.clone();

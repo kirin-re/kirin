@@ -6,10 +6,11 @@ use kirin_domain::{
         Annotation, CommentSpan, EngineType, LineMapping, OutputLanguage, Pseudocode, Rejection,
         Variable,
     },
+    types::EngineTypes,
 };
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use std::{ffi::OsStr, path::Path};
+use std::{ffi::OsString, path::Path, time::Duration};
 
 #[derive(Deserialize)]
 struct Response {
@@ -116,39 +117,6 @@ struct BodyRange {
     end: u64,
 }
 
-/// Directive text past which directives are passed in a file.
-const DIRECTIVE_FILE_BYTES: usize = 16 * 1024;
-
-/// A file of directives for one engine run, removed when dropped.
-struct DirectiveFile {
-    path: std::path::PathBuf,
-}
-impl DirectiveFile {
-    fn write(directives: &[&String]) -> Result<Self> {
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let path = std::env::temp_dir().join(format!(
-            "kirin-directives-{}-{}.txt",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        let mut text = String::new();
-        for directive in directives {
-            text.push_str(directive.trim());
-            text.push('\n');
-        }
-        std::fs::write(&path, text).map_err(|e| {
-            Error::Protocol(format!("Could not write the decompiler's directives: {e}"))
-        })?;
-        Ok(Self { path })
-    }
-}
-impl Drop for DirectiveFile {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
-    }
-}
-
 fn directive(annotation: &Annotation) -> Result<String> {
     fn identifier(value: &str) -> bool {
         let mut chars = value.chars();
@@ -173,13 +141,10 @@ fn directive(annotation: &Annotation) -> Result<String> {
                 comment_marker(*address, text)
             ))
         }
-        Annotation::Declare { text } => {
-            declaration(text)?;
-            Ok(text.clone())
-        }
         Annotation::Retype {
             selector,
             declaration: text,
+            ..
         } => {
             if !identifier(selector) {
                 return Err(Error::Unsupported("Invalid local selector".into()));
@@ -206,6 +171,31 @@ fn directive(annotation: &Annotation) -> Result<String> {
             Ok(format!("data 0x{address:x} {text}"))
         }
     }
+}
+
+/// The type a refused type names: a record's name as given, or the name a
+/// declaration introduces (`typedef enum Color …` declares `Color`, `typedef
+/// int count_t;` declares `count_t`).
+fn declared_name(text: &str) -> &str {
+    let words: Vec<&str> = text
+        .split(|c: char| !(c == '_' || c.is_alphanumeric()))
+        .filter(|w| !w.is_empty())
+        .collect();
+    if words.len() <= 1 {
+        return text;
+    }
+    let head = text.split(['{', ':', ';']).next().unwrap_or(text);
+    let mut head_words = head
+        .split(|c: char| !(c == '_' || c.is_alphanumeric()))
+        .filter(|w| !w.is_empty());
+    while let Some(word) = head_words.next() {
+        if matches!(word, "struct" | "union" | "enum")
+            && let Some(name) = head_words.next()
+        {
+            return name;
+        }
+    }
+    words.last().copied().unwrap_or(text)
 }
 
 /// Declarations are one line of C without control characters.
@@ -459,16 +449,26 @@ impl Kuna {
         annotations: &[Annotation],
         cancel: &Cancellation,
     ) -> Result<Pseudocode> {
-        self.decompile_in(input, program, address, annotations, None, cancel)
+        self.decompile_in(
+            input,
+            program,
+            address,
+            &EngineTypes::default(),
+            annotations,
+            None,
+            cancel,
+        )
     }
 
     /// Decompiles in `language`, or with none the language the engine
     /// picks for the image.
+    #[allow(clippy::too_many_arguments)]
     pub fn decompile_in(
         &self,
         input: &Path,
         program: &Program,
         address: u64,
+        types: &EngineTypes,
         annotations: &[Annotation],
         language: Option<OutputLanguage>,
         cancel: &Cancellation,
@@ -486,71 +486,79 @@ impl Kuna {
             || -> Result<()> { crate::source::verify(input, program.source_identity(), cancel) };
         verify()?;
         let target = format!("0x{address:x}");
-        let directives = annotations
+        // Program facts (prototypes, global types) apply to this request's
+        // copy of the loaded program; the rest are the function's.
+        let program_scoped = |a: &Annotation| {
+            matches!(
+                a,
+                Annotation::Prototype { .. }
+                    | Annotation::PrototypeAt { .. }
+                    | Annotation::GlobalType { .. }
+            )
+        };
+        let mut ordered: Vec<&Annotation> =
+            annotations.iter().filter(|a| program_scoped(a)).collect();
+        let split = ordered.len();
+        ordered.extend(annotations.iter().filter(|a| !program_scoped(a)));
+        let directives = ordered
             .iter()
             .map(|annotation| directive(annotation).map(|text| text.replace("{function}", &target)))
             .collect::<Result<Vec<_>>>()?;
-        let soft: Vec<_> = annotations.iter().map(Annotation::soft).collect();
+        let soft: Vec<_> = ordered.iter().map(|a| a.soft()).collect();
+        for text in &types.declarations {
+            declaration(text)?;
+        }
         let engine = crate::container::input(input, program, cancel)?;
-        let mut arguments = vec![
-            OsStr::new("decompile"),
-            engine.path.as_os_str(),
-            OsStr::new(&target),
-            OsStr::new("--addr"),
-            OsStr::new("--json"),
+        let mut arguments: Vec<OsString> = vec![
+            engine.path.clone().into(),
             // Report the types the function names; the preamble this prints
             // is removed again below.
-            OsStr::new("--option"),
-            OsStr::new("structdefs"),
-            OsStr::new("on"),
-            OsStr::new("--tokens"),
+            "--option".into(),
+            "structdefs".into(),
+            "on".into(),
+            "--tokens".into(),
         ];
-        // C debug info reaches the engine as Kirin's directives (one type
-        // system); it reads other languages' itself. With its pass off the
-        // engine still interns the debug info's layouts by name, so Kirin's
-        // declarations are parsed first (`--types-first`) and those adopt them.
+        // C debug info reaches the engine as Kirin's types (one type system);
+        // it reads other languages' itself. The server installs Kirin's types
+        // before the load-time passes, so even the layouts the engine still
+        // interns from debug info with its pass off adopt them.
         if program.debug.from_kirin() {
-            arguments.extend([
-                OsStr::new("--option"),
-                OsStr::new("dwarf"),
-                OsStr::new("off"),
-                OsStr::new("--types-first"),
-            ]);
+            arguments.extend(["--option".into(), "dwarf".into(), "off".into()]);
         }
-        arguments.extend(engine.args());
-        if let Some(language) = language {
-            arguments.extend([OsStr::new("--language"), OsStr::new(language.id())]);
-        }
-        let isa = crate::isa::args(crate::isa::at(program, address).as_deref());
-        arguments.extend(isa.iter().map(|arg| arg.as_os_str()));
-        // Many directives (a program's debug info) go in a file: command
-        // lines are limited. A file holds one per line, `#` starting a
-        // comment, so a directive containing either stays an argument.
-        let total: usize = directives.iter().map(String::len).sum();
-        let (filed, inline): (Vec<&String>, Vec<&String>) = directives
-            .iter()
-            .partition(|d| total > DIRECTIVE_FILE_BYTES && !d.contains(['#', '\n']));
-        let file = if filed.is_empty() {
-            None
-        } else {
-            Some(DirectiveFile::write(&filed)?)
+        arguments.extend(engine.args().map(OsString::from));
+        arguments.extend(crate::isa::args(
+            crate::isa::at(program, address).as_deref(),
+        ));
+        let key = crate::server::Key {
+            image: program.image.clone(),
+            executable: self.executable.clone(),
+            args: arguments,
+            types: types.clone(),
         };
-        let at = file
-            .as_ref()
-            .map(|file| format!("@{}", file.path.display()));
-        if let Some(at) = &at {
-            arguments.extend([OsStr::new("--assert"), OsStr::new(at)]);
-        }
-        for directive in inline {
-            arguments.extend([OsStr::new("--assert"), OsStr::new(directive)]);
-        }
-        let mut response: Response = self.query(&arguments, cancel)?;
-        drop(file);
+        let request = serde_json::json!({
+            "op": "decompile",
+            "address": address,
+            "program": directives[..split],
+            "assertions": directives[split..],
+            "language": language.map(|l| format!("{}-language", l.id())),
+        });
+        let reply = crate::server::decompile(&key, request, cancel, Duration::from_secs(120))?;
+        let mut response: Response = serde_json::from_value(reply.document)?;
         verify()?;
         if let Some(error) = response.error {
             return Err(Error::Engine(error));
         }
-        let rejected = check_assertions(&directives, &soft, &response.assertions)?;
+        let mut rejected = check_assertions(&directives, &soft, &response.assertions)?;
+        // An advisory retype whose local is gone is expected, not news.
+        let advisory: Vec<&String> = ordered
+            .iter()
+            .zip(&directives)
+            .filter(|(a, _)| matches!(a, Annotation::Retype { advisory: true, .. }))
+            .map(|(_, d)| d)
+            .collect();
+        rejected.retain(|r| {
+            !(advisory.contains(&&r.directive) && r.detail.starts_with("nothing is declared as"))
+        });
         if response.functions.len() != 1 || response.functions[0].address != address {
             return Err(Error::Protocol(
                 "Decompiler returned a different function".into(),
@@ -576,6 +584,29 @@ impl Kuna {
         let code = function
             .code
             .ok_or_else(|| Error::Protocol("Decompiler omitted its text".into()))?;
+        // Types the engine refused when it loaded the program, where this
+        // function would have used them.
+        let mentions = |name: &str| {
+            let word = |text: &str| {
+                text.match_indices(name).any(|(at, _)| {
+                    let before = text[..at].chars().next_back();
+                    let after = text[at + name.len()..].chars().next();
+                    let part = |c: Option<char>| c.is_some_and(|c| c == '_' || c.is_alphanumeric());
+                    !part(before) && !part(after)
+                })
+            };
+            word(&code) || directives.iter().any(|d| word(d))
+        };
+        rejected.extend(
+            reply
+                .refused
+                .iter()
+                .filter(|(text, _)| mentions(declared_name(text)))
+                .map(|(text, detail)| Rejection {
+                    directive: text.clone(),
+                    detail: detail.clone(),
+                }),
+        );
         let result = Pseudocode {
             tokens: tokens(&code, std::mem::take(&mut function.tokens)),
             body: function
@@ -632,6 +663,17 @@ impl Kuna {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refused_types_are_matched_by_the_name_they_declare() {
+        assert_eq!(declared_name("Node"), "Node");
+        assert_eq!(declared_name("typedef no_such_t alias_t;"), "alias_t");
+        assert_eq!(declared_name("struct FILE;"), "FILE");
+        assert_eq!(
+            declared_name("enum Color : unsigned char { RED = 0 };"),
+            "Color"
+        );
+    }
 
     fn engine_token(line: usize, col: usize, text: &str, kind: &str) -> EngineToken {
         serde_json::from_value(serde_json::json!({

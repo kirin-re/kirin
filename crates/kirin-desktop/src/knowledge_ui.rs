@@ -271,10 +271,11 @@ pub fn add_programs(
 /// Forgets a closed project and deletes its working copy.
 pub fn close(image: &str, cx: &mut App) {
     panel_hub::hub(cx).update(cx, |hub, cx| {
-        if let Some(state) = hub.knowledge.remove(image)
-            && let Some(document) = state.document
-        {
-            kirin_application::project::discard(&document);
+        if let Some(state) = hub.knowledge.remove(image) {
+            kirin_application::decompile::release(&state.images);
+            if let Some(document) = state.document {
+                kirin_application::project::discard(&document);
+            }
         }
         cx.notify();
     });

@@ -196,25 +196,42 @@ must not allow an older snapshot to overwrite a newer published revision.
 
 ## Analysis and performance
 
-Kuna is pinned to **1.1007-kirin.2**, bundled at `runtime/kuna/kuna`. Verify
+Kuna is pinned to **1.1007-kirin.3**, bundled at `runtime/kuna/kuna`. Verify
 compatibility rather than silently accepting a different executable.
 `KIRIN_KUNA` selects an explicit engine for tests. The bundled binary embeds
 processor specifications; `kuna specs` is not a language catalog.
 
 That version is a private fork, `~/Projects/kuna` (GitHub
 `tropicaaal/kuna-kirin`, private; pushing to upstream is disabled there). It is
-upstream v1.1007 plus a short patch series; read its `kirin/README.md` before
-changing it. Every patch is opt-in, so default output stays upstream's. Today
-there are three:
+upstream v1.1007 plus a short patch series on branch `kirin-server`; read its
+`kirin/README.md` before changing it. Every patch is opt-in, so default output
+stays upstream's. Today there are three:
 
 - `--tokens` adds a verified token map to `decompile --json`. Field tokens name
   their owning type and offset.
 - `--types-first` parses `typedef` directives before the load-time passes, so
-  Kirin's layouts win over those Kuna's DWARF pass interns (it does so even
+  a caller's layouts win over those Kuna's DWARF pass interns (it does so even
   with `--option dwarf off`, which Kirin passes for C).
-- The C grammar reads `__attribute__((packed))` and `aligned(N)` on records
-  (upstream rejects both, and its header import silently drops them), so
-  Kirin declares packed layouts exactly.
+- `kuna serve` keeps one program loaded and answers decompile requests over
+  newline-delimited JSON on its standard streams. Its first request installs
+  types as exact layouts (size, alignment, every field's offset, bit-fields
+  by unit and bit) before the load-time passes, so packed and padded records
+  need no grammar extension. On Unix each request runs in a forked
+  copy-on-write child, so answers equal a fresh `kuna decompile`, requests run
+  in parallel, and `cancel` or a crash loses only that request.
+
+(Branch `kirin`, PATCHLEVEL 2, holds the older grammar patch for
+`__attribute__((packed))`; the server replaced it.)
+
+Decompiles go through the server (`kirin-kuna/src/server.rs`). Servers are
+pooled (two at most, ten idle minutes) by engine, input, load flags and
+`EngineTypes`, so a type edit loads a new one (about a second for a few MiB
+of code; a request after that costs only its function). Requests take an
+engine slot (`process::acquire`) like any engine run, the server runs under
+the same memory cap and watchdog, and each child under `RLIMIT_DATA` of its
+data segment plus the cap. Closing a project stops its servers
+(`decompile::release`). Other engine commands (discovery, decoding, strings)
+still run the CLI.
 
 Keep new fork code in `kirin_*` files with marked one-line hooks, and list every
 hook in the fork README. Move to a new upstream release with
@@ -538,11 +555,13 @@ ARM and Thumb stay distinguishable.
   - User IDs (`TypeTable::next_id`) stay below `DERIVED_BASE`.
   - One type system for C (`DW_AT_language` C or assembly;
     `DebugInfo::from_kirin`): Kirin's reading is the one the decompiler uses.
-    Kuna runs with `--option dwarf off --types-first`. Its DWARF pass still
-    interns record layouts by name even when off, so `--types-first` is still
-    needed, or Kirin's declarations are refused as redefinitions.
+    Kuna runs with `--option dwarf off`. Its DWARF pass still interns record
+    layouts by name even when off, so the server installs Kirin's types
+    before that pass and the pass adopts them. The server is loaded with the
+    whole table (`decompile::engine_types`, cached by table contents: the
+    debug table for the baseline, `Knowledge::types` for the display).
     `decompile::type_annotations` (and `debug_baseline` for the baseline run)
-    sends declarations, the function's prototype, its callees' prototypes
+    sends, per request, the function's prototype, its callees' prototypes
     (`Annotation::PrototypeAt`, `prototype 0xADDR …`), and `data` types for
     globals it references: directly, inside one, through a literal-pool
     pointer, by a token's `global`, or anywhere inside a referenced sized
@@ -556,25 +575,25 @@ ARM and Thumb stay distinguishable.
     what Kirin's C model cannot state, so Kuna reads their debug info itself.
     Their types are reference only: `type_changes` refuses edits naming the
     language, and they are never declared to the engine.
-  - A record natural alignment cannot lay out (misaligned fields, or a
-    size its alignment does not divide) is declared
-    `__attribute__((packed, aligned(A)))` with its explicit gaps
-    (`TypeTable::engine_body`), A being its largest field alignment that
-    divides its size; packed bit-field units are filled to their width.
-    What Kuna's C parser cannot take is approximated
-    (`TypeTable::kuna_declarations_beside`): flexible array members are left
-    out, and unplaceable bit-field runs become one member. An unedited debug
-    record that needs this is not declared at all, because the engine
-    already holds its exact layout, unless a declared record holds it by
-    value. Scalar debug locals are retyped only at their own width; arrays
-    of pointers and zero-length globals are not sent (Kuna refuses them). Bit-fields are sent as bit-fields in the
-    engine's low-bit-first order, with `_bits_N` fillers.
+  - Records go to the engine as layouts (`TypeTable::kuna_types_beside`,
+    `EngineTypes`): size, alignment (its largest field alignment that divides
+    its size), each field at its offset with a C declarator type, and each
+    bit-field by unit offset, unit size and low bit. Enums and forward
+    declarations are plain C (`enum X : T {…};`, `struct X;`; not the
+    `typedef` directive spelling). What the engine cannot hold is left out
+    and noted: flexible array members, a struct's overlapping fields (a
+    PDB's flattened anonymous union), bit-fields outside their unit. An
+    unedited record of the program's own DWARF that needs this is left to the
+    engine, which holds its exact layout, unless an installed record holds it
+    by value; a PDB's never is (the engine reads no PDB). Types refused at
+    load are reported on the functions that name them. Scalar debug locals
+    are retyped only at their own width; arrays of pointers and zero-length
+    globals are not sent (Kuna refuses them). Debug-local retypes are
+    advisory: one whose local an earlier retype merged away is dropped
+    silently.
   - `Bits::start` counts from the unit's low bit. On big-endian targets C
     fills from the high bit (`TypeTable::storage_order`, applied after every
     packing); C text and listing lines keep declaration order.
-  - Directive text over 16 KiB goes to Kuna as an `@FILE` (kirin-kuna
-    `DIRECTIVE_FILE_BYTES`); directives containing `#` or a newline stay
-    arguments.
   - PDB (`types::pdb`): a PE without DWARF reads the PDB it was linked
     with, found like the engine finds it (the CodeView path, its file name
     beside the program, `<stem>.pdb`) and accepted only when GUID and age

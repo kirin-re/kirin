@@ -226,13 +226,15 @@ impl DecompileRequest {
             return Err("Local variable changed since this draft was opened".into());
         }
         let (annotations, warnings) = prepare_annotations(program, knowledge, &baseline)?;
-        let mut display = if annotations.is_empty() {
+        let (types, same_types) = display_types(program, knowledge);
+        let mut display = if annotations.is_empty() && same_types {
             baseline.clone()
         } else {
             this.run_with_annotations(
                 source,
                 program,
                 baseline.function.virtual_address,
+                &types,
                 &annotations,
             )?
         };
@@ -453,10 +455,12 @@ impl DecompileRequest {
                 text: edit.text.into(),
             });
         }
+        let (types, _) = display_types(program, knowledge);
         let mut display = self.like(edit.baseline).run_with_annotations(
             source,
             program,
             edit.baseline.function.virtual_address,
+            &types,
             &annotations,
         )?;
         if self.cancellation.is_cancelled() {
@@ -687,15 +691,25 @@ impl DecompileRequest {
     ) -> Result<Pseudocode, String> {
         // What the engine makes of the function with the debug info alone.
         let (annotations, notes) = debug_baseline(program, function);
-        let mut result = self.run_with_annotations(source, program, function, &annotations)?;
+        let types = if program.debug.from_kirin() {
+            engine_types(program, &program.debug.types)
+        } else {
+            Default::default()
+        };
+        let mut result =
+            self.run_with_annotations(source, program, function, &types, &annotations)?;
         result.warnings.extend(notes);
         Ok(result)
     }
+    /// Decompiles with `types` installed in the engine's program (every type
+    /// its decompiles may use: they are loaded once, see `kirin_kuna::server`)
+    /// and the function's `annotations`.
     pub fn run_with_annotations(
         &self,
         source: &Path,
         program: &Program,
         function: u64,
+        types: &kirin_domain::types::EngineTypes,
         annotations: &[kirin_domain::pseudocode::Annotation],
     ) -> Result<Pseudocode, String> {
         let mut result = kirin_kuna::Kuna::discover()
@@ -703,6 +717,7 @@ impl DecompileRequest {
                 source,
                 program,
                 function,
+                types,
                 annotations,
                 self.language,
                 &self.cancellation,
@@ -765,10 +780,11 @@ impl DecompileRequest {
             });
         };
         let (annotations, mut warnings) = prepare_annotations(program, knowledge, &baseline)?;
-        let mut display = if annotations.is_empty() {
+        let (types, same_types) = display_types(program, knowledge);
+        let mut display = if annotations.is_empty() && same_types {
             baseline.clone()
         } else {
-            match this.run_with_annotations(source, program, function, &annotations) {
+            match this.run_with_annotations(source, program, function, &types, &annotations) {
                 Ok(display) => display,
                 Err(error) => {
                     if self.cancellation.is_cancelled() {
@@ -794,6 +810,12 @@ impl DecompileRequest {
         function_comment(&mut display, knowledge, comment);
         Ok(Decompilation { baseline, display })
     }
+}
+
+/// Stops the resident decompilers of closed programs, freeing the memory
+/// their loaded programs hold.
+pub fn release(images: &[String]) {
+    kirin_kuna::server::stop_images(images);
 }
 
 /// Whether `address` is in bytes the user marked unclassified.
@@ -1001,6 +1023,7 @@ fn type_annotations(
         annotations.push(Annotation::Retype {
             selector,
             declaration: types.declare(&record.ty, "", Spelling::Engine),
+            advisory: false,
         });
     }
     // The debug info's types for stack locals nothing else types.
@@ -1061,6 +1084,7 @@ fn type_annotations(
             annotations.push(Annotation::Retype {
                 selector,
                 declaration,
+                advisory: true,
             });
         }
     }
@@ -1123,15 +1147,11 @@ fn type_annotations(
     if annotations.is_empty() && roots.is_empty() && debug.0.is_empty() {
         return (Vec::new(), notes);
     }
-    let (declarations, approximated) =
-        types.kuna_declarations_beside(&roots, program.layout, &engine_has(program, types));
-    // Declarations first: the directives that follow name their types.
-    let mut annotations: Vec<_> = declarations
-        .into_iter()
-        .map(|text| Annotation::Declare { text })
-        .chain(annotations)
-        .chain(debug.0)
-        .collect();
+    // The engine holds every type (`engine_types`); these are the ones this
+    // function's directives name, whose approximations are worth a note.
+    let (_, approximated) =
+        types.kuna_types_beside(&roots, program.layout, &engine_has(program, types));
+    let mut annotations: Vec<_> = annotations.into_iter().chain(debug.0).collect();
     for (address, (id, count)) in globals {
         let name = crate::symbols::name(program, Some(knowledge), address)
             .filter(|name| kirin_domain::types::identifier(name))
@@ -1165,7 +1185,6 @@ fn debug_baseline(
     program: &Program,
     function: u64,
 ) -> (Vec<kirin_domain::pseudocode::Annotation>, Vec<String>) {
-    use kirin_domain::pseudocode::Annotation;
     if !program.debug.from_kirin() {
         return (Vec::new(), Vec::new());
     }
@@ -1173,8 +1192,8 @@ fn debug_baseline(
     let used = referenced(program, function);
     let (directives, roots) =
         debug_directives(program, table, function, &used, |_| false, |_| None);
-    let (declarations, approximated) =
-        table.kuna_declarations_beside(&roots, program.layout, &engine_has(program, table));
+    let (_, approximated) =
+        table.kuna_types_beside(&roots, program.layout, &engine_has(program, table));
     let notes = approximated
         .into_iter()
         .map(|(id, reason)| {
@@ -1184,12 +1203,60 @@ fn debug_baseline(
             )
         })
         .collect();
-    let annotations = declarations
-        .into_iter()
-        .map(|text| Annotation::Declare { text })
-        .chain(directives)
+    (directives, notes)
+}
+
+/// Every type the engine is given for `program`'s decompiles with `table`:
+/// all of it for C debug info (Kirin's own), else only the user's types,
+/// since the engine reads other languages' debug info itself.
+pub fn engine_types(
+    program: &Program,
+    table: &kirin_domain::types::TypeTable,
+) -> kirin_domain::types::EngineTypes {
+    use kirin_domain::types::{EngineTypes, TypeTable};
+    use std::sync::Mutex;
+    // Every decompile asks for these, for a table that rarely changes; the
+    // comparison costs far less than writing out every record.
+    type Entry = (String, bool, TypeTable, EngineTypes);
+    static CACHE: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
+    let own = program.debug.from_kirin() && program.debug.files.is_empty();
+    if let Some((.., types)) = CACHE
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(image, from, cached, _)| *image == program.image && *from == own && cached == table)
+    {
+        return types.clone();
+    }
+    let ids: Vec<_> = table
+        .iter()
+        .map(|(id, _)| id)
+        .filter(|id| program.debug.from_kirin() || program.debug.types.get(*id).is_none())
         .collect();
-    (annotations, notes)
+    let types = table
+        .kuna_types_beside(&ids, program.layout, &engine_has(program, table))
+        .0;
+    let mut cache = CACHE.lock().unwrap();
+    if cache.len() >= 4 {
+        cache.remove(0);
+    }
+    cache.push((program.image.clone(), own, table.clone(), types.clone()));
+    types
+}
+
+/// The types for decompiling with `knowledge`, and whether they are the
+/// baseline's (so a function without annotations reads the same).
+fn display_types(
+    program: &Program,
+    knowledge: &crate::knowledge::Knowledge,
+) -> (kirin_domain::types::EngineTypes, bool) {
+    let types = engine_types(program, &knowledge.types(program));
+    let same = if program.debug.from_kirin() {
+        engine_types(program, &program.debug.types) == types
+    } else {
+        types == Default::default()
+    };
+    (types, same)
 }
 
 /// The debug info's stack local that `variable` is: a non-parameter that is
@@ -1218,14 +1285,16 @@ fn debug_local<'a>(
 }
 
 /// Whether the engine holds a record exactly as `table` has it: an unedited
-/// debug-info record (it interns the debug info's layouts even with its pass
-/// off), which it then keeps where Kirin could only approximate it.
+/// record of the program's own DWARF (it interns those layouts even with its
+/// pass off), which it then keeps where Kirin could only approximate it. It
+/// reads no PDB, so it holds none of a PDB's.
 fn engine_has<'a>(
     program: &'a Program,
     table: &'a kirin_domain::types::TypeTable,
 ) -> impl Fn(kirin_domain::types::TypeId) -> bool + 'a {
     move |id| {
         program.debug.from_kirin()
+            && program.debug.files.is_empty()
             && program
                 .debug
                 .types

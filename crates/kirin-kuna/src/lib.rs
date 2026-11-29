@@ -16,6 +16,7 @@ mod process;
 mod pseudocode;
 mod raw_image;
 mod relocatable;
+pub mod server;
 pub mod source;
 mod wire;
 use kirin_domain::program::{Function, Program};
@@ -27,7 +28,7 @@ use std::{
     time::Duration,
 };
 
-pub const TESTED_VERSION: &str = "1.1007-kirin.2";
+pub const TESTED_VERSION: &str = "1.1007-kirin.3";
 #[derive(Debug)]
 pub enum Error {
     Io(std::io::Error),

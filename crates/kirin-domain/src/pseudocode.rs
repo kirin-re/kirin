@@ -163,14 +163,13 @@ pub enum Annotation {
         address: u64,
         text: String,
     },
-    /// A type declaration (`typedef struct X {…};`) the others may use.
-    Declare {
-        text: String,
-    },
-    /// A local's type, by the name the output prints it with.
+    /// A local's type, by the name the output prints it with. An advisory
+    /// one (from debug info) whose local an earlier retype merged away is
+    /// dropped silently rather than reported.
     Retype {
         selector: String,
         declaration: String,
+        advisory: bool,
     },
     /// The decompiled function's signature.
     Prototype {

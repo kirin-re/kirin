@@ -601,11 +601,8 @@ fn user_types_are_accepted_and_name_fields() {
     for (id, def) in table.iter() {
         assert_eq!(table.problems(id, def, layout), [], "{}", def.name);
     }
-    let (declarations, _) = table.kuna_declarations(&[TypeId(3)], layout);
-    let mut annotations: Vec<_> = declarations
-        .into_iter()
-        .map(|text| Annotation::Declare { text })
-        .collect();
+    let (types, _) = table.kuna_types(&[TypeId(3)], layout);
+    let mut annotations = Vec::new();
     let parameter = table.declare(&TypeExpr::Named(TypeId(3)), "n", Spelling::Engine);
     assert_eq!(parameter, "struct Node *n");
     let engine = Kuna::discover();
@@ -623,7 +620,15 @@ fn user_types_are_accepted_and_name_fields() {
         declaration: format!("long walk({parameter})"),
     });
     let code = engine
-        .decompile_with_annotations(&binary, &analysis.program, walk, &with_prototype, &cancel)
+        .decompile_in(
+            &binary,
+            &analysis.program,
+            walk,
+            &types,
+            &with_prototype,
+            None,
+            &cancel,
+        )
         .unwrap();
     assert_eq!(code.rejected, [], "{}", code.code);
     assert!(code.code.contains("->next"), "{}", code.code);
@@ -656,25 +661,47 @@ fn user_types_are_accepted_and_name_fields() {
     annotations.push(Annotation::Retype {
         selector: printed,
         declaration: "struct Node *".into(),
+        advisory: false,
     });
     let retyped = engine
-        .decompile_with_annotations(&binary, &analysis.program, walk, &annotations, &cancel)
+        .decompile_in(
+            &binary,
+            &analysis.program,
+            walk,
+            &types,
+            &annotations,
+            None,
+            &cancel,
+        )
         .unwrap();
     assert_eq!(retyped.rejected, [], "{}", retyped.code);
     assert!(retyped.code.contains("->val"), "{}", retyped.code);
     // A declaration the engine refuses is reported, not fatal.
+    let mut refusing = types.clone();
+    refusing
+        .declarations
+        .push("typedef no_such_t alias_t;".into());
     let refused = engine
-        .decompile_with_annotations(
+        .decompile_in(
             &binary,
             &analysis.program,
             walk,
-            &[Annotation::Declare {
-                text: "typedef unsigned long alias_t;".into(),
+            &refusing,
+            &[Annotation::Prototype {
+                declaration: "alias_t walk(struct Node *n)".into(),
             }],
+            None,
             &cancel,
         )
         .unwrap();
-    assert_eq!(refused.rejected.len(), 1);
+    assert!(
+        refused
+            .rejected
+            .iter()
+            .any(|r| r.directive == "typedef no_such_t alias_t;"),
+        "{:?}",
+        refused.rejected
+    );
 }
 
 /// Two C objects in a static library, one name twice.
