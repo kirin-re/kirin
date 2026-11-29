@@ -18,6 +18,7 @@ mod raw_image;
 mod relocatable;
 pub mod server;
 pub mod source;
+mod unwind;
 mod wire;
 use kirin_domain::program::{Function, Program};
 pub use process::{
@@ -412,6 +413,9 @@ impl Kuna {
                     });
                 }
             }
+        }
+        if layout.is_none() {
+            unwind::join_fragments(&mut program, &unwind::extents(&source.bytes));
         }
         // The first listing follows the entry function's flow, as background
         // decoding of the other known functions will.

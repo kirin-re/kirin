@@ -16,7 +16,9 @@ fn function_complete(program: &Program, function: &kirin_domain::program::Functi
     if program
         .seeds
         .range(function.start..function.end)
-        .any(|(seed, _)| !decoded_at(program, *seed))
+        .map(|(seed, _)| seed)
+        .chain(program.inner_entries.range(function.start..function.end))
+        .any(|root| !decoded_at(program, *root))
     {
         return false;
     }

@@ -45,11 +45,11 @@ pub(crate) fn convert(
     Ok((
         Instruction {
             address: instruction.address,
-            bytes,
+            bytes: bytes.into(),
             mnemonic: instruction.mnemonic.into(),
             operands: instruction.operands.into(),
             target,
-            memory_references,
+            memory_references: memory_references.into(),
             reference_kind,
         },
         flow,
@@ -598,6 +598,10 @@ fn run_listing(
     verified: bool,
     range: Range<u64>,
 ) -> Result<wire::Disassembly> {
+    if range.end - range.start > PIECE {
+        let piece = range.start + PIECE;
+        return split_listing(executable, args, cancel, verified, range, piece);
+    }
     let output = match process::run_output_with_priority(
         executable,
         args,
@@ -608,24 +612,36 @@ fn run_listing(
         Err(Error::Engine(message))
             if message == process::OUTPUT_OVERFLOW && range.end - range.start >= 2 * MIN_SPLIT =>
         {
-            return split_listing(executable, args, cancel, verified, range);
+            let middle = range.start + (range.end - range.start) / 2;
+            return split_listing(executable, args, cancel, verified, range, middle);
         }
         output => output?,
     };
     decode_listing(output)
 }
 
+/// The largest function automatic decoding reads as one job.
+pub const LARGEST_FUNCTION: u64 = 1 << 20;
+
 /// Halves no shorter than this; a shorter run that overflows fails.
 const MIN_SPLIT: u64 = 1024;
 
+/// A longer window is read as consecutive runs of this many bytes: one run
+/// would print more than the output limit (x86-64 prints ~48 MB per
+/// 64 KiB) and be read again in halves, each overflowing in turn.
+const PIECE: u64 = 64 * 1024;
+
+/// `range` read as a run up to `middle` and one from where that stopped:
+/// the same listing as one run, which a decode stops at the first byte it
+/// cannot read either way.
 fn split_listing(
     executable: &Path,
     args: &[&OsStr],
     cancel: &Cancellation,
     verified: bool,
     range: Range<u64>,
+    middle: u64,
 ) -> Result<wire::Disassembly> {
-    let middle = range.start + (range.end - range.start) / 2;
     let run = |range: Range<u64>| {
         let args = with_range(args, &range);
         let args: Vec<&OsStr> = args.iter().map(OsString::as_os_str).collect();
@@ -803,7 +819,7 @@ pub(crate) fn split_bundles(
                     operands: slot.operands.as_str().into(),
                     target: None,
                     reference_kind: ReferenceKind::Unknown,
-                    memory_references: Vec::new(),
+                    memory_references: Default::default(),
                 };
                 out.push((instruction, flow::Flow::Next));
                 out.push((slot, flow));
@@ -1158,8 +1174,14 @@ fn descend(
     // function may reach up to the next one it cannot continue into; what it
     // does not reach is crawled.
     // The user's seeds are flow roots too: one inside a function's extent
-    // is decoded as part of it.
-    let roots: BTreeSet<u64> = program.seeds.keys().copied().collect();
+    // is decoded as part of it. So are the entries other code jumps to
+    // inside a function's unwind extent (`Program::inner_entries`).
+    let roots: BTreeSet<u64> = program
+        .seeds
+        .keys()
+        .chain(&program.inner_entries)
+        .copied()
+        .collect();
     if program.raw_image.is_some() {
         // Free seeds' code belongs to no function: none reaches past one.
         let starts: Vec<u64> = program
@@ -1428,9 +1450,7 @@ fn descend(
                     flow::Flow::Table(table) => {
                         continued.extend(table.targets.iter().copied());
                         pending.extend(table.targets.iter().copied());
-                        if !table.bytes.is_empty() {
-                            tables.push(table.bytes.clone());
-                        }
+                        tables.extend(table.bytes.iter().filter(|r| !r.is_empty()).cloned());
                     }
                     // Other paths still show how far the function reaches.
                     flow::Flow::Indirect => {
@@ -1985,8 +2005,8 @@ impl DecodeSession {
             .iter()
             .find(|f| f.start == address)
             .ok_or_else(|| Error::Protocol("Unknown function".into()))?;
-        if function.end - function.start > 64 * 1024 {
-            return Err(Error::Unsupported("Function exceeds the automatic 64 KiB job budget; use manual disassembly for a bounded range".into()));
+        if function.end - function.start > LARGEST_FUNCTION {
+            return Err(Error::Unsupported("Function exceeds the automatic 1 MiB job budget; use manual disassembly for a bounded range".into()));
         }
         let range = function.start..function.end;
         self.decode_functions(program, range, cancel)
@@ -2031,8 +2051,17 @@ impl DecodeSession {
         if program.image != self.image {
             return Err(Error::Protocol("Different analysis image".into()));
         }
-        if range.end.saturating_sub(range.start) > 64 * 1024 {
-            return Err(Error::Unsupported("Function exceeds the automatic 64 KiB job budget; disassemble a smaller range manually".into()));
+        // A job of several functions stays within 64 KiB; one function may
+        // be larger (generated or heavily inlined code: Rust's run to
+        // 100 KiB and more), in one window the engine's output split
+        // reads as it would a smaller one.
+        let size = range.end.saturating_sub(range.start);
+        let first = program.functions.partition_point(|f| f.start < range.start);
+        let alone = program.functions[first..]
+            .get(1)
+            .is_none_or(|next| next.start >= range.end);
+        if size > LARGEST_FUNCTION || (size > 64 * 1024 && !alone) {
+            return Err(Error::Unsupported("Function exceeds the automatic 1 MiB job budget; disassemble a smaller range manually".into()));
         }
         let decoded = self.kuna.decode_range_mut(
             &self.source,
@@ -2063,7 +2092,7 @@ impl DecodeSession {
         let windows: std::collections::VecDeque<_> = jobs
             .iter()
             .filter(|job| {
-                job.end.saturating_sub(job.start) <= 64 * 1024
+                job.end.saturating_sub(job.start) <= LARGEST_FUNCTION
                     && program.contains_range(job)
                     && !program
                         .analysis_exclusions
@@ -2167,12 +2196,12 @@ mod tests {
             (
                 Instruction {
                     address,
-                    bytes: vec![0; 2],
+                    bytes: vec![0; 2].into(),
                     mnemonic: "op".into(),
                     operands: "".into(),
                     target: None,
                     reference_kind: ReferenceKind::Unknown,
-                    memory_references: vec![],
+                    memory_references: Default::default(),
                 },
                 flow,
             )
@@ -2219,12 +2248,12 @@ mod tests {
         .into();
         let instruction = |address, mnemonic: &str| Instruction {
             address,
-            bytes: vec![1; 4],
+            bytes: vec![1; 4].into(),
             mnemonic: mnemonic.into(),
             operands: "".into(),
             target: None,
             reference_kind: ReferenceKind::Unknown,
-            memory_references: vec![],
+            memory_references: Default::default(),
         };
         let flows = BTreeMap::from([
             // Calls 0x1018 and returns, then alignment padding.
@@ -2305,12 +2334,12 @@ mod tests {
         .into();
         let instruction = |address| Instruction {
             address,
-            bytes: vec![0; 4],
+            bytes: vec![0; 4].into(),
             mnemonic: "op".into(),
             operands: "".into(),
             target: None,
             reference_kind: ReferenceKind::Unknown,
-            memory_references: vec![],
+            memory_references: Default::default(),
         };
         // A loop that skips one instruction and ends in a self-jump at 0x100c;
         // the rest of the extent is data a linear pass misreads.

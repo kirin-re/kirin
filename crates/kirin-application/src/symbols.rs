@@ -316,7 +316,8 @@ mod tests {
             address: 0x2000,
             kind: ReferenceKind::Read,
             size: 0,
-        }];
+        }]
+        .into();
         assert!(reference_ranges(&program, None, &instruction, &render(&instruction)).is_empty());
         instruction.operands = "rax, [0x2000] ; 0x2000".into();
         let line = render(&instruction);

@@ -69,7 +69,7 @@ pub struct MemoryReference {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Instruction {
     pub address: u64,
-    pub bytes: Vec<u8>,
+    pub bytes: crate::encoding::InstructionBytes,
     // Immutable text is shared by cloned snapshots and their listing rows.
     pub mnemonic: std::sync::Arc<str>,
     pub operands: std::sync::Arc<str>,
@@ -77,7 +77,7 @@ pub struct Instruction {
     #[serde(default)]
     pub reference_kind: ReferenceKind,
     #[serde(default)]
-    pub memory_references: Vec<MemoryReference>,
+    pub memory_references: crate::encoding::References,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Function {
@@ -179,6 +179,14 @@ pub struct Program {
     /// an analysis whose seeds the project no longer has is rebuilt.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub seeds: std::collections::BTreeMap<u64, Option<String>>,
+    /// Flow roots inside functions besides their starts: where other code
+    /// jumps into a function's unwind extent, as a hot function into its
+    /// compiler-split cold fragment (`name.cold`). The engine makes each
+    /// such target a function; Kirin joins them to the unwind entry's
+    /// function and decodes from here too. Loader-derived, rebuilt with
+    /// analysis.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub inner_entries: std::collections::BTreeSet<u64>,
     /// The loader's symbol names by address: plain labels (an assembly
     /// file's untyped ones) besides the names functions and data carry.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -1124,6 +1132,7 @@ impl Program {
             types: Default::default(),
             debug: Default::default(),
             seeds: Default::default(),
+            inner_entries: Default::default(),
             labels: Default::default(),
             relocatable: self.relocatable,
         }
@@ -1451,7 +1460,7 @@ pub fn sample() -> Program {
         mnemonic: mnemonic.into(),
         operands: operands.into(),
         target,
-        memory_references: Vec::new(),
+        memory_references: Default::default(),
         reference_kind: match address {
             0x1007 => ReferenceKind::ConditionalBranch,
             0x1009 => ReferenceKind::Call,
@@ -1462,6 +1471,7 @@ pub fn sample() -> Program {
         relocatable: false,
         labels: Default::default(),
         seeds: Default::default(),
+        inner_entries: Default::default(),
         types: Default::default(),
         debug: Default::default(),
         raw_image: None,
@@ -1738,7 +1748,7 @@ mod tests {
         ] {
             program.instructions.push(Instruction {
                 address,
-                bytes: vec![0xcc; length as usize],
+                bytes: vec![0xcc; length as usize].into(),
                 mnemonic: mnemonic.into(),
                 operands: "".into(),
                 target: None,

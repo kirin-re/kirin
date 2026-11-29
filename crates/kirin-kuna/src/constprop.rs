@@ -27,12 +27,27 @@ pub enum Resolved {
     /// A direct branch made a call by a return address set just before it,
     /// as ARM's `mov lr, pc; b f`.
     LinkedJump(u64),
-    /// A dispatch through a table: every target, and the bytes the table
-    /// entries occupy (empty when the targets are computed without one).
+    /// A dispatch through a table: every target, and the runs of bytes its
+    /// entries occupy (none when the targets are computed without one). A
+    /// two-level dispatch, an index byte selecting a pointer, reads two
+    /// tables that may lie far apart, with code between them.
     Table {
         targets: Vec<u64>,
-        bytes: Range<u64>,
+        bytes: Vec<Range<u64>>,
     },
+}
+
+/// `loads` as sorted runs, joining only those that touch or overlap.
+fn runs(mut loads: Vec<Range<u64>>) -> Vec<Range<u64>> {
+    loads.sort_unstable_by_key(|r| r.start);
+    let mut runs: Vec<Range<u64>> = Vec::new();
+    for load in loads {
+        match runs.last_mut() {
+            Some(last) if load.start <= last.end => last.end = last.end.max(load.end),
+            _ => runs.push(load),
+        }
+    }
+    runs
 }
 
 /// The most entries a table is read for.
@@ -493,13 +508,10 @@ impl Propagator {
                 let targets = (0..count)
                     .map(|value| evaluate(target, index, value, memory, &mut loads))
                     .collect::<Option<Vec<_>>>()?;
-                let bytes = loads
-                    .iter()
-                    .map(|r| r.start)
-                    .min()
-                    .zip(loads.iter().map(|r| r.end).max())
-                    .map_or(0..0, |(start, end)| start..end);
-                return Some(Resolved::Table { targets, bytes });
+                return Some(Resolved::Table {
+                    targets,
+                    bytes: runs(loads),
+                });
             }
         }
         None
@@ -806,8 +818,24 @@ mod tests {
             resolved,
             Some(Resolved::Table {
                 targets: (0..10).map(|i| 0x1000 + i * 8).collect(),
-                bytes: table..table + 40,
+                bytes: std::iter::once(table..table + 40).collect(),
             })
+        );
+    }
+
+    #[test]
+    fn table_bytes_keep_distant_tables_apart() {
+        // glibc's vfprintf: an index byte table in .rodata selects an entry
+        // of a pointer table in .data.rel.ro, with all the code between.
+        assert_eq!(
+            runs(vec![
+                0x112ec8..0x112ed0,
+                0x20221..0x20222,
+                0x20220..0x20221,
+                0x112ec0..0x112ec8,
+                0x20224..0x20225,
+            ]),
+            vec![0x20220..0x20222, 0x20224..0x20225, 0x112ec0..0x112ed0]
         );
     }
 }

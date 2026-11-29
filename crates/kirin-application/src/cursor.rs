@@ -232,12 +232,12 @@ mod tests {
         }];
         program.instructions = vec![Instruction {
             address: 0x1000,
-            bytes: vec![0; 3],
+            bytes: vec![0; 3].into(),
             mnemonic: "nop".into(),
             operands: "".into(),
             target: None,
             reference_kind: ReferenceKind::Unknown,
-            memory_references: vec![],
+            memory_references: vec![].into(),
         }];
         let mut data: DefinedData = program.data[0].clone();
         data.address = 0x1030;

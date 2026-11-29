@@ -366,7 +366,7 @@ mod tests {
         program.memory = program
             .instructions
             .iter()
-            .map(|i| (i.address, i.bytes.clone()))
+            .map(|i| (i.address, i.bytes.to_vec()))
             .chain(program.data.iter().map(|d| (d.address, d.bytes.clone())))
             .map(|(start, bytes)| MemoryBlock {
                 start,
@@ -612,7 +612,7 @@ mod tests {
                 let mut result = program.clone();
                 let mut instruction = baseline.instructions[0].clone();
                 instruction.address = range.start;
-                instruction.bytes = vec![baseline.byte_at(range.start).unwrap()];
+                instruction.bytes = [baseline.byte_at(range.start).unwrap()].into();
                 result.instructions.push(instruction);
                 result.instructions.sort_by_key(|i| i.address);
                 Ok((result, vec!["decoder diagnostic".into()]))

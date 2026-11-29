@@ -3722,6 +3722,7 @@ dependencies = [
 name = "kirin-kuna"
 version = "0.1.0"
 dependencies = [
+ "gimli",
  "kirin-domain",
  "libc",
  "memmap2",

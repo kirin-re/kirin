@@ -464,7 +464,8 @@ mod tests {
                 kind: ReferenceKind::Write,
                 size: 0,
             },
-        ];
+        ]
+        .into();
         let mut view = ProgramView::new(program.clone()).unwrap();
         view.select(0x1002).unwrap();
         view.navigation.current.viewport.linear_left = 460.;

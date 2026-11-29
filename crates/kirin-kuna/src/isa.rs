@@ -127,12 +127,12 @@ mod tests {
         let mut program = kirin_domain::program::sample();
         let call = |mnemonic: &str| Instruction {
             address: 0x1000,
-            bytes: vec![0; 4],
+            bytes: vec![0; 4].into(),
             mnemonic: mnemonic.into(),
             operands: "0x2000".into(),
             target: Some(0x2000),
             reference_kind: ReferenceKind::Call,
-            memory_references: vec![],
+            memory_references: Default::default(),
         };
         assert_eq!(call_target(&program, &call("blx")), None);
         program.architecture = "ARM:LE:32:v8:default".into();

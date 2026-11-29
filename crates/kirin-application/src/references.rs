@@ -217,7 +217,8 @@ mod tests {
                 kind: ReferenceKind::Write,
                 size: 0,
             },
-        ];
+        ]
+        .into();
         let index = Index::new(&program);
         assert_eq!(index.incoming(0x2000).len(), 2);
         assert_eq!(index.outgoing(0x1000).len(), 2);

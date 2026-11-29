@@ -24,15 +24,24 @@ impl Cancellation {
     }
 }
 const OUTPUT_LIMIT: u64 = 64 * 1024 * 1024;
-/// The error of a run whose output passed `OUTPUT_LIMIT`.
+/// A string inventory grows with its input and cannot be read in parts as
+/// a decoding window is (`decode::split_listing`): a 30 MB Rust program's
+/// prints 107 MB.
+const STRINGS_OUTPUT_LIMIT: u64 = 1024 * 1024 * 1024;
+/// The error of a run whose output passed its limit.
 pub(crate) const OUTPUT_OVERFLOW: &str = "Kuna output exceeded the query limit";
-fn drain(mut stream: impl Read, overflow: Arc<AtomicBool>) -> std::io::Result<Vec<u8>> {
+/// How much a run of the engine with `args` may print.
+fn output_limit(args: &[&OsStr]) -> u64 {
+    if args.first().is_some_and(|command| *command == "strings") {
+        STRINGS_OUTPUT_LIMIT
+    } else {
+        OUTPUT_LIMIT
+    }
+}
+fn drain(mut stream: impl Read, limit: u64, overflow: Arc<AtomicBool>) -> std::io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    stream
-        .by_ref()
-        .take(OUTPUT_LIMIT + 1)
-        .read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > OUTPUT_LIMIT {
+    stream.by_ref().take(limit + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
         overflow.store(true, Ordering::Relaxed);
     }
     Ok(bytes)
@@ -524,8 +533,9 @@ fn run_permitted(
     let err = child.stderr.take().expect("piped stderr");
     let stdout_flag = overflow.clone();
     let stderr_flag = overflow.clone();
-    let stdout = thread::spawn(move || drain(out, stdout_flag));
-    let stderr = thread::spawn(move || drain(err, stderr_flag));
+    let output = output_limit(args);
+    let stdout = thread::spawn(move || drain(out, output, stdout_flag));
+    let stderr = thread::spawn(move || drain(err, OUTPUT_LIMIT, stderr_flag));
     let started = Instant::now();
     // Background engines are measured even uncapped: how many run at once
     // depends on how much they use.

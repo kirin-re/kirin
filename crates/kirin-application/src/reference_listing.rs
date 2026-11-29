@@ -136,7 +136,8 @@ mod tests {
         program.instructions[0].memory_references = vec![
             access(0x2000, ReferenceKind::Address),
             access(0x2003, ReferenceKind::Read),
-        ];
+        ]
+        .into();
         let index = Index::new(&program);
         let greeting = rows(&program, &index, 0x2000, false, None);
         let kinds: Vec<_> = greeting
@@ -169,7 +170,8 @@ mod tests {
                 kind: ReferenceKind::Write,
                 size: 0,
             },
-        ];
+        ]
+        .into();
         let index = Index::new(&program);
         let outgoing = rows(&program, &index, address, true, None);
         assert_eq!(outgoing.len(), 2);

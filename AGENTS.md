@@ -288,7 +288,15 @@ live tests.
   Kirin; the first one in a session also starts the server (~3 s).
 - Background known-function decoding is bounded, cancellable, fair and supports
   pause/resume. Large functions may be deferred; do not remove budgets to make a
-  fixture appear complete.
+  fixture appear complete. A job joins touching functions up to 64 KiB; one
+  function alone may be up to 1 MiB (`decode::LARGEST_FUNCTION`: Rust
+  functions of 70-80 KiB were never decoded), read in one window whose
+  output `split_listing` divides as needed.
+- Instructions clone without allocating (`kirin_domain::encoding`): bytes
+  inline (`InstructionBytes`, 22 bytes, heap past that) and memory
+  references shared (`References`, none when empty), since every batch
+  clones the program. On typst (6.1M instructions) that decoded 16% more in
+  60 s and lowered the peak.
 - There is no input-size guard. Sources open through `kirin-kuna/src/source.rs`:
   files of 64 MiB or more are memory-mapped and shared as zero-copy `Bytes`, and
   identities are cached per file stamp. Engine memory is the real limit: every
@@ -300,6 +308,17 @@ live tests.
   must not leave stale instructions or decompile against a different native map.
 - Benchmark representative installed binaries, not only the tiny sample. Record
   file size/hash, engine version, cold/warm state and what the timing includes.
+  `target/benchmarks/system/run.py TAG [name...]` analyses a corpus of
+  installed binaries (C, C++, Rust, Go, static, shared libraries, MinGW and
+  Wine PEs for x86-64 and i386, EFI x64/AArch64, PowerPC/SPARC firmware)
+  cold until idle, each under a 14 GB cap, and scores function starts
+  against symbols (own `.symtab`, Fedora MiniDebugInfo, dynsym; PE COFF
+  symbols plus `.pdata`) and instructions against llvm-objdump inside
+  symbol extents; `--rescore TAG` scores saved runs again, `extras.py TAG
+  NAME` classifies starts no symbol names. PLT stubs are not counted as
+  extra. Wine's `__wine_spec_relay_entry_point_N` thunks are reached only
+  through Wine's relay table and stay undiscovered; i386 COFF symbol tables
+  are incomplete, so their extras are not errors.
 
 ## Memory blocks
 
@@ -503,6 +522,18 @@ across architectures; ARM specifics live in `kirin-kuna/src/isa.rs`.
   is evaluated for every index into `Flow::Table` (targets as block leaders,
   table bytes as data), covering pointer and offset tables on every
   architecture (`decode::resolve_computed`). Targets must be executable.
+  A table's bytes are runs, not one span: glibc's `vfprintf` reads an index
+  byte in `.rodata` and then a pointer in `.data.rel.ro`, and the span
+  between them (all of `.text`) once made every function of a job data
+  (ldconfig: 36 failed jobs, 28 s; now none, 3.6 s).
+- Cold fragments (all linked ELFs, `kirin-kuna/src/unwind.rs`): GCC moves
+  rarely run paths into `f.cold`, its own `.eh_frame` entry, and the hot
+  code jumps into it at several points; Kuna starts an unnamed function at
+  each. Kirin reads the unwind table and joins those to the function at the
+  entry's start, which reaches the entry's end; the joined starts are flow
+  roots (`Program::inner_entries`, like seeds inside a function). Named
+  functions inside an entry are kept and bound it. gcc: 604 spurious
+  functions to 0; qemu-img 76, sqlite3 11, qemu-system-mips64el 202 likewise.
 - Delay-slot ISAs (MIPS, SPARC, PA-RISC, SuperH): Kuna bundles branch and slot
   into one instruction; `unbundle` splits them using `disassemble --as code`,
   the branch falling through and the slot carrying the bundle's flow.
@@ -594,7 +625,9 @@ analysis consumes them in job order, so results never depend on timing.
   crossed the first's end, which gives the same listing (checked). Before,
   every such job failed and decoding stalled at one function per batch
   (QEMU: 5.9k of 28.8k functions, then ~1 a second; now all of it in
-  15 s). A 256 MiB limit measured no faster, so it stays.
+  15 s). A 256 MiB limit measured no faster, so it stays. The strings
+  inventory cannot be split and grows with the file (typst, 30 MB: 107 MB
+  of JSON), so it may print up to 1 GiB (`process::output_limit`).
 
 Decoding runs (`raw-pcode`, `disassemble --as code`) pass `--mode fast`
 plus `--option listing off --option fast_funcdisc off`

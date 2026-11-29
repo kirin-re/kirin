@@ -35,12 +35,12 @@ fn main() {
     program.instructions = (0..count)
         .map(|index| Instruction {
             address: 0x1000 + index * 4,
-            bytes: vec![0x48, 0x83, 0xc0, 0x01],
+            bytes: vec![0x48, 0x83, 0xc0, 0x01].into(),
             mnemonic: "add".into(),
             operands: "rax, 1".into(),
             target: None,
             reference_kind: Default::default(),
-            memory_references: vec![],
+            memory_references: Default::default(),
         })
         .collect();
     let started = Instant::now();

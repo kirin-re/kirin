@@ -899,7 +899,8 @@ mod tests {
             access(u64::MAX - 3, ReferenceKind::Read, 8),
             access(u64::MAX - 7, ReferenceKind::Read, 8),
             access(0x8, ReferenceKind::Write, 8),
-        ];
+        ]
+        .into();
         program
     }
     fn summary(program: &Program) -> Vec<(u64, String, String)> {
@@ -1110,7 +1111,8 @@ mod tests {
             access(0x2020, ReferenceKind::Address, 0),
             // A pointer-width load whose value addresses UTF-16 text.
             access(0x2058, ReferenceKind::Read, 8),
-        ];
+        ]
+        .into();
         infer(&mut program);
         let at = |address| {
             program

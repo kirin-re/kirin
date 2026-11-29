@@ -5,6 +5,7 @@
 pub mod bytes;
 pub mod data;
 pub mod decompiler;
+pub mod encoding;
 pub mod linkage;
 mod location;
 pub mod program;

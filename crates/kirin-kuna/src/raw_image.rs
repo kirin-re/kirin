@@ -40,6 +40,7 @@ pub(crate) fn inspect(
             relocatable: false,
             labels: Default::default(),
             seeds: Default::default(),
+            inner_entries: Default::default(),
             types: Default::default(),
             debug: Default::default(),
             raw_image: Some(raw.clone()),

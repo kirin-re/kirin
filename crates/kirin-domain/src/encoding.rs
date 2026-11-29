@@ -1,0 +1,214 @@
+//! An instruction's bytes and memory references, held so that cloning an
+//! instruction allocates nothing.
+//!
+//! A large program holds millions of instructions, and every analysis batch
+//! clones its program: a heap buffer per instruction made that clone (and
+//! freeing the previous snapshot) mostly allocator work. Instructions are
+//! at most 15 bytes on x86 and a few words elsewhere, so they are kept
+//! inside the instruction; only an unusually long one goes to the heap.
+//! References, which most instructions lack, are shared once built.
+
+use crate::program::MemoryReference;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use std::sync::Arc;
+
+/// Bytes held inline: the size of a `Vec<u8>`, without its allocation.
+const INLINE: usize = 22;
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct InstructionBytes(Repr);
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum Repr {
+    Inline { len: u8, bytes: [u8; INLINE] },
+    Heap(Box<[u8]>),
+}
+
+impl InstructionBytes {
+    pub fn new(bytes: &[u8]) -> Self {
+        if bytes.len() <= INLINE {
+            let mut inline = [0; INLINE];
+            inline[..bytes.len()].copy_from_slice(bytes);
+            Self(Repr::Inline {
+                len: bytes.len() as u8,
+                bytes: inline,
+            })
+        } else {
+            Self(Repr::Heap(bytes.into()))
+        }
+    }
+    pub fn as_slice(&self) -> &[u8] {
+        match &self.0 {
+            Repr::Inline { len, bytes } => &bytes[..usize::from(*len)],
+            Repr::Heap(bytes) => bytes,
+        }
+    }
+    /// Keeps the bytes before `at` and returns the rest, as
+    /// `Vec::split_off` does.
+    pub fn split_off(&mut self, at: usize) -> Self {
+        let (head, tail) = self.as_slice().split_at(at);
+        let tail = Self::new(tail);
+        *self = Self::new(head);
+        tail
+    }
+}
+
+impl Default for InstructionBytes {
+    fn default() -> Self {
+        Self::new(&[])
+    }
+}
+
+impl std::ops::Deref for InstructionBytes {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        self.as_slice()
+    }
+}
+
+impl AsRef<[u8]> for InstructionBytes {
+    fn as_ref(&self) -> &[u8] {
+        self.as_slice()
+    }
+}
+
+impl std::fmt::Debug for InstructionBytes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.as_slice().fmt(f)
+    }
+}
+
+impl From<&[u8]> for InstructionBytes {
+    fn from(bytes: &[u8]) -> Self {
+        Self::new(bytes)
+    }
+}
+
+impl From<Vec<u8>> for InstructionBytes {
+    fn from(bytes: Vec<u8>) -> Self {
+        Self::new(&bytes)
+    }
+}
+
+impl<const N: usize> From<[u8; N]> for InstructionBytes {
+    fn from(bytes: [u8; N]) -> Self {
+        Self::new(&bytes)
+    }
+}
+
+impl<const N: usize> From<&[u8; N]> for InstructionBytes {
+    fn from(bytes: &[u8; N]) -> Self {
+        Self::new(bytes)
+    }
+}
+
+impl PartialEq<[u8]> for InstructionBytes {
+    fn eq(&self, other: &[u8]) -> bool {
+        self.as_slice() == other
+    }
+}
+
+impl PartialEq<Vec<u8>> for InstructionBytes {
+    fn eq(&self, other: &Vec<u8>) -> bool {
+        self.as_slice() == other.as_slice()
+    }
+}
+
+impl<const N: usize> PartialEq<[u8; N]> for InstructionBytes {
+    fn eq(&self, other: &[u8; N]) -> bool {
+        self.as_slice() == other
+    }
+}
+
+/// Serialized as a `Vec<u8>` is: a sequence of numbers.
+impl Serialize for InstructionBytes {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.as_slice())
+    }
+}
+
+impl<'de> Deserialize<'de> for InstructionBytes {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Vec::<u8>::deserialize(deserializer).map(Self::from)
+    }
+}
+
+/// An instruction's memory references: none without an allocation, else
+/// shared by every clone. Built once by decoding; `push` rebuilds the list.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct References(Option<Arc<[MemoryReference]>>);
+
+impl References {
+    pub fn as_slice(&self) -> &[MemoryReference] {
+        self.0.as_deref().unwrap_or(&[])
+    }
+    pub fn push(&mut self, reference: MemoryReference) {
+        let mut references = self.as_slice().to_vec();
+        references.push(reference);
+        *self = references.into();
+    }
+}
+
+impl std::ops::Deref for References {
+    type Target = [MemoryReference];
+    fn deref(&self) -> &[MemoryReference] {
+        self.as_slice()
+    }
+}
+
+impl std::fmt::Debug for References {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.as_slice().fmt(f)
+    }
+}
+
+impl From<Vec<MemoryReference>> for References {
+    fn from(references: Vec<MemoryReference>) -> Self {
+        Self((!references.is_empty()).then(|| references.into()))
+    }
+}
+
+impl<'a> IntoIterator for &'a References {
+    type Item = &'a MemoryReference;
+    type IntoIter = std::slice::Iter<'a, MemoryReference>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.as_slice().iter()
+    }
+}
+
+impl Serialize for References {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.as_slice().serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for References {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Vec::<MemoryReference>::deserialize(deserializer).map(Self::from)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bytes_round_trip_inline_and_on_the_heap() {
+        assert_eq!(std::mem::size_of::<InstructionBytes>(), 24);
+        for length in [0, 1, 15, INLINE, INLINE + 1, 64] {
+            let bytes: Vec<u8> = (0..length as u8).collect();
+            let held = InstructionBytes::from(bytes.clone());
+            assert_eq!(held.len(), length);
+            assert_eq!(held, bytes);
+            let json = serde_json::to_string(&held).unwrap();
+            assert_eq!(json, serde_json::to_string(&bytes).unwrap());
+            assert_eq!(
+                serde_json::from_str::<InstructionBytes>(&json).unwrap(),
+                held
+            );
+        }
+        let mut bundle = InstructionBytes::from([1, 2, 3, 4, 5, 6, 7, 8]);
+        let slot = bundle.split_off(4);
+        assert_eq!((bundle, slot), ([1, 2, 3, 4].into(), [5, 6, 7, 8].into()));
+    }
+}

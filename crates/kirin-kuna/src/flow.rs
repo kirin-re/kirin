@@ -16,11 +16,12 @@ pub enum Flow {
     Table(std::sync::Arc<Table>),
 }
 
-/// A switch's dispatch: every target, and the bytes of its table.
+/// A switch's dispatch: every target, and the runs of bytes its tables
+/// occupy.
 #[derive(Debug)]
 pub struct Table {
     pub targets: Vec<u64>,
-    pub bytes: std::ops::Range<u64>,
+    pub bytes: Vec<std::ops::Range<u64>>,
 }
 /// Blocks cover a function's decoded instructions, which may leave gaps such
 /// as literal pools no flow reaches. A function gets no blocks when its flow
