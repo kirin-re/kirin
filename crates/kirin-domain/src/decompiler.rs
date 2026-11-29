@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::ops::Range;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Pseudocode {
+pub struct DecompilerOutput {
     pub function: Location,
     pub revision: u64,
     pub name: String,
@@ -37,7 +37,7 @@ pub struct Pseudocode {
     pub identifiers: identifiers::Identifiers,
 }
 
-impl Pseudocode {
+impl DecompilerOutput {
     /// Keep `tokens` on the text after `range` of `code` is replaced by `len`
     /// bytes: a token containing `range` stands for the same thing under its
     /// new spelling, later ones move, overlapping ones go. Call it with the
@@ -62,7 +62,7 @@ impl Pseudocode {
     }
 }
 
-/// One token of the engine's text: `range` (bytes of `Pseudocode::code`)
+/// One token of the engine's text: `range` (bytes of `DecompilerOutput::code`)
 /// reads exactly `text`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Token {
@@ -74,7 +74,7 @@ pub struct Token {
     /// A called function's entry, on its name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub callee: Option<u64>,
-    /// Index into `Pseudocode::variables`.
+    /// Index into `DecompilerOutput::variables`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub variable: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -252,7 +252,7 @@ impl OutputLanguage {
     }
 }
 
-impl Pseudocode {
+impl DecompilerOutput {
     pub fn contains_address(&self, address: u64) -> bool {
         if self.body.is_empty() {
             self.mappings
@@ -371,7 +371,7 @@ mod tests {
             global: None,
         };
         // `node *p; q` with tokens `node *`, `p`, `q`.
-        let mut result: Pseudocode = serde_json::from_value(serde_json::json!({
+        let mut result: DecompilerOutput = serde_json::from_value(serde_json::json!({
             "function": {"image": "i", "address_space": "ram", "virtual_address": 0},
             "revision": 0, "name": "f", "language": "c", "code": "node *p; q",
             "warnings": [], "comments": [], "variables": [], "mappings": [],
@@ -394,7 +394,7 @@ mod tests {
 
     #[test]
     fn sparse_many_to_many_mappings_use_byte_offsets() {
-        let code = Pseudocode {
+        let code = DecompilerOutput {
             rejected: Vec::new(),
             tokens: Vec::new(),
             types: Vec::new(),

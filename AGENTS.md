@@ -622,10 +622,10 @@ ARM and Thumb stay distinguishable.
     functions. `KIRIN_PARITY_INPUT=PATH` adds a binary. The other tests
     check that C++ and Rust DWARF stays the engine's, and that a PDB is
     embedded and found again from the project after its program moves.
-- Decompiler results carry Kuna's token map (`Pseudocode::tokens`, byte ranges
+- Decompiler results carry Kuna's token map (`DecompilerOutput::tokens`, byte ranges
   checked against the final text, carried through the preamble strip and the
   comment rewrite; empty when it doesn't check out). Every display rewrite
-  calls `Pseudocode::shift_tokens`. Member drafts (`decompile::members`)
+  calls `DecompilerOutput::shift_tokens`. Member drafts (`decompile::members`)
   resolve fields from field tokens in any output language, by owner, name
   and offset. They fall back to the C syntax tree without a map, and for
   bit-fields, whose tokens carry no owner. The fork is not to be changed
@@ -642,7 +642,7 @@ ARM and Thumb stay distinguishable.
   Ctrl+P): `commands::go_to` resolves `goto::resolve` expressions
   synchronously, so Enter never waits for the background search. Type fields use `type_complete::list` with
   `Input::list`; the decompiler offers types in declaration drafts through
-  `pseudocode_panel/type_completion.rs`.
+  `decompiler_panel/type_completion.rs`.
 - The listing hover card (`program_panel/hover.rs`) is clickable: lines carry
   addresses and assembly tokens (`preview::Line`); keep it open while the
   pointer is inside it.

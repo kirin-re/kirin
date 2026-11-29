@@ -1,6 +1,6 @@
 //! Resolved identifiers stay a single visual token, including qualified labels.
 use super::*;
-use kirin_domain::{program::Program, pseudocode::identifiers::Target};
+use kirin_domain::{decompiler::identifiers::Target, program::Program};
 use std::{collections::BTreeSet, ops::Range};
 
 pub(super) struct Span {
@@ -9,7 +9,7 @@ pub(super) struct Span {
 }
 
 // Build once per result, not on every frame or caret movement.
-pub(super) fn spans(result: &Pseudocode, program: Option<&Program>) -> Vec<Span> {
+pub(super) fn spans(result: &DecompilerOutput, program: Option<&Program>) -> Vec<Span> {
     let functions: BTreeSet<_> = program
         .into_iter()
         .flat_map(|program| program.functions.iter().map(|function| function.start))

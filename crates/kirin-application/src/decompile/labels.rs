@@ -1,9 +1,9 @@
 //! Project labels are presentation overrides, never implicit type assertions.
 use crate::knowledge::{Knowledge, Property};
-use kirin_domain::{program::Program, pseudocode::Pseudocode};
+use kirin_domain::{decompiler::DecompilerOutput, program::Program};
 use std::ops::Range;
 
-pub(super) fn apply(result: &mut Pseudocode, program: &Program, knowledge: &Knowledge) {
+pub(super) fn apply(result: &mut DecompilerOutput, program: &Program, knowledge: &Knowledge) {
     super::symbols::apply(result, program, knowledge, None);
     if let Some(name) = knowledge.value(&result.function, Property::Name)
         && name != result.name
@@ -24,7 +24,7 @@ pub(super) fn apply(result: &mut Pseudocode, program: &Program, knowledge: &Know
 
 /// Resolve the definition's own identifier. No textual search through comments,
 /// calls or local declarations is used to identify a function label.
-pub fn declaration_name(result: &Pseudocode) -> Result<Range<usize>, &'static str> {
+pub fn declaration_name(result: &DecompilerOutput) -> Result<Range<usize>, &'static str> {
     if let Some(range) = &result.identifiers.declaration {
         return Ok(range.clone());
     }
@@ -32,7 +32,7 @@ pub fn declaration_name(result: &Pseudocode) -> Result<Range<usize>, &'static st
     super::syntax::declaration(result, &tree)
 }
 
-pub(super) fn matches_declaration_name(result: &Pseudocode, name: &str) -> bool {
+pub(super) fn matches_declaration_name(result: &DecompilerOutput, name: &str) -> bool {
     result.name == name
         || declaration_name(result)
             .ok()
@@ -61,7 +61,10 @@ pub(crate) fn validate_local_label(name: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
-pub(super) fn rename_declaration(result: &mut Pseudocode, name: &str) -> Result<(), &'static str> {
+pub(super) fn rename_declaration(
+    result: &mut DecompilerOutput,
+    name: &str,
+) -> Result<(), &'static str> {
     validate_label(name)?;
     let range = declaration_name(result)?;
     let mut renamed = result.clone();
@@ -88,7 +91,7 @@ pub(super) fn rename_declaration(result: &mut Pseudocode, name: &str) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kirin_domain::pseudocode::{CommentSpan, LineMapping};
+    use kirin_domain::decompiler::{CommentSpan, LineMapping};
 
     #[test]
     fn invalid_identifier_messages_match_for_labels_and_drafts() {
@@ -102,11 +105,11 @@ mod tests {
         assert!(validate_local_label("valid_name2").is_ok());
     }
 
-    fn fixture() -> Pseudocode {
+    fn fixture() -> DecompilerOutput {
         let code =
             "/* helper */\nint *helper(int value) {\n  /* α note */\n  return helper(value);\n}";
         let start = code.find("α note").unwrap();
-        Pseudocode {
+        DecompilerOutput {
             tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),

@@ -8,6 +8,7 @@ mod classification_ui;
 mod commands;
 mod companion_panel;
 mod decode_ui;
+mod decompiler_panel;
 mod dialog_window;
 mod dock_skin;
 mod field_ui;
@@ -28,7 +29,6 @@ mod panel_movement;
 mod panel_state;
 mod pinch;
 mod preferences_ui;
-mod pseudocode_panel;
 mod raw_import_ui;
 mod reference_ui;
 mod region_editor;
@@ -513,7 +513,7 @@ impl Workspace {
         };
         let context = cx.new(|cx| CompanionPanel::new(Companion::Context, window, cx));
         let decompiler = cx.new(|cx| {
-            pseudocode_panel::PseudocodePanel::new(
+            decompiler_panel::DecompilerPanel::new(
                 kirin_application::navigation::Binding::FollowActive,
                 window,
                 cx,
@@ -942,7 +942,7 @@ fn main() {
             preferences_ui::init(cx);
             themes_ui::reload(cx);
             program_panel::init(cx);
-            pseudocode_panel::init(cx);
+            decompiler_panel::init(cx);
             memory_ui::init(cx);
             types_ui::init(cx);
             reference_ui::init(cx);
@@ -971,7 +971,7 @@ fn main() {
                     _ => serde_json::Value::Null,
                 };
                 panel_handle(
-                    cx.new(|cx| pseudocode_panel::PseudocodePanel::restore(&value, window, cx)),
+                    cx.new(|cx| decompiler_panel::DecompilerPanel::restore(&value, window, cx)),
                 )
             });
             register_panel(cx, "kirin.companion", |build, window, cx| {

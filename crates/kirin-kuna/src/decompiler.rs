@@ -1,11 +1,11 @@
 use crate::{Cancellation, Error, Kuna, Result};
 use kirin_domain::{
     Location,
-    program::Program,
-    pseudocode::{
-        Annotation, CommentSpan, EngineType, LineMapping, OutputLanguage, Pseudocode, Rejection,
-        Variable,
+    decompiler::{
+        Annotation, CommentSpan, DecompilerOutput, EngineType, LineMapping, OutputLanguage,
+        Rejection, Variable,
     },
+    program::Program,
     types::EngineTypes,
 };
 use serde::Deserialize;
@@ -53,12 +53,12 @@ struct EngineToken {
     line: usize,
     col: usize,
     len: usize,
-    kind: kirin_domain::pseudocode::TokenKind,
+    kind: kirin_domain::decompiler::TokenKind,
     text: String,
     address: Option<u64>,
     callee: Option<u64>,
     var: Option<usize>,
-    decl: Option<kirin_domain::pseudocode::Declaration>,
+    decl: Option<kirin_domain::decompiler::Declaration>,
     #[serde(rename = "type")]
     ty: Option<String>,
     field: Option<i64>,
@@ -67,7 +67,7 @@ struct EngineToken {
 
 /// The tokens as byte ranges of `code`, or none at all unless every one reads
 /// its own text there: a map that does not match the text is worse than none.
-fn tokens(code: &str, tokens: Vec<EngineToken>) -> Vec<kirin_domain::pseudocode::Token> {
+fn tokens(code: &str, tokens: Vec<EngineToken>) -> Vec<kirin_domain::decompiler::Token> {
     let starts: Vec<usize> = std::iter::once(0)
         .chain(code.match_indices('\n').map(|(i, _)| i + 1))
         .collect();
@@ -96,7 +96,7 @@ fn tokens(code: &str, tokens: Vec<EngineToken>) -> Vec<kirin_domain::pseudocode:
         if units != token.len || code.get(begin..end) != Some(token.text.as_str()) {
             return Vec::new();
         }
-        out.push(kirin_domain::pseudocode::Token {
+        out.push(kirin_domain::decompiler::Token {
             range: begin..end,
             kind: token.kind,
             address: token.address,
@@ -437,7 +437,7 @@ impl Kuna {
         program: &Program,
         address: u64,
         cancel: &Cancellation,
-    ) -> Result<Pseudocode> {
+    ) -> Result<DecompilerOutput> {
         self.decompile_with_annotations(input, program, address, &[], cancel)
     }
 
@@ -448,7 +448,7 @@ impl Kuna {
         address: u64,
         annotations: &[Annotation],
         cancel: &Cancellation,
-    ) -> Result<Pseudocode> {
+    ) -> Result<DecompilerOutput> {
         self.decompile_in(
             input,
             program,
@@ -472,7 +472,7 @@ impl Kuna {
         annotations: &[Annotation],
         language: Option<OutputLanguage>,
         cancel: &Cancellation,
-    ) -> Result<Pseudocode> {
+    ) -> Result<DecompilerOutput> {
         if !program.analysis_exclusions.is_empty() {
             return Err(Error::Unsupported("Decompiler unavailable while primary memory backing differs from the binary; restore the loader layout first".into()));
         }
@@ -607,7 +607,7 @@ impl Kuna {
                     detail: detail.clone(),
                 }),
         );
-        let result = Pseudocode {
+        let result = DecompilerOutput {
             tokens: tokens(&code, std::mem::take(&mut function.tokens)),
             body: function
                 .ranges
@@ -727,7 +727,7 @@ mod tests {
         let mapped = tokens(&code, std::mem::take(&mut function.tokens));
         let texts: Vec<_> = mapped.iter().map(|t| &code[t.range.clone()]).collect();
         assert_eq!(texts, ["f", "return", "s", "next"], "{code}");
-        assert_eq!(mapped[3].kind, kirin_domain::pseudocode::TokenKind::Field);
+        assert_eq!(mapped[3].kind, kirin_domain::decompiler::TokenKind::Field);
         // One token that does not read its text drops the whole map.
         assert!(tokens(&code, vec![engine_token(1, 4, "g", "funcname")]).is_empty());
     }

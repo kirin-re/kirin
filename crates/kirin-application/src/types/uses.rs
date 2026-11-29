@@ -12,7 +12,7 @@ use super::c;
 use crate::decompile::fields::local_fields;
 use kirin_domain::{
     data::{DataLayout, Scalar},
-    pseudocode::Pseudocode,
+    decompiler::DecompilerOutput,
     types::{Field, Provenance, TypeDef, TypeExpr, TypeId, TypeKind, TypeTable},
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -30,7 +30,7 @@ pub struct Access {
 
 /// The accesses `result` makes through the local printed as `selector`.
 pub fn accesses(
-    result: &Pseudocode,
+    result: &DecompilerOutput,
     selector: &str,
     table: &TypeTable,
     layout: DataLayout,
@@ -106,7 +106,7 @@ pub fn measure(
     request: &crate::decompile::DecompileRequest,
     source: &std::path::Path,
     program: &kirin_domain::program::Program,
-    baseline: &Pseudocode,
+    baseline: &DecompilerOutput,
     selector: &str,
     table: &TypeTable,
 ) -> Result<Vec<Access>, String> {
@@ -115,7 +115,7 @@ pub fn measure(
         program,
         baseline.function.virtual_address,
         &crate::decompile::engine_types(program, table),
-        &[kirin_domain::pseudocode::Annotation::Retype {
+        &[kirin_domain::decompiler::Annotation::Retype {
             selector: selector.to_owned(),
             declaration: "void *".into(),
             advisory: false,
@@ -420,15 +420,15 @@ fn size_of_text(text: &str, table: &TypeTable, layout: DataLayout) -> Option<u64
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kirin_domain::{Location, pseudocode::Variable};
+    use kirin_domain::{Location, decompiler::Variable};
 
     const LP64: DataLayout = DataLayout {
         pointer_bytes: 8,
         big_endian: false,
     };
 
-    fn result(code: &str, variables: Vec<(&str, &str, Option<u64>)>) -> Pseudocode {
-        Pseudocode {
+    fn result(code: &str, variables: Vec<(&str, &str, Option<u64>)>) -> DecompilerOutput {
+        DecompilerOutput {
             tokens: Vec::new(),
             function: Location {
                 image: "test".into(),

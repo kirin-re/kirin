@@ -1,15 +1,15 @@
-//! Clickable pseudocode references backed by syntax and native analysis evidence.
+//! Clickable decompiler references backed by syntax and native analysis evidence.
 use crate::{knowledge::Knowledge, symbols};
 use kirin_domain::{
+    decompiler::DecompilerOutput,
     program::{Program, ReferenceKind},
-    pseudocode::Pseudocode,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-pub use kirin_domain::pseudocode::identifiers::{Reference, Target};
+pub use kirin_domain::decompiler::identifiers::{Reference, Target};
 
 pub fn resolve(
-    result: &Pseudocode,
+    result: &DecompilerOutput,
     program: &Program,
     knowledge: Option<&Knowledge>,
 ) -> Vec<Reference> {
@@ -231,7 +231,7 @@ fn label_address(name: &str) -> Option<u64> {
     u64::from_str_radix(suffix, 16).ok()
 }
 
-fn in_function(result: &Pseudocode, program: &Program, address: u64) -> bool {
+fn in_function(result: &DecompilerOutput, program: &Program, address: u64) -> bool {
     if result.body.is_empty() {
         program
             .function_at(result.function.virtual_address)
@@ -259,12 +259,12 @@ pub(super) fn generated_address(name: &str) -> Option<u64> {
 mod tests {
     use super::*;
     use kirin_domain::{
+        decompiler::{LineMapping, Variable},
         program::MemoryReference,
-        pseudocode::{LineMapping, Variable},
     };
 
-    fn output(program: &Program, code: &str) -> Pseudocode {
-        Pseudocode {
+    fn output(program: &Program, code: &str) -> DecompilerOutput {
+        DecompilerOutput {
             tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),

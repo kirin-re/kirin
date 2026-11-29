@@ -32,7 +32,7 @@ fn fixture() -> Fixture {
 #[test]
 #[ignore = "requires the pinned Kuna executable and an x86-64 C toolchain"]
 fn decompiler_annotations_round_trip_and_report_rejections() {
-    use kirin_domain::pseudocode::Annotation;
+    use kirin_domain::decompiler::Annotation;
     let fixture = fixture();
     let engine = Kuna::discover();
     let cancel = Cancellation::default();
@@ -210,7 +210,7 @@ fn real_binary_has_semantic_calls_cfg_strings_and_mapped_gaps() {
     );
     assert!(analysis.notes.is_empty(), "{:?}", analysis.notes);
     assert!(program.listing().is_ok());
-    let pseudocode = Kuna::discover()
+    let output = Kuna::discover()
         .decompile(
             &analysis.input,
             program,
@@ -218,14 +218,14 @@ fn real_binary_has_semantic_calls_cfg_strings_and_mapped_gaps() {
             &Cancellation::default(),
         )
         .unwrap();
-    assert_eq!(pseudocode.function.virtual_address, helper.start);
-    assert!(pseudocode.code.contains("return"));
-    assert!(!pseudocode.mapped_ranges(helper.start).is_empty());
+    assert_eq!(output.function.virtual_address, helper.start);
+    assert!(output.code.contains("return"));
+    assert!(!output.mapped_ranges(helper.start).is_empty());
     assert!(
-        pseudocode
+        output
             .mappings
             .iter()
-            .all(|m| pseudocode.line_range(m.line).is_some())
+            .all(|m| output.line_range(m.line).is_some())
     );
     std::fs::write(&analysis.input, b"changed input").unwrap();
     assert!(
@@ -492,7 +492,7 @@ fn raw_import_keeps_bytes_when_entry_is_not_decodable() {
 fn user_types_are_accepted_and_name_fields() {
     use kirin_domain::{
         data::{DataLayout, Scalar},
-        pseudocode::Annotation,
+        decompiler::Annotation,
         types::*,
     };
     let unique = std::time::SystemTime::now()

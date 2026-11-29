@@ -20,7 +20,7 @@ From the code and the pinned engine (Kuna 1.1007), with locations:
    nested arrays or records.
 2. **Kuna already accepts types.** Every decompile can take `--assert` directives,
    and Kirin already passes names and comments this way
-   (`kirin-kuna/src/pseudocode.rs`, `check_assertions`). The engine also accepts:
+   (`kirin-kuna/src/decompiler.rs`, `check_assertions`). The engine also accepts:
    - `typedef struct|union|enum …`, including forward declarations,
      self-reference and function-pointer fields;
    - `prototype FUNC decl` for functions, `callproto ADDR decl` for one call,
@@ -411,7 +411,7 @@ Since then (all checked in fakeland with `target/debug/kirin`, under
   (`sidebar_row.rs`).
 
 - T6 levels 2 and 3 (`kirin-application/src/types/uses.rs`,
-  `pseudocode_panel/structure_from_uses.rs`): right-clicking a decompiler local
+  `decompiler_panel/structure_from_uses.rs`): right-clicking a decompiler local
   offers *Create structure from vN's uses*; a local already pointing at a user
   structure offers *Auto fill S from vN's uses* instead. Both decompile the
   function once more with the local typed `void *`, which makes every access a

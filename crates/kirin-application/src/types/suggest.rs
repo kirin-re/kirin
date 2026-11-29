@@ -6,7 +6,7 @@ use super::c;
 use crate::decompile::fields::local_fields;
 use kirin_domain::{
     data::{DataLayout, Scalar},
-    pseudocode::{Pseudocode, Variable},
+    decompiler::{DecompilerOutput, Variable},
     types::{Field, Provenance, TypeDef, TypeExpr, TypeId, TypeKind, TypeTable},
 };
 
@@ -25,7 +25,11 @@ pub struct Suggestion {
 }
 
 /// Records `result` synthesized that no project type already describes.
-pub fn suggestions(result: &Pseudocode, table: &TypeTable, layout: DataLayout) -> Vec<Suggestion> {
+pub fn suggestions(
+    result: &DecompilerOutput,
+    table: &TypeTable,
+    layout: DataLayout,
+) -> Vec<Suggestion> {
     let Some((engine, ids)) = engine_table(result, layout) else {
         return Vec::new();
     };
@@ -83,7 +87,7 @@ pub fn suggestions(result: &Pseudocode, table: &TypeTable, layout: DataLayout) -
 /// Adopting `suggestion` from `baseline`: the identity to create and the
 /// locals to retype, each with its printed selector and new type.
 pub fn adoption(
-    baseline: &Pseudocode,
+    baseline: &DecompilerOutput,
     suggestion: &Suggestion,
     table: &TypeTable,
     layout: DataLayout,
@@ -128,7 +132,7 @@ pub fn adoption(
 
 /// The result's types parsed on their own, and its synthesized records.
 fn engine_table(
-    result: &Pseudocode,
+    result: &DecompilerOutput,
     layout: DataLayout,
 ) -> Option<(TypeTable, Vec<(String, TypeId)>)> {
     let text: String = result
@@ -169,7 +173,7 @@ fn adopted(
     new: TypeId,
     table: &TypeTable,
     name: &str,
-    result: &Pseudocode,
+    result: &DecompilerOutput,
     layout: DataLayout,
 ) -> Option<TypeDef> {
     let def = engine.get(engine_id)?;
@@ -318,10 +322,10 @@ fn contains(outer: &TypeDef, inner: &TypeDef, table: &TypeTable, layout: DataLay
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kirin_domain::{Location, pseudocode::EngineType};
+    use kirin_domain::{Location, decompiler::EngineType};
 
-    fn result(types: Vec<EngineType>, variables: Vec<Variable>) -> Pseudocode {
-        Pseudocode {
+    fn result(types: Vec<EngineType>, variables: Vec<Variable>) -> DecompilerOutput {
+        DecompilerOutput {
             tokens: Vec::new(),
             function: Location {
                 image: "test".into(),

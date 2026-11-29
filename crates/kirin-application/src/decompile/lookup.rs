@@ -7,7 +7,7 @@
 //! that cannot be followed should say why: outside mapped memory, several
 //! places with that name, or no place at all.
 use crate::knowledge::{Knowledge, Property};
-use kirin_domain::{program::Program, pseudocode::Pseudocode};
+use kirin_domain::{decompiler::DecompilerOutput, program::Program};
 use std::{
     collections::{BTreeMap, BTreeSet},
     ops::Range,
@@ -62,7 +62,7 @@ impl Token {
 /// Every identifier and integer literal of `result` that `resolved` does not
 /// already link, other than locals and the function's own name.
 pub fn tokens(
-    result: &Pseudocode,
+    result: &DecompilerOutput,
     program: &Program,
     knowledge: Option<&Knowledge>,
     resolved: &[Reference],
@@ -307,8 +307,8 @@ mod tests {
     use super::*;
     use kirin_domain::program::sample;
 
-    fn result(program: &Program, code: &str) -> Pseudocode {
-        Pseudocode {
+    fn result(program: &Program, code: &str) -> DecompilerOutput {
+        DecompilerOutput {
             tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),

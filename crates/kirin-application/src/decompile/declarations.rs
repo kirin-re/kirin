@@ -10,7 +10,7 @@ use super::fields::LocalField;
 use crate::types::c;
 use kirin_domain::{
     data::DataLayout,
-    pseudocode::Pseudocode,
+    decompiler::DecompilerOutput,
     types::{Signature, TypeExpr, TypeTable},
 };
 use std::ops::Range;
@@ -47,7 +47,7 @@ impl Plan {
 
 /// The editable declarations of a C result: its prototype and every local
 /// declared alone on one line (`long v1;`, not `int a, b;` or `int a = 0;`).
-pub fn regions(result: &Pseudocode) -> Vec<Region> {
+pub fn regions(result: &DecompilerOutput) -> Vec<Region> {
     if result.language != "c" {
         return Vec::new();
     }
@@ -220,7 +220,7 @@ fn normalize(text: &str) -> String {
 
 /// What saving `text` in place of `region` of `result` changes.
 pub fn plan(
-    result: &Pseudocode,
+    result: &DecompilerOutput,
     region: &Region,
     text: &str,
     table: &TypeTable,
@@ -298,7 +298,7 @@ pub fn plan(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kirin_domain::{program::sample, pseudocode::Variable};
+    use kirin_domain::{decompiler::Variable, program::sample};
 
     const LP64: DataLayout = DataLayout {
         pointer_bytes: 8,
@@ -318,8 +318,8 @@ mod tests {
         }
     }
 
-    fn result() -> Pseudocode {
-        Pseudocode {
+    fn result() -> DecompilerOutput {
+        DecompilerOutput {
             tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),
@@ -342,7 +342,7 @@ mod tests {
         }
     }
 
-    fn edit(result: &Pseudocode, region: &Region, text: &str) -> Result<Plan, String> {
+    fn edit(result: &DecompilerOutput, region: &Region, text: &str) -> Result<Plan, String> {
         plan(result, region, text, &TypeTable::default(), LP64)
     }
 

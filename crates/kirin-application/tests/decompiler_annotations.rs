@@ -1,4 +1,4 @@
-//! End-to-end project knowledge → Kuna → displayed pseudocode.
+//! End-to-end project knowledge → Kuna → displayed decompiler output.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_application::{decompile::DecompileRequest, knowledge::Knowledge};
 use kirin_kuna::{Cancellation, Kuna};
@@ -355,7 +355,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
     assert_eq!(output.display.comments.len(), 2);
     assert_eq!(
         output.display.comments[0].kind,
-        kirin_domain::pseudocode::CommentKind::Function
+        kirin_domain::decompiler::CommentKind::Function
     );
     let mapped = output
         .display

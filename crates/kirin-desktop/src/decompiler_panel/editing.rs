@@ -14,7 +14,7 @@ pub(super) struct EditState {
     pub draft: Draft,
     pub occurrences: Vec<std::ops::Range<usize>>,
     target: EditTarget,
-    baseline: Pseudocode,
+    baseline: DecompilerOutput,
     context: kirin_application::context::ProgramContext,
     knowledge: Arc<Knowledge>,
     source: PathBuf,
@@ -22,7 +22,7 @@ pub(super) struct EditState {
 
 #[derive(Clone)]
 struct LocalCommentTarget {
-    variable: kirin_domain::pseudocode::Variable,
+    variable: kirin_domain::decompiler::Variable,
     selector: String,
 }
 
@@ -31,14 +31,14 @@ enum EditTarget {
     /// A prototype or local declaration, edited as text.
     Declaration {
         region: Region,
-        display: Box<Pseudocode>,
+        display: Box<DecompilerOutput>,
     },
     Function,
     Symbol {
         address: u64,
     },
     Local {
-        variable: kirin_domain::pseudocode::Variable,
+        variable: kirin_domain::decompiler::Variable,
         selector: String,
     },
     /// A field of a user structure, named by a member expression.
@@ -47,7 +47,7 @@ enum EditTarget {
         index: usize,
         /// The type's name when the draft began, for the draft's title.
         owner_name: String,
-        display: Box<Pseudocode>,
+        display: Box<DecompilerOutput>,
     },
     Comment {
         address: u64,
@@ -77,7 +77,7 @@ impl EditState {
     }
 }
 
-impl PseudocodePanel {
+impl DecompilerPanel {
     pub(super) fn guard_draft_deletion(
         &self,
         backward: bool,
@@ -348,7 +348,7 @@ impl PseudocodePanel {
             // Escaped delimiter text remains editable through the program comment
             // editor until a raw-text overlay can preserve its original spelling.
             let local_comment =
-                if let kirin_domain::pseudocode::CommentKind::Local { selector } = &comment.kind {
+                if let kirin_domain::decompiler::CommentKind::Local { selector } = &comment.kind {
                     let Ok(records) = knowledge.local_comments(&baseline.function) else {
                         return false;
                     };
@@ -369,7 +369,7 @@ impl PseudocodePanel {
                 } else {
                     if knowledge.value(
                         &context.program.location(comment.address),
-                        if comment.kind == kirin_domain::pseudocode::CommentKind::Function {
+                        if comment.kind == kirin_domain::decompiler::CommentKind::Function {
                             kirin_application::knowledge::Property::FunctionComment
                         } else {
                             kirin_application::knowledge::Property::Comment
@@ -385,7 +385,7 @@ impl PseudocodePanel {
                 introduced: false,
                 delimited: range != comment.range,
                 local: local_comment,
-                function: comment.kind == kirin_domain::pseudocode::CommentKind::Function,
+                function: comment.kind == kirin_domain::decompiler::CommentKind::Function,
             }
         } else if let Some(region) = region.clone() {
             EditTarget::Declaration {
@@ -618,13 +618,13 @@ impl PseudocodePanel {
         let comment_kind = match &target {
             EditTarget::Comment {
                 local: Some(local), ..
-            } => kirin_domain::pseudocode::CommentKind::Local {
+            } => kirin_domain::decompiler::CommentKind::Local {
                 selector: local.selector.clone(),
             },
             EditTarget::Comment { function: true, .. } => {
-                kirin_domain::pseudocode::CommentKind::Function
+                kirin_domain::decompiler::CommentKind::Function
             }
-            _ => kirin_domain::pseudocode::CommentKind::Statement,
+            _ => kirin_domain::decompiler::CommentKind::Statement,
         };
         let name = if matches!(
             target,

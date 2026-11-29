@@ -713,7 +713,7 @@ section lists what landed. These findings came from fakeland checks against
   maximizes windows, so sizes were checked by floating them.
 - **Type completion in decompiler drafts (2026-11-27).** Typing a type in a
   declaration draft (the prototype or `long v1`) opens the editor's completion
-  menu with built-in and project types (`pseudocode_panel/type_completion.rs`,
+  menu with built-in and project types (`decompiler_panel/type_completion.rs`,
   a `CompletionProvider` reading a scope the panel keeps current, never the
   panel itself). Enter and Escape go to the menu while it is open, so the
   first Enter inserts and the next commits. Checked: `long v1` → `u` → u64 →

@@ -3,9 +3,9 @@
 //! Rust; choosing one here is a project assertion, undone like any other.
 use super::*;
 use crate::knowledge_ui;
-use kirin_domain::pseudocode::OutputLanguage;
+use kirin_domain::decompiler::OutputLanguage;
 
-impl PseudocodePanel {
+impl DecompilerPanel {
     pub(super) fn language_menu(&self, current: bool, cx: &App) -> AnyElement {
         let target = self
             .state

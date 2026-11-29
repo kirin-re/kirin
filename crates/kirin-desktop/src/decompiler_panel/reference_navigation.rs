@@ -24,7 +24,7 @@ fn control_only(modifiers: Modifiers) -> bool {
     modifiers.control && !modifiers.alt && !modifiers.shift && !modifiers.platform
 }
 
-impl PseudocodePanel {
+impl DecompilerPanel {
     /// The link under `position`, or failing that, a token there that a
     /// Ctrl+click cannot follow.
     fn reference_at(

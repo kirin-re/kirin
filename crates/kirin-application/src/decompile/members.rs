@@ -10,7 +10,7 @@
 use crate::types::c;
 use kirin_domain::{
     data::DataLayout,
-    pseudocode::Pseudocode,
+    decompiler::DecompilerOutput,
     types::{TypeExpr, TypeId, TypeKind, TypeTable},
 };
 use std::{collections::BTreeMap, ops::Range};
@@ -28,8 +28,8 @@ pub struct Member {
 /// Every member name of a result that names a field of a user type: from the
 /// engine's token map when it gave one (any output language), else from the
 /// C text.
-pub fn members(result: &Pseudocode, table: &TypeTable, layout: DataLayout) -> Vec<Member> {
-    use kirin_domain::pseudocode::TokenKind;
+pub fn members(result: &DecompilerOutput, table: &TypeTable, layout: DataLayout) -> Vec<Member> {
+    use kirin_domain::decompiler::TokenKind;
     if table.is_empty() {
         return Vec::new();
     }
@@ -56,7 +56,7 @@ pub fn members(result: &Pseudocode, table: &TypeTable, layout: DataLayout) -> Ve
 }
 
 /// Members found from the C text: the base expression's type, as declared.
-fn from_text(result: &Pseudocode, table: &TypeTable, layout: DataLayout) -> Vec<Member> {
+fn from_text(result: &DecompilerOutput, table: &TypeTable, layout: DataLayout) -> Vec<Member> {
     if result.language != "c" {
         return Vec::new();
     }
@@ -98,8 +98,8 @@ fn from_text(result: &Pseudocode, table: &TypeTable, layout: DataLayout) -> Vec<
 /// Field tokens name their owner as the engine spells it and the field's
 /// offset (a union's member position): the type of that name, followed
 /// through typedefs, and its field there.
-fn from_tokens(result: &Pseudocode, table: &TypeTable) -> Vec<Member> {
-    use kirin_domain::pseudocode::TokenKind;
+fn from_tokens(result: &DecompilerOutput, table: &TypeTable) -> Vec<Member> {
+    use kirin_domain::decompiler::TokenKind;
     let owner = |name: &str| {
         let mut id = table.by_name(name)?;
         for _ in 0..8 {
@@ -399,8 +399,8 @@ mod tests {
         table
     }
 
-    fn result(code: &str) -> Pseudocode {
-        Pseudocode {
+    fn result(code: &str) -> DecompilerOutput {
+        DecompilerOutput {
             tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),

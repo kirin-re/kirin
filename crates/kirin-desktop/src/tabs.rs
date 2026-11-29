@@ -42,7 +42,7 @@ pub fn label(panel: &std::sync::Arc<dyn BasePanelView>, cx: &App) -> SharedStrin
     }
     if let Ok(decompiler) = view
         .clone()
-        .downcast::<crate::pseudocode_panel::PseudocodePanel>()
+        .downcast::<crate::decompiler_panel::DecompilerPanel>()
     {
         return decompiler.read(cx).tab_label().into();
     }

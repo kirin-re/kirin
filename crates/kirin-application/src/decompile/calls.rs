@@ -1,7 +1,7 @@
 //! Call labels require output-language syntax and a native direct-call target.
 use kirin_domain::{
+    decompiler::DecompilerOutput,
     program::{Program, ReferenceKind},
-    pseudocode::Pseudocode,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -15,7 +15,7 @@ pub(super) struct Resolved {
 }
 
 pub(super) fn resolve(
-    result: &Pseudocode,
+    result: &DecompilerOutput,
     program: &Program,
     known_name: impl Fn(u64) -> Option<String>,
 ) -> Resolved {
@@ -111,10 +111,10 @@ pub(super) fn resolve(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kirin_domain::pseudocode::LineMapping;
+    use kirin_domain::decompiler::LineMapping;
 
-    fn output(program: &Program, code: &str) -> Pseudocode {
-        Pseudocode {
+    fn output(program: &Program, code: &str) -> DecompilerOutput {
+        DecompilerOutput {
             tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),

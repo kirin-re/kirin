@@ -1,6 +1,6 @@
 //! User comments on locals, independent of generated register/storage metadata.
 use super::*;
-use kirin_domain::pseudocode::{Pseudocode, Variable};
+use kirin_domain::decompiler::{DecompilerOutput, Variable};
 use serde::{Deserialize, Serialize};
 
 const PREFIX: &str = "annotation.local-comment.";
@@ -17,7 +17,7 @@ pub struct LocalComment {
 impl LocalComment {
     /// Resolve only against the unannotated inventory. Printed names and lines
     /// can change after applying the user's other annotations.
-    pub fn resolve(&self, baseline: &Pseudocode) -> Option<usize> {
+    pub fn resolve(&self, baseline: &DecompilerOutput) -> Option<usize> {
         if self.engine != kirin_kuna::TESTED_VERSION {
             return None;
         }
@@ -63,7 +63,7 @@ impl Knowledge {
         &self,
         expected_revision: u64,
         program: &Program,
-        baseline: &Pseudocode,
+        baseline: &DecompilerOutput,
         variable: &Variable,
         selector: &str,
         text: &str,
@@ -159,7 +159,7 @@ mod tests {
             line_numbers: vec![2],
             addresses: vec![0x1001],
         };
-        let baseline = Pseudocode {
+        let baseline = DecompilerOutput {
             tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),

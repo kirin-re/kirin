@@ -1,11 +1,11 @@
 //! Local labels are presentation edits over resolved variable identities.
 use super::{fields, labels, symbols};
 use crate::knowledge::Knowledge;
-use kirin_domain::{program::Program, pseudocode::Pseudocode};
+use kirin_domain::{decompiler::DecompilerOutput, program::Program};
 
 pub(super) fn apply(
-    result: &mut Pseudocode,
-    baseline: &Pseudocode,
+    result: &mut DecompilerOutput,
+    baseline: &DecompilerOutput,
     program: &Program,
     knowledge: &Knowledge,
     proposed: Option<(&str, &str)>,
@@ -178,7 +178,7 @@ mod tests {
     #[test]
     fn language_specific_selector_changes_keep_the_same_durable_variable_record() {
         let program = kirin_domain::program::sample();
-        let baseline = Pseudocode {
+        let baseline = DecompilerOutput {
             tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),
@@ -187,7 +187,7 @@ mod tests {
             name: "main".into(),
             language: "c".into(),
             code: "long main(long a0) { return a0; }".into(),
-            variables: vec![kirin_domain::pseudocode::Variable {
+            variables: vec![kirin_domain::decompiler::Variable {
                 ty: None,
                 name: "param_1".into(),
                 kind: "arg".into(),
@@ -279,7 +279,7 @@ mod tests {
             let response: serde_json::Value = serde_json::from_str(json).unwrap();
             let function = &response["functions"][0];
             let program = kirin_domain::program::sample();
-            let baseline = Pseudocode {
+            let baseline = DecompilerOutput {
                 tokens: Vec::new(),
                 rejected: Vec::new(),
                 types: Vec::new(),

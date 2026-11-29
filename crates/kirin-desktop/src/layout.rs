@@ -76,7 +76,7 @@ impl Workspace {
         }
         if decompiler.is_none() {
             let panel = panel_handle(cx.new(|cx| {
-                pseudocode_panel::PseudocodePanel::new(
+                decompiler_panel::DecompilerPanel::new(
                     kirin_application::navigation::Binding::FollowActive,
                     window,
                     cx,

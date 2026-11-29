@@ -1,6 +1,6 @@
 //! Editable external identifiers resolved to native addresses, never by spelling alone.
 use crate::knowledge::{Knowledge, Property};
-use kirin_domain::{program::Program, pseudocode::Pseudocode};
+use kirin_domain::{decompiler::DecompilerOutput, program::Program};
 use std::ops::Range;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -9,7 +9,7 @@ pub struct Field {
     pub address: u64,
 }
 
-pub fn fields(result: &Pseudocode, program: &Program, knowledge: &Knowledge) -> Vec<Field> {
+pub fn fields(result: &DecompilerOutput, program: &Program, knowledge: &Knowledge) -> Vec<Field> {
     super::references::resolve(result, program, Some(knowledge))
         .into_iter()
         .filter_map(|reference| match reference.target {
@@ -23,7 +23,7 @@ pub fn fields(result: &Pseudocode, program: &Program, knowledge: &Knowledge) -> 
 }
 
 pub(super) fn validate_local_reference_collisions(
-    result: &Pseudocode,
+    result: &DecompilerOutput,
     program: &Program,
     knowledge: &Knowledge,
     name: &str,
@@ -44,7 +44,7 @@ pub(super) fn validate_local_reference_collisions(
 }
 
 fn bindings(
-    result: &Pseudocode,
+    result: &DecompilerOutput,
     program: &Program,
     knowledge: &Knowledge,
 ) -> std::collections::BTreeSet<String> {
@@ -57,7 +57,7 @@ fn bindings(
 }
 
 pub(super) fn validate(
-    result: &Pseudocode,
+    result: &DecompilerOutput,
     program: &Program,
     knowledge: &Knowledge,
     address: u64,
@@ -71,7 +71,7 @@ pub(super) fn validate(
 }
 
 fn validate_fields(
-    result: &Pseudocode,
+    result: &DecompilerOutput,
     program: &Program,
     knowledge: &Knowledge,
     address: u64,
@@ -104,7 +104,7 @@ fn validate_fields(
 }
 
 pub(super) fn apply(
-    result: &mut Pseudocode,
+    result: &mut DecompilerOutput,
     program: &Program,
     knowledge: &Knowledge,
     proposed: Option<(u64, &str)>,
@@ -185,7 +185,11 @@ pub(super) fn apply(
 /// (`dat_7ee0`), when analysis gave it a real name: an import's slot reads
 /// as `__imp_write`, as the listing shows it. Kirin's own placeholders
 /// (`dat_…`, `str_…`) are not names.
-fn derived_label<'a>(result: &Pseudocode, program: &'a Program, field: &Field) -> Option<&'a str> {
+fn derived_label<'a>(
+    result: &DecompilerOutput,
+    program: &'a Program,
+    field: &Field,
+) -> Option<&'a str> {
     super::references::generated_address(&result.code[field.range.clone()])?;
     let index = program
         .data
@@ -208,8 +212,8 @@ fn derived_label<'a>(result: &Pseudocode, program: &'a Program, field: &Field) -
 mod tests {
     use super::*;
     use kirin_domain::{
+        decompiler::{CommentKind, CommentSpan, LineMapping},
         program::{MemoryReference, ReferenceKind},
-        pseudocode::{CommentKind, CommentSpan, LineMapping},
     };
 
     #[test]
@@ -236,7 +240,7 @@ mod tests {
         let knowledge = Knowledge::load_at(&program, None, path.clone()).unwrap();
         let code = "long main(long count) {\nreturn helper() + dat_2000; /* note */\n}";
         let start = code.find("note").unwrap();
-        let baseline = Pseudocode {
+        let baseline = DecompilerOutput {
             tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),

@@ -1,7 +1,7 @@
 //! Function-scoped names with evidence from the unannotated decompiler result.
 //! An unresolved record remains durable and is never rebound by spelling alone.
 use super::*;
-use kirin_domain::pseudocode::{Pseudocode, Variable};
+use kirin_domain::decompiler::{DecompilerOutput, Variable};
 use serde::{Deserialize, Serialize};
 
 const PREFIX: &str = "annotation.local-name.";
@@ -65,7 +65,10 @@ impl Knowledge {
     }
 
     /// Resolve against a fresh, unannotated result, before applying any renames.
-    pub fn resolve_local_names(&self, baseline: &Pseudocode) -> Result<ResolvedNames, String> {
+    pub fn resolve_local_names(
+        &self,
+        baseline: &DecompilerOutput,
+    ) -> Result<ResolvedNames, String> {
         let mut result = ResolvedNames::default();
         for record in self.local_names(&baseline.function)? {
             let matches = baseline
@@ -86,7 +89,7 @@ impl Knowledge {
     /// asking the engine to regenerate output or committing a project edit.
     pub fn validate_local_name(
         &self,
-        baseline: &Pseudocode,
+        baseline: &DecompilerOutput,
         variable: &Variable,
         selector: &str,
         name: &str,
@@ -145,7 +148,7 @@ impl Knowledge {
         &self,
         expected_revision: u64,
         program: &Program,
-        baseline: &Pseudocode,
+        baseline: &DecompilerOutput,
         variable: &Variable,
         selector: &str,
         name: &str,
@@ -158,7 +161,7 @@ impl Knowledge {
     pub(super) fn local_name_change(
         &self,
         program: &Program,
-        baseline: &Pseudocode,
+        baseline: &DecompilerOutput,
         variable: &Variable,
         selector: &str,
         name: &str,
@@ -263,7 +266,7 @@ mod tests {
             line_numbers: vec![3],
             addresses: vec![0x1000 + index],
         };
-        let baseline = Pseudocode {
+        let baseline = DecompilerOutput {
             tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),
@@ -393,7 +396,7 @@ mod tests {
             line_numbers: vec![3],
             addresses: vec![0x1001],
         };
-        let baseline = Pseudocode {
+        let baseline = DecompilerOutput {
             tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),

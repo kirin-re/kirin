@@ -11,7 +11,7 @@ pub mod members;
 pub mod references;
 pub mod symbols;
 mod syntax;
-use kirin_domain::{program::Program, pseudocode::Pseudocode};
+use kirin_domain::{decompiler::DecompilerOutput, program::Program};
 use std::path::Path;
 
 /// A decompilation's prototype: the text before the body's opening brace,
@@ -101,52 +101,52 @@ mod signature_tests {
 
 pub struct Decompilation {
     /// Immutable result before user assertions, used to reconcile local identity.
-    pub baseline: Pseudocode,
-    pub display: Pseudocode,
+    pub baseline: DecompilerOutput,
+    pub display: DecompilerOutput,
 }
 
 pub struct DeclarationEdit<'a> {
     /// The unannotated result the declaration's variables come from.
-    pub baseline: &'a Pseudocode,
+    pub baseline: &'a DecompilerOutput,
     /// The result the region and its text were taken from.
-    pub display: &'a Pseudocode,
+    pub display: &'a DecompilerOutput,
     pub region: &'a declarations::Region,
     /// The region's edited text.
     pub text: &'a str,
 }
 
 pub struct LocalRename<'a> {
-    pub baseline: &'a Pseudocode,
-    pub variable: &'a kirin_domain::pseudocode::Variable,
+    pub baseline: &'a DecompilerOutput,
+    pub variable: &'a kirin_domain::decompiler::Variable,
     pub selector: &'a str,
     pub name: &'a str,
 }
 
 pub struct LocalCommentEdit<'a> {
-    pub baseline: &'a Pseudocode,
-    pub variable: &'a kirin_domain::pseudocode::Variable,
+    pub baseline: &'a DecompilerOutput,
+    pub variable: &'a kirin_domain::decompiler::Variable,
     pub selector: &'a str,
     pub text: &'a str,
 }
 
 pub struct SymbolRename<'a> {
-    pub baseline: &'a Pseudocode,
+    pub baseline: &'a DecompilerOutput,
     pub address: u64,
     pub name: &'a str,
 }
 
 /// A structure member renamed where the decompiler reads it.
 pub struct MemberRename<'a> {
-    pub baseline: &'a Pseudocode,
+    pub baseline: &'a DecompilerOutput,
     /// The result as shown, kept should the engine fail after the save.
-    pub display: &'a Pseudocode,
+    pub display: &'a DecompilerOutput,
     pub owner: kirin_domain::types::TypeId,
     pub index: usize,
     pub name: &'a str,
 }
 
 pub struct CommentEdit<'a> {
-    pub baseline: &'a Pseudocode,
+    pub baseline: &'a DecompilerOutput,
     pub address: u64,
     pub text: &'a str,
 }
@@ -181,7 +181,7 @@ pub fn inputs(program: &Program, function: u64) -> Option<Inputs> {
 }
 
 /// Carries a result to `revision` of a program with the same [`inputs`].
-pub fn rebase(result: &mut Pseudocode, revision: u64) {
+pub fn rebase(result: &mut DecompilerOutput, revision: u64) {
     result.revision = revision;
 }
 
@@ -189,11 +189,11 @@ pub fn rebase(result: &mut Pseudocode, revision: u64) {
 pub struct DecompileRequest {
     cancellation: kirin_kuna::Cancellation,
     /// The output language; none lets the engine follow the binary.
-    language: Option<kirin_domain::pseudocode::OutputLanguage>,
+    language: Option<kirin_domain::decompiler::OutputLanguage>,
 }
 impl DecompileRequest {
     /// The same request (sharing its cancellation) in `language`.
-    pub fn in_language(&self, language: Option<kirin_domain::pseudocode::OutputLanguage>) -> Self {
+    pub fn in_language(&self, language: Option<kirin_domain::decompiler::OutputLanguage>) -> Self {
         Self {
             cancellation: self.cancellation.clone(),
             language,
@@ -201,8 +201,8 @@ impl DecompileRequest {
     }
     /// The same request in the language `result` was printed in, so an edit
     /// re-runs in the language the user is reading.
-    pub fn like(&self, result: &Pseudocode) -> Self {
-        self.in_language(kirin_domain::pseudocode::OutputLanguage::parse(
+    pub fn like(&self, result: &DecompilerOutput) -> Self {
+        self.in_language(kirin_domain::decompiler::OutputLanguage::parse(
             &result.language,
         ))
     }
@@ -335,7 +335,7 @@ impl DecompileRequest {
         source: &Path,
         program: &Program,
         knowledge: &crate::knowledge::Knowledge,
-        baseline: &Pseudocode,
+        baseline: &DecompilerOutput,
         text: &str,
     ) -> Result<(crate::knowledge::Knowledge, Decompilation), String> {
         if baseline.function.image != program.image
@@ -376,7 +376,7 @@ impl DecompileRequest {
         source: &Path,
         program: &Program,
         knowledge: &crate::knowledge::Knowledge,
-        baseline: &Pseudocode,
+        baseline: &DecompilerOutput,
         name: &str,
     ) -> Result<(crate::knowledge::Knowledge, Decompilation), String> {
         if baseline.function.image != program.image
@@ -432,7 +432,7 @@ impl DecompileRequest {
         knowledge: &crate::knowledge::Knowledge,
         edit: CommentEdit<'_>,
     ) -> Result<(crate::knowledge::Knowledge, Decompilation), String> {
-        use kirin_domain::pseudocode::Annotation;
+        use kirin_domain::decompiler::Annotation;
         if edit.baseline.function.image != program.image
             || edit.baseline.function.address_space != program.address_space
             || edit.baseline.revision != program.revision
@@ -688,7 +688,7 @@ impl DecompileRequest {
         source: &Path,
         program: &Program,
         function: u64,
-    ) -> Result<Pseudocode, String> {
+    ) -> Result<DecompilerOutput, String> {
         // What the engine makes of the function with the debug info alone.
         let (annotations, notes) = debug_baseline(program, function);
         let types = if program.debug.from_kirin() {
@@ -710,8 +710,8 @@ impl DecompileRequest {
         program: &Program,
         function: u64,
         types: &kirin_domain::types::EngineTypes,
-        annotations: &[kirin_domain::pseudocode::Annotation],
-    ) -> Result<Pseudocode, String> {
+        annotations: &[kirin_domain::decompiler::Annotation],
+    ) -> Result<DecompilerOutput, String> {
         let mut result = kirin_kuna::Kuna::discover()
             .decompile_in(
                 source,
@@ -873,8 +873,8 @@ fn unclassified_warning(
 }
 
 fn apply_local_labels(
-    result: &mut Pseudocode,
-    baseline: &Pseudocode,
+    result: &mut DecompilerOutput,
+    baseline: &DecompilerOutput,
     program: &Program,
     knowledge: &crate::knowledge::Knowledge,
 ) {
@@ -886,8 +886,8 @@ fn apply_local_labels(
 }
 
 fn local_comments(
-    result: &mut Pseudocode,
-    baseline: &Pseudocode,
+    result: &mut DecompilerOutput,
+    baseline: &DecompilerOutput,
     knowledge: &crate::knowledge::Knowledge,
 ) {
     if let Err(error) = comments::apply_locals(result, baseline, knowledge) {
@@ -898,7 +898,7 @@ fn local_comments(
 }
 
 fn function_comment(
-    result: &mut Pseudocode,
+    result: &mut DecompilerOutput,
     knowledge: &crate::knowledge::Knowledge,
     proposed: Option<&str>,
 ) {
@@ -915,10 +915,10 @@ fn function_comment(
 fn prepare_annotations(
     program: &Program,
     knowledge: &crate::knowledge::Knowledge,
-    baseline: &Pseudocode,
-) -> Result<(Vec<kirin_domain::pseudocode::Annotation>, Vec<String>), String> {
+    baseline: &DecompilerOutput,
+) -> Result<(Vec<kirin_domain::decompiler::Annotation>, Vec<String>), String> {
     use crate::knowledge::Property;
-    use kirin_domain::pseudocode::Annotation;
+    use kirin_domain::decompiler::Annotation;
     let resolved = knowledge.resolve_local_names(baseline)?;
     let mut annotations = Vec::new();
     let mut warnings: Vec<_> = resolved.unresolved.iter().map(|name| {
@@ -962,11 +962,11 @@ fn prepare_annotations(
 fn type_annotations(
     program: &Program,
     knowledge: &crate::knowledge::Knowledge,
-    baseline: &Pseudocode,
-) -> (Vec<kirin_domain::pseudocode::Annotation>, Vec<String>) {
+    baseline: &DecompilerOutput,
+) -> (Vec<kirin_domain::decompiler::Annotation>, Vec<String>) {
     use kirin_domain::{
         data::DataType,
-        pseudocode::{Annotation, identifiers::Target},
+        decompiler::{Annotation, identifiers::Target},
         types::Spelling,
     };
     // The project's table, not the program's: a type edit reaches the
@@ -1184,7 +1184,7 @@ fn type_annotations(
 fn debug_baseline(
     program: &Program,
     function: u64,
-) -> (Vec<kirin_domain::pseudocode::Annotation>, Vec<String>) {
+) -> (Vec<kirin_domain::decompiler::Annotation>, Vec<String>) {
     if !program.debug.from_kirin() {
         return (Vec::new(), Vec::new());
     }
@@ -1263,8 +1263,8 @@ fn display_types(
 /// alone at its stack offset among the engine's locals and the debug info's.
 fn debug_local<'a>(
     locals: &'a [kirin_domain::types::DebugLocal],
-    output: &Pseudocode,
-    variable: &kirin_domain::pseudocode::Variable,
+    output: &DecompilerOutput,
+    variable: &kirin_domain::decompiler::Variable,
 ) -> Option<&'a kirin_domain::types::DebugLocal> {
     let offset = variable.stack_offset?;
     if variable.arg_index.is_some()
@@ -1342,11 +1342,11 @@ fn debug_directives(
     taken: impl Fn(u64) -> bool,
     label: impl Fn(u64) -> Option<String>,
 ) -> (
-    Vec<kirin_domain::pseudocode::Annotation>,
+    Vec<kirin_domain::decompiler::Annotation>,
     Vec<kirin_domain::types::TypeId>,
 ) {
     use kirin_domain::{
-        pseudocode::Annotation,
+        decompiler::Annotation,
         types::{Spelling, TypeExpr},
     };
     let debug = &program.debug;
@@ -1470,7 +1470,7 @@ fn debug_directives(
 /// Convert line mappings to one address selection, including the final instruction's bytes.
 /// Sparse mappings retain separate ranges; unrelated intervening code is excluded.
 pub fn selection_for_text(
-    result: &Pseudocode,
+    result: &DecompilerOutput,
     program: &Program,
     text: std::ops::Range<usize>,
 ) -> Option<kirin_domain::Selection> {
@@ -1551,7 +1551,7 @@ fn explain_engine_error(error: &str, program: &Program, function: u64) -> String
 pub fn function_for_address(
     program: &Program,
     address: u64,
-    preferred: Option<&Pseudocode>,
+    preferred: Option<&DecompilerOutput>,
     from_preferred: bool,
 ) -> Option<u64> {
     let ordinary = program.function_at(address).map(|function| function.start);
@@ -1617,7 +1617,7 @@ mod selection_tests {
             f
         })
         .collect();
-        let mut output = Pseudocode {
+        let mut output = DecompilerOutput {
             tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),
@@ -1730,7 +1730,7 @@ mod selection_tests {
     #[test]
     fn comments_apply_only_to_mapped_statements_in_the_selected_function() {
         use crate::knowledge::{Knowledge, Property};
-        use kirin_domain::pseudocode::Annotation;
+        use kirin_domain::decompiler::Annotation;
         let program = sample();
         let path = std::env::temp_dir().join(format!(
             "kirin-comment-plan-{}-{}.kirin",
@@ -1756,7 +1756,7 @@ mod selection_tests {
                 )
                 .unwrap();
         }
-        let baseline = Pseudocode {
+        let baseline = DecompilerOutput {
             tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),
@@ -1802,13 +1802,13 @@ mod selection_tests {
     }
     use kirin_domain::{
         Selection,
+        decompiler::{DecompilerOutput, LineMapping},
         program::sample,
-        pseudocode::{LineMapping, Pseudocode},
     };
     #[test]
     fn mapped_text_spans_include_complete_instructions_and_reject_stale_sources() {
         let program = sample();
-        let mut code = Pseudocode {
+        let mut code = DecompilerOutput {
             tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),

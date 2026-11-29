@@ -22,12 +22,12 @@ pub(super) struct EditSignature {
     generation: u64,
 }
 
-impl PseudocodePanel {
+impl DecompilerPanel {
     /// The local printed at `offset`, as the unannotated result knows it.
     pub(super) fn local_at(
         &self,
         offset: usize,
-    ) -> Option<(kirin_domain::pseudocode::Variable, String)> {
+    ) -> Option<(kirin_domain::decompiler::Variable, String)> {
         if !self.is_current()
             || self.saving
             || self.edit_state.is_some()

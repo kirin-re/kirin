@@ -19,12 +19,12 @@ pub(super) struct AutoFill {
     pub(super) generation: u64,
 }
 
-impl PseudocodePanel {
+impl DecompilerPanel {
     /// The user structure a local points at, from its saved type or the
     /// saved signature's parameter.
     pub(super) fn pointed_structure(
         &self,
-        variable: &kirin_domain::pseudocode::Variable,
+        variable: &kirin_domain::decompiler::Variable,
         cx: &App,
     ) -> Option<(TypeId, String)> {
         let context = self.state.retained.as_ref()?;

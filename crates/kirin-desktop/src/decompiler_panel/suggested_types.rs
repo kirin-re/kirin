@@ -10,7 +10,7 @@ pub(super) struct Cache {
     suggestions: Vec<Suggestion>,
 }
 
-impl PseudocodePanel {
+impl DecompilerPanel {
     pub(super) fn suggestions(&mut self, cx: &App) -> Vec<Suggestion> {
         let (Some(baseline), Some(context)) = (&self.baseline, &self.state.retained) else {
             return Vec::new();

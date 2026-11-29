@@ -1,5 +1,5 @@
 //! Output-language parsing is separate from symbol identity and project labels.
-use kirin_domain::pseudocode::Pseudocode;
+use kirin_domain::decompiler::DecompilerOutput;
 use std::ops::Range;
 
 /// A static reference path, excluding calls/indexing/dereferences as receivers.
@@ -27,7 +27,7 @@ pub(super) fn reference_root<'a>(
 }
 
 pub(super) fn parse<'a>(
-    result: &Pseudocode,
+    result: &DecompilerOutput,
     names: impl IntoIterator<Item = &'a str>,
 ) -> Result<tree_sitter::Tree, &'static str> {
     let language = match result.language.as_str() {
@@ -63,9 +63,9 @@ pub(super) fn parse<'a>(
     };
     let tree = parser
         .parse(&source, None)
-        .ok_or("Could not parse pseudocode")?;
+        .ok_or("Could not parse the decompiler output")?;
     if tree.root_node().has_error() {
-        return Err("Pseudocode syntax is unresolved");
+        return Err("DecompilerOutput syntax is unresolved");
     }
     Ok(tree)
 }
@@ -131,7 +131,7 @@ pub(super) fn project_c_names<'a>(code: &str, names: impl IntoIterator<Item = &'
 }
 
 pub(super) fn function<'a>(
-    result: &Pseudocode,
+    result: &DecompilerOutput,
     tree: &'a tree_sitter::Tree,
 ) -> Result<tree_sitter::Node<'a>, &'static str> {
     let kind = match result.language.as_str() {
@@ -153,7 +153,7 @@ pub(super) fn function<'a>(
 }
 
 pub(super) fn declaration(
-    result: &Pseudocode,
+    result: &DecompilerOutput,
     tree: &tree_sitter::Tree,
 ) -> Result<Range<usize>, &'static str> {
     let function = function(result, tree)?;
@@ -221,7 +221,7 @@ fn binding_names<'a>(language: &str, node: tree_sitter::Node<'a>) -> Vec<tree_si
 }
 
 pub(super) fn parameters<'a>(
-    result: &Pseudocode,
+    result: &DecompilerOutput,
     function: tree_sitter::Node<'a>,
 ) -> Result<Vec<Option<tree_sitter::Node<'a>>>, &'static str> {
     let mut declarator = function;
@@ -261,7 +261,7 @@ pub(super) fn parameters<'a>(
 }
 
 pub(super) fn locals<'a>(
-    result: &Pseudocode,
+    result: &DecompilerOutput,
     node: tree_sitter::Node<'a>,
 ) -> Vec<tree_sitter::Node<'a>> {
     if matches!(node.kind(), "parameter" | "parameter_declaration") {
@@ -271,7 +271,7 @@ pub(super) fn locals<'a>(
 }
 
 pub(super) fn bindings(
-    result: &Pseudocode,
+    result: &DecompilerOutput,
     tree: &tree_sitter::Tree,
 ) -> std::collections::BTreeSet<String> {
     let mut bindings = std::collections::BTreeSet::new();
@@ -328,7 +328,7 @@ mod tests {
             let response: serde_json::Value = serde_json::from_str(json).unwrap();
             let function = &response["functions"][0];
             let program = kirin_domain::program::sample();
-            let mut result = Pseudocode {
+            let mut result = DecompilerOutput {
                 tokens: Vec::new(),
                 rejected: Vec::new(),
                 types: Vec::new(),

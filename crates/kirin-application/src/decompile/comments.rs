@@ -1,9 +1,9 @@
 //! Comments attached to a function independently of its instruction mappings.
-use kirin_domain::pseudocode::{CommentKind, CommentSpan, Pseudocode};
+use kirin_domain::decompiler::{CommentKind, CommentSpan, DecompilerOutput};
 
 pub(super) fn apply_locals(
-    result: &mut Pseudocode,
-    baseline: &Pseudocode,
+    result: &mut DecompilerOutput,
+    baseline: &DecompilerOutput,
     knowledge: &crate::knowledge::Knowledge,
 ) -> Result<(), String> {
     let records = knowledge.local_comments(&baseline.function)?;
@@ -106,7 +106,7 @@ pub(super) fn apply_locals(
     Ok(())
 }
 
-fn shift_warnings(result: &mut Pseudocode, after: usize, lines: usize) {
+fn shift_warnings(result: &mut DecompilerOutput, after: usize, lines: usize) {
     for warning in &mut result.warnings {
         if let Some((prefix, rest)) = warning.rsplit_once(" · line ") {
             let end = rest.find(" · ").unwrap_or(rest.len());
@@ -119,7 +119,7 @@ fn shift_warnings(result: &mut Pseudocode, after: usize, lines: usize) {
     }
 }
 
-pub(super) fn prepend_function(result: &mut Pseudocode, text: &str) {
+pub(super) fn prepend_function(result: &mut DecompilerOutput, text: &str) {
     if text.trim().is_empty() {
         return;
     }
@@ -156,7 +156,7 @@ pub(super) fn prepend_function(result: &mut Pseudocode, text: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kirin_domain::pseudocode::{LineMapping, Variable};
+    use kirin_domain::decompiler::{LineMapping, Variable};
     #[test]
     fn local_comments_follow_renames_and_translate_display_locations() {
         let program = kirin_domain::program::sample();
@@ -169,7 +169,7 @@ mod tests {
                 .as_nanos()
         ));
         let knowledge = crate::knowledge::Knowledge::load_at(&program, None, path.clone()).unwrap();
-        let baseline = Pseudocode {
+        let baseline = DecompilerOutput {
             tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),
@@ -279,7 +279,7 @@ mod tests {
 
     #[test]
     fn header_comments_translate_all_display_locations_and_keep_anchors_distinct() {
-        let mut result = Pseudocode {
+        let mut result = DecompilerOutput {
             tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),

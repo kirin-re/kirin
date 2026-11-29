@@ -476,7 +476,7 @@ impl Workspace {
                     .map(Binding::FollowView)
                     .unwrap_or(Binding::FollowActive);
                 let panel =
-                    cx.new(|cx| pseudocode_panel::PseudocodePanel::new(binding, window, cx));
+                    cx.new(|cx| decompiler_panel::DecompilerPanel::new(binding, window, cx));
                 // The decompiler's home is the right sidebar, as in the
                 // default layout; Move panel… puts it anywhere else.
                 self.open_in_sidebar(panel_handle(panel), DockPlacement::Right, window, cx);

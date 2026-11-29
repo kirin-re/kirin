@@ -5,7 +5,7 @@
 use super::locals::evidence;
 use super::*;
 use kirin_domain::{
-    pseudocode::{Pseudocode, Variable},
+    decompiler::{DecompilerOutput, Variable},
     types::{Signature, TypeExpr},
 };
 use serde::{Deserialize, Serialize};
@@ -130,7 +130,7 @@ impl Knowledge {
         &self,
         expected_revision: u64,
         program: &Program,
-        baseline: &Pseudocode,
+        baseline: &DecompilerOutput,
         parts: &DeclarationParts<'_>,
     ) -> Result<Self, String> {
         let function = baseline.function.virtual_address;
@@ -199,7 +199,10 @@ impl Knowledge {
 
     /// Saved local types that identify exactly one variable of `baseline`,
     /// and those that need reconciliation.
-    pub fn resolve_local_types(&self, baseline: &Pseudocode) -> (Vec<LocalType>, Vec<LocalType>) {
+    pub fn resolve_local_types(
+        &self,
+        baseline: &DecompilerOutput,
+    ) -> (Vec<LocalType>, Vec<LocalType>) {
         self.local_types(&baseline.function)
             .into_iter()
             .partition(|record| {
@@ -219,7 +222,7 @@ impl Knowledge {
         &self,
         expected_revision: u64,
         program: &Program,
-        baseline: &Pseudocode,
+        baseline: &DecompilerOutput,
         variable: &Variable,
         selector: &str,
         ty: Option<&TypeExpr>,
@@ -255,7 +258,7 @@ impl Knowledge {
 
     fn local_type_change(
         &self,
-        baseline: &Pseudocode,
+        baseline: &DecompilerOutput,
         variable: &Variable,
         selector: &str,
         ty: Option<&TypeExpr>,
@@ -308,7 +311,7 @@ impl Knowledge {
         &self,
         expected_revision: u64,
         program: &Program,
-        baseline: &Pseudocode,
+        baseline: &DecompilerOutput,
         id: kirin_domain::types::TypeId,
         def: kirin_domain::types::TypeDef,
         locals: &[(Variable, String, TypeExpr)],

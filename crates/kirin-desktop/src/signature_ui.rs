@@ -13,14 +13,14 @@ use gpui_kit::{
 };
 use kirin_application::{context::ProgramContext, knowledge::Knowledge, types::c};
 use kirin_domain::{
-    pseudocode::{Pseudocode, Variable},
+    decompiler::{DecompilerOutput, Variable},
     types::{Provenance, Signature, Spelling, TypeExpr, TypeKind},
 };
 use std::sync::Arc;
 
 enum Target {
     Local {
-        baseline: Box<Pseudocode>,
+        baseline: Box<DecompilerOutput>,
         variable: Variable,
         selector: String,
     },
@@ -44,7 +44,7 @@ struct Form {
 /// Retype the local the decompiler printed as `selector`.
 pub fn retype(
     context: ProgramContext,
-    baseline: Pseudocode,
+    baseline: DecompilerOutput,
     variable: Variable,
     selector: String,
     window: &mut Window,

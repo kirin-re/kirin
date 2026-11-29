@@ -32,7 +32,7 @@ impl Scope {
     pub(super) fn show(
         &mut self,
         program: Option<Arc<Program>>,
-        result: &kirin_domain::pseudocode::Pseudocode,
+        result: &kirin_domain::decompiler::DecompilerOutput,
     ) {
         self.program = program;
         self.regions = kirin_application::decompile::declarations::regions(result)

@@ -1,4 +1,4 @@
-//! Resolved identifiers belong to one pseudocode snapshot, not to source spelling.
+//! Resolved identifiers belong to one decompiler output, not to source spelling.
 use std::ops::Range;
 
 #[derive(Clone, Debug, PartialEq, Eq)]

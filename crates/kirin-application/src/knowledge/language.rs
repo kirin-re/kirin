@@ -2,7 +2,7 @@
 //! one language for a whole image, so C++ with a little Rust linked in
 //! prints as Rust; this overrides it per function.
 use super::*;
-use kirin_domain::pseudocode::OutputLanguage;
+use kirin_domain::decompiler::OutputLanguage;
 
 const LANGUAGE: &str = "annotation.decompiler-language";
 

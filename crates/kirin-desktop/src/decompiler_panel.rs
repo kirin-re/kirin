@@ -12,7 +12,7 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kirin_application::{context::BoundContext, decompile::DecompileRequest, navigation::Binding};
-use kirin_domain::pseudocode::Pseudocode;
+use kirin_domain::decompiler::DecompilerOutput;
 mod editing;
 mod identifier_menu;
 mod output_language;
@@ -45,7 +45,7 @@ const EDITOR_LINE_HEIGHT: f32 = 1.5;
 const ZOOM: std::ops::RangeInclusive<f32> = 0.6..=3.0;
 
 /// Give the listing's function heading this result's prototype.
-fn publish_signature(result: &Pseudocode, cx: &mut App) {
+fn publish_signature(result: &DecompilerOutput, cx: &mut App) {
     let Some(signature) = kirin_application::decompile::signature(&result.code) else {
         return;
     };
@@ -61,7 +61,7 @@ fn publish_signature(result: &Pseudocode, cx: &mut App) {
     });
 }
 
-pub struct PseudocodePanel {
+pub struct DecompilerPanel {
     /// The touchpad pinch in progress.
     pinch: crate::pinch::Pinch,
     /// The editor scroll a zoom asked for, until the editor lays it out:
@@ -82,8 +82,8 @@ pub struct PseudocodePanel {
     state: BoundContext,
     editor: Entity<EditorState>,
     decorations: TextDecorationCollection,
-    result: Option<Pseudocode>,
-    baseline: Option<Pseudocode>,
+    result: Option<DecompilerOutput>,
+    baseline: Option<DecompilerOutput>,
     annotation_revision: Option<u64>,
     key: Option<(String, u64, u64)>,
     /// What the shown (or pending) decompilation read from its program.
@@ -101,7 +101,7 @@ pub struct PseudocodePanel {
     /// What type-name completion in declaration drafts reads.
     type_scope: type_completion::Shared,
 }
-impl PseudocodePanel {
+impl DecompilerPanel {
     pub fn tab_label(&self) -> String {
         match &self.result {
             Some(result) => format!("Decompiler: {}", result.name),
@@ -635,13 +635,13 @@ impl PseudocodePanel {
             && self.pending.is_none()
     }
 }
-impl Focusable for PseudocodePanel {
+impl Focusable for DecompilerPanel {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
         self.editor.focus_handle(cx)
     }
 }
-impl EventEmitter<PanelEvent> for PseudocodePanel {}
-impl BasePanel for PseudocodePanel {
+impl EventEmitter<PanelEvent> for DecompilerPanel {}
+impl BasePanel for DecompilerPanel {
     fn closable(&self, _: &App) -> bool {
         self.edit_state.is_none()
     }
@@ -659,7 +659,7 @@ impl BasePanel for PseudocodePanel {
         state
     }
 }
-impl Panel for PseudocodePanel {
+impl Panel for DecompilerPanel {
     fn title_suffix(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         crate::tabs::take_search(cx.entity_id(), cx)
     }
@@ -706,7 +706,7 @@ impl Panel for PseudocodePanel {
         )
     }
 }
-impl Render for PseudocodePanel {
+impl Render for DecompilerPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.correct_zoom_anchor(cx);
         // The editor lays out (and applies) any zoom scroll in this frame;
