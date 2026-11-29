@@ -83,8 +83,20 @@ pub(super) fn project_c_names<'a>(code: &str, names: impl IntoIterator<Item = &'
                     || !chars.all(|c| c == '_' || c.is_ascii_alphanumeric()))
         })
         .collect();
-    names.sort_by_key(|name| std::cmp::Reverse(name.len()));
+    names.sort_unstable();
     names.dedup();
+    // Names by their first `PREFIX` bytes (shorter ones whole), so each
+    // position compares only the names that can start there: a large
+    // program has 100k names, most of them not identifiers (Go's
+    // `net/http.(*conn).serve`), and comparing each at every position of a
+    // long function's text took seconds.
+    const PREFIX: usize = 8;
+    let mut by_prefix: std::collections::HashMap<&[u8], Vec<&str>> =
+        std::collections::HashMap::with_capacity(names.len());
+    for name in &names {
+        let key = &name.as_bytes()[..name.len().min(PREFIX)];
+        by_prefix.entry(key).or_default().push(name);
+    }
     let bytes = code.as_bytes();
     let mut output = bytes.to_vec();
     let mut at = 0;
@@ -115,11 +127,20 @@ pub(super) fn project_c_names<'a>(code: &str, names: impl IntoIterator<Item = &'
             }
             continue;
         }
-        let candidate = names.iter().find(|name| {
-            code[at..].starts_with(**name)
-                && !code[..at].chars().next_back().is_some_and(boundary)
-                && !code[at + name.len()..].chars().next().is_some_and(boundary)
-        });
+        // The longest name here between word boundaries: two that match
+        // and are equally long are the same name.
+        let candidate = if code[..at].chars().next_back().is_some_and(boundary) {
+            None
+        } else {
+            (1..=PREFIX.min(bytes.len() - at))
+                .filter_map(|length| by_prefix.get(&bytes[at..at + length]))
+                .flatten()
+                .filter(|name| {
+                    code[at..].starts_with(**name)
+                        && !code[at + name.len()..].chars().next().is_some_and(boundary)
+                })
+                .max_by_key(|name| name.len())
+        };
         if let Some(name) = candidate {
             output[at..at + name.len()].fill(b'_');
             at += name.len();
@@ -379,6 +400,103 @@ mod tests {
                     .iter()
                     .all(|field| field.variable == 0 && &result.code[field.range.clone()] == local)
             );
+        }
+    }
+
+    #[test]
+    fn c_projection_matches_the_longest_name_between_boundaries() {
+        // The former projection: every name, longest first, at every position.
+        fn reference(code: &str, names: &[&str]) -> String {
+            let mut names: Vec<_> = names
+                .iter()
+                .copied()
+                .filter(|name| !name.is_empty() && !name.chars().any(char::is_control))
+                .filter(|name| {
+                    let mut chars = name.chars();
+                    !chars
+                        .next()
+                        .is_some_and(|c| c == '_' || c.is_ascii_alphabetic())
+                        || !chars.all(|c| c == '_' || c.is_ascii_alphanumeric())
+                })
+                .collect();
+            names.sort_by_key(|name| std::cmp::Reverse(name.len()));
+            let boundary = |c: char| c == '_' || c.is_alphanumeric();
+            let mut output = code.as_bytes().to_vec();
+            let mut at = 0;
+            while at < code.len() {
+                if code[at..].starts_with("//") {
+                    at += code[at..].find('\n').unwrap_or(code.len() - at);
+                    continue;
+                }
+                if code[at..].starts_with("/*") {
+                    at += code[at + 2..]
+                        .find("*/")
+                        .map_or(code.len() - at, |end| end + 4);
+                    continue;
+                }
+                if matches!(code.as_bytes()[at], b'\'' | b'"') {
+                    let quote = code.as_bytes()[at];
+                    at += 1;
+                    while at < code.len() {
+                        if code.as_bytes()[at] == b'\\' {
+                            at = (at + 2).min(code.len());
+                        } else if code.as_bytes()[at] == quote {
+                            at += 1;
+                            break;
+                        } else {
+                            at += 1;
+                        }
+                    }
+                    continue;
+                }
+                let candidate = names.iter().find(|name| {
+                    code[at..].starts_with(**name)
+                        && !code[..at].chars().next_back().is_some_and(boundary)
+                        && !code[at + name.len()..].chars().next().is_some_and(boundary)
+                });
+                if let Some(name) = candidate {
+                    output[at..at + name.len()].fill(b'_');
+                    at += name.len();
+                } else {
+                    at += code[at..].chars().next().unwrap().len_utf8();
+                }
+            }
+            String::from_utf8(output).unwrap()
+        }
+        let names = [
+            "a.b",
+            "a.bc",
+            "a.b.c",
+            "x",
+            "é.f",
+            "runtime.gopanic",
+            "runtime.gopanicky",
+            "runtime.go",
+            "net/http.(*conn).serve",
+            "net/http.(*conn).serveX",
+            "github.com/moby/moby/v2/daemon.(*Daemon).start",
+            "github.com/moby/moby/v2/daemon.(*Daemon).stop",
+            "github.com/moby/moby/v2/daemon.(*Daemon).start.func1",
+            "plain_identifier",
+            "q.",
+            ".q",
+        ];
+        let code = "void f(){ a.b(); a.bc(); a.b.c(); a.bcd(); xa.b(); é.f(); \
+            runtime.gopanic(); runtime.gopanicky(1); runtime.gopanic_x(); runtime.go; \
+            net/http.(*conn).serve(c); net/http.(*conn).serveXY(c); \
+            github.com/moby/moby/v2/daemon.(*Daemon).start.func1(); \
+            github.com/moby/moby/v2/daemon.(*Daemon).start(); \
+            github.com/moby/moby/v2/daemon.(*Daemon).stop(); q..q; .q q. \
+            /* a.b */ \"a.b\" 'a' // a.b\n a.b }";
+        assert_eq!(project_c_names(code, names), reference(code, &names));
+        for end in 0..code.len() {
+            if code.is_char_boundary(end) {
+                assert_eq!(
+                    project_c_names(&code[..end], names),
+                    reference(&code[..end], &names),
+                    "{end}"
+                );
+            }
         }
     }
 

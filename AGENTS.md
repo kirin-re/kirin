@@ -279,6 +279,13 @@ live tests.
   `scroll` calls arrive too slowly to measure frame rate) scrolling during
   parallel decoding runs at 57 fps (p99 21 ms); HEAD before this work drew
   ~12 fps.
+- Decompiler post-processing (`decompile::syntax::parse`, run by the
+  locals, declaration, calls and references steps) receives every function
+  name; `project_c_names` indexes them by prefix. Comparing each name at
+  every position of the output took 32 s for one dockerd function
+  (`net/http.(*conn).serve`), where Go names are mostly not identifiers.
+  Now a dockerd decompile spends 0.2-0.5 s in the engine and 0.1-0.25 s in
+  Kirin; the first one in a session also starts the server (~3 s).
 - Background known-function decoding is bounded, cancellable, fair and supports
   pause/resume. Large functions may be deferred; do not remove budgets to make a
   fixture appear complete.

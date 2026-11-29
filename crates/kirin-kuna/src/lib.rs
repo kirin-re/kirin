@@ -102,7 +102,50 @@ impl Kuna {
         }
         Self::new("kuna")
     }
+    /// The engine's version, checked against the one this adapter was
+    /// tested with. Remembered per executable while its size and
+    /// modification time stay the same: every decompile checks it, and
+    /// asking starts a process.
     pub fn version(&self, cancel: &Cancellation) -> Result<String> {
+        type Known = std::collections::HashMap<PathBuf, (u64, std::time::SystemTime, String)>;
+        static KNOWN: std::sync::Mutex<Option<Known>> = std::sync::Mutex::new(None);
+        // A bare name is the one on the search path, as the process starts it.
+        let file = if self.executable.components().count() == 1 {
+            std::env::var_os("PATH")
+                .and_then(|paths| {
+                    std::env::split_paths(&paths)
+                        .map(|directory| directory.join(&self.executable))
+                        .find(|candidate| candidate.is_file())
+                })
+                .unwrap_or_else(|| self.executable.clone())
+        } else {
+            self.executable.clone()
+        };
+        let stamp = std::fs::metadata(&file)
+            .ok()
+            .and_then(|metadata| Some((metadata.len(), metadata.modified().ok()?)));
+        if let Some((length, modified)) = stamp
+            && let Some((known_length, known_modified, version)) = KNOWN
+                .lock()
+                .unwrap()
+                .get_or_insert_default()
+                .get(&self.executable)
+            && (*known_length, *known_modified) == (length, modified)
+        {
+            return Ok(version.clone());
+        }
+        let version = self.ask_version(cancel)?;
+        if let Some((length, modified)) = stamp {
+            KNOWN
+                .lock()
+                .unwrap()
+                .get_or_insert_default()
+                .insert(self.executable.clone(), (length, modified, version.clone()));
+        }
+        Ok(version)
+    }
+
+    fn ask_version(&self, cancel: &Cancellation) -> Result<String> {
         let bytes = process::run(
             &self.executable,
             &[OsStr::new("--version")],
