@@ -10,6 +10,7 @@ mod decompiler;
 mod elf_memory;
 mod flow;
 pub mod identifier;
+pub mod identify;
 mod image;
 pub mod isa;
 mod linkage;
@@ -32,7 +33,7 @@ use std::{
     time::Duration,
 };
 
-pub const TESTED_VERSION: &str = "1.1007-kirin.3";
+pub const TESTED_VERSION: &str = "1.1007-kirin.4";
 #[derive(Debug)]
 pub enum Error {
     Io(std::io::Error),
@@ -178,7 +179,30 @@ impl Kuna {
         )?)?)
     }
     pub fn analyze(&self, input: &Path, cancel: &Cancellation) -> Result<Analysis> {
-        self.analyze_impl(input, cancel, false, None, None)
+        self.analyze_impl(input, cancel, false, None, None, Some(&Default::default()))
+    }
+    /// The program at `input` (or its archive member `member`) as the loader
+    /// reads it, without discovery: bytes, regions, loader symbols as
+    /// labels, a relocatable object's relocated bytes. Analysis comes later,
+    /// with the options the user chooses.
+    pub fn load(
+        &self,
+        input: &Path,
+        member: Option<&str>,
+        cancel: &Cancellation,
+    ) -> Result<Analysis> {
+        self.analyze_impl(input, cancel, true, None, member, None)
+    }
+    /// First useful listing of the program at `input` (or its archive member
+    /// `member`), analyzed with `options`.
+    pub fn analyze_with(
+        &self,
+        input: &Path,
+        member: Option<&str>,
+        options: &kirin_domain::analysis::AnalysisOptions,
+        cancel: &Cancellation,
+    ) -> Result<Analysis> {
+        self.analyze_impl(input, cancel, true, None, member, Some(options))
     }
     /// First useful listing of one member of the static library `archive`,
     /// named by its selector (`name` or `name#K`).
@@ -188,7 +212,14 @@ impl Kuna {
         selector: &str,
         cancel: &Cancellation,
     ) -> Result<Analysis> {
-        self.analyze_impl(archive, cancel, true, None, Some(selector))
+        self.analyze_impl(
+            archive,
+            cancel,
+            true,
+            None,
+            Some(selector),
+            Some(&Default::default()),
+        )
     }
     /// The identity a member of the archive at `archive` will have.
     pub fn member_identity(archive: &Path, selector: &str) -> Result<String> {
@@ -200,7 +231,7 @@ impl Kuna {
     /// First useful listing: decode the entry seed, then let the application
     /// schedule the remaining known functions in the background.
     pub fn analyze_initial(&self, input: &Path, cancel: &Cancellation) -> Result<Analysis> {
-        self.analyze_impl(input, cancel, true, None, None)
+        self.analyze_impl(input, cancel, true, None, None, Some(&Default::default()))
     }
     pub fn raw_image_identity(raw: &kirin_domain::raw_image::RawImage) -> Result<String> {
         raw_image::identity(raw)
@@ -211,7 +242,7 @@ impl Kuna {
         raw: &kirin_domain::raw_image::RawImage,
         cancel: &Cancellation,
     ) -> Result<Analysis> {
-        self.analyze_impl(input, cancel, true, Some(raw), None)
+        self.analyze_impl(input, cancel, true, Some(raw), None, None)
     }
     pub fn raw_memory(
         input: &Path,
@@ -300,6 +331,7 @@ impl Kuna {
         initial: bool,
         raw: Option<&kirin_domain::raw_image::RawImage>,
         member: Option<&str>,
+        options: Option<&kirin_domain::analysis::AnalysisOptions>,
     ) -> Result<Analysis> {
         let input = input.canonicalize()?;
         let engine_version = self.version(cancel)?;
@@ -324,12 +356,28 @@ impl Kuna {
             }
             None => load_object(&input, &source, member)?,
         };
+        let Some(options) = options else {
+            return self.loaded(
+                input,
+                source,
+                program,
+                entry,
+                layout,
+                engine_version,
+                cancel,
+            );
+        };
         let engine = container::input(&input, &program, cancel)?;
         // Discovery walks on parallel lanes inside the engine, with the
         // serial inventory byte for byte: typst (30 MB of Rust) 7.5 s to
         // 3.1 s; where the engine declines (Go's pclntab, most ELFs it
-        // reads from metadata) it costs ~0.1 s. Lanes take memory; one run
-        // the watchdog stops goes again on one.
+        // reads from metadata) it costs ~0.1 s. Lanes take memory; an
+        // automatic run the watchdog stops goes again on one.
+        let lanes = match options.lanes {
+            kirin_domain::analysis::Lanes::Automatic => None,
+            kirin_domain::analysis::Lanes::Fixed(count) => Some(count.max(1).to_string()),
+        };
+        let jobs = lanes.as_deref().unwrap_or("auto");
         let inventory = |jobs: &str| {
             self.query::<wire::Inventory>(
                 &[
@@ -345,8 +393,8 @@ impl Kuna {
                 cancel,
             )
         };
-        let inventory = match inventory("auto") {
-            Err(Error::Memory { .. }) => inventory("1"),
+        let inventory = match inventory(jobs) {
+            Err(Error::Memory { .. }) if lanes.is_none() => inventory("1"),
             result => result,
         };
         let mut notes = Vec::new();
@@ -430,6 +478,7 @@ impl Kuna {
         if layout.is_none() {
             unwind::join_fragments(&mut program, &unwind::extents(&source.bytes));
         }
+        program.analysis = Some(options.clone());
         // The first listing follows the entry function's flow, as background
         // decoding of the other known functions will.
         let entry_function = program
@@ -616,6 +665,48 @@ impl Kuna {
         if source::Stamp::read(&input)? != source.stamp {
             return Err(Error::Engine(
                 "Input changed during analysis; reopen it to analyze a consistent image".into(),
+            ));
+        }
+        Ok(Analysis {
+            program,
+            input,
+            entry,
+            engine_version,
+            notes,
+        })
+    }
+    /// A program as loaded, before analysis: a relocatable object's bytes
+    /// are already the engine's relocated ones, its labels all of the
+    /// loader's symbols in mapped memory.
+    #[allow(clippy::too_many_arguments)]
+    fn loaded(
+        &self,
+        input: PathBuf,
+        source: source::Source,
+        mut program: Program,
+        entry: u64,
+        layout: Option<relocatable::Layout>,
+        engine_version: String,
+        cancel: &Cancellation,
+    ) -> Result<Analysis> {
+        let mut notes = Vec::new();
+        if let Some(layout) = &layout {
+            self.relocate(&input, &mut program, layout, cancel)?;
+            program.relocatable = true;
+        }
+        if !program.overlays.is_empty() {
+            notes.push(format!("{} alternative ELF mappings preserved in overlay address spaces; automatic analysis uses the primary load mapping", program.overlays.len()));
+        }
+        let regions = &program.regions;
+        program
+            .labels
+            .retain(|address, _| regions.iter().any(|r| r.contains(*address)));
+        program
+            .listing()
+            .map_err(|error| Error::Protocol(error.into()))?;
+        if source::Stamp::read(&input)? != source.stamp {
+            return Err(Error::Engine(
+                "Input changed while it was loaded; import it again".into(),
             ));
         }
         Ok(Analysis {

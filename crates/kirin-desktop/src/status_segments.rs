@@ -173,35 +173,49 @@ impl Workspace {
             self.reveal_project(&image, window, cx);
             return;
         }
-        let Some((source, member, file)) = panel_hub::hub(cx)
-            .read(cx)
-            .knowledge
-            .get(&image)
-            .and_then(|project| {
-                Some((
-                    project.sources.get(&image)?.clone(),
-                    project.members.get(&image).cloned(),
-                    project.file.clone(),
-                ))
-            })
+        let Some((program, file)) =
+            panel_hub::hub(cx)
+                .read(cx)
+                .knowledge
+                .get(&image)
+                .and_then(|project| {
+                    Some((
+                        kirin_application::project::ProjectProgram {
+                            image: image.clone(),
+                            name: project.names.get(&image).cloned().unwrap_or_default(),
+                            source: project.sources.get(&image)?.clone(),
+                            raw: None,
+                            member: project.members.get(&image).cloned(),
+                            analysis: project.analyses.get(&image).cloned(),
+                        },
+                        project.file.clone(),
+                    ))
+                })
         else {
             return;
         };
         let request = OpenRequest::default();
         let work = cx.background_executor().spawn(async move {
-            let opened = match &member {
-                Some(selector) => request.run_member(&source, selector)?,
-                None => request.run(&source)?,
-            };
-            if opened.program.image != image {
-                return Err("This file is interpreted differently now".to_owned());
-            }
-            opened.prepare()
+            let (opened, pending) = request.load_program(&program)?;
+            Ok::<_, String>((opened.prepare()?, pending))
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = work.await;
             let _ = this.update_in(cx, |this, window, cx| match result {
-                Ok(prepared) => this.open_analyzed(prepared, file, window, cx),
+                Ok((prepared, pending)) => {
+                    let target = crate::import_target::imported(&prepared);
+                    this.open_analyzed(prepared, file, window, cx);
+                    if let Some(options) = pending {
+                        crate::analysis_ui::start(
+                            vec![target],
+                            crate::analysis_ui::Choice {
+                                options,
+                                use_folder: false,
+                            },
+                            cx,
+                        );
+                    }
+                }
                 Err(error) => alerts::toast(window, alerts::Tone::Error, error, cx),
             });
         })

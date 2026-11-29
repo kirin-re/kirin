@@ -30,7 +30,8 @@ pub fn layer(program: &Program, source: &Path) -> Result<DebugInfo, String> {
         .member
         .as_ref()
         .map(|member| member.selector.as_str());
-    let (declarations, file) = match declarations(source, member) {
+    let options = program.analysis.clone().unwrap_or_default();
+    let (declarations, file) = match read(source, member, options.dwarf, options.pdb) {
         Ok(found) => found,
         // No debug sections at all is the common case, not a problem.
         Err(error) if error.contains("no debug info") || error.contains("No debug") => {
@@ -143,11 +144,28 @@ pub fn declarations(
     source: &Path,
     member: Option<&str>,
 ) -> Result<(dwarf::Declarations, Option<String>), String> {
-    let error = match dwarf::from_source(source, member) {
-        Ok(declarations) => return Ok((declarations, None)),
-        Err(error) if member.is_none() && error.contains("no debug info") => error,
-        Err(error) => return Err(error),
+    read(source, member, true, true)
+}
+
+/// As `declarations`, reading only the formats the analysis options allow.
+fn read(
+    source: &Path,
+    member: Option<&str>,
+    dwarf: bool,
+    pdb: bool,
+) -> Result<(dwarf::Declarations, Option<String>), String> {
+    let error = if dwarf {
+        match dwarf::from_source(source, member) {
+            Ok(declarations) => return Ok((declarations, None)),
+            Err(error) if member.is_none() && error.contains("no debug info") => error,
+            Err(error) => return Err(error),
+        }
+    } else {
+        "No debug info read: DWARF is off in the analysis options".to_owned()
     };
+    if !pdb || member.is_some() {
+        return Err(error);
+    }
     let cancel = kirin_kuna::Cancellation::default();
     let object = kirin_kuna::source::open(source, &cancel).map_err(|e| e.to_string())?;
     let Some(record) = super::pdb::record(&object.bytes) else {

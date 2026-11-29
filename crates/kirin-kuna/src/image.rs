@@ -100,6 +100,9 @@ pub fn inspect_at(path: &Path, bytes: &Bytes, offset: u64) -> Result<(Program, u
     let program = Program {
         relocatable: false,
         labels: Default::default(),
+        analysis: None,
+        library_functions: Default::default(),
+        identified: Default::default(),
         seeds: Default::default(),
         inner_entries: Default::default(),
         types: Default::default(),
@@ -159,6 +162,9 @@ fn relocatable(
     let program = Program {
         relocatable: false,
         labels: Default::default(),
+        analysis: None,
+        library_functions: Default::default(),
+        identified: Default::default(),
         seeds: Default::default(),
         inner_entries: Default::default(),
         types: Default::default(),

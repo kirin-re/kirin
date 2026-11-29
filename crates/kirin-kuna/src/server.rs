@@ -1,5 +1,6 @@
 //! Resident engines: `kuna serve` keeps one program loaded and answers
-//! decompile requests over a line protocol on its standard streams.
+//! decompile and identify requests over a line protocol on its standard
+//! streams.
 //!
 //! A decompile through the CLI spends nearly all its time loading the program
 //! (most of a second for a few megabytes of code); a server loads it once, with
@@ -100,30 +101,40 @@ pub(crate) struct Reply {
     pub refused: Vec<(String, String)>,
 }
 
-/// Sends `request` to the server for `key`, starting one if needed.
+/// Sends a decompile `request` to the server for `key`, starting one if needed.
 pub(crate) fn decompile(
     key: &Key,
     request: Value,
     cancel: &Cancellation,
     timeout: Duration,
 ) -> Result<Reply> {
+    let (answer, refused) = ask(key, request, cancel, timeout, false)?;
+    let document = answer
+        .get("document")
+        .cloned()
+        .ok_or_else(|| Error::Protocol("Kuna server answered without a document".into()))?;
+    Ok(Reply { document, refused })
+}
+
+/// Sends `request` to the server for `key`, starting one if needed, and
+/// returns its answer and the types the server refused at load. A
+/// `background` request waits for a background engine slot.
+pub(crate) fn ask(
+    key: &Key,
+    request: Value,
+    cancel: &Cancellation,
+    timeout: Duration,
+    background: bool,
+) -> Result<(Value, Vec<(String, String)>)> {
     // A server that died (or was stopped) since is replaced once.
     for attempt in 0..2 {
-        let server = server(key, cancel, timeout)?;
-        match server.ask(request.clone(), cancel, timeout) {
+        let server = server(key, cancel, timeout, background)?;
+        match server.ask(request.clone(), cancel, timeout, background) {
             Err(Error::Engine(_)) if attempt == 0 && server.dead.load(Ordering::Relaxed) => {
                 retire(&server);
             }
             Err(error) => return Err(error),
-            Ok(answer) => {
-                let document = answer.get("document").cloned().ok_or_else(|| {
-                    Error::Protocol("Kuna server answered without a document".into())
-                })?;
-                return Ok(Reply {
-                    document,
-                    refused: server.refused.clone(),
-                });
-            }
+            Ok(answer) => return Ok((answer, server.refused.clone())),
         }
     }
     unreachable!()
@@ -136,7 +147,12 @@ fn retire(server: &Arc<Server>) {
         .retain(|other| !Arc::ptr_eq(other, server));
 }
 
-fn server(key: &Key, cancel: &Cancellation, timeout: Duration) -> Result<Arc<Server>> {
+fn server(
+    key: &Key,
+    cancel: &Cancellation,
+    timeout: Duration,
+    background: bool,
+) -> Result<Arc<Server>> {
     {
         let mut servers = SERVERS.lock().unwrap();
         servers.retain(|server| {
@@ -149,7 +165,7 @@ fn server(key: &Key, cancel: &Cancellation, timeout: Duration) -> Result<Arc<Ser
     }
     // Loading runs outside the pool's lock; two requests for one key may both
     // load, and the later one is kept.
-    let server = Arc::new(start(key, cancel, timeout)?);
+    let server = Arc::new(start(key, cancel, timeout, background)?);
     let mut servers = SERVERS.lock().unwrap();
     servers.retain(|other| other.key != *key);
     servers.push(server.clone());
@@ -166,7 +182,7 @@ fn server(key: &Key, cancel: &Cancellation, timeout: Duration) -> Result<Arc<Ser
     Ok(server)
 }
 
-fn start(key: &Key, cancel: &Cancellation, timeout: Duration) -> Result<Server> {
+fn start(key: &Key, cancel: &Cancellation, timeout: Duration, background: bool) -> Result<Server> {
     let limit = process::memory_limit();
     let mut command = process::engine_command(&key.executable, limit);
     command
@@ -245,6 +261,7 @@ fn start(key: &Key, cancel: &Cancellation, timeout: Duration) -> Result<Server> 
         json!({ "op": "load", "types": key.types, "memory": limit }),
         cancel,
         timeout,
+        background,
     )?;
     if let Some(refused) = answer.get("types").and_then(Value::as_array) {
         server.refused = refused
@@ -266,8 +283,14 @@ fn start(key: &Key, cancel: &Cancellation, timeout: Duration) -> Result<Server> 
 impl Server {
     /// Sends one request and waits for its answer under an engine slot,
     /// honouring cancellation, the timeout and the memory cap.
-    fn ask(&self, mut request: Value, cancel: &Cancellation, timeout: Duration) -> Result<Value> {
-        let _permit = process::acquire(cancel, false)?;
+    fn ask(
+        &self,
+        mut request: Value,
+        cancel: &Cancellation,
+        timeout: Duration,
+        background: bool,
+    ) -> Result<Value> {
+        let _permit = process::acquire(cancel, background)?;
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         request["id"] = json!(id);
         let (send, answers) = mpsc::channel();

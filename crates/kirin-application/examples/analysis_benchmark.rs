@@ -34,7 +34,9 @@ fn main() {
                     .map(|json| serde_json::from_str(&json).expect("raw regions"))
                     .unwrap_or_default(),
             };
-            OpenRequest::default().run_raw(path, &raw).unwrap()
+            OpenRequest::default()
+                .run_raw(path, &raw, &Default::default())
+                .unwrap()
         }
         Err(_) => OpenRequest::default().run(Path::new(&args[1])).unwrap(),
     };

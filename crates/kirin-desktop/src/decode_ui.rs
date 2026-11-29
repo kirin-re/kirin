@@ -385,6 +385,33 @@ fn rebuild(image: String, source: PathBuf, cx: &mut App) {
     .detach();
 }
 
+/// Publishes `view` as the baseline of `image`, replacing the one its
+/// views show (a program analyzed after it was loaded). Background
+/// analysis of the old baseline stops; a new session starts from this one.
+pub fn replace_baseline(
+    hub: &mut panel_hub::PanelHub,
+    image: &str,
+    view: kirin_application::program_view::ProgramView,
+    notes: Vec<String>,
+    source: PathBuf,
+    cx: &mut Context<panel_hub::PanelHub>,
+) {
+    if let Some(state) = hub.analysis.get(image) {
+        state.analysis.cancel();
+    }
+    hub.decoding.remove(image);
+    if let Some(old) = hub.expanded.insert(image.to_owned(), (view, notes)) {
+        crate::retire::retire(crate::retire::parts(old.0), cx);
+    }
+    hub.analysis.insert(
+        image.to_owned(),
+        State {
+            source: Some(source),
+            ..State::default()
+        },
+    );
+}
+
 pub fn cancel_unused(image: &str, cx: &mut App) {
     let snapshot = panel_hub::hub(cx).update(cx, |hub, _| {
         if hub.contexts.values().any(|c| c.program.image == image) {

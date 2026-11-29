@@ -1,5 +1,6 @@
 mod about_ui;
 mod alerts;
+mod analysis_ui;
 mod archive_import_ui;
 mod assembly_style;
 mod assets;
@@ -382,12 +383,28 @@ impl Workspace {
         .detach();
     }
     fn cancel_analysis(&mut self, _: &CancelAnalysis, _: &mut Window, cx: &mut Context<Self>) {
+        if self.pending.is_none() {
+            // No import pending: the current program's analysis.
+            if let Some(image) = self.active_image(cx) {
+                analysis_ui::cancel(&image, cx);
+            }
+            return;
+        }
         if let Some(request) = self.pending.take() {
             request.cancel();
         }
         self.generation += 1;
         self.opening_name = None;
         cx.notify();
+    }
+    /// The image of this window's active program view.
+    fn active_image(&self, cx: &App) -> Option<String> {
+        let hub = panel_hub::hub(cx).read(cx);
+        hub.sources
+            .last_active
+            .get(&self.window_id)
+            .and_then(|id| hub.contexts.get(id))
+            .map(|context| context.program.image.clone())
     }
     fn open_path(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         self.open_with_raw(path, None, window, cx);
@@ -415,6 +432,11 @@ impl Workspace {
         );
         let retry_path = path.clone();
         let retry_raw = raw.clone();
+        // A raw image is analyzed at import, with the saved defaults
+        // (resolved on the worker: the signature folder is scanned).
+        let choice = raw
+            .is_some()
+            .then(|| crate::analysis_ui::Choice::defaults(cx));
         cx.notify();
         enum Imported {
             Program(Box<PreparedProgram>),
@@ -427,14 +449,18 @@ impl Workspace {
             match raw {
                 Some(mut raw) => {
                     raw.source_identity = kirin_application::open::source_identity(&path)?;
-                    let prepared = request.run_raw(&path, &raw)?.prepare()?;
+                    let options = choice.map(|choice| choice.resolve()).unwrap_or_default();
+                    let prepared = request.run_raw(&path, &raw, &options)?.prepare()?;
                     Ok(Imported::Program(Box::new(prepared)))
                 }
                 None if kirin_application::open::needs_raw_import(&path)? => Ok(Imported::Raw),
                 None if kirin_application::open::is_archive(&path) => {
                     Ok(Imported::Archive(request.members(&path)?))
                 }
-                None => Ok(Imported::Program(Box::new(request.run(&path)?.prepare()?))),
+                // Analysis follows once the view is open (`analysis_ui`).
+                None => Ok(Imported::Program(Box::new(
+                    request.open(&path, None)?.prepare()?,
+                ))),
             }
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -850,6 +876,8 @@ impl Render for Workspace {
                             .child(div().flex_1().min_w_0())
                             .child(status_activity::render(
                                 context
+                                    // An unanalyzed program says so in its view, not here.
+                                    .filter(|context| context.program.analysis.is_some())
                                     .and_then(|context| hub.analysis.get(&context.program.image))
                                     .map(|state| state.analysis.clone()),
                                 activity,

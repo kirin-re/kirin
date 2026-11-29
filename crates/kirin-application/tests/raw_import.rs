@@ -41,7 +41,9 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
         source_identity: open::source_identity(&input).unwrap(),
         regions: vec![],
     };
-    let opened = OpenRequest::default().run_raw(&input, &raw).unwrap();
+    let opened = OpenRequest::default()
+        .run_raw(&input, &raw, &Default::default())
+        .unwrap();
     let knowledge = project::create(&opened.program, Some(&input)).unwrap();
     let snapshot = kirin_project::Store::open(knowledge.project_path())
         .unwrap()
@@ -85,7 +87,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
     let settings = reloaded.programs[0].raw.clone().unwrap();
     assert_eq!(settings, raw);
     let reopened = OpenRequest::default()
-        .run_raw(&reloaded.programs[0].source, &settings)
+        .run_raw(&reloaded.programs[0].source, &settings, &Default::default())
         .unwrap();
     assert_eq!(reopened.program.image, opened.program.image);
     assert_eq!(
@@ -110,7 +112,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
     second.base = 0x8000;
     second.entry = Some(0x8000);
     let other = OpenRequest::default()
-        .run_raw(&reloaded.programs[0].source, &second)
+        .run_raw(&reloaded.programs[0].source, &second, &Default::default())
         .unwrap();
     assert_ne!(other.program.image, opened.program.image);
 
@@ -144,7 +146,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
         },
     ];
     let both = OpenRequest::default()
-        .run_raw(&reloaded.programs[0].source, &two)
+        .run_raw(&reloaded.programs[0].source, &two, &Default::default())
         .unwrap();
     assert_ne!(both.program.image, opened.program.image);
     let block = both
@@ -168,6 +170,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
         .run_raw(
             &again.programs[0].source,
             again.programs[0].raw.as_ref().unwrap(),
+            &Default::default(),
         )
         .unwrap();
     assert_eq!(rerun.program.image, both.program.image);
@@ -223,7 +226,9 @@ fn raw_import_without_entry_grows_from_seeds() {
         source_identity: open::source_identity(&input).unwrap(),
         regions: vec![],
     };
-    let opened = OpenRequest::default().run_raw(&input, &raw).unwrap();
+    let opened = OpenRequest::default()
+        .run_raw(&input, &raw, &Default::default())
+        .unwrap();
     assert!(opened.program.functions.is_empty());
     assert!(opened.program.instructions.is_empty());
     let grow = |program: kirin_domain::program::Program,
@@ -266,14 +271,18 @@ fn raw_import_without_entry_grows_from_seeds() {
     // Firmware based at zero grows through calls in its first page too.
     let mut zero = raw.clone();
     zero.base = 0;
-    let opened = OpenRequest::default().run_raw(&input, &zero).unwrap();
+    let opened = OpenRequest::default()
+        .run_raw(&input, &zero, &Default::default())
+        .unwrap();
     let grown = grow(opened.program, &[(0, None)].into());
     let starts: Vec<u64> = grown.functions.iter().map(|f| f.start).collect();
     assert_eq!(starts, [0xc]);
     assert!(grown.instructions.iter().any(|i| i.address == 0));
     // An entry is where analysis starts on its own.
     raw.entry = Some(0x4000);
-    let opened = OpenRequest::default().run_raw(&input, &raw).unwrap();
+    let opened = OpenRequest::default()
+        .run_raw(&input, &raw, &Default::default())
+        .unwrap();
     assert_eq!(opened.program.functions[0].start, 0x4000);
     let grown = grow(opened.program, &Default::default());
     assert!(grown.instructions.iter().any(|i| i.address == 0x400c));

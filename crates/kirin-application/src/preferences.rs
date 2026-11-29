@@ -13,6 +13,14 @@ pub struct Preferences {
     pub engine_memory: EngineMemory,
     pub background_engines: BackgroundEngines,
     pub analysis_memory: AnalysisMemory,
+    /// The analysis options a new import starts from (signature files
+    /// chosen for one program are not remembered).
+    pub analysis: kirin_domain::analysis::AnalysisOptions,
+    /// Whether new imports match the files in [`signature_folder`].
+    pub use_signature_folder: bool,
+    /// Whether the Analysis options dialog opens after each import; when
+    /// not, imports are analyzed with the defaults at once.
+    pub ask_analysis: bool,
 }
 /// How much memory Kirin's own analysis may hold before background
 /// decoding pauses (`decode::background::Allowance`).
@@ -89,6 +97,9 @@ impl Default for Preferences {
             engine_memory: EngineMemory::Automatic,
             background_engines: BackgroundEngines::Automatic,
             analysis_memory: AnalysisMemory::Automatic,
+            analysis: Default::default(),
+            use_signature_folder: true,
+            ask_analysis: true,
         }
     }
 }
@@ -119,5 +130,64 @@ pub fn load() -> Result<Preferences, String> {
             .map_err(|error| format!("Could not read preferences: {error}")),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Preferences::default()),
         Err(error) => Err(format!("Could not read preferences: {error}")),
+    }
+}
+
+/// Where signature files are kept: every analysis may match those in it
+/// and its subfolders, besides files chosen for one program.
+pub fn signature_folder() -> PathBuf {
+    std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))
+        .unwrap_or_else(std::env::temp_dir)
+        .join("kirin/signatures")
+}
+
+/// The signature files in `folder` and its subfolders (four levels deep),
+/// sorted. A missing folder holds none. Reads directories; belongs on a
+/// worker.
+pub fn signature_files(folder: &std::path::Path) -> Vec<PathBuf> {
+    fn walk(folder: &std::path::Path, depth: usize, found: &mut Vec<PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(folder) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                if depth < 4 {
+                    walk(&path, depth + 1, found);
+                }
+            } else if kirin_domain::analysis::SignatureKind::of(&path).is_some() {
+                found.push(path);
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(folder, 0, &mut found);
+    found.sort();
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn signature_files_are_found_in_nested_folders() {
+        let root = std::env::temp_dir().join(format!("kirin-signatures-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("x86/rust")).unwrap();
+        for name in ["libc.sig", "x86/std.fid", "x86/rust/core.sig", "notes.txt"] {
+            std::fs::write(root.join(name), b"").unwrap();
+        }
+        assert!(signature_files(&root.join("missing")).is_empty());
+        let found = signature_files(&root);
+        assert_eq!(
+            found,
+            vec![
+                root.join("libc.sig"),
+                root.join("x86/rust/core.sig"),
+                root.join("x86/std.fid")
+            ]
+        );
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

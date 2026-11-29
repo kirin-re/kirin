@@ -87,6 +87,8 @@ pub const MENUS: &[Menu] = &[
     Menu {
         title: "Analysis",
         commands: &[
+            "kirin.analyze",
+            "",
             "kirin.disassemble",
             "kirin.disassemble-arm",
             "kirin.disassemble-thumb",
@@ -507,10 +509,17 @@ pub fn builtins() -> Registry {
         ),
         (
             "kirin.cancel-analysis",
-            "Cancel import",
-            "Stop importing the pending file",
+            "Cancel analysis",
+            "Stop importing the pending file, or analyzing the current program",
             None,
             Some("analysis"),
+        ),
+        (
+            "kirin.analyze",
+            "Analyze program…",
+            "Choose how to analyze the current program (debug info, library signatures, discovery) and run its analysis",
+            None,
+            Some("program"),
         ),
         (
             "kirin.move-panel",

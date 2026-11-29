@@ -572,6 +572,18 @@ impl BackgroundAnalysis {
                 }
             }
         }
+        // With every known function decoded, the functions found since the
+        // last match are matched against the signature files: a raw image's
+        // after its crawl, any program's call targets and pointer finds.
+        let drained = {
+            let q = self.queue.lock().unwrap();
+            q.pending.is_empty() && q.in_flight.is_empty()
+        };
+        let mut changed = changed;
+        if drained && crate::open::identification_owed(&program) {
+            crate::open::identify(&mut program, source, &mut notes, &self.cancel, true)?;
+            changed = true;
+        }
         let snapshot_started = Instant::now();
         let view = ProgramView::new(program).map_err(str::to_owned)?;
         let snapshot_seconds = snapshot_started.elapsed().as_secs_f64();

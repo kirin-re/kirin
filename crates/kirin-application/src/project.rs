@@ -185,6 +185,16 @@ pub fn create_in(
             .set_extension(0, RAW_IMPORT, &raw_data(&raws))
             .map_err(|e| e.to_string())?;
     }
+    if let Some(options) = &program.analysis {
+        let analyses = std::collections::BTreeMap::from([(program.image.clone(), options.clone())]);
+        store
+            .set_extension(
+                store.revision().map_err(|e| e.to_string())?,
+                ANALYSIS,
+                &analysis_data(&analyses),
+            )
+            .map_err(|e| e.to_string())?;
+    }
     if let Some(member) = &program.member {
         let members =
             std::collections::BTreeMap::from([(program.image.clone(), member.selector.clone())]);
@@ -278,6 +288,64 @@ fn members_of(
     }
 }
 
+/// Extension holding how each program was analyzed, by image:
+/// `{"images": {image: options}}`. A program it does not list is only
+/// loaded, and opens so until the user analyzes it.
+const ANALYSIS: &str = "kirin.analysis";
+
+fn analysis_data(
+    analyses: &std::collections::BTreeMap<String, kirin_domain::analysis::AnalysisOptions>,
+) -> kirin_project::ExtensionData {
+    kirin_project::ExtensionData {
+        schema: 1,
+        value: serde_json::json!({ "images": analyses }),
+    }
+}
+fn analyses_of(
+    extensions: &std::collections::BTreeMap<String, kirin_project::ExtensionData>,
+) -> Result<std::collections::BTreeMap<String, kirin_domain::analysis::AnalysisOptions>, String> {
+    match extensions.get(ANALYSIS) {
+        Some(data) => serde_json::from_value(data.value["images"].clone())
+            .map_err(|e| format!("The project's analysis options are invalid: {e}")),
+        None => Ok(Default::default()),
+    }
+}
+
+/// Records that `program` was analyzed (with `program.analysis`), and
+/// embeds the files its analysis read that the project lacks: the PDB its
+/// debug info came from.
+pub fn record_analysis(knowledge: &Knowledge, program: &Program) -> Result<Knowledge, String> {
+    let Some(options) = &program.analysis else {
+        return Ok(knowledge.clone());
+    };
+    let cancel = kirin_kuna::Cancellation::default();
+    let mut store = Store::open(knowledge.project_path()).map_err(|e| e.to_string())?;
+    let snapshot = store.snapshot().map_err(|e| e.to_string())?;
+    let mut analyses = analyses_of(&snapshot.extensions)?;
+    let unchanged = analyses.get(&program.image) == Some(options);
+    let missing: Vec<_> = other_files(program, &cancel)?
+        .into_iter()
+        .filter(|(file, _)| !snapshot.sources.iter().any(|source| source.id == file.id))
+        .collect();
+    if unchanged && missing.is_empty() {
+        return Ok(knowledge.clone());
+    }
+    let mut revision = knowledge.revision();
+    for (file, bytes) in &missing {
+        revision = store
+            .add_source(revision, file, bytes)
+            .map_err(|e| format!("A file the analysis read could not be added: {e}"))?;
+    }
+    if !unchanged {
+        analyses.insert(program.image.clone(), options.clone());
+        store
+            .set_extension(revision, ANALYSIS, &analysis_data(&analyses))
+            .map_err(|e| e.to_string())?;
+    }
+    drop(store);
+    Knowledge::open_working(knowledge.project_path())
+}
+
 /// Adds a program just imported from `source` to an open project: another
 /// member of a static library, or any other file. Its source (and the files
 /// a raw import's regions read) are embedded unless the project holds them.
@@ -310,6 +378,11 @@ pub fn add_program(
         let mut members = members_of(&snapshot.extensions)?;
         members.insert(program.image.clone(), member.selector.clone());
         extensions.push((MEMBERS, members_data(&members)));
+    }
+    if let Some(options) = &program.analysis {
+        let mut analyses = analyses_of(&snapshot.extensions)?;
+        analyses.insert(program.image.clone(), options.clone());
+        extensions.push((ANALYSIS, analysis_data(&analyses)));
     }
     if let Some(raw) = &program.raw_image {
         let mut raws = raws_of(&snapshot.extensions)?;
@@ -348,6 +421,8 @@ pub struct ProjectProgram {
     pub raw: Option<RawImage>,
     /// The static-library member it is, by the engine's selector.
     pub member: Option<String>,
+    /// How it was analyzed; `None` while it is only loaded.
+    pub analysis: Option<kirin_domain::analysis::AnalysisOptions>,
 }
 
 /// A project file opened into a working copy, ready to be analyzed.
@@ -402,6 +477,7 @@ pub fn open_in(dirs: &Directories, file: &Path) -> Result<Opened, String> {
             located.insert(source.id.clone(), path);
         }
         let raws = raws_of(&snapshot.extensions)?;
+        let analyses = analyses_of(&snapshot.extensions)?;
         // Files of one name (a thin archive's `a.o` and `sub/a.o`) are told
         // apart by their directories.
         let files: Vec<_> = snapshot
@@ -440,6 +516,7 @@ pub fn open_in(dirs: &Directories, file: &Path) -> Result<Opened, String> {
                         .cloned()
                         .ok_or("The project is missing a program's source")?,
                     raw: raws.get(&image.id).cloned(),
+                    analysis: analyses.get(&image.id).cloned(),
                     member,
                 })
             })

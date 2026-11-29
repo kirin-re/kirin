@@ -117,6 +117,12 @@ impl Workspace {
         }
     }
     pub(super) fn command_reason(&self, id: &str, cx: &App) -> Option<String> {
+        if id == "kirin.analyze"
+            && let Some(image) = self.active_image(cx)
+            && crate::analysis_ui::running(&image, cx)
+        {
+            return Some("The program is being analyzed".into());
+        }
         if id == "kirin.disassemble" {
             let hub = panel_hub::hub(cx).read(cx);
             let source = hub
@@ -222,7 +228,14 @@ impl Workspace {
                     Some("Open a program first")
                 }
                 "movable-panel" if self.movable_panel_count(cx) == 0 => Some("Open a panel first"),
-                "analysis" if self.pending.is_none() => Some("No import is in progress"),
+                "analysis"
+                    if self.pending.is_none()
+                        && self
+                            .active_image(cx)
+                            .is_none_or(|image| !crate::analysis_ui::running(&image, cx)) =>
+                {
+                    Some("Nothing is being imported or analyzed")
+                }
                 "previous-layout" if self.previous.is_none() => {
                     Some("No previous layout to restore")
                 }
@@ -497,6 +510,27 @@ impl Workspace {
                 }
             }
             "kirin.cancel-analysis" => self.cancel_analysis(&CancelAnalysis, window, cx),
+            "kirin.analyze" => {
+                let hub = panel_hub::hub(cx).read(cx);
+                let view = hub
+                    .sources
+                    .last_active
+                    .get(&self.window_id)
+                    .and_then(|id| hub.views.get(id))
+                    .and_then(|view| view.upgrade());
+                let target = view.and_then(|view| {
+                    let panel = view.read(cx);
+                    Some(crate::analysis_ui::Target {
+                        image: panel.view.program.image.clone(),
+                        name: panel.view.program.name.clone(),
+                        source: panel.source()?.clone(),
+                        program: panel.view.program.clone(),
+                    })
+                });
+                if let Some(target) = target {
+                    crate::analysis_ui::prompt(vec![target], window, cx);
+                }
+            }
             "kirin.move-panel" => self.open_panel_movement(window, cx),
             "kirin.reset-layout" => {
                 self.previous = Some(self.dock.read(cx).dump(cx));

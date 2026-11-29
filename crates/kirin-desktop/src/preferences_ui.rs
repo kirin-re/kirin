@@ -62,6 +62,10 @@ fn change(field: usize, value: bool, cx: &mut App) {
         _ => values.linear_minimap = value,
     });
 }
+/// Changes preferences from elsewhere (the Analysis options dialog), saving them.
+pub fn edit(cx: &mut App, edit: impl FnOnce(&mut Preferences)) {
+    update(cx, edit);
+}
 fn update(cx: &mut App, edit: impl FnOnce(&mut Preferences)) {
     state(cx).update(cx, |state, cx| {
         edit(&mut state.values);
@@ -99,7 +103,7 @@ pub fn open(cx: &mut App) {
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                 None,
-                size(px(640.), px(480.)),
+                size(px(840.), px(600.)),
                 cx,
             ))),
             window_min_size: Some(size(px(480.), px(480.))),
@@ -443,8 +447,57 @@ fn decompiler_page(cx: &App) -> SettingPage {
     SettingPage::new("Analysis")
         .description("Applies to analysis and decompilation started from now on.")
         .group(group)
+        .group(imports_group())
         .group(engines_group(cx))
         .group(analysis_memory_group(cx))
+}
+
+/// Analysis after import: whether to ask, and where signature files go.
+fn imports_group() -> SettingGroup {
+    SettingGroup::new()
+        .title("After import")
+        .item(
+            SettingItem::new(
+                "Ask how to analyze",
+                SettingField::switch(
+                    |cx| values(cx).ask_analysis,
+                    |ask, cx| update(cx, |values| values.ask_analysis = ask),
+                ),
+            )
+            .description(
+                "Show the Analysis options after each import. Off analyzes imports at once \
+                 with the options last chosen there.",
+            ),
+        )
+        .item(SettingItem::render(|_, _, cx| {
+            let folder = kirin_application::preferences::signature_folder();
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(
+                            "Add FLIRT (.sig) and Function ID (.fid) files to this folder, or \
+                             its subfolders, to name library functions when analyzing.",
+                        ),
+                )
+                .child(
+                    div().flex().child(
+                        Button::new("open-signatures-folder")
+                            .icon(IconName::FolderOpen)
+                            .label("Open signatures folder")
+                            .tooltip(folder.display().to_string())
+                            .on_click(move |_, _, cx| {
+                                // Created on first use, so it can be filled.
+                                let _ = std::fs::create_dir_all(&folder);
+                                cx.open_with_system(&folder);
+                            }),
+                    ),
+                )
+        }))
 }
 
 /// How much memory Kirin's own analysis may hold before background

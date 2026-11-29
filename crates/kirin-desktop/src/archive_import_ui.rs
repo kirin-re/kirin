@@ -98,7 +98,7 @@ impl Workspace {
             let mut opened = Vec::new();
             for selector in &selectors {
                 let program = request
-                    .import_member(&source, selector)
+                    .import_member_with(&source, selector, None)
                     .map_err(|e| format!("{selector}: {e}"))?;
                 let prepared = program.prepare()?;
                 // Members open already (in any project) are not added twice.
@@ -176,6 +176,7 @@ impl Workspace {
                                     },
                                     source: p.source.clone(),
                                     raw: None,
+                                    analysis: p.view.program.analysis.clone(),
                                     member: p
                                         .view
                                         .program
@@ -190,9 +191,11 @@ impl Workspace {
                             this.window_id,
                             cx,
                         );
+                        let imported = opened.iter().map(crate::import_target::imported).collect();
                         for prepared in opened {
                             this.open_analyzed(prepared, None, window, cx);
                         }
+                        crate::analysis_ui::after_import(imported, window, cx);
                     }
                     Err(error) => {
                         this.show_banner(Banner {

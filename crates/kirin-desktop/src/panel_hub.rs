@@ -24,6 +24,8 @@ pub struct PanelHub {
     /// Prototypes of functions decompiled this session, by image and start,
     /// for the listing's function headings. Not persisted.
     pub signatures: BTreeMap<(String, u64), String>,
+    /// Analyses running (or failed) after import, by image.
+    pub analyzing: BTreeMap<String, crate::analysis_ui::Run>,
 }
 struct SharedHub(Entity<PanelHub>);
 impl Global for SharedHub {}
@@ -63,14 +65,20 @@ impl EventEmitter<RevealProgram> for PanelHub {}
 /// One replaceable activity per panel; panel release clears its entry.
 pub fn activity(owner: u64, message: Option<String>, cx: &mut App) {
     hub(cx).update(cx, |hub, cx| {
-        if hub.activity.get(&owner) == message.as_ref() {
-            return;
+        if set_activity(hub, owner, message) {
+            cx.notify();
         }
-        if let Some(message) = message {
-            hub.activity.insert(owner, message);
-        } else {
-            hub.activity.remove(&owner);
-        }
-        cx.notify();
     });
+}
+/// As `activity`, inside an update of the hub; returns whether it changed.
+pub fn set_activity(hub: &mut PanelHub, owner: u64, message: Option<String>) -> bool {
+    if hub.activity.get(&owner) == message.as_ref() {
+        return false;
+    }
+    if let Some(message) = message {
+        hub.activity.insert(owner, message);
+    } else {
+        hub.activity.remove(&owner);
+    }
+    true
 }

@@ -460,6 +460,45 @@ impl Kuna {
         )
     }
 
+    /// The server that decompiles `program`'s functions of instruction set
+    /// `isa` with `types`; other requests about the program (signature
+    /// matching) use it too, so it is loaded once.
+    pub(crate) fn server_key(
+        &self,
+        input: &Path,
+        program: &Program,
+        isa: Option<&str>,
+        types: &EngineTypes,
+        cancel: &Cancellation,
+    ) -> Result<crate::server::Key> {
+        let engine = crate::container::input(input, program, cancel)?;
+        let mut arguments: Vec<OsString> = vec![
+            engine.path.clone().into(),
+            // Report the types the function names; the preamble this prints
+            // is removed again below.
+            "--option".into(),
+            "structdefs".into(),
+            "on".into(),
+            "--tokens".into(),
+        ];
+        // C debug info reaches the engine as Kirin's types (one type system);
+        // it reads other languages' itself. The server installs Kirin's types
+        // before the load-time passes, so even the layouts the engine still
+        // interns from debug info with its pass off adopt them.
+        // With DWARF turned off in the analysis options, the engine reads none either.
+        if program.debug.from_kirin() || program.analysis.as_ref().is_some_and(|o| !o.dwarf) {
+            arguments.extend(["--option".into(), "dwarf".into(), "off".into()]);
+        }
+        arguments.extend(engine.args().map(OsString::from));
+        arguments.extend(crate::isa::args(isa));
+        Ok(crate::server::Key {
+            image: program.image.clone(),
+            executable: self.executable.clone(),
+            args: arguments,
+            types: types.clone(),
+        })
+    }
+
     /// Decompiles in `language`, or with none the language the engine
     /// picks for the image.
     #[allow(clippy::too_many_arguments)]
@@ -508,33 +547,13 @@ impl Kuna {
         for text in &types.declarations {
             declaration(text)?;
         }
-        let engine = crate::container::input(input, program, cancel)?;
-        let mut arguments: Vec<OsString> = vec![
-            engine.path.clone().into(),
-            // Report the types the function names; the preamble this prints
-            // is removed again below.
-            "--option".into(),
-            "structdefs".into(),
-            "on".into(),
-            "--tokens".into(),
-        ];
-        // C debug info reaches the engine as Kirin's types (one type system);
-        // it reads other languages' itself. The server installs Kirin's types
-        // before the load-time passes, so even the layouts the engine still
-        // interns from debug info with its pass off adopt them.
-        if program.debug.from_kirin() {
-            arguments.extend(["--option".into(), "dwarf".into(), "off".into()]);
-        }
-        arguments.extend(engine.args().map(OsString::from));
-        arguments.extend(crate::isa::args(
+        let key = self.server_key(
+            input,
+            program,
             crate::isa::at(program, address).as_deref(),
-        ));
-        let key = crate::server::Key {
-            image: program.image.clone(),
-            executable: self.executable.clone(),
-            args: arguments,
-            types: types.clone(),
-        };
+            types,
+            cancel,
+        )?;
         let request = serde_json::json!({
             "op": "decompile",
             "address": address,

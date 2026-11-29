@@ -2283,6 +2283,11 @@ impl Render for ProgramPanel {
                     .flex_shrink_0()
                     .child(toolbar),
             )
+            .children(crate::analysis_ui::notice(
+                &self.view.program,
+                self.source().cloned(),
+                cx,
+            ))
             .child(
                 div()
                     .relative()

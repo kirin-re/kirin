@@ -2,6 +2,7 @@
 //!
 //! This crate has no window, runtime, engine, or filesystem dependencies.
 //! Virtual addresses stay qualified by image identity and address space.
+pub mod analysis;
 pub mod bytes;
 pub mod data;
 pub mod decompiler;

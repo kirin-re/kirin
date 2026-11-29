@@ -16,7 +16,7 @@ pub const SUPPORTED_ENGINE_VERSION: &str = kirin_kuna::TESTED_VERSION;
 /// keeps being reloaded and saved again, so results from older analysis code
 /// would otherwise survive every later fix (bogus functions crawled into a
 /// string table did).
-pub const ANALYSIS_VERSION: u32 = 19;
+pub const ANALYSIS_VERSION: u32 = 20;
 
 #[derive(Serialize, Deserialize)]
 pub struct OpenedProgram {
@@ -72,31 +72,41 @@ impl OpenRequest {
     pub fn cancel(&self) {
         self.cancellation.cancel();
     }
+    pub fn is_cancelled(&self) -> bool {
+        self.cancellation.is_cancelled()
+    }
+    /// The raw image `raw` of `path`, analyzed with `options` (raw images
+    /// are analyzed at import; their signatures name functions once
+    /// background decoding has found them). Must be executed on a worker.
     pub fn run_raw(
         &self,
         path: &Path,
         raw: &kirin_domain::raw_image::RawImage,
+        options: &kirin_domain::analysis::AnalysisOptions,
     ) -> Result<OpenedProgram, String> {
         let image = kirin_kuna::Kuna::raw_image_identity(raw).map_err(|e| e.to_string())?;
         if let Ok(cached) = restore_at(&image, Some(path))
             && cached.program.raw_image.as_ref() == Some(raw)
+            && cached.program.analysis.as_ref() == Some(options)
         {
             kirin_kuna::Kuna::discover()
                 .version(&self.cancellation)
                 .map_err(|e| e.to_string())?;
             return Ok(cached);
         }
-        let opened = self.fresh_raw(path, raw)?;
+        let opened = self.fresh_raw(path, raw, options)?;
         Ok(saved(opened))
     }
     fn fresh_raw(
         &self,
         path: &Path,
         raw: &kirin_domain::raw_image::RawImage,
+        options: &kirin_domain::analysis::AnalysisOptions,
     ) -> Result<OpenedProgram, String> {
         let mut result = kirin_kuna::Kuna::discover()
             .analyze_raw(path, raw, &self.cancellation)
             .map_err(|e| e.to_string())?;
+        result.program.analysis = Some(options.clone());
         // Kuna's string inventory needs object metadata; scan raw bytes instead.
         result.program.evidence.strings = crate::data_analysis::scan_strings(&result.program);
         crate::data_analysis::infer(&mut result.program);
@@ -118,76 +128,191 @@ impl OpenRequest {
     /// A fresh analysis of `program` from `source`, ignoring its cache: the
     /// baseline left when the project drops a seed it grew from. It takes a
     /// later revision than `program`, so it replaces the cache and every
-    /// published view. Must be executed on a worker.
+    /// published view. A program not yet analyzed is loaded again. Must be
+    /// executed on a worker.
     pub fn reanalyze(&self, program: &Program, source: &Path) -> Result<OpenedProgram, String> {
-        let kuna = kirin_kuna::Kuna::discover();
-        let mut opened = match (&program.member, &program.raw_image) {
-            (Some(member), _) => self.derived(
-                kuna.analyze_member(source, &member.selector, &self.cancellation)
-                    .map_err(|e| e.to_string())?,
-            )?,
-            (None, Some(raw)) => self.fresh_raw(source, raw)?,
-            (None, None) => self.derived(
-                kuna.analyze_initial(source, &self.cancellation)
-                    .map_err(|e| e.to_string())?,
-            )?,
+        let mut opened = match (&program.analysis, &program.raw_image) {
+            (options, Some(raw)) => {
+                self.fresh_raw(source, raw, &options.clone().unwrap_or_default())?
+            }
+            (None, None) => self.loaded(source, member_of(program))?,
+            (Some(options), None) => self.fresh(source, member_of(program), options)?,
         };
         if opened.program.image != program.image {
             return Err("The program's file changed; reopen it".into());
         }
         opened.program.revision = opened.program.revision.max(program.revision + 1);
+        Ok(match opened.program.analysis {
+            Some(_) => saved(opened),
+            None => opened,
+        })
+    }
+    /// `program`, only loaded so far, analyzed with `options`: its cached
+    /// analysis when that ran with the same options, else a fresh one. It
+    /// takes a later revision than `program`, so it replaces the loaded
+    /// baseline in every view. Must be executed on a worker.
+    pub fn analyze(
+        &self,
+        program: &Program,
+        source: &Path,
+        options: &kirin_domain::analysis::AnalysisOptions,
+    ) -> Result<OpenedProgram, String> {
+        let mut opened = match &program.raw_image {
+            Some(raw) => self.fresh_raw(source, raw, options)?,
+            None => match self.cached(&program.image, source, Some(options))? {
+                Some(cached) => cached,
+                None => self.fresh(source, member_of(program), options)?,
+            },
+        };
+        if opened.program.image != program.image {
+            return Err("The program's file changed; import it again".into());
+        }
+        opened.program.revision = opened.program.revision.max(program.revision + 1);
         Ok(saved(opened))
+    }
+    /// The cached analysis of `image` when it ran with `options` (`None`:
+    /// loaded only) under this engine.
+    fn cached(
+        &self,
+        image: &str,
+        source: &Path,
+        options: Option<&kirin_domain::analysis::AnalysisOptions>,
+    ) -> Result<Option<OpenedProgram>, String> {
+        let Ok(mut cached) = restore_at(image, Some(source)) else {
+            return Ok(None);
+        };
+        if cached.program.analysis.as_ref() != options {
+            return Ok(None);
+        }
+        kirin_kuna::Kuna::discover()
+            .version(&self.cancellation)
+            .map_err(|e| e.to_string())?;
+        cached.source = source.canonicalize().map_err(|e| e.to_string())?;
+        Ok(Some(cached))
+    }
+    fn fresh(
+        &self,
+        source: &Path,
+        member: Option<&str>,
+        options: &kirin_domain::analysis::AnalysisOptions,
+    ) -> Result<OpenedProgram, String> {
+        let result = kirin_kuna::Kuna::discover()
+            .analyze_with(source, member, options, &self.cancellation)
+            .map_err(|e| e.to_string())?;
+        self.derived(result)
+    }
+    fn loaded(&self, source: &Path, member: Option<&str>) -> Result<OpenedProgram, String> {
+        let result = kirin_kuna::Kuna::discover()
+            .load(source, member, &self.cancellation)
+            .map_err(|e| e.to_string())?;
+        self.opened(result)
     }
     /// The member `selector` of the static library at `path`, as it is
     /// imported: a thin archive's member is the file it names, imported as
-    /// that file (the project embeds it, not the archive). Must be executed
-    /// on a worker.
+    /// that file (the project embeds it, not the archive). Analyzed with
+    /// default options. Must be executed on a worker.
     pub fn import_member(&self, path: &Path, selector: &str) -> Result<OpenedProgram, String> {
+        self.import_member_with(path, selector, Some(&Default::default()))
+    }
+    /// As `import_member`, analyzed with `options` (`None`: only loaded).
+    pub fn import_member_with(
+        &self,
+        path: &Path,
+        selector: &str,
+        options: Option<&kirin_domain::analysis::AnalysisOptions>,
+    ) -> Result<OpenedProgram, String> {
         match kirin_kuna::archive::thin_member(path, selector).map_err(|e| e.to_string())? {
-            Some(file) => self.run(&file),
-            None => self.run_member(path, selector),
+            Some(file) => self.open(&file, options),
+            None => self.open_member(path, selector, options),
         }
     }
-    /// The member `selector` of the static library at `path`. Must be
-    /// executed on a worker.
+    /// The member `selector` of the static library at `path`, analyzed with
+    /// default options. Must be executed on a worker.
     pub fn run_member(&self, path: &Path, selector: &str) -> Result<OpenedProgram, String> {
+        self.open_member(path, selector, Some(&Default::default()))
+    }
+    /// The member `selector` of the static library at `path`, analyzed with
+    /// `options` (`None`: only loaded). Must be executed on a worker.
+    pub fn open_member(
+        &self,
+        path: &Path,
+        selector: &str,
+        options: Option<&kirin_domain::analysis::AnalysisOptions>,
+    ) -> Result<OpenedProgram, String> {
         let image = kirin_kuna::Kuna::member_identity(path, selector).map_err(|e| e.to_string())?;
-        if let Ok(mut cached) = restore_at(&image, Some(path)) {
-            kirin_kuna::Kuna::discover()
-                .version(&self.cancellation)
-                .map_err(|e| e.to_string())?;
-            cached.source = path.canonicalize().map_err(|e| e.to_string())?;
+        self.open_image(&image, path, Some(selector), options)
+    }
+    fn open_image(
+        &self,
+        image: &str,
+        path: &Path,
+        member: Option<&str>,
+        options: Option<&kirin_domain::analysis::AnalysisOptions>,
+    ) -> Result<OpenedProgram, String> {
+        let Some(options) = options else {
+            return self.loaded(path, member);
+        };
+        if let Some(cached) = self.cached(image, path, Some(options))? {
             return Ok(cached);
         }
-        let result = kirin_kuna::Kuna::discover()
-            .analyze_member(path, selector, &self.cancellation)
-            .map_err(|e| e.to_string())?;
-        self.finish(result)
+        Ok(saved(self.fresh(path, member, options)?))
     }
-    /// A program of an opened project, analyzed the way it was imported.
-    /// Refused when the source is now interpreted as a different program.
+    /// A program of an opened project, analyzed the way it was imported
+    /// (or only loaded, when the project never analyzed it). Refused when
+    /// the source is now interpreted as a different program.
     pub fn run_program(
         &self,
         program: &crate::project::ProjectProgram,
     ) -> Result<OpenedProgram, String> {
+        let options = program.analysis.as_ref();
         let opened = match (&program.member, &program.raw) {
-            (Some(selector), _) => self.run_member(&program.source, selector)?,
-            (None, Some(raw)) => self.run_raw(&program.source, raw)?,
-            (None, None) => self.run(&program.source)?,
+            (Some(selector), _) => self.open_member(&program.source, selector, options)?,
+            (None, Some(raw)) => {
+                self.run_raw(&program.source, raw, &options.cloned().unwrap_or_default())?
+            }
+            (None, None) => self.open(&program.source, options)?,
         };
         if opened.program.image != program.image {
             return Err("The project's file is interpreted differently now; it cannot be opened with this version of Kirin".into());
         }
         Ok(opened)
     }
+    /// A program of an opened project as it opens at once: its analysis
+    /// from the cache when that matches how the project analyzed it, else
+    /// only loaded, with the options still to analyze it with (in the
+    /// background, where it can be cancelled). Must be executed on a worker.
+    pub fn load_program(
+        &self,
+        program: &crate::project::ProjectProgram,
+    ) -> Result<
+        (
+            OpenedProgram,
+            Option<kirin_domain::analysis::AnalysisOptions>,
+        ),
+        String,
+    > {
+        let (opened, pending) = match (&program.raw, &program.analysis) {
+            (Some(_), _) | (None, None) => (self.run_program(program)?, None),
+            (None, Some(options)) => {
+                match self.cached(&program.image, &program.source, Some(options))? {
+                    Some(cached) => (cached, None),
+                    None => {
+                        let loaded = self.loaded(&program.source, program.member.as_deref())?;
+                        (loaded, Some(options.clone()))
+                    }
+                }
+            }
+        };
+        if opened.program.image != program.image {
+            return Err("The project's file is interpreted differently now; it cannot be opened with this version of Kirin".into());
+        }
+        Ok((opened, pending))
+    }
     /// The members of the static library at `path`, in archive order.
     pub fn members(&self, path: &Path) -> Result<Vec<kirin_kuna::archive::Member>, String> {
         kirin_kuna::Kuna::discover()
             .archive_members(path, &self.cancellation)
             .map_err(|e| e.to_string())
-    }
-    fn finish(&self, result: kirin_kuna::Analysis) -> Result<OpenedProgram, String> {
-        Ok(saved(self.derived(result)?))
     }
     /// The engine's analysis with Kirin's data inference and debug layer.
     fn derived(&self, mut result: kirin_kuna::Analysis) -> Result<OpenedProgram, String> {
@@ -200,23 +325,31 @@ impl OpenRequest {
             Ok(debug) => result.program.debug = std::sync::Arc::new(debug),
             Err(error) => result.notes.push(error),
         }
+        let (program, notes) = (&mut result.program, &mut result.notes);
+        identify(program, &result.input, notes, &self.cancellation, false)?;
         self.opened(result)
     }
-    /// Must be executed on a worker; this never calls GUI code.
+    /// The program at `path` analyzed with default options. Must be
+    /// executed on a worker; this never calls GUI code.
     pub fn run(&self, path: &Path) -> Result<OpenedProgram, String> {
-        let image = kirin_kuna::Kuna::image_identity(path).map_err(|e| e.to_string())?;
-        if let Ok(mut cached) = restore_at(&image, Some(path)) {
-            kirin_kuna::Kuna::discover()
-                .version(&self.cancellation)
-                .map_err(|e| e.to_string())?;
-            cached.source = path.canonicalize().map_err(|e| e.to_string())?;
-            return Ok(cached);
-        }
-        let result = kirin_kuna::Kuna::discover()
-            .analyze_initial(path, &self.cancellation)
-            .map_err(|e| e.to_string())?;
-        self.finish(result)
+        self.open(path, Some(&Default::default()))
     }
+    /// The program at `path`, analyzed with `options` (`None`: only
+    /// loaded). Must be executed on a worker.
+    pub fn open(
+        &self,
+        path: &Path,
+        options: Option<&kirin_domain::analysis::AnalysisOptions>,
+    ) -> Result<OpenedProgram, String> {
+        let image = kirin_kuna::Kuna::image_identity(path).map_err(|e| e.to_string())?;
+        self.open_image(&image, path, None, options)
+    }
+}
+fn member_of(program: &Program) -> Option<&str> {
+    program
+        .member
+        .as_ref()
+        .map(|member| member.selector.as_str())
 }
 /// Whether `path` is a static library, whose members are imported one by
 /// one. Reads the file's first bytes; belongs on a worker.
@@ -333,6 +466,54 @@ fn save_cache_at(path: &Path, opened: &OpenedProgram) -> Result<(), String> {
     crate::session::atomic_write(path, &bytes).map_err(|e| e.to_string())?;
     revisions.insert(path.to_path_buf(), opened.program.revision);
     Ok(())
+}
+
+/// Names `program`'s placeholder functions from the signature files of its
+/// analysis options (none: nothing to do), through the server its baseline
+/// decompiles use, and records its starts as matched
+/// (`Program::identified`). Either takes a new revision. Notes say which
+/// files were not used and why matching failed.
+pub(crate) fn identify(
+    program: &mut Program,
+    source: &Path,
+    notes: &mut Vec<String>,
+    cancel: &kirin_kuna::Cancellation,
+    background: bool,
+) -> Result<(), String> {
+    if program
+        .analysis
+        .as_ref()
+        .is_none_or(|options| options.signatures.is_empty())
+    {
+        return Ok(());
+    }
+    let types = crate::decompile::engine_types(program, &program.debug.types);
+    match kirin_kuna::Kuna::discover().identify(source, program, &types, cancel, background) {
+        Ok(identified) => {
+            notes.extend(identified.notes.iter().cloned());
+            kirin_kuna::identify::apply(program, &identified);
+        }
+        Err(kirin_kuna::Error::Cancelled) => return Err("Analysis cancelled".into()),
+        // Tried all the same: a failure is not retried until new functions
+        // are found.
+        Err(error) => notes.push(format!("Signature matching failed: {error}")),
+    }
+    program.identified = program.functions.iter().map(|f| f.start).collect();
+    program.revision += 1;
+    Ok(())
+}
+
+/// Whether `program` has functions its signature files were not matched
+/// against yet (raw images grow them in the background; any program's
+/// background decoding finds more).
+pub(crate) fn identification_owed(program: &Program) -> bool {
+    program
+        .analysis
+        .as_ref()
+        .is_some_and(|options| !options.signatures.is_empty())
+        && program.functions.iter().any(|f| {
+            kirin_kuna::identify::is_placeholder(&f.name) && !program.identified.contains(&f.start)
+        })
 }
 
 #[cfg(test)]

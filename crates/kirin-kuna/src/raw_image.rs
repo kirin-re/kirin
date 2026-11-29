@@ -39,6 +39,11 @@ pub(crate) fn inspect(
         Program {
             relocatable: false,
             labels: Default::default(),
+            // A raw image grows from its entry and seeds in the background;
+            // the import wizard is its analysis choice.
+            analysis: Some(Default::default()),
+            library_functions: Default::default(),
+            identified: Default::default(),
             seeds: Default::default(),
             inner_entries: Default::default(),
             types: Default::default(),

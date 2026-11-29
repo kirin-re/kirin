@@ -109,7 +109,11 @@ impl Workspace {
         }
         match target {
             Some(project) => self.add_to_project(project, vec![prepared], window, cx),
-            None => self.open_analyzed(prepared, None, window, cx),
+            None => {
+                let imported = vec![imported(&prepared)];
+                self.open_analyzed(prepared, None, window, cx);
+                crate::analysis_ui::after_import(imported, window, cx);
+            }
         }
     }
 
@@ -156,6 +160,7 @@ impl Workspace {
                 name: p.view.program.name.clone(),
                 source: p.source.clone(),
                 raw: p.view.program.raw_image.clone(),
+                analysis: p.view.program.analysis.clone(),
                 member: p
                     .view
                     .program
@@ -185,9 +190,11 @@ impl Workspace {
             let _ = this.update_in(cx, |this, window, cx| match result {
                 Ok(knowledge) => {
                     knowledge_ui::add_programs(&project, programs, knowledge, cx);
+                    let imported = prepared.iter().map(imported).collect();
                     for prepared in prepared {
                         this.open_analyzed(prepared, file.clone(), window, cx);
                     }
+                    crate::analysis_ui::after_import(imported, window, cx);
                 }
                 Err(error) => {
                     panel_hub::hub(cx).update(cx, |hub, cx| {
@@ -206,5 +213,15 @@ impl Workspace {
             });
         })
         .detach();
+    }
+}
+
+/// The program `prepared` describes, to analyze after import.
+pub(crate) fn imported(prepared: &PreparedProgram) -> crate::analysis_ui::Target {
+    crate::analysis_ui::Target {
+        image: prepared.view.program.image.clone(),
+        name: prepared.view.program.name.clone(),
+        source: prepared.source.clone(),
+        program: prepared.view.program.clone(),
     }
 }

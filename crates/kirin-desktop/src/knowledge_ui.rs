@@ -29,6 +29,9 @@ pub struct State {
     pub members: BTreeMap<String, String>,
     /// What each program is called, by image.
     pub names: BTreeMap<String, String>,
+    /// How each analyzed program was analyzed, by image; a program it
+    /// lacks is only loaded.
+    pub analyses: BTreeMap<String, kirin_domain::analysis::AnalysisOptions>,
     pub document: Option<Arc<Knowledge>>,
     pub busy: bool,
     pub error: Option<String>,
@@ -141,6 +144,11 @@ pub fn ensure(program: Arc<Program>, source: Option<PathBuf>, window: u64, cx: &
             State {
                 window,
                 names: BTreeMap::from([(image.clone(), program.name.clone())]),
+                analyses: program
+                    .analysis
+                    .iter()
+                    .map(|options| (image.clone(), options.clone()))
+                    .collect(),
                 images: vec![image.clone()],
                 sources: source
                     .iter()
@@ -225,6 +233,10 @@ pub fn install(
                     .iter()
                     .map(|p| (p.image.clone(), p.name.clone()))
                     .collect(),
+                analyses: programs
+                    .iter()
+                    .filter_map(|p| Some((p.image.clone(), p.analysis.clone()?)))
+                    .collect(),
                 saved: document.revision(),
                 document: Some(Arc::new(document)),
                 file,
@@ -259,6 +271,9 @@ pub fn add_programs(
             state
                 .names
                 .insert(program.image.clone(), program.name.clone());
+            if let Some(options) = program.analysis {
+                state.analyses.insert(program.image.clone(), options);
+            }
             if let Some(member) = program.member {
                 state.members.insert(program.image, member);
             }

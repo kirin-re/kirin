@@ -270,11 +270,12 @@ impl Workspace {
             .collect();
         let path = file.clone();
         cx.notify();
+        type Pending = Option<kirin_domain::analysis::AnalysisOptions>;
         enum Outcome {
             Opened(
                 Box<(
                     project::Opened,
-                    Vec<kirin_application::open::PreparedProgram>,
+                    Vec<(kirin_application::open::PreparedProgram, Pending)>,
                 )>,
             ),
             AlreadyOpen(String),
@@ -289,7 +290,10 @@ impl Workspace {
             let analyses = opened
                 .programs
                 .iter()
-                .map(|program| request.run_program(program)?.prepare())
+                .map(|program| {
+                    let (opened, pending) = request.load_program(program)?;
+                    Ok((opened.prepare()?, pending))
+                })
                 .collect::<Result<Vec<_>, String>>();
             match analyses {
                 Ok(prepared) => Ok(Outcome::Opened(Box::new((opened, prepared)))),
@@ -324,8 +328,21 @@ impl Workspace {
                             this.window_id,
                             cx,
                         );
-                        for prepared in prepared {
+                        for (prepared, pending) in prepared {
+                            // Analysis the cache no longer holds runs again
+                            // in the background, as the project chose it.
+                            let target = crate::import_target::imported(&prepared);
                             this.open_analyzed(prepared, Some(file.clone()), window, cx);
+                            if let Some(options) = pending {
+                                crate::analysis_ui::start(
+                                    vec![target],
+                                    crate::analysis_ui::Choice {
+                                        options,
+                                        use_folder: false,
+                                    },
+                                    cx,
+                                );
+                            }
                         }
                     }
                     Ok(Outcome::AlreadyOpen(image)) => {

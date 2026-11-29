@@ -195,6 +195,18 @@ pub struct Program {
     /// code holds absolute addresses, as a raw image's does.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub relocatable: bool,
+    /// How automatic analysis ran; `None` while the program is only
+    /// loaded (bytes, regions and loader symbols, no discovery yet).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub analysis: Option<crate::analysis::AnalysisOptions>,
+    /// Functions named by a signature match rather than the loader, by start.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub library_functions: std::collections::BTreeSet<u64>,
+    /// Function starts already matched against the analysis's signature
+    /// files, so background decoding matches again only once it finds
+    /// others.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub identified: std::collections::BTreeSet<u64>,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Row {
@@ -1135,6 +1147,9 @@ impl Program {
             inner_entries: Default::default(),
             labels: Default::default(),
             relocatable: self.relocatable,
+            analysis: None,
+            library_functions: Default::default(),
+            identified: Default::default(),
         }
     }
     /// The bytes of `range`, as [`Program::read`] returns them, borrowed
@@ -1470,6 +1485,9 @@ pub fn sample() -> Program {
     Program {
         relocatable: false,
         labels: Default::default(),
+        analysis: None,
+        library_functions: Default::default(),
+        identified: Default::default(),
         seeds: Default::default(),
         inner_entries: Default::default(),
         types: Default::default(),
