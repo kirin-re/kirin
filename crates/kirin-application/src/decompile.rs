@@ -169,8 +169,8 @@ pub struct Inputs {
 pub fn inputs(program: &Program, function: u64) -> Option<Inputs> {
     program
         .functions
-        .iter()
-        .any(|f| f.start == function)
+        .starting_at(function)
+        .is_some()
         .then(|| Inputs {
             image: program.image.clone(),
             address_space: program.address_space.clone(),
@@ -832,18 +832,16 @@ impl DecompileRequest {
     ) -> Result<Decompilation, String> {
         let mut program = program.clone();
         let index = program.functions.partition_point(|f| f.start < run.start);
-        program.functions.insert(
-            index,
-            kirin_domain::program::Function {
-                name: crate::symbols::label(&program, knowledge, run.start)
-                    .map_or_else(|| format!("sub_{:x}", run.start), str::to_owned),
-                start: run.start,
-                end: run.end,
-                blocks: vec![],
-                isa: program.seeds.get(&run.start).cloned().flatten(),
-                noreturn: false,
-            },
-        );
+        let function = kirin_domain::program::Function {
+            name: crate::symbols::label(&program, knowledge, run.start)
+                .map_or_else(|| format!("sub_{:x}", run.start), str::to_owned),
+            start: run.start,
+            end: run.end,
+            blocks: vec![],
+            isa: program.seeds.get(&run.start).cloned().flatten(),
+            noreturn: false,
+        };
+        program.functions.insert(index, function);
         self.run_with_knowledge(source, &program, run.start, knowledge)
     }
 
@@ -1447,7 +1445,7 @@ fn engine_has<'a>(
 /// operands.
 fn referenced(program: &Program, function: u64) -> std::collections::BTreeSet<u64> {
     let mut used = std::collections::BTreeSet::new();
-    let Some(found) = program.functions.iter().find(|f| f.start == function) else {
+    let Some(found) = program.functions.starting_at(function) else {
         return used;
     };
     let ranges: Vec<std::ops::Range<u64>> = if found.blocks.is_empty() {
@@ -1673,8 +1671,7 @@ fn explain_engine_error(error: &str, program: &Program, function: u64) -> String
     };
     let mode = match program
         .functions
-        .iter()
-        .find(|f| f.start == function)
+        .starting_at(function)
         .and_then(|f| f.isa.as_deref())
     {
         Some("thumb") => " (decoded as Thumb)",

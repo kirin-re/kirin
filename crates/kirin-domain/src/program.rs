@@ -162,7 +162,7 @@ pub struct Program {
     /// Imports and exports from the loader's metadata.
     #[serde(default)]
     pub linkage: crate::linkage::Linkage,
-    pub functions: Vec<Function>,
+    pub functions: Functions,
     pub instructions: Vec<Instruction>,
     pub data: Vec<DefinedData>,
     /// User types from project knowledge. Never cached with analysis: the
@@ -262,8 +262,20 @@ pub enum Fill {
 }
 /// Whether a decoded instruction only fills space: nop (any width), int3, udf.
 pub fn is_filler(mnemonic: &str) -> bool {
-    let mnemonic = mnemonic.trim().to_ascii_lowercase();
-    mnemonic.starts_with("nop") || mnemonic == "int3" || mnemonic.starts_with("udf")
+    // Called for every instruction a listing shows: no allocation, and most
+    // mnemonics are rejected by their first letter.
+    if mnemonic.as_bytes().first().is_some_and(|b| {
+        b.is_ascii_alphanumeric() && !matches!(b.to_ascii_lowercase(), b'n' | b'i' | b'u')
+    }) {
+        return false;
+    }
+    let mnemonic = mnemonic.trim().as_bytes();
+    let starts = |prefix: &[u8]| {
+        mnemonic
+            .get(..prefix.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
+    };
+    starts(b"nop") || mnemonic.eq_ignore_ascii_case(b"int3") || starts(b"udf")
 }
 impl Program {
     /// The content identity of the file the program's bytes come from.
@@ -1074,6 +1086,33 @@ impl Program {
 
     /// Copy a mapped range, including loader-defined zero fill. `None` when any
     /// byte is unmapped or has no retained backing.
+    /// 32-bit ARM, named by a Sleigh language ID (`ARM:LE:32:v8`, raw
+    /// images) or by the loader's architecture (`Arm`, other files). Code
+    /// pointers set bit 0 for Thumb.
+    pub fn arm32(&self) -> bool {
+        self.architecture.starts_with("ARM") || self.architecture == "Arm"
+    }
+    /// The data item starting at `address`. Data items are kept sorted by
+    /// address.
+    pub fn data_at(&self, address: u64) -> Option<&DefinedData> {
+        let index = self.data.partition_point(|d| d.address < address);
+        self.data.get(index).filter(|d| d.address == address)
+    }
+    /// The bytes of `range`, as [`Program::read`] returns them, borrowed
+    /// when one memory block stores all of them.
+    pub fn bytes(&self, range: Range<u64>) -> Option<std::borrow::Cow<'_, [u8]>> {
+        let index = self
+            .memory
+            .partition_point(|block| block.start <= range.start)
+            .checked_sub(1)?;
+        let block = &self.memory[index];
+        let from = usize::try_from(range.start - block.start).ok()?;
+        let to = usize::try_from(range.end.checked_sub(block.start)?).ok()?;
+        if from <= to && to <= block.bytes.len() && (to as u64) <= block.length {
+            return Some(std::borrow::Cow::Borrowed(&block.bytes[from..to]));
+        }
+        self.read(range).map(std::borrow::Cow::Owned)
+    }
     pub fn read(&self, range: Range<u64>) -> Option<Vec<u8>> {
         let mut result =
             Vec::with_capacity(usize::try_from(range.end.checked_sub(range.start)?).ok()?);
@@ -1112,11 +1151,10 @@ impl Program {
     }
     /// The function containing `address`. Where extents overlap (a function
     /// created inside another), the innermost one: the latest start.
+    /// The function holding `address` with the latest start (functions may
+    /// nest). Indexed: a binary search, not a scan of every function.
     pub fn function_at(&self, address: u64) -> Option<&Function> {
-        self.functions
-            .iter()
-            .filter(|f| f.start <= address && address < f.end)
-            .max_by_key(|f| f.start)
+        self.functions.at(address)
     }
     /// End of the contiguous mapped run containing an address. Loader/composed
     /// snapshots keep regions sorted; section names do not break byte continuity.
@@ -1194,16 +1232,22 @@ impl Program {
             }
             memory_end = Some(end);
         }
-        let mut function_starts = std::collections::BTreeMap::new();
-        for function in &self.functions {
-            function_starts.entry(function.start).or_insert(function);
-        }
+        // Function starts in address order, the first function in the list
+        // for each; objects arrive in address order, so a cursor finds the
+        // heading for each.
+        let mut function_starts: Vec<(u64, &Function)> =
+            self.functions.iter().map(|f| (f.start, f)).collect();
+        function_starts.sort_by_key(|(start, _)| *start);
+        function_starts.dedup_by_key(|(start, _)| *start);
+        let starts_function = |address: u64| {
+            function_starts
+                .binary_search_by_key(&address, |(s, _)| *s)
+                .is_ok()
+        };
+        let mut next_function = 0;
         let mut objects = Vec::with_capacity(self.instructions.len() + self.data.len());
-        for instruction in &self.instructions {
-            if instruction.bytes.is_empty() {
-                return Err("Empty instruction");
-            }
-            objects.push(ListingObject::Instruction(instruction));
+        if self.instructions.iter().any(|i| i.bytes.is_empty()) {
+            return Err("Empty instruction");
         }
         for data in &self.data {
             if data.bytes.is_empty() {
@@ -1214,14 +1258,31 @@ impl Program {
             {
                 return Err("Array data does not match its type");
             }
-            objects.push(ListingObject::Data(data));
         }
-        objects.sort_unstable_by_key(ListingObject::address);
-        let mut objects = objects.into_iter().peekable();
+        // Instructions and data are each kept in address order, so merging
+        // them takes one pass; anything else is sorted.
+        if self.instructions.is_sorted_by_key(|i| i.address)
+            && self.data.is_sorted_by_key(|d| d.address)
+        {
+            let mut data = self.data.iter().peekable();
+            for instruction in &self.instructions {
+                while let Some(item) = data.next_if(|d| d.address < instruction.address) {
+                    objects.push(ListingObject::Data(item));
+                }
+                objects.push(ListingObject::Instruction(instruction));
+            }
+            objects.extend(data.map(ListingObject::Data));
+        } else {
+            objects.extend(self.instructions.iter().map(ListingObject::Instruction));
+            objects.extend(self.data.iter().map(ListingObject::Data));
+            objects.sort_unstable_by_key(ListingObject::address);
+        }
         let mut listing = Listing {
-            spans: vec![],
+            // A span per object and heading; unclassified runs grow it.
+            spans: Vec::with_capacity(objects.len() + function_starts.len() + regions.len() * 2),
             rows: 0,
         };
+        let mut objects = objects.into_iter().peekable();
         let mut previous_end = None;
         let mut object_end = 0;
         for region in &regions {
@@ -1271,7 +1332,16 @@ impl Program {
                 if address > cursor {
                     self.push_unclassified(&mut listing, cursor, address);
                 }
-                if let Some(function) = function_starts.get(&address) {
+                while function_starts
+                    .get(next_function)
+                    .is_some_and(|(start, _)| *start < address)
+                {
+                    next_function += 1;
+                }
+                if let Some((_, function)) = function_starts
+                    .get(next_function)
+                    .filter(|(start, _)| *start == address)
+                {
                     listing.push(Span::Single(Row::Function {
                         address,
                         name: function.name.clone(),
@@ -1279,11 +1349,7 @@ impl Program {
                 }
                 // Filler between functions collapses like unclassified padding.
                 let outside = |address: u64| {
-                    !function_starts.contains_key(&address)
-                        && !self
-                            .functions
-                            .iter()
-                            .any(|f| f.start <= address && address < f.end)
+                    !starts_function(address) && self.functions.at(address).is_none()
                 };
                 let filler = |object: &ListingObject| matches!(object, ListingObject::Instruction(i) if is_filler(&i.mnemonic));
                 if filler(&object) && outside(address) {
@@ -1448,7 +1514,8 @@ pub fn sample() -> Program {
                     edges: vec![],
                 }],
             },
-        ],
+        ]
+        .into(),
         instructions: vec![
             instruction(0x1000, &[0x55], "push", "rbp", None),
             instruction(0x1001, &[0x48, 0x89, 0xe5], "mov", "rbp, rsp", None),
@@ -1482,6 +1549,54 @@ pub fn sample() -> Program {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn indexed_function_lookup_matches_a_scan_and_follows_edits() {
+        let function = |start: u64, end: u64, name: &str| Function {
+            name: name.into(),
+            start,
+            end,
+            blocks: vec![],
+            isa: None,
+            noreturn: false,
+        };
+        let scan = |functions: &[Function], address: u64| {
+            functions
+                .iter()
+                .filter(|f| f.start <= address && address < f.end)
+                .max_by_key(|f| f.start)
+                .map(|f| f.name.clone())
+        };
+        // Nested, overlapping, empty, a duplicate start and gaps, unsorted.
+        let list = vec![
+            function(0x100, 0x200, "a"),
+            function(0x400, 0x420, "f"),
+            function(0x120, 0x140, "b"),
+            function(0x130, 0x180, "c"),
+            function(0x130, 0x150, "d"),
+            function(0x300, 0x300, "empty"),
+            function(0x10, 0x1000, "outer"),
+        ];
+        let mut functions: Functions = list.clone().into();
+        for address in 0..0x1100 {
+            assert_eq!(
+                functions.at(address).map(|f| f.name.clone()),
+                scan(&list, address),
+                "0x{address:x}"
+            );
+        }
+        // An edit in place drops the index.
+        assert!(functions.at(0x1000).is_none());
+        functions
+            .iter_mut()
+            .find(|f| f.name == "outer")
+            .unwrap()
+            .end = 0x2000;
+        assert_eq!(functions.at(0x1000).map(|f| f.name.as_str()), Some("outer"));
+        functions[0].end = 0x100;
+        assert_eq!(functions.at(0x1f0).map(|f| f.name.as_str()), Some("outer"));
+        functions.clear();
+        assert!(functions.at(0x130).is_none());
+    }
     #[test]
     fn unclassified_rows_align_to_sixteen_byte_lines() {
         let span = Span::Undefined {
@@ -2093,5 +2208,165 @@ mod tests {
         assert!(program.listing().is_err());
         program.regions[0].start = u64::MAX;
         assert!(program.listing().is_err());
+    }
+}
+
+/// A program's functions: a list that keeps an index for [`Program::function_at`].
+/// Any mutable access drops the index (it is rebuilt on the next lookup), so
+/// no edit can leave it stale.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Functions {
+    list: Vec<Function>,
+    #[serde(skip)]
+    index: std::sync::OnceLock<FunctionIndex>,
+}
+
+/// Function extents ordered by start (ties in list order), each with the
+/// latest end of it and every extent before it, so a lookup stops where no
+/// earlier function can reach.
+struct FunctionIndex {
+    /// (start, end, position in the list)
+    extents: Vec<(u64, u64, usize)>,
+    reach: Vec<u64>,
+}
+
+impl Functions {
+    fn index(&self) -> &FunctionIndex {
+        self.index.get_or_init(|| {
+            let mut extents: Vec<_> = self
+                .list
+                .iter()
+                .enumerate()
+                .map(|(position, f)| (f.start, f.end, position))
+                .collect();
+            if !extents.is_sorted_by_key(|e| e.0) {
+                extents.sort_by_key(|e| (e.0, e.2));
+            }
+            let mut reach = Vec::with_capacity(extents.len());
+            let mut latest = 0;
+            for extent in &extents {
+                latest = latest.max(extent.1);
+                reach.push(latest);
+            }
+            FunctionIndex { extents, reach }
+        })
+    }
+    /// The function holding `address` with the latest start; of several
+    /// with that start, the last in the list.
+    pub fn at(&self, address: u64) -> Option<&Function> {
+        let index = self.index();
+        let mut cursor = index.extents.partition_point(|e| e.0 <= address);
+        while cursor > 0 {
+            cursor -= 1;
+            if index.reach[cursor] <= address {
+                return None;
+            }
+            let (_, end, position) = index.extents[cursor];
+            if address < end {
+                return Some(&self.list[position]);
+            }
+        }
+        None
+    }
+    /// The lowest function start after `address`.
+    pub fn next_start(&self, address: u64) -> Option<u64> {
+        let index = self.index();
+        let cursor = index.extents.partition_point(|e| e.0 <= address);
+        index.extents.get(cursor).map(|e| e.0)
+    }
+    /// The highest function start before `address`.
+    pub fn previous_start(&self, address: u64) -> Option<u64> {
+        let index = self.index();
+        let cursor = index.extents.partition_point(|e| e.0 < address);
+        cursor.checked_sub(1).map(|cursor| index.extents[cursor].0)
+    }
+    /// The first function in the list that starts at `address`.
+    pub fn starting_at(&self, address: u64) -> Option<&Function> {
+        let index = self.index();
+        let cursor = index.extents.partition_point(|e| e.0 < address);
+        index
+            .extents
+            .get(cursor)
+            .filter(|e| e.0 == address)
+            .map(|e| &self.list[e.2])
+    }
+}
+
+impl Clone for Functions {
+    fn clone(&self) -> Self {
+        Self {
+            list: self.list.clone(),
+            index: self.index.clone(),
+        }
+    }
+}
+
+impl Clone for FunctionIndex {
+    fn clone(&self) -> Self {
+        Self {
+            extents: self.extents.clone(),
+            reach: self.reach.clone(),
+        }
+    }
+}
+
+impl std::fmt::Debug for Functions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.list.fmt(f)
+    }
+}
+
+impl std::ops::Deref for Functions {
+    type Target = Vec<Function>;
+    fn deref(&self) -> &Vec<Function> {
+        &self.list
+    }
+}
+
+impl std::ops::DerefMut for Functions {
+    fn deref_mut(&mut self) -> &mut Vec<Function> {
+        self.index.take();
+        &mut self.list
+    }
+}
+
+impl From<Vec<Function>> for Functions {
+    fn from(list: Vec<Function>) -> Self {
+        Self {
+            list,
+            index: Default::default(),
+        }
+    }
+}
+
+impl FromIterator<Function> for Functions {
+    fn from_iter<I: IntoIterator<Item = Function>>(iter: I) -> Self {
+        Vec::from_iter(iter).into()
+    }
+}
+
+impl IntoIterator for Functions {
+    type Item = Function;
+    type IntoIter = std::vec::IntoIter<Function>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.list.into_iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a Functions {
+    type Item = &'a Function;
+    type IntoIter = std::slice::Iter<'a, Function>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.list.iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a mut Functions {
+    type Item = &'a mut Function;
+    type IntoIter = std::slice::IterMut<'a, Function>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.index.take();
+        self.list.iter_mut()
     }
 }

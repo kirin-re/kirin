@@ -90,6 +90,136 @@ pub(crate) fn raw_input(
     })
 }
 
+/// The engine input for decoding `program`'s code. A native ELF is read
+/// through a container of its own executable memory, at the same addresses
+/// and under the same ELF machine, so the engine picks the same language:
+/// decoding needs only bytes at addresses, while loading the whole file
+/// (symbols, debug info, runtime metadata) costs seconds per run on a large
+/// binary (2.9 s against 0.07 s for one window of a 113 MB Go executable).
+/// Discovery, strings and decompiling read the file itself ([`input`]).
+/// 32-bit ARM keeps the file: its decoding follows the ARM/Thumb context
+/// that load-time discovery sets from the file's mapping symbols.
+pub(crate) fn decode_input(
+    source: &Path,
+    program: &kirin_domain::program::Program,
+    cancel: &Cancellation,
+) -> Result<Input> {
+    if program.raw_image.is_some()
+        || program.member.is_some()
+        || program.relocatable
+        // ARM's mapping symbols, which set ARM or Thumb, stay in the file.
+        || program.arm32()
+    {
+        return input(source, program, cancel);
+    }
+    let Some(header) = elf_header(source)? else {
+        return input(source, program, cancel);
+    };
+    let regions = executable_regions(program);
+    if regions.is_empty() {
+        return input(source, program, cancel);
+    }
+    // Named by the file and the layout, so a different reading of the same
+    // file gets its own container.
+    let mut hash = <sha2::Sha256 as sha2::Digest>::new();
+    sha2::Digest::update(&mut hash, b"kirin.decode-input.v1\0");
+    sha2::Digest::update(&mut hash, program.image.as_bytes());
+    for region in &regions {
+        sha2::Digest::update(
+            &mut hash,
+            format!(
+                "\0{:x},{:x},{:x}",
+                region.address.unwrap_or_default(),
+                region.offset,
+                region.length
+            )
+            .as_bytes(),
+        );
+    }
+    let plan = Plan::layout(header, None, regions, None)?;
+    let directory = directory();
+    let path = directory.join(format!("{:x}.decode.elf", sha2::Digest::finalize(hash)));
+    if !plan.matches(&path) {
+        let source = crate::source::verified(source, program.source_identity(), cancel)?;
+        std::fs::create_dir_all(&directory)?;
+        let mut file = tempfile::NamedTempFile::new_in(&directory)?;
+        {
+            let mut out = std::io::BufWriter::new(file.as_file_mut());
+            plan.write(&source.bytes, &Default::default(), &mut out)?;
+            out.flush()?;
+        }
+        if cancel.is_cancelled() {
+            return Err(Error::Cancelled);
+        }
+        file.persist(&path).map_err(|e| Error::Io(e.error))?;
+    }
+    Ok(Input { path, args: vec![] })
+}
+
+/// The class, byte order, machine and flags of an ELF file.
+fn elf_header(path: &Path) -> Result<Option<Header>> {
+    let mut ident = [0u8; 52];
+    let mut file = std::fs::File::open(path)?;
+    if std::io::Read::read_exact(&mut file, &mut ident).is_err() || &ident[..4] != b"\x7fELF" {
+        return Ok(None);
+    }
+    let (wide, big) = match (ident[4], ident[5]) {
+        (1, 1) => (false, false),
+        (1, 2) => (false, true),
+        (2, 1) => (true, false),
+        (2, 2) => (true, true),
+        _ => return Ok(None),
+    };
+    let u16_at = |at: usize| {
+        let bytes = [ident[at], ident[at + 1]];
+        if big {
+            u16::from_be_bytes(bytes)
+        } else {
+            u16::from_le_bytes(bytes)
+        }
+    };
+    let flags_at = if wide { 48 } else { 36 };
+    let bytes: [u8; 4] = ident[flags_at..flags_at + 4].try_into().unwrap();
+    Ok(Some(Header {
+        wide,
+        big,
+        machine: u16_at(18),
+        flags: if big {
+            u32::from_be_bytes(bytes)
+        } else {
+            u32::from_le_bytes(bytes)
+        },
+    }))
+}
+
+/// The file-backed executable memory of a program read from its own file,
+/// as regions at their addresses with their file offsets.
+fn executable_regions(program: &kirin_domain::program::Program) -> Vec<RawRegion> {
+    let mut regions = Vec::new();
+    for block in program.memory.iter().filter(|block| block.source.is_none()) {
+        let loaded_end = block.start.saturating_add(block.bytes.len() as u64);
+        for region in program.regions.iter().filter(|r| r.executable) {
+            let start = region.start.max(block.start);
+            let end = region.start.saturating_add(region.length).min(loaded_end);
+            if start >= end {
+                continue;
+            }
+            regions.push(RawRegion {
+                name: region.name.clone(),
+                offset: block.file_offset + (start - block.start),
+                length: end - start,
+                readable: region.readable,
+                writable: region.writable,
+                executable: true,
+                address: Some(start),
+                initialized: None,
+                source: None,
+            });
+        }
+    }
+    regions
+}
+
 fn directory() -> PathBuf {
     if let Some(path) = std::env::var_os("KIRIN_ENGINE_INPUTS") {
         return path.into();
@@ -125,6 +255,14 @@ fn machine(target: &str, wide: bool) -> (u16, u32) {
         "Loongarch" => (258, 0),
         _ => (0, 0),
     }
+}
+
+/// The ELF header fields that choose the engine's language.
+struct Header {
+    wide: bool,
+    big: bool,
+    machine: u16,
+    flags: u32,
 }
 
 /// A container's layout, computed without reading the source.
@@ -184,14 +322,53 @@ impl Plan {
             .map_err(|e| Error::Unsupported(e.into()))?;
         let wide = raw.address_bits().is_some_and(|bits| bits > 32);
         let (machine, flags) = machine(target, wide);
-        let (header, program_header, section_header) =
-            if wide { (64, 56, 64) } else { (52, 32, 40) };
         let mut regions = raw.mapped_regions(length);
-        regions.sort_by_key(|r| r.start(raw.base));
         // Absent means the imported file, however the region names it.
         for region in &mut regions {
             region.source = region.other_source(raw).map(str::to_owned);
+            region.address = Some(region.start(raw.base));
         }
+        // The entry's instruction set, as an ARM mapping symbol (at the first
+        // code without an entry). Kuna follows mode switches from there,
+        // unlike `--isa`, which paints every byte.
+        let mapping = target
+            .starts_with("ARM:")
+            .then_some(if isa == Some("thumb") {
+                &b"$t\0"[..]
+            } else {
+                &b"$a\0"[..]
+            });
+        Self::layout(
+            Header {
+                wide,
+                big: target.split(':').nth(1) == Some("BE"),
+                machine,
+                flags,
+            },
+            raw.entry,
+            regions,
+            mapping,
+        )
+    }
+
+    /// The layout of `regions` (each at its `address`, reading its file
+    /// bytes from `offset`), with an optional ARM mapping symbol at the
+    /// entry (else the first code).
+    fn layout(
+        header_fields: Header,
+        entry: Option<u64>,
+        mut regions: Vec<RawRegion>,
+        mapping: Option<&'static [u8]>,
+    ) -> Result<Self> {
+        let Header {
+            wide,
+            big,
+            machine,
+            flags,
+        } = header_fields;
+        let (header, program_header, section_header) =
+            if wide { (64, 56, 64) } else { (52, 32, 40) };
+        regions.sort_by_key(|r| r.start(0));
         let mut names = vec![0u8];
         let mut name = |text: &str| {
             let at = names.len() as u32;
@@ -214,7 +391,7 @@ impl Plan {
             entry_size: 0,
         }];
         for region in regions {
-            let start = region.start(raw.base);
+            let start = region.start(0);
             // Offsets agree with addresses modulo the segment alignment.
             cursor += start.wrapping_sub(cursor) % SEGMENT_ALIGN;
             let flags = SHF_ALLOC
@@ -257,13 +434,10 @@ impl Plan {
             });
             cursor += loaded;
         }
-        // The entry's instruction set, as an ARM mapping symbol (at the first
-        // code without an entry). Kuna follows mode switches from there,
-        // unlike `--isa`, which paints every byte.
         let mut strings = vec![0u8];
         let mut symbols = Vec::new();
         let code = |s: &Section| s.kind == SHT_PROGBITS && s.flags & SHF_EXECINSTR != 0;
-        let marked = match raw.entry {
+        let marked = match entry {
             Some(entry) => sections
                 .iter()
                 .position(|s| code(s) && s.address <= entry && entry - s.address < s.size)
@@ -273,7 +447,7 @@ impl Plan {
                 .position(code)
                 .map(|index| (index, sections[index].address)),
         };
-        if target.starts_with("ARM:")
+        if let Some(symbol) = mapping
             && let Some((index, value)) = marked
         {
             symbols.push(Symbol {
@@ -282,11 +456,7 @@ impl Plan {
                 section: u16::try_from(index)
                     .map_err(|_| Error::Unsupported("Too many memory regions".into()))?,
             });
-            strings.extend_from_slice(if isa == Some("thumb") {
-                b"$t\0"
-            } else {
-                b"$a\0"
-            });
+            strings.extend_from_slice(symbol);
         }
         let symtab = name(".symtab");
         let strtab = name(".strtab");
@@ -341,10 +511,10 @@ impl Plan {
         let length = headers + section_header * sections.len() as u64;
         Ok(Self {
             wide,
-            big: target.split(':').nth(1) == Some("BE"),
+            big,
             machine,
             flags,
-            entry: raw.entry.unwrap_or(0),
+            entry: entry.unwrap_or(0),
             segments,
             sections,
             symbols,

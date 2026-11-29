@@ -24,7 +24,7 @@ impl Knowledge {
         function: u64,
         language: Option<OutputLanguage>,
     ) -> Result<Self, String> {
-        if !program.functions.iter().any(|f| f.start == function) {
+        if !program.functions.starting_at(function).is_some() {
             return Err("No function starts here".into());
         }
         let key = AssertionKey {

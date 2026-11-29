@@ -74,7 +74,7 @@ impl Knowledge {
         }
         let label = match &edit {
             Some(edit) if edit.deleted => "Delete function",
-            Some(_) if !program.functions.iter().any(|f| f.start == start) => "Create function",
+            Some(_) if !program.functions.starting_at(start).is_some() => "Create function",
             Some(_) => "Edit function",
             None => "Restore analysed function",
         };

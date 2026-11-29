@@ -85,7 +85,7 @@ impl Knowledge {
         function: u64,
         signature: Option<&Signature>,
     ) -> Result<Vec<Change>, String> {
-        if !program.functions.iter().any(|f| f.start == function) {
+        if !program.functions.starting_at(function).is_some() {
             return Err("No function starts here".into());
         }
         if let Some(signature) = signature {

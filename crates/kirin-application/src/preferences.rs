@@ -11,6 +11,25 @@ pub struct Preferences {
     pub linear_minimap: bool,
     pub linear_arrows: bool,
     pub engine_memory: EngineMemory,
+    pub background_engines: BackgroundEngines,
+}
+/// How many analysis engines decode in the background at once.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", tag = "mode", content = "count")]
+pub enum BackgroundEngines {
+    /// As many as keep analysis busy, within the cores and memory.
+    #[default]
+    Automatic,
+    /// At most this many, as memory allows.
+    Fixed(usize),
+}
+impl BackgroundEngines {
+    pub fn count(self) -> kirin_kuna::EngineCount {
+        match self {
+            Self::Automatic => kirin_kuna::EngineCount::Automatic,
+            Self::Fixed(count) => kirin_kuna::EngineCount::Fixed(count.max(1)),
+        }
+    }
 }
 /// How much memory each analysis engine process may use.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -42,6 +61,7 @@ impl Default for Preferences {
             linear_minimap: true,
             linear_arrows: true,
             engine_memory: EngineMemory::Automatic,
+            background_engines: BackgroundEngines::Automatic,
         }
     }
 }
@@ -49,9 +69,14 @@ impl Default for Preferences {
 pub fn automatic_memory_limit() -> Option<u64> {
     kirin_kuna::automatic_limit()
 }
+/// The most background engines automatic analysis uses.
+pub fn engine_ceiling() -> usize {
+    kirin_kuna::engine_ceiling()
+}
 /// Push preferences that live outside the GUI, such as engine limits.
 pub fn apply(preferences: &Preferences) {
     kirin_kuna::set_memory_policy(preferences.engine_memory.policy());
+    kirin_kuna::set_engine_count(preferences.background_engines.count());
 }
 pub fn path() -> PathBuf {
     std::env::var_os("XDG_CONFIG_HOME")

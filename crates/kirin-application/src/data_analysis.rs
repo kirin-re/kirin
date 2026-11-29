@@ -22,7 +22,9 @@ const NULL_PAGE: u64 = 0x1000;
 /// Referenced strings shorter than this are more often small integers.
 const MIN_REFERENCED_STRING: u64 = 4;
 /// Longest referenced string scanned for a terminator.
-const MAX_REFERENCED_STRING: u64 = 4096;
+/// How far a referenced string is looked for (64 bytes doubled up to 4 KiB
+/// once reached this far, reading again each time; the reach is kept).
+const TEXT_WINDOW: u64 = 64 * 127;
 /// Words a pointer scan examines per inference, bounding its cost on large images.
 const MAX_SCANNED_WORDS: u64 = 1 << 20;
 
@@ -246,7 +248,7 @@ impl<'a> Inference<'a> {
         let relocated = !self.program.evidence.pointers.is_empty();
         let value = address
             .checked_add(width)
-            .and_then(|end| self.program.read(address..end))
+            .and_then(|end| self.program.bytes(address..end))
             .and_then(|bytes| Scalar::Pointer.read(&bytes, self.program.layout));
         match value {
             Some(value)
@@ -265,7 +267,7 @@ impl<'a> Inference<'a> {
         if pointers.len() as u64 == (extent.end - extent.start) / self.pointer {
             return true;
         }
-        let Some(bytes) = self.program.read(extent.clone()) else {
+        let Some(bytes) = self.program.bytes(extent.clone()) else {
             return false;
         };
         bytes
@@ -425,7 +427,7 @@ impl<'a> Inference<'a> {
         let dereference = |address: u64| {
             address
                 .checked_add(self.pointer)
-                .and_then(|end| self.program.read(address..end))
+                .and_then(|end| self.program.bytes(address..end))
                 .and_then(|bytes| Scalar::Pointer.read(&bytes, self.program.layout))
                 .filter(|value| *value >= NULL_PAGE)
         };
@@ -436,44 +438,35 @@ impl<'a> Inference<'a> {
             .map(|(address, _)| *address)
             .chain(self.program.evidence.pointers.iter().copied());
         candidates.extend(words.filter_map(dereference));
+        let mut run = None;
         for address in candidates {
-            if let Some((encoding, length)) = self.text_at(address) {
+            if let Some((encoding, length)) = self.text_at(address, &mut run) {
                 self.place(address..address + length, DataType::String(encoding));
             }
         }
     }
 
     /// Encoding and length through the terminator of a plausible string.
-    fn text_at(&self, address: u64) -> Option<(Encoding, u64)> {
-        let mut bytes = Vec::new();
-        let mut chunk = 64;
-        while (bytes.len() as u64) < MAX_REFERENCED_STRING {
-            let start = address.checked_add(bytes.len() as u64)?;
-            let read = |length: u64| {
-                start
-                    .checked_add(length)
-                    .and_then(|end| self.program.read(start..end))
-            };
-            // Near the end of mapped memory, fall back to the remaining bytes.
-            let next = read(chunk).or_else(|| (1..chunk).rev().find_map(read));
-            let Some(next) = next else { break };
-            let complete = next.len() as u64 == chunk;
-            bytes.extend(next);
-            let big_endian = self.program.layout.big_endian;
-            let scans = [
-                ascii_text(&bytes),
-                wide_text(&bytes, Encoding::Utf16, big_endian),
-                wide_text(&bytes, Encoding::Utf32, big_endian),
-            ];
-            if let Some(found) = scans.iter().find_map(|scan| scan.flatten()) {
-                return Some(found);
-            }
-            if scans.iter().all(|scan| *scan == Some(None)) || !complete {
-                return None;
-            }
-            chunk *= 2;
-        }
-        None
+    /// One read and one scan per encoding: each scan stops at the first
+    /// byte that ends the text, so a short string costs only its length.
+    /// `run` carries the printable ASCII run the last call read, so
+    /// candidates inside one long run (Go's unterminated string data) are
+    /// not each scanned to the end of their window.
+    fn text_at(&self, address: u64, run: &mut Option<AsciiRun>) -> Option<(Encoding, u64)> {
+        let available = self
+            .program
+            .mapped_end(address, false)?
+            .saturating_sub(address);
+        let end = address.checked_add(available.min(TEXT_WINDOW))?;
+        let bytes = self.program.bytes(address..end)?;
+        let big_endian = self.program.layout.big_endian;
+        [
+            ascii_text_from(&bytes, address, run),
+            wide_text(&bytes, Encoding::Utf16, big_endian),
+            wide_text(&bytes, Encoding::Utf32, big_endian),
+        ]
+        .into_iter()
+        .find_map(Option::flatten)
     }
 
     /// A raw image has no relocations to say which words are addresses, and
@@ -486,7 +479,7 @@ impl<'a> Inference<'a> {
         if self.program.raw_image.is_none() || !self.program.evidence.pointers.is_empty() {
             return;
         }
-        let arm = self.program.architecture.starts_with("ARM");
+        let arm = self.program.arm32();
         let instructions = &self.program.instructions;
         let plausible = |value: u64| {
             if value < NULL_PAGE || !self.program.regions.iter().any(|r| r.contains(value)) {
@@ -502,6 +495,7 @@ impl<'a> Inference<'a> {
         };
         let mut budget = MAX_SCANNED_WORDS;
         let mut targets = Vec::new();
+        let mut run = None;
         let regions: Vec<_> = self
             .program
             .regions
@@ -531,7 +525,7 @@ impl<'a> Inference<'a> {
             }
         }
         for target in targets {
-            if let Some((encoding, length)) = self.text_at(target) {
+            if let Some((encoding, length)) = self.text_at(target, &mut run) {
                 self.place(target..target + length, DataType::String(encoding));
             }
         }
@@ -612,6 +606,54 @@ fn text_run(bytes: &[u8]) -> Run {
     }
     run.open |= run.length == bytes.len();
     run
+}
+
+/// Where a run of printable ASCII read from `start` stops: at `stop`, whose
+/// byte is not printable ASCII when `ended`, else not yet read. Every
+/// address inside the run stops at the same byte, since the scan of ASCII
+/// carries no state from one byte to the next.
+#[derive(Clone, Copy)]
+struct AsciiRun {
+    start: u64,
+    stop: u64,
+    ended: bool,
+}
+
+/// [`ascii_text`] of `bytes`, the window at `address`, reusing and
+/// extending the run read before when `address` lies inside it. The window
+/// of a later address in a run ends no earlier than the run's: both end at
+/// the window size or at the same end of mapped memory.
+fn ascii_text_from(bytes: &[u8], address: u64, run: &mut Option<AsciiRun>) -> Scan {
+    let ascii = |byte: u8| byte < 0x80 && printable(byte.into());
+    let known = run.filter(|run| run.start <= address && address < run.stop);
+    let (start, stop, ended) = match known {
+        Some(run) if run.ended => (run.start, run.stop, true),
+        _ => {
+            let (start, from) = known.map_or((address, 0), |run| {
+                (run.start, (run.stop - address) as usize)
+            });
+            match bytes[from.min(bytes.len())..]
+                .iter()
+                .position(|b| !ascii(*b))
+            {
+                Some(offset) => (start, address + (from + offset) as u64, true),
+                None => (start, address + bytes.len() as u64, false),
+            }
+        }
+    };
+    *run = Some(AsciiRun { start, stop, ended });
+    let length = (stop - address) as usize;
+    match bytes.get(length) {
+        // The run reaches the end of the window: read more.
+        None => None,
+        Some(0) => Some(
+            (length as u64 >= MIN_REFERENCED_STRING)
+                .then_some((Encoding::Ascii, length as u64 + 1)),
+        ),
+        // A byte that may start UTF-8: the full scan decides.
+        Some(byte) if *byte >= 0x80 => ascii_text(bytes),
+        Some(_) => Some(None),
+    }
 }
 
 /// ASCII or UTF-8 text terminated by NUL.
@@ -763,6 +805,34 @@ fn array(element: Scalar, count: u64) -> DataType {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn remembered_ascii_runs_scan_like_each_address_alone() {
+        // ASCII runs, UTF-8, terminators, control bytes and a run open at
+        // the end, every address of it read as a window to the end and as a
+        // window of 7 bytes.
+        let mut bytes = b"abcdefg\0hi\0Grus\xc3\x9fe\0\x01xyzw\tq\0long run".to_vec();
+        bytes.extend(std::iter::repeat_n(b'z', 40));
+        bytes.extend(b"\0end");
+        for window in [usize::MAX, 7] {
+            for order in [false, true] {
+                let mut run = None;
+                let mut addresses: Vec<usize> = (0..bytes.len()).collect();
+                if order {
+                    addresses.reverse();
+                }
+                for address in addresses {
+                    let end = bytes.len().min(address.saturating_add(window));
+                    let slice = &bytes[address..end];
+                    assert_eq!(
+                        super::ascii_text_from(slice, address as u64, &mut run),
+                        super::ascii_text(slice),
+                        "at {address}, window {window}"
+                    );
+                }
+            }
+        }
+    }
+
     use super::*;
     use kirin_domain::{
         data::{DataSymbol, Encoding, StringEvidence},

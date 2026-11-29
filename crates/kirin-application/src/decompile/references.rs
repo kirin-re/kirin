@@ -136,8 +136,7 @@ pub fn resolve(
     }
     let function_targets: BTreeSet<_> = program
         .functions
-        .iter()
-        .find(|function| function.start == result.function.virtual_address)
+        .starting_at(result.function.virtual_address)
         .into_iter()
         .flat_map(|function| {
             program.instructions.iter().filter(move |instruction| {

@@ -71,8 +71,10 @@ pub(crate) fn run_output(
 /// can push the system out of memory and get unrelated applications killed.
 /// Enforcement is portable: the runner samples the engine's resident memory and
 /// stops it past the cap. On Unix a data limit 50% above the cap also stops
-/// allocation bursts faster than sampling. Two engines may run at once, so the
-/// automatic cap is 40% of the memory available when each starts.
+/// allocation bursts faster than sampling. Two foreground engines may run at
+/// once, so the automatic cap is 40% of the memory available when each
+/// starts; background engines running together divide one such cap
+/// (`background_parallelism`).
 /// `KIRIN_KUNA_MEMORY_MIB` overrides the preference; `0` removes the cap.
 pub(crate) fn memory_limit() -> Option<u64> {
     if let Some(mebibytes) = std::env::var("KIRIN_KUNA_MEMORY_MIB")
@@ -134,6 +136,27 @@ impl MemoryWatch {
             return None;
         }
         self.sampled = Instant::now();
+        // Linux: the process's own status file. `sysinfo` lists every
+        // process in /proc to refresh one, a cost each sample would pay.
+        #[cfg(target_os = "linux")]
+        if let Some(resident) = std::fs::read_to_string(format!("/proc/{}/status", self.pid))
+            .ok()
+            .and_then(|status| {
+                status
+                    .lines()
+                    .find_map(|line| line.strip_prefix("VmRSS:"))
+                    .and_then(|value| {
+                        value
+                            .trim()
+                            .trim_end_matches("kB")
+                            .trim()
+                            .parse::<u64>()
+                            .ok()
+                    })
+            })
+        {
+            return Some(resident * 1024);
+        }
         self.system.refresh_processes_specifics(
             sysinfo::ProcessesToUpdate::Some(&[self.pid]),
             sysinfo::ProcessRefreshKind::new().with_memory(),
@@ -148,27 +171,52 @@ pub(crate) fn exhausted_memory(stderr: &[u8]) -> bool {
 
 #[derive(Default)]
 struct Slots {
-    running: usize,
+    foreground: usize,
+    background: usize,
     foreground_waiters: usize,
+    /// A background engine runs alone, with the whole background budget.
+    exclusive: bool,
 }
 static SLOTS: std::sync::Mutex<Slots> = std::sync::Mutex::new(Slots {
-    running: 0,
+    foreground: 0,
+    background: 0,
     foreground_waiters: 0,
+    exclusive: false,
 });
-/// One of the engine slots: two engines run at once at most, and background
-/// work only when nothing else runs or waits.
-pub(crate) struct Permit;
+/// One of the engine slots, and the memory cap its engine runs under. Two
+/// foreground engines run at once at most. Background engines run only while
+/// no foreground engine runs or waits, as many at once as
+/// `background_parallelism` allows.
+pub(crate) struct Permit {
+    background: bool,
+    exclusive: bool,
+    /// The automatic cap was divided between background engines.
+    shared: bool,
+    pub(crate) limit: Option<u64>,
+}
 impl Drop for Permit {
     fn drop(&mut self) {
-        SLOTS.lock().unwrap().running -= 1;
+        let mut slots = SLOTS.lock().unwrap();
+        if self.background {
+            slots.background -= 1;
+            if self.exclusive {
+                slots.exclusive = false;
+            }
+        } else {
+            slots.foreground -= 1;
+        }
     }
 }
 /// Waits for an engine slot.
 pub(crate) fn acquire(cancel: &Cancellation, background: bool) -> Result<Permit> {
+    acquire_slot(cancel, background, false)
+}
+/// Waits for a slot; an exclusive background engine runs alone.
+fn acquire_slot(cancel: &Cancellation, background: bool, exclusive: bool) -> Result<Permit> {
     if !background {
         SLOTS.lock().unwrap().foreground_waiters += 1;
     }
-    let permit = loop {
+    loop {
         let mut slots = SLOTS.lock().unwrap();
         if cancel.is_cancelled() {
             if !background {
@@ -176,19 +224,161 @@ pub(crate) fn acquire(cancel: &Cancellation, background: bool) -> Result<Permit>
             }
             return Err(Error::Cancelled);
         }
-        if slots.running < 2
-            && (!background || (slots.running == 0 && slots.foreground_waiters == 0))
+        if !background && slots.foreground < 2 {
+            slots.foreground += 1;
+            slots.foreground_waiters -= 1;
+            drop(slots);
+            return Ok(Permit {
+                background,
+                exclusive,
+                shared: false,
+                limit: memory_limit(),
+            });
+        }
+        if background
+            && slots.foreground == 0
+            && slots.foreground_waiters == 0
+            && !slots.exclusive
+            && (if exclusive {
+                slots.background == 0
+            } else {
+                slots.background == 0 || slots.background < background_parallelism()
+            })
         {
-            slots.running += 1;
-            if !background {
-                slots.foreground_waiters -= 1;
-            }
-            break Permit;
+            slots.background += 1;
+            slots.exclusive = exclusive;
+            let running = slots.background;
+            drop(slots);
+            // The engines running beside it share the background budget.
+            let share = if exclusive {
+                1
+            } else {
+                running.max(background_parallelism())
+            };
+            let (limit, shared) = background_limit(share);
+            return Ok(Permit {
+                background,
+                exclusive,
+                shared,
+                limit,
+            });
         }
         drop(slots);
         thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// The most memory recent background engines used, newest last.
+static PEAKS: std::sync::Mutex<std::collections::VecDeque<u64>> =
+    std::sync::Mutex::new(std::collections::VecDeque::new());
+
+fn record_peak(bytes: u64) {
+    let mut peaks = PEAKS.lock().unwrap();
+    if peaks.len() >= 16 {
+        peaks.pop_front();
+    }
+    peaks.push_back(bytes);
+}
+
+/// How many background engines run at once.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum EngineCount {
+    /// Adjusted while decoding runs (`adjust_background`).
+    #[default]
+    Automatic,
+    /// At most this many, as memory allows.
+    Fixed(usize),
+}
+static COUNT: std::sync::RwLock<EngineCount> = std::sync::RwLock::new(EngineCount::Automatic);
+/// The automatic count now; `adjust_background` moves it.
+static TARGET: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(2);
+
+/// Applies to engines started from now on.
+pub fn set_engine_count(count: EngineCount) {
+    *COUNT.write().unwrap() = count;
+}
+
+/// The most background engines automatic analysis uses: every core but one,
+/// which the interface keeps.
+pub fn engine_ceiling() -> usize {
+    thread::available_parallelism()
+        .map_or(1, |cores| cores.get())
+        .saturating_sub(1)
+        .max(1)
+}
+
+/// How many background engines fit in memory: that many at twice the
+/// largest recent background peak in the background budget (40% of
+/// available memory, one engine's automatic cap); with a user-set cap, that
+/// many at the cap in 80% of it. One until a background engine was
+/// measured.
+fn memory_fit() -> usize {
+    let Some(peak) = PEAKS.lock().unwrap().iter().copied().max() else {
+        return 1;
     };
-    Ok(permit)
+    let Some(available) = available_memory() else {
+        return 1;
+    };
+    let fit = match fixed_limit() {
+        Some(limit) => available / 5 * 4 / limit.max(1),
+        None => available / 5 * 2 / peak.saturating_mul(2).max(1),
+    };
+    usize::try_from(fit).unwrap_or(usize::MAX).max(1)
+}
+
+/// How many background engines may run at once: the user's count or the
+/// automatic one, as many as fit in memory.
+pub fn background_parallelism() -> usize {
+    let wanted = match *COUNT.read().unwrap() {
+        EngineCount::Fixed(count) => count.max(1),
+        EngineCount::Automatic => TARGET
+            .load(std::sync::atomic::Ordering::Relaxed)
+            .clamp(1, engine_ceiling()),
+    };
+    if wanted == 1 {
+        return 1;
+    }
+    wanted.min(memory_fit())
+}
+
+/// Moves the automatic count by what the last stretch of decoding showed:
+/// one fewer when fetched windows waited for analysis to read them (more
+/// engines would only wait too), else one more when analysis waited for
+/// engines.
+pub fn adjust_background(analysis_waited: bool, windows_waited: bool) {
+    use std::sync::atomic::Ordering;
+    let current = TARGET.load(Ordering::Relaxed).clamp(1, engine_ceiling());
+    let next = if windows_waited {
+        current.saturating_sub(1).max(1)
+    } else if analysis_waited {
+        (current + 1)
+            .min(engine_ceiling())
+            .min(memory_fit().max(current))
+    } else {
+        current
+    };
+    TARGET.store(next, Ordering::Relaxed);
+}
+
+/// The cap the user set, if any, rather than the automatic one.
+fn fixed_limit() -> Option<u64> {
+    let automatic = std::env::var("KIRIN_KUNA_MEMORY_MIB").is_err()
+        && *POLICY.read().unwrap() == MemoryPolicy::Automatic;
+    if automatic { None } else { memory_limit() }
+}
+
+/// A background engine's cap while `share` engines split the budget, and
+/// whether it was divided: the automatic cap divided between them, or the
+/// user's cap.
+fn background_limit(share: usize) -> (Option<u64>, bool) {
+    if share > 1 && fixed_limit().is_none() && memory_limit().is_some() {
+        (
+            automatic_limit().map(|limit| (limit / share as u64).max(MINIMUM_LIMIT)),
+            true,
+        )
+    } else {
+        (memory_limit(), false)
+    }
 }
 
 /// An engine command in its own process group, with the memory backstop and
@@ -227,6 +417,38 @@ pub(crate) fn engine_command(executable: &Path, limit: Option<u64>) -> Command {
     command
 }
 
+/// Background engines run at a lower scheduling priority, so the interface
+/// and foreground engines keep their cores while several decode at once.
+fn yield_to_foreground(command: &mut Command) {
+    #[cfg(unix)]
+    unsafe {
+        use std::os::unix::process::CommandExt;
+        // Only async-signal-safe calls between fork and exec.
+        command.pre_exec(|| {
+            libc::setpriority(libc::PRIO_PROCESS, 0, BACKGROUND_NICENESS);
+            Ok(())
+        });
+    }
+    #[cfg(not(unix))]
+    let _ = command;
+}
+
+/// Lowers the calling thread's scheduling priority, as background engines
+/// run (Linux schedules threads individually).
+pub fn yield_thread_to_foreground() {
+    #[cfg(target_os = "linux")]
+    unsafe {
+        libc::setpriority(
+            libc::PRIO_PROCESS,
+            libc::gettid() as libc::id_t,
+            BACKGROUND_NICENESS,
+        );
+    }
+}
+
+#[cfg(unix)]
+const BACKGROUND_NICENESS: libc::c_int = 10;
+
 pub(crate) fn run_output_with_priority(
     executable: &Path,
     args: &[&OsStr],
@@ -234,9 +456,32 @@ pub(crate) fn run_output_with_priority(
     timeout: Duration,
     background: bool,
 ) -> Result<std::process::Output> {
-    let _permit = acquire(cancel, background)?;
-    let limit = memory_limit();
+    let permit = acquire(cancel, background)?;
+    let shared = permit.shared;
+    match run_permitted(executable, args, cancel, timeout, permit) {
+        // A background engine that outgrew its share of the budget runs
+        // again alone, under the whole of it.
+        Err(Error::Memory { .. }) if shared => {
+            let permit = acquire_slot(cancel, true, true)?;
+            run_permitted(executable, args, cancel, timeout, permit)
+        }
+        result => result,
+    }
+}
+
+fn run_permitted(
+    executable: &Path,
+    args: &[&OsStr],
+    cancel: &Cancellation,
+    timeout: Duration,
+    permit: Permit,
+) -> Result<std::process::Output> {
+    let limit = permit.limit;
+    let background = permit.background;
     let mut command = engine_command(executable, limit);
+    if background {
+        yield_to_foreground(&mut command);
+    }
     command
         .args(args)
         .stdin(Stdio::null())
@@ -253,14 +498,25 @@ pub(crate) fn run_output_with_priority(
     let stdout = thread::spawn(move || drain(out, stdout_flag));
     let stderr = thread::spawn(move || drain(err, stderr_flag));
     let started = Instant::now();
-    let mut watch = limit.map(|_| MemoryWatch::new(child.id()));
+    // Background engines are measured even uncapped: how many run at once
+    // depends on how much they use.
+    let mut watch = (limit.is_some() || background).then(|| MemoryWatch::new(child.id()));
+    let mut peak = 0;
     let status = loop {
-        if let (Some(limit), Some(watch)) = (limit, watch.as_mut())
-            && watch.resident().is_some_and(|resident| resident > limit)
+        if let Some(watch) = watch.as_mut()
+            && let Some(resident) = watch.resident()
         {
-            terminate(&mut child);
-            let _ = child.wait();
-            break Err(Error::Memory { limit });
+            peak = peak.max(resident);
+            if let Some(limit) = limit
+                && resident > limit
+            {
+                terminate(&mut child);
+                let _ = child.wait();
+                if background {
+                    record_peak(limit);
+                }
+                break Err(Error::Memory { limit });
+            }
         }
         if cancel.is_cancelled() || overflow.load(Ordering::Relaxed) || started.elapsed() > timeout
         {
@@ -295,8 +551,15 @@ pub(crate) fn run_output_with_priority(
         && !status.success()
         && exhausted_memory(&errors)
     {
+        if background {
+            record_peak(limit);
+        }
         return Err(Error::Memory { limit });
     }
+    if background && peak > 0 {
+        record_peak(peak);
+    }
+    drop(permit);
     if overflow.load(Ordering::Relaxed) {
         return Err(Error::Engine("Kuna output exceeded the query limit".into()));
     }

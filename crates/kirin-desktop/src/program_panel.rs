@@ -1366,12 +1366,7 @@ impl Render for ProgramPanel {
                                     _ => true,
                                 }
                             })
-                            .filter(|_| {
-                                !program
-                                    .functions
-                                    .iter()
-                                    .any(|function| function.start == address)
-                            })
+                            .filter(|_| !program.functions.starting_at(address).is_some())
                             .map(str::to_owned);
                     // Branch targets inside a function get a muted
                     // automatic label until the user names them.
@@ -1569,11 +1564,7 @@ impl Render for ProgramPanel {
                     // shows the references itself.
                     let show_reference_count = reference_count > 0
                         && !region
-                        && (heading
-                            || !program
-                                .functions
-                                .iter()
-                                .any(|function| function.start == address));
+                        && (heading || !program.functions.starting_at(address).is_some());
                     let reference_view = weak.clone();
                     let field_path = match &row {
                         Row::Field { path, .. } if !path.is_empty() => Some(path.clone()),

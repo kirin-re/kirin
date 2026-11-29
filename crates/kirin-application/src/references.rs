@@ -4,7 +4,6 @@ use kirin_domain::{
     data::{DataType, Scalar},
     program::Program,
 };
-use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Reference {
@@ -56,14 +55,20 @@ impl Reference {
     }
 }
 
+/// Every reference twice, sorted: by target (then source) and by source
+/// (in the order they were found). Sorted vectors rather than maps: a large
+/// program has about a million references, and a snapshot builds this anew.
 #[derive(Default)]
 pub struct Index {
-    incoming: BTreeMap<u64, Vec<Reference>>,
-    outgoing: BTreeMap<u64, Vec<Reference>>,
+    incoming: Vec<Reference>,
+    outgoing: Vec<Reference>,
 }
 impl Index {
     pub fn new(program: &Program) -> Self {
-        let mut index = Self::default();
+        let mut index = Self {
+            incoming: Vec::new(),
+            outgoing: Vec::with_capacity(program.instructions.len()),
+        };
         for (instruction, item) in program.instructions.iter().enumerate() {
             let direct = item.target.map(|target| (target, item.reference_kind));
             for (target, kind) in direct.into_iter().chain(
@@ -113,29 +118,50 @@ impl Index {
                 });
             }
         }
-        for references in index.incoming.values_mut() {
-            references.sort_by_key(|reference| reference.source);
-        }
+        // Stable sorts keep each source's references in the order found.
+        index.outgoing.sort_by_key(|reference| reference.source);
+        index.incoming = index.outgoing.clone();
+        index
+            .incoming
+            .sort_by_key(|reference| (reference.target, reference.source));
         index
     }
     fn insert(&mut self, reference: Reference) {
-        self.incoming
-            .entry(reference.target)
-            .or_default()
-            .push(reference);
-        self.outgoing
-            .entry(reference.source)
-            .or_default()
-            .push(reference);
+        self.outgoing.push(reference);
+    }
+    /// The references of `list` whose key is in `range`.
+    fn within(
+        list: &[Reference],
+        key: impl Fn(&Reference) -> u64,
+        range: std::ops::Range<u64>,
+    ) -> &[Reference] {
+        let start = list.partition_point(|reference| key(reference) < range.start);
+        let end = start + list[start..].partition_point(|reference| key(reference) < range.end);
+        &list[start..end]
+    }
+    /// The references of `list` whose key is `value`.
+    fn equal(list: &[Reference], key: impl Fn(&Reference) -> u64, value: u64) -> &[Reference] {
+        let start = list.partition_point(|reference| key(reference) < value);
+        let end = start + list[start..].partition_point(|reference| key(reference) == value);
+        &list[start..end]
     }
     /// Outgoing references of the object (instruction or pointer element)
     /// containing this byte address.
     pub fn containing(&self, address: u64) -> &[Reference] {
-        self.outgoing
-            .range(..=address)
-            .next_back()
-            .filter(|(source, references)| address - **source < references[0].length)
-            .map_or(&[], |(_, references)| references.as_slice())
+        let end = self
+            .outgoing
+            .partition_point(|reference| reference.source <= address);
+        let Some(last) = end.checked_sub(1).map(|index| &self.outgoing[index]) else {
+            return &[];
+        };
+        let source = last.source;
+        let start = self.outgoing[..end].partition_point(|reference| reference.source < source);
+        let references = &self.outgoing[start..end];
+        if address - source < references[0].length {
+            references
+        } else {
+            &[]
+        }
     }
     /// Distinct destinations from the object containing this byte address.
     pub fn targets(&self, _program: &Program, address: u64) -> Vec<Reference> {
@@ -148,7 +174,7 @@ impl Index {
             .collect()
     }
     pub fn incoming(&self, address: u64) -> &[Reference] {
-        self.incoming.get(&address).map_or(&[], Vec::as_slice)
+        Self::equal(&self.incoming, |r| r.target, address)
     }
     /// Incoming references for the object named at `address`. A data item
     /// starting there also gathers references to its interior (Ghidra's
@@ -162,16 +188,14 @@ impl Index {
             .ok()
             .map(|index| &program.data[index]);
         match item.and_then(|data| data.address.checked_add(data.bytes.len() as u64)) {
-            Some(end) if end > address + 1 => self
-                .incoming
-                .range(address..end)
-                .flat_map(|(_, references)| references.iter().copied())
-                .collect(),
+            Some(end) if end > address + 1 => {
+                Self::within(&self.incoming, |r| r.target, address..end).to_vec()
+            }
             _ => self.incoming(address).to_vec(),
         }
     }
     pub fn outgoing(&self, address: u64) -> &[Reference] {
-        self.outgoing.get(&address).map_or(&[], Vec::as_slice)
+        Self::equal(&self.outgoing, |r| r.source, address)
     }
 }
 

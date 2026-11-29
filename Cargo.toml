@@ -14,6 +14,7 @@ version = "0.1.0"
 edition = "2024"
 
 [workspace.dependencies]
+mimalloc = "0.1.52"
 kirin-domain = { path = "crates/kirin-domain" }
 kirin-project = { path = "crates/kirin-project" }
 kirin-kuna = { path = "crates/kirin-kuna" }

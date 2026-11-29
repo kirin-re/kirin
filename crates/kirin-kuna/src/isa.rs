@@ -6,7 +6,7 @@ use kirin_domain::program::{Instruction, Program, ReferenceKind};
 
 /// Functions of this image carry an analysis-chosen mode.
 pub fn modal(program: &Program) -> bool {
-    program.raw_image.is_some() && program.architecture.starts_with("ARM")
+    program.raw_image.is_some() && program.arm32()
 }
 
 /// The image's mode, the one its entry was imported in.
@@ -85,19 +85,36 @@ pub fn call_target(program: &Program, call: &Instruction) -> Option<String> {
     })
 }
 
-/// Engine arguments selecting `isa`.
 /// Engine arguments for a decoding run. Decoding needs none of the function
 /// discovery Kuna runs at load, which `--mode fast` skips, leaving the lift
 /// unchanged and each run 25-30% quicker; except on 32-bit ARM, whose
 /// ARM/Thumb decoding depends on what that discovery finds.
 pub(crate) fn decode_mode(program: &Program) -> Vec<std::ffi::OsString> {
-    if program.architecture.starts_with("ARM") {
+    if program.arm32() {
         Vec::new()
     } else {
-        vec!["--mode".into(), "fast".into()]
+        // A caller-bounded window takes the engine's windowed load only when
+        // its start is a named entry; elsewhere (any window of a container,
+        // which has no symbols) it falls back to the whole inventory load
+        // and its discovery walk, seconds on a large binary. The windowed
+        // load differs only by these options, so asking for them makes every
+        // window take it, with the same output.
+        [
+            "--mode",
+            "fast",
+            "--option",
+            "listing",
+            "off",
+            "--option",
+            "fast_funcdisc",
+            "off",
+        ]
+        .map(Into::into)
+        .to_vec()
     }
 }
 
+/// Engine arguments selecting `isa`.
 pub(crate) fn args(isa: Option<&str>) -> Vec<std::ffi::OsString> {
     isa.map_or_else(Vec::new, |isa| vec!["--isa".into(), isa.into()])
 }

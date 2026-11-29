@@ -232,6 +232,9 @@ pub struct CompanionPanel {
     focus: FocusHandle,
     query: Entity<InputState>,
     rows: Arc<Vec<kirin_application::inventory::Row>>,
+    /// `rows` by group, computed once per rebuild: a large program lists
+    /// hundreds of thousands, too many to scan each frame.
+    grouped: Arc<Grouped>,
     visible_rows: Arc<Vec<usize>>,
     collapsed: BTreeSet<Category>,
     filtered_collapsed: BTreeSet<Category>,
@@ -290,6 +293,7 @@ impl CompanionPanel {
             id: kirin_application::identity::allocate(),
             query,
             rows: Arc::new(vec![]),
+            grouped: Arc::default(),
             visible_rows: Arc::new(vec![]),
             collapsed: BTreeSet::new(),
             filtered_collapsed: BTreeSet::new(),
@@ -446,12 +450,15 @@ impl CompanionPanel {
         // One more, for the end of the list.
         symbol_shifts.push(shift);
         let symbol_shifts = std::rc::Rc::new(symbol_shifts);
-        let items = |this: &Self, category: Category| {
+        let symbol_count = symbol_items.len();
+        let mut symbol_items = Some(symbol_items);
+        let mut items = |this: &Self, category: Category| {
             if category == Category::Symbols {
-                symbol_items.clone()
+                symbol_items.take().unwrap_or_default()
             } else {
                 this.group_entries(category)
-                    .into_iter()
+                    .iter()
+                    .copied()
                     .map(Item::Entry)
                     .collect()
             }
@@ -466,7 +473,13 @@ impl CompanionPanel {
                     0.
                 };
                 layout::Node {
-                    demand: items(self, category).len() as f32 * ROW_HEIGHT - hidden,
+                    demand: if category == Category::Symbols {
+                        symbol_count
+                    } else {
+                        self.group_entries(category).len()
+                    } as f32
+                        * ROW_HEIGHT
+                        - hidden,
                     open: !closed,
                     // Openness is how open it is; progress is toward its state.
                     progress: openness.map(|open| if closed { 1. - open } else { open }),
@@ -547,14 +560,11 @@ impl CompanionPanel {
             .or_default()
             .scroll_to_item(position, ScrollStrategy::Top);
     }
-    fn group_entries(&self, category: Category) -> Vec<usize> {
-        self.rows
-            .iter()
-            .enumerate()
-            .filter_map(|(index, row)| {
-                (row.category == category && row.address.is_some()).then_some(index)
-            })
-            .collect()
+    fn group_entries(&self, category: Category) -> &[usize] {
+        self.grouped
+            .entries
+            .get(&category)
+            .map_or(&[], Vec::as_slice)
     }
     /// Whether `category` is collapsed, and how open it is (0 to 1) while
     /// it opens or closes.
@@ -588,12 +598,7 @@ impl CompanionPanel {
         // hide theirs, and an import's stub or an export is also a function
         // or data: its total counts each address once.
         let total = if category == Category::Symbols {
-            SYMBOLS
-                .iter()
-                .flat_map(|&(category, _)| self.group_entries(category))
-                .filter_map(|index| self.rows[index].address)
-                .collect::<std::collections::BTreeSet<_>>()
-                .len()
+            self.grouped.symbols
         } else {
             count
         };
@@ -1539,21 +1544,29 @@ impl Render for CompanionPanel {
                 panel_hub::activity(self.id, Some("Updating Inventory…".into()), cx);
                 let program = context.program.clone();
                 let work = cx.background_executor().spawn(async move {
-                    kirin_application::inventory::rows_with_knowledge(
+                    let rows = kirin_application::inventory::rows_with_knowledge(
                         &program,
                         knowledge.as_deref(),
                         &query,
-                    )
+                    );
+                    let grouped = Grouped::new(&rows);
+                    (rows, grouped)
                 });
                 cx.spawn(async move |this, cx| {
-                    let rows = work.await;
+                    let (rows, grouped) = work.await;
                     let _ = this.update(cx, |this, cx| {
                         if generation != this.inventory_generation {
                             return;
                         }
-                        this.visible_rows =
-                            Arc::new(visible_indices(&rows, this.active_collapsed()));
-                        this.rows = Arc::new(rows);
+                        let visible = visible_indices(&rows, this.active_collapsed());
+                        // The rows replaced may number hundreds of thousands:
+                        // freed off the GUI thread.
+                        let replaced: [Arc<dyn std::any::Any + Send + Sync>; 3] = [
+                            std::mem::replace(&mut this.visible_rows, Arc::new(visible)) as _,
+                            std::mem::replace(&mut this.grouped, Arc::new(grouped)) as _,
+                            std::mem::replace(&mut this.rows, Arc::new(rows)) as _,
+                        ];
+                        crate::retire::retire(replaced, cx);
                         this.loading = false;
                         panel_hub::activity(this.id, None, cx);
                         for scroll in this.group_scroll.values() {
@@ -1726,4 +1739,28 @@ fn types_menu(
             );
     }
     menu
+}
+
+/// Inventory rows by group, and the number of distinct symbol addresses.
+#[derive(Default)]
+struct Grouped {
+    entries: std::collections::BTreeMap<Category, Vec<usize>>,
+    symbols: usize,
+}
+impl Grouped {
+    fn new(rows: &[kirin_application::inventory::Row]) -> Self {
+        let mut entries = std::collections::BTreeMap::<Category, Vec<usize>>::new();
+        for (index, row) in rows.iter().enumerate() {
+            if row.address.is_some() {
+                entries.entry(row.category).or_default().push(index);
+            }
+        }
+        let symbols = SYMBOLS
+            .iter()
+            .flat_map(|(category, _)| entries.get(category).into_iter().flatten())
+            .filter_map(|&index| rows[index].address)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len();
+        Self { entries, symbols }
+    }
 }

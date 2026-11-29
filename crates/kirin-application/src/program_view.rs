@@ -6,7 +6,7 @@ use kirin_domain::{
 };
 use std::sync::Arc;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Jump {
     FunctionStart,
     NextFunction,
@@ -19,6 +19,9 @@ pub enum Jump {
     NextCode,
 }
 
+/// A walking jump from an address, and where it lands.
+type Walk = (Jump, u64, Option<u64>);
+
 #[derive(Clone)]
 pub struct ProgramView {
     pub program: Arc<Program>,
@@ -30,23 +33,46 @@ pub struct ProgramView {
     pub expanded_padding: std::collections::BTreeSet<u64>,
     /// Starts of the arrays the user collapsed; view state only.
     pub collapsed_arrays: std::collections::BTreeSet<u64>,
+    /// Destinations of jumps that walk a run of code, by jump and address.
+    /// Menus ask for them each time they draw, and a large program's run
+    /// can hold most of its instructions. Shared with clones, which hold
+    /// the same program.
+    walks: Arc<std::sync::Mutex<Vec<Walk>>>,
 }
+/// Instructions from which a snapshot builds its parts on several threads.
+const PARALLEL_SNAPSHOT: usize = 50_000;
+
 impl ProgramView {
     pub fn new(program: Program) -> Result<Self, &'static str> {
-        let listing = program.listing()?;
+        // The references index reads only the program: on a large one it
+        // builds beside the listing.
+        let (listing, references) = std::thread::scope(|scope| {
+            let references = (program.instructions.len() >= PARALLEL_SNAPSHOT)
+                .then(|| scope.spawn(|| crate::references::Index::new(&program)));
+            let listing = program.listing();
+            let references = match references {
+                Some(thread) => thread.join().expect("references index panicked"),
+                None => crate::references::Index::new(&program),
+            };
+            (listing, references)
+        });
+        let listing = listing?;
+        let references = Arc::new(references);
         let first = listing
             .row(0)
             .ok_or("Program has no mapped content")?
             .address();
         let navigation = Navigation::new(program.location(first));
+        let overview = Arc::new(crate::minimap::Overview::new(&listing, &program.regions));
         Ok(Self {
-            references: Arc::new(crate::references::Index::new(&program)),
-            overview: Arc::new(crate::minimap::Overview::new(&listing, &program.regions)),
+            references,
+            overview,
             program: Arc::new(program),
             listing: Arc::new(listing),
             navigation,
             expanded_padding: Default::default(),
             collapsed_arrays: Default::default(),
+            walks: Default::default(),
         })
     }
     /// Expand or collapse the array containing `address`. Returns whether the
@@ -246,21 +272,10 @@ impl ProgramView {
         let function = self.program.function_at(address);
         let target = match jump {
             Jump::FunctionStart => function.map(|f| f.start).filter(|start| *start != address),
-            Jump::NextFunction => self
-                .program
-                .functions
-                .iter()
-                .map(|f| f.start)
-                .filter(|start| *start > address)
-                .min(),
+            Jump::NextFunction => self.program.functions.next_start(address),
             Jump::PreviousFunction => {
                 let before = function.map_or(address, |f| f.start);
-                self.program
-                    .functions
-                    .iter()
-                    .map(|f| f.start)
-                    .filter(|start| *start < before)
-                    .max()
+                self.program.functions.previous_start(before)
             }
             Jump::NextBlock | Jump::PreviousBlock => function.and_then(|f| {
                 let current = f
@@ -282,9 +297,25 @@ impl ProgramView {
                         .max()
                 }
             }),
-            Jump::NextUnclassified => crate::cursor::next_unclassified(&self.program, address),
+            Jump::NextUnclassified | Jump::NextCode => {
+                let mut walks = self.walks.lock().unwrap();
+                match walks.iter().find(|w| w.0 == jump && w.1 == address) {
+                    Some(&(_, _, found)) => found,
+                    None => {
+                        let found = if jump == Jump::NextCode {
+                            crate::cursor::next_code(&self.program, address)
+                        } else {
+                            crate::cursor::next_unclassified(&self.program, address)
+                        };
+                        if walks.len() >= 8 {
+                            walks.remove(0);
+                        }
+                        walks.push((jump, address, found));
+                        found
+                    }
+                }
+            }
             Jump::NextData => crate::cursor::next_data(&self.program, address),
-            Jump::NextCode => crate::cursor::next_code(&self.program, address),
             Jump::Target => {
                 let targets = self.references.targets(&self.program, address);
                 if targets.len() > 1 {

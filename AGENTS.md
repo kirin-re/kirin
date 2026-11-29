@@ -249,6 +249,36 @@ live tests.
 - Keep listing rendering virtualized. Avoid scanning full inventories or cloning
   instruction strings on every row/render. Shared `Arc` backing and indexed range
   lookups are deliberate existing optimizations.
+- Large binaries (reference: `/usr/bin/dockerd`, 113 MB Go x86-64 PIE,
+  109k functions, sha256 `ae2941b9d2d2…`). Never scan `program.functions` or
+  `program.data` per row, per render or per function: `Program::functions`
+  is `Functions`, a list with a lazily built extent index (`at`,
+  `starting_at`, `next_start`, `previous_start`; any mutable access drops
+  it), and `Program::data_at` binary-searches data, which is kept sorted.
+  Menus evaluate every command's availability while rendering; jumps that
+  walk a run of code are memoized per view (`ProgramView::walks`). The
+  Inventory groups its rows once per rebuild (`Grouped`), not per frame.
+  Replaced snapshots and Inventory rows go to `retire.rs`, which frees them
+  on a background thread once only it holds them: freeing a large program
+  on the GUI thread stalled it for up to a second, often from a stale
+  element closure. The desktop binary uses mimalloc (the user approved the
+  dependency): glibc's arena locks made the GUI thread wait on background
+  threads cloning and freeing programs.
+- Background batches decode for four times the previous batch's
+  whole-program overhead (clone, call targets, inference, snapshot),
+  clamped to 250 ms - 2 s and at most 16 jobs; a prioritized job (the
+  function the user is viewing) ends its batch at once. Data inference runs
+  at most every 2 s and never more than an eighth of the time.
+  `data_analysis::text_at` reads one window and scans each encoding once.
+  At 1.1007-kirin.3 / `ANALYSIS_VERSION` 17, warm cache, 60 s headless
+  (`analysis_benchmark`, engine plus Kirin): dockerd decodes ~9,100 of
+  109,046 functions (700k instructions), 0 failed, batches median 3.1 s,
+  snapshot ≤ 0.6 s, `function_at` ~80 ns, 1.2 GB peak. Before: 0
+  instructions (every job timed out at a 20 s load). In the GUI (release,
+  fakeland, 1400×900, `fakeland ctl scroll X Y DY --smooth 4s`; separate
+  `scroll` calls arrive too slowly to measure frame rate) scrolling during
+  parallel decoding runs at 57 fps (p99 21 ms); HEAD before this work drew
+  ~12 fps.
 - Background known-function decoding is bounded, cancellable, fair and supports
   pause/resume. Large functions may be deferred; do not remove budgets to make a
   fixture appear complete.
@@ -256,7 +286,7 @@ live tests.
   files of 64 MiB or more are memory-mapped and shared as zero-copy `Bytes`, and
   identities are cached per file stamp. Engine memory is the real limit: every
   Kuna process runs under a portable resident-memory watchdog (plus a Unix data
-  rlimit backstop) set by Preferences → Decompiler. Benchmark large inputs only
+  rlimit backstop) set by Preferences → Analysis. Benchmark large inputs only
   inside an external memory cap; an uncapped run here once triggered the kernel
   OOM killer against the user's desktop applications.
 - Distinguish loader facts, user overrides and analysis exclusions. Remapping bytes
@@ -487,15 +517,61 @@ targets; ELF, raw and regions imports) finds 163/163 functions with 0-1
 spurious; x86 raw instruction coverage is 97% (bytes between
 functions). ARM raw background (~11 s) is the slowest: `raw-pcode` stops at
 the first word that does not lift, so each literal pool costs one engine run
-(~0.07 s, mostly startup). Reading windows ahead in parallel was tried and
-rejected: the engine-process gate (`process.rs`: background runs alone, two
-engines at most, each capped at 40% of available memory) serializes it, and
-lifting the gate would break the memory cap or foreground latency. The fix
-belongs in Kuna (a way to lift past undecodable units in one run).
+(~0.07 s, mostly startup). Those resume windows depend on what the previous
+one found, so fetching ahead (below) does not reach them; the fix belongs in
+Kuna (a way to lift past undecodable units in one run).
+
+Background decoding fetches engine windows in parallel, but Kirin's flow
+analysis consumes them in job order, so results never depend on timing.
+- The engine gate (`process.rs`) runs two foreground engines at most.
+  Background engines start only while no foreground engine runs or waits,
+  as many as `background_parallelism` allows, never more than fit in
+  memory: that many at twice the largest recent background peak in 40% of
+  available memory (with a user-set cap, that many at the cap in 80%). It
+  is one until a background run has been measured.
+- How many is Preferences → Analysis → Engines (`BackgroundEngines`,
+  `EngineCount`). Automatic runs from 2 to every core but one
+  (`engine_ceiling`). Each batch's `prefetch` calls `adjust_background`
+  with what the window cache saw since the last batch: one fewer when
+  fetched windows waited for room (analysis is the bottleneck), else one
+  more when analysis waited for a window or reached one before the
+  fetchers. On dockerd it settles between 4 and 7; past about 6, Kirin's
+  sequential analysis limits throughput (4/6/8 fixed: 11.3k/13.6k/13.3k
+  functions in 30 s, ~3.9 cores busy at most). Custom is a fixed count,
+  still bounded by memory.
+- Concurrent background engines divide the automatic cap. One killed for
+  outgrowing its share reruns alone under the whole cap. Background engines
+  and the prefetch threads run at nice 10.
+- Each batch predicts its next 16 jobs (`BackgroundAnalysis::upcoming`, sharing
+  `job_range` with the real loop) and calls `DecodeSession::prefetch`,
+  which replaces the session's queue of first windows (`window_args`, as
+  `decode_range_mut` would ask) and keeps that many threads fetching it.
+- `decode::windows` holds parsed listings. A job waits for a window still
+  being fetched, so no window runs twice. Windows over 4 MiB are handed
+  over once, not kept. Unread prefetched windows fill at most half of 384
+  MiB (fetching waits for room), are dropped when no longer predicted, and
+  expire after 30 s.
+- A mispredicted job costs one engine run, never a different result.
+- On dockerd, 30 s: 13,900 functions and 1.16M instructions, against about
+  4,500 and 350k one engine at a time; bash background 8.7 s to 2.9 s, with
+  byte-identical analysis.
+- A 64 KiB x86-64 window prints ~48 MB of JSON, near the runner's 64 MB
+  output limit.
 
 Decoding runs (`raw-pcode`, `disassemble --as code`) pass `--mode fast`
-(`isa::decode_mode`), which skips load-time discovery (about 30% of a run)
-with an identical lift, except on 32-bit ARM, where that discovery sets the
+plus `--option listing off --option fast_funcdisc off`
+(`isa::decode_mode`): Kuna takes its cheap windowed load only for a window
+starting at a named entry, else loads the whole inventory (seconds on a
+large binary); those options are exactly what the windowed load sets, so
+every window takes it with the same output. Native ELFs decode against a
+container of only their executable file-backed regions
+(`container::decode_input`, `<hash>.decode.elf` beside the raw containers,
+named by image and layout), whose load costs ~0.05 s instead of ~2.9 s on
+dockerd; discovery and strings still read the original. Neither applies on
+32-bit ARM (`Program::arm32`, which recognizes both Sleigh IDs `ARM:…` and
+the loader's `Arm`: test architecture with it, never `starts_with("ARM")`
+alone), whose mapping symbols and discovery set ARM/Thumb. Fast mode skips
+load-time discovery (about 30% of a run) with an identical lift, except on 32-bit ARM, where that discovery sets the
 ARM/Thumb context the lift follows (fast mode there cost 84 spurious
 functions). Recent decoding windows' engine output is kept (`decode::windows`,
 16 MiB, keyed by engine, input file stamp and arguments), since every

@@ -297,7 +297,8 @@ mod tests {
             blocks: vec![],
             isa: None,
             noreturn: false,
-        }];
+        }]
+        .into();
         let listing = program.listing().unwrap();
         assert_eq!(moved(&listing, &program, 0x1000, Move::Down), Some(0x1003));
         assert_eq!(moved(&listing, &program, 0x1003, Move::Up), Some(0x1000));

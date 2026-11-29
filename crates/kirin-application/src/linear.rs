@@ -225,7 +225,7 @@ pub fn selection_parts(
                 Row::Function { .. } | Row::Data { .. } | Row::Field { .. }
             )
         })
-        .filter(|_| !program.functions.iter().any(|f| f.start == address))
+        .filter(|_| !program.functions.starting_at(address).is_some())
         .map(|label| crate::assembly::label(label).text);
     let body = match row {
         Row::Function { name: original, .. } => {

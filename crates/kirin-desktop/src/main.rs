@@ -32,6 +32,7 @@ mod preferences_ui;
 mod raw_import_ui;
 mod reference_ui;
 mod region_editor;
+mod retire;
 mod search_popover;
 mod shortcuts_ui;
 mod sidebar_row;
@@ -934,6 +935,12 @@ pub(crate) fn session_sources(value: &serde_json::Value) -> Vec<PathBuf> {
     collect(value, &mut paths);
     paths
 }
+/// The program's snapshots are built, cloned and freed on background threads
+/// while the GUI thread draws; glibc's allocator made the GUI thread wait on
+/// its arena locks for up to a second at a time on large programs.
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 fn main() {
     gpui_kit::application()
         .with_assets(assets::Assets)

@@ -40,8 +40,13 @@ pub struct BackgroundAnalysis {
     queue: Arc<Mutex<Queue>>,
     session: Arc<Mutex<Option<kirin_kuna::DecodeSession>>>,
     cancel: kirin_kuna::Cancellation,
-    /// Data inference rescans every instruction reference; bound how often.
-    inferred: Arc<Mutex<Option<Instant>>>,
+    /// When data inference last ran and how long it took: it rescans every
+    /// instruction reference, so how often it runs is bounded.
+    inferred: Arc<Mutex<Option<(Instant, Duration)>>>,
+    /// The last batch's work besides decoding: cloning the program, the
+    /// whole-program passes and the snapshot. Batches decode for longer
+    /// when it is large.
+    overhead: Arc<Mutex<Duration>>,
 }
 #[derive(Clone, Copy, Default)]
 pub struct Progress {
@@ -142,7 +147,60 @@ impl BackgroundAnalysis {
         q.initialized
             && ((q.pending.is_empty() && q.in_flight.is_empty() && !q.unseeded) || q.stopped)
     }
-    fn take(&self) -> Option<u64> {
+    /// The ranges of the next `count` jobs, as `take` and `job_range` would
+    /// choose them from `program` now. Later jobs see what earlier ones
+    /// decoded, so some may differ; a mispredicted job costs only the
+    /// window fetched for it.
+    fn upcoming(
+        &self,
+        program: &kirin_domain::program::Program,
+        ranges: &[crate::knowledge::ClassifiedRange],
+        count: usize,
+    ) -> Vec<std::ops::Range<u64>> {
+        let q = self.queue.lock().unwrap();
+        if q.paused || q.stopped {
+            return vec![];
+        }
+        let priority = q
+            .priority
+            .filter(|p| q.pending.contains(p) && q.priority_streak < 8);
+        let mut claimed = std::collections::BTreeSet::new();
+        let mut crawled = std::collections::BTreeSet::new();
+        let mut jobs = Vec::new();
+        for function in priority.into_iter().chain(q.pending.iter().copied()) {
+            if jobs.len() >= count {
+                break;
+            }
+            if !claimed.insert(function) {
+                continue;
+            }
+            let seed = program
+                .functions
+                .binary_search_by_key(&function, |f| f.start)
+                .is_err();
+            let skipped = if seed {
+                super::start_excluded(function, ranges) || !super::undecoded_seed(program, function)
+            } else {
+                !q.recrawl.contains(&function)
+                    && automatic_target(program, function, ranges).is_err()
+            };
+            if skipped {
+                continue;
+            }
+            let (job, _) = job_range(
+                program,
+                ranges,
+                function,
+                seed,
+                |start| q.pending.contains(&start) && claimed.insert(start),
+                |end| !q.crawled.contains(&end) && crawled.insert(end),
+            );
+            jobs.push(job);
+        }
+        jobs
+    }
+    /// The next job, and whether it is the prioritized one.
+    fn take(&self) -> Option<(u64, bool)> {
         let mut q = self.queue.lock().unwrap();
         if q.paused || q.stopped {
             return None;
@@ -159,10 +217,11 @@ impl BackgroundAnalysis {
         q.pending.remove(&next);
         q.attempted.insert(next);
         q.in_flight.insert(next);
-        Some(next)
+        Some((next, priority.is_some()))
     }
-    /// Maximum sixteen jobs or 250ms per batch; each job is bounded to two
-    /// seconds. `seeds` are the project's: those the baseline has not grown
+    /// At most sixteen jobs per batch, decoding for 250 ms to 2 s (longer on
+    /// programs whose whole-program passes are slow); each job is bounded
+    /// to two seconds. `seeds` are the project's: those the baseline has not grown
     /// from become function starts first. The caller rebuilds a baseline
     /// grown from a seed the project no longer has.
     pub fn run_batch(
@@ -193,15 +252,17 @@ impl BackgroundAnalysis {
                 let excluded = baseline
                     .functions
                     .iter()
+                    // `pending` holds the incomplete ones, so only a start
+                    // declared not code excludes one (`automatic_target`,
+                    // without looking each function up again).
                     .filter(|f| {
-                        q.pending.contains(&f.start)
-                            && automatic_target(baseline, f.start, ranges).is_err()
+                        q.pending.contains(&f.start) && super::start_excluded(f.start, ranges)
                     })
                     .map(|f| f.start)
                     .chain(baseline.seeds.keys().copied().filter(|seed| {
                         q.pending.contains(seed)
                             && !q.excluded.contains(seed)
-                            && super::seed_excluded(*seed, ranges)
+                            && super::start_excluded(*seed, ranges)
                     }))
                     .collect::<Vec<_>>();
                 for address in excluded {
@@ -213,7 +274,9 @@ impl BackgroundAnalysis {
                 q.instruction_budget = baseline.instructions.len().saturating_add(1_000_000);
             }
         }
+        let batch_started = Instant::now();
         let mut program = baseline.clone();
+        let cloned = batch_started.elapsed();
         let mut attempted = Vec::new();
         let mut notes = Vec::new();
         if program.seeds != *seeds {
@@ -272,17 +335,35 @@ impl BackgroundAnalysis {
         {
             notes.push(format!("Strings unavailable: {error}"));
         }
+        // The engine reads the windows of the jobs ahead in parallel while
+        // this batch works through them in order.
+        let upcoming = self.upcoming(&program, ranges, 16);
+        session
+            .as_ref()
+            .unwrap()
+            .prefetch(&program, &upcoming, &self.cancel);
         let started = Instant::now();
+        // Each batch ends in work over the whole program (call targets,
+        // inference, the published snapshot), most of a second on a large
+        // one: a batch decodes for four times as long, so that work stays a
+        // fifth of the time, within 250 ms to 2 s.
+        let budget = (*self.overhead.lock().unwrap() * 4)
+            .clamp(Duration::from_millis(250), Duration::from_secs(2));
         // Data a job cleared to rebuild, which inference must restore even
         // when decoding changed nothing.
         let mut cleared = false;
-        while !self.cancel.is_cancelled()
-            && attempted.len() < 16
-            && started.elapsed() < Duration::from_millis(250)
-        {
-            let Some(function) = self.take() else {
+        let mut urgent = false;
+        // Jobs, not functions: one job decodes a whole group of adjacent
+        // functions in one engine run.
+        let mut jobs = 0;
+        while !self.cancel.is_cancelled() && !urgent && jobs < 16 && started.elapsed() < budget {
+            jobs += 1;
+            let Some((function, priority)) = self.take() else {
                 break;
             };
+            // The function the user is looking at is published as soon as
+            // it is decoded.
+            urgent = priority;
             // A job is a function start, or a seed outside every function
             // (unless analysis has since made it one or reached it).
             let seed = program
@@ -290,7 +371,7 @@ impl BackgroundAnalysis {
                 .binary_search_by_key(&function, |f| f.start)
                 .is_err();
             if seed {
-                let excluded = super::seed_excluded(function, ranges);
+                let excluded = super::start_excluded(function, ranges);
                 if excluded || !super::undecoded_seed(&program, function) {
                     attempted.push(function);
                     let mut q = self.queue.lock().unwrap();
@@ -309,59 +390,23 @@ impl BackgroundAnalysis {
                 q.excluded.insert(function);
                 continue;
             }
-            let first = program.functions.partition_point(|f| f.start < function);
-            let mut end = if seed {
-                super::seed_end(&program, function)
-            } else {
-                program.functions[first].end
-            };
-            let mut group = vec![function];
-            // Only join touching known functions. Never sweep an intervening gap,
-            // data object or manually classified range to save a process launch.
-            for f in &program.functions[first + usize::from(!seed)..] {
-                if seed
-                    || f.start != end
-                    || f.end - function > 64 * 1024
-                    || ranges
-                        .iter()
-                        .any(|r| r.range.start < f.end && r.range.end > f.start)
-                    || program
-                        .data
-                        .iter()
-                        .any(|d| d.address < f.end && d.address + d.bytes.len() as u64 > f.start)
-                {
-                    break;
-                }
-                let mut q = self.queue.lock().unwrap();
-                if !q.pending.remove(&f.start) {
-                    break;
-                }
-                q.attempted.insert(f.start);
-                q.in_flight.insert(f.start);
-                group.push(f.start);
-                end = f.end;
-            }
-            // A raw image's function extents come from its flow, so the gap
-            // after the group is undiscovered code or data: decoding goes on
-            // into it, up to the next function, where the crawl decides.
-            if program.raw_image.is_some() && !seed {
-                let next = program
-                    .functions
-                    .iter()
-                    .map(|f| f.start)
-                    .chain(kirin_kuna::free_seeds(&program))
-                    .filter(|start| *start >= end)
-                    .min()
-                    .unwrap_or(u64::MAX);
-                let mapped = program.mapped_end(function, true).unwrap_or(end);
-                let manual = ranges
-                    .iter()
-                    .any(|r| r.range.start < next && r.range.end > end);
-                let gap = next.min(mapped);
-                if !manual && gap > end && self.queue.lock().unwrap().crawled.insert(end) {
-                    end = gap.min(function.saturating_add(64 * 1024)).max(end);
-                }
-            }
+            let (job, group) = job_range(
+                &program,
+                ranges,
+                function,
+                seed,
+                |start| {
+                    let mut q = self.queue.lock().unwrap();
+                    if !q.pending.remove(&start) {
+                        return false;
+                    }
+                    q.attempted.insert(start);
+                    q.in_flight.insert(start);
+                    true
+                },
+                |end| self.queue.lock().unwrap().crawled.insert(end),
+            );
+            let end = job.end;
             // This baseline's data is all derived (user data is composed over
             // it later), so automatic items yield to code; inference below
             // rebuilds whatever the decoded instructions leave free.
@@ -432,6 +477,7 @@ impl BackgroundAnalysis {
         if let Some(session) = session.as_ref() {
             session.verify(baseline).map_err(|e| e.to_string())?;
         }
+        let decoded = Instant::now();
         let changed = program.revision != baseline.revision || cleared;
         if changed {
             let calls = super::call_targets(&mut program);
@@ -459,12 +505,17 @@ impl BackgroundAnalysis {
             }
             let finished = self.queue.lock().unwrap().pending.is_empty();
             let mut inferred = self.inferred.lock().unwrap();
+            // Inference reads the whole program, which takes most of a second
+            // on a large one: it runs at most every 2 s, and never more than an
+            // eighth of the time.
             if initializing
                 || finished
-                || inferred.is_none_or(|at| at.elapsed() >= Duration::from_secs(2))
+                || inferred
+                    .is_none_or(|(at, took)| at.elapsed() >= Duration::from_secs(2).max(took * 8))
             {
+                let started = Instant::now();
                 crate::data_analysis::infer(&mut program);
-                *inferred = Some(Instant::now());
+                *inferred = Some((Instant::now(), started.elapsed()));
                 // Pointers inference just typed may decide functions' modes.
                 let remoded = super::pointer_modes(&mut program);
                 if !remoded.is_empty() {
@@ -508,6 +559,7 @@ impl BackgroundAnalysis {
         let snapshot_started = Instant::now();
         let view = ProgramView::new(program).map_err(str::to_owned)?;
         let snapshot_seconds = snapshot_started.elapsed().as_secs_f64();
+        *self.overhead.lock().unwrap() = cloned + decoded.elapsed();
         Ok(Batch {
             view,
             snapshot_seconds,
@@ -533,6 +585,67 @@ pub fn checkpoint(
         analysis_version: crate::open::ANALYSIS_VERSION,
         notes,
     })
+}
+
+/// The range the job starting at `function` decodes, and the functions it
+/// covers: a seed's code, or a group of touching known functions within
+/// 64 KiB, which on a raw image goes on into the gap after it. `join`
+/// claims each next function the group may take (false ends the group);
+/// `crawl` claims the gap after a raw image's group.
+fn job_range(
+    program: &kirin_domain::program::Program,
+    ranges: &[crate::knowledge::ClassifiedRange],
+    function: u64,
+    seed: bool,
+    mut join: impl FnMut(u64) -> bool,
+    crawl: impl FnOnce(u64) -> bool,
+) -> (std::ops::Range<u64>, Vec<u64>) {
+    let first = program.functions.partition_point(|f| f.start < function);
+    let mut end = if seed {
+        super::seed_end(program, function)
+    } else {
+        program.functions[first].end
+    };
+    let mut group = vec![function];
+    // Only join touching known functions. Never sweep an intervening gap,
+    // data object or manually classified range to save a process launch.
+    for f in &program.functions[first + usize::from(!seed)..] {
+        if seed
+            || f.start != end
+            || f.end - function > 64 * 1024
+            || ranges
+                .iter()
+                .any(|r| r.range.start < f.end && r.range.end > f.start)
+            || super::data_overlaps(program, f.start..f.end)
+            || !join(f.start)
+        {
+            break;
+        }
+        group.push(f.start);
+        end = f.end;
+    }
+    // A raw image's function extents come from its flow, so the gap
+    // after the group is undiscovered code or data: decoding goes on
+    // into it, up to the next function, where the crawl decides.
+    if program.raw_image.is_some() && !seed {
+        let next = program
+            .functions
+            .iter()
+            .map(|f| f.start)
+            .chain(kirin_kuna::free_seeds(program))
+            .filter(|start| *start >= end)
+            .min()
+            .unwrap_or(u64::MAX);
+        let mapped = program.mapped_end(function, true).unwrap_or(end);
+        let manual = ranges
+            .iter()
+            .any(|r| r.range.start < next && r.range.end > end);
+        let gap = next.min(mapped);
+        if !manual && gap > end && crawl(end) {
+            end = gap.min(function.saturating_add(64 * 1024)).max(end);
+        }
+    }
+    (function..end, group)
 }
 
 #[cfg(test)]
@@ -569,16 +682,16 @@ mod tests {
         }
         for address in 10..18 {
             a.prioritize(Some(address));
-            assert_eq!(a.take(), Some(address));
+            assert_eq!(a.take().map(|(job, _)| job), Some(address));
         }
         a.prioritize(Some(18));
-        assert_eq!(a.take(), Some(1));
+        assert_eq!(a.take().map(|(job, _)| job), Some(1));
         a.toggle_pause();
-        assert_eq!(a.take(), None);
+        assert_eq!(a.take().map(|(job, _)| job), None);
         a.toggle_pause();
-        assert_eq!(a.take(), Some(18));
+        assert_eq!(a.take().map(|(job, _)| job), Some(18));
         a.retry(10);
-        assert_eq!(a.take(), Some(10));
+        assert_eq!(a.take().map(|(job, _)| job), Some(10));
         assert_eq!(a.progress().completed, 0);
         a.queue.lock().unwrap().in_flight.clear();
         assert_eq!(a.progress().completed, 10);
@@ -592,7 +705,7 @@ mod tests {
             q.total = 1;
             q.initialized = true;
         }
-        assert_eq!(a.take(), Some(0x1000));
+        assert_eq!(a.take().map(|(job, _)| job), Some(0x1000));
         let batch = Batch {
             view: ProgramView::new(kirin_domain::program::sample()).unwrap(),
             notes: vec![],
@@ -604,6 +717,6 @@ mod tests {
         a.reject(&batch);
         assert!(!a.attempted(0x1000));
         assert!(!a.idle());
-        assert_eq!(a.take(), Some(0x1000));
+        assert_eq!(a.take().map(|(job, _)| job), Some(0x1000));
     }
 }

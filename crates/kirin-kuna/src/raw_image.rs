@@ -78,7 +78,7 @@ pub(crate) fn inspect(
                 })
                 .collect(),
             memory: memory(raw, &regions, bytes, &others)?,
-            functions: vec![],
+            functions: vec![].into(),
             instructions: vec![],
             data: vec![],
         },

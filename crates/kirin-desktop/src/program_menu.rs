@@ -45,7 +45,7 @@ pub fn build(
         .instructions
         .iter()
         .find(|instruction| instruction.address == address);
-    let data = program.data.iter().find(|data| data.address == address);
+    let data = program.data_at(address);
     let targets = context.references.targets(program, address);
     let target = (targets.len() == 1).then(|| targets[0].target);
     let function_start = program.function_at(address).map(|function| function.start);

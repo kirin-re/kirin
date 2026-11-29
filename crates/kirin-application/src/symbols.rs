@@ -31,19 +31,12 @@ pub fn name<'a>(
         .or_else(|| {
             program
                 .functions
-                .iter()
-                .find(|function| function.start == address)
+                .starting_at(address)
                 .map(|function| function.name.as_str())
         })
         // A loader label names what analysis typed only by its address.
         .or_else(|| program.labels.get(&address).map(String::as_str))
-        .or_else(|| {
-            program
-                .data
-                .iter()
-                .find(|data| data.address == address)
-                .map(|data| data.label.as_str())
-        })
+        .or_else(|| program.data_at(address).map(|data| data.label.as_str()))
         .or_else(|| {
             // An object file's external symbols: placed, without bytes.
             program

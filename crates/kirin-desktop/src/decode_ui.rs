@@ -246,7 +246,15 @@ fn start(image: String, source: PathBuf, cx: &mut App) {
                                     }
                                 }
                                 if batch.changed {
-                                    entry.0 = batch.view;
+                                    // A large program's last snapshot is freed
+                                    // off the GUI thread.
+                                    crate::retire::retire(
+                                        crate::retire::parts(std::mem::replace(
+                                            &mut entry.0,
+                                            batch.view,
+                                        )),
+                                        cx,
+                                    );
                                 }
                                 cx.notify();
                                 batch.changed

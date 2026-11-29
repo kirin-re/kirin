@@ -124,7 +124,7 @@ pub fn inspect_at(path: &Path, bytes: &Bytes, offset: u64) -> Result<(Program, u
         memory,
         evidence,
         linkage,
-        functions: vec![],
+        functions: vec![].into(),
         instructions: vec![],
         data: vec![],
     };
@@ -182,7 +182,7 @@ fn relocatable(
         memory,
         evidence,
         linkage,
-        functions: vec![],
+        functions: vec![].into(),
         instructions: vec![],
         data: vec![],
     };

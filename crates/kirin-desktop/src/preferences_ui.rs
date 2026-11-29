@@ -400,8 +400,9 @@ fn decompiler_page(cx: &App) -> SettingPage {
             .default_value("automatic"),
         )
         .description(
-            "Memory each analysis process may use. Large binaries fail with a clear error \
-             instead of exhausting system memory.",
+            "Memory one analysis process may use; background processes running together \
+             share it. Large binaries fail with a clear error instead of exhausting system \
+             memory.",
         ),
     );
     if let EngineMemory::Limit(_) = mode {
@@ -426,7 +427,10 @@ fn decompiler_page(cx: &App) -> SettingPage {
                 )
                 .default_value(4.),
             )
-            .description("Up to two analysis processes can run at once."),
+            .description(
+                "Each decompiler process may use this much; background processes running \
+                 together share it.",
+            ),
         );
     }
     if mode == EngineMemory::Unlimited {
@@ -436,9 +440,83 @@ fn decompiler_page(cx: &App) -> SettingPage {
             )
         }));
     }
-    SettingPage::new("Decompiler")
+    SettingPage::new("Analysis")
         .description("Applies to analysis and decompilation started from now on.")
         .group(group)
+        .group(engines_group(cx))
+}
+
+/// How many engines decode in the background at once.
+fn engines_group(cx: &App) -> SettingGroup {
+    use kirin_application::preferences::BackgroundEngines;
+    let ceiling = kirin_application::preferences::engine_ceiling();
+    // A custom count starts at half the automatic ceiling.
+    let start = (ceiling / 2).max(1);
+    let mut group = SettingGroup::new().title("Background analysis").item(
+        SettingItem::new(
+            "Engines",
+            SettingField::dropdown(
+                vec![
+                    (
+                        "automatic".into(),
+                        format!("Automatic (up to {ceiling})").into(),
+                    ),
+                    ("custom".into(), "Custom".into()),
+                ],
+                |cx| {
+                    match values(cx).background_engines {
+                        BackgroundEngines::Automatic => "automatic",
+                        BackgroundEngines::Fixed(_) => "custom",
+                    }
+                    .into()
+                },
+                move |mode, cx| {
+                    update(cx, |values| {
+                        values.background_engines = match mode.as_ref() {
+                            "custom" => BackgroundEngines::Fixed(match values.background_engines {
+                                BackgroundEngines::Fixed(count) => count,
+                                BackgroundEngines::Automatic => start,
+                            }),
+                            _ => BackgroundEngines::Automatic,
+                        }
+                    })
+                },
+            )
+            .default_value("automatic"),
+        )
+        .description(
+            "Analysis processes decoding at once. Automatic adds one while analysis waits \
+             for them and removes one while their results wait, using every core but one. \
+             No more than fit in memory run at once.",
+        ),
+    );
+    if let BackgroundEngines::Fixed(_) = values(cx).background_engines {
+        group = group.item(
+            SettingItem::new(
+                "Count",
+                SettingField::number_input(
+                    gpui_kit::component::setting::NumberFieldOptions {
+                        min: 1.,
+                        max: 64.,
+                        step: 1.,
+                    },
+                    move |cx| match values(cx).background_engines {
+                        BackgroundEngines::Fixed(count) => count as f64,
+                        BackgroundEngines::Automatic => start as f64,
+                    },
+                    |count, cx| {
+                        update(cx, |values| {
+                            values.background_engines =
+                                BackgroundEngines::Fixed(count.round().clamp(1., 64.) as usize)
+                        })
+                    },
+                )
+                .default_value(start as f64),
+            )
+            .description("At most this many, as memory allows."),
+        );
+    }
+    group
 }
 fn kirin_kuna_limit_text() -> String {
     kirin_application::preferences::automatic_memory_limit()

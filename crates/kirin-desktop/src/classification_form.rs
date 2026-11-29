@@ -269,15 +269,10 @@ pub fn open_type(
     };
     let address = context.address();
     let types = context.program.types.clone();
-    let existing = context
-        .program
-        .data
-        .iter()
-        .find(|d| d.address == address)
-        .map_or(
-            DataType::Scalar(kirin_domain::data::Scalar::Unsigned(4)),
-            |d| d.kind,
-        );
+    let existing = context.program.data_at(address).map_or(
+        DataType::Scalar(kirin_domain::data::Scalar::Unsigned(4)),
+        |d| d.kind,
+    );
     let initial = initial.unwrap_or_else(|| existing.spelled(&types));
     let title = match context.selection.byte_ranges() {
         Some(ranges) if ranges.len() > 1 => format!("Define data: {} ranges", ranges.len()),

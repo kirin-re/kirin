@@ -67,7 +67,7 @@ impl ProgramPanel {
         {
             let (mut view, notes) = hub.read(cx).expanded[&image].clone();
             let changed = !std::sync::Arc::ptr_eq(&self.view.program, &view.program);
-            hub.update(cx, |hub, _| {
+            hub.update(cx, |hub, cx| {
                 let state = hub.classifications.entry(image.clone()).or_default();
                 if !state.running {
                     state.key = Some(key);
@@ -75,21 +75,32 @@ impl ProgramPanel {
                     state.functions.clear();
                     state.layout = None;
                     state.types = Default::default();
-                    state.result = Some((view.clone(), notes.clone()));
+                    if let Some((old, _)) = state.result.replace((view.clone(), notes.clone())) {
+                        crate::retire::retire(crate::retire::parts(old), cx);
+                    }
                 }
                 for context in hub
                     .contexts
                     .values_mut()
                     .filter(|context| context.program.image == image)
                 {
-                    context.program = view.program.clone();
-                    context.references = view.references.clone();
+                    crate::retire::retire(
+                        [
+                            std::mem::replace(&mut context.program, view.program.clone()) as _,
+                            std::mem::replace(&mut context.references, view.references.clone())
+                                as _,
+                        ],
+                        cx,
+                    );
                 }
             });
             if changed {
                 view.restore_navigation(self.snapshot());
                 view.keep_padding(&self.view);
-                self.view = view;
+                crate::retire::retire(
+                    crate::retire::parts(std::mem::replace(&mut self.view, view)),
+                    cx,
+                );
                 self.record_decode_notes(notes);
                 self.restore_scroll();
                 cx.notify();
@@ -125,7 +136,10 @@ impl ProgramPanel {
                     if view.program.revision != self.view.program.revision {
                         view.restore_navigation(self.snapshot());
                         view.keep_padding(&self.view);
-                        self.view = view;
+                        crate::retire::retire(
+                            crate::retire::parts(std::mem::replace(&mut self.view, view)),
+                            cx,
+                        );
                         self.record_decode_notes(notes);
                         self.restore_scroll();
                         cx.notify();
@@ -201,10 +215,23 @@ impl ProgramPanel {
                             .values_mut()
                             .filter(|context| context.program.image == image)
                         {
-                            context.program = result.0.program.clone();
-                            context.references = result.0.references.clone();
+                            crate::retire::retire(
+                                [
+                                    std::mem::replace(
+                                        &mut context.program,
+                                        result.0.program.clone(),
+                                    ) as _,
+                                    std::mem::replace(
+                                        &mut context.references,
+                                        result.0.references.clone(),
+                                    ) as _,
+                                ],
+                                cx,
+                            );
                         }
-                        state.result = Some(result);
+                        if let Some((old, _)) = state.result.replace(result) {
+                            crate::retire::retire(crate::retire::parts(old), cx);
+                        }
                     }
                     Err(error) => {
                         state.result = None;

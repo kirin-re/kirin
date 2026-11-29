@@ -64,7 +64,7 @@ fn commit(
 pub fn create(context: ProgramContext, source: Option<PathBuf>, window: &mut Window, cx: &mut App) {
     let program = context.program.clone();
     let start = kirin_application::cursor::item_span(&program, context.address()).start;
-    if program.functions.iter().any(|f| f.start == start) {
+    if program.functions.starting_at(start).is_some() {
         crate::alerts::toast(
             window,
             crate::alerts::Tone::Info,
@@ -324,7 +324,7 @@ impl EditForm {
             .ok()
             .and_then(|edits| edits.get(&start).cloned())
             .unwrap_or_default();
-        let current = program.functions.iter().find(|f| f.start == start);
+        let current = program.functions.starting_at(start);
         if current.is_none_or(|f| f.end != end) {
             edit.end = Some(end);
         }

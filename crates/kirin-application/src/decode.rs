@@ -37,6 +37,14 @@ fn decoded_at(program: &Program, address: u64) -> bool {
         .last()
         .is_some_and(|i| address < i.address.saturating_add(i.bytes.len() as u64))
 }
+/// A data item overlaps `range`. Items are sorted and do not overlap, so
+/// only those starting inside it and the one before it can.
+pub(crate) fn data_overlaps(program: &Program, range: std::ops::Range<u64>) -> bool {
+    let index = program.data.partition_point(|d| d.address < range.end);
+    program.data[..index]
+        .last()
+        .is_some_and(|d| d.address.saturating_add(d.bytes.len() as u64) > range.start)
+}
 /// Instructions tile `range` without a gap.
 fn covered(program: &Program, range: std::ops::Range<u64>) -> bool {
     let mut cursor = range.start;
@@ -91,7 +99,7 @@ pub(crate) fn pointer_seeds(program: &Program) -> Vec<u64> {
     if program.raw_image.is_none() {
         return vec![];
     }
-    let arm = program.architecture.starts_with("ARM");
+    let arm = program.arm32();
     let partitioned = program.regions.iter().any(|r| !r.executable);
     let executable = |address: u64| code_span(program, address);
     let claimed = |address: u64| {
@@ -296,13 +304,6 @@ pub(crate) fn seed_end(program: &Program, start: u64) -> u64 {
         .min(program.mapped_end(start, true).unwrap_or(start))
         .min(start.saturating_add(64 * 1024))
 }
-/// The user declared a seed's bytes something other than code.
-pub(crate) fn seed_excluded(address: u64, ranges: &[crate::knowledge::ClassifiedRange]) -> bool {
-    ranges.iter().any(|entry| {
-        entry.classification != crate::knowledge::Classification::Code
-            && entry.range.contains(&address)
-    })
-}
 /// A seed outside every function whose code is not decoded yet.
 pub(crate) fn undecoded_seed(program: &Program, address: u64) -> bool {
     program.seeds.contains_key(&address)
@@ -340,7 +341,7 @@ pub(crate) fn absorb_branch_targets(program: &mut Program) -> Vec<u64> {
             }
         }
     }
-    let arm = program.architecture.starts_with("ARM");
+    let arm = program.arm32();
     for item in &program.data {
         if item.kind == DataType::Scalar(Scalar::Pointer)
             && let Some(value) = Scalar::Pointer.read(&item.bytes, program.layout)
@@ -445,7 +446,7 @@ pub(crate) fn pointer_modes(program: &mut Program) -> Vec<u64> {
             _ if partitioned => Some((value, "arm")),
             _ => None,
         })
-        .filter(|(start, _)| program.functions.iter().any(|f| f.start == *start))
+        .filter(|(start, _)| program.functions.starting_at(*start).is_some())
         .collect();
     modes
         .into_iter()
@@ -461,16 +462,20 @@ pub fn automatic_target(
 ) -> Result<u64, &'static str> {
     let start =
         undecoded_function(program, address).ok_or("No incomplete function at this location")?;
-    // Manual ranges inside the function do not stop it from being decoded:
-    // composition clears and re-applies them over the result. Only a start
-    // the user declared not to be code removes the function itself.
-    if ranges.iter().any(|entry| {
-        entry.classification != crate::knowledge::Classification::Code
-            && entry.range.contains(&start)
-    }) {
+    if start_excluded(start, ranges) {
         return Err("The function's start is manually classified as something other than code");
     }
     Ok(start)
+}
+
+/// Manual ranges inside a function do not stop it from being decoded:
+/// composition clears and re-applies them over the result. Only a start the
+/// user declared not to be code (a function's, or a seed) is excluded.
+pub(crate) fn start_excluded(start: u64, ranges: &[crate::knowledge::ClassifiedRange]) -> bool {
+    ranges.iter().any(|entry| {
+        entry.classification != crate::knowledge::Classification::Code
+            && entry.range.contains(&start)
+    })
 }
 
 #[derive(Clone, Default)]
@@ -627,7 +632,8 @@ mod tests {
                 isa: None,
                 noreturn: false,
             },
-        ];
+        ]
+        .into();
         program.instructions.retain(|i| i.address < 0x1010);
         for (instruction, (mnemonic, target)) in program
             .instructions

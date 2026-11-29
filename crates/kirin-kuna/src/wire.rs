@@ -1,12 +1,12 @@
 //! Tolerate additive fields, reject missing fields that determine semantic meaning.
 use crate::{Error, Result};
 use serde::Deserialize;
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct Inventory {
     pub error: Option<String>,
     pub functions: Vec<Function>,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct Function {
     pub name: String,
     pub address: u64,
@@ -16,14 +16,14 @@ pub struct Function {
     pub object_location: Option<crate::relocatable::ObjectLocation>,
 }
 /// `kuna read --json`: a contiguous span of bytes.
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct Read {
     pub start: u64,
     pub hex: String,
     #[serde(default)]
     pub truncated: bool,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct Disassembly {
     pub error: Option<DecodeError>,
     pub stop_reason: Option<String>,
@@ -32,23 +32,23 @@ pub struct Disassembly {
     pub notes: Vec<String>,
 }
 /// `kuna disassemble --json`: instructions without p-code.
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct PlainListing {
     pub instructions: Vec<PlainInstruction>,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct PlainInstruction {
     pub address: u64,
     pub size: u64,
     pub mnemonic: String,
     pub operands: String,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct DecodeError {
     pub address: u64,
     pub message: String,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct Instruction {
     pub address: u64,
     pub size: u64,
@@ -71,7 +71,7 @@ pub fn hex_bytes(hex: &str) -> Result<Vec<u8>> {
         .collect()
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct Op {
     pub opcode: String,
     pub output: Option<Varnode>,
@@ -261,11 +261,11 @@ impl Instruction {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct Strings {
     pub strings: Vec<StringEntry>,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct StringEntry {
     pub address: u64,
     pub byte_length: u64,
@@ -405,3 +405,4 @@ mod tests {
         ));
     }
 }
+

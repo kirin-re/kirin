@@ -123,7 +123,7 @@ impl Kuna {
         }
         self.version(cancel)?;
         crate::source::verify(input, program.source_identity(), cancel)?;
-        let engine = crate::container::input(input, program, cancel)?;
+        let engine = crate::container::decode_input(input, program, cancel)?;
         let mut notes = Vec::new();
         let isa = crate::isa::at(program, start);
         let linear = self.linear(
@@ -228,7 +228,7 @@ impl Kuna {
             self.version(cancel)?;
             verify()?;
         }
-        let engine = crate::container::input(input, program, cancel)?;
+        let engine = crate::container::decode_input(input, program, cancel)?;
         let mut notes = Vec::new();
         let pass_isa = crate::isa::at(program, requested.start);
         // A raw image's extents may run over its data; flow and the crawl
@@ -456,42 +456,12 @@ impl Kuna {
     ) -> Result<Vec<(Instruction, flow::Flow)>> {
         let range = format!("0x{:x}-0x{:x}", requested.start, requested.end);
         let mode = isa;
-        let isa = crate::isa::args(isa);
-        let limit = (requested.end - requested.start).to_string();
-        let decode_mode = crate::isa::decode_mode(program);
-        let args: Vec<&OsStr> = [
-            OsStr::new("raw-pcode"),
-            engine.path.as_os_str(),
-            OsStr::new(&range),
-            OsStr::new("--count"),
-            OsStr::new(&limit),
-            OsStr::new("--bytes"),
-            OsStr::new(&limit),
-            OsStr::new("--json"),
-        ]
-        .into_iter()
-        .chain(engine.args())
-        .chain(decode_mode.iter().map(|arg| arg.as_os_str()))
-        .chain(isa.iter().map(|arg| arg.as_os_str()))
-        .collect();
+        let args = window_args(engine, program, requested.clone(), isa);
+        let args: Vec<&OsStr> = args.iter().map(OsString::as_os_str).collect();
         let key = windows::key(&self.executable, &engine.path, &args);
-        let output = match key.as_ref().and_then(windows::get) {
-            Some(output) => output,
-            None => {
-                let output = process::run_output_with_priority(
-                    &self.executable,
-                    &args,
-                    cancel,
-                    Duration::from_secs(if verified { 2 } else { 120 }),
-                    verified,
-                )?;
-                if let Some(key) = key {
-                    windows::put(key, &output);
-                }
-                output
-            }
-        };
-        let listing = decode_listing(output)?;
+        let listing = windows::fetch(key, || {
+            run_window(&self.executable, &args, cancel, verified)
+        })?;
         notes.extend(listing.notes);
         if let Some(error) = listing.error {
             notes.push(format!(
@@ -578,6 +548,50 @@ impl Kuna {
     }
 }
 
+/// The engine arguments of a linear decode of `range` in mode `isa`.
+fn window_args(
+    engine: &crate::container::Input,
+    program: &Program,
+    range: Range<u64>,
+    isa: Option<&str>,
+) -> Vec<OsString> {
+    let limit = (range.end - range.start).to_string();
+    [
+        OsString::from("raw-pcode"),
+        engine.path.clone().into_os_string(),
+        format!("0x{:x}-0x{:x}", range.start, range.end).into(),
+        "--count".into(),
+        limit.clone().into(),
+        "--bytes".into(),
+        limit.into(),
+        "--json".into(),
+    ]
+    .into_iter()
+    .chain(engine.args().map(OsStr::to_owned))
+    .chain(crate::isa::decode_mode(program))
+    .chain(crate::isa::args(isa))
+    .collect()
+}
+
+/// Runs a decoding window: background work (bounded to two seconds) once
+/// the session verified its input, else foreground.
+fn run_window(
+    executable: &Path,
+    args: &[&OsStr],
+    cancel: &Cancellation,
+    verified: bool,
+) -> Result<(wire::Disassembly, usize)> {
+    let output = process::run_output_with_priority(
+        executable,
+        args,
+        cancel,
+        Duration::from_secs(if verified { 2 } else { 120 }),
+        verified,
+    )?;
+    let size = output.stdout.len();
+    Ok((decode_listing(output)?, size))
+}
+
 /// Instruction sets whose branches have delay slots: p-code lifts the
 /// branch with its slot as one instruction.
 pub(crate) fn has_delay_slots(architecture: &str) -> bool {
@@ -637,7 +651,7 @@ pub(crate) fn resolve_computed(
         return;
     };
     // An ARM address's bit 0 selects Thumb; the instruction is at the even one.
-    let thumb_bit = program.architecture.starts_with("ARM");
+    let thumb_bit = program.arm32();
     let address = |target: u64| if thumb_bit { target & !1 } else { target };
     let executable = |target: u64| program.mapped_end(target, true).is_some();
     match (resolved, &*flow) {
@@ -873,7 +887,7 @@ fn weak_starts(program: &Program, linear: &[(Instruction, flow::Flow)]) -> BTree
     let Some(raw) = program.raw_image.as_ref() else {
         return BTreeSet::new();
     };
-    let arm = program.architecture.starts_with("ARM");
+    let arm = program.arm32();
     // The entry and the user's seeds are starts by definition.
     let mut strong: BTreeSet<u64> = raw
         .entry
@@ -1356,7 +1370,7 @@ fn descend(
                     work.insert(index, (next, bound, mode, true));
                 }
             } else if speculative
-                && program.architecture.starts_with("ARM")
+                && program.arm32()
                 && let Some(retry) = [
                     Some(
                         match isa.as_deref() {
@@ -1445,12 +1459,7 @@ fn descend(
     // Objects keep linear code outside function extents; a seed's code is
     // only what it reaches.
     if program.raw_image.is_none() && !seed {
-        let covered = |address: u64| {
-            program
-                .functions
-                .iter()
-                .any(|f| f.start <= address && address < f.end)
-        };
+        let covered = |address: u64| program.function_at(address).is_some();
         // Alignment padding between a function's listed code and its symbol
         // extent's end, or more listed code, stays listed. Padding that runs
         // into bytes flow never reached would read as a missing successor.
@@ -1573,6 +1582,14 @@ pub struct DecodeSession {
     /// Content was hashed under this stamp.
     stamp: crate::source::Stamp,
     image: String,
+    /// Windows to fetch ahead, in order, and how many threads fetch them.
+    ahead: std::sync::Arc<Ahead>,
+}
+
+#[derive(Default)]
+struct Ahead {
+    queue: std::sync::Mutex<std::collections::VecDeque<(windows::Key, Vec<OsString>)>>,
+    threads: std::sync::atomic::AtomicUsize,
 }
 
 impl DecodeSession {
@@ -1585,6 +1602,7 @@ impl DecodeSession {
             source: source.into(),
             stamp,
             image: program.image.clone(),
+            ahead: Default::default(),
         })
     }
     fn unchanged(&self) -> Result<()> {
@@ -1787,6 +1805,93 @@ impl DecodeSession {
         self.unchanged()?;
         Ok((decoded.notes, decoded.crawl_stop))
     }
+    /// Fetches ahead the first engine window of each job in `jobs` (as
+    /// `decode_functions` or `decode_seed` would read it), in order, on as
+    /// many threads as background engines may run at once, and returns.
+    /// The list replaces the previous call's. Jobs read the windows from the
+    /// window cache, or wait for one still being fetched; a job predicted
+    /// wrongly costs an engine run, never a different result.
+    pub fn prefetch(&self, program: &Program, jobs: &[Range<u64>], cancel: &Cancellation) {
+        if program.image != self.image || jobs.is_empty() {
+            return;
+        }
+        // The last batch shows whether more engines would help.
+        let (analysis_waited, windows_waited) = windows::signals();
+        process::adjust_background(analysis_waited, windows_waited);
+        let Ok(engine) = crate::container::decode_input(&self.source, program, cancel) else {
+            return;
+        };
+        let windows: std::collections::VecDeque<_> = jobs
+            .iter()
+            .filter(|job| {
+                job.end.saturating_sub(job.start) <= 64 * 1024
+                    && program.contains_range(job)
+                    && !program
+                        .analysis_exclusions
+                        .iter()
+                        .any(|range| range.start < job.end && job.start < range.end)
+            })
+            .filter_map(|job| {
+                // As `decode_range_mut` chooses a flow job's first window.
+                let window = if program.raw_image.is_some() {
+                    job.start..job.end.min(job.start.saturating_add(16 * 1024))
+                } else {
+                    job.clone()
+                };
+                let isa = crate::isa::at(program, job.start);
+                let args = window_args(&engine, program, window, isa.as_deref());
+                let borrowed: Vec<&OsStr> = args.iter().map(OsString::as_os_str).collect();
+                let key = windows::key(&self.kuna.executable, &engine.path, &borrowed)?;
+                Some((key, args))
+            })
+            .collect();
+        use std::sync::atomic::Ordering;
+        windows::keep_predicted(
+            &windows
+                .iter()
+                .map(|(key, _)| key.clone())
+                .collect::<Vec<_>>(),
+        );
+        // Workers stop under the queue's lock, so one that found it empty
+        // has counted itself out before this refills it.
+        let spawn = {
+            let mut queue = self.ahead.queue.lock().unwrap();
+            *queue = windows;
+            let running = self.ahead.threads.load(Ordering::SeqCst);
+            let spawn = process::background_parallelism().saturating_sub(running);
+            self.ahead.threads.fetch_add(spawn, Ordering::SeqCst);
+            spawn
+        };
+        for _ in 0..spawn {
+            let ahead = self.ahead.clone();
+            let executable = self.kuna.executable.clone();
+            let cancel = cancel.clone();
+            std::thread::spawn(move || {
+                process::yield_thread_to_foreground();
+                loop {
+                    let next = {
+                        let mut queue = ahead.queue.lock().unwrap();
+                        let next = if cancel.is_cancelled() {
+                            None
+                        } else {
+                            queue.pop_front()
+                        };
+                        if next.is_none() {
+                            ahead.threads.fetch_sub(1, Ordering::SeqCst);
+                        }
+                        next
+                    };
+                    let Some((key, args)) = next else {
+                        break;
+                    };
+                    let args: Vec<&OsStr> = args.iter().map(OsString::as_os_str).collect();
+                    windows::prefetch(key, &cancel, || {
+                        run_window(&executable, &args, &cancel, true)
+                    });
+                }
+            });
+        }
+    }
     /// Decode by control flow from `range.start`, a seed outside every
     /// function, up to `range.end`. Its code belongs to no function; calls
     /// still name functions, and a raw image's crawl goes on after it.
@@ -1873,7 +1978,8 @@ mod tests {
             blocks: vec![],
             isa: None,
             noreturn: false,
-        }];
+        }]
+        .into();
         let instruction = |address, mnemonic: &str| Instruction {
             address,
             bytes: vec![1; 4],
@@ -1958,7 +2064,8 @@ mod tests {
             blocks: vec![],
             isa: None,
             noreturn: false,
-        }];
+        }]
+        .into();
         let instruction = |address| Instruction {
             address,
             bytes: vec![0; 4],
@@ -2056,25 +2163,37 @@ mod tests {
     }
 }
 
-/// Engine output of recent decoding windows. Background jobs each begin with
-/// nothing decoded, so a function decoded again (a recrawl, or a job after
-/// the one that found it) would otherwise run the engine once more for every
-/// window it reads; the output depends only on the engine, its input file
-/// and the arguments.
+/// Parsed engine output of decoding windows. Background jobs each begin
+/// with nothing decoded, so a function decoded again (a recrawl, or a job
+/// after the one that found it) would otherwise run the engine once more
+/// for every window it reads; the output depends only on the engine, its
+/// input file and the arguments. Windows of upcoming jobs are fetched ahead
+/// in parallel (`DecodeSession::prefetch`) and wait here until a job reads
+/// them; a window already being fetched is waited for, never run twice.
 mod windows {
+    use crate::{Result, wire::Disassembly};
     use std::{
         collections::VecDeque,
         ffi::{OsStr, OsString},
         path::{Path, PathBuf},
-        process::Output,
-        sync::Mutex,
-        time::SystemTime,
+        sync::{
+            Condvar, Mutex,
+            atomic::{AtomicBool, Ordering},
+        },
+        time::{Duration, Instant, SystemTime},
     };
 
-    /// The most output kept, in bytes: a 4 KiB window lifts to 0.2-0.5 MB.
-    const CAPACITY: usize = 16 << 20;
+    /// The most output kept, by the size of the engine's JSON: a 64 KiB
+    /// window of x86-64 code prints up to ~50 MB, and several wait at once
+    /// while their jobs are fetched ahead.
+    const CAPACITY: usize = 384 << 20;
+    /// Larger windows are handed to the job that reads them, not kept for
+    /// another: they are fetched ahead, and read once.
+    const KEPT: usize = 4 << 20;
+    /// A window fetched ahead that no job read in this long was mispredicted.
+    const UNREAD: Duration = Duration::from_secs(30);
 
-    #[derive(PartialEq)]
+    #[derive(Clone, PartialEq)]
     pub struct Key {
         executable: PathBuf,
         input: PathBuf,
@@ -2084,11 +2203,36 @@ mod windows {
 
     struct Entry {
         key: Key,
-        status: std::process::ExitStatus,
-        stdout: Vec<u8>,
+        size: usize,
+        listing: Disassembly,
+        stored: Instant,
     }
 
-    static CACHE: Mutex<VecDeque<Entry>> = Mutex::new(VecDeque::new());
+    #[derive(Default)]
+    struct Cache {
+        entries: VecDeque<Entry>,
+        fetching: Vec<Key>,
+    }
+
+    static CACHE: Mutex<Cache> = Mutex::new(Cache {
+        entries: VecDeque::new(),
+        fetching: Vec::new(),
+    });
+    static FETCHED: Condvar = Condvar::new();
+    /// Since `signals` last read them: analysis waited for an engine (a
+    /// window still being fetched, or one it reached before the fetchers),
+    /// and fetched windows waited for analysis (no room to fetch more).
+    static ANALYSIS_WAITED: AtomicBool = AtomicBool::new(false);
+    static WINDOWS_WAITED: AtomicBool = AtomicBool::new(false);
+
+    /// Whether analysis waited for engines, and whether windows waited for
+    /// analysis, since the last call.
+    pub fn signals() -> (bool, bool) {
+        (
+            ANALYSIS_WAITED.swap(false, Ordering::Relaxed),
+            WINDOWS_WAITED.swap(false, Ordering::Relaxed),
+        )
+    }
 
     /// The key for a run reading `input`, unless its file cannot be stamped.
     pub fn key(executable: &Path, input: &Path, args: &[&OsStr]) -> Option<Key> {
@@ -2101,37 +2245,131 @@ mod windows {
         })
     }
 
-    pub fn get(key: &Key) -> Option<Output> {
-        let cache = CACHE.lock().unwrap();
-        let entry = cache.iter().find(|entry| entry.key == *key)?;
-        Some(Output {
-            status: entry.status,
-            stdout: entry.stdout.clone(),
-            stderr: Vec::new(),
-        })
+    fn take(cache: &mut Cache, key: &Key) -> Option<Disassembly> {
+        let index = cache.entries.iter().position(|entry| entry.key == *key)?;
+        if cache.entries[index].size > KEPT {
+            FETCHED.notify_all();
+            cache.entries.remove(index).map(|entry| entry.listing)
+        } else {
+            Some(cache.entries[index].listing.clone())
+        }
     }
 
-    /// Keeps a run's output when it decoded, completely or up to bytes that
-    /// do not (see `decode_listing`).
-    pub fn put(key: Key, output: &Output) {
-        if !(output.status.success() || output.status.code() == Some(1))
-            || output.stdout.len() > CAPACITY / 4
+    /// The window's listing: kept, fetched by another caller (waited for),
+    /// or run here. `run` returns the listing and the size of its output.
+    pub fn fetch(
+        key: Option<Key>,
+        run: impl FnOnce() -> Result<(Disassembly, usize)>,
+    ) -> Result<Disassembly> {
+        let Some(key) = key else {
+            return run().map(|(listing, _)| listing);
+        };
         {
-            return;
+            let mut cache = CACHE.lock().unwrap();
+            loop {
+                if let Some(listing) = take(&mut cache, &key) {
+                    return Ok(listing);
+                }
+                if !cache.fetching.contains(&key) {
+                    break;
+                }
+                ANALYSIS_WAITED.store(true, Ordering::Relaxed);
+                cache = FETCHED.wait(cache).unwrap();
+            }
+            cache.fetching.push(key.clone());
         }
+        let result = run();
         let mut cache = CACHE.lock().unwrap();
-        cache.retain(|entry| entry.key != key);
-        cache.push_back(Entry {
-            key,
-            status: output.status,
-            stdout: output.stdout.clone(),
+        cache.fetching.retain(|fetching| *fetching != key);
+        FETCHED.notify_all();
+        let (listing, size) = result?;
+        // Kept for a later job reading it again; large ones are not.
+        if size <= KEPT {
+            store(&mut cache, key, size, listing.clone());
+        }
+        Ok(listing)
+    }
+
+    /// Bytes of windows fetched ahead and not yet read.
+    fn waiting(cache: &Cache) -> usize {
+        cache
+            .entries
+            .iter()
+            .filter(|entry| entry.size > KEPT)
+            .map(|entry| entry.size)
+            .sum()
+    }
+
+    fn store(cache: &mut Cache, key: Key, size: usize, listing: Disassembly) {
+        cache.entries.retain(|entry| {
+            entry.key != key && !(entry.size > KEPT && entry.stored.elapsed() > UNREAD)
         });
-        let mut total: usize = cache.iter().map(|entry| entry.stdout.len()).sum();
+        cache.entries.push_back(Entry {
+            key,
+            size,
+            listing,
+            stored: Instant::now(),
+        });
+        let mut total: usize = cache.entries.iter().map(|entry| entry.size).sum();
         while total > CAPACITY {
-            let Some(oldest) = cache.pop_front() else {
+            let Some(oldest) = cache.entries.pop_front() else {
                 break;
             };
-            total -= oldest.stdout.len();
+            total -= oldest.size;
         }
+    }
+
+    /// Drops windows fetched ahead that are no longer `predicted`: the jobs
+    /// went otherwise, and they would hold the room others need.
+    pub fn keep_predicted(predicted: &[Key]) {
+        let mut cache = CACHE.lock().unwrap();
+        cache
+            .entries
+            .retain(|entry| entry.size <= KEPT || predicted.contains(&entry.key));
+        FETCHED.notify_all();
+    }
+
+    /// Fetches the window into the cache for a later `fetch`, unless it is
+    /// kept or being fetched. Windows fetched ahead and not yet read fill at
+    /// most half the cache: until jobs read some, this waits.
+    pub fn prefetch(
+        key: Key,
+        cancel: &crate::Cancellation,
+        run: impl FnOnce() -> Result<(Disassembly, usize)>,
+    ) {
+        {
+            let mut cache = CACHE.lock().unwrap();
+            while waiting(&cache) > CAPACITY / 2 && !cancel.is_cancelled() {
+                WINDOWS_WAITED.store(true, Ordering::Relaxed);
+                let now = Instant::now();
+                cache
+                    .entries
+                    .retain(|entry| !(entry.size > KEPT && now - entry.stored > UNREAD));
+                cache = FETCHED
+                    .wait_timeout(cache, Duration::from_millis(200))
+                    .unwrap()
+                    .0;
+            }
+            if cache.fetching.contains(&key) {
+                // The job got here first: the fetchers fell behind.
+                ANALYSIS_WAITED.store(true, Ordering::Relaxed);
+            }
+            if cancel.is_cancelled()
+                || cache.fetching.contains(&key)
+                || cache.entries.iter().any(|e| e.key == key)
+            {
+                return;
+            }
+            cache.fetching.push(key.clone());
+        }
+        let result = run();
+        let mut cache = CACHE.lock().unwrap();
+        cache.fetching.retain(|fetching| *fetching != key);
+        if let Ok((listing, size)) = result
+            && size <= CAPACITY / 4
+        {
+            store(&mut cache, key, size, listing);
+        }
+        FETCHED.notify_all();
     }
 }
