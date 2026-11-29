@@ -80,7 +80,7 @@ pub fn selected_rows(
                     ..
                 } => format!(
                     "{mnemonic:<10} {}",
-                    symbols::operands(program, knowledge, &operands, target)
+                    symbols::operands(program, knowledge, address, &operands, target)
                 )
                 .trim_end()
                 .to_owned(),

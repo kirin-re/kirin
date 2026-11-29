@@ -1341,19 +1341,16 @@ impl Render for ProgramPanel {
                     }
                     let effective_name =
                         kirin_application::symbols::name(&program, knowledge.as_deref(), address);
-                    let inline_label = kirin_application::symbols::user_name(
-                        &program,
-                        knowledge.as_deref(),
-                        address,
-                    )
-                    .filter(|_| !matches!(&row, Row::Function { .. } | Row::Data { .. }))
-                    .filter(|_| {
-                        !program
-                            .functions
-                            .iter()
-                            .any(|function| function.start == address)
-                    })
-                    .map(str::to_owned);
+                    let inline_label =
+                        kirin_application::symbols::label(&program, knowledge.as_deref(), address)
+                            .filter(|_| !matches!(&row, Row::Function { .. } | Row::Data { .. }))
+                            .filter(|_| {
+                                !program
+                                    .functions
+                                    .iter()
+                                    .any(|function| function.start == address)
+                            })
+                            .map(str::to_owned);
                     // Branch targets inside a function get a muted
                     // automatic label until the user names them.
                     let auto_label = (inline_label.is_none()
@@ -1381,6 +1378,7 @@ impl Render for ProgramPanel {
                             &kirin_application::symbols::operands(
                                 &program,
                                 knowledge.as_deref(),
+                                address,
                                 operands,
                                 *target,
                             ),
@@ -1545,7 +1543,10 @@ impl Render for ProgramPanel {
                         Row::Data { .. } => references.incoming_item(&program, address).len(),
                         _ => references.incoming(address).len(),
                     };
+                    // A region heading's address is its first item's, which
+                    // shows the references itself.
                     let show_reference_count = reference_count > 0
+                        && !region
                         && (heading
                             || !program
                                 .functions

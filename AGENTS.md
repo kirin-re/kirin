@@ -319,6 +319,18 @@ cache restore (`loaded_memory`). Externals sit after the sections (next 4
 KiB boundary plus 4 KiB), 0x10 apart, without bytes. Kuna lists an ELF
 object's externals as functions; a COFF object's it places silently, in
 symbol table order, so Kirin assigns those itself (`Layout::unlisted_externals`).
+When the engine discovers no functions (hand-written assembly: only
+untyped labels), the object still opens (`code_symbols` in
+`kirin-kuna/src/lib.rs`): the first label of each code section starts a
+function up to the next label (later labels may name data, such as a string
+passed to `printf`), and its externals are placed as unlisted ones.
+Every named symbol is kept as a plain label (`Program::labels`, the loader's;
+functions' own names are dropped from it): `symbols::label` (the user's,
+else the loader's) shows inline in the listing, names data analysis only
+typed by address (`symbols::name` puts labels before data labels), and the
+finder lists labels (`MatchKind::Label`). Objects Kirin laid out are
+`Program::relocatable`: their code holds absolute addresses, so in-image
+immediates become Address references as in raw images.
 They become `Import::address`, an "External symbols" region, and
 names in the listing (`symbols::name`), Inventory and decompiler. Their rows
 show `??` (no per-symbol labels there yet). Relocations are not read into
@@ -455,7 +467,7 @@ across architectures; ARM specifics live in `kirin-kuna/src/isa.rs`.
 Benchmarks: `target/benchmarks/arch/` (`gen.py` corpus, `build.sh` for nine
 targets with clang + rust-lld, `run.py BENCH TAG` scoring ELF, raw and regions
 imports against symbols/objdump, `table.py NEW OLD`), and
-`target/benchmarks/vexide/score.py`. At `ANALYSIS_VERSION` 12 (raw images
+`target/benchmarks/vexide/score.py`. At `ANALYSIS_VERSION` 14 (raw images
 seeded only by their entry, without engine discovery) every corpus (nine
 targets; ELF, raw and regions imports) finds 163/163 functions with 0-1
 spurious; x86 raw instruction coverage is 97% (bytes between
@@ -585,7 +597,11 @@ ARM and Thumb stay distinguishable.
     (`Annotation::PrototypeAt`, `prototype 0xADDR …`), and `data` types for
     globals it references: directly, inside one, through a literal-pool
     pointer, by a token's `global`, or anywhere inside a referenced sized
-    symbol (merged globals). The user's signature or typed global wins over
+    symbol (merged globals), and `char` arrays for the ASCII and UTF-8
+    strings it refers to, so the engine prints them as literals. Wide
+    strings are left to the engine: it prints them only as its `wchar_t`,
+    whose width its compiler spec sets (unset means 2 bytes) and Kirin
+    cannot know, and an integer array would suppress the literal. The user's signature or typed global wins over
     the debug info's. Debug locals are retyped with `type` when one engine
     local alone sits at their offset (a saved local type wins). They are named
     in the display step (`local_labels::apply`, matched in the result by
@@ -732,7 +748,10 @@ ARM and Thumb stay distinguishable.
   only). Data inference places a pointer at each slot named `__imp_<name>`;
   the decompiler shows such analysis labels in place of the engine's
   placeholders (`dat_7ee0`), never Kirin's own `dat_`/`str_` ones, and
-  without warnings when one would collide (`decompile/symbols.rs`).
+  without warnings when one would collide (`decompile/symbols.rs`). Likewise
+  a function's or external's analysis name replaces the engine's `sub_…`
+  placeholder (callees found by the token map's `callee`), and the
+  declaration takes its function's name when no label is saved.
   `kirin_application::linkage::resolve` shows each import at the function the
   engine names after it (PLT entry, PE jump thunk), else at its slot; an
   import with neither is not listed. `linkage::at` says what one address is
@@ -767,6 +786,19 @@ ARM and Thumb stay distinguishable.
   edited (`DecompileRequest::like`).
 - Decompiler warnings belong in a discreet warning affordance. Warning icons use
   warning colors. Do not reintroduce large disruptive banners/modals casually.
+- Listing operands (`symbols::operands`, given the instruction's address)
+  name a hexadecimal literal equal to one of the instruction's memory
+  references when that address has a name (`push 0x400012` reads `push
+  pusheen`), outside a trailing `;` comment; the names stay links
+  (`reference_ranges`).
+- Strings are ASCII, UTF-8, UTF-16 or UTF-32 (`u8"…"`/`utf8`,
+  `u"…"`/`utf16`, `U"…"`/`utf32`; Kuna reports UTF-8 for any non-ASCII run,
+  kept as ASCII when it is pure ASCII). Kuna's inventory has no UTF-32, so
+  Kirin scans non-executable memory of other programs for it
+  (`data_analysis::scan_utf32`, in `open::derived`). Raw images' own scan
+  (`scan_strings`) and the check at referenced addresses read all four.
+  Wide units are printable ASCII; UTF-32 also takes any other non-control
+  character while at least half the run is ASCII.
 - Strings are listed in a nonmodal window per program view
   (`strings_ui.rs`, `kirin.strings`, Shift+F12), built from the composed
   program's string data items (`kirin_application::strings`), so user

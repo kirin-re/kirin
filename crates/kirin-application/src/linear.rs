@@ -218,7 +218,7 @@ pub fn selection_parts(
     use kirin_domain::program::Row;
     let address = row.address();
     let name = crate::symbols::name(program, knowledge, address);
-    let label = crate::symbols::user_name(program, knowledge, address)
+    let label = crate::symbols::label(program, knowledge, address)
         .filter(|_| {
             !matches!(
                 row,
@@ -238,7 +238,7 @@ pub fn selection_parts(
             ..
         } => format!(
             "{mnemonic:<10} {}",
-            crate::symbols::operands(program, knowledge, operands, *target)
+            crate::symbols::operands(program, knowledge, address, operands, *target)
         ),
         Row::Data {
             label,

@@ -209,7 +209,7 @@ pub fn rows_with_knowledge(
             .iter()
             .filter(|d| {
                 matches(
-                    crate::symbols::user_name(program, knowledge, d.address).unwrap_or(&d.label),
+                    crate::symbols::label(program, knowledge, d.address).unwrap_or(&d.label),
                     &d.display,
                     d.address,
                 ) || matches(&d.label, "", d.address)
@@ -225,7 +225,7 @@ pub fn rows_with_knowledge(
                 aside: None,
                 function: false,
                 category: Category::Data,
-                label: crate::symbols::user_name(program, knowledge, d.address)
+                label: crate::symbols::label(program, knowledge, d.address)
                     .unwrap_or(&d.label)
                     .to_owned(),
                 detail: format!("0x{:x}: {}", d.address, d.display),

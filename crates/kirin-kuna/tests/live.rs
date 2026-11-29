@@ -830,3 +830,84 @@ fn archive_members_load_in_the_engine_layout_with_relocated_bytes() {
     // The archive itself names its members rather than loading one.
     assert!(engine.analyze_initial(&library, &cancel).is_err());
 }
+
+/// Hand-written assembly has only untyped labels, so the engine discovers no
+/// functions. The object still opens: the first label of its code starts a
+/// function (later labels may name data), and its external is placed.
+#[test]
+#[ignore = "requires the pinned Kuna executable and an x86 assembler (cc)"]
+fn object_without_function_symbols_opens_at_its_first_label() {
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("kirin-labels-{}-{unique}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let fixture = Fixture(dir);
+    let source = fixture.0.join("code.s");
+    std::fs::write(
+        &source,
+        ".text\ncode:\n push %ebp\n mov %esp, %ebp\n push $message\n call printf\n add $4, %esp\n leave\n ret\nmessage:\n .asciz \"hello from a label\\n\"\n",
+    )
+    .unwrap();
+    let object = fixture.0.join("code.o");
+    assert!(
+        Command::new("cc")
+            .args(["-m32", "-c"])
+            .arg(&source)
+            .arg("-o")
+            .arg(&object)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let analysis = Kuna::discover()
+        .analyze_initial(&object, &Cancellation::default())
+        .unwrap();
+    let functions: Vec<_> = analysis
+        .program
+        .functions
+        .iter()
+        .map(|f| (f.name.as_str(), f.start, f.end))
+        .collect();
+    assert_eq!(functions, [("code", 0x400000, 0x400012)]);
+    // The later label names its bytes, whatever analysis makes of them.
+    assert_eq!(
+        analysis.program.labels.get(&0x400012).map(String::as_str),
+        Some("message")
+    );
+    assert!(!analysis.program.labels.contains_key(&0x400000));
+    // Relocated code names its data by absolute address, as a raw image's.
+    assert!(analysis.program.relocatable);
+    let mut program = analysis.program.clone();
+    program.instructions.clear();
+    for function in &mut program.functions {
+        function.blocks.clear();
+    }
+    let session =
+        kirin_kuna::DecodeSession::new(&object, &program, &Cancellation::default()).unwrap();
+    session
+        .decode_function(&mut program, 0x400000, &Cancellation::default())
+        .unwrap();
+    assert!(program.instructions.iter().any(|i| {
+        i.memory_references.iter().any(|r| {
+            r.address == 0x400012 && r.kind == kirin_domain::program::ReferenceKind::Address
+        })
+    }));
+    let printf = analysis
+        .program
+        .linkage
+        .imports
+        .iter()
+        .find(|import| import.name == "printf")
+        .and_then(|import| import.address)
+        .unwrap();
+    // The relocated call reaches the external where Kirin placed it.
+    let call = analysis
+        .program
+        .instructions
+        .iter()
+        .find(|i| i.reference_kind == kirin_domain::program::ReferenceKind::Call)
+        .unwrap();
+    assert_eq!(call.target, Some(printf));
+}

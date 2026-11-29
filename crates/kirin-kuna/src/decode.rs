@@ -491,7 +491,8 @@ impl Kuna {
         }
         let mut decoded = Vec::new();
         let mut cursor = requested.start;
-        let raw = program.raw_image.is_some();
+        // Absolute code: a raw image, or an object Kirin laid out.
+        let raw = program.raw_image.is_some() || program.relocatable;
         let mut propagator = crate::constprop::Propagator::new(program.layout.big_endian);
         let memory = memory_reader(program);
         for instruction in listing.instructions {
@@ -507,8 +508,9 @@ impl Kuna {
             let (mut instruction, mut flow) =
                 convert(instruction, &program.architecture, requested.clone())?;
             resolve_computed(program, &mut instruction, &mut flow, resolved);
-            // Without object metadata or position-independent code, an
-            // immediate inside the mapped image is how code names its data;
+            // Without object metadata or position-independent code (or with
+            // an object's relocations applied), an immediate inside the
+            // mapped image is how code names its data;
             // an indexed access at one gives the table's element width.
             let mapped = |address: u64| {
                 address >= MIN_CONSTANT_ADDRESS

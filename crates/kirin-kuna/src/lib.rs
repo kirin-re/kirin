@@ -192,7 +192,7 @@ impl Kuna {
     ) -> Result<Vec<kirin_domain::program::MemoryBlock>> {
         let cancel = Cancellation::default();
         let source = source::open(input, &cancel)?;
-        let (mut loaded, _, layout) = load_object(
+        let (mut loaded, _, layout, _) = load_object(
             input,
             &source,
             program.member.as_ref().map(|m| m.selector.as_str()),
@@ -257,7 +257,7 @@ impl Kuna {
         let input = input.canonicalize()?;
         let engine_version = self.version(cancel)?;
         let source = source::open(&input, cancel)?;
-        let (mut program, entry, layout) = match raw {
+        let (mut program, entry, mut layout, symbols) = match raw {
             Some(raw) => {
                 // A raw image runs no engine discovery or decoding when it
                 // opens: automatic analysis grows in the background from its
@@ -293,13 +293,24 @@ impl Kuna {
         let inventory = match inventory {
             Ok(inventory) => inventory,
             Err(Error::Cancelled) => return Err(Error::Cancelled),
-            Err(error) if raw.is_some() => {
-                notes.push(format!(
-                    "Function discovery unavailable: {error}. The raw bytes remain mapped."
-                ));
+            // Hand-written code often has no function symbols (an assembly
+            // file's labels are untyped). The program still opens: its code
+            // labels start functions, and analysis grows from them and from
+            // where the user disassembles.
+            Err(error) if error.to_string().contains("no functions discovered") => {
+                if !symbols.is_empty() {
+                    notes.push(
+                        "The engine found no functions; analysis starts at the first label of each code section".into(),
+                    );
+                }
+                // The engine lists an ELF object's externals as functions;
+                // without a list it places them as it does a COFF object's.
+                if let Some(layout) = &mut layout {
+                    layout.unlisted_externals = true;
+                }
                 wire::Inventory {
                     error: None,
-                    functions: vec![],
+                    functions: symbols,
                 }
             }
             Err(error) => return Err(error),
@@ -318,6 +329,7 @@ impl Kuna {
             )?;
             self.relocate(&input, &mut program, layout, cancel)?;
             relocatable::add_externals(&mut program);
+            program.relocatable = true;
         }
         if let Some(error) = inventory.error {
             if raw.is_some() {
@@ -487,6 +499,16 @@ impl Kuna {
         }
         program.instructions.sort_by_key(|i| i.address);
         program.functions.sort_by_key(|f| f.start);
+        // Labels add names only where no function has one, inside mapped
+        // memory.
+        let functions = &program.functions;
+        let regions = &program.regions;
+        program.labels.retain(|address, _| {
+            functions
+                .binary_search_by_key(address, |f| f.start)
+                .is_err()
+                && regions.iter().any(|r| r.contains(*address))
+        });
         program
             .listing()
             .map_err(|error| Error::Protocol(error.into()))?;
@@ -511,7 +533,12 @@ fn load_object(
     input: &Path,
     source: &source::Source,
     member: Option<&str>,
-) -> Result<(Program, u64, Option<relocatable::Layout>)> {
+) -> Result<(
+    Program,
+    u64,
+    Option<relocatable::Layout>,
+    Vec<wire::Function>,
+)> {
     let (bytes, offset) = match member {
         Some(selector) => archive::member_bytes(&source.bytes, selector)?,
         None if archive::is_archive(&source.bytes) => {
@@ -536,7 +563,132 @@ fn load_object(
         program.name = selector.into();
         program.member = Some(member);
     }
-    Ok((program, entry, layout))
+    let symbols = code_symbols(&object, layout.as_ref());
+    program.labels = labels(&object, layout.as_ref());
+    Ok((program, entry, layout, symbols))
+}
+
+/// Every named symbol of the object at its address: the labels plain
+/// symbols give, besides functions' and data's names. A global name wins
+/// over a local one at the same address.
+fn labels(
+    object: &object::File,
+    layout: Option<&relocatable::Layout>,
+) -> std::collections::BTreeMap<u64, String> {
+    use object::{Object, ObjectSymbol, SymbolKind};
+    let arm = object.architecture() == object::Architecture::Arm;
+    let mut labels = std::collections::BTreeMap::new();
+    let mut global = std::collections::BTreeSet::new();
+    for symbol in object.symbols() {
+        let (Some(index), Ok(name)) = (symbol.section_index(), symbol.name()) else {
+            continue;
+        };
+        if name.is_empty()
+            || name.starts_with('$')
+            || matches!(symbol.kind(), SymbolKind::Section | SymbolKind::File)
+        {
+            continue;
+        }
+        let address = match layout {
+            Some(layout) => match layout.start_of(index.0) {
+                Some(start) => start.saturating_add(symbol.address()),
+                None => continue,
+            },
+            None => symbol.address(),
+        };
+        let address = if arm && symbol.kind() == SymbolKind::Text {
+            address & !1
+        } else {
+            address
+        };
+        if symbol.is_global() {
+            if global.insert(address) {
+                labels.insert(address, name.to_owned());
+            }
+        } else if !global.contains(&address) {
+            labels.entry(address).or_insert_with(|| name.to_owned());
+        }
+    }
+    labels
+}
+
+/// Function starts where the engine discovers none: the first defined
+/// symbol of each executable section, up to the next symbol there (or its
+/// stated size, or the section's end). Other labels of hand-written code
+/// may name data (a string passed to `printf`), so only analysis decides
+/// what they are; they still bound the first function.
+fn code_symbols(
+    object: &object::File,
+    layout: Option<&relocatable::Layout>,
+) -> Vec<wire::Function> {
+    use object::{Object, ObjectSection, ObjectSymbol, SectionKind, SymbolKind};
+    let arm = object.architecture() == object::Architecture::Arm;
+    let mut found: Vec<(u64, u64, String, u64)> = Vec::new();
+    for symbol in object.symbols() {
+        let (Some(index), Ok(name)) = (symbol.section_index(), symbol.name()) else {
+            continue;
+        };
+        if name.is_empty()
+            || matches!(symbol.kind(), SymbolKind::Section | SymbolKind::File)
+            || name.starts_with('$')
+        {
+            continue;
+        }
+        let Ok(section) = object.section_by_index(index) else {
+            continue;
+        };
+        if section.kind() != SectionKind::Text {
+            continue;
+        }
+        let base = match layout {
+            Some(layout) => match layout.start_of(index.0) {
+                Some(start) => start,
+                None => continue,
+            },
+            None => 0,
+        };
+        let offset = if arm {
+            symbol.address() & !1
+        } else {
+            symbol.address()
+        };
+        let section_end = match layout {
+            Some(_) => base.saturating_add(section.size()),
+            None => section.address().saturating_add(section.size()),
+        };
+        found.push((
+            base.saturating_add(offset),
+            symbol.size(),
+            name.into(),
+            section_end,
+        ));
+    }
+    found.sort();
+    found.dedup_by_key(|(address, ..)| *address);
+    let starts: Vec<u64> = found.iter().map(|(address, ..)| *address).collect();
+    found
+        .iter()
+        .enumerate()
+        .filter_map(|(index, (address, size, name, end))| {
+            let next = starts
+                .get(index + 1)
+                .copied()
+                .filter(|next| next < end)
+                .unwrap_or(*end);
+            let size = if *size > 0 {
+                *size
+            } else {
+                next.saturating_sub(*address)
+            };
+            let first = index == 0 || found[index - 1].3 != *end;
+            (first && size > 0).then(|| wire::Function {
+                name: name.clone(),
+                address: *address,
+                size,
+                object_location: None,
+            })
+        })
+        .collect()
 }
 
 /// Kuna keeps valid instructions in its JSON when the walk reaches an undecodable

@@ -179,6 +179,14 @@ pub struct Program {
     /// an analysis whose seeds the project no longer has is rebuilt.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub seeds: std::collections::BTreeMap<u64, Option<String>>,
+    /// The loader's symbol names by address: plain labels (an assembly
+    /// file's untyped ones) besides the names functions and data carry.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub labels: std::collections::BTreeMap<u64, String>,
+    /// A relocatable object Kirin laid out and the engine relocated: its
+    /// code holds absolute addresses, as a raw image's does.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub relocatable: bool,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Row {
@@ -1355,6 +1363,8 @@ pub fn sample() -> Program {
         },
     };
     Program {
+        relocatable: false,
+        labels: Default::default(),
         seeds: Default::default(),
         types: Default::default(),
         debug: Default::default(),

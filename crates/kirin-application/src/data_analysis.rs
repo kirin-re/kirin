@@ -459,15 +459,19 @@ impl<'a> Inference<'a> {
             let Some(next) = next else { break };
             let complete = next.len() as u64 == chunk;
             bytes.extend(next);
-            match (
+            let big_endian = self.program.layout.big_endian;
+            let scans = [
                 ascii_text(&bytes),
-                utf16_text(&bytes, self.program.layout.big_endian),
-            ) {
-                (Some(Some(found)), _) | (_, Some(Some(found))) => return Some(found),
-                (Some(None), Some(None)) => return None,
-                _ if !complete => return None,
-                _ => chunk *= 2,
+                wide_text(&bytes, Encoding::Utf16, big_endian),
+                wide_text(&bytes, Encoding::Utf32, big_endian),
+            ];
+            if let Some(found) = scans.iter().find_map(|scan| scan.flatten()) {
+                return Some(found);
             }
+            if scans.iter().all(|scan| *scan == Some(None)) || !complete {
+                return None;
+            }
+            chunk *= 2;
         }
         None
     }
@@ -553,40 +557,122 @@ fn printable(unit: u32) -> bool {
     matches!(unit, 0x20..=0x7e | 0x09 | 0x0a | 0x0d)
 }
 
-fn ascii_text(bytes: &[u8]) -> Scan {
-    for (index, byte) in bytes.iter().enumerate() {
-        if *byte == 0 {
-            return Some(
-                (index as u64 >= MIN_REFERENCED_STRING)
-                    .then_some((Encoding::Ascii, index as u64 + 1)),
-            );
-        }
-        if !printable((*byte).into()) {
-            return Some(None);
+/// A printable run of UTF-8 text at the start of `bytes`.
+struct Run {
+    /// Bytes in the run.
+    length: usize,
+    /// Characters in the run.
+    chars: usize,
+    /// Whether any character takes more than one byte.
+    multibyte: bool,
+    /// The run reached the end of `bytes` mid-character or on a character.
+    open: bool,
+}
+impl Run {
+    fn encoding(&self) -> Encoding {
+        if self.multibyte {
+            Encoding::Utf8
+        } else {
+            Encoding::Ascii
         }
     }
-    None
+}
+fn text_run(bytes: &[u8]) -> Run {
+    let mut run = Run {
+        length: 0,
+        chars: 0,
+        multibyte: false,
+        open: false,
+    };
+    while let Some(lead) = bytes.get(run.length) {
+        let width = match lead {
+            0x00..=0x7f => 1,
+            0xc2..=0xdf => 2,
+            0xe0..=0xef => 3,
+            0xf0..=0xf4 => 4,
+            _ => break,
+        };
+        let Some(sequence) = bytes.get(run.length..run.length + width) else {
+            run.open = true;
+            return run;
+        };
+        let Some(ch) = std::str::from_utf8(sequence)
+            .ok()
+            .and_then(|text| text.chars().next())
+        else {
+            break;
+        };
+        // Printable ASCII and whitespace, or any non-control character.
+        if !(printable(ch as u32) || (!ch.is_ascii() && !ch.is_control())) {
+            break;
+        }
+        run.length += width;
+        run.chars += 1;
+        run.multibyte |= width > 1;
+    }
+    run.open |= run.length == bytes.len();
+    run
 }
 
-fn utf16_text(bytes: &[u8], big_endian: bool) -> Scan {
-    let (units, _) = bytes.as_chunks::<2>();
-    for (index, unit) in units.iter().enumerate() {
-        let unit = if big_endian {
-            u16::from_be_bytes(*unit)
-        } else {
-            u16::from_le_bytes(*unit)
-        };
-        if unit == 0 {
-            return Some(
-                (index as u64 >= MIN_REFERENCED_STRING)
-                    .then_some((Encoding::Utf16, (index as u64 + 1) * 2)),
-            );
-        }
-        if !printable(unit.into()) {
-            return Some(None);
-        }
+/// ASCII or UTF-8 text terminated by NUL.
+fn ascii_text(bytes: &[u8]) -> Scan {
+    let run = text_run(bytes);
+    if run.open {
+        return None;
     }
-    None
+    if bytes[run.length] != 0 {
+        return Some(None);
+    }
+    Some(
+        (run.chars as u64 >= MIN_REFERENCED_STRING)
+            .then_some((run.encoding(), run.length as u64 + 1)),
+    )
+}
+
+/// Printable units of a wide encoding (UTF-16 or UTF-32) at the start of
+/// `bytes`, and the unit after them, if `bytes` holds one. UTF-16 text is
+/// printable ASCII. UTF-32 may hold any other character too (`L"Grüße"`),
+/// as long as at least half the run is printable ASCII and it holds a letter
+/// or digit; tables of small numbers or of punctuation would pass otherwise.
+/// A run that fails it ends at a unit that is not a terminator.
+fn wide_run(bytes: &[u8], encoding: Encoding, big_endian: bool) -> (usize, Option<u32>) {
+    let width = encoding.unit() as usize;
+    let mut units = bytes.chunks_exact(width).map(|unit| {
+        unit.iter().enumerate().fold(0u32, |value, (index, byte)| {
+            let shift = if big_endian { width - 1 - index } else { index } * 8;
+            value | u32::from(*byte) << shift
+        })
+    });
+    let wide = encoding == Encoding::Utf32;
+    let (mut count, mut ascii, mut alphanumeric) = (0, 0, false);
+    let mut next = None;
+    for unit in units.by_ref() {
+        if printable(unit) {
+            ascii += 1;
+            alphanumeric |= char::from_u32(unit).is_some_and(|c| c.is_ascii_alphanumeric());
+        } else if !(wide && unit >= 0x80 && char::from_u32(unit).is_some_and(|c| !c.is_control())) {
+            next = Some(unit);
+            break;
+        }
+        count += 1;
+    }
+    if wide && (ascii * 2 < count || !alphanumeric) {
+        // Not text: report it as ending at a non-terminator.
+        return (count, Some(u32::MAX));
+    }
+    (count, next)
+}
+
+/// Wide text terminated by a NUL unit.
+fn wide_text(bytes: &[u8], encoding: Encoding, big_endian: bool) -> Scan {
+    match wide_run(bytes, encoding, big_endian) {
+        (_, None) => None,
+        (count, Some(0)) => Some(
+            (count as u64 >= MIN_REFERENCED_STRING)
+                .then_some((encoding, (count as u64 + 1) * encoding.unit())),
+        ),
+        (_, Some(_)) => Some(None),
+    }
 }
 
 /// Printable, terminated runs this long are text, as in Ghidra's default.
@@ -602,47 +688,69 @@ pub fn scan_strings(program: &Program) -> Vec<StringEvidence> {
         let bytes = &block.bytes[..];
         let mut index = 0;
         while index < bytes.len() {
-            let ascii = bytes[index..]
-                .iter()
-                .take_while(|byte| printable((**byte).into()))
-                .count();
-            if ascii >= MIN_SCANNED_STRING && bytes.get(index + ascii) == Some(&0) {
+            let run = text_run(&bytes[index..]);
+            let ascii = run.length;
+            if run.chars >= MIN_SCANNED_STRING && bytes.get(index + ascii) == Some(&0) {
                 found.push(StringEvidence {
                     address: block.start + index as u64,
                     length: ascii as u64 + 1,
-                    encoding: Encoding::Ascii,
+                    encoding: run.encoding(),
                 });
                 index += ascii + 1;
                 continue;
             }
-            let (units, _) = bytes[index..].as_chunks::<2>();
-            let unit = |pair: &[u8; 2]| {
-                if big_endian {
-                    u16::from_be_bytes(*pair)
-                } else {
-                    u16::from_le_bytes(*pair)
-                }
-            };
-            let wide = units
-                .iter()
-                .take_while(|pair| printable(unit(pair).into()))
-                .count();
-            if index.is_multiple_of(2)
-                && wide >= MIN_SCANNED_STRING
-                && units.get(wide).is_some_and(|pair| unit(pair) == 0)
-            {
+            let wide = [Encoding::Utf16, Encoding::Utf32]
+                .into_iter()
+                .filter(|encoding| index.is_multiple_of(encoding.unit() as usize))
+                .find_map(|encoding| {
+                    let (count, next) = wide_run(&bytes[index..], encoding, big_endian);
+                    (count >= MIN_SCANNED_STRING && next == Some(0))
+                        .then(|| (encoding, (count as u64 + 1) * encoding.unit()))
+                });
+            if let Some((encoding, length)) = wide {
                 found.push(StringEvidence {
                     address: block.start + index as u64,
-                    length: (wide as u64 + 1) * 2,
-                    encoding: Encoding::Utf16,
+                    length,
+                    encoding,
                 });
-                index += (wide + 1) * 2;
+                index += length as usize;
                 continue;
             }
             index += ascii.max(1);
         }
     }
     found.sort_by_key(|string| string.address);
+    found
+}
+
+/// UTF-32 strings in non-executable memory: the engine's string inventory
+/// reads ASCII, UTF-8 and UTF-16 only, and code often names its strings by
+/// an immediate that is not a recorded reference.
+pub fn scan_utf32(program: &Program) -> Vec<StringEvidence> {
+    let mut found = Vec::new();
+    let big_endian = program.layout.big_endian;
+    for block in &program.memory {
+        let bytes = &block.bytes[..];
+        let mut index = ((4 - block.start % 4) % 4) as usize;
+        while index < bytes.len() {
+            let (count, next) = wide_run(&bytes[index..], Encoding::Utf32, big_endian);
+            let address = block.start + index as u64;
+            if count >= MIN_SCANNED_STRING
+                && next == Some(0)
+                && program
+                    .regions
+                    .iter()
+                    .any(|region| region.contains(address) && !region.executable)
+            {
+                found.push(StringEvidence {
+                    address,
+                    length: (count as u64 + 1) * 4,
+                    encoding: Encoding::Utf32,
+                });
+            }
+            index += (count + 1) * 4;
+        }
+    }
     found
 }
 
@@ -845,15 +953,23 @@ mod tests {
     #[test]
     fn scanning_finds_terminated_runs_of_both_encodings_only() {
         let mut program = fixture();
-        let mut bytes = vec![0u8; 0x40];
+        let mut bytes = vec![0u8; 0x60];
         bytes[0x01..0x08].copy_from_slice(b"\x01hello\0");
         bytes[0x10..0x14].copy_from_slice(b"tiny");
         bytes[0x18..0x1e].copy_from_slice(b"unterm");
         bytes[0x1e] = 0xff;
         bytes[0x20..0x2c].copy_from_slice(b"w\0i\0d\0e\0r\0\0\0");
+        // Five characters of UTF-8 (box drawing takes three bytes each).
+        let boxes = "▐▀▄ ▌\0".as_bytes();
+        bytes[0x30..0x30 + boxes.len()].copy_from_slice(boxes);
+        let wider: Vec<u8> = "Grüße\0"
+            .chars()
+            .flat_map(|c| (c as u32).to_le_bytes())
+            .collect();
+        bytes[0x40..0x58].copy_from_slice(&wider);
         program.memory = vec![MemoryBlock {
             start: 0x2000,
-            length: 0x40,
+            length: 0x60,
             file_offset: 0,
             source: None,
             bytes: bytes.into(),
@@ -864,8 +980,44 @@ mod tests {
             .collect();
         assert_eq!(
             found,
-            [(0x2002, 6, Encoding::Ascii), (0x2020, 12, Encoding::Utf16)]
+            [
+                (0x2002, 6, Encoding::Ascii),
+                (0x2020, 12, Encoding::Utf16),
+                (0x2030, boxes.len() as u64, Encoding::Utf8),
+                (0x2040, 24, Encoding::Utf32)
+            ]
         );
+    }
+    #[test]
+    fn utf32_text_needs_mostly_ascii() {
+        let units = |values: &[u32]| -> Vec<u8> {
+            values
+                .iter()
+                .flat_map(|value| value.to_le_bytes())
+                .collect()
+        };
+        let text = units(&[0x47, 0xfc, 0x65, 0]);
+        assert_eq!(
+            wide_text(&text, Encoding::Utf32, false),
+            Some(None),
+            "shorter than the referenced minimum"
+        );
+        let longer = units(&[0x47, 0x72, 0xfc, 0xdf, 0x65, 0x21, 0]);
+        assert_eq!(
+            wide_text(&longer, Encoding::Utf32, false),
+            Some(Some((Encoding::Utf32, 28)))
+        );
+        // Small numbers are characters too, but not text.
+        let table = units(&[1000, 2000, 3000, 4000, 5000, 6000, 0]);
+        assert_eq!(wide_text(&table, Encoding::Utf32, false), Some(None));
+        let punctuation = units(&[0x3f, 0x2a, 0x2b, 0x40, 0x21, 0x0a, 0]);
+        assert_eq!(wide_text(&punctuation, Encoding::Utf32, false), Some(None));
+        // UTF-16 stays ASCII.
+        let wide: Vec<u8> = [0x47u16, 0x72, 0xfc, 0x65, 0x6e, 0x21, 0]
+            .iter()
+            .flat_map(|unit| unit.to_le_bytes())
+            .collect();
+        assert_eq!(wide_text(&wide, Encoding::Utf16, false), Some(None));
     }
     #[test]
     fn images_without_metadata_find_strings_from_references() {

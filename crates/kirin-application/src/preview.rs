@@ -67,6 +67,7 @@ fn row_text(program: &Program, knowledge: Option<&Knowledge>, row: &Row) -> asse
     }
     let body = match row {
         Row::Instruction {
+            address,
             mnemonic,
             operands,
             target,
@@ -74,7 +75,7 @@ fn row_text(program: &Program, knowledge: Option<&Knowledge>, row: &Row) -> asse
         } => assembly::instruction(
             &program.architecture,
             mnemonic,
-            &crate::symbols::operands(program, knowledge, operands, *target),
+            &crate::symbols::operands(program, knowledge, *address, operands, *target),
             true,
         ),
         Row::Data {

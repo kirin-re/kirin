@@ -1144,7 +1144,42 @@ fn type_annotations(
         (Vec::new(), Vec::new())
     };
     roots.extend(debug.1);
-    if annotations.is_empty() && roots.is_empty() && debug.0.is_empty() {
+    // Byte strings it refers to, so the engine reads them as text rather
+    // than as numbers. Debug info's types take precedence.
+    let strings: Vec<_> = used
+        .iter()
+        .filter(|address| !program.debug.globals.contains_key(address))
+        .filter_map(|address| {
+            let index = program
+                .data
+                .binary_search_by_key(address, |data| data.address)
+                .ok()?;
+            let data = &program.data[index];
+            let DataType::String(encoding) = data.kind else {
+                return None;
+            };
+            // Only byte strings: the engine prints wide text only as its
+            // `wchar_t`, whose width its compiler spec decides (often 2 bytes
+            // where the program's is 4) and Kirin cannot know, while an
+            // integer array would stop it printing the literal it finds
+            // itself.
+            if !matches!(
+                encoding,
+                kirin_domain::data::Encoding::Ascii | kirin_domain::data::Encoding::Utf8
+            ) {
+                return None;
+            }
+            let element = kirin_domain::types::TypeExpr::Char;
+            let count = u32::try_from(data.bytes.len()).ok()?;
+            (count > 0).then(|| {
+                (
+                    *address,
+                    kirin_domain::types::TypeExpr::Array(Box::new(element), count),
+                )
+            })
+        })
+        .collect();
+    if annotations.is_empty() && roots.is_empty() && debug.0.is_empty() && strings.is_empty() {
         return (Vec::new(), notes);
     }
     // The engine holds every type (`engine_types`); these are the ones this
@@ -1165,6 +1200,15 @@ fn type_annotations(
         annotations.push(Annotation::GlobalType {
             address,
             // The engine reads `data` declarations without a semicolon.
+            declaration: types.declare(&ty, &name, Spelling::Engine),
+        });
+    }
+    for (address, ty) in strings {
+        let name = crate::symbols::name(program, Some(knowledge), address)
+            .filter(|name| kirin_domain::types::identifier(name))
+            .map_or_else(|| format!("str_{address:x}"), str::to_owned);
+        annotations.push(Annotation::GlobalType {
+            address,
             declaration: types.declare(&ty, &name, Spelling::Engine),
         });
     }

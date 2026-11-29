@@ -181,31 +181,34 @@ pub(super) fn apply(
     }
 }
 
-/// Kirin's label for data the engine printed under a placeholder
-/// (`dat_7ee0`), when analysis gave it a real name: an import's slot reads
-/// as `__imp_write`, as the listing shows it. Kirin's own placeholders
-/// (`dat_…`, `str_…`) are not names.
+/// Kirin's label for a function or data the engine printed under a
+/// placeholder (`dat_7ee0`, `sub_402000`), when analysis gave it a real name:
+/// an import's slot reads as `__imp_write` and an object's external or a
+/// function named only by its symbol by that name, as the listing shows
+/// them. Kirin's own placeholders (`sub_…`, `dat_…`, `str_…`) are not names.
 fn derived_label<'a>(
     result: &DecompilerOutput,
     program: &'a Program,
     field: &Field,
 ) -> Option<&'a str> {
-    super::references::generated_address(&result.code[field.range.clone()])?;
-    let index = program
-        .data
-        .partition_point(|data| data.address < field.address);
-    let label = program
-        .data
-        .get(index)
-        .filter(|data| data.address == field.address)?
-        .label
-        .as_str();
-    let placeholder = ["dat_", "str_"].iter().any(|prefix| {
-        label
-            .strip_prefix(prefix)
-            .is_some_and(|hex| !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit()))
-    });
-    (!label.is_empty() && !placeholder).then_some(label)
+    placeholder(&result.code[field.range.clone()]).then_some(())?;
+    analysis_name(program, field.address)
+}
+
+/// The name analysis gave `address`, unless it is a placeholder.
+pub(super) fn analysis_name(program: &Program, address: u64) -> Option<&str> {
+    crate::symbols::name(program, None, address)
+        .filter(|label| !label.is_empty() && !placeholder(label))
+}
+
+/// A generated name: a prefix and the address in hexadecimal.
+pub(super) fn placeholder(name: &str) -> bool {
+    ["dat_", "s_", "str_", "sub_", "fun_", "FUN_", "DAT_"]
+        .iter()
+        .any(|prefix| {
+            name.strip_prefix(prefix)
+                .is_some_and(|hex| !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+        })
 }
 
 #[cfg(test)]

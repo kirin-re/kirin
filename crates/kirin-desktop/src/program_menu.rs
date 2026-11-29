@@ -85,6 +85,7 @@ pub fn build(
                 kirin_application::symbols::operands(
                     program,
                     knowledge.as_deref(),
+                    instruction.address,
                     &instruction.operands,
                     instruction.target
                 )
@@ -484,7 +485,9 @@ pub fn build(
                     DataType::String(Encoding::Ascii),
                     Some("kirin.define-string"),
                 ),
+                ("UTF-8 string", DataType::String(Encoding::Utf8), None),
                 ("UTF-16 string", DataType::String(Encoding::Utf16), None),
+                ("UTF-32 string", DataType::String(Encoding::Utf32), None),
             ] {
                 let context = define_context.clone();
                 let mut item = PopupMenuItem::new(label);

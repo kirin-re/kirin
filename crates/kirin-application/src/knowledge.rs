@@ -362,15 +362,15 @@ mod tests {
             Ok(0x1000)
         );
         assert_eq!(
-            crate::symbols::operands(&program, Some(&commented), "0x1000", Some(0x1000)),
+            crate::symbols::operands(&program, Some(&commented), 0, "0x1000", Some(0x1000)),
             "entry_checked"
         );
         assert_eq!(
-            crate::symbols::operands(&program, Some(&commented), "main", Some(0x1000)),
+            crate::symbols::operands(&program, Some(&commented), 0, "main", Some(0x1000)),
             "entry_checked"
         );
         assert_eq!(
-            crate::symbols::operands(&program, Some(&commented), "0x1012", Some(0x1012)),
+            crate::symbols::operands(&program, Some(&commented), 0, "0x1012", Some(0x1012)),
             "loc_1012"
         );
         let original = crate::inventory::rows_with_knowledge(&program, Some(&commented), "main");

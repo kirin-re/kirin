@@ -36,6 +36,8 @@ impl Row {
         match self.encoding {
             Encoding::Ascii => "ASCII",
             Encoding::Utf16 => "UTF-16",
+            Encoding::Utf8 => "UTF-8",
+            Encoding::Utf32 => "UTF-32",
         }
     }
 }
@@ -61,7 +63,7 @@ pub fn rows(program: &Program, references: &Index, knowledge: Option<&Knowledge>
                 length: data.bytes.len() as u64,
                 encoding,
                 text: unquote(&data.display).to_owned(),
-                label: crate::symbols::user_name(program, knowledge, data.address)
+                label: crate::symbols::label(program, knowledge, data.address)
                     .unwrap_or(&data.label)
                     .to_owned(),
                 region,
@@ -74,7 +76,9 @@ pub fn rows(program: &Program, references: &Index, knowledge: Option<&Knowledge>
 /// `"text"` or `u"text"` as `text`.
 fn unquote(display: &str) -> &str {
     let inner = display
-        .strip_prefix("u\"")
+        .strip_prefix("u8\"")
+        .or_else(|| display.strip_prefix("u\""))
+        .or_else(|| display.strip_prefix("U\""))
         .or_else(|| display.strip_prefix('"'))
         .unwrap_or(display);
     inner.strip_suffix('"').unwrap_or(inner)

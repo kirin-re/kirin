@@ -63,6 +63,11 @@ pub enum Encoding {
     #[default]
     Ascii,
     Utf16,
+    /// Byte string decoded as UTF-8; invalid sequences are escaped.
+    Utf8,
+    /// Four-byte code points in the program's byte order (`wchar_t` on
+    /// Unix, `char32_t`).
+    Utf32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -184,6 +189,8 @@ impl DataType {
             Self::Array { element, count } => format!("array of {count} × {element}"),
             Self::String(Encoding::Ascii) => "string".into(),
             Self::String(Encoding::Utf16) => "UTF-16 string".into(),
+            Self::String(Encoding::Utf8) => "UTF-8 string".into(),
+            Self::String(Encoding::Utf32) => "UTF-32 string".into(),
         }
     }
 }
@@ -191,8 +198,9 @@ impl DataType {
 impl Encoding {
     pub fn unit(self) -> u64 {
         match self {
-            Self::Ascii => 1,
+            Self::Ascii | Self::Utf8 => 1,
             Self::Utf16 => 2,
+            Self::Utf32 => 4,
         }
     }
     /// Length in bytes through the first terminator, or `None` if none is present.
@@ -207,6 +215,8 @@ impl Encoding {
         let mut text = String::from(match self {
             Self::Ascii => "\"",
             Self::Utf16 => "u\"",
+            Self::Utf8 => "u8\"",
+            Self::Utf32 => "U\"",
         });
         let content = match self.terminated_len(bytes) {
             Some(length) => &bytes[..length as usize - self.unit() as usize],
@@ -238,6 +248,28 @@ impl Encoding {
                     }
                 }
             }
+            Self::Utf8 => {
+                for chunk in content.utf8_chunks() {
+                    for ch in chunk.valid().chars() {
+                        if !push(&mut text, Some(ch), ch as u32) {
+                            complete = false;
+                            break;
+                        }
+                    }
+                    if !complete {
+                        break;
+                    }
+                    for byte in chunk.invalid() {
+                        if !push(&mut text, None, (*byte).into()) {
+                            complete = false;
+                            break;
+                        }
+                    }
+                    if !complete {
+                        break;
+                    }
+                }
+            }
             Self::Utf16 => {
                 let units = content.as_chunks::<2>().0.iter().map(|pair| {
                     if layout.big_endian {
@@ -252,6 +284,19 @@ impl Encoding {
                         Err(error) => (None, error.unpaired_surrogate().into()),
                     };
                     if !push(&mut text, ch, raw) {
+                        complete = false;
+                        break;
+                    }
+                }
+            }
+            Self::Utf32 => {
+                for unit in content.as_chunks::<4>().0 {
+                    let raw = if layout.big_endian {
+                        u32::from_be_bytes(*unit)
+                    } else {
+                        u32::from_le_bytes(*unit)
+                    };
+                    if !push(&mut text, char::from_u32(raw), raw) {
                         complete = false;
                         break;
                     }
@@ -305,6 +350,8 @@ impl fmt::Display for DataType {
             Self::Array { element, count } => write!(f, "{element}[{count}]"),
             Self::String(Encoding::Ascii) => f.write_str("string"),
             Self::String(Encoding::Utf16) => f.write_str("utf16"),
+            Self::String(Encoding::Utf8) => f.write_str("utf8"),
+            Self::String(Encoding::Utf32) => f.write_str("utf32"),
             Self::Typed { id, count: 1 } => write!(f, "type#{}", id.0),
             Self::Typed { id, count } => write!(f, "type#{}[{count}]", id.0),
         }
@@ -365,6 +412,8 @@ impl FromStr for DataType {
         match text.as_str() {
             "string" | "str" | "cstr" | "ascii" => return Ok(Self::String(Encoding::Ascii)),
             "utf16" | "utf-16" | "wstr" => return Ok(Self::String(Encoding::Utf16)),
+            "utf8" | "utf-8" | "u8str" => return Ok(Self::String(Encoding::Utf8)),
+            "utf32" | "utf-32" | "u32str" => return Ok(Self::String(Encoding::Utf32)),
             _ => {}
         }
         if let Some(rest) = text.strip_prefix("type#") {
@@ -482,6 +531,37 @@ mod tests {
         assert_eq!(
             DataType::String(Encoding::Utf16).display(&wide, LE, &TypeTable::default()),
             "u\"hi\\ud83d\""
+        );
+        let utf8 = "▐▀\n\u{1}\0".as_bytes();
+        assert_eq!(
+            DataType::String(Encoding::Utf8).display(utf8, LE, &TypeTable::default()),
+            "u8\"▐▀\\n\\x01\""
+        );
+        assert_eq!(
+            DataType::String(Encoding::Utf8).display(b"a\xffb\0", LE, &TypeTable::default()),
+            "u8\"a\\xffb\""
+        );
+        assert_eq!(
+            "utf8".parse::<DataType>(),
+            Ok(DataType::String(Encoding::Utf8))
+        );
+        assert_eq!(DataType::String(Encoding::Utf8).to_string(), "utf8");
+        let wide: Vec<u8> = ['h', '▐', '\u{1}', '\0']
+            .iter()
+            .flat_map(|c| (*c as u32).to_be_bytes())
+            .collect();
+        let big = DataLayout {
+            big_endian: true,
+            ..LE
+        };
+        assert_eq!(Encoding::Utf32.terminated_len(&wide), Some(16));
+        assert_eq!(
+            DataType::String(Encoding::Utf32).display(&wide, big, &TypeTable::default()),
+            "U\"h▐\\x01\""
+        );
+        assert_eq!(
+            "utf32".parse::<DataType>(),
+            Ok(DataType::String(Encoding::Utf32))
         );
         let long = vec![b'a'; 1000];
         let shown = DataType::String(ascii).display(&long, LE, &TypeTable::default());

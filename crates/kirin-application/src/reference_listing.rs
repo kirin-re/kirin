@@ -77,6 +77,7 @@ pub fn rows(
                         symbols::operands(
                             program,
                             knowledge,
+                            instruction.address,
                             &instruction.operands,
                             instruction.target
                         )

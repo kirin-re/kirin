@@ -12,6 +12,16 @@ pub fn user_name<'a>(
         .filter(|name| !name.is_empty())
 }
 
+/// A label at `address`: the user's, else the loader's symbol name there.
+pub fn label<'a>(
+    program: &'a Program,
+    knowledge: Option<&'a Knowledge>,
+    address: u64,
+) -> Option<&'a str> {
+    user_name(program, knowledge, address)
+        .or_else(|| program.labels.get(&address).map(String::as_str))
+}
+
 pub fn name<'a>(
     program: &'a Program,
     knowledge: Option<&'a Knowledge>,
@@ -25,6 +35,8 @@ pub fn name<'a>(
                 .find(|function| function.start == address)
                 .map(|function| function.name.as_str())
         })
+        // A loader label names what analysis typed only by its address.
+        .or_else(|| program.labels.get(&address).map(String::as_str))
         .or_else(|| {
             program
                 .data
@@ -83,29 +95,95 @@ pub fn place(program: &Program, knowledge: Option<&Knowledge>, address: u64) -> 
         .unwrap_or_else(|| format!("0x{address:x}"))
 }
 
-/// Substitute only an entire direct operand that agrees with the analysis target.
-/// Complex/indirect operands and architecture-specific syntax stay engine-authored.
+/// Substitute only an entire direct operand that agrees with the analysis
+/// target, and a literal address the instruction refers to (`push 0x4012`
+/// reads `push message`) where that address has a name. Other operands and
+/// architecture-specific syntax stay engine-authored. `address` is the
+/// instruction's, for its references.
 pub fn operands(
+    program: &Program,
+    knowledge: Option<&Knowledge>,
+    address: u64,
+    original: &str,
+    target: Option<u64>,
+) -> String {
+    let references = program
+        .instructions
+        .binary_search_by_key(&address, |i| i.address)
+        .map_or(&[][..], |index| {
+            &program.instructions[index].memory_references[..]
+        });
+    named_operands(program, knowledge, original, target, references).0
+}
+
+/// The operands as shown, with the ranges in that text of names standing
+/// for a referenced address.
+fn named_operands(
     program: &Program,
     knowledge: Option<&Knowledge>,
     original: &str,
     target: Option<u64>,
-) -> String {
-    let Some(target) = target else {
-        return original.to_owned();
-    };
-    let trimmed = original.trim();
-    let numeric = trimmed
-        .strip_prefix("0x")
-        .or_else(|| trimmed.strip_prefix("0X"))
-        .or_else(|| trimmed.strip_suffix('h'))
-        .and_then(|hex| u64::from_str_radix(hex, 16).ok());
-    let engine_name = name(program, None, target);
-    if numeric == Some(target) || engine_name == Some(trimmed) {
-        destination(program, knowledge, target)
-    } else {
-        original.to_owned()
+    references: &[kirin_domain::program::MemoryReference],
+) -> (String, Vec<(std::ops::Range<usize>, u64)>) {
+    if let Some(target) = target {
+        let trimmed = original.trim();
+        if numeric_address(trimmed) == Some(target) || name(program, None, target) == Some(trimmed)
+        {
+            return (destination(program, knowledge, target), Vec::new());
+        }
     }
+    let mut shown = String::with_capacity(original.len());
+    let mut named = Vec::new();
+    // A trailing comment stays as the engine wrote it.
+    let code = original
+        .find([';'])
+        .into_iter()
+        .chain(original.find("//"))
+        .min()
+        .unwrap_or(original.len());
+    let mut rest = &original[..code];
+    while let Some(at) = literal(rest) {
+        let (number, value) = at;
+        let named_as = references
+            .iter()
+            .any(|reference| reference.address == value)
+            .then(|| name(program, knowledge, value))
+            .flatten();
+        shown.push_str(&rest[..number.end]);
+        if let Some(label) = named_as {
+            shown.truncate(shown.len() - number.len());
+            named.push((shown.len()..shown.len() + label.len(), value));
+            shown.push_str(label);
+        }
+        rest = &rest[number.end..];
+    }
+    shown.push_str(rest);
+    shown.push_str(&original[code..]);
+    (shown, named)
+}
+
+/// The first whole hexadecimal literal (`0x…`) in `text` and its value.
+fn literal(text: &str) -> Option<(std::ops::Range<usize>, u64)> {
+    let bytes = text.as_bytes();
+    let word = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
+    let mut from = 0;
+    while let Some(offset) = text[from..].find("0x").or_else(|| text[from..].find("0X")) {
+        let start = from + offset;
+        let digits = bytes[start + 2..]
+            .iter()
+            .take_while(|byte| byte.is_ascii_hexdigit())
+            .count();
+        let end = start + 2 + digits;
+        if digits > 0
+            && (start == 0 || !word(bytes[start - 1]))
+            && bytes.get(end).is_none_or(|byte| !word(*byte))
+            && let Ok(value) = u64::from_str_radix(&text[start + 2..end], 16)
+        {
+            return Some((start..end, value));
+        }
+        from = end.max(start + 2);
+    }
+    None
 }
 
 /// Click targets must agree with analysis facts. A number that merely looks like
@@ -147,11 +225,12 @@ pub fn reference_ranges(
     instruction: &kirin_domain::program::Instruction,
     line: &crate::assembly::Line,
 ) -> Vec<(std::ops::Range<usize>, u64)> {
-    let displayed = operands(
+    let (displayed, named) = named_operands(
         program,
         knowledge,
         &instruction.operands,
         instruction.target,
+        &instruction.memory_references,
     );
     let start = line.tokens.first().map_or(0, |(range, _)| range.end);
     let start = start + line.text[start..].len() - line.text[start..].trim_start().len();
@@ -167,21 +246,24 @@ pub fn reference_ranges(
             return vec![(start..end, target)];
         }
     }
-    line.tokens
-        .iter()
-        .filter_map(|(range, kind)| {
-            if range.start < start || range.end > end || *kind != crate::assembly::Kind::Number {
-                return None;
-            }
-            let target = numeric_address(&line.text[range.clone()])?;
-            (instruction.target == Some(target)
-                || instruction
-                    .memory_references
-                    .iter()
-                    .any(|reference| reference.address == target))
-            .then(|| (range.clone(), target))
-        })
-        .collect()
+    let mut ranges: Vec<_> = named
+        .into_iter()
+        .map(|(range, target)| (start + range.start..start + range.end, target))
+        .collect();
+    ranges.extend(line.tokens.iter().filter_map(|(range, kind)| {
+        if range.start < start || range.end > end || *kind != crate::assembly::Kind::Number {
+            return None;
+        }
+        let target = numeric_address(&line.text[range.clone()])?;
+        (instruction.target == Some(target)
+            || instruction
+                .memory_references
+                .iter()
+                .any(|reference| reference.address == target))
+        .then(|| (range.clone(), target))
+    }));
+    ranges.sort_by_key(|(range, _)| range.start);
+    ranges
 }
 
 fn numeric_address(text: &str) -> Option<u64> {
@@ -219,7 +301,14 @@ mod tests {
             crate::assembly::instruction(
                 &program.architecture,
                 &instruction.mnemonic,
-                &operands(&program, None, &instruction.operands, instruction.target),
+                &named_operands(
+                    &program,
+                    None,
+                    &instruction.operands,
+                    instruction.target,
+                    &instruction.memory_references,
+                )
+                .0,
                 true,
             )
         };
@@ -240,7 +329,7 @@ mod tests {
         let line = render(&instruction);
         let ranges = reference_ranges(&program, None, &instruction, &line);
         assert_eq!(ranges.len(), 1);
-        assert_eq!(&line.text[ranges[0].0.clone()], "0x2000");
+        assert_eq!(&line.text[ranges[0].0.clone()], "greeting");
         assert_eq!(ranges[0].1, 0x2000);
         instruction.operands = "x0, 0x1040".into();
         instruction.target = Some(0x1040);
@@ -250,22 +339,61 @@ mod tests {
     }
 
     #[test]
+    fn referenced_literals_read_as_their_names_and_stay_links() {
+        use kirin_domain::program::{MemoryReference, ReferenceKind};
+        let program = kirin_domain::program::sample();
+        let reference = |address| MemoryReference {
+            address,
+            kind: ReferenceKind::Address,
+            size: 0,
+        };
+        let references = [reference(0x2000)];
+        let named = |text| named_operands(&program, None, text, None, &references);
+        let (shown, ranges) = named("rdi, 0x2000");
+        assert_eq!(shown, "rdi, greeting");
+        assert_eq!(ranges, [(5..13, 0x2000)]);
+        // Not referenced, part of a longer word, or a displacement.
+        assert_eq!(
+            named("0x1040, x0x2000, [rip + 0x20]").0,
+            "0x1040, x0x2000, [rip + 0x20]"
+        );
+        assert_eq!(named("[0x2000], 0x2000").0, "[greeting], greeting");
+        // Without a name, the number stays.
+        let unnamed = [reference(0x2001)];
+        assert_eq!(
+            named_operands(&program, None, "0x2001", None, &unnamed).0,
+            "0x2001"
+        );
+    }
+    #[test]
     fn symbolic_operands_require_an_exact_engine_target() {
         let program = kirin_domain::program::sample();
-        assert_eq!(operands(&program, None, "0x1040", Some(0x1040)), "helper");
-        // An instruction inside a function reads as its local label.
-        assert_eq!(operands(&program, None, "1012h", Some(0x1012)), "loc_1012");
-        assert_eq!(operands(&program, None, "0x1040", None), "0x1040");
         assert_eq!(
-            operands(&program, None, "[0x1040]", Some(0x1040)),
+            operands(&program, None, 0, "0x1040", Some(0x1040)),
+            "helper"
+        );
+        // An instruction inside a function reads as its local label.
+        assert_eq!(
+            operands(&program, None, 0, "1012h", Some(0x1012)),
+            "loc_1012"
+        );
+        assert_eq!(operands(&program, None, 0, "0x1040", None), "0x1040");
+        assert_eq!(
+            operands(&program, None, 0, "[0x1040]", Some(0x1040)),
             "[0x1040]"
         );
         assert_eq!(
-            operands(&program, None, "x0, 0x1040", Some(0x1040)),
+            operands(&program, None, 0, "x0, 0x1040", Some(0x1040)),
             "x0, 0x1040"
         );
-        assert_eq!(operands(&program, None, "0x1041", Some(0x1040)), "0x1041");
-        assert_eq!(operands(&program, None, "0x2000", Some(0x2000)), "greeting");
+        assert_eq!(
+            operands(&program, None, 0, "0x1041", Some(0x1040)),
+            "0x1041"
+        );
+        assert_eq!(
+            operands(&program, None, 0, "0x2000", Some(0x2000)),
+            "greeting"
+        );
         assert_eq!(destination(&program, None, 0x1800), "0x1800");
         assert_eq!(
             program

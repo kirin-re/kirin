@@ -273,6 +273,8 @@ pub struct StringEntry {
     pub encoding: String,
     #[serde(default)]
     pub nul_terminated: bool,
+    #[serde(default)]
+    pub text: String,
 }
 
 #[cfg(test)]

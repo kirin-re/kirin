@@ -14,6 +14,8 @@ pub enum MatchKind {
     Address,
     Function,
     Data,
+    /// A loader symbol that names neither a function nor data.
+    Label,
     Annotation,
 }
 #[derive(Default)]
@@ -65,7 +67,8 @@ pub fn search_with_knowledge(
             MatchKind::Address => 0,
             MatchKind::Function => 1,
             MatchKind::Data => 2,
-            MatchKind::Annotation => 3,
+            MatchKind::Label => 3,
+            MatchKind::Annotation => 4,
         };
         candidates.push((
             (rank, label.chars().count(), order, address),
@@ -145,6 +148,21 @@ pub fn search_with_knowledge(
                 data.display.clone(),
                 MatchKind::Data,
                 data.address,
+            );
+        }
+    }
+    for (address, label) in &program.labels {
+        if named.contains(address) {
+            continue;
+        }
+        if let Some(rank) = tier(label, &lower) {
+            named.insert(*address);
+            add(
+                rank,
+                label.clone(),
+                "Label".into(),
+                MatchKind::Label,
+                *address,
             );
         }
     }

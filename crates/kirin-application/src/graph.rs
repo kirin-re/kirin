@@ -134,6 +134,7 @@ impl Graph {
                             &crate::symbols::operands(
                                 program,
                                 knowledge,
+                                instruction.address,
                                 &instruction.operands,
                                 instruction.target,
                             ),

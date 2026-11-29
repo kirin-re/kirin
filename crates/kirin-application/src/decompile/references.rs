@@ -56,6 +56,27 @@ pub fn resolve(
             });
         }
     }
+    // A callee the engine named only by its address (an object's external,
+    // which is no function in the listing) links by the token's callee.
+    for token in &result.tokens {
+        let Some(address) = token.callee else {
+            continue;
+        };
+        let Some(printed) = result.code.get(token.range.clone()) else {
+            continue;
+        };
+        if super::symbols::placeholder(printed)
+            && !calls.bindings.contains(printed)
+            && !references
+                .iter()
+                .any(|reference| reference.range == token.range)
+        {
+            references.push(Reference {
+                range: token.range.clone(),
+                target: Target::Address(address),
+            });
+        }
+    }
     if let Ok(fields) = super::fields::local_fields(result) {
         let mut declarations = BTreeMap::new();
         // local_fields returns the declaration first, then uses, for each unique

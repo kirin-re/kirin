@@ -1152,6 +1152,11 @@ fn find_item(result: &kirin_application::search::Match) -> CommandItem {
                     cx.theme().muted_foreground
                 },
             ),
+            MatchKind::Label => (
+                gpui_kit::assets::IconName::Tag,
+                syntax("label"),
+                cx.theme().muted_foreground,
+            ),
             MatchKind::Annotation => (
                 gpui_kit::assets::IconName::MessageSquare,
                 syntax("comment"),

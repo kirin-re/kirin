@@ -72,7 +72,9 @@ const DATA_BUILT_INS: &[(&str, u64, &str)] = &[
     ("f64", 8, "float"),
     ("ptr", 0, "pointer"),
     ("string", 0, "NUL-terminated ASCII"),
+    ("utf8", 0, "NUL-terminated UTF-8"),
     ("utf16", 0, "NUL-terminated UTF-16"),
+    ("utf32", 0, "NUL-terminated UTF-32"),
 ];
 
 /// Which language the text is in.
@@ -214,7 +216,7 @@ pub fn complete_in(
                 continue;
             };
             let size = match (*size, *name) {
-                (0, "void" | "string" | "utf16") => 0,
+                (0, "void" | "string" | "utf8" | "utf16" | "utf32") => 0,
                 (0, _) => layout.pointer_bytes as u64,
                 (size, _) => size,
             };

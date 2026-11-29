@@ -1157,6 +1157,7 @@ impl CompanionPanel {
             let operands = kirin_application::symbols::operands(
                 program,
                 knowledge.as_deref(),
+                instruction.address,
                 &instruction.operands,
                 instruction.target,
             );

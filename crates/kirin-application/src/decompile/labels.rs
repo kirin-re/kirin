@@ -20,6 +20,22 @@ pub(super) fn apply(result: &mut DecompilerOutput, program: &Program, knowledge:
             "Saved function label was not applied to the declaration: {error}"
         ));
     }
+    // Without a saved label, a name analysis has (an object's code label)
+    // replaces the engine's placeholder quietly.
+    if knowledge.value(&result.function, Property::Name).is_none()
+        && super::symbols::placeholder(&result.name)
+        && let Some(name) = super::symbols::analysis_name(program, result.function.virtual_address)
+        && super::symbols::validate(
+            result,
+            program,
+            knowledge,
+            result.function.virtual_address,
+            name,
+        )
+        .is_ok()
+    {
+        let _ = rename_declaration(result, name);
+    }
 }
 
 /// Resolve the definition's own identifier. No textual search through comments,

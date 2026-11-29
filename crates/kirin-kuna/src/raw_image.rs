@@ -37,6 +37,8 @@ pub(crate) fn inspect(
     };
     Ok((
         Program {
+            relocatable: false,
+            labels: Default::default(),
             seeds: Default::default(),
             types: Default::default(),
             debug: Default::default(),

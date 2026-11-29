@@ -98,6 +98,8 @@ pub fn inspect_at(path: &Path, bytes: &Bytes, offset: u64) -> Result<(Program, u
     let evidence = crate::data_evidence::collect(&object, bytes, pointer_bytes);
     let linkage = crate::linkage::collect(&object);
     let program = Program {
+        relocatable: false,
+        labels: Default::default(),
         seeds: Default::default(),
         types: Default::default(),
         debug: Default::default(),
@@ -154,6 +156,8 @@ fn relocatable(
         .find(|region| region.executable)
         .map_or(crate::relocatable::BASE, |region| region.start);
     let program = Program {
+        relocatable: false,
+        labels: Default::default(),
         seeds: Default::default(),
         types: Default::default(),
         debug: Default::default(),
@@ -204,6 +208,9 @@ pub fn add_strings(
         };
         let encoding = match string.encoding.as_str() {
             "ascii" | "" => Encoding::Ascii,
+            // Pure ASCII reads the same either way; keep its plainer type.
+            "utf8" if string.text.is_ascii() => Encoding::Ascii,
+            "utf8" => Encoding::Utf8,
             // Short unterminated wide runs are mostly byte tables.
             "utf16" if string.nul_terminated => Encoding::Utf16,
             _ => continue,
