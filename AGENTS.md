@@ -196,7 +196,7 @@ must not allow an older snapshot to overwrite a newer published revision.
 
 ## Analysis and performance
 
-Kuna is pinned to **1.1007-kirin.1**, bundled at `runtime/kuna/kuna`. Verify
+Kuna is pinned to **1.1007-kirin.2**, bundled at `runtime/kuna/kuna`. Verify
 compatibility rather than silently accepting a different executable.
 `KIRIN_KUNA` selects an explicit engine for tests. The bundled binary embeds
 processor specifications; `kuna specs` is not a language catalog.
@@ -205,13 +205,16 @@ That version is a private fork, `~/Projects/kuna` (GitHub
 `tropicaaal/kuna-kirin`, private; pushing to upstream is disabled there). It is
 upstream v1.1007 plus a short patch series; read its `kirin/README.md` before
 changing it. Every patch is opt-in, so default output stays upstream's. Today
-there are two:
+there are three:
 
 - `--tokens` adds a verified token map to `decompile --json`. Field tokens name
   their owning type and offset.
 - `--types-first` parses `typedef` directives before the load-time passes, so
   Kirin's layouts win over those Kuna's DWARF pass interns (it does so even
   with `--option dwarf off`, which Kirin passes for C).
+- The C grammar reads `__attribute__((packed))` and `aligned(N)` on records
+  (upstream rejects both, and its header import silently drops them), so
+  Kirin declares packed layouts exactly.
 
 Keep new fork code in `kirin_*` files with marked one-line hooks, and list every
 hook in the fork README. Move to a new upstream release with
@@ -553,9 +556,14 @@ ARM and Thumb stay distinguishable.
     what Kirin's C model cannot state, so Kuna reads their debug info itself.
     Their types are reference only: `type_changes` refuses edits naming the
     language, and they are never declared to the engine.
-  - What Kuna's C parser cannot take is approximated
-    (`TypeTable::kuna_declarations_beside`): misaligned or packed fields as
-    byte arrays, and flexible array members left out. An unedited debug
+  - A record natural alignment cannot lay out (misaligned fields, or a
+    size its alignment does not divide) is declared
+    `__attribute__((packed, aligned(A)))` with its explicit gaps
+    (`TypeTable::engine_body`), A being its largest field alignment that
+    divides its size; packed bit-field units are filled to their width.
+    What Kuna's C parser cannot take is approximated
+    (`TypeTable::kuna_declarations_beside`): flexible array members are left
+    out, and unplaceable bit-field runs become one member. An unedited debug
     record that needs this is not declared at all, because the engine
     already holds its exact layout, unless a declared record holds it by
     value. Scalar debug locals are retyped only at their own width; arrays
@@ -567,14 +575,34 @@ ARM and Thumb stay distinguishable.
   - Directive text over 16 KiB goes to Kuna as an `@FILE` (kirin-kuna
     `DIRECTIVE_FILE_BYTES`); directives containing `#` or a newline stay
     arguments.
+  - PDB (`types::pdb`): a PE without DWARF reads the PDB it was linked
+    with, found like the engine finds it (the CodeView path, its file name
+    beside the program, `<stem>.pdb`) and accepted only when GUID and age
+    match. Its type records and module symbols become the DWARF reader's
+    entry graph (`dwarf::write`), so the same writer, layer and directives
+    apply. The engine reads no PDB types, so this is Kirin's for every
+    source language (C++ classes as C). Stack locals are placed from
+    `S_FRAMEPROC` (stack pointer after the prologue: minus saved registers
+    and frame; x86 EBP: minus 4; VFRAME: minus 4 and saved registers).
+    `DebugInfo::files` names the PDB, so a project embeds it
+    (`project::other_files`). Opening a project registers embedded PDBs by
+    GUID (`pdb::register`), so a moved program still finds its PDB.
+    `debug::declarations` is the shared entry point (the Types window's From
+    debug info… uses it).
+  - Globals are linked to the decompiler's text by the token map's `global`
+    first (`references::resolve`), so a debug-info global is renamable
+    wherever the code reads inside it; a saved label names it in the `data`
+    directive.
   - Parity harness: `kirin-application --test debug_parity` (ignored; needs
     gcc, clang and rust-lld from the Rust sysroot, and for the second test
     g++ and rustc). It builds `tests/fixtures/debug_parity*.c` eight ways
-    (gcc x86-64 O0/O2, i386, a `.o`; clang Thumb, AArch64, MIPS BE, RV64),
+    (gcc x86-64 O0/O2, i386, a `.o`; clang Thumb, AArch64, MIPS BE, RV64;
+    clang-cl x86-64 and i686 PEs with PDBs, linked by rust-lld),
     decompiles every function both ways, writes the differences to
     `target/debug-parity/`, and fails on refused directives or lost
-    functions. `KIRIN_PARITY_INPUT=PATH` adds a binary. The second test
-    checks that C++ and Rust debug info stays the engine's.
+    functions. `KIRIN_PARITY_INPUT=PATH` adds a binary. The other tests
+    check that C++ and Rust DWARF stays the engine's, and that a PDB is
+    embedded and found again from the project after its program moves.
 - Decompiler results carry Kuna's token map (`Pseudocode::tokens`, byte ranges
   checked against the final text, carried through the preamble strip and the
   comment rewrite; empty when it doesn't check out). Every display rewrite
@@ -647,7 +675,10 @@ ARM and Thumb stay distinguishable.
   `SubgroupSticky`, a list decoration; the Symbols header counts distinct
     symbol addresses (stubs and exports also appear under Functions/Data),
     collapsed or not; collapsing from the pinned copy
-  scrolls that header back to the top. Subgroups toggle without animation. Heights are computed, not flexed
+  scrolls that header back to the top. Subgroups open and close in the same
+  motion as groups: their rows share one height, so the first rows that fit
+  are shown, the last partly, and later rows are drawn that much higher
+  (`symbol_shifts` in `inventory_sections`; the sticky header follows them). Heights are computed, not flexed
   (`companion_panel/layout.rs`): each open list gets an equal share of the
   height, up to its rows; an animating group's height moves linearly between
   its layouts before and after, with its content laid out open and clipped.

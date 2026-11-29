@@ -33,6 +33,29 @@ pub fn resolve(
             target: Target::Address(address),
         })
         .collect();
+    // The engine names the global behind each variable token it prints
+    // (checked against the text): the surest link, whatever the global is
+    // called and wherever inside it the code reads.
+    for token in &result.tokens {
+        let Some(address) = token.global else {
+            continue;
+        };
+        let Some(printed) = result.code.get(token.range.clone()) else {
+            continue;
+        };
+        if kirin_domain::types::identifier(printed)
+            && program
+                .regions
+                .iter()
+                .any(|region| region.contains(address))
+            && !calls.bindings.contains(printed)
+        {
+            references.push(Reference {
+                range: token.range.clone(),
+                target: Target::Address(address),
+            });
+        }
+    }
     if let Ok(fields) = super::fields::local_fields(result) {
         let mut declarations = BTreeMap::new();
         // local_fields returns the declaration first, then uses, for each unique

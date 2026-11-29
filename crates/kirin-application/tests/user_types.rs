@@ -1088,3 +1088,101 @@ fn unnamed_records_of_one_shape_keep_their_own_fields() {
         output.display.rejected
     );
 }
+
+/// A global the debug info types and names is renamed where the decompiler
+/// reads it, inside its fields too, and the new name reaches the engine.
+#[test]
+#[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
+fn debug_info_globals_are_renamed_in_the_decompiler() {
+    let fixture = Fixture(std::env::temp_dir().join(format!(
+        "kirin-debug-global-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    )));
+    std::fs::create_dir(&fixture.0).unwrap();
+    let source = fixture.0.join("settings.c");
+    std::fs::write(
+        &source,
+        "struct cfg { int level; int mode; long limit; };\n\
+         struct cfg settings = { 1, 2, 3 };\n\
+         __attribute__((noinline)) long current(void) { return settings.mode + settings.limit; }\n\
+         void _start(void) { settings.mode = 4; current(); for (;;) {} }\n",
+    )
+    .unwrap();
+    let binary = fixture.0.join("settings");
+    assert!(
+        Command::new("cc")
+            .args(["-g", "-O1", "-nostdlib", "-no-pie", "-fno-stack-protector"])
+            .arg(&source)
+            .arg("-o")
+            .arg(&binary)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let mut analysis = Kuna::discover()
+        .analyze(&binary, &Cancellation::default())
+        .unwrap();
+    analysis.program.debug = std::sync::Arc::new(
+        kirin_application::types::debug::layer(&analysis.program, &binary).unwrap(),
+    );
+    let program = &analysis.program;
+    let current = program
+        .functions
+        .iter()
+        .find(|f| f.name == "current")
+        .unwrap()
+        .start;
+    let (&settings, _) = program
+        .debug
+        .globals
+        .iter()
+        .find(|(_, (name, _))| name == "settings")
+        .expect("settings from debug info");
+    let knowledge = Knowledge::load_at(program, Some(&binary), fixture.0.join("p.kirin")).unwrap();
+    let request = DecompileRequest::default();
+    let before = request
+        .run_with_knowledge(&binary, program, current, Some(&knowledge))
+        .unwrap();
+    let code = &before.display.code;
+    assert!(code.contains("settings.mode"), "{code}");
+    // Every use of the global is editable, though the code reads its fields.
+    let fields =
+        kirin_application::decompile::symbols::fields(&before.display, program, &knowledge);
+    let uses: Vec<_> = fields
+        .iter()
+        .filter(|f| &code[f.range.clone()] == "settings")
+        .collect();
+    assert!(
+        !uses.is_empty() && uses.iter().all(|f| f.address == settings),
+        "{code}\n{fields:?}"
+    );
+    let (knowledge, renamed) = request
+        .rename_symbol(
+            &binary,
+            program,
+            &knowledge,
+            kirin_application::decompile::SymbolRename {
+                baseline: &before.display,
+                address: settings,
+                name: "prefs",
+            },
+        )
+        .unwrap();
+    assert!(
+        renamed.display.code.contains("prefs.mode"),
+        "{}",
+        renamed.display.code
+    );
+    let after = request
+        .run_with_knowledge(&binary, program, current, Some(&knowledge))
+        .unwrap();
+    let code = &after.display.code;
+    assert!(
+        code.contains("prefs.mode") && !code.contains("settings"),
+        "{code}"
+    );
+}

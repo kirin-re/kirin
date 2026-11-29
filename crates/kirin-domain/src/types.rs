@@ -221,6 +221,10 @@ pub struct DebugInfo {
     /// from the stack pointer at entry, as the engine prints offsets.
     #[serde(default)]
     pub locals: BTreeMap<u64, Vec<DebugLocal>>,
+    /// Identities of separate files the debug info was read from (a PE's
+    /// PDB), which a project embeds beside the program.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
     /// A language whose debug info only the engine can model (C++, Rust,
     /// Go, ...): the engine then reads the debug info itself, and these types
     /// are reference only. `None` for C, where Kirin's types are the ones the
@@ -1120,8 +1124,9 @@ impl TypeTable {
         (out, approximated)
     }
 
-    /// One record body for the engine: explicit gaps, and fields natural
-    /// alignment cannot place sent as byte arrays of their size.
+    /// One record body for the engine, with explicit gaps. A record natural
+    /// alignment cannot lay out is declared `packed`, with the alignment it
+    /// can have (the fork's `__attribute__`), so every field keeps its type.
     fn engine_body(&self, id: TypeId, layout: DataLayout) -> (String, Vec<String>) {
         let def = self.get(id).expect("caller checked");
         let (union, size, fields) = match &def.kind {
@@ -1131,6 +1136,13 @@ impl TypeTable {
         };
         // The record's alignment must divide its size, or C would round it up.
         let limit = 1u64 << size.max(1).trailing_zeros().min(4);
+        let natural = |field: &Field| {
+            let align = self.align_of(&field.ty, layout);
+            field.offset.is_multiple_of(align) && align <= limit
+        };
+        let packed = fields
+            .iter()
+            .any(|f| !matches!(f.ty, TypeExpr::Array(_, 0)) && !natural(f));
         let mut notes = Vec::new();
         let mut members = Vec::new();
         let mut order: Vec<_> = fields.iter().collect();
@@ -1150,8 +1162,6 @@ impl TypeTable {
                     field.offset - end
                 ));
             }
-            let align = self.align_of(&field.ty, layout);
-            let placeable = field.offset % align == 0 && align <= limit;
             if field.bits.is_some() {
                 let mut run = vec![field];
                 while index + 1 < order.len()
@@ -1188,37 +1198,35 @@ impl TypeTable {
                     next = start + u32::from(bits.width);
                     fits
                 }) && u64::from(next) <= field_size * 8;
-                if placeable && fits {
+                // Packed, the engine's container is only as wide as its bits:
+                // fill it to the unit so what follows stays in place.
+                if packed && fits && u64::from(next) < field_size * 8 {
+                    let ty = self.declare(&field.ty, "", Spelling::Engine);
+                    declared.push(format!(
+                        "{ty} _bits_{next} : {};",
+                        field_size * 8 - u64::from(next)
+                    ));
+                }
+                if fits {
                     members.extend(declared);
                     end = field.offset + field_size;
                     index += 1;
                     continue;
                 }
                 let names: Vec<String> = run.iter().map(|f| f.name.clone()).collect();
-                let name = names.join("_");
-                if placeable {
-                    members.push(format!(
-                        "{};",
-                        self.declare(&field.ty, &name, Spelling::Engine)
-                    ));
-                } else {
-                    members.push(format!("unsigned char {name}[{field_size}];"));
-                }
+                members.push(format!(
+                    "{};",
+                    self.declare(&field.ty, &names.join("_"), Spelling::Engine)
+                ));
                 notes.push(format!("bit fields {} are one member", names.join(", ")));
             } else if matches!(field.ty, TypeExpr::Array(_, 0)) {
                 // A flexible array member: the engine reads neither `[]` nor
                 // `[0]`, so the record ends before it.
                 notes.push(format!("flexible array {} is left out", field.name));
-            } else if placeable {
+            } else {
                 members.push(format!(
                     "{};",
                     self.declare(&field.ty, &field.name, Spelling::Engine)
-                ));
-            } else {
-                members.push(format!("unsigned char {}[{field_size}];", field.name));
-                notes.push(format!(
-                    "{} at 0x{:x} is not naturally aligned and is sent as bytes",
-                    field.name, field.offset
                 ));
             }
             end = if union {
@@ -1235,9 +1243,21 @@ impl TypeTable {
                 format!("unsigned char _gap_0x{end:x}[{}];", size - end)
             });
         }
+        let attribute = if packed {
+            let align = fields
+                .iter()
+                .map(|f| self.align_of(&f.ty, layout))
+                .max()
+                .unwrap_or(1)
+                .min(limit)
+                .max(1);
+            format!(" __attribute__((packed, aligned({align})))")
+        } else {
+            String::new()
+        };
         (
             format!(
-                "typedef {} {} {{ {} }};",
+                "typedef {} {} {{ {} }}{attribute};",
                 if union { "union" } else { "struct" },
                 def.name,
                 members.join(" ")
@@ -1930,7 +1950,7 @@ mod tests {
             declarations[node]
         );
         assert!(notes.is_empty(), "{notes:?}");
-        // A misaligned field is sent as bytes and reported.
+        // A record with a misaligned field is declared packed, its types kept.
         let mut odd = TypeTable::default();
         odd.insert(
             TypeId(1),
@@ -1948,9 +1968,9 @@ mod tests {
         let (declarations, notes) = odd.kuna_declarations(&[TypeId(1)], LP64);
         assert_eq!(
             declarations[1],
-            "typedef struct Odd { char tag; unsigned char value[8]; };"
+            "typedef struct Odd { char tag; unsigned long long value; } __attribute__((packed, aligned(1)));"
         );
-        assert!(notes[0].1.contains("value at 0x1"));
+        assert!(notes.is_empty(), "{notes:?}");
         // Aliases and signatures are expanded for the engine.
         let mut alias = table.clone();
         alias.insert(

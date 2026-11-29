@@ -227,7 +227,9 @@ fn raws_of(
     }
 }
 
-/// Other files a raw import's regions read, chosen in the import wizard.
+/// Other files a program needs: those a raw import's regions read, chosen
+/// in the import wizard, and the separate debug file (a PDB) its debug info
+/// was read from.
 fn other_files(
     program: &Program,
     cancel: &kirin_kuna::Cancellation,
@@ -236,6 +238,7 @@ fn other_files(
         .raw_image
         .iter()
         .flat_map(|raw| raw.other_sources())
+        .chain(program.debug.files.iter().map(String::as_str))
         .map(|id| {
             let path = kirin_kuna::source::location(id)
                 .ok_or_else(|| format!("A region reads a file that is unavailable ({id})"))?;
@@ -391,10 +394,12 @@ pub fn open_in(dirs: &Directories, file: &Path) -> Result<Opened, String> {
         // Every embedded file: programs and memory regions may read any.
         let mut located = std::collections::BTreeMap::new();
         for source in &snapshot.sources {
-            located.insert(
-                source.id.clone(),
-                locate(&store, &snapshot.sources, &source.id, &dirs.unpacked)?,
-            );
+            let path = locate(&store, &snapshot.sources, &source.id, &dirs.unpacked)?;
+            // A PDB is found by the GUID its program names, wherever it is.
+            if source.name.to_ascii_lowercase().ends_with(".pdb") {
+                crate::types::pdb::register(&path);
+            }
+            located.insert(source.id.clone(), path);
         }
         let raws = raws_of(&snapshot.extensions)?;
         // Files of one name (a thin archive's `a.o` and `sub/a.o`) are told

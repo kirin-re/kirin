@@ -3,6 +3,7 @@ pub mod c;
 pub mod complete;
 pub mod debug;
 pub mod dwarf;
+pub mod pdb;
 pub mod suggest;
 
 use kirin_domain::{

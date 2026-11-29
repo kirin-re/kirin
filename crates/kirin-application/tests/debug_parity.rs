@@ -150,6 +150,41 @@ fn builds(dir: &Path) -> Vec<(String, PathBuf)> {
             out.push((name.into(), binary));
         }
     }
+    // PE programs with a PDB: clang-cl, linked by rust-lld as link.exe.
+    let stub = dir.join("fltused.c");
+    std::fs::write(&stub, "int _fltused = 0;\n").unwrap();
+    for (name, target) in [
+        ("clang-cl-x86_64-O1", "--target=x86_64-pc-windows-msvc"),
+        ("clang-cl-i686-O1", "--target=i686-pc-windows-msvc"),
+    ] {
+        let objects: Vec<PathBuf> = (0..3)
+            .map(|i| dir.join(format!("{name}-{i}.obj")))
+            .collect();
+        let compiled = [&first, &second, &stub]
+            .iter()
+            .zip(&objects)
+            .all(|(source, object)| {
+                run(Command::new("clang-cl")
+                    .args([target, "/Z7", "/O1", "/GS-", "/w", "/c"])
+                    .arg(source)
+                    .arg(format!("/Fo{}", object.display())))
+            });
+        let binary = dir.join(format!("{name}.exe"));
+        if compiled
+            && run(Command::new(&lld)
+                // The linker adds i686's underscore itself.
+                .args(["-flavor", "link", "/nologo", "/debug", "/entry:_start"])
+                .args(["/subsystem:console", "/nodefaultlib", "/safeseh:no"])
+                .arg(format!("/out:{}", binary.display()))
+                .arg(format!(
+                    "/pdb:{}",
+                    dir.join(format!("{name}.pdb")).display()
+                ))
+                .args(&objects))
+        {
+            out.push((name.into(), binary));
+        }
+    }
     out
 }
 
@@ -387,5 +422,65 @@ fn other_languages_debug_info_is_the_engines() {
         assert!(output.code.contains("measure("), "{}", output.code);
         assert!(output.code.contains("sides"), "{language}: {}", output.code);
     }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A PE's PDB is read beside it, embedded in its project, and found from
+/// the project once the program has moved away from it.
+#[test]
+#[ignore = "requires pinned Kuna, clang-cl and rust-lld"]
+fn a_pdb_travels_with_its_project() {
+    use kirin_application::{project, types::debug::layer};
+    let dir = std::env::temp_dir().join(format!("kirin-pdb-project-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let Some((_, binary)) = builds(&dir)
+        .into_iter()
+        .find(|(name, _)| name == "clang-cl-x86_64-O1")
+    else {
+        panic!("clang-cl and rust-lld could not build a PE with a PDB");
+    };
+    let cancel = Cancellation::default();
+    let mut analysis = Kuna::discover().analyze(&binary, &cancel).unwrap();
+    let debug = layer(&analysis.program, &binary).unwrap();
+    assert!(debug.from_kirin(), "no PDB was read");
+    assert_eq!(debug.files.len(), 1, "the PDB is the debug info's file");
+    let sum = analysis
+        .program
+        .functions
+        .iter()
+        .find(|f| f.name == "sum")
+        .unwrap()
+        .start;
+    assert!(debug.functions.contains_key(&sum));
+    analysis.program.debug = std::sync::Arc::new(debug);
+    let dirs = project::Directories {
+        working: dir.join("working"),
+        unpacked: dir.join("unpacked"),
+    };
+    let knowledge = project::create_in(&dirs, &analysis.program, Some(&binary)).unwrap();
+    assert!(
+        knowledge.sources().iter().any(|s| s.name.ends_with(".pdb")),
+        "{:?}",
+        knowledge.sources()
+    );
+    let file = dir.join("p.kirin");
+    project::save(&knowledge, &file).unwrap();
+    // The program moves; its PDB stays behind and is then gone.
+    let moved = dir.join("elsewhere");
+    std::fs::create_dir_all(&moved).unwrap();
+    let copy = moved.join("program.exe");
+    std::fs::copy(&binary, &copy).unwrap();
+    std::fs::remove_file(binary.with_extension("pdb")).unwrap();
+    assert!(
+        !layer(&analysis.program, &copy).unwrap().from_kirin(),
+        "the PDB was found without the project"
+    );
+    let opened = project::open_in(&dirs, &file).unwrap();
+    assert_eq!(opened.programs.len(), 1);
+    let found = layer(&analysis.program, &copy).unwrap();
+    assert!(
+        found.functions.contains_key(&sum),
+        "the embedded PDB was not found"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }

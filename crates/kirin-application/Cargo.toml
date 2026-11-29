@@ -11,6 +11,7 @@ kirin-kuna.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 gimli = { version = "0.34", default-features = false, features = ["read", "std"] }
+pdb = "0.8"
 object = { version = "0.39", default-features = false, features = ["read", "std"] }
 tree-sitter = "0.26.13"
 tree-sitter-c = "0.24.2"

@@ -70,6 +70,9 @@ enum Item {
 /// follows the same scroll offset as the rows in every frame.
 struct SubgroupSticky {
     items: std::rc::Rc<Vec<Item>>,
+    /// How far each row is drawn above its slot while a subgroup opens or
+    /// closes, and last how far the list's end is.
+    shifts: std::rc::Rc<Vec<f32>>,
     view: WeakEntity<CompanionPanel>,
 }
 impl UniformListDecoration for SubgroupSticky {
@@ -99,7 +102,8 @@ impl UniformListDecoration for SubgroupSticky {
         let end = (header + 1..self.items.len())
             .find(|&i| matches!(self.items[i], Item::Header { .. }))
             .unwrap_or(self.items.len());
-        let y = scroll_top + (end as f32 * height - scroll_top - height).min(0.);
+        let shift = self.shifts.get(end).copied().unwrap_or(0.);
+        let y = scroll_top + (end as f32 * height - shift - scroll_top - height).min(0.);
         div()
             .child(
                 div()
@@ -349,11 +353,8 @@ impl CompanionPanel {
         if !opening {
             groups.insert(category);
         }
-        // Subgroups share Symbols' list: their rows appear and disappear.
-        if !SYMBOLS.iter().any(|(child, _)| *child == category) {
-            self.group_motion
-                .insert(category, (std::time::Instant::now(), opening));
-        }
+        self.group_motion
+            .insert(category, (std::time::Instant::now(), opening));
         self.visible_rows = Arc::new(visible_indices(&self.rows, self.active_collapsed()));
     }
     /// Open Memory regions, on the region at `edit` when given.
@@ -400,23 +401,50 @@ impl CompanionPanel {
     ) -> Div {
         self.group_motion
             .retain(|_, (start, _)| start.elapsed() < GROUP_MOTION);
+        // Heights come from the last measured size; the first frame guesses.
+        let measured = self.sections_height.get();
+        let available = if measured > 0. {
+            measured
+        } else {
+            f32::from(window.viewport_size().height) - 120.
+        };
         // Symbols is one list: each subgroup's header, then its entries
-        // unless it is collapsed.
-        let symbol_items: Vec<Item> = SYMBOLS
-            .iter()
-            .flat_map(|&(category, title)| {
-                let entries = self.group_entries(category);
-                let closed = self.active_collapsed().contains(&category);
-                let header = Item::Header {
-                    category,
-                    title,
-                    count: entries.len(),
-                    closed,
-                };
-                let shown = if closed { Vec::new() } else { entries };
-                std::iter::once(header).chain(shown.into_iter().map(Item::Entry))
-            })
-            .collect();
+        // unless it is collapsed. Its rows share one height, so a subgroup
+        // opening or closing shows its first rows (no more than fit), the
+        // last one partly, and what follows is drawn that much higher.
+        let reach = (available / ROW_HEIGHT).ceil().max(0.) as usize + 1;
+        let mut symbol_items = Vec::new();
+        let mut symbol_shifts = Vec::new();
+        let mut shift = 0.;
+        for &(category, title) in &SYMBOLS {
+            let entries = self.group_entries(category);
+            let (closed, openness) = self.group_state(category);
+            symbol_items.push(Item::Header {
+                category,
+                title,
+                count: entries.len(),
+                closed,
+            });
+            symbol_shifts.push(shift);
+            let (shown, hidden) = match openness {
+                Some(open) => {
+                    let rows = open * entries.len().min(reach) as f32;
+                    let whole = rows.ceil();
+                    (whole as usize, (whole - rows) * ROW_HEIGHT)
+                }
+                None if closed => (0, 0.),
+                None => (entries.len(), 0.),
+            };
+            for &entry in &entries[..shown.min(entries.len())] {
+                symbol_items.push(Item::Entry(entry));
+                symbol_shifts.push(shift);
+            }
+            shift += hidden;
+        }
+        let symbol_hidden = shift;
+        // One more, for the end of the list.
+        symbol_shifts.push(shift);
+        let symbol_shifts = std::rc::Rc::new(symbol_shifts);
         let items = |this: &Self, category: Category| {
             if category == Category::Symbols {
                 symbol_items.clone()
@@ -431,21 +459,19 @@ impl CompanionPanel {
             .iter()
             .map(|&(category, _)| {
                 let (closed, openness) = self.group_state(category);
+                let hidden = if category == Category::Symbols {
+                    symbol_hidden
+                } else {
+                    0.
+                };
                 layout::Node {
-                    demand: items(self, category).len() as f32 * ROW_HEIGHT,
+                    demand: items(self, category).len() as f32 * ROW_HEIGHT - hidden,
                     open: !closed,
                     // Openness is how open it is; progress is toward its state.
                     progress: openness.map(|open| if closed { 1. - open } else { open }),
                 }
             })
             .collect();
-        // Heights come from the last measured size; the first frame guesses.
-        let measured = self.sections_height.get();
-        let available = if measured > 0. {
-            measured
-        } else {
-            f32::from(window.viewport_size().height) - 120.
-        };
         let placed = layout::layout(
             &nodes,
             available,
@@ -483,10 +509,16 @@ impl CompanionPanel {
             GROUPS.into_iter().zip(&nodes).zip(placed).enumerate()
         {
             let items = items(self, category);
+            let shifts = if category == Category::Symbols {
+                symbol_shifts.clone()
+            } else {
+                Default::default()
+            };
             sections = sections.child(self.group(
                 category,
                 title,
                 items,
+                shifts,
                 node,
                 &place,
                 index,
@@ -542,6 +574,7 @@ impl CompanionPanel {
         category: Category,
         title: &str,
         items: Vec<Item>,
+        shifts: std::rc::Rc<Vec<f32>>,
         node: &layout::Node,
         place: &layout::Placed,
         section_index: usize,
@@ -579,6 +612,7 @@ impl CompanionPanel {
         let gutter = place.list + 0.5 < node.demand;
         section.child(self.group_list(
             items,
+            shifts,
             category,
             section_index,
             place.list,
@@ -750,6 +784,7 @@ impl CompanionPanel {
     fn group_list(
         &mut self,
         items: Vec<Item>,
+        shifts: std::rc::Rc<Vec<f32>>,
         category: Category,
         section_index: usize,
         height: f32,
@@ -775,6 +810,7 @@ impl CompanionPanel {
             .map(|r| (r.category, r.address, r.input.clone(), r.busy));
         let sticky = (category == Category::Symbols).then(|| SubgroupSticky {
             items: items.clone(),
+            shifts: shifts.clone(),
             view: cx.entity().downgrade(),
         });
         let scroll = self.group_scroll.entry(category).or_default();
@@ -787,7 +823,8 @@ impl CompanionPanel {
             .when(category == Category::Symbols, |list| list.pl(px(SUBGROUP_INDENT)))
             .child(div().id(("inventory-scroll", section_index)).relative().flex_1().min_h_0().when(gutter, |list| list.pr_3()).overflow_hidden().child(
                 uniform_list(("inventory-section", section_index), count, move |range, _, cx| {
-                    range.map(|position| {
+                    let end = range.end;
+                    let render = |position: usize, cx: &mut App| -> AnyElement {
                         let index = match &items[position] {
                             Item::Entry(index) => *index,
                             header => return subgroup_row(weak.clone(), header, false, cx),
@@ -914,6 +951,27 @@ impl CompanionPanel {
                                     crate::location_menu::build(context.clone(), address, function, rename, edit_region, menu, cx)
                                 } else { menu }
                             }).into_any_element()
+                    };
+                    range.map(|position| {
+                        let shift = |position: usize| shifts.get(position).copied().unwrap_or(0.);
+                        if shift(position) <= 0. {
+                            return render(position, cx);
+                        }
+                        // Drawn above its slot, over the partly shown row
+                        // before it.
+                        let background = cx.theme().background;
+                        let row = |top: f32, element: AnyElement| {
+                            div().absolute().top(px(top)).left_0().w_full().h(px(ROW_HEIGHT)).bg(background).child(element)
+                        };
+                        let mut slot = div().relative().w_full().h(px(ROW_HEIGHT))
+                            .child(row(-shift(position), render(position, cx)));
+                        // The list draws only rows whose slots start inside it:
+                        // the next row fills the space this one leaves.
+                        if position + 1 == end && end < count {
+                            let next = render(end, cx);
+                            slot = slot.child(row(ROW_HEIGHT - shift(end), next));
+                        }
+                        slot.into_any_element()
                     }).collect::<Vec<_>>()
                 }).track_scroll(scroll).size_full()
                 .when_some(sticky, |list, sticky| list.with_decoration(sticky))

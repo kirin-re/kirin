@@ -68,8 +68,8 @@ impl gimli::read::Relocate<usize> for &Relocations {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Tag {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub(super) enum Tag {
     Base,
     Struct,
     Union,
@@ -94,34 +94,41 @@ enum Tag {
     Subprogram,
     /// A variable: its address when it has a fixed one.
     Variable,
+    #[default]
     Other,
 }
 
-#[derive(Debug)]
-struct Die {
-    tag: Tag,
-    name: Option<String>,
-    size: Option<u64>,
-    ty: Option<usize>,
-    declaration: bool,
-    encoding: Option<gimli::DwAte>,
+#[derive(Debug, Default)]
+pub(super) struct Die {
+    pub(super) tag: Tag,
+    pub(super) name: Option<String>,
+    pub(super) size: Option<u64>,
+    pub(super) ty: Option<usize>,
+    pub(super) declaration: bool,
+    pub(super) encoding: Option<gimli::DwAte>,
     /// A member's byte offset; an enumerator's value.
-    location: Option<i64>,
-    bit_size: Option<u64>,
+    pub(super) location: Option<i64>,
+    pub(super) bit_size: Option<u64>,
     /// DWARF 4+: from the start of the containing record, in bits.
-    data_bit_offset: Option<u64>,
+    pub(super) data_bit_offset: Option<u64>,
     /// A subrange's element count.
-    count: Option<u64>,
+    pub(super) count: Option<u64>,
     /// A function type without a prototype takes any arguments.
-    prototyped: bool,
+    pub(super) prototyped: bool,
     /// A subprogram's entry, a variable's fixed address.
-    address: Option<u64>,
+    pub(super) address: Option<u64>,
     /// A local's offset from the frame base (`DW_OP_fbreg`).
-    frame_offset: Option<i64>,
+    pub(super) frame_offset: Option<i64>,
     /// The declaration this one completes (`DW_AT_specification`) or the
     /// abstract instance it is a copy of (`DW_AT_abstract_origin`).
-    origin: Option<usize>,
-    children: Vec<usize>,
+    pub(super) origin: Option<usize>,
+    pub(super) children: Vec<usize>,
+}
+
+/// Writes a graph of debug-info entries (DWARF's, or another format's put
+/// into the same shape) as C: types, then the functions and globals placed.
+pub(super) fn write(dies: &HashMap<usize, Die>, pointer: usize) -> Declarations {
+    Writer::new(dies, pointer).write()
 }
 
 /// The types `object` (an ELF, Mach-O or PE file with embedded DWARF)

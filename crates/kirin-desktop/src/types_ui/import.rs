@@ -105,7 +105,9 @@ impl TypesWindow {
             return;
         };
         let read = cx.background_executor().spawn(async move {
-            kirin_application::types::dwarf::from_source(&path, member.as_deref())
+            // DWARF, else a PE's PDB.
+            kirin_application::types::debug::declarations(&path, member.as_deref())
+                .map(|(found, _)| found)
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = read.await;
@@ -233,7 +235,7 @@ impl TypesWindow {
                                 .small()
                                 .ghost()
                                 .label("From debug info…")
-                                .tooltip("Import the types the program's debug info (DWARF) defines")
+                                .tooltip("Import the types the program's debug info (DWARF or PDB) defines")
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.open_debug_info(window, cx)
                                 })),

@@ -1102,9 +1102,18 @@ fn type_annotations(
     // What the debug info says beneath it: the user's signature and typed
     // globals take precedence.
     let debug = if program.debug.from_kirin() {
-        debug_directives(program, types, function, &used, |address| {
-            (address == function && own_signature) || typed.contains_key(&address)
-        })
+        debug_directives(
+            program,
+            types,
+            function,
+            &used,
+            |address| (address == function && own_signature) || typed.contains_key(&address),
+            |address| {
+                crate::symbols::user_name(program, Some(knowledge), address)
+                    .filter(|name| kirin_domain::types::identifier(name))
+                    .map(str::to_owned)
+            },
+        )
     } else {
         // The engine reads the debug info itself and holds its types.
         roots.retain(|id| program.debug.types.get(*id).is_none());
@@ -1162,7 +1171,8 @@ fn debug_baseline(
     }
     let table = &program.debug.types;
     let used = referenced(program, function);
-    let (directives, roots) = debug_directives(program, table, function, &used, |_| false);
+    let (directives, roots) =
+        debug_directives(program, table, function, &used, |_| false, |_| None);
     let (declarations, approximated) =
         table.kuna_declarations_beside(&roots, program.layout, &engine_has(program, table));
     let notes = approximated
@@ -1261,6 +1271,7 @@ fn debug_directives(
     function: u64,
     used: &std::collections::BTreeSet<u64>,
     taken: impl Fn(u64) -> bool,
+    label: impl Fn(u64) -> Option<String>,
 ) -> (
     Vec<kirin_domain::pseudocode::Annotation>,
     Vec<kirin_domain::types::TypeId>,
@@ -1377,9 +1388,11 @@ fn debug_directives(
             continue;
         }
         roots.extend(crate::knowledge::signatures::named_types(ty));
+        // A saved label renames it: the debug info's name is beneath.
+        let name = label(address).unwrap_or_else(|| name.clone());
         annotations.push(Annotation::GlobalType {
             address,
-            declaration: table.declare(ty, name, Spelling::Engine),
+            declaration: table.declare(ty, &name, Spelling::Engine),
         });
     }
     (annotations, roots)

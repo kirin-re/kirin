@@ -30,8 +30,8 @@ pub fn layer(program: &Program, source: &Path) -> Result<DebugInfo, String> {
         .member
         .as_ref()
         .map(|member| member.selector.as_str());
-    let declarations = match dwarf::from_source(source, member) {
-        Ok(declarations) => declarations,
+    let (declarations, file) = match declarations(source, member) {
+        Ok(found) => found,
         // No debug sections at all is the common case, not a problem.
         Err(error) if error.contains("no debug info") || error.contains("No debug") => {
             return Ok(DebugInfo::default());
@@ -55,6 +55,7 @@ pub fn layer(program: &Program, source: &Path) -> Result<DebugInfo, String> {
     let mut info = DebugInfo {
         types,
         engine_language,
+        files: file.into_iter().collect(),
         ..DebugInfo::default()
     };
     if info.engine_language.is_some() {
@@ -131,6 +132,42 @@ pub fn layer(program: &Program, source: &Path) -> Result<DebugInfo, String> {
         }
     }
     Ok(info)
+}
+
+/// What debug info the program in `source` (its archive member `member`)
+/// carries, as C: its DWARF, else, for a PE, the PDB it was linked with
+/// (found beside it or embedded in an open project), with that file's
+/// identity. Reads files; belongs on a worker. Without debug info the error
+/// says "no debug info".
+pub fn declarations(
+    source: &Path,
+    member: Option<&str>,
+) -> Result<(dwarf::Declarations, Option<String>), String> {
+    let error = match dwarf::from_source(source, member) {
+        Ok(declarations) => return Ok((declarations, None)),
+        Err(error) if member.is_none() && error.contains("no debug info") => error,
+        Err(error) => return Err(error),
+    };
+    let cancel = kirin_kuna::Cancellation::default();
+    let object = kirin_kuna::source::open(source, &cancel).map_err(|e| e.to_string())?;
+    let Some(record) = super::pdb::record(&object.bytes) else {
+        return Err(error);
+    };
+    let Some((path, bytes)) = super::pdb::locate(&object.bytes, source) else {
+        let name = record
+            .path
+            .rsplit(['\\', '/'])
+            .next()
+            .unwrap_or_default()
+            .to_owned();
+        return Err(format!(
+            "This program has no debug info here: its PDB ({name}) was not found beside it"
+        ));
+    };
+    let declarations = super::pdb::declarations(&object.bytes, &bytes)?;
+    let identity = kirin_kuna::source::identity(&path, &cancel).map_err(|e| e.to_string())?;
+    kirin_kuna::source::register(&identity, &path);
+    Ok((declarations, Some(identity)))
 }
 
 /// The first language among `languages` (`DW_LANG_…`) that is not C or
