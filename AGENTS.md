@@ -530,8 +530,9 @@ analysis consumes them in job order, so results never depend on timing.
   available memory (with a user-set cap, that many at the cap in 80%). It
   is one until a background run has been measured.
 - How many is Preferences → Analysis → Engines (`BackgroundEngines`,
-  `EngineCount`). Automatic runs from 2 to every core but one
-  (`engine_ceiling`). Each batch's `prefetch` calls `adjust_background`
+  `EngineCount`). Automatic starts at half the ceiling and runs from 1 to
+  every core but one (`engine_ceiling`). Each batch calls
+  `DecodeSession::adjust_engines`, which calls `adjust_background`
   with what the window cache saw since the last batch: one fewer when
   fetched windows waited for room (analysis is the bottleneck), else one
   more when analysis waited for a window or reached one before the
@@ -542,19 +543,34 @@ analysis consumes them in job order, so results never depend on timing.
 - Concurrent background engines divide the automatic cap. One killed for
   outgrowing its share reruns alone under the whole cap. Background engines
   and the prefetch threads run at nice 10.
-- Each batch predicts its next 16 jobs (`BackgroundAnalysis::upcoming`, sharing
+- Each batch predicts its next 32 jobs (`BackgroundAnalysis::upcoming`, sharing
   `job_range` with the real loop) and calls `DecodeSession::prefetch`,
   which replaces the session's queue of first windows (`window_args`, as
-  `decode_range_mut` would ask) and keeps that many threads fetching it.
-- `decode::windows` holds parsed listings. A job waits for a window still
-  being fetched, so no window runs twice. Windows over 4 MiB are handed
-  over once, not kept. Unread prefetched windows fill at most half of 384
-  MiB (fetching waits for room), are dropped when no longer predicted, and
-  expire after 30 s.
+  `decode_range_mut` would ask) and keeps that many threads fetching it
+  (`fetch_ahead`; each thread rechecks the count after every window, so
+  the first measured peak raises it at once). Predicting again after every
+  job cost more than its misses saved (tried).
+- `decode::windows` holds converted windows (`Window`: instructions and
+  flow, `convert_window`), so parsing, conversion and constant
+  propagation run in the fetching threads. Conversion reads only
+  `Program::facts` (identity, layout, regions, shared bytes). A job waits
+  for a window still being fetched, so no window runs twice. Windows over
+  512 KiB converted are handed over once, not kept. Unread prefetched
+  windows fill at most half of 384 MiB (fetching waits for room), are
+  dropped when no longer predicted, and expire after 30 s.
 - A mispredicted job costs one engine run, never a different result.
-- On dockerd, 30 s: 13,900 functions and 1.16M instructions, against about
-  4,500 and 350k one engine at a time; bash background 8.7 s to 2.9 s, with
-  byte-identical analysis.
+- Where a job's own linear pass stopped short (bytes that do not decode,
+  as Go's marker words among the code), the first resume past that point
+  reads the rest of the job's window in one 64 KiB run instead of 4 KiB
+  steps (not on 32-bit ARM). One dockerd job had taken 12 runs, 2 s.
+- Measure throughput as the time background takes to reach its
+  instruction budget (`background_seconds` in `analysis_benchmark`'s
+  output, with `paused`), not as functions decoded in a fixed time: the
+  budget caps those counts, so comparisons by count understate
+  differences. On dockerd (warm cache, 14 GB cap), the first million
+  instructions take 11-14 s at ~4.5 cores, against 20-35 s for parallel
+  windows of the whole decode container. Bash background 8.7 s to 2.9 s,
+  with byte-identical analysis.
 - A 64 KiB x86-64 window prints ~48 MB of JSON, near the runner's 64 MB
   output limit.
 
@@ -563,18 +579,27 @@ plus `--option listing off --option fast_funcdisc off`
 (`isa::decode_mode`): Kuna takes its cheap windowed load only for a window
 starting at a named entry, else loads the whole inventory (seconds on a
 large binary); those options are exactly what the windowed load sets, so
-every window takes it with the same output. Native ELFs decode against a
-container of only their executable file-backed regions
-(`container::decode_input`, `<hash>.decode.elf` beside the raw containers,
-named by image and layout), whose load costs ~0.05 s instead of ~2.9 s on
-dockerd; discovery and strings still read the original. Neither applies on
+every window takes it with the same output. Kuna's per-run cost is
+mostly load-time scans of its whole input (strings, entries), not
+decoding or JSON (serde parses a 64 KiB window, ~37 MB, in 0.04 s of a
+0.7 s run; simd-json would not pay), so input size is what to shrink.
+Native ELFs decode against a container of only their executable
+file-backed regions (`container::decode_input`, `<hash>.decode.elf`
+beside the raw containers, named by image and layout), whose load costs
+~0.05 s instead of ~2.9 s on dockerd; discovery and strings still read
+the original. A window of up to 64 KiB reads a slice of that container
+instead (`Input::window`, `<hash>.<start>.slice.elf`: the regions within
+an address-aligned 1 MiB plus a 64 KiB + 64 byte margin, under the same
+header, written on first use and never pruned): 0.2 s against 0.7 s a
+window on dockerd, with identical engine output (checked across slice
+ends). Neither applies on
 32-bit ARM (`Program::arm32`, which recognizes both Sleigh IDs `ARM:…` and
 the loader's `Arm`: test architecture with it, never `starts_with("ARM")`
 alone), whose mapping symbols and discovery set ARM/Thumb. Fast mode skips
 load-time discovery (about 30% of a run) with an identical lift, except on 32-bit ARM, where that discovery sets the
 ARM/Thumb context the lift follows (fast mode there cost 84 spurious
-functions). Recent decoding windows' engine output is kept (`decode::windows`,
-16 MiB, keyed by engine, input file stamp and arguments), since every
+functions). Recent decoding windows are kept converted (`decode::windows`,
+keyed by engine, input file stamp and arguments), since every
 background job and recrawl starts with nothing decoded. A linear run can
 switch mode mid-way through mixed ARM/Thumb code, so a rejected ARM crawl
 candidate is lifted afresh from its own start in the other mode and then

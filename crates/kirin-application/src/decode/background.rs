@@ -337,11 +337,10 @@ impl BackgroundAnalysis {
         }
         // The engine reads the windows of the jobs ahead in parallel while
         // this batch works through them in order.
-        let upcoming = self.upcoming(&program, ranges, 16);
-        session
-            .as_ref()
-            .unwrap()
-            .prefetch(&program, &upcoming, &self.cancel);
+        let session_ref = session.as_ref().unwrap();
+        session_ref.adjust_engines();
+        let upcoming = self.upcoming(&program, ranges, 32);
+        session_ref.prefetch(&program, &upcoming, &self.cancel);
         let started = Instant::now();
         // Each batch ends in work over the whole program (call targets,
         // inference, the published snapshot), most of a second on a large
@@ -410,10 +409,11 @@ impl BackgroundAnalysis {
             // This baseline's data is all derived (user data is composed over
             // it later), so automatic items yield to code; inference below
             // rebuilds whatever the decoded instructions leave free.
-            let overlapping = program
-                .data
-                .iter()
-                .any(|d| d.address < end && d.address + d.bytes.len() as u64 > function);
+            // Data is kept sorted and apart: only the last item starting
+            // before `end` can reach into the job.
+            let overlapping = program.data[..program.data.partition_point(|d| d.address < end)]
+                .last()
+                .is_some_and(|d| d.address + d.bytes.len() as u64 > function);
             if overlapping {
                 cleared = true;
                 program

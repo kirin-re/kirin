@@ -20,11 +20,94 @@ use std::{
 pub(crate) struct Input {
     pub path: PathBuf,
     pub args: Vec<OsString>,
+    /// A decode container's layout, from which a window gets a slice.
+    slices: Option<std::sync::Arc<Slices>>,
 }
+
+/// What a decode container holds, so a window can be read from a slice of
+/// it: the engine's load scans its whole input (entries, strings), so a
+/// 64 KiB window of 40 MiB of code cost 0.7 s, against 0.2 s from a slice.
+struct Slices {
+    header: Header,
+    regions: Vec<RawRegion>,
+    source: PathBuf,
+    identity: String,
+    /// The decode container's name, which names its slices.
+    stem: String,
+}
+
+/// Slices are aligned in the address space and this long, plus `MARGIN`:
+/// the largest window and the longest instruction, so a window up to 64 KiB
+/// starting anywhere in a slice lies within it with every byte it decodes.
+const SLICE: u64 = 1 << 20;
+const MARGIN: u64 = 64 * 1024 + 64;
 
 impl Input {
     pub fn args(&self) -> impl Iterator<Item = &std::ffi::OsStr> {
         self.args.iter().map(OsString::as_os_str)
+    }
+
+    /// The input to decode `range` from: for a decode container, the slice
+    /// holding the range, written the first time a window needs it; else
+    /// this input. A slice holds the same bytes at the same addresses under
+    /// the same ELF header, so the engine decodes them alike.
+    pub fn window(&self, range: &std::ops::Range<u64>, cancel: &Cancellation) -> Result<Input> {
+        let whole = || Input {
+            path: self.path.clone(),
+            args: self.args.clone(),
+            slices: None,
+        };
+        let Some(slices) = &self.slices else {
+            return Ok(whole());
+        };
+        let start = range.start - range.start % SLICE;
+        let end = start.saturating_add(SLICE + MARGIN);
+        if range.end.saturating_sub(range.start) > MARGIN - 64 || range.end > end - 64 {
+            return Ok(whole());
+        }
+        let regions: Vec<RawRegion> = slices
+            .regions
+            .iter()
+            .filter_map(|region| {
+                let address = region.address?;
+                let from = address.max(start);
+                let to = address.saturating_add(region.length).min(end);
+                (from < to).then(|| RawRegion {
+                    offset: region.offset + (from - address),
+                    length: to - from,
+                    address: Some(from),
+                    ..region.clone()
+                })
+            })
+            .collect();
+        if regions.is_empty() {
+            return Ok(whole());
+        }
+        let plan = Plan::layout(slices.header, None, regions, None)?;
+        let path = self
+            .path
+            .with_file_name(format!("{}.{start:x}.slice.elf", slices.stem));
+        if !plan.matches(&path) {
+            let source = crate::source::verified(&slices.source, &slices.identity, cancel)?;
+            let directory = directory();
+            std::fs::create_dir_all(&directory)?;
+            let mut file = tempfile::NamedTempFile::new_in(&directory)?;
+            {
+                let mut out = std::io::BufWriter::new(file.as_file_mut());
+                plan.write(&source.bytes, &Default::default(), &mut out)?;
+                out.flush()?;
+            }
+            if cancel.is_cancelled() {
+                return Err(Error::Cancelled);
+            }
+            // Identical content under the same name, so a concurrent writer is harmless.
+            file.persist(&path).map_err(|e| Error::Io(e.error))?;
+        }
+        Ok(Input {
+            path,
+            args: self.args.clone(),
+            slices: None,
+        })
     }
 }
 
@@ -37,6 +120,7 @@ pub(crate) fn input(
 ) -> Result<Input> {
     match &program.raw_image {
         None => Ok(Input {
+            slices: None,
             path: source.into(),
             // A static library's member is selected by the engine.
             args: program
@@ -87,6 +171,7 @@ pub(crate) fn raw_input(
     Ok(Input {
         path,
         args: vec!["--target".into(), target.into()],
+        slices: None,
     })
 }
 
@@ -136,9 +221,10 @@ pub(crate) fn decode_input(
             .as_bytes(),
         );
     }
-    let plan = Plan::layout(header, None, regions, None)?;
+    let plan = Plan::layout(header, None, regions.clone(), None)?;
     let directory = directory();
-    let path = directory.join(format!("{:x}.decode.elf", sha2::Digest::finalize(hash)));
+    let stem = format!("{:x}", sha2::Digest::finalize(hash));
+    let path = directory.join(format!("{stem}.decode.elf"));
     if !plan.matches(&path) {
         let source = crate::source::verified(source, program.source_identity(), cancel)?;
         std::fs::create_dir_all(&directory)?;
@@ -153,7 +239,17 @@ pub(crate) fn decode_input(
         }
         file.persist(&path).map_err(|e| Error::Io(e.error))?;
     }
-    Ok(Input { path, args: vec![] })
+    Ok(Input {
+        path,
+        args: vec![],
+        slices: Some(std::sync::Arc::new(Slices {
+            header,
+            regions,
+            source: source.into(),
+            identity: program.source_identity().into(),
+            stem,
+        })),
+    })
 }
 
 /// The class, byte order, machine and flags of an ELF file.
@@ -258,6 +354,7 @@ fn machine(target: &str, wide: bool) -> (u16, u32) {
 }
 
 /// The ELF header fields that choose the engine's language.
+#[derive(Clone, Copy)]
 struct Header {
     wide: bool,
     big: bool,

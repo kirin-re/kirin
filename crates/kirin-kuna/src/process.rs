@@ -290,8 +290,17 @@ pub enum EngineCount {
     Fixed(usize),
 }
 static COUNT: std::sync::RwLock<EngineCount> = std::sync::RwLock::new(EngineCount::Automatic);
-/// The automatic count now; `adjust_background` moves it.
-static TARGET: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(2);
+/// The automatic count now; `adjust_background` moves it. Zero until it
+/// first does: then half the ceiling, as memory allows.
+static TARGET: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn target() -> usize {
+    match TARGET.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => (engine_ceiling() / 2).max(2),
+        target => target,
+    }
+    .clamp(1, engine_ceiling())
+}
 
 /// Applies to engines started from now on.
 pub fn set_engine_count(count: EngineCount) {
@@ -331,9 +340,7 @@ fn memory_fit() -> usize {
 pub fn background_parallelism() -> usize {
     let wanted = match *COUNT.read().unwrap() {
         EngineCount::Fixed(count) => count.max(1),
-        EngineCount::Automatic => TARGET
-            .load(std::sync::atomic::Ordering::Relaxed)
-            .clamp(1, engine_ceiling()),
+        EngineCount::Automatic => target(),
     };
     if wanted == 1 {
         return 1;
@@ -347,7 +354,7 @@ pub fn background_parallelism() -> usize {
 /// engines.
 pub fn adjust_background(analysis_waited: bool, windows_waited: bool) {
     use std::sync::atomic::Ordering;
-    let current = TARGET.load(Ordering::Relaxed).clamp(1, engine_ceiling());
+    let current = target();
     let next = if windows_waited {
         current.saturating_sub(1).max(1)
     } else if analysis_waited {

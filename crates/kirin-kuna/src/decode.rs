@@ -194,22 +194,31 @@ impl Kuna {
                     .into(),
             ));
         }
-        if program.data.iter().any(|data| {
-            data.address < requested.end
-                && data.address.saturating_add(data.bytes.len() as u64) > requested.start
-        }) {
+        // Data and instructions are kept sorted and apart: only the last one
+        // starting before a boundary can reach over it.
+        let before = |end: u64| program.data.partition_point(|data| data.address < end);
+        if program.data[..before(requested.end)]
+            .last()
+            .is_some_and(|data| {
+                data.address.saturating_add(data.bytes.len() as u64) > requested.start
+            })
+        {
             return Err(Error::Protocol(
                 "Disassembly overlaps defined data; undefine the data first".into(),
             ));
         }
         let splits_instruction = |program: &Program, boundary| {
-            program.instructions.iter().any(|instruction| {
-                instruction.address < boundary
-                    && boundary
+            let index = program
+                .instructions
+                .partition_point(|instruction| instruction.address < boundary);
+            program.instructions[..index]
+                .last()
+                .is_some_and(|instruction| {
+                    boundary
                         < instruction
                             .address
                             .saturating_add(instruction.bytes.len() as u64)
-            })
+                })
         };
         if splits_instruction(program, requested.start)
             || splits_instruction(program, requested.end)
@@ -241,7 +250,7 @@ impl Kuna {
         let linear = self.linear(
             &engine,
             program,
-            (window, pass_isa.as_deref()),
+            (window.clone(), pass_isa.as_deref()),
             cancel,
             verified,
             &mut notes,
@@ -251,18 +260,32 @@ impl Kuna {
             let mut calls = 0;
             let started = std::time::Instant::now();
             let seed = mode == Decoding::Seed;
+            // Where the job's own pass stopped short, at bytes that do not
+            // decode (a marker among the code), resuming past them reads the
+            // rest of the job in one run, as that pass would have; an engine
+            // run costs much the same for 4 or 64 KiB. Not on 32-bit ARM,
+            // where a longer run can carry a mode switch into later bytes.
+            let linear_end = linear
+                .last()
+                .map_or(window.start, |(i, _)| i.address + i.bytes.len() as u64);
             let reach = descend(program, requested.clone(), &linear, seed, |address, isa| {
                 calls += 1;
                 if calls > MAX_RESUMES || started.elapsed() > RESUME_TIME {
                     return Ok(None);
                 }
                 let mut ignored = Vec::new();
+                let length = if address >= linear_end && linear_end < window.end && !program.arm32()
+                {
+                    64 * 1024
+                } else {
+                    RESUME_WINDOW
+                };
                 // A window: where flow goes beyond it, it resumes again.
                 self.linear(
                     &engine,
                     program,
                     (
-                        address..requested.end.min(address.saturating_add(RESUME_WINDOW)),
+                        address..requested.end.min(address.saturating_add(length)),
                         isa,
                     ),
                     cancel,
@@ -456,94 +479,34 @@ impl Kuna {
     ) -> Result<Vec<(Instruction, flow::Flow)>> {
         let range = format!("0x{:x}-0x{:x}", requested.start, requested.end);
         let mode = isa;
+        let engine = &engine.window(&requested, cancel)?;
         let args = window_args(engine, program, requested.clone(), isa);
         let args: Vec<&OsStr> = args.iter().map(OsString::as_os_str).collect();
         let key = windows::key(&self.executable, &engine.path, &args);
-        let listing = windows::fetch(key, || {
-            run_window(&self.executable, &args, cancel, verified)
+        let window = windows::fetch(key, || {
+            run_window(
+                &self.executable,
+                &args,
+                cancel,
+                verified,
+                program,
+                &requested,
+            )
         })?;
-        notes.extend(listing.notes);
-        if let Some(error) = listing.error {
+        notes.extend(window.notes.iter().cloned());
+        if let Some((address, message)) = &window.error {
             notes.push(format!(
-                "Decoding {} stopped at 0x{:x}: {}",
-                range, error.address, error.message
+                "Decoding {range} stopped at 0x{address:x}: {message}"
             ));
         }
-        if listing.truncated {
+        if window.truncated {
             notes.push(format!("Decoding {range} is incomplete"));
         }
-        let mut decoded = Vec::new();
-        let mut cursor = requested.start;
-        // Absolute code: a raw image, or an object Kirin laid out.
-        let raw = program.raw_image.is_some() || program.relocatable;
-        let mut propagator = crate::constprop::Propagator::new(program.layout.big_endian);
-        let memory = memory_reader(program);
-        for instruction in listing.instructions {
-            let resolved = propagator.step(&instruction, &memory);
-            let (indexed, constants) = if raw {
-                (
-                    instruction.indexed_accesses(),
-                    instruction.constant_addresses(),
-                )
-            } else {
-                (vec![], vec![])
-            };
-            let (mut instruction, mut flow) =
-                convert(instruction, &program.architecture, requested.clone())?;
-            resolve_computed(program, &mut instruction, &mut flow, resolved);
-            // Without object metadata or position-independent code (or with
-            // an object's relocations applied), an immediate inside the
-            // mapped image is how code names its data;
-            // an indexed access at one gives the table's element width.
-            let mapped = |address: u64| {
-                address >= MIN_CONSTANT_ADDRESS
-                    && address
-                        .checked_add(1)
-                        .is_some_and(|end| program.contains_range(&(address..end)))
-            };
-            let references = &mut instruction.memory_references;
-            for (address, write, size) in indexed {
-                let kind = if write {
-                    ReferenceKind::Write
-                } else {
-                    ReferenceKind::Read
-                };
-                if mapped(address)
-                    && !references
-                        .iter()
-                        .any(|r| r.address == address && r.kind == kind)
-                {
-                    references.push(MemoryReference {
-                        address,
-                        kind,
-                        size: u8::try_from(size).unwrap_or(0),
-                    });
-                }
-            }
-            for address in constants {
-                if mapped(address) && !references.iter().any(|r| r.address == address) {
-                    references.push(MemoryReference {
-                        address,
-                        kind: ReferenceKind::Address,
-                        size: 0,
-                    });
-                }
-            }
-            if instruction.address != cursor {
-                return Err(Error::Protocol(
-                    "Kuna returned noncontiguous instructions for linear decoding".into(),
-                ));
-            }
-            cursor += instruction.bytes.len() as u64;
-            if instruction.bytes.iter().enumerate().any(|(offset, byte)| {
-                program.byte_at(instruction.address + offset as u64) != Some(*byte)
-            }) {
-                return Err(Error::Protocol(
-                    "Decoded bytes disagree with the loaded image".into(),
-                ));
-            }
-            decoded.push((instruction, flow));
+        let decoded = match std::sync::Arc::try_unwrap(window) {
+            Ok(window) => window.decoded,
+            Err(shared) => shared.decoded.clone(),
         }
+        .map_err(Error::Protocol)?;
         self.unbundle(engine, program, mode, decoded, cancel)
     }
 }
@@ -573,14 +536,49 @@ fn window_args(
     .collect()
 }
 
-/// Runs a decoding window: background work (bounded to two seconds) once
-/// the session verified its input, else foreground.
+/// A decoding window as analysis reads it: the engine's listing converted
+/// to instructions and their flow. Conversion reads only the program's
+/// fixed facts (architecture, layout, regions, mapped bytes), so it runs
+/// wherever the window is fetched, ahead of the job that reads it.
+#[derive(Clone)]
+pub(crate) struct Window {
+    notes: Vec<String>,
+    /// Where and why the engine stopped early.
+    error: Option<(u64, String)>,
+    truncated: bool,
+    /// The instructions, or why the listing could not be read.
+    decoded: std::result::Result<Vec<(Instruction, flow::Flow)>, String>,
+}
+impl Window {
+    /// About how much memory the window holds.
+    fn size(&self) -> usize {
+        self.decoded.as_ref().map_or(0, |decoded| {
+            decoded
+                .iter()
+                .map(|(instruction, _)| {
+                    std::mem::size_of::<(Instruction, flow::Flow)>()
+                        + instruction.bytes.len()
+                        + instruction.mnemonic.len()
+                        + instruction.operands.len()
+                        + instruction.memory_references.len()
+                            * std::mem::size_of::<MemoryReference>()
+                })
+                .sum()
+        })
+    }
+}
+
+/// Runs a decoding window and converts it for `program` (or its facts):
+/// background work (bounded to two seconds) once the session verified its
+/// input, else foreground. Returns the window and its size in memory.
 fn run_window(
     executable: &Path,
     args: &[&OsStr],
     cancel: &Cancellation,
     verified: bool,
-) -> Result<(wire::Disassembly, usize)> {
+    program: &Program,
+    requested: &Range<u64>,
+) -> Result<(std::sync::Arc<Window>, usize)> {
     let output = process::run_output_with_priority(
         executable,
         args,
@@ -588,8 +586,107 @@ fn run_window(
         Duration::from_secs(if verified { 2 } else { 120 }),
         verified,
     )?;
-    let size = output.stdout.len();
-    Ok((decode_listing(output)?, size))
+    let window = convert_window(decode_listing(output)?, program, requested.clone());
+    let size = window.size();
+    Ok((std::sync::Arc::new(window), size))
+}
+
+/// The instructions of one linear decode from `requested.start`, as far as
+/// the engine went.
+fn convert_window(listing: wire::Disassembly, program: &Program, requested: Range<u64>) -> Window {
+    let mut window = Window {
+        notes: listing.notes,
+        error: listing.error.map(|error| (error.address, error.message)),
+        truncated: listing.truncated,
+        decoded: Ok(Vec::new()),
+    };
+    window.decoded = convert_instructions(listing.instructions, program, requested).map_err(
+        |error| match error {
+            Error::Protocol(message) => message,
+            other => other.to_string(),
+        },
+    );
+    window
+}
+
+fn convert_instructions(
+    instructions: Vec<wire::Instruction>,
+    program: &Program,
+    requested: Range<u64>,
+) -> Result<Vec<(Instruction, flow::Flow)>> {
+    let mut decoded = Vec::with_capacity(instructions.len());
+    let mut cursor = requested.start;
+    // Absolute code: a raw image, or an object Kirin laid out.
+    let raw = program.raw_image.is_some() || program.relocatable;
+    let mut propagator = crate::constprop::Propagator::new(program.layout.big_endian);
+    let memory = memory_reader(program);
+    for instruction in instructions {
+        let resolved = propagator.step(&instruction, &memory);
+        let (indexed, constants) = if raw {
+            (
+                instruction.indexed_accesses(),
+                instruction.constant_addresses(),
+            )
+        } else {
+            (vec![], vec![])
+        };
+        let (mut instruction, mut flow) =
+            convert(instruction, &program.architecture, requested.clone())?;
+        resolve_computed(program, &mut instruction, &mut flow, resolved);
+        // Without object metadata or position-independent code (or with
+        // an object's relocations applied), an immediate inside the
+        // mapped image is how code names its data;
+        // an indexed access at one gives the table's element width.
+        let mapped = |address: u64| {
+            address >= MIN_CONSTANT_ADDRESS
+                && address
+                    .checked_add(1)
+                    .is_some_and(|end| program.contains_range(&(address..end)))
+        };
+        let references = &mut instruction.memory_references;
+        for (address, write, size) in indexed {
+            let kind = if write {
+                ReferenceKind::Write
+            } else {
+                ReferenceKind::Read
+            };
+            if mapped(address)
+                && !references
+                    .iter()
+                    .any(|r| r.address == address && r.kind == kind)
+            {
+                references.push(MemoryReference {
+                    address,
+                    kind,
+                    size: u8::try_from(size).unwrap_or(0),
+                });
+            }
+        }
+        for address in constants {
+            if mapped(address) && !references.iter().any(|r| r.address == address) {
+                references.push(MemoryReference {
+                    address,
+                    kind: ReferenceKind::Address,
+                    size: 0,
+                });
+            }
+        }
+        if instruction.address != cursor {
+            return Err(Error::Protocol(
+                "Kuna returned noncontiguous instructions for linear decoding".into(),
+            ));
+        }
+        cursor += instruction.bytes.len() as u64;
+        if instruction.bytes.iter().enumerate().any(|(offset, byte)| {
+            program.byte_at(instruction.address + offset as u64) != Some(*byte)
+        }) {
+            return Err(Error::Protocol(
+                "Decoded bytes disagree with the loaded image".into(),
+            ));
+        }
+        decoded.push((instruction, flow));
+    }
+    Ok(decoded)
 }
 
 /// Instruction sets whose branches have delay slots: p-code lifts the
@@ -1586,9 +1683,66 @@ pub struct DecodeSession {
     ahead: std::sync::Arc<Ahead>,
 }
 
+/// Starts threads fetching `ahead`'s queue until as many run as background
+/// engines may. Each calls this again after every window, so a count that
+/// grows (once a first engine's memory is measured) is used at once.
+/// Workers stop under the queue's lock, so one that found it empty has
+/// counted itself out before a new queue is set.
+fn fetch_ahead(ahead: &std::sync::Arc<Ahead>, executable: &Path, cancel: &Cancellation) {
+    use std::sync::atomic::Ordering;
+    let spawn = {
+        let queue = ahead.queue.lock().unwrap();
+        let running = ahead.threads.load(Ordering::SeqCst);
+        let spawn = process::background_parallelism()
+            .saturating_sub(running)
+            .min(queue.len());
+        ahead.threads.fetch_add(spawn, Ordering::SeqCst);
+        spawn
+    };
+    for _ in 0..spawn {
+        let ahead = ahead.clone();
+        let executable = executable.to_owned();
+        let cancel = cancel.clone();
+        std::thread::spawn(move || {
+            process::yield_thread_to_foreground();
+            loop {
+                let next = {
+                    let mut queue = ahead.queue.lock().unwrap();
+                    let next = if cancel.is_cancelled() {
+                        None
+                    } else {
+                        queue.pop_front()
+                    };
+                    if next.is_none() {
+                        ahead.threads.fetch_sub(1, Ordering::SeqCst);
+                    }
+                    next
+                };
+                let Some((key, args, window, facts)) = next else {
+                    break;
+                };
+                let args: Vec<&OsStr> = args.iter().map(OsString::as_os_str).collect();
+                windows::prefetch(key, &cancel, || {
+                    run_window(&executable, &args, &cancel, true, &facts, &window)
+                });
+                fetch_ahead(&ahead, &executable, &cancel);
+            }
+        });
+    }
+}
+
+/// A window to fetch ahead: its key, engine arguments, range, and the
+/// facts its conversion reads.
+type Prefetch = (
+    windows::Key,
+    Vec<OsString>,
+    Range<u64>,
+    std::sync::Arc<Program>,
+);
+
 #[derive(Default)]
 struct Ahead {
-    queue: std::sync::Mutex<std::collections::VecDeque<(windows::Key, Vec<OsString>)>>,
+    queue: std::sync::Mutex<std::collections::VecDeque<Prefetch>>,
     threads: std::sync::atomic::AtomicUsize,
 }
 
@@ -1782,6 +1936,13 @@ impl DecodeSession {
     /// image function extents may shrink to their reachable code. Returns
     /// the notes, and where a raw image's gap crawl ran out of budget: the
     /// rest of that gap is for another job.
+    /// Moves the background engine count by what fetching saw since the
+    /// last call: once per batch.
+    pub fn adjust_engines(&self) {
+        let (analysis_waited, windows_waited) = windows::signals();
+        process::adjust_background(analysis_waited, windows_waited);
+    }
+
     pub fn decode_functions(
         &self,
         program: &mut Program,
@@ -1815,12 +1976,11 @@ impl DecodeSession {
         if program.image != self.image || jobs.is_empty() {
             return;
         }
-        // The last batch shows whether more engines would help.
-        let (analysis_waited, windows_waited) = windows::signals();
-        process::adjust_background(analysis_waited, windows_waited);
         let Ok(engine) = crate::container::decode_input(&self.source, program, cancel) else {
             return;
         };
+        // Prefetch threads convert what they fetch, reading these facts.
+        let facts = std::sync::Arc::new(program.facts());
         let windows: std::collections::VecDeque<_> = jobs
             .iter()
             .filter(|job| {
@@ -1839,58 +1999,23 @@ impl DecodeSession {
                     job.clone()
                 };
                 let isa = crate::isa::at(program, job.start);
-                let args = window_args(&engine, program, window, isa.as_deref());
+                let engine = engine.window(&window, cancel).ok()?;
+                let args = window_args(&engine, program, window.clone(), isa.as_deref());
                 let borrowed: Vec<&OsStr> = args.iter().map(OsString::as_os_str).collect();
                 let key = windows::key(&self.kuna.executable, &engine.path, &borrowed)?;
-                Some((key, args))
+                Some((key, args, window, facts.clone()))
             })
             .collect();
-        use std::sync::atomic::Ordering;
         windows::keep_predicted(
             &windows
                 .iter()
-                .map(|(key, _)| key.clone())
+                .map(|(key, ..)| key.clone())
                 .collect::<Vec<_>>(),
         );
-        // Workers stop under the queue's lock, so one that found it empty
-        // has counted itself out before this refills it.
-        let spawn = {
-            let mut queue = self.ahead.queue.lock().unwrap();
-            *queue = windows;
-            let running = self.ahead.threads.load(Ordering::SeqCst);
-            let spawn = process::background_parallelism().saturating_sub(running);
-            self.ahead.threads.fetch_add(spawn, Ordering::SeqCst);
-            spawn
-        };
-        for _ in 0..spawn {
-            let ahead = self.ahead.clone();
-            let executable = self.kuna.executable.clone();
-            let cancel = cancel.clone();
-            std::thread::spawn(move || {
-                process::yield_thread_to_foreground();
-                loop {
-                    let next = {
-                        let mut queue = ahead.queue.lock().unwrap();
-                        let next = if cancel.is_cancelled() {
-                            None
-                        } else {
-                            queue.pop_front()
-                        };
-                        if next.is_none() {
-                            ahead.threads.fetch_sub(1, Ordering::SeqCst);
-                        }
-                        next
-                    };
-                    let Some((key, args)) = next else {
-                        break;
-                    };
-                    let args: Vec<&OsStr> = args.iter().map(OsString::as_os_str).collect();
-                    windows::prefetch(key, &cancel, || {
-                        run_window(&executable, &args, &cancel, true)
-                    });
-                }
-            });
+        {
+            *self.ahead.queue.lock().unwrap() = windows;
         }
+        fetch_ahead(&self.ahead, &self.kuna.executable, cancel);
     }
     /// Decode by control flow from `range.start`, a seed outside every
     /// function, up to `range.end`. Its code belongs to no function; calls
@@ -2171,7 +2296,8 @@ mod tests {
 /// in parallel (`DecodeSession::prefetch`) and wait here until a job reads
 /// them; a window already being fetched is waited for, never run twice.
 mod windows {
-    use crate::{Result, wire::Disassembly};
+    use crate::Result;
+    type Disassembly = std::sync::Arc<super::Window>;
     use std::{
         collections::VecDeque,
         ffi::{OsStr, OsString},
@@ -2183,13 +2309,13 @@ mod windows {
         time::{Duration, Instant, SystemTime},
     };
 
-    /// The most output kept, by the size of the engine's JSON: a 64 KiB
-    /// window of x86-64 code prints up to ~50 MB, and several wait at once
-    /// while their jobs are fetched ahead.
+    /// The most decoded windows kept, by their size in memory: a 64 KiB
+    /// window of x86-64 code holds about 4 MB, and many wait at once while
+    /// their jobs are fetched ahead.
     const CAPACITY: usize = 384 << 20;
     /// Larger windows are handed to the job that reads them, not kept for
     /// another: they are fetched ahead, and read once.
-    const KEPT: usize = 4 << 20;
+    const KEPT: usize = 512 << 10;
     /// A window fetched ahead that no job read in this long was mispredicted.
     const UNREAD: Duration = Duration::from_secs(30);
 

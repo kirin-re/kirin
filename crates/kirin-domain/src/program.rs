@@ -1098,6 +1098,36 @@ impl Program {
         let index = self.data.partition_point(|d| d.address < address);
         self.data.get(index).filter(|d| d.address == address)
     }
+    /// The loader's reading without any analysis: identity, architecture,
+    /// layout, regions and mapped bytes (shared, not copied), with no
+    /// functions, instructions, data or evidence. What reading bytes at
+    /// addresses needs, cheap enough to hand to another thread.
+    pub fn facts(&self) -> Program {
+        Program {
+            raw_image: self.raw_image.clone(),
+            member: self.member.clone(),
+            image: self.image.clone(),
+            name: self.name.clone(),
+            address_space: self.address_space.clone(),
+            architecture: self.architecture.clone(),
+            layout: self.layout,
+            revision: self.revision,
+            analysis_exclusions: self.analysis_exclusions.clone(),
+            regions: self.regions.clone(),
+            overlays: Vec::new(),
+            memory: self.memory.clone(),
+            evidence: Default::default(),
+            linkage: Default::default(),
+            functions: Default::default(),
+            instructions: Vec::new(),
+            data: Vec::new(),
+            types: Default::default(),
+            debug: Default::default(),
+            seeds: Default::default(),
+            labels: Default::default(),
+            relocatable: self.relocatable,
+        }
+    }
     /// The bytes of `range`, as [`Program::read`] returns them, borrowed
     /// when one memory block stores all of them.
     pub fn bytes(&self, range: Range<u64>) -> Option<std::borrow::Cow<'_, [u8]>> {
