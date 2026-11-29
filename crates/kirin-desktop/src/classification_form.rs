@@ -81,19 +81,21 @@ pub fn apply_to_selection(
         return;
     };
     let address = context.address();
-    let flow_from = (kind == Some(Classification::Code)
+    // Disassembling at a cursor on unclassified bytes follows the flow from
+    // there, and automatic analysis grows from it: a seed. A selection is
+    // disassembled linearly, as selected.
+    if kind == Some(Classification::Code)
         && !context.selection.is_range()
-        && kirin_application::cursor::item_at(&context.program, address).is_none())
-    .then_some(address);
-    let ranges = match flow_from {
-        Some(_) => vec![],
-        None => match target_ranges(&context, kind) {
-            Ok(ranges) => ranges,
-            Err(error) => {
-                crate::alerts::toast(window, crate::alerts::Tone::Error, error, cx);
-                return;
-            }
-        },
+        && kirin_application::cursor::item_at(&context.program, address).is_none()
+    {
+        return seed(context, document, None, window, cx);
+    }
+    let ranges = match target_ranges(&context, kind) {
+        Ok(ranges) => ranges,
+        Err(error) => {
+            crate::alerts::toast(window, crate::alerts::Tone::Error, error, cx);
+            return;
+        }
     };
     if kind.is_none() && !has_override(&context, &ranges, cx) {
         crate::alerts::toast(
@@ -126,7 +128,6 @@ pub fn apply_to_selection(
         kind,
         source,
         ranges,
-        flow_from,
     };
     if replaced == 0 {
         return edit.commit(window, cx);
@@ -155,7 +156,6 @@ struct Edit {
     kind: Option<Classification>,
     source: Option<std::path::PathBuf>,
     ranges: Vec<Range<u64>>,
-    flow_from: Option<u64>,
 }
 impl Edit {
     fn commit(self, window: &mut Window, cx: &mut App) {
@@ -170,23 +170,11 @@ impl Edit {
             kind,
             source,
             ranges,
-            flow_from,
         } = self;
         let program = context.program.clone();
-        let work = cx.background_executor().spawn(async move {
-            let ranges = match flow_from {
-                Some(start) => kirin_application::classification::reachable_code(
-                    source
-                        .as_deref()
-                        .ok_or("Disassembly requires the original binary")?,
-                    &program,
-                    start,
-                    false,
-                )?,
-                None => ranges,
-            };
-            apply(&document, &program, source.as_deref(), &ranges, kind)
-        });
+        let work = cx
+            .background_executor()
+            .spawn(async move { apply(&document, &program, source.as_deref(), &ranges, kind) });
         window
             .spawn(cx, async move |cx| {
                 let result = work.await;
@@ -198,6 +186,38 @@ impl Edit {
             })
             .detach();
     }
+}
+
+/// Starts automatic analysis at the cursor, in `isa` when the user chose
+/// one (ARM images). Analysis follows the flow from there, adds functions
+/// at its calls and crawls on, as from an entry point.
+pub fn seed(
+    context: ProgramContext,
+    document: Arc<Knowledge>,
+    isa: Option<String>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let image = context.program.image.clone();
+    let address = context.address();
+    panel_hub::hub(cx).update(cx, |hub, cx| {
+        hub.knowledge.get_mut(&image).unwrap().busy = true;
+        cx.notify();
+    });
+    let program = context.program;
+    let work = cx
+        .background_executor()
+        .spawn(async move { document.add_seed(document.revision(), &program, address, isa) });
+    window
+        .spawn(cx, async move |cx| {
+            let result = work.await;
+            let _ = cx.update(|window, cx| {
+                if let Some(error) = knowledge_ui::finish(&image, result, false, cx) {
+                    crate::alerts::toast(window, crate::alerts::Tone::Error, error, cx);
+                }
+            });
+        })
+        .detach();
 }
 
 /// Defines data of a preset type at the selection.

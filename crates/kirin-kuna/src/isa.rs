@@ -117,7 +117,7 @@ mod tests {
             target: program.architecture.clone(),
             isa: Some("arm".into()),
             base: 0x1000,
-            entry: 0x1000,
+            entry: Some(0x1000),
             block_name: "image".into(),
             writable: false,
             source_identity: String::new(),

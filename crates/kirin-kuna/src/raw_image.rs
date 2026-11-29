@@ -37,6 +37,7 @@ pub(crate) fn inspect(
     };
     Ok((
         Program {
+            seeds: Default::default(),
             types: Default::default(),
             debug: Default::default(),
             raw_image: Some(raw.clone()),
@@ -81,6 +82,33 @@ pub(crate) fn inspect(
         },
         raw.entry,
     ))
+    .map(|(mut program, entry)| {
+        // The entry is the only function known before analysis grows from
+        // it; without one, the image opens unanalysed.
+        let opens_at = entry
+            .or_else(|| {
+                program
+                    .regions
+                    .iter()
+                    .find(|r| r.executable)
+                    .map(|r| r.start)
+            })
+            .or_else(|| program.regions.iter().map(|r| r.start).min())
+            .unwrap_or(raw.base);
+        if let Some(entry) = entry
+            && let Some(end) = program.mapped_end(entry, true)
+        {
+            program.functions.push(kirin_domain::program::Function {
+                name: "entry".into(),
+                start: entry,
+                end,
+                blocks: vec![],
+                isa: raw.isa.clone(),
+                noreturn: false,
+            });
+        }
+        (program, opens_at)
+    })
 }
 
 /// Byte backing for each region: a window into the source, zero beyond its
@@ -175,7 +203,7 @@ mod tests {
             target: "x86:LE:64:default:gcc".into(),
             isa: None,
             base: 0x8000,
-            entry: 0x8000,
+            entry: Some(0x8000),
             block_name: "code".into(),
             writable: false,
             source_identity: format!("sha256:{:x}", Sha256::digest(bytes)),
@@ -233,7 +261,7 @@ mod tests {
             target: "x86:LE:64:default:gcc".into(),
             isa: None,
             base: 0x8000,
-            entry: 0x8000,
+            entry: Some(0x8000),
             block_name: "code".into(),
             writable: false,
             source_identity: format!("sha256:{:x}", Sha256::digest(primary)),

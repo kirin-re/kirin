@@ -259,9 +259,21 @@ impl Kuna {
         let source = source::open(&input, cancel)?;
         let (mut program, entry, layout) = match raw {
             Some(raw) => {
+                // A raw image runs no engine discovery or decoding when it
+                // opens: automatic analysis grows in the background from its
+                // entry, if it has one, and from where the user disassembles.
                 let (program, entry) =
                     raw_image::inspect(&input, &source.bytes, &source.identity, raw)?;
-                (program, entry, None)
+                program
+                    .listing()
+                    .map_err(|error| Error::Protocol(error.into()))?;
+                return Ok(Analysis {
+                    program,
+                    input,
+                    entry,
+                    engine_version,
+                    notes: vec![],
+                });
             }
             None => load_object(&input, &source, member)?,
         };

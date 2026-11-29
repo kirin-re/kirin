@@ -10,6 +10,7 @@ mod language;
 pub mod local_comments;
 pub mod locals;
 mod memory;
+mod seeds;
 pub mod signatures;
 pub mod types;
 pub use classification::{Classification, ClassifiedRange};

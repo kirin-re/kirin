@@ -30,6 +30,8 @@ struct Queue {
     crawled: BTreeSet<u64>,
     /// Decoded functions queued again so a crawl goes on past them.
     recrawl: BTreeSet<u64>,
+    /// The project has seeds the baseline has not grown from yet.
+    unseeded: bool,
     paused: bool,
     stopped: bool,
 }
@@ -123,12 +125,22 @@ impl BackgroundAnalysis {
             q.ranges = ranges.to_vec();
         }
     }
+    /// Notes whether the project has seeds the baseline lacks, which wakes
+    /// an idle analysis to grow from them.
+    pub fn reconcile_seeds(&self, unseeded: bool) {
+        let mut q = self.queue.lock().unwrap();
+        if unseeded && !q.unseeded {
+            q.stopped = false;
+        }
+        q.unseeded = unseeded;
+    }
     pub fn stop(&self) {
         self.queue.lock().unwrap().stopped = true;
     }
     pub fn idle(&self) -> bool {
         let q = self.queue.lock().unwrap();
-        q.initialized && ((q.pending.is_empty() && q.in_flight.is_empty()) || q.stopped)
+        q.initialized
+            && ((q.pending.is_empty() && q.in_flight.is_empty() && !q.unseeded) || q.stopped)
     }
     fn take(&self) -> Option<u64> {
         let mut q = self.queue.lock().unwrap();
@@ -149,12 +161,16 @@ impl BackgroundAnalysis {
         q.in_flight.insert(next);
         Some(next)
     }
-    /// Maximum sixteen jobs or 250ms per batch; each job is bounded to two seconds.
+    /// Maximum sixteen jobs or 250ms per batch; each job is bounded to two
+    /// seconds. `seeds` are the project's: those the baseline has not grown
+    /// from become function starts first. The caller rebuilds a baseline
+    /// grown from a seed the project no longer has.
     pub fn run_batch(
         &self,
         source: &Path,
         baseline: &Program,
         ranges: &[ClassifiedRange],
+        seeds: &std::collections::BTreeMap<u64, Option<String>>,
     ) -> Result<Batch, String> {
         self.reconcile_assertions(ranges);
         {
@@ -188,6 +204,29 @@ impl BackgroundAnalysis {
         let mut program = baseline.clone();
         let mut attempted = Vec::new();
         let mut notes = Vec::new();
+        if program.seeds != *seeds {
+            let mut queued = Vec::new();
+            for (address, isa) in seeds {
+                if program.seeds.get(address) != Some(isa) {
+                    queued.extend(super::seed_function(&mut program, *address, isa.as_deref()));
+                }
+            }
+            program.seeds = seeds.clone();
+            program.revision += 1;
+            let mut q = self.queue.lock().unwrap();
+            q.total += queued.len();
+            q.priority = queued.first().copied().or(q.priority);
+            q.priority_streak = 0;
+            q.stopped = false;
+            for address in queued {
+                if !q.excluded.contains(&address) {
+                    q.attempted.remove(&address);
+                    q.failed.remove(&address);
+                    q.pending.insert(address);
+                }
+            }
+            q.unseeded = false;
+        }
         {
             let mut q = self.queue.lock().unwrap();
             if baseline.instructions.len() >= q.instruction_budget && !q.pending.is_empty() {

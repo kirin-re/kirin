@@ -6,7 +6,11 @@ pub struct RawImage {
     pub target: String,
     pub isa: Option<String>,
     pub base: u64,
-    pub entry: u64,
+    /// Where execution starts, if the user knows: the first place automatic
+    /// analysis grows from. Absent, the image opens unanalysed until the user
+    /// disassembles somewhere.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry: Option<u64>,
     pub block_name: String,
     pub writable: bool,
     pub source_identity: String,
@@ -353,12 +357,16 @@ impl RawImage {
         if spans.windows(2).any(|pair| pair[1].0 < pair[0].1) {
             return Err("Memory regions must not overlap");
         }
-        if !spans.iter().any(|(start, _, executable, loaded)| {
-            *executable && *start <= self.entry && self.entry < *loaded
-        }) {
+        let Some(entry) = self.entry else {
+            return Ok(());
+        };
+        if !spans
+            .iter()
+            .any(|(start, _, executable, loaded)| *executable && *start <= entry && entry < *loaded)
+        {
             return Err("Entry point must be in an executable region with bytes from the file");
         }
-        if !self.entry.is_multiple_of(alignment) {
+        if !entry.is_multiple_of(alignment) {
             return Err("Entry point is not aligned for the selected instruction set");
         }
         Ok(())
@@ -385,7 +393,7 @@ mod tests {
             target: "x86:LE:64:default:gcc".into(),
             isa: None,
             base: 0x1000,
-            entry: 0x1000,
+            entry: Some(0x1000),
             block_name: "code".into(),
             writable: false,
             source_identity: "sha256:own".into(),
@@ -430,7 +438,7 @@ mod tests {
             target: "x86:LE:64:default:gcc".into(),
             isa: None,
             base: 0x8000,
-            entry: 0x8000,
+            entry: Some(0x8000),
             block_name: "ROM".into(),
             writable: true,
             source_identity: String::new(),
@@ -476,10 +484,13 @@ mod tests {
         assert!(raw.validate(0x40).is_err());
         // The entry needs code from the file.
         raw.regions[1].initialized = Some(0);
-        raw.entry = 0x2000_0000;
+        raw.entry = Some(0x2000_0000);
         assert!(raw.validate(0x40).is_err());
-        raw.entry = 0x1_0000;
+        raw.entry = Some(0x1_0000);
         assert!(raw.validate(0x40).is_err(), "mirror is not executable");
+        // Without an entry, nothing needs to be code.
+        raw.entry = None;
+        assert!(raw.validate(0x40).is_ok());
     }
     #[test]
     fn validates_address_width_extent_and_instruction_alignment() {
@@ -487,7 +498,7 @@ mod tests {
             target: "x86:LE:32:default:gcc".into(),
             isa: None,
             base: 0xfffffff0,
-            entry: 0xfffffff0,
+            entry: Some(0xfffffff0),
             block_name: "ROM".into(),
             writable: false,
             source_identity: String::new(),
@@ -497,18 +508,18 @@ mod tests {
         assert!(raw.validate(17).is_err());
         assert!(raw.validate(0).is_err());
         raw.base = 0x4000;
-        raw.entry = 0x4010;
+        raw.entry = Some(0x4010);
         assert!(raw.validate(16).is_err());
-        raw.entry = 0x4001;
+        raw.entry = Some(0x4001);
         raw.target = "ARM:LE:32:v8:default".into();
         raw.isa = Some("thumb".into());
         assert!(raw.validate(16).is_err());
-        raw.entry = 0x4002;
+        raw.entry = Some(0x4002);
         assert!(raw.validate(16).is_ok());
         raw.target = "x86:LE:64:default:gcc".into();
         raw.isa = None;
         raw.base = u64::MAX;
-        raw.entry = u64::MAX;
+        raw.entry = Some(u64::MAX);
         assert!(raw.validate(1).is_err());
     }
     #[test]
@@ -525,7 +536,7 @@ mod tests {
             target: "ARM:LE:32:v8:default".into(),
             isa: Some("thumb".into()),
             base: 0,
-            entry: 0,
+            entry: Some(0),
             block_name: "image".into(),
             writable: false,
             source_identity: String::new(),
@@ -543,7 +554,7 @@ mod tests {
             target: "6502:LE:16:default:default".into(),
             isa: None,
             base: 0xff00,
-            entry: 0xff00,
+            entry: Some(0xff00),
             block_name: "ROM".into(),
             writable: false,
             source_identity: String::new(),

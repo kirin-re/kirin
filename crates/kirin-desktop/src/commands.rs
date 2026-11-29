@@ -132,6 +132,26 @@ impl Workspace {
                 return Some("Disassembly requires an open source binary".into());
             }
         }
+        if matches!(id, "kirin.disassemble-arm" | "kirin.disassemble-thumb") {
+            let hub = panel_hub::hub(cx).read(cx);
+            let panel = hub
+                .sources
+                .last_active
+                .get(&self.window_id)
+                .and_then(|id| hub.views.get(id))
+                .and_then(|view| view.upgrade());
+            let Some(panel) = panel else {
+                return Some("Open a program first".into());
+            };
+            let program = &panel.read(cx).view.program;
+            if !program
+                .raw_image
+                .as_ref()
+                .is_some_and(|raw| raw.isa.is_some())
+            {
+                return Some("Only ARM raw images choose an instruction set".into());
+            }
+        }
         if id == "kirin.retry-decoding" {
             let hub = panel_hub::hub(cx).read(cx);
             let panel = hub
@@ -305,6 +325,8 @@ impl Workspace {
             | "kirin.references"
             | "kirin.retry-decoding"
             | "kirin.disassemble"
+            | "kirin.disassemble-arm"
+            | "kirin.disassemble-thumb"
             | "kirin.define-data"
             | "kirin.define-cycle"
             | "kirin.define-cycle-back"
@@ -362,6 +384,22 @@ impl Workspace {
                                     crate::function_ui::open_edit(context, source, window, cx)
                                 }
                                 _ => crate::function_ui::delete(context, window, cx),
+                            }
+                            return;
+                        }
+                        if let Some(isa) = id.strip_prefix("kirin.disassemble-") {
+                            let context = panel.context_at(panel.view.selected_address(), cx);
+                            let image = context.program.image.clone();
+                            if let Some(document) = crate::knowledge_ui::snapshot(&image, cx)
+                                .filter(|_| crate::knowledge_ui::ready(&image, cx))
+                            {
+                                crate::classification_form::seed(
+                                    context,
+                                    document,
+                                    Some(isa.into()),
+                                    window,
+                                    cx,
+                                );
                             }
                             return;
                         }

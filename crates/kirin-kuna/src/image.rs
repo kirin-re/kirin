@@ -98,6 +98,7 @@ pub fn inspect_at(path: &Path, bytes: &Bytes, offset: u64) -> Result<(Program, u
     let evidence = crate::data_evidence::collect(&object, bytes, pointer_bytes);
     let linkage = crate::linkage::collect(&object);
     let program = Program {
+        seeds: Default::default(),
         types: Default::default(),
         debug: Default::default(),
         raw_image: None,
@@ -153,6 +154,7 @@ fn relocatable(
         .find(|region| region.executable)
         .map_or(crate::relocatable::BASE, |region| region.start);
     let program = Program {
+        seeds: Default::default(),
         types: Default::default(),
         debug: Default::default(),
         raw_image: None,

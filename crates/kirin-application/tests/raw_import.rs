@@ -35,7 +35,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
         target: "x86:LE:64:default:gcc".into(),
         isa: None,
         base: 0x4000,
-        entry: 0x4000,
+        entry: Some(0x4000),
         block_name: "ROM".into(),
         writable: false,
         source_identity: open::source_identity(&input).unwrap(),
@@ -108,7 +108,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
     assert_eq!(restored.program.raw_image.as_ref(), Some(&raw));
     let mut second = raw.clone();
     second.base = 0x8000;
-    second.entry = 0x8000;
+    second.entry = Some(0x8000);
     let other = OpenRequest::default()
         .run_raw(&reloaded.programs[0].source, &second)
         .unwrap();
@@ -179,4 +179,97 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
         .unwrap();
     assert_eq!(block.bytes.as_ref(), [0xb8, 7, 0, 0, 0, 0xc3]);
     project::discard(&again.knowledge);
+}
+
+/// A raw image without an entry opens unanalysed; a seed grows analysis
+/// through its calls, and an image with an entry grows from that.
+#[test]
+#[ignore = "requires the pinned Kuna executable"]
+fn raw_import_without_entry_grows_from_seeds() {
+    let Some(root) = std::env::var_os("KIRIN_RAW_TEST_ROOT") else {
+        let root = std::env::temp_dir().join(format!("kirin-raw-seed-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let result = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "raw_import_without_entry_grows_from_seeds",
+                "--ignored",
+                "--nocapture",
+            ])
+            .env("KIRIN_RAW_TEST_ROOT", &root)
+            .env("XDG_DATA_HOME", root.join("data"))
+            .env("XDG_STATE_HOME", root.join("state"))
+            .env("XDG_CACHE_HOME", root.join("cache"))
+            .status()
+            .unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+        assert!(result.success());
+        return;
+    };
+    use kirin_application::decode::background::BackgroundAnalysis;
+    let input = std::path::PathBuf::from(root).join("firmware.bin");
+    // 0x4000: call 0x400c; ret. 0x4006: six bytes of data. 0x400c: mov eax, 42; ret.
+    let mut bytes = vec![0xe8, 0x07, 0, 0, 0, 0xc3];
+    bytes.extend([0xff; 6]);
+    bytes.extend([0xb8, 42, 0, 0, 0, 0xc3]);
+    std::fs::write(&input, &bytes).unwrap();
+    let mut raw = RawImage {
+        target: "x86:LE:64:default:gcc".into(),
+        isa: None,
+        base: 0x4000,
+        entry: None,
+        block_name: "ROM".into(),
+        writable: false,
+        source_identity: open::source_identity(&input).unwrap(),
+        regions: vec![],
+    };
+    let opened = OpenRequest::default().run_raw(&input, &raw).unwrap();
+    assert!(opened.program.functions.is_empty());
+    assert!(opened.program.instructions.is_empty());
+    let grow = |program: kirin_domain::program::Program,
+                seeds: &std::collections::BTreeMap<u64, Option<String>>| {
+        let analysis = BackgroundAnalysis::default();
+        let mut program = std::sync::Arc::new(program);
+        let started = std::time::Instant::now();
+        loop {
+            analysis.reconcile_seeds(program.seeds != *seeds);
+            if analysis.idle() {
+                break;
+            }
+            program = analysis
+                .run_batch(&input, &program, &[], seeds)
+                .unwrap()
+                .view
+                .program;
+            assert!(started.elapsed() < std::time::Duration::from_secs(60));
+        }
+        program
+    };
+    // Nothing to grow from: nothing is decoded.
+    let idle = grow(opened.program.clone(), &Default::default());
+    assert!(idle.instructions.is_empty());
+    let seeds = [(0x4000, None)].into();
+    let grown = grow(opened.program, &seeds);
+    assert_eq!(grown.seeds, seeds);
+    let starts: Vec<u64> = grown.functions.iter().map(|f| f.start).collect();
+    assert_eq!(
+        starts,
+        [0x4000, 0x400c],
+        "the call target becomes a function"
+    );
+    assert!(grown.instructions.iter().any(|i| i.address == 0x400c));
+    assert!(!grown.instructions.iter().any(|i| i.address == 0x4006));
+    // Firmware based at zero grows through calls in its first page too.
+    let mut zero = raw.clone();
+    zero.base = 0;
+    let opened = OpenRequest::default().run_raw(&input, &zero).unwrap();
+    let grown = grow(opened.program, &[(0, None)].into());
+    let starts: Vec<u64> = grown.functions.iter().map(|f| f.start).collect();
+    assert_eq!(starts, [0, 0xc]);
+    // An entry is where analysis starts on its own.
+    raw.entry = Some(0x4000);
+    let opened = OpenRequest::default().run_raw(&input, &raw).unwrap();
+    assert_eq!(opened.program.functions[0].start, 0x4000);
+    let grown = grow(opened.program, &Default::default());
+    assert!(grown.instructions.iter().any(|i| i.address == 0x400c));
 }

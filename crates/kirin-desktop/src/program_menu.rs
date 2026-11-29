@@ -404,6 +404,14 @@ pub fn build(
     let overridden = crate::classification_form::has_override(&context, &targets, cx);
     let selected = context.selection.is_range();
     use kirin_application::knowledge::Classification;
+    // ARM raw images choose the mode analysis starts in, after Disassemble.
+    let modes = program
+        .raw_image
+        .as_ref()
+        .is_some_and(|raw| raw.isa.is_some())
+        && !selected;
+    let mode_context = context.clone();
+    let unreadable = source.is_none();
     for (label, kind, command, unavailable) in [
         (
             if selected {
@@ -450,6 +458,9 @@ pub fn build(
                     );
                 }),
         );
+        if modes && command == "kirin.disassemble" {
+            menu = seed_modes(menu, &mode_context, !ready || unreadable);
+        }
     }
     let define_context = context.clone();
     menu.submenu(
@@ -572,4 +583,38 @@ pub fn field_items(
         PopupMenuItem::new("Edit type…")
             .on_click(move |_, _, cx| crate::types_ui::open(context.clone(), Some(owner), cx)),
     )
+}
+
+/// "Disassemble as ARM" and "as Thumb": a seed in the chosen mode.
+fn seed_modes(
+    mut menu: PopupMenu,
+    context: &kirin_application::context::ProgramContext,
+    disabled: bool,
+) -> PopupMenu {
+    for (label, isa, command) in [
+        ("Disassemble as ARM", "arm", "kirin.disassemble-arm"),
+        ("Disassemble as Thumb", "thumb", "kirin.disassemble-thumb"),
+    ] {
+        let context = context.clone();
+        menu = menu.item(
+            PopupMenuItem::new(label)
+                .action(Box::new(crate::commands::InvokeCommand {
+                    id: command.into(),
+                }))
+                .disabled(disabled)
+                .on_click(move |_, window, cx| {
+                    let image = context.program.image.clone();
+                    if let Some(document) = crate::knowledge_ui::snapshot(&image, cx) {
+                        crate::classification_form::seed(
+                            context.clone(),
+                            document,
+                            Some(isa.into()),
+                            window,
+                            cx,
+                        );
+                    }
+                }),
+        );
+    }
+    menu
 }

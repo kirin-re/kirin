@@ -814,7 +814,7 @@ mod tests {
             target: "x86:LE:64:default".into(),
             isa: None,
             base: 0x8000,
-            entry: 0x8000,
+            entry: Some(0x8000),
             block_name: "ram".into(),
             writable: false,
             source_identity: raw.image.clone(),

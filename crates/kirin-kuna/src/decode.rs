@@ -823,8 +823,8 @@ struct Reach {
 }
 
 /// A raw image's function starts that only discovery's gap walk proposed:
-/// not the entry, no call or loaded address names them, no pointer in data
-/// holds them and no one named them. Discovery starts a function after each
+/// not the entry or a seed, no call or loaded address names them, no pointer
+/// in data holds them and no one named them. Discovery starts a function after each
 /// return it walks past, so blocks laid out after a function's return (cold
 /// paths, the rest of a predicated return) read as functions of their own.
 /// Flow falling or branching conditionally into one continues the
@@ -835,7 +835,13 @@ fn weak_starts(program: &Program, linear: &[(Instruction, flow::Flow)]) -> BTree
         return BTreeSet::new();
     };
     let arm = program.architecture.starts_with("ARM");
-    let mut strong: BTreeSet<u64> = [raw.entry & if arm { !1 } else { !0 }].into();
+    // The entry and the user's seeds are starts by definition.
+    let mut strong: BTreeSet<u64> = raw
+        .entry
+        .into_iter()
+        .chain(program.seeds.keys().copied())
+        .map(|start| start & if arm { !1 } else { !0 })
+        .collect();
     for instruction in program
         .instructions
         .iter()
@@ -1304,6 +1310,9 @@ fn descend(
                     isa.clone(),
                 ]
                 .into_iter()
+                // ARM instructions are word-aligned: an ARM function cannot
+                // start between words.
+                .filter(|mode| mode.as_deref() != Some("arm") || start.is_multiple_of(4))
                 .find(|mode| !fresh.contains(&(mode.clone(), start)))
             {
                 // Mixed images put ARM and Thumb functions side by side, and
@@ -1758,7 +1767,7 @@ mod tests {
             target: "x86:LE:64:default:gcc".into(),
             isa: None,
             base: 0x1000,
-            entry: 0x1000,
+            entry: Some(0x1000),
             block_name: "image".into(),
             writable: false,
             source_identity: String::new(),

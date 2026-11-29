@@ -16,7 +16,7 @@ pub const SUPPORTED_ENGINE_VERSION: &str = kirin_kuna::TESTED_VERSION;
 /// keeps being reloaded and saved again, so results from older analysis code
 /// would otherwise survive every later fix (bogus functions crawled into a
 /// string table did).
-pub const ANALYSIS_VERSION: u32 = 11;
+pub const ANALYSIS_VERSION: u32 = 12;
 
 #[derive(Serialize, Deserialize)]
 pub struct OpenedProgram {
@@ -86,29 +86,57 @@ impl OpenRequest {
                 .map_err(|e| e.to_string())?;
             return Ok(cached);
         }
+        let opened = self.fresh_raw(path, raw)?;
+        Ok(saved(opened))
+    }
+    fn fresh_raw(
+        &self,
+        path: &Path,
+        raw: &kirin_domain::raw_image::RawImage,
+    ) -> Result<OpenedProgram, String> {
         let mut result = kirin_kuna::Kuna::discover()
             .analyze_raw(path, raw, &self.cancellation)
             .map_err(|e| e.to_string())?;
         // Kuna's string inventory needs object metadata; scan raw bytes instead.
         result.program.evidence.strings = crate::data_analysis::scan_strings(&result.program);
         crate::data_analysis::infer(&mut result.program);
-        let mut opened = OpenedProgram {
+        self.opened(result)
+    }
+    fn opened(&self, result: kirin_kuna::Analysis) -> Result<OpenedProgram, String> {
+        if self.cancellation.is_cancelled() {
+            return Err("Analysis cancelled".into());
+        }
+        Ok(OpenedProgram {
             program: result.program,
             source: result.input,
             entry: result.entry,
             engine_version: result.engine_version,
             analysis_version: ANALYSIS_VERSION,
             notes: result.notes,
+        })
+    }
+    /// A fresh analysis of `program` from `source`, ignoring its cache: the
+    /// baseline left when the project drops a seed it grew from. It takes a
+    /// later revision than `program`, so it replaces the cache and every
+    /// published view. Must be executed on a worker.
+    pub fn reanalyze(&self, program: &Program, source: &Path) -> Result<OpenedProgram, String> {
+        let kuna = kirin_kuna::Kuna::discover();
+        let mut opened = match (&program.member, &program.raw_image) {
+            (Some(member), _) => self.derived(
+                kuna.analyze_member(source, &member.selector, &self.cancellation)
+                    .map_err(|e| e.to_string())?,
+            )?,
+            (None, Some(raw)) => self.fresh_raw(source, raw)?,
+            (None, None) => self.derived(
+                kuna.analyze_initial(source, &self.cancellation)
+                    .map_err(|e| e.to_string())?,
+            )?,
         };
-        if self.cancellation.is_cancelled() {
-            return Err("Analysis cancelled".into());
+        if opened.program.image != program.image {
+            return Err("The program's file changed; reopen it".into());
         }
-        if let Err(error) = save_cache(&opened) {
-            opened
-                .notes
-                .push(format!("Analysis cache could not be saved: {error}"));
-        }
-        Ok(opened)
+        opened.program.revision = opened.program.revision.max(program.revision + 1);
+        Ok(saved(opened))
     }
     /// The member `selector` of the static library at `path`, as it is
     /// imported: a thin archive's member is the file it names, imported as
@@ -158,29 +186,17 @@ impl OpenRequest {
             .archive_members(path, &self.cancellation)
             .map_err(|e| e.to_string())
     }
-    fn finish(&self, mut result: kirin_kuna::Analysis) -> Result<OpenedProgram, String> {
+    fn finish(&self, result: kirin_kuna::Analysis) -> Result<OpenedProgram, String> {
+        Ok(saved(self.derived(result)?))
+    }
+    /// The engine's analysis with Kirin's data inference and debug layer.
+    fn derived(&self, mut result: kirin_kuna::Analysis) -> Result<OpenedProgram, String> {
         crate::data_analysis::infer(&mut result.program);
         match crate::types::debug::layer(&result.program, &result.input) {
             Ok(debug) => result.program.debug = std::sync::Arc::new(debug),
             Err(error) => result.notes.push(error),
         }
-        let mut opened = OpenedProgram {
-            program: result.program,
-            source: result.input,
-            entry: result.entry,
-            engine_version: result.engine_version,
-            analysis_version: ANALYSIS_VERSION,
-            notes: result.notes,
-        };
-        if self.cancellation.is_cancelled() {
-            return Err("Analysis cancelled".into());
-        }
-        if let Err(error) = save_cache(&opened) {
-            opened
-                .notes
-                .push(format!("Analysis cache could not be saved: {error}"));
-        }
-        Ok(opened)
+        self.opened(result)
     }
     /// Must be executed on a worker; this never calls GUI code.
     pub fn run(&self, path: &Path) -> Result<OpenedProgram, String> {
@@ -268,6 +284,15 @@ pub(crate) fn cached_entry(image: &str) -> Option<u64> {
     serde_json::from_slice::<Entry>(&std::fs::read(cache_path(image).ok()?).ok()?)
         .ok()
         .map(|e| e.entry)
+}
+/// `opened`, cached (a failure is noted on it).
+fn saved(mut opened: OpenedProgram) -> OpenedProgram {
+    if let Err(error) = save_cache(&opened) {
+        opened
+            .notes
+            .push(format!("Analysis cache could not be saved: {error}"));
+    }
+    opened
 }
 pub fn save_cache(opened: &OpenedProgram) -> Result<(), String> {
     save_cache_at(&cache_path(&opened.program.image)?, opened)

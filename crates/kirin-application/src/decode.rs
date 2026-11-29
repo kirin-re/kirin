@@ -140,7 +140,9 @@ pub(crate) fn call_targets(program: &mut Program) -> CallTargets {
     };
     let raw = program.raw_image.is_some();
     for (target, isa) in targets {
-        if target < 0x1000
+        // A raw image's code may sit in its first page (firmware based at
+        // zero); elsewhere a call there is to an unresolved null.
+        if (target < 0x1000 && !raw)
             || !program
                 .regions
                 .iter()
@@ -218,6 +220,82 @@ pub(crate) fn call_targets(program: &mut Program) -> CallTargets {
     }
     result
 }
+/// Makes the user's seed at `start` a function start, as a call target
+/// becomes one: a function up to the next known start (or the end of its
+/// mapped memory), taken from an extent that holds it unless code was
+/// already decoded there. A chosen instruction set overrides evidence.
+/// Returns the functions to decode (again).
+pub(crate) fn seed_function(program: &mut Program, start: u64, isa: Option<&str>) -> Vec<u64> {
+    use kirin_domain::program::Function;
+    if !program
+        .regions
+        .iter()
+        .any(|r| r.executable && r.contains(start))
+    {
+        return vec![];
+    }
+    let index = program.functions.partition_point(|f| f.start < start);
+    if program
+        .functions
+        .get(index)
+        .is_some_and(|f| f.start == start)
+    {
+        let Some(isa) = isa else {
+            return vec![];
+        };
+        if program.functions[index].isa.as_deref() == Some(isa) {
+            return vec![];
+        }
+        program.functions[index].isa = None;
+        if set_mode(program, start, isa) {
+            program.revision += 1;
+            return vec![start];
+        }
+        return vec![];
+    }
+    let next = program.instructions.partition_point(|i| i.address <= start);
+    // Code already decoded here (or an instruction holding these bytes):
+    // the seed adds nothing analysis has not found.
+    if program.instructions[..next]
+        .last()
+        .is_some_and(|i| i.address <= start && start < i.address + i.bytes.len() as u64)
+    {
+        return vec![];
+    }
+    let containing = index
+        .checked_sub(1)
+        .filter(|i| start < program.functions[*i].end);
+    let end = match containing {
+        Some(i) => program.functions[i].end,
+        None => program
+            .functions
+            .get(index)
+            .map_or(u64::MAX, |f| f.start)
+            .min(program.mapped_end(start, true).unwrap_or(start)),
+    };
+    if end <= start {
+        return vec![];
+    }
+    let mut decode = vec![start];
+    if let Some(i) = containing {
+        program.functions[i].end = start;
+        program.functions[i].blocks.clear();
+        decode.push(program.functions[i].start);
+    }
+    program.functions.insert(
+        index,
+        Function {
+            name: format!("sub_{start:x}"),
+            start,
+            end,
+            blocks: vec![],
+            isa: isa.map(str::to_owned),
+            noreturn: false,
+        },
+    );
+    program.revision += 1;
+    decode
+}
 /// Raw-image functions that are really part of the function before them.
 /// Discovery starts a function after each return it walks past, so a block
 /// laid out after its function's return (a cold path, switch cases) reads
@@ -232,7 +310,11 @@ pub(crate) fn absorb_branch_targets(program: &mut Program) -> Vec<u64> {
     let Some(raw) = program.raw_image.as_ref() else {
         return vec![];
     };
-    let mut entries: std::collections::BTreeSet<u64> = [raw.entry].into();
+    let mut entries: std::collections::BTreeSet<u64> = raw
+        .entry
+        .into_iter()
+        .chain(program.seeds.keys().copied())
+        .collect();
     for instruction in &program.instructions {
         if instruction.reference_kind == ReferenceKind::Call
             && let Some(target) = instruction.target
@@ -465,6 +547,30 @@ mod tests {
     }
 
     #[test]
+    fn seeds_start_functions_in_gaps_and_inside_unreached_extents() {
+        let mut program = kirin_domain::program::sample();
+        program.instructions.clear();
+        for function in &mut program.functions {
+            function.blocks.clear();
+        }
+        let first = program.functions[0].clone();
+        let inner = first.start + 2;
+        // Inside an extent nothing decoded there: the extent is split.
+        assert_eq!(
+            seed_function(&mut program, inner, None),
+            [inner, first.start]
+        );
+        assert_eq!(program.functions[0].end, inner);
+        assert_eq!(program.functions[1].start, inner);
+        assert_eq!(program.functions[1].end, first.end);
+        // An existing start only changes its mode when one is chosen.
+        assert!(seed_function(&mut program, inner, None).is_empty());
+        assert_eq!(seed_function(&mut program, inner, Some("thumb")), [inner]);
+        assert_eq!(program.functions[1].isa.as_deref(), Some("thumb"));
+        // Outside executable memory: nothing.
+        assert!(seed_function(&mut program, 0x10, None).is_empty());
+    }
+    #[test]
     fn call_targets_split_engine_extents_and_switch_arm_modes() {
         use kirin_domain::program::{Function, ReferenceKind};
         let mut program = kirin_domain::program::sample();
@@ -473,7 +579,7 @@ mod tests {
             target: program.architecture.clone(),
             isa: Some("arm".into()),
             base: 0x1000,
-            entry: 0x1000,
+            entry: Some(0x1000),
             block_name: "image".into(),
             writable: false,
             source_identity: String::new(),

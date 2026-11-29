@@ -422,7 +422,7 @@ fn raw_images_decode_decompile_and_keep_interpretations_separate() {
             target: presets[target].0.into(),
             isa: presets[target].1.map(str::to_owned),
             base: 0x4000,
-            entry: 0x4000,
+            entry: Some(0x4000),
             block_name: "ROM".into(),
             writable: false,
             source_identity: Kuna::image_identity(&input).unwrap(),
@@ -431,7 +431,8 @@ fn raw_images_decode_decompile_and_keep_interpretations_separate() {
         let mut analysis = engine.analyze_raw(&input, &raw, &cancel).unwrap();
         assert_eq!(analysis.program.memory[0].bytes.as_ref(), bytes.as_slice());
         assert_eq!(analysis.program.functions[0].start, 0x4000);
-        assert_eq!(analysis.program.instructions[0].address, 0x4000);
+        // Opening decodes nothing: analysis grows from the entry later.
+        assert!(analysis.program.instructions.is_empty());
         let code = engine
             .decompile(&input, &analysis.program, 0x4000, &cancel)
             .unwrap();
@@ -448,10 +449,10 @@ fn raw_images_decode_decompile_and_keep_interpretations_separate() {
         assert_eq!(analysis.program.instructions[0].address, 0x4000);
         let mut moved = raw.clone();
         moved.base = 0x8000;
-        moved.entry = 0x8000;
+        moved.entry = Some(0x8000);
         let other = engine.analyze_raw(&input, &moved, &cancel).unwrap();
         assert_ne!(other.program.image, analysis.program.image);
-        assert_eq!(other.program.instructions[0].address, 0x8000);
+        assert_eq!(other.program.functions[0].start, 0x8000);
         std::fs::write(&input, vec![0; bytes.len()]).unwrap();
         assert!(
             engine
@@ -471,7 +472,7 @@ fn raw_import_keeps_bytes_when_entry_is_not_decodable() {
         target: "x86:LE:64:default:gcc".into(),
         isa: None,
         base: 0x4000,
-        entry: 0x4000,
+        entry: Some(0x4000),
         block_name: "ROM".into(),
         writable: false,
         source_identity: Kuna::image_identity(input.path()).unwrap(),
@@ -482,7 +483,6 @@ fn raw_import_keeps_bytes_when_entry_is_not_decodable() {
         .unwrap();
     assert_eq!(analysis.program.memory[0].bytes.as_ref(), [0x0f]);
     assert!(analysis.program.instructions.is_empty());
-    assert!(!analysis.notes.is_empty());
 }
 
 /// User types reach the engine as declarations it accepts, and a prototype or

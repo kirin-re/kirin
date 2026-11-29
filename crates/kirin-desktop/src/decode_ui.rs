@@ -13,7 +13,18 @@ pub struct State {
     pub analysis: BackgroundAnalysis,
     running: bool,
     source: Option<PathBuf>,
+    /// The baseline grew from a seed the project no longer has (an undone
+    /// disassembly): a fresh analysis is replacing it.
+    resetting: bool,
 }
+/// Whether `baseline` grew from a seed `seeds` lacks, so it must be rebuilt.
+fn outgrown(baseline: &kirin_domain::program::Program, seeds: &Seeds) -> bool {
+    baseline
+        .seeds
+        .iter()
+        .any(|(address, isa)| seeds.get(address) != Some(isa))
+}
+type Seeds = std::collections::BTreeMap<u64, Option<String>>;
 impl ProgramPanel {
     pub(super) fn retry_decode_target(&self, address: u64, cx: &App) -> Result<u64, &'static str> {
         let image = &self.view.program.image;
@@ -98,10 +109,17 @@ impl ProgramPanel {
                     .map(|f| f.start)
             })
             .flatten();
-        let ranges = crate::knowledge_ui::snapshot(&image, cx)
+        let document = crate::knowledge_ui::snapshot(&image, cx);
+        let ranges = document
+            .as_ref()
             .and_then(|d| d.classifications(&self.view.program).ok());
-        hub.update(cx, |hub, _| {
+        let baseline = hub.read(cx).expanded[&image].0.program.clone();
+        let seeds = document.as_ref().and_then(|d| d.seeds(&baseline).ok());
+        let reset = hub.update(cx, |hub, _| {
             let state = hub.analysis.entry(image.clone()).or_default();
+            if state.resetting {
+                return false;
+            }
             if let Some(ranges) = &ranges {
                 state.analysis.reconcile_assertions(ranges);
             }
@@ -112,8 +130,20 @@ impl ProgramPanel {
             if priority.is_some() {
                 state.analysis.prioritize(priority);
             }
+            let Some(seeds) = &seeds else {
+                return false;
+            };
+            if outgrown(&baseline, seeds) {
+                return true;
+            }
+            state.analysis.reconcile_seeds(baseline.seeds != *seeds);
+            false
         });
-        start(image, source, cx);
+        if reset {
+            rebuild(image, source, cx);
+        } else {
+            start(image, source, cx);
+        }
     }
 }
 
@@ -151,11 +181,16 @@ fn start(image: String, source: PathBuf, cx: &mut App) {
                         let baseline = hub.expanded.get(&image)?.0.program.clone();
                         let document = hub.knowledge.get(&image)?.document.clone()?;
                         let ranges = document.classifications(&baseline).ok()?;
-                        Some((baseline, ranges))
+                        // A removed seed rebuilds the baseline first.
+                        let seeds = document
+                            .seeds(&baseline)
+                            .ok()
+                            .filter(|seeds| !outgrown(&baseline, seeds))?;
+                        Some((baseline, ranges, seeds))
                     })
                     .ok()
                     .flatten();
-                let Some((baseline, ranges)) = input else {
+                let Some((baseline, ranges, seeds)) = input else {
                     cx.background_executor()
                         .timer(Duration::from_millis(100))
                         .await;
@@ -169,9 +204,9 @@ fn start(image: String, source: PathBuf, cx: &mut App) {
                     hub.decoding.insert(image.clone());
                     cx.notify();
                 });
-                let work = cx
-                    .background_executor()
-                    .spawn(async move { request.run_batch(&path, &baseline, &worker_ranges) });
+                let work = cx.background_executor().spawn(async move {
+                    request.run_batch(&path, &baseline, &worker_ranges, &seeds)
+                });
                 let result = work.await;
                 let accepted = this
                     .update(cx, |hub, cx| {
@@ -282,6 +317,64 @@ fn start(image: String, source: PathBuf, cx: &mut App) {
         })
         .detach();
     });
+}
+
+/// Replaces a baseline grown from a seed the project dropped with a fresh
+/// analysis, from which the remaining seeds grow again. The new baseline has
+/// a later revision, so work on the old one is rejected.
+fn rebuild(image: String, source: PathBuf, cx: &mut App) {
+    let entity = panel_hub::hub(cx);
+    let program = entity.update(cx, |hub, cx| {
+        let state = hub.analysis.get_mut(&image)?;
+        state.resetting = true;
+        state.analysis.cancel();
+        // Shown as running analysis meanwhile.
+        hub.decoding.insert(image.clone());
+        cx.notify();
+        Some(hub.expanded.get(&image)?.0.program.clone())
+    });
+    let Some(program) = program else {
+        return;
+    };
+    let path = source.clone();
+    let work = cx.background_executor().spawn(async move {
+        kirin_application::open::OpenRequest::default()
+            .reanalyze(&program, &path)
+            .and_then(|opened| opened.prepare())
+    });
+    cx.spawn(async move |cx| {
+        let result = work.await;
+        entity.update(cx, |hub, cx| {
+            cx.notify();
+            if !hub.analysis.get(&image).is_some_and(|s| s.resetting) {
+                return;
+            }
+            hub.decoding.remove(&image);
+            match result {
+                Ok(prepared) => {
+                    hub.expanded
+                        .insert(image.clone(), (prepared.view, prepared.notes));
+                    hub.analysis.insert(
+                        image,
+                        State {
+                            source: Some(source),
+                            ..State::default()
+                        },
+                    );
+                }
+                // Stays resetting: the old baseline remains, without
+                // automatic analysis, until the program is reopened.
+                Err(error) => {
+                    if let Some(entry) = hub.expanded.get_mut(&image) {
+                        entry
+                            .1
+                            .push(format!("Analysis could not be rebuilt: {error}"));
+                    }
+                }
+            }
+        });
+    })
+    .detach();
 }
 
 pub fn cancel_unused(image: &str, cx: &mut App) {

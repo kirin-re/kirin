@@ -177,9 +177,9 @@ impl ImportWizard {
         let base = address(self.fields[0].read(cx).value().as_ref(), "base address")?;
         let entry = self.fields[1].read(cx).value();
         let entry = if entry.trim().is_empty() {
-            base
+            None
         } else {
-            address(entry.as_ref(), "entry point")?
+            Some(address(entry.as_ref(), "entry point")?)
         };
         let target = TARGETS[index].1;
         let mut raw = RawImage {
@@ -247,18 +247,19 @@ impl ImportWizard {
         })?;
         Ok(raw)
     }
-    /// The instruction set the bytes at the entry point look like, else the
-    /// processor's usual one. Reads at most 64 bytes of the file. Analysis
+    /// The instruction set the bytes at the entry point look like, else (or
+    /// without an entry) the processor's usual one. Reads at most 64 bytes of the file. Analysis
     /// still finds each function's own mode; this is where it starts.
     fn automatic_mode(&self, raw: &RawImage) -> &'static str {
-        let offset = raw
-            .mapped_regions(self.length)
-            .into_iter()
-            .find_map(|region| {
-                let start = region.start(raw.base);
-                let delta = raw.entry.checked_sub(start)?;
-                (delta < region.file_length()).then(|| region.offset + delta)
-            });
+        let offset = raw.entry.and_then(|entry| {
+            raw.mapped_regions(self.length)
+                .into_iter()
+                .find_map(|region| {
+                    let start = region.start(raw.base);
+                    let delta = entry.checked_sub(start)?;
+                    (delta < region.file_length()).then(|| region.offset + delta)
+                })
+        });
         let bytes = offset.and_then(|offset| {
             use std::io::{Read, Seek};
             let mut file = std::fs::File::open(&self.path).ok()?;
@@ -271,7 +272,7 @@ impl ImportWizard {
             .and_then(|bytes| {
                 kirin_domain::raw_image::guess_arm_mode(
                     &bytes,
-                    raw.entry,
+                    raw.entry.unwrap_or_default(),
                     raw.target.starts_with("ARM:BE:"),
                 )
             })
@@ -647,9 +648,12 @@ impl Render for ImportWizard {
                 .child(Input::new(&self.fields[0]))
                 .child(hint("Where the first byte of the file is loaded.", cx))
                 .child(div().h_2())
-                .child(label("Entry point (hex)"))
+                .child(label("Entry point (hex, optional)"))
                 .child(Input::new(&self.fields[1]))
-                .child(hint("Leave blank to start analysis at the base address.", cx))
+                .child(hint(
+                    "Analysis starts here. Leave blank to open the bytes unanalysed and disassemble where you choose.",
+                    cx,
+                ))
                 .when(!instruction_sets(TARGETS[self.target].1).is_empty(), |form| {
                     form.child(div().h_2())
                         .child(label("Instruction set"))
@@ -669,7 +673,7 @@ impl Render for ImportWizard {
                                 })),
                         ))
                         .child(hint(
-                            "The mode at the entry point. Automatic reads the instructions there. Analysis finds each function's own mode either way.",
+                            "The default mode. Automatic reads the instructions at the entry point. Analysis finds each function's own mode either way.",
                             cx,
                         ))
                 }),

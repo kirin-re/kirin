@@ -26,7 +26,7 @@ fn main() {
                 entry: std::env::var("KIRIN_BENCH_ENTRY")
                     .ok()
                     .and_then(|entry| u64::from_str_radix(entry.trim_start_matches("0x"), 16).ok())
-                    .unwrap_or(base),
+                    .or(Some(base)),
                 block_name: "image".into(),
                 writable: false,
                 source_identity: kirin_application::open::source_identity(path).unwrap(),
@@ -60,7 +60,9 @@ fn main() {
         && !analysis.progress().paused
     {
         let start = Instant::now();
-        let batch = analysis.run_batch(&opened.source, &program, &[]).unwrap();
+        let batch = analysis
+            .run_batch(&opened.source, &program, &[], &Default::default())
+            .unwrap();
         batches.push(start.elapsed().as_secs_f64());
         snapshots.push(batch.snapshot_seconds);
         notes.extend(batch.notes);

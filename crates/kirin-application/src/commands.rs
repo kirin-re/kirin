@@ -88,6 +88,8 @@ pub const MENUS: &[Menu] = &[
         title: "Analysis",
         commands: &[
             "kirin.disassemble",
+            "kirin.disassemble-arm",
+            "kirin.disassemble-thumb",
             "kirin.define-cycle",
             "kirin.define-string",
             "kirin.define-array",
@@ -274,8 +276,22 @@ pub fn builtins() -> Registry {
         ),
         (
             "kirin.disassemble",
-            "Disassemble selection",
-            "Interpret the selected bytes, or the item at the cursor, as code",
+            "Disassemble",
+            "Start analysis at the cursor, following its flow, or interpret the selected bytes as code",
+            None,
+            Some("knowledge"),
+        ),
+        (
+            "kirin.disassemble-arm",
+            "Disassemble as ARM",
+            "Start analysis at the cursor in ARM mode",
+            None,
+            Some("knowledge"),
+        ),
+        (
+            "kirin.disassemble-thumb",
+            "Disassemble as Thumb",
+            "Start analysis at the cursor in Thumb mode",
             None,
             Some("knowledge"),
         ),

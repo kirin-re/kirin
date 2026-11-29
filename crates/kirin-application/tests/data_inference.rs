@@ -75,7 +75,7 @@ fn raw_images_type_data_from_instruction_references() {
         target: "x86:LE:64:default:gcc".into(),
         isa: None,
         base: 0x8000,
-        entry: 0x8053,
+        entry: Some(0x8053),
         block_name: "ROM".into(),
         writable: false,
         source_identity: kirin_application::open::source_identity(&input).unwrap(),

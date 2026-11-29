@@ -257,21 +257,28 @@ impl Plan {
             });
             cursor += loaded;
         }
-        // The entry's instruction set, as an ARM mapping symbol. Kuna follows
-        // mode switches from there, unlike `--isa`, which paints every byte.
+        // The entry's instruction set, as an ARM mapping symbol (at the first
+        // code without an entry). Kuna follows mode switches from there,
+        // unlike `--isa`, which paints every byte.
         let mut strings = vec![0u8];
         let mut symbols = Vec::new();
+        let code = |s: &Section| s.kind == SHT_PROGBITS && s.flags & SHF_EXECINSTR != 0;
+        let marked = match raw.entry {
+            Some(entry) => sections
+                .iter()
+                .position(|s| code(s) && s.address <= entry && entry - s.address < s.size)
+                .map(|index| (index, entry)),
+            None => sections
+                .iter()
+                .position(code)
+                .map(|index| (index, sections[index].address)),
+        };
         if target.starts_with("ARM:")
-            && let Some(index) = sections.iter().position(|s| {
-                s.kind == SHT_PROGBITS
-                    && s.flags & SHF_EXECINSTR != 0
-                    && s.address <= raw.entry
-                    && raw.entry - s.address < s.size
-            })
+            && let Some((index, value)) = marked
         {
             symbols.push(Symbol {
                 name: strings.len() as u32,
-                value: raw.entry,
+                value,
                 section: u16::try_from(index)
                     .map_err(|_| Error::Unsupported("Too many memory regions".into()))?,
             });
@@ -337,7 +344,7 @@ impl Plan {
             big: target.split(':').nth(1) == Some("BE"),
             machine,
             flags,
-            entry: raw.entry,
+            entry: raw.entry.unwrap_or(0),
             segments,
             sections,
             symbols,
@@ -544,7 +551,7 @@ mod tests {
             target: target.into(),
             isa: isa.map(str::to_owned),
             base: 0x8000,
-            entry: 0x8004,
+            entry: Some(0x8004),
             block_name: "image".into(),
             writable: false,
             source_identity: String::new(),

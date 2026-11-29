@@ -174,6 +174,11 @@ pub struct Program {
     /// Cached with analysis, rebuilt with it.
     #[serde(default)]
     pub debug: std::sync::Arc<crate::types::DebugInfo>,
+    /// The user's analysis seeds this analysis has grown from (address and
+    /// instruction set, as `Knowledge::seeds` lists them). Derived state:
+    /// an analysis whose seeds the project no longer has is rebuilt.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub seeds: std::collections::BTreeMap<u64, Option<String>>,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Row {
@@ -1350,6 +1355,7 @@ pub fn sample() -> Program {
         },
     };
     Program {
+        seeds: Default::default(),
         types: Default::default(),
         debug: Default::default(),
         raw_image: None,
