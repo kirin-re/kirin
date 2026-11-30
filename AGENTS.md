@@ -779,7 +779,7 @@ its own (`fresh`), replacing what the earlier run read there.
 
 Relevant files: `kirin-domain/src/raw_image.rs`, `kirin-kuna/src/raw_image.rs`,
 `kirin-application/src/open.rs`, `knowledge.rs`, `recent.rs`, and
-`kirin-desktop/src/raw_import_ui.rs` (all under `crates/`). Tests cover nine processor
+`kirin-desktop/src/raw_import_ui.rs` (all under `packages/`). Tests cover nine processor
 presets, rebasing identity isolation, source changes, background decoding,
 undecodable input, SQLite cache-loss recovery, and preserved memory edits.
 

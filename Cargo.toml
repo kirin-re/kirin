@@ -1,12 +1,12 @@
 [workspace]
 members = [
-    "crates/kirin-domain",
-    "crates/kirin-project",
-    "crates/kirin-kuna",
-    "crates/kirin-application",
-    "crates/kirin-desktop",
+    "packages/kirin-domain",
+    "packages/kirin-project",
+    "packages/kirin-kuna",
+    "packages/kirin-application",
+    "packages/kirin-desktop",
 ]
-default-members = ["crates/kirin-desktop"]
+default-members = ["packages/kirin-desktop"]
 resolver = "2"
 
 [workspace.package]
@@ -15,10 +15,10 @@ edition = "2024"
 
 [workspace.dependencies]
 mimalloc = "0.1.52"
-kirin-domain = { path = "crates/kirin-domain" }
-kirin-project = { path = "crates/kirin-project" }
-kirin-kuna = { path = "crates/kirin-kuna" }
-kirin-application = { path = "crates/kirin-application" }
+kirin-domain = { path = "packages/kirin-domain" }
+kirin-project = { path = "packages/kirin-project" }
+kirin-kuna = { path = "packages/kirin-kuna" }
+kirin-application = { path = "packages/kirin-application" }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 # Kit pins its GPUI snapshot to =0.3.14; do not add a second GPUI dependency.
