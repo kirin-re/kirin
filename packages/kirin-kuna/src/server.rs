@@ -20,7 +20,7 @@ use crate::{Cancellation, Error, Result, process};
 use kirin_domain::types::EngineTypes;
 use serde_json::{Value, json};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     ffi::OsString,
     io::{BufRead, BufReader, Read, Write},
     path::PathBuf,
@@ -84,6 +84,7 @@ static SERVERS: Mutex<Vec<Arc<Server>>> = Mutex::new(Vec::new());
 /// Stops every server (a test, or memory pressure).
 pub fn stop_all() {
     SERVERS.lock().unwrap().clear();
+    REPLIES.lock().unwrap().clear();
 }
 
 /// Stops the servers of `images`' programs, as when their project closes.
@@ -92,14 +93,29 @@ pub fn stop_images(images: &[String]) {
         .lock()
         .unwrap()
         .retain(|server| !images.contains(&server.key.image));
+    REPLIES
+        .lock()
+        .unwrap()
+        .retain(|(key, ..)| !images.contains(&key.image));
 }
 
 /// One request's answer: the engine's document, and the types it refused when
 /// the program was loaded.
+#[derive(Clone)]
 pub(crate) struct Reply {
     pub document: Value,
     pub refused: Vec<(String, String)>,
 }
+
+/// Recent replies, newest last. A reply depends only on the server's key and
+/// the request (each runs in a fresh copy of the loaded program), so asking
+/// again answers from here: an edit that changes only Kirin's rendering,
+/// such as a local's name, re-reads the results it already had, and a retype
+/// asks the engine only for the result it changes.
+static REPLIES: Mutex<VecDeque<(Key, String, Reply)>> = Mutex::new(VecDeque::new());
+/// How many replies `REPLIES` keeps: a few functions' results, each with
+/// and without the user's annotations.
+const REPLIES_KEPT: usize = 32;
 
 /// Sends a decompile `request` to the server for `key`, starting one if needed.
 pub(crate) fn decompile(
@@ -108,12 +124,36 @@ pub(crate) fn decompile(
     cancel: &Cancellation,
     timeout: Duration,
 ) -> Result<Reply> {
+    let text = request.to_string();
+    let kept = |replies: &VecDeque<(Key, String, Reply)>| {
+        replies.iter().position(|(k, r, _)| *r == text && k == key)
+    };
+    {
+        let mut replies = REPLIES.lock().unwrap();
+        if let Some(index) = kept(&replies) {
+            let entry = replies.remove(index).unwrap();
+            let reply = entry.2.clone();
+            replies.push_back(entry);
+            return Ok(reply);
+        }
+    }
     let (answer, refused) = ask(key, request, cancel, timeout, false)?;
     let document = answer
         .get("document")
         .cloned()
         .ok_or_else(|| Error::Protocol("Kuna server answered without a document".into()))?;
-    Ok(Reply { document, refused })
+    let reply = Reply { document, refused };
+    // An engine error may be the moment's (memory, time), so it is asked again.
+    if reply.document.get("error").is_none_or(Value::is_null) {
+        let mut replies = REPLIES.lock().unwrap();
+        if kept(&replies).is_none() {
+            replies.push_back((key.clone(), text, reply.clone()));
+            while replies.len() > REPLIES_KEPT {
+                replies.pop_front();
+            }
+        }
+    }
+    Ok(reply)
 }
 
 /// Sends `request` to the server for `key`, starting one if needed, and

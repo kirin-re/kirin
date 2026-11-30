@@ -314,7 +314,11 @@ pooled (two at most, ten idle minutes) by engine, input, load flags and
 of code; a request after that costs only its function). Requests take an
 engine slot (`process::acquire`) like any engine run, the server runs under
 the same memory cap and watchdog, and each child under `RLIMIT_DATA` of its
-data segment plus the cap. Closing a project stops its servers
+data segment plus the cap. The last 32 successful replies are kept by server key
+and request (`server::REPLIES`), since a reply depends on nothing else: a
+rename re-reads results the panel already had (0.23 s to 0.03 s on a
+pepakura function) and a retype runs only the annotated decompile. They
+go with their program's servers. Closing a project stops its servers
 (`decompile::release`). Other engine commands (discovery, decoding, strings)
 still run the CLI.
 
