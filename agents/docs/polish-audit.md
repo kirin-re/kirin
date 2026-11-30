@@ -979,7 +979,7 @@ Import binary creates an untitled project, Open project opens a `.kirin`
 file, and Save / Save As / Close project / Quit ask before losing changes.
 Edits still land at once in a private working copy (crash safety, durable
 undo). Project files embed their binaries, so they open after the original
-moves. See `docs/project-management-plan.md`. Open: crash recovery of
+moves. See `agents/docs/project-management-plan.md`. Open: crash recovery of
 leftover working copies.
 
 ## Decompiler language per function (2026-11-28)

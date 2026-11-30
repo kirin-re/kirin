@@ -1,6 +1,6 @@
 {
   "name": "Kirin starter themes",
-  "author": "Kirin contributors; palette sources in docs/themes.md",
+  "author": "Kirin contributors; palette sources in agents/docs/themes.md",
   "themes": [
     {
       "name": "Catppuccin Mocha",

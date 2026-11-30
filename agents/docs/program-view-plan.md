@@ -134,7 +134,7 @@ Validation for inspector address input:
 
 - Ctrl+L focuses an address/symbol field in the byte inspector. Enter or Go resolves through the shared Go To parser, switches the containing region, resets the byte range and reveals the destination. Relative offsets use the current inspector cursor. The input has its own key context so editing/copying text does not move or copy the byte selection.
 - `byte-inspector-goto-region.png` jumps from the call at 0x1009 to greeting in .rodata at 0x2000. The dialog title and bytes change while the program selection and Context remain at 0x1009. Go to selection remains the explicit operation for updating the source view.
-- Build and warnings-denied workspace Clippy pass. The preceding UI request is recorded in docs/ui-review.md; program views are now closable again.
+- Build and warnings-denied workspace Clippy pass. The preceding UI request is recorded in agents/docs/ui-review.md; program views are now closable again.
 
 Validation for UTF-8 copying:
 
@@ -186,7 +186,7 @@ Theme system (requested during program-view work):
 
 - Preferences → Appearance now selects persistent named themes or Follow system. Five starter palettes cover Catppuccin Mocha/Latte, Tokyo Night, Gruvbox Dark and One Dark. Native GPUI Kit theme sets load from the user configuration themes directory; Reload themes rebuilds the catalog. Missing selections use a visible Default Dark fallback without losing their saved name.
 - Omitted colors and syntax entries inherit the appropriate defaults. Invalid colors, empty sets, invalid modes and duplicate names report errors. Three tests cover parsing, inheritance, deterministic collision handling and removal on reload. Workspace tests and warnings-denied Clippy pass.
-- Private headless captures under target/ui/themes verify all five palettes, changing Mocha to Latte in Preferences with persisted selection, fixed Tokyo Night surviving a system appearance change, and a valid custom theme loading alongside an invalid file with a visible error. Authoring instructions and palette sources are in docs/themes.md.
+- Private headless captures under target/ui/themes verify all five palettes, changing Mocha to Latte in Preferences with persisted selection, fixed Tokyo Night surviving a system appearance change, and a valid custom theme loading alongside an invalid file with a visible error. Authoring instructions and palette sources are in agents/docs/themes.md.
 
 Linear horizontal scrolling:
 
@@ -666,7 +666,7 @@ Clickable program references (2026-11-26):
 
 Ctrl-hover underlines resolved operands and shows a hand cursor in both Linear and Graph. Ctrl-click follows the target through the originating view's navigation/history. Ordinary clicks and drags retain selection behavior. Links require native direct-target or memory-reference evidence; relative displacements and numeric constants without matching evidence remain ordinary text. A focused application test checks symbolic calls, memory operands, multi-operand branches, excluded comments and displacements. Private Wayland checks verify that linear and graph call navigation reaches 0x1040 with one history entry and preserves presentation; ordinary clicking selects 0x1009. Captures are in `target/ui/clickable-program/`. Build and warnings-denied desktop Clippy passed before the subsequent decoding implementation began.
 
-The starter theme catalog now includes Solarized Dark/Light, Zed-based Ayu Dark/Light/Mirage, VS Code Dark and Monokai Pro. Sources and license notices are in `docs/themes.md`. Catalog tests, build and Clippy passed; all seven were inspected under private headless Wayland, including context-menu interaction feedback.
+The starter theme catalog now includes Solarized Dark/Light, Zed-based Ayu Dark/Light/Mirage, VS Code Dark and Monokai Pro. Sources and license notices are in `agents/docs/themes.md`. Catalog tests, build and Clippy passed; all seven were inspected under private headless Wayland, including context-menu interaction feedback.
 
 Decompiler semantic identifier styling (2026-11-26):
 

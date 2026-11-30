@@ -2,7 +2,7 @@
 """Capture Kirin in an isolated headless Sway session, never on the user's desktop.
 
 Requires sway, swaymsg, and grim. Explicit paths allow an unpacked toolchain.
-Example: python3 tools/headless_ui.py --app target/debug/kirin --output target/ui.png
+Example: python3 agents/tools/headless_ui.py --app target/debug/kirin --output target/ui.png
 """
 import argparse
 import json

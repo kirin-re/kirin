@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fetch the pinned Linux x86-64 Kuna engine and verify its release checksum.
 
-Usage: python3 tools/fetch_kuna.py --destination runtime/kuna
+Usage: python3 agents/tools/fetch_kuna.py --destination runtime/kuna
 Set KIRIN_KUNA to the resulting executable, or ship it beside Kirin.
 """
 import argparse

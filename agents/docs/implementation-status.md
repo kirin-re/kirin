@@ -33,7 +33,7 @@ Validation includes workspace tests, warnings-denied Clippy, opt-in real Kuna fi
 
 ## User-defined types (2026-11-27)
 
-See `docs/types-roadmap.md` (Progress) for detail and remaining gaps.
+See `agents/docs/types-roadmap.md` (Progress) for detail and remaining gaps.
 
 - Types are project assertions (`kirin.types`) with undo, listed in Inventory's
   Types group and edited in a per-program **Types window** (`types_ui.rs`):

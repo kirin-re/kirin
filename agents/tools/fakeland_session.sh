@@ -2,7 +2,7 @@
 # Start Kirin in a private fakeland session, isolated from the user's
 # preferences, saved layout, recent files and caches.
 #
-#   tools/fakeland_session.sh DIR [--size WxH] [--app PATH] [-- KIRIN_ARGS...]
+#   agents/tools/fakeland_session.sh DIR [--size WxH] [--app PATH] [-- KIRIN_ARGS...]
 #
 # DIR holds the session's config/cache/data/state directories, serve.log and
 # the control socket ctl.sock. Drive it with:
@@ -12,9 +12,9 @@
 #   $FAKELAND ctl --socket DIR/ctl.sock stop
 #
 # FAKELAND defaults to target/tools/fakeland/target/release/fakeland, built from
-# https://github.com/zortax/fakeland (see docs/polish-audit.md).
+# https://github.com/zortax/fakeland (see agents/docs/polish-audit.md).
 set -eu
-root=$(cd "$(dirname "$0")/.." && pwd)
+root=$(cd "$(dirname "$0")/../.." && pwd)
 dir=${1:?usage: $0 DIR [--size WxH] [--app PATH] [-- KIRIN_ARGS...]}
 shift
 size=1600x1000

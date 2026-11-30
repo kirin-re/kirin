@@ -415,7 +415,7 @@ Window frames and Preferences:
 Preferences Escape and Lume:
 
 - Preferences has a window-scoped Escape action and an initial focus handle; Escape removes only the Preferences window. `preferences-escape.png` and `preferences-escape-search.png` verify dismissal immediately after opening and after keyboard focus traversal.
-- Added Lume to the starter catalog using Daniel Fry's published palette, with lavender controls, rose registers/operators, sky functions, peach types, sage strings, honey numbers and italic muted comments. The MIT notice is included beside the theme assets and linked in docs/themes.md. `themes/lume/linear.png` verifies the palette, sidebar/listing selection and assembly syntax using isolated preferences.
+- Added Lume to the starter catalog using Daniel Fry's published palette, with lavender controls, rose registers/operators, sky functions, peach types, sage strings, honey numbers and italic muted comments. The MIT notice is included beside the theme assets and linked in agents/docs/themes.md. `themes/lume/linear.png` verifies the palette, sidebar/listing selection and assembly syntax using isolated preferences.
 - All three theme tests pass; build, formatting and warnings-denied desktop Clippy pass.
 
 ### Linked decompiler cursor and minimap region labels

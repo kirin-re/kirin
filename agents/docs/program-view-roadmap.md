@@ -207,9 +207,9 @@ The types project needs these from the listing. Design them now, build them with
    phase 1.
 5. Phase 6 lands with the types project.
 
-Each phase ends with fakeland checks (`tools/fakeland_session.sh`) of the mouse and
+Each phase ends with fakeland checks (`agents/tools/fakeland_session.sh`) of the mouse and
 keyboard paths, both themes and a narrow window, and an entry in
-`docs/polish-audit.md`.
+`agents/docs/polish-audit.md`.
 
 ## Decisions to make
 
