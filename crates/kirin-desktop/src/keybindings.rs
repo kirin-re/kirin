@@ -169,7 +169,9 @@ fn install(cx: &mut App) {
             cx,
         ) {
             Ok(key) => bindings.push(key),
-            Err(error) => eprintln!("Ignoring shortcut {}: {error}", binding.key),
+            Err(error) => {
+                log::warn!(target: "kirin::ui", "Ignoring shortcut {}: {error}", binding.key)
+            }
         }
     }
     cx.clear_key_bindings();

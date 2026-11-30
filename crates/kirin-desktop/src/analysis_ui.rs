@@ -851,7 +851,7 @@ fn file_name(path: &std::path::Path) -> String {
         .into_owned()
 }
 /// A folder as people write it: under the home folder with `~`.
-fn tilde(path: &std::path::Path) -> String {
+pub(crate) fn tilde(path: &std::path::Path) -> String {
     match std::env::var_os("HOME").map(PathBuf::from) {
         Some(home) if path.starts_with(&home) => {
             format!("~/{}", path.strip_prefix(&home).unwrap_or(path).display())

@@ -51,7 +51,7 @@ pub fn open(cx: &mut App) {
         },
     ) {
         Ok((handle, _)) => cx.global_mut::<AboutWindow>().0 = Some(handle),
-        Err(error) => eprintln!("Could not open About Kirin: {error}"),
+        Err(error) => log::warn!(target: "kirin::ui", "Could not open About Kirin: {error}"),
     }
 }
 struct About {

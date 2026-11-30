@@ -128,7 +128,7 @@ pub fn open(context: ProgramContext, source: Option<PathBuf>, edit: bool, cx: &m
                 .0
                 .insert(image, (handle, manager.downgrade()));
         }
-        Err(error) => eprintln!("Could not open memory manager: {error}"),
+        Err(error) => log::warn!(target: "kirin::ui", "Could not open memory manager: {error}"),
     }
 }
 struct Manager {

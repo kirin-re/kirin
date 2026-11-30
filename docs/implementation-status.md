@@ -52,6 +52,16 @@ See `docs/types-roadmap.md` (Progress) for detail and remaining gaps.
 - Live tests: `KIRIN_KUNA="$PWD/runtime/kuna/kuna" cargo test -p
   kirin-application --test user_types -- --ignored`.
 
+## Diagnostics and recovery (2026-11-29)
+
+- Log at `$XDG_STATE_HOME/kirin/logs/kirin.log` (`diagnostics`), crash
+  reports from a panic hook under `logs/crashes/`, shown at the next start
+  with Copy report / Show report; Help → Show logs opens the folder.
+- Working copies are locked while open and record their project file and
+  saved revision; at startup those a stopped Kirin left with unsaved
+  changes are offered for Recover or Discard (`recovery_ui.rs`).
+- Not yet: reports for native crashes (signals), a way to send a report.
+
 ## Analysis options and library signatures (2026-11-29)
 
 - Importing loads bytes, regions and loader symbols only; the **Analysis

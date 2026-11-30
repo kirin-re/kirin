@@ -352,6 +352,12 @@ impl Workspace {
         }
         match id {
             "kirin.about" => about_ui::open(cx),
+            "kirin.show-logs" => {
+                if let Some(folder) = kirin_application::diagnostics::logs_directory() {
+                    let _ = std::fs::create_dir_all(&folder);
+                    cx.open_with_system(&folder);
+                }
+            }
             "kirin.shortcuts" => crate::shortcuts_ui::open(window, cx),
             "kirin.preferences" => preferences_ui::open(cx),
             "kirin.memory-blocks"

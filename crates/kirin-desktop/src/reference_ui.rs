@@ -79,7 +79,7 @@ pub fn open(
                 .0
                 .insert(key, (handle, entity.downgrade()));
         }
-        Err(error) => eprintln!("Could not open references: {error}"),
+        Err(error) => log::warn!(target: "kirin::ui", "Could not open references: {error}"),
     }
 }
 struct Rows {

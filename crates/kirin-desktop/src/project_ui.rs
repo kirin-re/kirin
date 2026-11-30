@@ -80,6 +80,39 @@ enum Choice {
     Cancel,
 }
 
+/// What [`Workspace::load`] opens: a project file, or a working copy a
+/// stopped Kirin left.
+enum Load {
+    File(PathBuf),
+    Recovered(project::Orphan),
+}
+impl Load {
+    /// The project file, when there is one.
+    fn file(&self) -> Option<PathBuf> {
+        match self {
+            Load::File(file) => Some(file.clone()),
+            Load::Recovered(orphan) => orphan.file.clone(),
+        }
+    }
+    /// The file read.
+    fn path(&self) -> PathBuf {
+        match self {
+            Load::File(file) => file.clone(),
+            Load::Recovered(orphan) => orphan.working.clone(),
+        }
+    }
+    fn label(&self) -> String {
+        match self {
+            Load::File(file) => file
+                .file_name()
+                .unwrap_or(file.as_os_str())
+                .to_string_lossy()
+                .into_owned(),
+            Load::Recovered(orphan) => orphan.name.clone(),
+        }
+    }
+}
+
 /// Asks Save / Don't save / Cancel. Dismissing the dialog cancels.
 fn ask_unsaved(
     title: String,
@@ -251,6 +284,32 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.load(Load::File(file), window, cx)
+    }
+
+    /// Recovers a working copy a stopped Kirin left, in this window unless
+    /// it holds a project, then in a new one.
+    pub(crate) fn recover_project(
+        &mut self,
+        orphan: project::Orphan,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.occupied(cx) {
+            crate::workspaces::open_then(cx, move |this, window, cx| {
+                this.load(Load::Recovered(orphan), window, cx)
+            });
+        } else {
+            self.load(Load::Recovered(orphan), window, cx);
+        }
+    }
+
+    fn load(&mut self, load: Load, window: &mut Window, cx: &mut Context<Self>) {
+        let file = load.file();
+        let recovered = match &load {
+            Load::Recovered(orphan) => Some(orphan.clone()),
+            Load::File(_) => None,
+        };
         if let Some(request) = self.pending.take() {
             request.cancel();
         }
@@ -259,16 +318,15 @@ impl Workspace {
         self.generation += 1;
         let generation = self.generation;
         self.dismiss_banner("open");
-        self.opening_name = file
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned());
+        self.opening_name = Some(load.label());
         let open: Vec<String> = panel_hub::hub(cx)
             .read(cx)
             .knowledge
             .keys()
             .cloned()
             .collect();
-        let path = file.clone();
+        let path = load.path();
+        let label = load.label();
         cx.notify();
         type Pending = Option<kirin_domain::analysis::AnalysisOptions>;
         enum Outcome {
@@ -286,7 +344,10 @@ impl Workspace {
             {
                 return Ok(Outcome::AlreadyOpen(image));
             }
-            let opened = project::open(&path)?;
+            let opened = match &load {
+                Load::File(file) => project::open(file)?,
+                Load::Recovered(orphan) => project::recover(orphan)?,
+            };
             let analyses = opened
                 .programs
                 .iter()
@@ -317,22 +378,36 @@ impl Workspace {
                 match result {
                     Ok(Outcome::Opened(opened)) => {
                         let (opened, prepared) = *opened;
-                        let name = file
-                            .file_stem()
-                            .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
+                        let name = match (&file, &recovered) {
+                            (Some(file), _) => file
+                                .file_stem()
+                                .map_or_else(String::new, |s| s.to_string_lossy().into_owned()),
+                            (None, Some(orphan)) => orphan.name.clone(),
+                            (None, None) => String::new(),
+                        };
+                        let image = opened.programs.first().map(|p| p.image.clone());
                         knowledge_ui::install(
                             opened.programs,
                             name,
                             opened.knowledge,
-                            Some(file.clone()),
+                            file.clone(),
                             this.window_id,
                             cx,
                         );
+                        // Recovered changes are not in the file yet.
+                        if let (Some(orphan), Some(image)) = (&recovered, image) {
+                            panel_hub::hub(cx).update(cx, |hub, cx| {
+                                if let Some(state) = hub.knowledge.get_mut(&image) {
+                                    state.saved = orphan.saved;
+                                }
+                                cx.notify();
+                            });
+                        }
                         for (prepared, pending) in prepared {
                             // Analysis the cache no longer holds runs again
                             // in the background, as the project chose it.
                             let target = crate::import_target::imported(&prepared);
-                            this.open_analyzed(prepared, Some(file.clone()), window, cx);
+                            this.open_analyzed(prepared, file.clone(), window, cx);
                             if let Some(options) = pending {
                                 crate::analysis_ui::start(
                                     vec![target],
@@ -349,11 +424,7 @@ impl Workspace {
                         this.show_open_project(&image, "That project is open already.", window, cx)
                     }
                     Err(error) => {
-                        let name = file
-                            .file_name()
-                            .unwrap_or(file.as_os_str())
-                            .to_string_lossy()
-                            .into_owned();
+                        let name = label;
                         this.show_banner(crate::Banner {
                             key: "open",
                             tone: alerts::Tone::Error,

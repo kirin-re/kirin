@@ -77,7 +77,7 @@ pub fn open(context: ProgramContext, view: WeakEntity<ProgramPanel>, cx: &mut Ap
                 .0
                 .insert(key, (handle, entity.downgrade()));
         }
-        Err(error) => eprintln!("Could not open strings: {error}"),
+        Err(error) => log::warn!(target: "kirin::ui", "Could not open strings: {error}"),
     }
 }
 

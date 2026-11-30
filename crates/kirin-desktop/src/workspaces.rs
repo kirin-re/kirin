@@ -157,12 +157,12 @@ pub fn init(cx: &mut App) -> Startup {
             if let Some(work) = recent
                 && let Err(error) = work.await
             {
-                eprintln!("Could not save recent files on exit: {error}");
+                log::warn!(target: "kirin::ui", "Could not save recent files on exit: {error}");
             }
             if let Some(work) = session
                 && let Err(error) = work.await
             {
-                eprintln!("Could not save layout on exit: {error}");
+                log::warn!(target: "kirin::ui", "Could not save layout on exit: {error}");
             }
         }
     })
@@ -195,7 +195,7 @@ pub fn open(state: Option<WindowState>, first: bool, cx: &mut App) -> Option<Any
     match handle {
         Ok((handle, _)) => Some(handle),
         Err(error) => {
-            eprintln!("Could not open a Kirin window: {error}");
+            log::warn!(target: "kirin::ui", "Could not open a Kirin window: {error}");
             None
         }
     }

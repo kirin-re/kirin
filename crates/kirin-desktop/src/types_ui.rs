@@ -87,7 +87,7 @@ pub fn open(context: ProgramContext, select: Option<TypeId>, cx: &mut App) {
                 .0
                 .insert(image, (handle, view.downgrade()));
         }
-        Err(error) => eprintln!("Could not open the Types window: {error}"),
+        Err(error) => log::warn!(target: "kirin::ui", "Could not open the Types window: {error}"),
     }
 }
 

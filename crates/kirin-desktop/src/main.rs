@@ -31,6 +31,7 @@ mod panel_state;
 mod pinch;
 mod preferences_ui;
 mod raw_import_ui;
+mod recovery_ui;
 mod reference_ui;
 mod region_editor;
 mod retire;
@@ -568,6 +569,12 @@ impl Workspace {
         });
     }
     fn show_banner(&mut self, banner: Banner) {
+        let title = banner.title.as_deref().unwrap_or_default();
+        match banner.tone {
+            alerts::Tone::Error => log::error!(target: "kirin::ui", "{title}: {}", banner.message),
+            alerts::Tone::Warning => log::warn!(target: "kirin::ui", "{title}: {}", banner.message),
+            _ => {}
+        }
         self.banners.retain(|shown| shown.key != banner.key);
         self.banners.push(banner);
     }
@@ -977,6 +984,8 @@ pub(crate) fn session_sources(value: &serde_json::Value) -> Vec<PathBuf> {
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn main() {
+    use std::io::IsTerminal;
+    kirin_application::diagnostics::init(std::io::stderr().is_terminal());
     gpui_kit::application()
         .with_assets(assets::Assets)
         .run(|cx| {
@@ -1091,6 +1100,7 @@ fn main() {
             if first.is_none() {
                 cx.quit();
             }
+            recovery_ui::check(cx);
             cx.activate(true);
         });
 }

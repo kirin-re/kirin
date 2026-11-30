@@ -20,6 +20,7 @@ pub mod context;
 pub mod classification;
 pub mod decode;
 pub mod decompile;
+pub mod diagnostics;
 pub mod open;
 
 pub mod graph;

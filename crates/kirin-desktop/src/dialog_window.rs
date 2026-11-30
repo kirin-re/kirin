@@ -132,7 +132,7 @@ pub fn open(
                 })
                 .detach();
             }
-            Err(error) => eprintln!("Could not open {title}: {error}"),
+            Err(error) => log::warn!(target: "kirin::ui", "Could not open {title}: {error}"),
         }
     });
 }

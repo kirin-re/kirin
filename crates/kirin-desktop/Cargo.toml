@@ -5,6 +5,7 @@ edition.workspace = true
 description = "Kirin native reverse-engineering workbench"
 
 [dependencies]
+log = "0.4"
 kirin-domain.workspace = true
 kirin-application.workspace = true
 gpui-kit.workspace = true

@@ -130,7 +130,7 @@ pub fn open(cx: &mut App) {
     );
     match result {
         Ok((window, _)) => cx.global_mut::<Shared>().window = Some(window),
-        Err(error) => eprintln!("Could not open preferences: {error}"),
+        Err(error) => log::warn!(target: "kirin::ui", "Could not open preferences: {error}"),
     }
 }
 struct PreferencesWindow {

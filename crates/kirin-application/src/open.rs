@@ -160,13 +160,27 @@ impl OpenRequest {
         source: &Path,
         options: &kirin_domain::analysis::AnalysisOptions,
     ) -> Result<OpenedProgram, String> {
+        let started = std::time::Instant::now();
         let mut opened = match &program.raw_image {
-            Some(raw) => self.fresh_raw(source, raw, options)?,
-            None => match self.cached(&program.image, source, Some(options))? {
-                Some(cached) => cached,
-                None => self.fresh(source, member_of(program), options)?,
+            Some(raw) => self.fresh_raw(source, raw, options),
+            None => match self.cached(&program.image, source, Some(options)) {
+                Ok(Some(cached)) => Ok(cached),
+                Ok(None) => self.fresh(source, member_of(program), options),
+                Err(error) => Err(error),
             },
-        };
+        }
+        .inspect_err(|error| {
+            if !self.cancellation.is_cancelled() {
+                log::warn!(target: "kirin::analysis", "Analysis of {} failed: {error}", program.name);
+            }
+        })?;
+        log::info!(
+            target: "kirin::analysis",
+            "Analyzed {} in {:.2} s: {} functions",
+            program.name,
+            started.elapsed().as_secs_f64(),
+            opened.program.functions.len()
+        );
         if opened.program.image != program.image {
             return Err("The program's file changed; import it again".into());
         }
@@ -354,8 +368,22 @@ impl OpenRequest {
         path: &Path,
         options: Option<&kirin_domain::analysis::AnalysisOptions>,
     ) -> Result<OpenedProgram, String> {
+        let started = std::time::Instant::now();
         let image = kirin_kuna::Kuna::image_identity(path).map_err(|e| e.to_string())?;
-        self.open_image(&image, path, None, options)
+        let result = self.open_image(&image, path, None, options);
+        match &result {
+            Ok(_) => log::info!(
+                target: "kirin::import",
+                "Loaded {} in {:.2} s",
+                path.display(),
+                started.elapsed().as_secs_f64()
+            ),
+            Err(error) if !self.cancellation.is_cancelled() => {
+                log::warn!(target: "kirin::import", "Loading {} failed: {error}", path.display())
+            }
+            Err(_) => {}
+        }
+        result
     }
 }
 fn member_of(program: &Program) -> Option<&str> {

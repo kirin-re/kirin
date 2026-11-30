@@ -132,7 +132,7 @@ pub const MENUS: &[Menu] = &[
     },
     Menu {
         title: "Help",
-        commands: &["kirin.shortcuts", "", "kirin.about"],
+        commands: &["kirin.shortcuts", "kirin.show-logs", "", "kirin.about"],
     },
 ];
 
@@ -248,6 +248,13 @@ pub fn builtins() -> Registry {
             "kirin.tab-9",
             "Go to last tab",
             "Show the last tab of the focused group",
+            None,
+            None,
+        ),
+        (
+            "kirin.show-logs",
+            "Show logs",
+            "Open the folder with Kirin's log and crash reports",
             None,
             None,
         ),

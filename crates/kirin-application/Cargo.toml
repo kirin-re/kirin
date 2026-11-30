@@ -5,6 +5,7 @@ edition.workspace = true
 description = "Headless workspace and application behavior"
 
 [dependencies]
+log = "0.4"
 kirin-domain.workspace = true
 kirin-project.workspace = true
 kirin-kuna.workspace = true

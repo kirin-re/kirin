@@ -496,7 +496,7 @@ pub(crate) fn run_output_with_priority(
 ) -> Result<std::process::Output> {
     let permit = acquire(cancel, background)?;
     let shared = permit.shared;
-    match run_permitted(executable, args, cancel, timeout, permit) {
+    let result = match run_permitted(executable, args, cancel, timeout, permit) {
         // A background engine that outgrew its share of the budget runs
         // again alone, under the whole of it.
         Err(Error::Memory { .. }) if shared => {
@@ -504,6 +504,39 @@ pub(crate) fn run_output_with_priority(
             run_permitted(executable, args, cancel, timeout, permit)
         }
         result => result,
+    };
+    log_outcome(args, &result);
+    result
+}
+
+/// Logs engine runs that went wrong in a way worth knowing later: stopped
+/// for memory or time, too much output, or killed by a signal (a crash).
+/// Ordinary failures (bytes that do not decode) are left to their callers.
+fn log_outcome(args: &[&OsStr], result: &Result<std::process::Output>) {
+    let command = args
+        .first()
+        .map_or_else(String::new, |a| a.to_string_lossy().into_owned());
+    match result {
+        Err(Error::Memory { limit }) => log::warn!(
+            target: "kirin::engine",
+            "Kuna {command} stopped at its memory limit ({} MiB)",
+            limit >> 20
+        ),
+        Err(Error::Engine(message)) => {
+            log::warn!(target: "kirin::engine", "Kuna {command}: {message}")
+        }
+        Ok(output) => {
+            #[cfg(unix)]
+            if let Some(signal) = std::os::unix::process::ExitStatusExt::signal(&output.status) {
+                let errors = String::from_utf8_lossy(&output.stderr);
+                log::warn!(
+                    target: "kirin::engine",
+                    "Kuna {command} was killed by signal {signal}: {}",
+                    errors.trim().lines().last().unwrap_or_default()
+                );
+            }
+        }
+        Err(_) => {}
     }
 }
 

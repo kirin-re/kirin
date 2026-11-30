@@ -113,6 +113,12 @@ pub fn strip(
 
 /// A short-lived message about an action that could not complete.
 pub fn toast(window: &mut Window, tone: Tone, message: impl Into<SharedString>, cx: &mut App) {
+    let message = message.into();
+    match tone {
+        Tone::Error => log::error!(target: "kirin::ui", "{message}"),
+        Tone::Warning => log::warn!(target: "kirin::ui", "{message}"),
+        _ => {}
+    }
     let kind = match tone {
         Tone::Progress | Tone::Info => NotificationType::Info,
         Tone::Warning => NotificationType::Warning,

@@ -136,7 +136,28 @@ Desktop project state (file, saved revision, modified) is `knowledge_ui::State`
 keyed by image; `project_ui.rs` holds the commands and prompts. Session restore
 reopens saved projects only (an untitled project's window comes back empty). The old hidden per-binary projects under
 `$XDG_DATA_HOME/kirin/projects` are ignored: never read, move or delete them.
-Leftover working copies (after a crash) are not yet offered for recovery.
+A working copy in use is locked by its process (`COPY.lock`, `File::try_lock`),
+and `COPY.json` (`project::Owner`) names its project file and the revision
+that file holds; Save rewrites it. At startup `project::orphans` lists
+unlocked copies whose revision differs (unchanged ones are deleted quietly)
+and `recovery_ui.rs` offers Recover (`project::recover`: opened as its
+project, changes still unsaved; untitled stays untitled) or Discard (two
+clicks). Copies left as they are are offered again.
+
+Diagnostics (`kirin_application::diagnostics`, initialised first in `main`):
+a `log` logger writing `$XDG_STATE_HOME/kirin/logs/kirin.log` (Kirin's
+targets at info, GPUI and others at warn; restarted past 4 MiB as
+`kirin.1.log`; echoed to stderr when it is a terminal) and a panic hook
+writing `logs/crashes/crash-<time>-<pid>.txt` (versions, OS, thread,
+location, message, backtrace, the last 300 log lines; 20 kept). The next
+start shows the newest unseen report in the same dialog (Copy report, Show
+report) and marks it seen (`.seen`). Help → Show logs opens the folder.
+Log events, not frames: engine runs stopped for memory, time or output or
+killed by a signal (`process::log_outcome`), server failures, imports,
+analyses, project open/save/close, and every Warning/Error toast and
+banner. Use `log::warn!(target: "kirin::…")` rather than `eprintln!`.
+Nothing is sent anywhere. A native crash (a signal, not a panic) writes no
+report; recovery still covers its projects.
 
 A project may hold several programs: the members of a static library, or
 any files added to it. The store's `images` keep insertion order (`ORDER BY

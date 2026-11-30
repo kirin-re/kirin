@@ -470,7 +470,7 @@ pub fn shutdown(cx: &mut App) -> Task<()> {
             if let Err(error) =
                 kirin_application::decode::background::checkpoint(&program, source, notes)
             {
-                eprintln!("Could not checkpoint analysis on exit: {error}");
+                log::warn!(target: "kirin::ui", "Could not checkpoint analysis on exit: {error}");
             }
         }
     })

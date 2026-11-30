@@ -131,6 +131,7 @@ pub(crate) fn ask(
         let server = server(key, cancel, timeout, background)?;
         match server.ask(request.clone(), cancel, timeout, background) {
             Err(Error::Engine(_)) if attempt == 0 && server.dead.load(Ordering::Relaxed) => {
+                log::warn!(target: "kirin::engine", "Decompile server stopped; starting another");
                 retire(&server);
             }
             Err(error) => return Err(error),
@@ -369,6 +370,7 @@ impl Server {
         let tail = self.stderr.lock().unwrap();
         let text = String::from_utf8_lossy(&tail);
         let last = text.trim().lines().last().unwrap_or_default();
+        log::warn!(target: "kirin::engine", "Decompile server: {what} ({last})");
         if let Some(limit) = self.limit
             && process::exhausted_memory(&tail)
         {

@@ -5,6 +5,7 @@ edition.workspace = true
 description = "Kuna process adapter and conversion to Kirin domain data"
 
 [dependencies]
+log = "0.4"
 memmap2 = "0.9"
 sysinfo = { version = "0.31", default-features = false, features = ["system"] }
 kirin-domain.workspace = true
