@@ -237,7 +237,26 @@ impl Kuna {
     pub fn raw_image_identity(raw: &kirin_domain::raw_image::RawImage) -> Result<String> {
         raw_image::identity(raw)
     }
+    /// A raw image ready for analysis: loaded, with its entry as a function
+    /// for background decoding to grow from. Kirin's own analysis (strings,
+    /// data inference) follows in `kirin-application`.
     pub fn analyze_raw(
+        &self,
+        input: &Path,
+        raw: &kirin_domain::raw_image::RawImage,
+        options: &kirin_domain::analysis::AnalysisOptions,
+        cancel: &Cancellation,
+    ) -> Result<Analysis> {
+        let mut analysis = self.load_raw(input, raw, cancel)?;
+        raw_image::add_entry(&mut analysis.program, raw, options.entry);
+        if let Some(entry) = options.entry {
+            analysis.entry = entry;
+        }
+        analysis.program.analysis = Some(options.clone());
+        Ok(analysis)
+    }
+    /// A raw image only loaded: its regions and bytes, nothing classified.
+    pub fn load_raw(
         &self,
         input: &Path,
         raw: &kirin_domain::raw_image::RawImage,
@@ -340,8 +359,8 @@ impl Kuna {
         let (mut program, entry, mut layout) = match raw {
             Some(raw) => {
                 // A raw image runs no engine discovery or decoding when it
-                // opens: automatic analysis grows in the background from its
-                // entry, if it has one, and from where the user disassembles.
+                // opens: analysis grows in the background from its entry, if
+                // it has one, and from where the user disassembles.
                 let (program, entry) =
                     raw_image::inspect(&input, &source.bytes, &source.identity, raw)?;
                 program

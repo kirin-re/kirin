@@ -324,11 +324,11 @@ pub(crate) fn undecoded_seed(program: &Program, address: u64) -> bool {
 pub(crate) fn absorb_branch_targets(program: &mut Program) -> Vec<u64> {
     use kirin_domain::data::{DataType, Scalar};
     use kirin_domain::program::ReferenceKind;
-    let Some(raw) = program.raw_image.as_ref() else {
+    if program.raw_image.is_none() {
         return vec![];
-    };
-    let mut entries: std::collections::BTreeSet<u64> = raw
-        .entry
+    }
+    let mut entries: std::collections::BTreeSet<u64> = program
+        .raw_entry()
         .into_iter()
         .chain(program.seeds.keys().copied())
         .collect();
@@ -607,16 +607,10 @@ mod tests {
         use kirin_domain::program::{Function, ReferenceKind};
         let mut program = kirin_domain::program::sample();
         program.architecture = "ARM:LE:32:v8:default".into();
-        program.raw_image = Some(kirin_domain::raw_image::RawImage {
-            target: program.architecture.clone(),
-            isa: Some("arm".into()),
-            base: 0x1000,
-            entry: Some(0x1000),
-            block_name: "image".into(),
-            writable: false,
-            source_identity: String::new(),
-            regions: vec![],
-        });
+        let mut raw =
+            kirin_domain::raw_image::RawImage::whole_file(&program.architecture, "", 0x1000, 0x100);
+        raw.isa = Some("arm".into());
+        program.raw_image = Some(raw);
         program.functions = vec![
             Function {
                 name: "sub_1000".into(),

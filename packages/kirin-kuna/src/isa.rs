@@ -136,16 +136,10 @@ mod tests {
         };
         assert_eq!(call_target(&program, &call("blx")), None);
         program.architecture = "ARM:LE:32:v8:default".into();
-        program.raw_image = Some(kirin_domain::raw_image::RawImage {
-            target: program.architecture.clone(),
-            isa: Some("arm".into()),
-            base: 0x1000,
-            entry: Some(0x1000),
-            block_name: "image".into(),
-            writable: false,
-            source_identity: String::new(),
-            regions: vec![],
-        });
+        let mut raw =
+            kirin_domain::raw_image::RawImage::whole_file(&program.architecture, "", 0x1000, 0x100);
+        raw.isa = Some("arm".into());
+        program.raw_image = Some(raw);
         assert_eq!(call_target(&program, &call("bl")).as_deref(), Some("arm"));
         assert_eq!(
             call_target(&program, &call("blx")).as_deref(),

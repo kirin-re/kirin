@@ -1239,13 +1239,13 @@ struct Reach {
 /// function; a jump or a call still enters it.
 fn weak_starts(program: &Program, linear: &[(Instruction, flow::Flow)]) -> BTreeSet<u64> {
     use kirin_domain::data::{DataType, Scalar};
-    let Some(raw) = program.raw_image.as_ref() else {
+    if program.raw_image.is_none() {
         return BTreeSet::new();
-    };
+    }
     let arm = program.arm32();
     // The entry and the user's seeds are starts by definition.
-    let mut strong: BTreeSet<u64> = raw
-        .entry
+    let mut strong: BTreeSet<u64> = program
+        .raw_entry()
         .into_iter()
         .chain(program.seeds.keys().copied())
         .map(|start| start & if arm { !1 } else { !0 })
@@ -2399,15 +2399,15 @@ mod tests {
     fn raw_descent_crawls_gaps_infers_noreturn_and_reads_offset_tables() {
         use flow::Flow::*;
         let mut program = kirin_domain::program::sample();
-        program.raw_image = Some(kirin_domain::raw_image::RawImage {
-            target: "x86:LE:64:default:gcc".into(),
-            isa: None,
-            base: 0x1000,
+        program.raw_image = Some(kirin_domain::raw_image::RawImage::whole_file(
+            "x86:LE:64:default:gcc",
+            "",
+            0x1000,
+            0x100,
+        ));
+        program.analysis = Some(kirin_domain::analysis::AnalysisOptions {
             entry: Some(0x1000),
-            block_name: "image".into(),
-            writable: false,
-            source_identity: String::new(),
-            regions: vec![],
+            ..Default::default()
         });
         // The engine's extent runs over the whole region.
         program.functions = vec![kirin_domain::program::Function {

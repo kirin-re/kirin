@@ -9,7 +9,7 @@ use gpui_kit::{
         ActiveTheme, Disableable, Icon, IconName, IndexPath, Selectable, Sizable,
         button::{Button, ButtonVariants},
         input::{Input, InputEvent, InputState},
-        select::{SearchableVec, Select, SelectState},
+        select::{SearchableVec, Select, SelectEvent, SelectState},
         tab::{Tab, TabBar},
     },
     *,
@@ -43,6 +43,9 @@ pub struct FileChoice {
     /// Absent for the program's own file, else its content identity.
     pub id: Option<String>,
     pub name: String,
+    /// Its length in bytes, when known: a region reading it takes as many
+    /// of its bytes as fit by default.
+    pub length: Option<u64>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -61,10 +64,17 @@ struct Form {
     backing: usize,
     /// Which of the editor's files backs the region.
     file: Entity<SelectState<SearchableVec<String>>>,
+    _file: Subscription,
+    /// The bytes read from the file as last filled in by the editor: while
+    /// the field still holds it, a change to the length, offset, file or
+    /// backing fills it in again. Absent once the user wrote their own.
+    auto: Option<u64>,
     _subscriptions: Vec<Subscription>,
 }
 
 pub struct RegionEditor {
+    /// Held while no form field is, so keys reach the host (a dialog's Enter).
+    focus: FocusHandle,
     options: Options,
     primary: String,
     layout: Arc<Layout>,
@@ -95,8 +105,15 @@ pub fn permission_colors(cx: &App) -> [Hsla; 3] {
 const PERMISSIONS: [&str; 3] = ["Read", "Write", "Execute"];
 
 impl RegionEditor {
-    pub fn new(layout: Layout, primary: String, selected: Option<usize>, options: Options) -> Self {
+    pub fn new(
+        layout: Layout,
+        primary: String,
+        selected: Option<usize>,
+        options: Options,
+        cx: &mut Context<Self>,
+    ) -> Self {
         Self {
+            focus: cx.focus_handle(),
             options,
             primary,
             overview: Overview::new(&layout),
@@ -112,6 +129,7 @@ impl RegionEditor {
             files: vec![FileChoice {
                 id: None,
                 name: "Original file".into(),
+                length: None,
             }],
             busy: false,
             ready: true,
@@ -142,6 +160,57 @@ impl RegionEditor {
             let wanted = select.map(Some).or(current).unwrap_or(None);
             let row = self.files.iter().position(|f| f.id == wanted).unwrap_or(0);
             form.file = file_picker(&self.files, row, window, cx);
+            form._file = watch_file(&form.file, window, cx);
+        }
+        self.refill(window, cx);
+        cx.notify();
+    }
+    /// Opens the selected region's page with its start address selected,
+    /// so typing places it.
+    pub fn edit_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy || !self.ready || self.form.is_some() || self.selected.is_none() {
+            return;
+        }
+        self.open(Page::Edit, window, cx);
+        if let Some(form) = &self.form
+            && let Some(start) = form.fields.get(2)
+        {
+            start.update(cx, |input, cx| {
+                input.focus(window, cx);
+                input.select_all(window, cx);
+            });
+        }
+    }
+    /// How many bytes the form's region reads from its file by default: its
+    /// length, or what the file holds past the offset when that is less.
+    fn file_fill(&self, form: &Form, cx: &App) -> Option<u64> {
+        if form.page == Page::Split || form.backing != 0 {
+            return None;
+        }
+        let length = parse_hex(&form.fields[3].read(cx).value())?;
+        let offset = parse_hex(&form.fields[4].read(cx).value())?;
+        let row = form.file.read(cx).selected_index(cx).map_or(0, |i| i.row);
+        let file = self.files.get(row)?.length?;
+        Some(length.min(file.saturating_sub(offset)))
+    }
+    /// Fills in the bytes read from the file, unless the user wrote their own.
+    fn refill(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(form) = &self.form else {
+            return;
+        };
+        let Some(fill) = self.file_fill(form, cx) else {
+            return;
+        };
+        let field = form.fields[5].clone();
+        let current = parse_hex(&field.read(cx).value());
+        if form.auto.is_none() || current != form.auto || current == Some(fill) {
+            return;
+        }
+        field.update(cx, |input, cx| {
+            input.set_value(format!("{fill:x}"), window, cx)
+        });
+        if let Some(form) = &mut self.form {
+            form.auto = Some(fill);
         }
         cx.notify();
     }
@@ -202,7 +271,7 @@ impl RegionEditor {
             Ok(()) => {
                 self.form = None;
                 self.error = None;
-                window.focus(&cx.focus_handle(), cx);
+                window.focus(&self.focus, cx);
             }
             Err(error) => {
                 self.pending = None;
@@ -220,7 +289,7 @@ impl RegionEditor {
             return;
         }
         self.error = None;
-        window.focus(&cx.focus_handle(), cx);
+        window.focus(&self.focus, cx);
         cx.notify();
     }
     /// Select the region containing `address`, optionally opening its edit page.
@@ -291,6 +360,7 @@ impl RegionEditor {
         };
         let row = self.files.iter().position(|f| f.id == file).unwrap_or(0);
         let file = file_picker(&self.files, row, window, cx);
+        let watch = watch_file(&file, window, cx);
         let values = if page == Page::Split {
             vec![format!("{:x}", block.start + block.length / 2)]
         } else {
@@ -307,26 +377,48 @@ impl RegionEditor {
             .into_iter()
             .map(|value| cx.new(|cx| InputState::new(window, cx).default_value(value)))
             .collect();
+        let split = page == Page::Split;
         let subscriptions = fields
             .iter()
-            .map(|field| {
-                cx.subscribe_in(field, window, |this, _, event: &InputEvent, _, cx| {
-                    if matches!(event, InputEvent::PressEnter { .. }) {
-                        this.save(cx);
-                    }
-                })
+            .enumerate()
+            .map(|(index, field)| {
+                cx.subscribe_in(
+                    field,
+                    window,
+                    move |this, _, event: &InputEvent, window, cx| {
+                        match event {
+                            InputEvent::PressEnter { .. } => this.save(cx),
+                            // Length and offset decide the bytes read from the file.
+                            InputEvent::Change if !split && (index == 3 || index == 4) => {
+                                this.refill(window, cx)
+                            }
+                            _ => {}
+                        }
+                    },
+                )
             })
             .collect();
         fields[0].update(cx, |input, cx| input.focus(window, cx));
-        self.form = Some(Form {
+        let mut form = Form {
             page,
             index,
             fields,
             permissions: [block.readable, block.writable, block.executable],
             backing,
             file,
+            _file: watch,
+            auto: None,
             _subscriptions: subscriptions,
-        });
+        };
+        // A region not read from a file, or reading all it can, follows its
+        // length and offset; one reading less keeps what it reads.
+        form.auto = if backing != 0 {
+            Some(initialized)
+        } else {
+            self.file_fill(&form, cx)
+                .filter(|fill| *fill == initialized)
+        };
+        self.form = Some(form);
         self.error = None;
         cx.notify();
     }
@@ -762,9 +854,10 @@ impl RegionEditor {
                                         .take(if self.options.spaces { 3 } else { 2 })
                                         .map(|label| Tab::new().label(label)),
                                 )
-                                .on_click(cx.listener(|this, index: &usize, _, cx| {
+                                .on_click(cx.listener(|this, index: &usize, window, cx| {
                                     if let Some(form) = &mut this.form {
                                         form.backing = *index;
+                                        this.refill(window, cx);
                                         cx.notify();
                                     }
                                 })),
@@ -885,6 +978,7 @@ impl Render for RegionEditor {
                 .child("Select a region."),
         };
         div()
+            .track_focus(&self.focus)
             .size_full()
             .flex()
             .flex_col()
@@ -1061,6 +1155,28 @@ fn file_picker(
             cx,
         )
     })
+}
+
+/// Refills the bytes read from the file when another file is chosen.
+fn watch_file(
+    file: &Entity<SelectState<SearchableVec<String>>>,
+    window: &mut Window,
+    cx: &mut Context<RegionEditor>,
+) -> Subscription {
+    cx.subscribe_in(
+        file,
+        window,
+        |this, _, event: &SelectEvent<SearchableVec<String>>, window, cx| {
+            if matches!(event, SelectEvent::Confirm(_)) {
+                this.refill(window, cx);
+            }
+        },
+    )
+}
+
+fn parse_hex(text: &str) -> Option<u64> {
+    let text = text.trim();
+    u64::from_str_radix(text.strip_prefix("0x").unwrap_or(text), 16).ok()
 }
 
 /// The start of a content identity, enough to tell files apart.

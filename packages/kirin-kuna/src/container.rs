@@ -69,13 +69,13 @@ impl Input {
             .regions
             .iter()
             .filter_map(|region| {
-                let address = region.address?;
+                let address = region.address;
                 let from = address.max(start);
                 let to = address.saturating_add(region.length).min(end);
                 (from < to).then(|| RawRegion {
                     offset: region.offset + (from - address),
                     length: to - from,
-                    address: Some(from),
+                    address: from,
                     ..region.clone()
                 })
             })
@@ -145,7 +145,7 @@ pub(crate) fn raw_input(
     let length = std::fs::metadata(source)?.len();
     raw.validate_with(length, &crate::source::registered_length)
         .map_err(|e| Error::Unsupported(e.into()))?;
-    let plan = Plan::new(raw, length)?;
+    let plan = Plan::new(raw)?;
     let hash = image
         .strip_prefix("sha256:")
         .filter(|hash| hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
@@ -215,9 +215,7 @@ pub(crate) fn decode_input(
             &mut hash,
             format!(
                 "\0{:x},{:x},{:x}",
-                region.address.unwrap_or_default(),
-                region.offset,
-                region.length
+                region.address, region.offset, region.length
             )
             .as_bytes(),
         );
@@ -337,7 +335,7 @@ fn executable_regions(program: &kirin_domain::program::Program) -> Vec<RawRegion
                 readable: region.readable,
                 writable: region.writable,
                 executable: true,
-                address: Some(start),
+                address: start,
                 initialized: None,
                 source: None,
             });
@@ -443,21 +441,20 @@ const SHF_ALLOC: u64 = 2;
 const SHF_EXECINSTR: u64 = 4;
 
 impl Plan {
-    fn new(raw: &RawImage, length: u64) -> Result<Self> {
+    fn new(raw: &RawImage) -> Result<Self> {
         let (target, isa) = raw
             .target_settings()
             .map_err(|e| Error::Unsupported(e.into()))?;
         let wide = raw.address_bits().is_some_and(|bits| bits > 32);
         let (machine, flags) = machine(target, wide);
-        let mut regions = raw.mapped_regions(length);
+        let mut regions = raw.regions.clone();
         // Absent means the imported file, however the region names it.
         for region in &mut regions {
             region.source = region.other_source(raw).map(str::to_owned);
-            region.address = Some(region.start(raw.base));
         }
-        // The entry's instruction set, as an ARM mapping symbol (at the first
-        // code without an entry). Kuna follows mode switches from there,
-        // unlike `--isa`, which paints every byte.
+        // The image's instruction set, as an ARM mapping symbol at the first
+        // code. Kuna follows mode switches from there, unlike `--isa`, which
+        // paints every byte.
         let mapping = target
             .starts_with("ARM:")
             .then_some(if isa == Some("thumb") {
@@ -472,7 +469,7 @@ impl Plan {
                 machine,
                 flags,
             },
-            raw.entry,
+            None,
             regions,
             mapping,
         )
@@ -495,7 +492,7 @@ impl Plan {
         } = header_fields;
         let (header, program_header, section_header) =
             if wide { (64, 56, 64) } else { (52, 32, 40) };
-        regions.sort_by_key(|r| r.start(0));
+        regions.sort_by_key(|r| r.address);
         let mut names = vec![0u8];
         let mut name = |text: &str| {
             let at = names.len() as u32;
@@ -518,7 +515,7 @@ impl Plan {
             entry_size: 0,
         }];
         for region in regions {
-            let start = region.start(0);
+            let start = region.address;
             // Offsets agree with addresses modulo the segment alignment.
             cursor += start.wrapping_sub(cursor) % SEGMENT_ALIGN;
             let flags = SHF_ALLOC
@@ -844,16 +841,12 @@ mod tests {
     use object::{Object, ObjectSection, ObjectSegment, ObjectSymbol};
 
     fn raw(target: &str, isa: Option<&str>, regions: Vec<RawRegion>) -> RawImage {
-        RawImage {
-            target: target.into(),
-            isa: isa.map(str::to_owned),
-            base: 0x8000,
-            entry: Some(0x8004),
-            block_name: "image".into(),
-            writable: false,
-            source_identity: String::new(),
-            regions,
+        let mut raw = RawImage::whole_file(target, "", 0x8000, 0x20);
+        raw.isa = isa.map(str::to_owned);
+        if !regions.is_empty() {
+            raw.regions = regions;
         }
+        raw
     }
     fn region(name: &str, offset: u64, length: u64, executable: bool) -> RawRegion {
         RawRegion {
@@ -863,13 +856,13 @@ mod tests {
             readable: true,
             writable: !executable,
             executable,
-            address: None,
+            address: 0x8000 + offset,
             initialized: None,
             source: None,
         }
     }
     fn build(raw: &RawImage, source: &[u8]) -> Vec<u8> {
-        let plan = Plan::new(raw, source.len() as u64).unwrap();
+        let plan = Plan::new(raw).unwrap();
         let mut out = Vec::new();
         plan.write(source, &Default::default(), &mut out).unwrap();
         assert_eq!(out.len() as u64, plan.length);
@@ -889,7 +882,7 @@ mod tests {
                 vec![
                     region("code", 0, 0x20, true),
                     RawRegion {
-                        address: Some(0x2_0000),
+                        address: 0x2_0000,
                         initialized: Some(0x8),
                         source: None,
                         ..region("data", 0x30, 0x100, false)
@@ -899,7 +892,8 @@ mod tests {
             let bytes = build(&raw, &source);
             let file = object::File::parse(bytes.as_slice()).unwrap();
             assert_eq!(file.is_little_endian(), !big);
-            assert_eq!(file.entry(), 0x8004);
+            // Where analysis starts is not the loader's: the image has none.
+            assert_eq!(file.entry(), 0);
             let segments: Vec<_> = file
                 .segments()
                 .map(|s| (s.address(), s.size(), s.data().unwrap().to_vec()))
@@ -931,7 +925,7 @@ mod tests {
             if big {
                 assert!(symbols.is_empty());
             } else {
-                assert_eq!(symbols, [("$t".to_owned(), 0x8004)]);
+                assert_eq!(symbols, [("$t".to_owned(), 0x8000)]);
             }
         }
     }
@@ -963,7 +957,7 @@ mod tests {
         let primary: Vec<u8> = (0..0x20).collect();
         let second = vec![0xaa_u8; 0x10];
         let mut other = region("rom", 4, 8, false);
-        other.address = Some(0x9000);
+        other.address = 0x9000;
         other.source = Some("sha256:second".into());
         let mut raw = raw(
             "x86:LE:32:default:gcc",
@@ -971,7 +965,7 @@ mod tests {
             vec![region("code", 0, 0x20, true), other],
         );
         raw.source_identity = "sha256:primary".into();
-        let plan = Plan::new(&raw, primary.len() as u64).unwrap();
+        let plan = Plan::new(&raw).unwrap();
         let mut missing = Vec::new();
         assert!(
             plan.write(&primary, &Default::default(), &mut missing)

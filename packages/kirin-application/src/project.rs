@@ -306,7 +306,7 @@ pub fn create_in(
 /// Extension holding each raw import's interpretation of its source, by
 /// image: `{"images": {image: settings}}`.
 const RAW_IMPORT: &str = "kirin.raw-import";
-const RAW_IMPORT_SCHEMA: u32 = 3;
+const RAW_IMPORT_SCHEMA: u32 = 4;
 
 fn raw_data(raws: &std::collections::BTreeMap<String, RawImage>) -> kirin_project::ExtensionData {
     kirin_project::ExtensionData {
@@ -1263,16 +1263,7 @@ mod tests {
         let created = create_in(&dirs, &first, Some(&first_path)).unwrap();
         let raw_path = dir.0.join("firmware.bin");
         let mut raw = imported(&raw_path);
-        let settings = RawImage {
-            target: "x86:LE:64:default".into(),
-            isa: None,
-            base: 0x8000,
-            entry: Some(0x8000),
-            block_name: "ram".into(),
-            writable: false,
-            source_identity: raw.image.clone(),
-            regions: Vec::new(),
-        };
+        let settings = RawImage::whole_file("x86:LE:64:default", &raw.image, 0x8000, 0x10);
         raw.image = format!("raw:{}", raw.image);
         raw.raw_image = Some(settings.clone());
         let added = add_program(&created, &raw, &raw_path).unwrap();

@@ -5,19 +5,10 @@ use serde::{Deserialize, Serialize};
 pub struct RawImage {
     pub target: String,
     pub isa: Option<String>,
-    pub base: u64,
-    /// Where execution starts, if the user knows: the first place automatic
-    /// analysis grows from. Absent, the image opens unanalysed until the user
-    /// disassembles somewhere.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub entry: Option<u64>,
-    pub block_name: String,
-    pub writable: bool,
     pub source_identity: String,
-    /// Named partition of the file chosen at import, in file order. Empty for
-    /// imports that predate it, which map one region named `block_name`.
-    /// Skipped when empty so those imports keep their identity.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// The memory map: where each part of the file (or another file, or
+    /// zero fill) is loaded. Where analysis starts is not part of it: that
+    /// is `AnalysisOptions::entry`.
     pub regions: Vec<RawRegion>,
 }
 
@@ -32,11 +23,8 @@ pub struct RawRegion {
     pub readable: bool,
     pub writable: bool,
     pub executable: bool,
-    /// Load address. Absent, the region sits at `base + offset`, so changing
-    /// the base moves it; regions from before free placement omit it, which
-    /// keeps their identity.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub address: Option<u64>,
+    /// Load address of the region's first byte.
+    pub address: u64,
     /// Bytes read from the file from `offset`; the rest reads as zero.
     /// Absent, the whole region comes from the file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -49,9 +37,20 @@ pub struct RawRegion {
 }
 
 impl RawRegion {
-    /// Load address for an image based at `base`. Valid after `validate`.
-    pub fn start(&self, base: u64) -> u64 {
-        self.address.unwrap_or(base.wrapping_add(self.offset))
+    /// `length` bytes of the imported file from `offset`, loaded at
+    /// `address`, readable and executable.
+    pub fn file(name: &str, offset: u64, length: u64, address: u64) -> Self {
+        Self {
+            name: name.into(),
+            offset,
+            length,
+            readable: true,
+            writable: false,
+            executable: true,
+            address,
+            initialized: None,
+            source: None,
+        }
     }
     /// Bytes this region reads from the file.
     pub fn file_length(&self) -> u64 {
@@ -66,22 +65,15 @@ impl RawRegion {
 }
 
 impl RawImage {
-    /// The regions to map: the chosen layout, or the legacy single region.
-    pub fn mapped_regions(&self, length: u64) -> Vec<RawRegion> {
-        if !self.regions.is_empty() {
-            return self.regions.clone();
+    /// The whole imported file, `length` bytes, as one region named `image`
+    /// at `address`.
+    pub fn whole_file(target: &str, source_identity: &str, address: u64, length: u64) -> Self {
+        Self {
+            target: target.into(),
+            isa: None,
+            source_identity: source_identity.into(),
+            regions: vec![RawRegion::file("image", 0, length, address)],
         }
-        vec![RawRegion {
-            name: self.block_name.clone(),
-            offset: 0,
-            length,
-            readable: true,
-            writable: self.writable,
-            executable: true,
-            address: None,
-            initialized: None,
-            source: None,
-        }]
     }
 }
 
@@ -289,32 +281,19 @@ impl RawImage {
         length: u64,
         lengths: &dyn Fn(&str) -> Option<u64>,
     ) -> Result<(), &'static str> {
-        let (language, _) = self.target_settings()?;
+        self.target_settings()?;
         if length == 0 {
             return Err("The file is empty");
         }
-        let alignment = if language.starts_with("ARM:") && self.isa.as_deref() == Some("thumb") {
-            2
-        } else if language.starts_with("ARM:")
-            || language.starts_with("AARCH64:")
-            || language.starts_with("MIPS:")
-            || language.starts_with("PowerPC:")
-        {
-            4
-        } else if language.starts_with("RISCV:") {
-            2
-        } else {
-            1
-        };
-        if self.block_name.trim().is_empty() {
-            return Err("Enter a memory region name");
+        if self.regions.is_empty() {
+            return Err("Add a memory region");
         }
         let limit = self
             .address_bits()
             .filter(|bits| *bits < 64)
             .map(|bits| 1u64 << bits);
         let mut spans = Vec::new();
-        for region in self.mapped_regions(length) {
+        for region in &self.regions {
             if region.name.trim().is_empty() || region.name.chars().any(char::is_control) {
                 return Err("Enter a name for every memory region");
             }
@@ -338,36 +317,48 @@ impl RawImage {
             {
                 return Err("Region bytes must lie within the file");
             }
-            let start = match region.address {
-                Some(address) => address,
-                None => self
-                    .base
-                    .checked_add(region.offset)
-                    .ok_or("Memory range overflows the address space")?,
-            };
+            let start = region.address;
             let end = start
                 .checked_add(region.length)
                 .ok_or("Memory range overflows the address space")?;
             if limit.is_some_and(|limit| end > limit) {
                 return Err("Memory range exceeds the architecture's address space");
             }
-            spans.push((start, end, region.executable, start + region.file_length()));
+            spans.push((start, end));
         }
         spans.sort_unstable();
         if spans.windows(2).any(|pair| pair[1].0 < pair[0].1) {
             return Err("Memory regions must not overlap");
         }
-        let Some(entry) = self.entry else {
-            return Ok(());
-        };
-        if !spans
-            .iter()
-            .any(|(start, _, executable, loaded)| *executable && *start <= entry && entry < *loaded)
+        Ok(())
+    }
+    /// Checks an entry point for analysis: code from a file, aligned for
+    /// the instruction set.
+    pub fn validate_entry(&self, entry: u64) -> Result<(), &'static str> {
+        let (language, _) = self.target_settings()?;
+        let alignment = if language.starts_with("ARM:") && self.isa.as_deref() == Some("thumb") {
+            2
+        } else if language.starts_with("ARM:")
+            || language.starts_with("AARCH64:")
+            || language.starts_with("MIPS:")
+            || language.starts_with("PowerPC:")
         {
-            return Err("Entry point must be in an executable region with bytes from the file");
+            4
+        } else if language.starts_with("RISCV:") {
+            2
+        } else {
+            1
+        };
+        if !self.regions.iter().any(|region| {
+            region.executable
+                && entry
+                    .checked_sub(region.address)
+                    .is_some_and(|delta| delta < region.file_length())
+        }) {
+            return Err("The entry point must be in an executable region with bytes from a file");
         }
         if !entry.is_multiple_of(alignment) {
-            return Err("Entry point is not aligned for the selected instruction set");
+            return Err("The entry point is not aligned for the instruction set");
         }
         Ok(())
     }
@@ -378,30 +369,12 @@ mod tests {
     use super::*;
     #[test]
     fn regions_from_other_files_are_checked_against_those_files() {
-        let region = |name: &str, length, address, source: Option<&str>| RawRegion {
-            name: name.into(),
-            offset: 0,
-            length,
-            readable: true,
-            writable: false,
-            executable: source.is_none(),
-            address,
-            initialized: None,
-            source: source.map(str::to_owned),
-        };
-        let mut raw = RawImage {
-            target: "x86:LE:64:default:gcc".into(),
-            isa: None,
-            base: 0x1000,
-            entry: Some(0x1000),
-            block_name: "code".into(),
-            writable: false,
-            source_identity: "sha256:own".into(),
-            regions: vec![
-                region("code", 0x10, None, None),
-                region("rom", 0x40, Some(0x9000), Some("sha256:rom")),
-            ],
-        };
+        let mut raw = RawImage::whole_file("x86:LE:64:default:gcc", "sha256:own", 0x1000, 0x10);
+        raw.regions.push(RawRegion {
+            executable: false,
+            source: Some("sha256:rom".into()),
+            ..RawRegion::file("rom", 0, 0x40, 0x9000)
+        });
         assert_eq!(raw.other_sources(), ["sha256:rom"]);
         assert_eq!(
             raw.validate(0x10),
@@ -422,104 +395,72 @@ mod tests {
         );
     }
     #[test]
-    fn regions_place_file_bytes_freely_and_legacy_imports_map_one() {
-        let region = |name: &str, offset, length| RawRegion {
-            name: name.into(),
-            offset,
-            length,
-            readable: true,
-            writable: false,
-            executable: offset == 0,
-            address: None,
-            initialized: None,
-            source: None,
-        };
-        let mut raw = RawImage {
-            target: "x86:LE:64:default:gcc".into(),
-            isa: None,
-            base: 0x8000,
-            entry: Some(0x8000),
-            block_name: "ROM".into(),
-            writable: true,
-            source_identity: String::new(),
-            regions: vec![],
-        };
-        let legacy = raw.mapped_regions(0x40);
-        assert_eq!(legacy.len(), 1);
-        assert!(legacy[0].writable && legacy[0].executable);
-        assert!(!serde_json::to_string(&raw).unwrap().contains("regions"));
-        raw.regions = vec![region("code", 0, 0x20), region("rodata", 0x20, 0x20)];
+    fn regions_place_file_bytes_freely() {
+        let mut raw = RawImage::whole_file("x86:LE:64:default:gcc", "", 0x8000, 0x20);
+        raw.regions.push(RawRegion {
+            executable: false,
+            ..RawRegion::file("rodata", 0x20, 0x20, 0x8020)
+        });
         assert!(raw.validate(0x40).is_ok());
-        assert_eq!(raw.mapped_regions(0x40), raw.regions);
-        // Older partitions keep their serialized form, and so their identity.
-        assert!(!serde_json::to_string(&raw).unwrap().contains("address"));
         // Parts of the file may stay unmapped.
         assert!(raw.validate(0x41).is_ok());
         assert!(
             raw.validate(0x3f).is_err(),
             "bytes past the end of the file"
         );
-        raw.regions[1] = region(" ", 0x20, 0x20);
+        raw.regions[1].name = " ".into();
         assert!(raw.validate(0x40).is_err());
         // RAM elsewhere, and the same bytes mapped at a second address.
         raw.regions[1] = RawRegion {
-            address: Some(0x2000_0000),
             initialized: Some(0),
-            source: None,
             writable: true,
-            ..region("ram", 0, 0x1000)
+            executable: false,
+            ..RawRegion::file("ram", 0, 0x1000, 0x2000_0000)
         };
         raw.regions.push(RawRegion {
-            address: Some(0x1_0000),
             executable: false,
-            ..region("mirror", 0, 0x20)
+            ..RawRegion::file("mirror", 0, 0x20, 0x1_0000)
         });
         assert!(raw.validate(0x40).is_ok());
-        assert_eq!(raw.regions[1].start(raw.base), 0x2000_0000);
-        assert_eq!(raw.regions[0].start(raw.base), 0x8000);
-        raw.regions[2].address = Some(0x8010);
+        raw.regions[2].address = 0x8010;
         assert_eq!(raw.validate(0x40), Err("Memory regions must not overlap"));
-        raw.regions[2].address = Some(0x1_0000);
+        raw.regions[2].address = 0x1_0000;
         raw.regions[1].initialized = Some(0x1001);
         assert!(raw.validate(0x40).is_err());
-        // The entry needs code from the file.
-        raw.regions[1].initialized = Some(0);
-        raw.entry = Some(0x2000_0000);
-        assert!(raw.validate(0x40).is_err());
-        raw.entry = Some(0x1_0000);
-        assert!(raw.validate(0x40).is_err(), "mirror is not executable");
-        // Without an entry, nothing needs to be code.
-        raw.entry = None;
-        assert!(raw.validate(0x40).is_ok());
+        raw.regions.clear();
+        assert_eq!(raw.validate(0x40), Err("Add a memory region"));
+    }
+    #[test]
+    fn entry_points_need_code_from_a_file() {
+        let mut raw = RawImage::whole_file("x86:LE:64:default:gcc", "", 0x8000, 0x20);
+        raw.regions.push(RawRegion {
+            initialized: Some(0),
+            ..RawRegion::file("ram", 0, 0x1000, 0x2000_0000)
+        });
+        raw.regions.push(RawRegion {
+            executable: false,
+            ..RawRegion::file("mirror", 0, 0x20, 0x1_0000)
+        });
+        assert!(raw.validate_entry(0x8000).is_ok());
+        assert!(raw.validate_entry(0x2000_0000).is_err(), "zero fill");
+        assert!(raw.validate_entry(0x1_0000).is_err(), "not executable");
+        assert!(raw.validate_entry(0x8020).is_err(), "past the region");
     }
     #[test]
     fn validates_address_width_extent_and_instruction_alignment() {
-        let mut raw = RawImage {
-            target: "x86:LE:32:default:gcc".into(),
-            isa: None,
-            base: 0xfffffff0,
-            entry: Some(0xfffffff0),
-            block_name: "ROM".into(),
-            writable: false,
-            source_identity: String::new(),
-            regions: vec![],
-        };
+        let mut raw = RawImage::whole_file("x86:LE:32:default:gcc", "", 0xfffffff0, 16);
         assert!(raw.validate(16).is_ok());
+        raw.regions[0].length = 17;
         assert!(raw.validate(17).is_err());
         assert!(raw.validate(0).is_err());
-        raw.base = 0x4000;
-        raw.entry = Some(0x4010);
-        assert!(raw.validate(16).is_err());
-        raw.entry = Some(0x4001);
+        raw.regions[0] = RawRegion::file("image", 0, 16, 0x4000);
         raw.target = "ARM:LE:32:v8:default".into();
         raw.isa = Some("thumb".into());
-        assert!(raw.validate(16).is_err());
-        raw.entry = Some(0x4002);
-        assert!(raw.validate(16).is_ok());
+        assert!(raw.validate_entry(0x4001).is_err());
+        assert!(raw.validate_entry(0x4002).is_ok());
         raw.target = "x86:LE:64:default:gcc".into();
         raw.isa = None;
-        raw.base = u64::MAX;
-        raw.entry = Some(u64::MAX);
+        raw.regions[0] = RawRegion::file("image", 0, 1, u64::MAX);
         assert!(raw.validate(1).is_err());
     }
     #[test]
@@ -532,16 +473,8 @@ mod tests {
         ids.sort_unstable();
         ids.dedup();
         assert_eq!(ids.len(), TARGETS.len());
-        let mut arm = RawImage {
-            target: "ARM:LE:32:v8:default".into(),
-            isa: Some("thumb".into()),
-            base: 0,
-            entry: Some(0),
-            block_name: "image".into(),
-            writable: false,
-            source_identity: String::new(),
-            regions: vec![],
-        };
+        let mut arm = RawImage::whole_file("ARM:LE:32:v8:default", "", 0, 0x10);
+        arm.isa = Some("thumb".into());
         assert_eq!(
             arm.target_settings(),
             Ok(("ARM:LE:32:v8:default", Some("thumb")))
@@ -550,17 +483,9 @@ mod tests {
         assert!(arm.target_settings().is_err());
         arm.isa = Some("mips16".into());
         assert!(arm.target_settings().is_err());
-        let raw = RawImage {
-            target: "6502:LE:16:default:default".into(),
-            isa: None,
-            base: 0xff00,
-            entry: Some(0xff00),
-            block_name: "ROM".into(),
-            writable: false,
-            source_identity: String::new(),
-            regions: vec![],
-        };
+        let mut raw = RawImage::whole_file("6502:LE:16:default:default", "", 0xff00, 0x100);
         assert!(raw.validate(0x100).is_ok());
+        raw.regions[0].length = 0x101;
         assert!(raw.validate(0x101).is_err());
     }
     #[test]

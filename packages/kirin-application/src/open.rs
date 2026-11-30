@@ -85,8 +85,11 @@ impl OpenRequest {
         &self,
         path: &Path,
         raw: &kirin_domain::raw_image::RawImage,
-        options: &kirin_domain::analysis::AnalysisOptions,
+        options: Option<&kirin_domain::analysis::AnalysisOptions>,
     ) -> Result<OpenedProgram, String> {
+        let Some(options) = options else {
+            return self.loaded_raw(path, raw);
+        };
         let image = kirin_kuna::Kuna::raw_image_identity(raw).map_err(|e| e.to_string())?;
         if let Ok(cached) = restore_at(&image, Some(path))
             && cached.program.raw_image.as_ref() == Some(raw)
@@ -100,6 +103,16 @@ impl OpenRequest {
         let opened = self.fresh_raw(path, raw, options)?;
         Ok(saved(opened))
     }
+    fn loaded_raw(
+        &self,
+        path: &Path,
+        raw: &kirin_domain::raw_image::RawImage,
+    ) -> Result<OpenedProgram, String> {
+        let result = kirin_kuna::Kuna::discover()
+            .load_raw(path, raw, &self.cancellation)
+            .map_err(|e| e.to_string())?;
+        self.opened(result)
+    }
     fn fresh_raw(
         &self,
         path: &Path,
@@ -107,7 +120,7 @@ impl OpenRequest {
         options: &kirin_domain::analysis::AnalysisOptions,
     ) -> Result<OpenedProgram, String> {
         let mut result = kirin_kuna::Kuna::discover()
-            .analyze_raw(path, raw, &self.cancellation)
+            .analyze_raw(path, raw, options, &self.cancellation)
             .map_err(|e| e.to_string())?;
         result.program.analysis = Some(options.clone());
         // Kuna's string inventory needs object metadata; scan raw bytes instead.
@@ -135,9 +148,8 @@ impl OpenRequest {
     /// executed on a worker.
     pub fn reanalyze(&self, program: &Program, source: &Path) -> Result<OpenedProgram, String> {
         let mut opened = match (&program.analysis, &program.raw_image) {
-            (options, Some(raw)) => {
-                self.fresh_raw(source, raw, &options.clone().unwrap_or_default())?
-            }
+            (None, Some(raw)) => self.loaded_raw(source, raw)?,
+            (Some(options), Some(raw)) => self.fresh_raw(source, raw, options)?,
             (None, None) => self.loaded(source, member_of(program))?,
             (Some(options), None) => self.fresh(source, member_of(program), options)?,
         };
@@ -284,9 +296,7 @@ impl OpenRequest {
         let options = program.analysis.as_ref();
         let opened = match (&program.member, &program.raw) {
             (Some(selector), _) => self.open_member(&program.source, selector, options)?,
-            (None, Some(raw)) => {
-                self.run_raw(&program.source, raw, &options.cloned().unwrap_or_default())?
-            }
+            (None, Some(raw)) => self.run_raw(&program.source, raw, options)?,
             (None, None) => self.open(&program.source, options)?,
         };
         if opened.program.image != program.image {

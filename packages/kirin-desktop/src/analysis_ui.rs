@@ -11,7 +11,7 @@ use gpui_kit::{
         ActiveTheme, Disableable, Icon, IconName, IndexPath, Sizable, WindowExt,
         button::{Button, ButtonVariants},
         group_box::GroupBox,
-        input::{Input, InputState},
+        input::{Input, InputEvent, InputState},
         select::{SearchableVec, Select, SelectEvent, SelectState},
         switch::Switch,
     },
@@ -61,17 +61,6 @@ pub struct Choice {
     pub scan_folder: bool,
 }
 impl Choice {
-    /// The defaults new imports start from.
-    pub fn defaults(cx: &App) -> Self {
-        let preferences = preferences_ui::values(cx);
-        Self {
-            options: AnalysisOptions {
-                signatures: Vec::new(),
-                ..preferences.analysis
-            },
-            scan_folder: true,
-        }
-    }
     /// The options to analyze with: the signature folder's files, then the
     /// program's own. Reads directories; belongs on a worker.
     pub fn resolve(self) -> AnalysisOptions {
@@ -485,8 +474,24 @@ pub fn prompt(targets: Vec<Target>, window: &mut Window, cx: &mut App) {
         }
         None => AnalysisOptions {
             signatures: Vec::new(),
+            entry: None,
             ..preferences.analysis.clone()
         },
+    };
+    // A raw image has no loader entry: the user says where analysis starts.
+    let entry = match targets.as_slice() {
+        [one] if one.program.raw_image.is_some() => {
+            let value = start
+                .entry
+                .map(|entry| format!("{entry:x}"))
+                .unwrap_or_default();
+            Some(cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder("None")
+                    .default_value(value)
+            }))
+        }
+        _ => None,
     };
     let lanes = match start.lanes {
         Lanes::Automatic => 2,
@@ -527,12 +532,23 @@ pub fn prompt(targets: Vec<Target>, window: &mut Window, cx: &mut App) {
             },
         )
         .detach();
+        if let Some(entry) = &entry {
+            // Apply and Reanalyze follow what it holds.
+            cx.subscribe(entry, |form: &mut Form, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    form.error = None;
+                    cx.notify();
+                }
+            })
+            .detach();
+        }
         let mut form = Form {
             options: start,
             current,
             folder_files: None,
             mode,
             count,
+            entry,
             targets: targets.clone(),
             error: None,
             debug: None,
@@ -588,6 +604,8 @@ struct Form {
     mode: Entity<SelectState<SearchableVec<String>>>,
     /// The custom lane count.
     count: Entity<InputState>,
+    /// A raw image's entry point, in hexadecimal; empty for none.
+    entry: Option<Entity<InputState>>,
     targets: Vec<Target>,
     error: Option<String>,
     /// The debug information the programs offer, once read.
@@ -714,23 +732,46 @@ impl Form {
                 .ok_or("Discovery lanes must be a whole number from 1 to 256.")?;
             options.lanes = Lanes::Fixed(count);
         }
+        options.entry = self.entry(cx)?;
         Ok(Choice {
             options,
             scan_folder: true,
         })
     }
-    /// Whether Apply can take these options: debug information is read only
-    /// by analyzing.
-    fn applicable(&self) -> bool {
+    /// The entry point typed, checked against the raw image's memory map.
+    fn entry(&self, cx: &App) -> Result<Option<u64>, String> {
+        let Some(input) = &self.entry else {
+            return Ok(None);
+        };
+        let text = input.read(cx).value();
+        let text = text.trim();
+        if text.is_empty() {
+            return Ok(None);
+        }
+        let entry = u64::from_str_radix(text.strip_prefix("0x").unwrap_or(text), 16)
+            .map_err(|_| "Enter the entry point in hexadecimal.".to_owned())?;
+        if let [target] = self.targets.as_slice()
+            && let Some(raw) = &target.program.raw_image
+        {
+            raw.validate_entry(entry)
+                .map_err(|error| format!("{error}."))?;
+        }
+        Ok(Some(entry))
+    }
+    /// Whether Apply can take these options: debug information and the
+    /// entry point are read only by analyzing.
+    fn applicable(&self, cx: &App) -> bool {
         !self.chose_file
             && self.current.as_ref().is_some_and(|current| {
-                current.dwarf == self.options.dwarf && current.pdb == self.options.pdb
+                current.dwarf == self.options.dwarf
+                    && current.pdb == self.options.pdb
+                    && self.entry(cx).is_ok_and(|entry| entry == current.entry)
             })
     }
     /// Applies the signature and lane options to the analyzed program;
     /// returns whether the dialog closes.
     fn apply(&mut self, cx: &mut Context<Self>) -> bool {
-        if !self.applicable() {
+        if !self.applicable(cx) {
             return false;
         }
         let choice = match self.choice(cx) {
@@ -754,10 +795,11 @@ impl Form {
                 return false;
             }
         };
-        // The choices (but not this program's own files) are where the
-        // dialog starts next time, and how raw images are analyzed.
+        // The choices (but not this program's own files or entry) are where
+        // the dialog starts next time.
         let defaults = AnalysisOptions {
             signatures: Vec::new(),
+            entry: None,
             ..choice.options.clone()
         };
         preferences_ui::edit(cx, move |preferences| preferences.analysis = defaults);
@@ -1026,6 +1068,15 @@ impl Render for Form {
                     .child(title),
             )
         };
+        let entry_changed = self
+            .current
+            .as_ref()
+            .is_some_and(|current| self.entry(cx) != Ok(current.entry));
+        // Engine discovery never runs on raw images.
+        let discovery = !self
+            .targets
+            .iter()
+            .all(|target| target.program.raw_image.is_some());
         div()
             .flex()
             .flex_col()
@@ -1040,6 +1091,20 @@ impl Render for Form {
                 },
                 cx,
             ))
+            .when_some(self.entry.clone(), |this, entry| {
+                this.child(
+                    group("Code")
+                        .child(row(
+                            "Entry point",
+                            "Where analysis starts, in hexadecimal. Without one, it starts where you disassemble.",
+                            div().w(px(140.)).child(Input::new(&entry).small()),
+                            cx,
+                        ))
+                        .when(entry_changed, |group| {
+                            group.child(hint("A new entry point applies by reanalyzing.", cx))
+                        }),
+                )
+            })
             .child(
                 group("Debug information")
                     .map(|group| match &self.debug {
@@ -1054,9 +1119,15 @@ impl Render for Form {
                         )),
                         Some(_) => group.children(debug_rows),
                     })
-                    .when(self.current.is_some() && !self.applicable(), |group| {
-                        group.child(hint("Debug information changes apply by reanalyzing.", cx))
-                    }),
+                    .when(
+                        self.current.is_some() && !self.applicable(cx) && !entry_changed,
+                        |group| {
+                            group.child(hint(
+                                "Debug information changes apply by reanalyzing.",
+                                cx,
+                            ))
+                        },
+                    ),
             )
             .child(
                 group("Library signatures")
@@ -1114,7 +1185,8 @@ impl Render for Form {
                             }),
                     ),
             )
-            .child(
+            .when(discovery, |this| {
+                this.child(
                 group("Function discovery")
                     .child(row(
                         "Lanes",
@@ -1130,7 +1202,8 @@ impl Render for Form {
                             cx,
                         ))
                     }),
-            )
+                )
+            })
             .when_some(self.error.clone(), |this, error| {
                 this.child(div().text_sm().text_color(cx.theme().danger).child(error))
             })
@@ -1163,14 +1236,15 @@ fn footer(form: &Entity<Form>, cx: &App) -> AnyElement {
         )
         .map(|row| {
             if analyzed {
-                let applicable = state.applicable();
+                let applicable = state.applicable(cx);
                 row.child(analyze.outline()).child(
                     Button::new("analysis-apply")
                         .label("Apply")
                         .primary()
                         .disabled(!applicable)
                         .when(!applicable, |button| {
-                            button.tooltip("Debug information changes need Reanalyze")
+                            button
+                                .tooltip("Debug information and entry point changes need Reanalyze")
                         })
                         .on_click(move |_, window, cx| {
                             if apply.update(cx, |this, cx| this.apply(cx)) {

@@ -74,10 +74,6 @@ fn raw_images_type_data_from_instruction_references() {
     let raw = kirin_domain::raw_image::RawImage {
         target: "x86:LE:64:default:gcc".into(),
         isa: None,
-        base: 0x8000,
-        entry: Some(0x8053),
-        block_name: "ROM".into(),
-        writable: false,
         source_identity: kirin_application::open::source_identity(&input).unwrap(),
         // Partitioned as the import wizard would: code, then read-only data.
         regions: vec![
@@ -88,7 +84,7 @@ fn raw_images_type_data_from_instruction_references() {
                 readable: true,
                 writable: false,
                 executable: true,
-                address: None,
+                address: 0x8000,
                 initialized: None,
                 source: None,
             },
@@ -99,7 +95,7 @@ fn raw_images_type_data_from_instruction_references() {
                 readable: true,
                 writable: false,
                 executable: false,
-                address: None,
+                address: 0x80a0,
                 initialized: None,
                 source: None,
             },
@@ -107,7 +103,14 @@ fn raw_images_type_data_from_instruction_references() {
     };
     let kuna = kirin_kuna::Kuna::discover();
     let cancel = Default::default();
-    let mut program = kuna.analyze_raw(&input, &raw, &cancel).unwrap().program;
+    let options = kirin_domain::analysis::AnalysisOptions {
+        entry: Some(0x8053),
+        ..Default::default()
+    };
+    let mut program = kuna
+        .analyze_raw(&input, &raw, &options, &cancel)
+        .unwrap()
+        .program;
     assert_eq!(program.regions.len(), 2);
     // The end state of background decoding: every known function decoded.
     let starts: Vec<_> = program.functions.iter().map(|f| f.start).collect();

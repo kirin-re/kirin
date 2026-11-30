@@ -1,5 +1,6 @@
-//! Import wizard for headerless images: processor, load address, then the
-//! file's memory regions, all stored as the image's loader interpretation.
+//! Import wizard for headerless images: the processor, then the memory map
+//! (where each part of the file is loaded), stored as the image's loader
+//! interpretation. Where analysis starts is asked by the Analysis dialog.
 use crate::{
     region_editor::{FileChoice, Options, RegionEditor, RegionEvent},
     *,
@@ -11,6 +12,10 @@ use gpui_kit::component::{
 };
 use kirin_application::memory_layout::{Backing, Block, Layout};
 use kirin_domain::raw_image::{RawImage, RawRegion, TARGETS, instruction_sets};
+
+/// The import wizard's steps.
+const PROCESSOR: usize = 0;
+const MEMORY: usize = 1;
 
 impl Workspace {
     pub(crate) fn choose_raw(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -70,8 +75,6 @@ impl Workspace {
         };
         let search =
             cx.new(|cx| InputState::new(window, cx).placeholder("Search by name or language ID"));
-        let fields =
-            ["0", ""].map(|value| cx.new(|cx| InputState::new(window, cx).default_value(value)));
         let workspace = cx.weak_entity();
         let wizard = cx.new(|cx| ImportWizard {
             _search: cx.subscribe(&search, |this: &mut ImportWizard, search, event, cx| {
@@ -98,7 +101,6 @@ impl Workspace {
             length,
             detected,
             focus: cx.focus_handle(),
-            fields,
             workspace,
             step: 0,
             regions: None,
@@ -138,7 +140,7 @@ impl Workspace {
     }
 }
 
-const STEPS: [&str; 3] = ["Processor", "Load address", "Memory regions"];
+const STEPS: [&str; 2] = ["Processor", "Memory map"];
 
 struct ImportWizard {
     path: PathBuf,
@@ -156,43 +158,20 @@ struct ImportWizard {
     mode: usize,
     list: UniformListScrollHandle,
     reveal: bool,
-    /// Base and entry addresses.
-    fields: [Entity<InputState>; 2],
     workspace: WeakEntity<Workspace>,
     step: usize,
-    /// The regions draft and the base it was laid out at.
-    regions: Option<(Entity<RegionEditor>, u64, Subscription)>,
+    /// The memory map draft, once the step was reached.
+    regions: Option<(Entity<RegionEditor>, Subscription)>,
     /// Other files regions read, with their lengths. Registered by identity,
     /// and embedded in the project the import creates.
     others: Vec<(FileChoice, u64)>,
     error: Option<String>,
 }
-fn address(text: &str, what: &str) -> Result<u64, String> {
-    u64::from_str_radix(text.trim().strip_prefix("0x").unwrap_or(text.trim()), 16)
-        .map_err(|_| format!("Enter the {what} in hexadecimal"))
-}
 impl ImportWizard {
     fn settings(&self, cx: &App) -> Result<RawImage, String> {
-        let index = self.target;
-        let base = address(self.fields[0].read(cx).value().as_ref(), "base address")?;
-        let entry = self.fields[1].read(cx).value();
-        let entry = if entry.trim().is_empty() {
-            None
-        } else {
-            Some(address(entry.as_ref(), "entry point")?)
-        };
-        let target = TARGETS[index].1;
-        let mut raw = RawImage {
-            target: target.into(),
-            isa: None,
-            base,
-            entry,
-            block_name: "image".into(),
-            writable: false,
-            source_identity: String::new(),
-            regions: vec![],
-        };
-        if let Some((editor, _, _)) = &self.regions {
+        let target = TARGETS[self.target].1;
+        let mut raw = RawImage::whole_file(target, "", 0, self.length);
+        if let Some((editor, _)) = &self.regions {
             raw.regions = editor
                 .read(cx)
                 .layout()
@@ -218,20 +197,12 @@ impl ImportWizard {
                         readable: block.readable,
                         writable: block.writable,
                         executable: block.executable,
-                        // File-relative regions follow the base; stored this
-                        // way, a plain partition keeps its identity.
-                        // Another file's regions always have their own address.
-                        address: (source.is_some() || block.start != base.wrapping_add(offset))
-                            .then_some(block.start),
+                        address: block.start,
                         initialized,
                         source,
                     }
                 })
                 .collect();
-            if let Some(first) = raw.regions.first() {
-                raw.block_name = first.name.clone();
-                raw.writable = first.writable;
-            }
         }
         let sets = instruction_sets(target);
         raw.isa = match self.mode {
@@ -247,128 +218,109 @@ impl ImportWizard {
         })?;
         Ok(raw)
     }
-    /// The instruction set the bytes at the entry point look like, else (or
-    /// without an entry) the processor's usual one. Reads at most 64 bytes of the file. Analysis
-    /// still finds each function's own mode; this is where it starts.
+    /// The instruction set the first code from the imported file looks
+    /// like, else the processor's usual one. Reads at most 64 bytes of the
+    /// file. Analysis still finds each function's own mode; this is where
+    /// it starts.
     fn automatic_mode(&self, raw: &RawImage) -> &'static str {
-        let offset = raw.entry.and_then(|entry| {
-            raw.mapped_regions(self.length)
-                .into_iter()
-                .find_map(|region| {
-                    let start = region.start(raw.base);
-                    let delta = entry.checked_sub(start)?;
-                    (delta < region.file_length()).then(|| region.offset + delta)
-                })
-        });
-        let bytes = offset.and_then(|offset| {
+        let code = raw
+            .regions
+            .iter()
+            .filter(|region| region.executable && region.source.is_none())
+            .filter(|region| region.file_length() > 0)
+            .min_by_key(|region| region.address);
+        let bytes = code.and_then(|region| {
             use std::io::{Read, Seek};
             let mut file = std::fs::File::open(&self.path).ok()?;
-            file.seek(std::io::SeekFrom::Start(offset)).ok()?;
+            file.seek(std::io::SeekFrom::Start(region.offset)).ok()?;
             let mut bytes = Vec::with_capacity(64);
-            file.take(64).read_to_end(&mut bytes).ok()?;
-            Some(bytes)
+            file.take(64.min(region.file_length()))
+                .read_to_end(&mut bytes)
+                .ok()?;
+            Some((bytes, region.address))
         });
         bytes
-            .and_then(|bytes| {
+            .and_then(|(bytes, address)| {
                 kirin_domain::raw_image::guess_arm_mode(
                     &bytes,
-                    raw.entry.unwrap_or_default(),
+                    address,
                     raw.target.starts_with("ARM:BE:"),
                 )
             })
             .unwrap_or_else(|| kirin_domain::raw_image::default_arm_mode(&raw.target))
     }
-    /// The regions step starts as one readable, executable region covering
-    /// the file, and follows later base changes.
-    fn prepare_regions(&mut self, base: u64, window: &mut Window, cx: &mut Context<Self>) {
-        match &mut self.regions {
-            Some((editor, previous, _)) if *previous != base => {
-                // Regions placed with the file move with the base; regions
-                // given their own address, such as RAM, stay where they are.
-                let old = *previous;
-                *previous = base;
-                editor.update(cx, |editor, cx| {
-                    let mut layout = (**editor.layout()).clone();
-                    for block in &mut layout.blocks {
-                        if let Backing::File {
-                            source: None,
-                            offset,
-                            ..
-                        } = block.backing
-                            && block.start == old.wrapping_add(offset)
-                        {
-                            block.start = base.wrapping_add(offset);
-                        }
-                    }
-                    layout.sort();
-                    editor.set_layout(layout, cx);
-                });
-            }
-            Some(_) => {}
-            None => {
-                let layout = Layout {
-                    version: 1,
-                    blocks: vec![Block {
-                        name: "image".into(),
-                        space: "ram".into(),
-                        start: base,
-                        length: self.length,
-                        readable: true,
-                        writable: false,
-                        executable: true,
-                        backing: Backing::File {
-                            source: None,
-                            offset: 0,
-                            initialized: self.length,
-                        },
-                    }],
-                };
-                let editor = cx.new(|_| {
-                    RegionEditor::new(
-                        layout,
-                        "ram".into(),
-                        Some(0),
-                        Options {
-                            structure: true,
-                            spaces: false,
-                        },
-                    )
-                });
-                let name = self
-                    .path
-                    .file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .into_owned();
-                editor.update(cx, |editor, cx| {
-                    editor.set_files(
-                        vec![FileChoice {
-                            id: None,
-                            name: format!("{name} (imported)"),
-                        }],
-                        None,
-                        window,
-                        cx,
-                    )
-                });
-                // A local draft: accept each change at once.
-                let subscription = cx.subscribe_in(
-                    &editor,
-                    window,
-                    |this: &mut Self, editor, event, window, cx| match event {
-                        RegionEvent::Commit(layout) => {
-                            let layout = layout.clone();
-                            editor.update(cx, |editor, cx| {
-                                editor.set_layout(layout, cx);
-                                editor.finished(Ok(()), window, cx);
-                            });
-                        }
-                        RegionEvent::AddFile => this.add_file(window, cx),
-                    },
-                );
-                self.regions = Some((editor, base, subscription));
-            }
+    /// The memory map starts as the whole file in one readable, executable
+    /// region at address zero, open with its start selected: typing the
+    /// load address and Enter places it.
+    fn prepare_regions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.regions.is_some() {
+            return;
         }
+        let layout = Layout {
+            version: 1,
+            blocks: vec![Block {
+                name: "image".into(),
+                space: "ram".into(),
+                start: 0,
+                length: self.length,
+                readable: true,
+                writable: false,
+                executable: true,
+                backing: Backing::File {
+                    source: None,
+                    offset: 0,
+                    initialized: self.length,
+                },
+            }],
+        };
+        let editor = cx.new(|cx| {
+            RegionEditor::new(
+                layout,
+                "ram".into(),
+                Some(0),
+                Options {
+                    structure: true,
+                    spaces: false,
+                },
+                cx,
+            )
+        });
+        let name = self
+            .path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        let length = self.length;
+        editor.update(cx, |editor, cx| {
+            editor.set_files(
+                vec![FileChoice {
+                    id: None,
+                    name: format!("{name} (imported)"),
+                    length: Some(length),
+                }],
+                None,
+                window,
+                cx,
+            );
+            editor.edit_start(window, cx);
+        });
+        // A local draft: accept each change at once.
+        let subscription = cx.subscribe_in(
+            &editor,
+            window,
+            |this: &mut Self, editor, event, window, cx| match event {
+                RegionEvent::Commit(layout) => {
+                    let layout = layout.clone();
+                    editor.update(cx, |editor, cx| {
+                        editor.set_layout(layout, cx);
+                        editor.finished(Ok(()), window, cx);
+                    });
+                }
+                RegionEvent::AddFile => this.add_file(window, cx),
+            },
+        );
+        self.regions = Some((editor, subscription));
     }
     /// Asks for another file for regions to read, hashing it on a worker.
     fn add_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -395,7 +347,7 @@ impl ImportWizard {
             };
             let result = work.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                let Some((editor, _, _)) = &this.regions else {
+                let Some((editor, _)) = &this.regions else {
                     return;
                 };
                 let editor = editor.clone();
@@ -410,6 +362,7 @@ impl ImportWizard {
                                 FileChoice {
                                     id: Some(id.clone()),
                                     name,
+                                    length: Some(length),
                                 },
                                 length,
                             ));
@@ -431,42 +384,25 @@ impl ImportWizard {
     }
     fn next(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Enter in a region's form belongs to that form.
-        if self.step == 2
-            && self
-                .regions
-                .as_ref()
-                .is_some_and(|(editor, _, _)| editor.read(cx).editing())
-        {
+        if self.editing(cx) {
             return;
         }
-        if self.step == 1 {
-            match self.settings(cx) {
-                Ok(raw) => self.prepare_regions(raw.base, window, cx),
-                Err(error) => {
-                    self.error = Some(error);
-                    cx.notify();
-                    return;
-                }
-            }
-        }
-        if self.step == 2 {
+        if self.step == MEMORY {
             return self.import(window, cx);
         }
-        self.step += 1;
+        self.step = MEMORY;
         self.error = None;
-        if self.step == 1 {
-            self.fields[0].update(cx, |input, cx| input.focus(window, cx));
-        } else {
-            self.focus.focus(window, cx);
-        }
+        self.focus.focus(window, cx);
+        self.prepare_regions(window, cx);
         cx.notify();
     }
-    fn back(&mut self, cx: &mut Context<Self>) {
-        if self
-            .regions
+    fn editing(&self, cx: &App) -> bool {
+        self.regions
             .as_ref()
-            .is_some_and(|(editor, _, _)| editor.read(cx).editing())
-        {
+            .is_some_and(|(editor, _)| editor.read(cx).editing())
+    }
+    fn back(&mut self, cx: &mut Context<Self>) {
+        if self.editing(cx) {
             return;
         }
         self.step = self.step.saturating_sub(1);
@@ -631,7 +567,7 @@ impl Render for ImportWizard {
                 .child(text.to_owned())
         };
         let content = match self.step {
-            0 => div()
+            PROCESSOR => div()
                 .size_full()
                 .flex()
                 .flex_col()
@@ -639,50 +575,42 @@ impl Render for ImportWizard {
                 .child(Input::new(&self.search).prefix(
                     Icon::new(IconName::Search).text_color(cx.theme().muted_foreground),
                 ))
-                .child(self.render_targets(cx)),
-            1 => div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .child(label("Base address (hex)"))
-                .child(Input::new(&self.fields[0]))
-                .child(hint("Where the first byte of the file is loaded.", cx))
-                .child(div().h_2())
-                .child(label("Entry point (hex, optional)"))
-                .child(Input::new(&self.fields[1]))
-                .child(hint(
-                    "Analysis starts here. Leave blank to open the bytes unanalysed and disassemble where you choose.",
-                    cx,
-                ))
-                .when(!instruction_sets(TARGETS[self.target].1).is_empty(), |form| {
-                    form.child(div().h_2())
-                        .child(label("Instruction set"))
-                        .child(div().flex().child(
-                            TabBar::new("raw-import-mode")
-                                .small()
-                                .segmented()
-                                .selected_index(self.mode)
-                                .children(
-                                    ["Automatic", "ARM", "Thumb"]
-                                        .map(|label| Tab::new().label(label)),
-                                )
-                                .on_click(cx.listener(|this, index: &usize, _, cx| {
-                                    this.mode = *index;
-                                    this.error = None;
-                                    cx.notify();
-                                })),
-                        ))
-                        .child(hint(
-                            "The default mode. Automatic reads the instructions at the entry point. Analysis finds each function's own mode either way.",
-                            cx,
-                        ))
+                .child(self.render_targets(cx))
+                .when(!instruction_sets(TARGETS[self.target].1).is_empty(), |step| {
+                    step.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_3()
+                            .pt_1()
+                            .child(label("Instruction set"))
+                            .child(
+                                TabBar::new("raw-import-mode")
+                                    .small()
+                                    .segmented()
+                                    .selected_index(self.mode)
+                                    .children(
+                                        ["Automatic", "ARM", "Thumb"]
+                                            .map(|label| Tab::new().label(label)),
+                                    )
+                                    .on_click(cx.listener(|this, index: &usize, _, cx| {
+                                        this.mode = *index;
+                                        this.error = None;
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(hint(
+                        "The default mode. Automatic reads the first code. Analysis finds each function's own mode either way.",
+                        cx,
+                    ))
                 }),
             _ => div()
                 .flex()
                 .flex_col()
                 .gap_2()
                 .child(hint(
-                    "Split the file into named regions, add RAM, or leave parts of the file unmapped. You can change them later from the Inventory.",
+                    "Set where the file is loaded. Split it into named regions, add RAM, or leave parts unmapped. You can change them later from the Inventory.",
                     cx,
                 ))
                 .child(
@@ -692,13 +620,10 @@ impl Render for ImportWizard {
                         .border_color(cx.theme().border)
                         .rounded(cx.theme().radius)
                         .overflow_hidden()
-                        .children(self.regions.as_ref().map(|(editor, _, _)| editor.clone())),
+                        .children(self.regions.as_ref().map(|(editor, _)| editor.clone())),
                 ),
         };
-        let editing = self
-            .regions
-            .as_ref()
-            .is_some_and(|(editor, _, _)| self.step == 2 && editor.read(cx).editing());
+        let editing = self.step == MEMORY && self.editing(cx);
         div()
             .track_focus(&self.focus)
             .flex()
@@ -708,12 +633,12 @@ impl Render for ImportWizard {
                 div()
                     .text_sm()
                     .text_color(cx.theme().muted_foreground)
-                    .child(if self.step == 0 && self.detected {
+                    .child(if self.step == PROCESSOR && self.detected {
                         format!(
                             "{} bytes with no executable header. Choose how to load them.",
                             self.length
                         )
-                    } else if self.step == 0 {
+                    } else if self.step == PROCESSOR {
                         format!("{} bytes", self.length)
                     } else {
                         let processor = TARGETS[self.target].0;
@@ -749,13 +674,17 @@ impl Render for ImportWizard {
                             .ghost()
                             .icon(IconName::ChevronLeft)
                             .label("Back")
-                            .disabled(self.step == 0 || editing)
+                            .disabled(self.step == PROCESSOR || editing)
                             .on_click(cx.listener(|this, _, _, cx| this.back(cx))),
                     )
                     .child(
                         Button::new("raw-import-next")
                             .primary()
-                            .label(if self.step == 2 { "Import" } else { "Next" })
+                            .label(if self.step == MEMORY {
+                                "Import"
+                            } else {
+                                "Next"
+                            })
                             .disabled(editing)
                             .on_click(cx.listener(|this, _, window, cx| this.next(window, cx))),
                     ),

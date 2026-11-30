@@ -685,7 +685,7 @@ fn job_range(
     // A raw image's function extents come from its flow, so the gap
     // after the group is undiscovered code or data: decoding goes on
     // into it, up to the next function, where the crawl decides.
-    if program.raw_image.is_some() && !seed {
+    if program.raw_image.is_some() && program.analysis.is_some() && !seed {
         let next = program
             .functions
             .iter()

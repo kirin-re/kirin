@@ -27,7 +27,7 @@ pub(crate) fn inspect(
     let (target, _) = raw
         .target_settings()
         .map_err(|e| Error::Unsupported(e.into()))?;
-    let regions = raw.mapped_regions(bytes.len() as u64);
+    let regions = &raw.regions;
     let architecture = if target.starts_with("x86:LE:64:") {
         "X86_64"
     } else if target.starts_with("x86:LE:32:") {
@@ -35,89 +35,87 @@ pub(crate) fn inspect(
     } else {
         target
     };
-    Ok((
-        Program {
-            relocatable: false,
-            labels: Default::default(),
-            // A raw image grows from its entry and seeds in the background;
-            // the import wizard is its analysis choice.
-            analysis: Some(Default::default()),
-            library_functions: Default::default(),
-            identified: Default::default(),
-            seeds: Default::default(),
-            inner_entries: Default::default(),
-            types: Default::default(),
-            debug: Default::default(),
-            raw_image: Some(raw.clone()),
-            member: None,
-            image: identity(raw)?,
-            name: path
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned(),
-            address_space: "ram".into(),
-            architecture: architecture.into(),
-            // Language identifiers are `processor:endian:bits:variant:compiler`.
-            layout: kirin_domain::data::DataLayout {
-                pointer_bytes: match raw.address_bits() {
-                    Some(bits) if bits > 32 => 8,
-                    Some(bits) if bits <= 16 => 2,
-                    _ => 4,
-                },
-                big_endian: target.split(':').nth(1) == Some("BE"),
+    Ok(Program {
+        relocatable: false,
+        labels: Default::default(),
+        // Only loaded, as an import of any other file is: analysis is
+        // the user's choice (`Kuna::analyze_raw`).
+        analysis: None,
+        library_functions: Default::default(),
+        identified: Default::default(),
+        seeds: Default::default(),
+        inner_entries: Default::default(),
+        types: Default::default(),
+        debug: Default::default(),
+        raw_image: Some(raw.clone()),
+        member: None,
+        image: identity(raw)?,
+        name: path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned(),
+        address_space: "ram".into(),
+        architecture: architecture.into(),
+        // Language identifiers are `processor:endian:bits:variant:compiler`.
+        layout: kirin_domain::data::DataLayout {
+            pointer_bytes: match raw.address_bits() {
+                Some(bits) if bits > 32 => 8,
+                Some(bits) if bits <= 16 => 2,
+                _ => 4,
             },
-            revision: 1,
-            analysis_exclusions: vec![],
-            evidence: Default::default(),
-            linkage: Default::default(),
-            overlays: vec![],
-            regions: regions
-                .iter()
-                .map(|region| Region {
-                    name: region.name.clone(),
-                    start: region.start(raw.base),
-                    length: region.length,
-                    readable: region.readable,
-                    writable: region.writable,
-                    executable: region.executable,
-                })
-                .collect(),
-            memory: memory(raw, &regions, bytes, &others)?,
-            functions: vec![].into(),
-            instructions: vec![],
-            data: vec![],
+            big_endian: target.split(':').nth(1) == Some("BE"),
         },
-        raw.entry,
-    ))
-    .map(|(mut program, entry)| {
-        // The entry is the only function known before analysis grows from
-        // it; without one, the image opens unanalysed.
-        let opens_at = entry
-            .or_else(|| {
-                program
-                    .regions
-                    .iter()
-                    .find(|r| r.executable)
-                    .map(|r| r.start)
+        revision: 1,
+        analysis_exclusions: vec![],
+        evidence: Default::default(),
+        linkage: Default::default(),
+        overlays: vec![],
+        regions: regions
+            .iter()
+            .map(|region| Region {
+                name: region.name.clone(),
+                start: region.address,
+                length: region.length,
+                readable: region.readable,
+                writable: region.writable,
+                executable: region.executable,
             })
-            .or_else(|| program.regions.iter().map(|r| r.start).min())
-            .unwrap_or(raw.base);
-        if let Some(entry) = entry
-            && let Some(end) = program.mapped_end(entry, true)
-        {
-            program.functions.push(kirin_domain::program::Function {
-                name: "entry".into(),
-                start: entry,
-                end,
-                blocks: vec![],
-                isa: raw.isa.clone(),
-                noreturn: false,
-                name_source: Default::default(),
-            });
-        }
+            .collect(),
+        memory: memory(raw, regions, bytes, &others)?,
+        functions: vec![].into(),
+        instructions: vec![],
+        data: vec![],
+    })
+    .map(|program| {
+        // The view opens at the first code.
+        let opens_at = program
+            .regions
+            .iter()
+            .find(|r| r.executable)
+            .or(program.regions.first())
+            .map_or(0, |r| r.start);
         (program, opens_at)
     })
+}
+
+/// Analysis of a loaded raw image starts at its entry, when it has one:
+/// the only function known before background decoding grows from it and
+/// from seeds.
+pub(crate) fn add_entry(program: &mut Program, raw: &RawImage, entry: Option<u64>) {
+    if let Some(entry) = entry
+        && let Some(end) = program.mapped_end(entry, true)
+    {
+        program.functions.push(kirin_domain::program::Function {
+            name: "entry".into(),
+            start: entry,
+            end,
+            blocks: vec![],
+            isa: raw.isa.clone(),
+            noreturn: false,
+            name_source: Default::default(),
+        });
+    }
 }
 
 /// Byte backing for each region: a window into the source, zero beyond its
@@ -142,7 +140,7 @@ fn memory(
 ) -> Result<Vec<MemoryBlock>> {
     let mut blocks: Vec<MemoryBlock> = Vec::new();
     let mut ordered: Vec<_> = regions.iter().collect();
-    ordered.sort_by_key(|r| r.start(raw.base));
+    ordered.sort_by_key(|r| r.address);
     for region in ordered {
         let source = region.other_source(raw);
         let bytes = match source {
@@ -152,7 +150,7 @@ fn memory(
             })?,
         };
         let source = source.map(str::to_owned);
-        let start = region.start(raw.base);
+        let start = region.address;
         let offset = usize::try_from(region.offset).ok();
         let loaded = usize::try_from(region.file_length()).ok();
         let window = offset
@@ -195,30 +193,19 @@ pub(crate) fn identity(raw: &RawImage) -> Result<String> {
 mod tests {
     use super::*;
     #[test]
-    fn chosen_regions_map_relative_to_the_base() {
+    fn chosen_regions_map_at_their_addresses() {
         let bytes = [0x90u8; 0x40];
-        let region = |name: &str, offset, length, executable: bool| RawRegion {
-            name: name.into(),
-            offset,
-            length,
-            readable: true,
-            writable: !executable,
-            executable,
-            address: None,
-            initialized: None,
-            source: None,
-        };
         let raw = RawImage {
             target: "x86:LE:64:default:gcc".into(),
             isa: None,
-            base: 0x8000,
-            entry: Some(0x8000),
-            block_name: "code".into(),
-            writable: false,
             source_identity: format!("sha256:{:x}", Sha256::digest(bytes)),
             regions: vec![
-                region("code", 0, 0x30, true),
-                region("data", 0x30, 0x10, false),
+                RawRegion::file("code", 0, 0x30, 0x8000),
+                RawRegion {
+                    writable: true,
+                    executable: false,
+                    ..RawRegion::file("data", 0x30, 0x10, 0x8030)
+                },
             ],
         };
         let (program, _) = inspect(
@@ -242,9 +229,11 @@ mod tests {
         );
         assert_eq!(program.memory.len(), 1);
         program.listing().unwrap();
-        let mut legacy = raw.clone();
-        legacy.regions.clear();
-        assert_ne!(identity(&legacy).unwrap(), identity(&raw).unwrap());
+        // Loaded only: nothing is classified until analysis.
+        assert!(program.analysis.is_none() && program.functions.is_empty());
+        let mut moved = raw.clone();
+        moved.regions[1].address = 0x9000;
+        assert_ne!(identity(&moved).unwrap(), identity(&raw).unwrap());
     }
 
     #[test]
@@ -255,30 +244,17 @@ mod tests {
         std::fs::write(&second_path, [0x11u8, 0x22, 0x33, 0x44]).unwrap();
         let cancel = crate::Cancellation::default();
         let second = crate::source::identity(&second_path, &cancel).unwrap();
-        let region = |name: &str, offset, length, address, source: Option<&str>| RawRegion {
-            name: name.into(),
-            offset,
-            length,
-            readable: true,
-            writable: false,
-            executable: source.is_none(),
-            address,
-            initialized: None,
-            source: source.map(str::to_owned),
-        };
-        let raw = RawImage {
-            target: "x86:LE:64:default:gcc".into(),
-            isa: None,
-            base: 0x8000,
-            entry: Some(0x8000),
-            block_name: "code".into(),
-            writable: false,
-            source_identity: format!("sha256:{:x}", Sha256::digest(primary)),
-            regions: vec![
-                region("code", 0, 0x20, None, None),
-                region("rom", 1, 2, Some(0x9000), Some(&second)),
-            ],
-        };
+        let mut raw = RawImage::whole_file(
+            "x86:LE:64:default:gcc",
+            &format!("sha256:{:x}", Sha256::digest(primary)),
+            0x8000,
+            0x20,
+        );
+        raw.regions.push(RawRegion {
+            executable: false,
+            source: Some(second.clone()),
+            ..RawRegion::file("rom", 1, 2, 0x9000)
+        });
         let bytes: Bytes = primary.to_vec().into();
         // Unregistered (in this test's identity), the second file is unavailable.
         let unknown = {

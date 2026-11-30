@@ -20,6 +20,12 @@ pub struct AnalysisOptions {
     /// `.fid`), as resolved when the analysis was chosen: the signature
     /// folder's files (with `folder`) and any chosen for this program alone.
     pub signatures: Vec<PathBuf>,
+    /// Where a raw image's analysis starts, if the user knows: the first
+    /// function, named `entry`. Absent, analysis grows only from where the
+    /// user disassembles. Other programs' entry is the loader's. Never one
+    /// of the defaults new analyses start from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entry: Option<u64>,
 }
 
 impl Default for AnalysisOptions {
@@ -30,6 +36,7 @@ impl Default for AnalysisOptions {
             lanes: Lanes::Automatic,
             folder: true,
             signatures: Vec::new(),
+            entry: None,
         }
     }
 }

@@ -418,17 +418,20 @@ fn raw_images_decode_decompile_and_keep_interpretations_separate() {
     ] {
         let input = dir.path().join(format!("raw-{target}.bin"));
         std::fs::write(&input, &bytes).unwrap();
-        let raw = RawImage {
-            target: presets[target].0.into(),
-            isa: presets[target].1.map(str::to_owned),
-            base: 0x4000,
-            entry: Some(0x4000),
-            block_name: "ROM".into(),
-            writable: false,
-            source_identity: Kuna::image_identity(&input).unwrap(),
-            regions: vec![],
+        let mut raw = RawImage::whole_file(
+            presets[target].0,
+            &Kuna::image_identity(&input).unwrap(),
+            0x4000,
+            bytes.len() as u64,
+        );
+        raw.isa = presets[target].1.map(str::to_owned);
+        let at = |entry| kirin_domain::analysis::AnalysisOptions {
+            entry: Some(entry),
+            ..Default::default()
         };
-        let mut analysis = engine.analyze_raw(&input, &raw, &cancel).unwrap();
+        let mut analysis = engine
+            .analyze_raw(&input, &raw, &at(0x4000), &cancel)
+            .unwrap();
         assert_eq!(analysis.program.memory[0].bytes.as_ref(), bytes.as_slice());
         assert_eq!(analysis.program.functions[0].start, 0x4000);
         // Opening decodes nothing: analysis grows from the entry later.
@@ -448,9 +451,10 @@ fn raw_images_decode_decompile_and_keep_interpretations_separate() {
             .unwrap();
         assert_eq!(analysis.program.instructions[0].address, 0x4000);
         let mut moved = raw.clone();
-        moved.base = 0x8000;
-        moved.entry = Some(0x8000);
-        let other = engine.analyze_raw(&input, &moved, &cancel).unwrap();
+        moved.regions[0].address = 0x8000;
+        let other = engine
+            .analyze_raw(&input, &moved, &at(0x8000), &cancel)
+            .unwrap();
         assert_ne!(other.program.image, analysis.program.image);
         assert_eq!(other.program.functions[0].start, 0x8000);
         std::fs::write(&input, vec![0; bytes.len()]).unwrap();
@@ -468,18 +472,18 @@ fn raw_images_decode_decompile_and_keep_interpretations_separate() {
 fn raw_import_keeps_bytes_when_entry_is_not_decodable() {
     let input = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(input.path(), [0x0f]).unwrap();
-    let raw = kirin_domain::raw_image::RawImage {
-        target: "x86:LE:64:default:gcc".into(),
-        isa: None,
-        base: 0x4000,
+    let raw = kirin_domain::raw_image::RawImage::whole_file(
+        "x86:LE:64:default:gcc",
+        &Kuna::image_identity(input.path()).unwrap(),
+        0x4000,
+        1,
+    );
+    let options = kirin_domain::analysis::AnalysisOptions {
         entry: Some(0x4000),
-        block_name: "ROM".into(),
-        writable: false,
-        source_identity: Kuna::image_identity(input.path()).unwrap(),
-        regions: vec![],
+        ..Default::default()
     };
     let analysis = Kuna::discover()
-        .analyze_raw(input.path(), &raw, &Cancellation::default())
+        .analyze_raw(input.path(), &raw, &options, &Cancellation::default())
         .unwrap();
     assert_eq!(analysis.program.memory[0].bytes.as_ref(), [0x0f]);
     assert!(analysis.program.instructions.is_empty());

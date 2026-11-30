@@ -1132,6 +1132,11 @@ impl Program {
 
     /// Copy a mapped range, including loader-defined zero fill. `None` when any
     /// byte is unmapped or has no retained backing.
+    /// Where a raw image's analysis started, as its options say.
+    pub fn raw_entry(&self) -> Option<u64> {
+        self.raw_image.as_ref()?;
+        self.analysis.as_ref()?.entry
+    }
     /// 32-bit ARM, named by a Sleigh language ID (`ARM:LE:32:v8`, raw
     /// images) or by the loader's architecture (`Arm`, other files). Code
     /// pointers set bit 0 for Thumb.

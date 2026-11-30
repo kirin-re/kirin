@@ -31,19 +31,37 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
     let root = std::path::PathBuf::from(root);
     let input = root.join("firmware.bin");
     std::fs::write(&input, [0xb8, 42, 0, 0, 0, 0xc3]).unwrap();
-    let raw = RawImage {
-        target: "x86:LE:64:default:gcc".into(),
-        isa: None,
-        base: 0x4000,
+    let raw = RawImage::whole_file(
+        "x86:LE:64:default:gcc",
+        &open::source_identity(&input).unwrap(),
+        0x4000,
+        6,
+    );
+    let at_entry = kirin_domain::analysis::AnalysisOptions {
         entry: Some(0x4000),
-        block_name: "ROM".into(),
-        writable: false,
-        source_identity: open::source_identity(&input).unwrap(),
-        regions: vec![],
+        ..Default::default()
     };
-    let opened = OpenRequest::default()
-        .run_raw(&input, &raw, &Default::default())
+    // Importing only loads it: analysis is the user's choice, as for any
+    // other file, and a project of it reopens unanalyzed.
+    let loaded = OpenRequest::default()
+        .run_raw(&input, &raw, None)
+        .unwrap()
+        .program;
+    assert!(loaded.analysis.is_none());
+    assert!(loaded.functions.is_empty() && loaded.data.is_empty());
+    assert!(loaded.instructions.is_empty() && loaded.evidence.strings.is_empty());
+    let unanalyzed = project::create(&loaded, Some(&input)).unwrap();
+    let reopened = project::open(unanalyzed.project_path()).unwrap();
+    let again = OpenRequest::default()
+        .load_program(&reopened.programs[0])
         .unwrap();
+    assert!(again.0.program.analysis.is_none() && again.1.is_none());
+    assert!(again.0.program.functions.is_empty());
+    let opened = OpenRequest::default()
+        .run_raw(&input, &raw, Some(&at_entry))
+        .unwrap();
+    assert_eq!(opened.program.functions[0].name, "entry");
+    assert_eq!(opened.program.raw_entry(), Some(0x4000));
     let knowledge = project::create(&opened.program, Some(&input)).unwrap();
     let snapshot = kirin_project::Store::open(knowledge.project_path())
         .unwrap()
@@ -59,7 +77,8 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
         Some(raw.source_identity.as_str())
     );
     assert_eq!(
-        snapshot.extensions["kirin.raw-import"].value["images"][&opened.program.image]["base"],
+        snapshot.extensions["kirin.raw-import"].value["images"][&opened.program.image]["regions"]
+            [0]["address"],
         0x4000
     );
     let mut layout = kirin_application::memory_layout::Layout::from_program(&opened.program);
@@ -87,7 +106,11 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
     let settings = reloaded.programs[0].raw.clone().unwrap();
     assert_eq!(settings, raw);
     let reopened = OpenRequest::default()
-        .run_raw(&reloaded.programs[0].source, &settings, &Default::default())
+        .run_raw(
+            &reloaded.programs[0].source,
+            &settings,
+            Some(&Default::default()),
+        )
         .unwrap();
     assert_eq!(reopened.program.image, opened.program.image);
     assert_eq!(
@@ -109,10 +132,13 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
     let restored = open::restore_from(&opened.program.image, &reloaded.programs[0].source).unwrap();
     assert_eq!(restored.program.raw_image.as_ref(), Some(&raw));
     let mut second = raw.clone();
-    second.base = 0x8000;
-    second.entry = Some(0x8000);
+    second.regions[0].address = 0x8000;
     let other = OpenRequest::default()
-        .run_raw(&reloaded.programs[0].source, &second, &Default::default())
+        .run_raw(
+            &reloaded.programs[0].source,
+            &second,
+            Some(&Default::default()),
+        )
         .unwrap();
     assert_ne!(other.program.image, opened.program.image);
 
@@ -129,7 +155,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
             readable: true,
             writable: false,
             executable: true,
-            address: None,
+            address: 0x4000,
             initialized: None,
             source: None,
         },
@@ -140,13 +166,17 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
             readable: true,
             writable: false,
             executable: true,
-            address: Some(0x9000),
+            address: 0x9000,
             initialized: None,
             source: Some(rom_file.id.clone()),
         },
     ];
     let both = OpenRequest::default()
-        .run_raw(&reloaded.programs[0].source, &two, &Default::default())
+        .run_raw(
+            &reloaded.programs[0].source,
+            &two,
+            Some(&Default::default()),
+        )
         .unwrap();
     assert_ne!(both.program.image, opened.program.image);
     let block = both
@@ -170,7 +200,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
         .run_raw(
             &again.programs[0].source,
             again.programs[0].raw.as_ref().unwrap(),
-            &Default::default(),
+            Some(&Default::default()),
         )
         .unwrap();
     assert_eq!(rerun.program.image, both.program.image);
@@ -216,18 +246,14 @@ fn raw_import_without_entry_grows_from_seeds() {
     bytes.extend([0xff; 6]);
     bytes.extend([0xb8, 42, 0, 0, 0, 0xc3]);
     std::fs::write(&input, &bytes).unwrap();
-    let mut raw = RawImage {
-        target: "x86:LE:64:default:gcc".into(),
-        isa: None,
-        base: 0x4000,
-        entry: None,
-        block_name: "ROM".into(),
-        writable: false,
-        source_identity: open::source_identity(&input).unwrap(),
-        regions: vec![],
-    };
+    let raw = RawImage::whole_file(
+        "x86:LE:64:default:gcc",
+        &open::source_identity(&input).unwrap(),
+        0x4000,
+        bytes.len() as u64,
+    );
     let opened = OpenRequest::default()
-        .run_raw(&input, &raw, &Default::default())
+        .run_raw(&input, &raw, Some(&Default::default()))
         .unwrap();
     assert!(opened.program.functions.is_empty());
     assert!(opened.program.instructions.is_empty());
@@ -270,18 +296,21 @@ fn raw_import_without_entry_grows_from_seeds() {
     assert!(!grown.instructions.iter().any(|i| i.address == 0x4006));
     // Firmware based at zero grows through calls in its first page too.
     let mut zero = raw.clone();
-    zero.base = 0;
+    zero.regions[0].address = 0;
     let opened = OpenRequest::default()
-        .run_raw(&input, &zero, &Default::default())
+        .run_raw(&input, &zero, Some(&Default::default()))
         .unwrap();
     let grown = grow(opened.program, &[(0, None)].into());
     let starts: Vec<u64> = grown.functions.iter().map(|f| f.start).collect();
     assert_eq!(starts, [0xc]);
     assert!(grown.instructions.iter().any(|i| i.address == 0));
     // An entry is where analysis starts on its own.
-    raw.entry = Some(0x4000);
+    let at_entry = kirin_domain::analysis::AnalysisOptions {
+        entry: Some(0x4000),
+        ..Default::default()
+    };
     let opened = OpenRequest::default()
-        .run_raw(&input, &raw, &Default::default())
+        .run_raw(&input, &raw, Some(&at_entry))
         .unwrap();
     assert_eq!(opened.program.functions[0].start, 0x4000);
     let grown = grow(opened.program, &Default::default());

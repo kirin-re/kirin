@@ -78,7 +78,7 @@ pub fn open(context: ProgramContext, source: Option<PathBuf>, edit: bool, cx: &m
                 })
                 .detach();
                 let primary = context.program.address_space.clone();
-                let editor = cx.new(|_| {
+                let editor = cx.new(|cx| {
                     RegionEditor::new(
                         layout,
                         primary.clone(),
@@ -87,6 +87,7 @@ pub fn open(context: ProgramContext, source: Option<PathBuf>, edit: bool, cx: &m
                             structure: true,
                             spaces: true,
                         },
+                        cx,
                     )
                 });
                 let subscription = cx.subscribe_in(
@@ -152,11 +153,14 @@ fn files(
     let own = document
         .sources()
         .iter()
-        .find(|source| source.id == primary)
-        .map_or_else(|| program.name.clone(), |source| source.name.clone());
+        .find(|source| source.id == primary);
     let mut files = vec![FileChoice {
         id: None,
-        name: format!("{own} (program)"),
+        name: format!(
+            "{} (program)",
+            own.map_or(program.name.as_str(), |source| source.name.as_str())
+        ),
+        length: own.map(|source| source.size),
     }];
     files.extend(
         document
@@ -166,6 +170,7 @@ fn files(
             .map(|source| FileChoice {
                 id: Some(source.id.clone()),
                 name: source.name.clone(),
+                length: Some(source.size),
             }),
     );
     files

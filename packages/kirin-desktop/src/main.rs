@@ -430,11 +430,6 @@ impl Workspace {
         );
         let retry_path = path.clone();
         let retry_raw = raw.clone();
-        // A raw image is analyzed at import, with the saved defaults
-        // (resolved on the worker: the signature folder is scanned).
-        let choice = raw
-            .is_some()
-            .then(|| crate::analysis_ui::Choice::defaults(cx));
         cx.notify();
         enum Imported {
             Program(Box<PreparedProgram>),
@@ -447,8 +442,8 @@ impl Workspace {
             match raw {
                 Some(mut raw) => {
                     raw.source_identity = kirin_application::open::source_identity(&path)?;
-                    let options = choice.map(|choice| choice.resolve()).unwrap_or_default();
-                    let prepared = request.run_raw(&path, &raw, &options)?.prepare()?;
+                    // Analysis follows once the view is open, as below.
+                    let prepared = request.run_raw(&path, &raw, None)?.prepare()?;
                     Ok(Imported::Program(Box::new(prepared)))
                 }
                 None if kirin_application::open::needs_raw_import(&path)? => Ok(Imported::Raw),
@@ -1115,11 +1110,9 @@ fn raw_label(raw: &kirin_domain::raw_image::RawImage, source: &std::path::Path) 
         Some("arm") => " · ARM",
         _ => "",
     };
-    format!(
-        "{processor}{mode} at 0x{:x}, {}",
-        raw.base,
-        source.display()
-    )
+    // Where its lowest region is loaded, which is usually the image's base.
+    let at = raw.regions.iter().map(|r| r.address).min().unwrap_or(0);
+    format!("{processor}{mode} at 0x{at:x}, {}", source.display())
 }
 
 #[cfg(test)]

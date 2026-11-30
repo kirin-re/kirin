@@ -19,23 +19,25 @@ fn main() {
             let (target, base) = spec.rsplit_once(':').expect("target:base");
             let path = Path::new(&args[1]);
             let base = u64::from_str_radix(base.trim_start_matches("0x"), 16).unwrap();
-            let raw = kirin_domain::raw_image::RawImage {
-                target: target.into(),
-                isa: std::env::var("KIRIN_BENCH_ISA").ok(),
+            let mut raw = kirin_domain::raw_image::RawImage::whole_file(
+                target,
+                &kirin_application::open::source_identity(path).unwrap(),
                 base,
+                std::fs::metadata(path).unwrap().len(),
+            );
+            raw.isa = std::env::var("KIRIN_BENCH_ISA").ok();
+            if let Ok(json) = std::env::var("KIRIN_BENCH_REGIONS") {
+                raw.regions = serde_json::from_str(&json).expect("raw regions");
+            }
+            let options = kirin_domain::analysis::AnalysisOptions {
                 entry: std::env::var("KIRIN_BENCH_ENTRY")
                     .ok()
                     .and_then(|entry| u64::from_str_radix(entry.trim_start_matches("0x"), 16).ok())
                     .or(Some(base)),
-                block_name: "image".into(),
-                writable: false,
-                source_identity: kirin_application::open::source_identity(path).unwrap(),
-                regions: std::env::var("KIRIN_BENCH_REGIONS")
-                    .map(|json| serde_json::from_str(&json).expect("raw regions"))
-                    .unwrap_or_default(),
+                ..Default::default()
             };
             OpenRequest::default()
-                .run_raw(path, &raw, &Default::default())
+                .run_raw(path, &raw, Some(&options))
                 .unwrap()
         }
         Err(_) => OpenRequest::default().run(Path::new(&args[1])).unwrap(),

@@ -292,21 +292,18 @@ fn programs_load_then_analyze_with_their_options() {
     );
     let text = section_address(&root, ".text");
     let input = root.join("text.bin");
-    let raw = kirin_domain::raw_image::RawImage {
-        target: "x86:LE:64:default:gcc".into(),
-        isa: None,
-        base: text,
-        entry: Some(main),
-        block_name: "text".into(),
-        writable: false,
-        source_identity: open::source_identity(&input).unwrap(),
-        regions: vec![],
-    };
+    let raw = kirin_domain::raw_image::RawImage::whole_file(
+        "x86:LE:64:default:gcc",
+        &open::source_identity(&input).unwrap(),
+        text,
+        std::fs::metadata(&input).unwrap().len(),
+    );
     let signed = AnalysisOptions {
         signatures: vec![root.join("library.sig")],
+        entry: Some(main),
         ..AnalysisOptions::default()
     };
-    let imported = request.run_raw(&input, &raw, &signed).unwrap();
+    let imported = request.run_raw(&input, &raw, Some(&signed)).unwrap();
     assert_eq!(imported.program.analysis.as_ref(), Some(&signed));
     assert!(imported.program.library_functions.is_empty());
     let analysis = kirin_application::decode::background::BackgroundAnalysis::default();

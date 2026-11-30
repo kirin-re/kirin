@@ -244,7 +244,8 @@ maximize, so only close shows.
 Preserve these distinctions:
 
 - Immutable source bytes and their content hash.
-- Loader interpretation: architecture, ISA mode, base, entry and initial mapping.
+- Loader interpretation: architecture, ISA mode, base, entry and initial mapping
+  (a raw image's entry is an analysis option instead, `AnalysisOptions::entry`).
 - Derived facts, which may be rebuilt.
 - User assertions, which survive reanalysis and cache loss.
 - Workspace view state, which should not become semantic project knowledge.
@@ -520,11 +521,16 @@ functions are named from now on, without analyzing again: a new baseline
 revision with the options, `identified` cleared when files were added, the
 cache checkpointed and the options recorded. Matches whose file is no
 longer used do not name functions created later. DWARF/PDB changes need
-Reanalyze. Retry function decoding is only in the listing's context menu,
+Reanalyze, as does a raw image's entry point. Retry function decoding is only in the listing's context menu,
 under its Function submenu with the other function commands.
-Analyze saves its choices (not the one-off files) as the defaults the
-dialog starts from; every import asks (there is no preference to skip the
-dialog, at the user's request). Raw images are analyzed at import (the wizard is their choice).
+Analyze saves its choices (not the one-off files or an entry point) as the
+defaults the dialog starts from; every import asks (there is no preference to skip the
+dialog, at the user's request). Raw images too: the wizard only loads them
+(`run_raw(.., None)`, `Kuna::load_raw`: no functions, strings or data), and
+analysis is asked for like any other import. For a raw image the dialog
+asks where analysis starts (Entry point, optional, hexadecimal, checked by
+`RawImage::validate_entry`: code from a file, aligned) and hides Function
+discovery, which never runs on raw images.
 
 `analysis_ui::start` runs `OpenRequest::analyze` in the background
 (`PanelHub::analyzing`, a notice with Cancel in the view, Analysis → Cancel
@@ -559,8 +565,7 @@ in the baseline's `library_functions` (by start, with its `name`), and
 does.
 Analysis matches its inventory (`open::derived`), and background decoding
 matches again once its queue drains with unmatched placeholders
-(`open::identification_owed`): raw images (analyzed at import with the
-saved defaults, `run_raw(.., options)`), objects and functions found later
+(`open::identification_owed`): raw images, objects and functions found later
 are named that way. On 32-bit ARM each instruction set gets its own request.
 Missing or unusable files become notes. File → Export →
 FLIRT signatures… and Function ID database… (`signature_export_ui.rs`,
@@ -585,19 +590,24 @@ file. The wizard is keyboard-driven: Enter advances each step (the dialog's
 `on_ok` calls `next` and keeps the dialog open; the wizard holds focus on
 steps without a text field).
 
-Steps: processor, then hexadecimal base, optional entry and (ARM only) instruction set,
-then memory regions in the shared region editor (`region_editor.rs`,
-`spaces: false`), which adds, splits and removes named regions, places file
-bytes at any address, adds zero-filled RAM and leaves parts of the file
-unmapped. A legacy import (no regions) maps the whole file at the base.
-`RawRegion` stores `address` and `initialized` only when they differ from the
-defaults; `RawImage::validate` rejects overlaps and an entry (when given)
-outside executable file-backed memory.
+Steps: processor (with the instruction set below the list on ARM), then the
+memory map in the shared region editor (`region_editor.rs`, `spaces:
+false`), which adds, splits and removes named regions, places file bytes at
+any address, adds zero-filled RAM and leaves parts of the file unmapped.
+There is no base address: the map opens as the whole file in one region at
+0, open for editing with its Start selected (`RegionEditor::edit_start`), so
+`2800`, Enter, Enter imports it at 0x2800. Every `RawRegion` has its own
+`address`; `RawImage::validate` rejects an empty map and overlaps. A
+region's "From file" is filled in as its length, or what the file holds
+past its offset when less (`FileChoice::length`), and follows length,
+offset, file and backing until the user types their own value. The entry
+point is not part of the import: see the Analysis dialog above.
 
-A raw image opens without engine work (`raw_image::inspect`; `analyze_raw`
-returns at once): bytes mapped, strings scanned, no discovery, no decoding.
-Automatic analysis grows in the background from its entry (a function named
-`entry`), if it has one, and from **seeds**, as Ghidra's Disassemble does: C
+A raw image opens without engine work (`raw_image::inspect`): bytes mapped,
+nothing classified, as any import. Analyzing it (`Kuna::analyze_raw` adds
+the entry as a function named `entry`; `fresh_raw` scans strings and infers
+data) is still quick, and the rest grows in the background from its entry,
+if it has one, and from **seeds**, as Ghidra's Disassemble does: C
 at a cursor on unclassified bytes stores a seed (`analysis.seed` assertion,
 `Knowledge::seeds`/`add_seed`, one undo step), as do Disassemble as ARM/Thumb
 on ARM raw images, which set the seed's mode. A selection is still
@@ -607,8 +617,9 @@ a function's extent is decoded as part of that function (an extra flow
 root; `function_complete` waits for it), and a seed outside every function
 (`kirin_kuna::free_seeds`) is a background job of its own
 (`decode::seed_job`, `DecodeSession::decode_seed`, `Decoding::Seed`)
-whose code belongs to no function. Its calls still name functions and a raw
-image's crawl still goes on after it; free seeds bound raw extents like
+whose code belongs to no function. Its calls still name functions and an
+analyzed raw image's crawl still goes on after it (a raw image only loaded
+crawls no gaps, `job_range`); free seeds bound raw extents like
 function starts. The decompiler previews such code read-only
 (`decompile::preview`, `DecompileRequest::run_preview`): the run of
 contiguous code outside functions holding the cursor, when it starts at a
@@ -633,7 +644,7 @@ words rank first, deprecated languages last, and typing selects the best match.
 ARM and Thumb share a language. `instruction_sets(target)` lists the modes an
 import must name; `RawImage::isa` is required for 32-bit ARM and absent
 elsewhere (`target_settings` enforces it). The wizard's Automatic choice reads at
-most 64 bytes at the entry and applies `guess_arm_mode` (the same heuristic
+most 64 bytes at the lowest executable region with bytes from the file and applies `guess_arm_mode` (the same heuristic
 analysis uses per function), falling back to `default_arm_mode` (Thumb for
 Cortex, v8-m and v8T). The resolved mode is stored, never "automatic". Persist
 stable target/ISA identifiers, not presentation labels; `target_index` also
@@ -641,8 +652,8 @@ resolves an older compiler spec of the same language.
 
 The engine never sees the raw file directly. `kirin-kuna/src/container.rs` wraps
 it in a generated ELF (one PT_LOAD and section per region with its permissions,
-NOBITS for zero fill, an ARM `$a`/`$t` mapping symbol at the entry, else at
-the first code), cached under
+NOBITS for zero fill, an ARM `$a`/`$t` mapping symbol at the first code, no
+ELF entry), cached under
 `$XDG_CACHE_HOME/kirin/engine-inputs-v1/<hash>.elf` (`KIRIN_ENGINE_INPUTS`
 overrides), keyed by raw identity and written atomically. Discovery, decode,
 strings and decompile all pass `--target T`; nothing passes `--raw-image`. The
@@ -652,7 +663,7 @@ into extents spanning many functions); Kirin's own analysis (below) treats raw
 extents as guesses.
 
 Raw import settings are persisted in the project's SQLite extension
-`kirin.raw-import` (schema 3: settings by image, so a project can mix raw and
+`kirin.raw-import` (schema 4: settings by image, so a project can mix raw and
 other files; older schemas are refused); the bytes are that program's source. Opening a saved
 raw project reruns the import from those settings when the cache is gone. Strings come from Kuna's strings
 command on the container; pointers are typed by a relocation-free scan.
@@ -885,7 +896,7 @@ presets, rebasing identity isolation, source changes, background decoding,
 undecodable input, SQLite cache-loss recovery, and preserved memory edits.
 
 Recent entries of saved raw projects show the interpretation before the path ("Generic ARM/Thumb
-v7 little endian · Thumb at 0x8000000, /path"), so long paths truncate first and
+v7 little endian · Thumb at 0x8000000, /path", the lowest region's address), so long paths truncate first and
 ARM and Thumb stay distinguishable.
 
 ## UI behavior to preserve
