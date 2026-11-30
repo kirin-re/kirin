@@ -241,8 +241,8 @@ fn raws_of(
 }
 
 /// Other files a program needs: those a raw import's regions read, chosen
-/// in the import wizard, and the separate debug file (a PDB) its debug info
-/// was read from.
+/// in the import wizard, and the separate debug files its debug info was
+/// read from (a PDB; a split DWARF file and its dwz supplementary file).
 fn other_files(
     program: &Program,
     cancel: &kirin_kuna::Cancellation,
@@ -510,9 +510,16 @@ pub fn open_in(dirs: &Directories, file: &Path) -> Result<Opened, String> {
         let mut located = std::collections::BTreeMap::new();
         for source in &snapshot.sources {
             let path = locate(&store, &snapshot.sources, &source.id, &dirs.unpacked)?;
-            // A PDB is found by the GUID its program names, wherever it is.
+            // A PDB is found by the GUID its program names, a separate
+            // debug file by its build ID, wherever they are.
             if source.name.to_ascii_lowercase().ends_with(".pdb") {
                 crate::types::pdb::register(&path);
+            } else if !snapshot
+                .images
+                .iter()
+                .any(|image| image.primary_source.as_deref() == Some(source.id.as_str()))
+            {
+                crate::types::separate::register(&path);
             }
             located.insert(source.id.clone(), path);
         }

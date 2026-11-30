@@ -4,6 +4,7 @@ pub mod complete;
 pub mod debug;
 pub mod dwarf;
 pub mod pdb;
+pub mod separate;
 pub mod suggest;
 
 use kirin_domain::{

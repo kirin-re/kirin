@@ -112,6 +112,12 @@ fn short(identity: &str) -> &str {
     &hash[..hash.len().min(12)]
 }
 
+/// The bytes of `path`, memory-mapped when large, without hashing them:
+/// for reading files that are checked another way (a debug file by its
+/// build ID).
+pub fn read(path: &Path) -> Result<Bytes> {
+    load(path).map(|(bytes, _)| bytes)
+}
 pub(crate) fn load(path: &Path) -> Result<(Bytes, Stamp)> {
     let mut file = std::fs::File::open(path)?;
     let stamp = Stamp::of(&file.metadata()?);

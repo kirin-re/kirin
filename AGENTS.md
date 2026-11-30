@@ -833,9 +833,26 @@ ARM and Thumb stay distinguishable.
   Only C names are written: C++ templates and other non-identifiers become
   byte arrays (or `void *` behind a pointer); base classes are `_base`
   members; names the parser already knows (`uint32_t`) are not redefined and
-  reserved names (`__x`, `_X`) appear only when used. Compressed debug
-  sections and split debug files are not read yet. Test:
+  reserved names (`__x`, `_X`) appear only when used. Compressed
+  sections (zlib, zstd) are read (`object`'s `compression` feature). Test:
   `kirin-application --test debug_types` (ignored; needs cc).
+- Separate debug files (`types::separate`): an ELF without DWARF is read
+  from its debug file, found as GDB finds it (`/usr/lib/debug/.build-id/
+  xx/yyyy.debug`, then the `.gnu_debuglink` name beside the program, in its
+  `.debug` folder and under `/usr/lib/debug` at its folder, then files
+  registered by build ID) and accepted only when the build ID (else the
+  link's CRC-32) matches and it holds DWARF. A dwz supplementary file
+  (`.gnu_debugaltlink`, for split or in-file DWARF) is found by its path
+  and build ID; `dwarf::declarations_with` reads the units the program
+  imports from it (`DW_TAG_imported_unit`, entries keyed with `SUP`). The
+  files go into `DebugInfo::files`, so a project embeds them and registers
+  them by build ID on open (`separate::register`, non-primary sources).
+  Only a debuglink makes a missing file "missing" (Analysis options:
+  Choose…, `separate::choose`); a build ID alone is looked up quietly.
+  The engine does not read these files (its own C++/Rust DWARF reading
+  sees only the program). Not yet: debuginfod. Test:
+  `kirin-application --test split_debug` (ignored; needs gcc, objcopy,
+  dwz).
 - The same reader runs automatically when a program is analysed
   (`types::debug::layer`, in `open::finish`) into `Program::debug`
   (`DebugInfo`, cached with the analysis): types with IDs from

@@ -492,7 +492,7 @@ fn a_pdb_travels_with_its_project() {
 #[test]
 #[ignore = "requires pinned Kuna, clang-cl and rust-lld"]
 fn a_chosen_pdb_must_match_its_program() {
-    use kirin_application::types::debug::{Available, PdbFile, available, choose_pdb, layer};
+    use kirin_application::types::debug::{Available, DebugFile, available, choose_pdb, layer};
     let dir = std::env::temp_dir().join(format!("kirin-pdb-choose-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let built = builds(&dir);
@@ -511,7 +511,8 @@ fn a_chosen_pdb_must_match_its_program() {
         available(&program, &binary),
         Available {
             dwarf: false,
-            pdb: Some(PdbFile::Found(pdb.clone()))
+            dwarf_file: None,
+            pdb: Some(DebugFile::Found(pdb.clone()))
         }
     );
     // Moved away under another name, so no search finds it.
@@ -523,7 +524,8 @@ fn a_chosen_pdb_must_match_its_program() {
         available(&program, &binary),
         Available {
             dwarf: false,
-            pdb: Some(PdbFile::Missing {
+            dwarf_file: None,
+            pdb: Some(DebugFile::Missing {
                 name: "clang-cl-x86_64-O1.pdb".into()
             })
         }
@@ -536,7 +538,7 @@ fn a_chosen_pdb_must_match_its_program() {
     choose_pdb(&binary, &chosen).unwrap();
     assert_eq!(
         available(&program, &binary).pdb,
-        Some(PdbFile::Found(chosen))
+        Some(DebugFile::Found(chosen))
     );
     let read = layer(&program, &binary).unwrap();
     assert!(read.from_kirin(), "the chosen PDB was not read");
@@ -555,6 +557,7 @@ fn a_chosen_pdb_must_match_its_program() {
         available(&program, &elf),
         Available {
             dwarf: true,
+            dwarf_file: None,
             pdb: None
         }
     );

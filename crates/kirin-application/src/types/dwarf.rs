@@ -134,23 +134,14 @@ pub(super) fn write(dies: &HashMap<usize, Die>, pointer: usize) -> Declarations 
 /// The types `object` (an ELF, Mach-O or PE file with embedded DWARF)
 /// defines, as C. An object without debug info is an error saying so.
 pub fn declarations(object: &[u8]) -> Result<Declarations, String> {
-    let file = object::File::parse(object).map_err(|e| format!("Not an object file: {e}"))?;
-    let endian = if file.is_little_endian() {
-        RunTimeEndian::Little
-    } else {
-        RunTimeEndian::Big
-    };
-    let mut sections: HashMap<&'static str, (Cow<[u8]>, Relocations)> = HashMap::new();
-    let mut load = |id: gimli::SectionId| -> Result<(), String> {
-        if let Some(section) = file.section_by_name(id.name()) {
-            let data = section
-                .uncompressed_data()
-                .map_err(|_| format!("{} is compressed, which is not supported yet", id.name()))?;
-            let relocations = section.relocation_map().unwrap_or_default();
-            sections.insert(id.name(), (data, Relocations(relocations)));
-        }
-        Ok(())
-    };
+    declarations_with(object, None)
+}
+
+/// Sections DWARF reading uses, decompressed, with their relocations.
+type Sections<'a> = HashMap<&'static str, (Cow<'a, [u8]>, Relocations)>;
+
+fn sections<'a>(file: &object::File<'a>) -> Result<Sections<'a>, String> {
+    let mut sections = HashMap::new();
     for id in [
         gimli::SectionId::DebugAbbrev,
         gimli::SectionId::DebugInfo,
@@ -162,28 +153,104 @@ pub fn declarations(object: &[u8]) -> Result<Declarations, String> {
         gimli::SectionId::DebugRngLists,
         gimli::SectionId::DebugRanges,
     ] {
-        load(id)?;
+        // A separate debug file keeps the program's other sections as
+        // NOBITS; those are never debug info.
+        if let Some(section) = file
+            .section_by_name(id.name())
+            .filter(|s| s.kind() != object::SectionKind::UninitializedData)
+        {
+            let data = section
+                .uncompressed_data()
+                .map_err(|e| format!("{} could not be decompressed: {e}", id.name()))?;
+            let relocations = section.relocation_map().unwrap_or_default();
+            sections.insert(id.name(), (data, Relocations(relocations)));
+        }
     }
-    if !sections.contains_key(".debug_info") {
-        return Err("This file has no debug info (DWARF)".into());
-    }
-    let empty = Relocations::default();
-    let dwarf = gimli::Dwarf::load(|id| -> Result<Reader<'_>, gimli::Error> {
+    Ok(sections)
+}
+
+fn load<'a>(
+    sections: &'a Sections<'_>,
+    endian: RunTimeEndian,
+    empty: &'a Relocations,
+) -> Result<gimli::Dwarf<Reader<'a>>, String> {
+    gimli::Dwarf::load(|id| -> Result<Reader<'_>, gimli::Error> {
         let (data, relocations) = sections
             .get(id.name())
-            .map_or((&[][..], &empty), |(d, r)| (&**d, r));
+            .map_or((&[][..], empty), |(d, r)| (&**d, r));
         Ok(gimli::RelocateReader::new(
             EndianSlice::new(data, endian),
             relocations,
         ))
     })
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| e.to_string())
+}
+
+/// As [`declarations`], with the supplementary file `sup` its references
+/// into another file read (`.gnu_debugaltlink`, as dwz writes for a
+/// package's debug files).
+pub fn declarations_with(object: &[u8], sup: Option<&[u8]>) -> Result<Declarations, String> {
+    let file = object::File::parse(object).map_err(|e| format!("Not an object file: {e}"))?;
+    let endian = if file.is_little_endian() {
+        RunTimeEndian::Little
+    } else {
+        RunTimeEndian::Big
+    };
+    let main = sections(&file)?;
+    if !main.contains_key(".debug_info") {
+        return Err("This file has no debug info (DWARF)".into());
+    }
+    let sup_file = sup
+        .map(|bytes| object::File::parse(bytes).map_err(|e| format!("Not an object file: {e}")))
+        .transpose()?;
+    let sup_sections = sup_file.as_ref().map(sections).transpose()?;
+    let empty = Relocations::default();
+    let mut dwarf = load(&main, endian, &empty)?;
+    let sup_dwarf = sup_sections
+        .as_ref()
+        .map(|found| load(found, endian, &empty))
+        .transpose()?
+        .map(std::sync::Arc::new);
+    if let Some(sup) = &sup_dwarf {
+        dwarf.sup = Some(sup.clone());
+    }
     let mut dies = Dies::default();
     let mut units = dwarf.units();
     while let Some(header) = units.next().map_err(|e| e.to_string())? {
         let unit = dwarf.unit(header).map_err(|e| e.to_string())?;
         dies.read_unit(&dwarf, &unit)
             .map_err(|e| format!("Invalid debug info: {e}"))?;
+    }
+    // The supplementary file's units the program's import, and theirs.
+    if let Some(sup) = &sup_dwarf {
+        dies.sup = true;
+        // Imports name a unit's entry; units are found by the range they
+        // span.
+        let mut headers = Vec::new();
+        let mut units = sup.units();
+        while let Some(header) = units.next().map_err(|e| e.to_string())? {
+            let start = header.offset().0;
+            headers.push((start, start + header.length_including_self(), header));
+        }
+        let mut read = HashSet::new();
+        while let Some(offset) = dies.imported.pop() {
+            let Some((start, _, header)) = headers
+                .iter()
+                .find(|(start, end, _)| (*start..*end).contains(&offset))
+            else {
+                continue;
+            };
+            if !read.insert(*start) {
+                continue;
+            }
+            let unit = sup.unit(header.clone()).map_err(|e| e.to_string())?;
+            dies.read_unit(sup, &unit)
+                .map_err(|e| format!("Invalid supplementary debug info: {e}"))?;
+        }
+    } else if !dies.imported.is_empty() {
+        return Err(
+            "This debug info refers to a supplementary file (dwz) that was not found".into(),
+        );
     }
     let mut declarations = Writer::new(&dies.dies, file.is_64() as usize * 4 + 4).write();
     declarations.languages = dies.languages;
@@ -203,11 +270,34 @@ pub fn declarations(object: &[u8]) -> Result<Declarations, String> {
 
 #[derive(Default)]
 struct Dies {
-    /// By `.debug_info` offset.
+    /// By `.debug_info` offset; the supplementary file's with [`SUP`].
     dies: HashMap<usize, Die>,
     languages: Vec<String>,
+    /// Reading the supplementary file's units.
+    sup: bool,
+    /// Units of the supplementary file imported, by offset there.
+    imported: Vec<usize>,
 }
+
+/// Marks an offset in the supplementary file.
+const SUP: usize = 1 << (usize::BITS - 1);
+
 impl Dies {
+    fn global(&self, unit: &gimli::Unit<Reader<'_>>, offset: gimli::UnitOffset) -> usize {
+        offset.to_unit_section_offset(unit).0 | if self.sup { SUP } else { 0 }
+    }
+    fn reference(
+        &self,
+        unit: &gimli::Unit<Reader<'_>>,
+        value: AttributeValue<Reader<'_>>,
+    ) -> Option<usize> {
+        match value {
+            AttributeValue::UnitRef(offset) => Some(self.global(unit, offset)),
+            AttributeValue::DebugInfoRef(offset) => Some(offset.0 | if self.sup { SUP } else { 0 }),
+            AttributeValue::DebugInfoRefSup(offset) => Some(offset.0 | SUP),
+            _ => None,
+        }
+    }
     fn read_unit(
         &mut self,
         dwarf: &gimli::Dwarf<Reader<'_>>,
@@ -235,7 +325,17 @@ impl Dies {
         node: gimli::EntriesTreeNode<'_, '_, Reader<'_>>,
     ) -> gimli::Result<Option<usize>> {
         let entry = node.entry();
-        let offset = global(unit, entry.offset());
+        let offset = self.global(unit, entry.offset());
+        if entry.tag() == gimli::DW_TAG_imported_unit {
+            // A unit of the supplementary file this one includes.
+            match entry.attr_value(gimli::DW_AT_import) {
+                Some(AttributeValue::DebugInfoRefSup(target)) => self.imported.push(target.0),
+                Some(AttributeValue::DebugInfoRef(target)) if self.sup => {
+                    self.imported.push(target.0)
+                }
+                _ => {}
+            }
+        }
         let tag = match entry.tag() {
             gimli::DW_TAG_base_type => Tag::Base,
             gimli::DW_TAG_structure_type | gimli::DW_TAG_class_type => Tag::Struct,
@@ -292,7 +392,7 @@ impl Dies {
                             .and_then(|s| s.to_string_lossy().ok().map(|s| s.into_owned()));
                     }
                     gimli::DW_AT_byte_size => die.size = attribute.udata_value(),
-                    gimli::DW_AT_type => die.ty = reference(unit, value),
+                    gimli::DW_AT_type => die.ty = self.reference(unit, value),
                     gimli::DW_AT_declaration => die.declaration = true,
                     gimli::DW_AT_prototyped => die.prototyped = true,
                     gimli::DW_AT_encoding => {
@@ -327,7 +427,7 @@ impl Dies {
                         }
                     }
                     gimli::DW_AT_specification | gimli::DW_AT_abstract_origin => {
-                        die.origin = reference(unit, value)
+                        die.origin = self.reference(unit, value)
                     }
                     _ => {}
                 }
@@ -390,18 +490,6 @@ fn frame_offset(
         return None;
     };
     operations.next().ok()?.is_none().then_some(offset)
-}
-
-fn global(unit: &gimli::Unit<Reader<'_>>, offset: gimli::UnitOffset) -> usize {
-    offset.to_unit_section_offset(unit).0
-}
-
-fn reference(unit: &gimli::Unit<Reader<'_>>, value: AttributeValue<Reader<'_>>) -> Option<usize> {
-    match value {
-        AttributeValue::UnitRef(offset) => Some(global(unit, offset)),
-        AttributeValue::DebugInfoRef(offset) => Some(offset.0),
-        _ => None,
-    }
 }
 
 /// Builtin names the parser knows; a typedef of one is not written again.

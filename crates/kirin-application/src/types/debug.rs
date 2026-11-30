@@ -31,7 +31,7 @@ pub fn layer(program: &Program, source: &Path) -> Result<DebugInfo, String> {
         .as_ref()
         .map(|member| member.selector.as_str());
     let options = program.analysis.clone().unwrap_or_default();
-    let (declarations, file) = match read(source, member, options.dwarf, options.pdb) {
+    let (declarations, files) = match read(source, member, options.dwarf, options.pdb) {
         Ok(found) => found,
         // No debug sections at all is the common case, not a problem.
         Err(error) if error.contains("no debug info") || error.contains("No debug") => {
@@ -56,7 +56,7 @@ pub fn layer(program: &Program, source: &Path) -> Result<DebugInfo, String> {
     let mut info = DebugInfo {
         types,
         engine_language,
-        files: file.into_iter().collect(),
+        files,
         ..DebugInfo::default()
     };
     if info.engine_language.is_some() {
@@ -167,16 +167,19 @@ pub fn name_functions(program: &mut Program) {
 pub struct Available {
     /// It has DWARF sections.
     pub dwarf: bool,
+    /// It is an ELF without DWARF that names a separate debug file.
+    pub dwarf_file: Option<DebugFile>,
     /// It is a PE that names the PDB it was linked with.
-    pub pdb: Option<PdbFile>,
+    pub pdb: Option<DebugFile>,
 }
 
-/// Where a PE's PDB is, as [`super::pdb::locate`] finds it.
+/// Where a separate debug file is: a PE's PDB ([`super::pdb::locate`]) or
+/// an ELF's split DWARF ([`super::separate::locate`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum PdbFile {
+pub enum DebugFile {
     Found(std::path::PathBuf),
-    /// Not beside the program or at the path it records; `name` is the
-    /// file name it records.
+    /// Not found where it is looked for; `name` is the file name the
+    /// program records.
     Missing {
         name: String,
     },
@@ -200,21 +203,25 @@ pub fn available(program: &Program, source: &Path) -> Available {
         },
         None => file.bytes.clone(),
     };
-    use object::{Object, ObjectSection};
-    let dwarf = object::File::parse(&*bytes).is_ok_and(|object| {
-        object
-            .section_by_name(".debug_info")
-            .or_else(|| object.section_by_name(".zdebug_info"))
-            .is_some_and(|section| section.size() > 0)
-    });
+    let dwarf =
+        object::File::parse(&*bytes).is_ok_and(|object| super::separate::has_dwarf(&object));
+    // A member's separate debug file is not looked for.
+    let dwarf_file = member
+        .is_none()
+        .then(|| super::separate::locate(&bytes, source))
+        .flatten()
+        .map(|located| match located {
+            super::separate::Located::Found(found) => DebugFile::Found(found.path),
+            super::separate::Located::Missing(name) => DebugFile::Missing { name },
+        });
     // A member's PDB is not read (see `read`).
     let pdb = member
         .is_none()
         .then(|| super::pdb::record(&bytes))
         .flatten()
         .map(|record| match super::pdb::locate(&bytes, source) {
-            Some((path, _)) => PdbFile::Found(path),
-            None => PdbFile::Missing {
+            Some((path, _)) => DebugFile::Found(path),
+            None => DebugFile::Missing {
                 name: record
                     .path
                     .rsplit(['\\', '/'])
@@ -223,7 +230,20 @@ pub fn available(program: &Program, source: &Path) -> Available {
                     .to_owned(),
             },
         });
-    Available { dwarf, pdb }
+    Available {
+        dwarf,
+        dwarf_file,
+        pdb,
+    }
+}
+
+/// Makes `file`, chosen by the user, the separate debug file `source`'s
+/// analysis reads, once it is checked to match
+/// ([`super::separate::choose`]).
+pub fn choose_debug_file(source: &Path, file: &Path) -> Result<(), String> {
+    let cancel = kirin_kuna::Cancellation::default();
+    let program = kirin_kuna::source::open(source, &cancel).map_err(|e| e.to_string())?;
+    super::separate::choose(&program.bytes, file)
 }
 
 /// Makes `pdb`, chosen by the user, the PDB `source`'s analysis reads,
@@ -242,7 +262,7 @@ pub fn choose_pdb(source: &Path, pdb: &Path) -> Result<(), String> {
 pub fn declarations(
     source: &Path,
     member: Option<&str>,
-) -> Result<(dwarf::Declarations, Option<String>), String> {
+) -> Result<(dwarf::Declarations, Vec<String>), String> {
     read(source, member, true, true)
 }
 
@@ -252,11 +272,20 @@ fn read(
     member: Option<&str>,
     dwarf: bool,
     pdb: bool,
-) -> Result<(dwarf::Declarations, Option<String>), String> {
+) -> Result<(dwarf::Declarations, Vec<String>), String> {
     let error = if dwarf {
-        match dwarf::from_source(source, member) {
-            Ok(declarations) => return Ok((declarations, None)),
-            Err(error) if member.is_none() && error.contains("no debug info") => error,
+        let own = match member {
+            Some(_) => dwarf::from_source(source, member).map(|d| (d, Vec::new())),
+            None => own_dwarf(source),
+        };
+        match own {
+            Ok(found) => return Ok(found),
+            Err(error) if member.is_none() && error.contains("no debug info") => {
+                match separate_dwarf(source)? {
+                    Some(found) => return Ok(found),
+                    None => error,
+                }
+            }
             Err(error) => return Err(error),
         }
     } else {
@@ -284,7 +313,61 @@ fn read(
     let declarations = super::pdb::declarations(&object.bytes, &bytes)?;
     let identity = kirin_kuna::source::identity(&path, &cancel).map_err(|e| e.to_string())?;
     kirin_kuna::source::register(&identity, &path);
-    Ok((declarations, Some(identity)))
+    Ok((declarations, vec![identity]))
+}
+
+/// The DWARF in `source` itself, with its dwz supplementary file when it
+/// names one (and that file's identity).
+fn own_dwarf(source: &Path) -> Result<(dwarf::Declarations, Vec<String>), String> {
+    let cancel = kirin_kuna::Cancellation::default();
+    let object = kirin_kuna::source::open(source, &cancel).map_err(|e| e.to_string())?;
+    let sup = super::separate::supplementary(
+        &object.bytes,
+        source,
+        &[std::path::PathBuf::from(super::separate::ROOT)],
+    )
+    .map_err(|name| {
+        format!(
+            "This program's debug info refers to a supplementary file ({name}) that was not found"
+        )
+    })?;
+    let declarations =
+        dwarf::declarations_with(&object.bytes, sup.as_ref().map(|(_, bytes)| &bytes[..]))?;
+    let mut files = Vec::new();
+    if let Some((path, _)) = &sup {
+        let identity = kirin_kuna::source::identity(path, &cancel).map_err(|e| e.to_string())?;
+        kirin_kuna::source::register(&identity, path);
+        files.push(identity);
+    }
+    Ok((declarations, files))
+}
+
+/// The DWARF of `source`'s separate debug file (and its supplementary
+/// file), with their identities; `None` when it names none. One named but
+/// not found is "no debug info here", as a PDB not found is.
+fn separate_dwarf(source: &Path) -> Result<Option<(dwarf::Declarations, Vec<String>)>, String> {
+    let cancel = kirin_kuna::Cancellation::default();
+    let object = kirin_kuna::source::open(source, &cancel).map_err(|e| e.to_string())?;
+    let found = match super::separate::locate(&object.bytes, source) {
+        None => return Ok(None),
+        Some(super::separate::Located::Missing(name)) => {
+            return Err(format!(
+                "This program has no debug info here: its separate debug file ({name}) was not found"
+            ));
+        }
+        Some(super::separate::Located::Found(found)) => found,
+    };
+    let declarations = dwarf::declarations_with(
+        &found.bytes,
+        found.sup.as_ref().map(|(_, bytes)| &bytes[..]),
+    )?;
+    let mut files = Vec::new();
+    for path in std::iter::once(&found.path).chain(found.sup.as_ref().map(|(path, _)| path)) {
+        let identity = kirin_kuna::source::identity(path, &cancel).map_err(|e| e.to_string())?;
+        kirin_kuna::source::register(&identity, path);
+        files.push(identity);
+    }
+    Ok(Some((declarations, files)))
 }
 
 /// The first language among `languages` (`DW_LANG_…`) that is not C or

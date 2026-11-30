@@ -72,7 +72,13 @@ See `docs/types-roadmap.md` (Progress) for detail and remaining gaps.
   engine does not see a chosen PDB, so debug-info function names
   (`DebugInfo::names`) name placeholder functions (`debug::name_functions`,
   `ANALYSIS_VERSION` 22); this also names a DWARF program stripped of its
-  symbol table. Not yet: split DWARF (`.gnu_debuglink`, build-id).
+  symbol table.
+- Separate DWARF (`types::separate`): found by build ID under
+  `/usr/lib/debug` and by `.gnu_debuglink` (beside, `.debug/`, under
+  `/usr/lib/debug`), checked by build ID or CRC, with dwz supplementary
+  files followed; a program whose debuglink file is missing gets a DWARF
+  row with Choose… ("Install its debug package or choose the file").
+  Compressed sections (zlib, zstd) are read. Not yet: debuginfod.
 - The signature folder is fixed at `$XDG_DATA_HOME/kirin/signatures` (and its
   subfolders); Preferences → Analysis → Signatures only opens it. Every
   import asks how to analyze (raw images take their wizard's choice).
