@@ -15,6 +15,8 @@ struct Tabs {
     groups: HashMap<PanelId, TabGroupContext>,
     /// The active panel of each group, as last rendered.
     active: HashMap<NodeId, PanelId>,
+    /// Panels alone in their group, whose header has a title, not tabs.
+    alone: std::collections::HashSet<PanelId>,
     /// Panels whose tab shows a close button, as last rendered.
     closable: std::collections::HashSet<PanelId>,
     /// Panels by when they were last active, most recent first.
@@ -141,6 +143,11 @@ pub fn record(group: &TabGroupContext, cx: &mut App) {
     let tabs = cx.global_mut::<Tabs>();
     for (id, closable) in ids.iter().zip(closable) {
         tabs.groups.insert(*id, group.clone());
+        if alone {
+            tabs.alone.insert(*id);
+        } else {
+            tabs.alone.remove(id);
+        }
         if closable {
             tabs.closable.insert(*id);
         } else {
@@ -167,6 +174,12 @@ pub fn tab_state(panel: EntityId, cx: &App) -> (bool, bool) {
         .get(&id)
         .is_some_and(|group| tabs.active.get(&group.node()) == Some(&id));
     (active, tabs.closable.contains(&id))
+}
+
+/// Whether `panel` is alone in its group, as last rendered.
+pub fn alone(panel: EntityId, cx: &App) -> bool {
+    cx.try_global::<Tabs>()
+        .is_some_and(|tabs| tabs.alone.contains(&PanelId::from(panel)))
 }
 
 /// The group of the focused panel, with that panel's id.

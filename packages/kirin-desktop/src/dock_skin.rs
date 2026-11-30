@@ -69,6 +69,10 @@ pub fn tab_title(
     cx: &App,
 ) -> Stateful<Div> {
     let (active, closable) = crate::tabs::tab_state(panel, cx);
+    // The panel's handle, which drags it rather than moving a detached
+    // window: the whole tab, or a lone panel's title text (its header,
+    // which the title would fill, moves the window).
+    let alone = crate::tabs::alone(panel, cx);
     let hover: SharedString = format!("tab-{}", panel.as_u64()).into();
     let slot = closable || modified;
     // Reaches into the tab's padding (12px across, the rest of its height),
@@ -95,6 +99,11 @@ pub fn tab_title(
                 .min_w_0()
                 .max_w(px(TAB_TITLE_MAX))
                 .child(title)
+                .when(alone, |text| {
+                    text.on_mouse_down(MouseButton::Left, |event, _, _| {
+                        crate::detached::handle_pressed(event)
+                    })
+                })
                 .when_some(
                     TITLE_DRAG.with_borrow_mut(|drags| drags.remove(&panel)),
                     |title, (drag, preview)| {
@@ -113,6 +122,11 @@ pub fn tab_title(
         .on_mouse_up(MouseButton::Middle, move |_, window, cx| {
             cx.stop_propagation();
             crate::tabs::close(PanelId::from(panel), window, cx);
+        })
+        .when(!alone, |tab| {
+            tab.on_mouse_down(MouseButton::Left, |event, _, _| {
+                crate::detached::handle_pressed(event)
+            })
         })
         .when_some(tooltip, |title, tooltip| {
             title.tooltip(move |window, cx| {
@@ -339,11 +353,12 @@ impl TabGroupRenderer for PanelHeaders {
             .map(|area| crate::detached::corner_groups(area.read(cx)))
             .unwrap_or_default();
         let node = Some(group.node());
+        let tabs = group.panels().iter().filter(|p| p.visible(cx)).count() > 1;
         div()
             .flex()
             .w_full()
             .when(left == node, |row| {
-                row.children(crate::detached::window_buttons(true, window, cx))
+                row.children(crate::detached::window_buttons(true, tabs, window, cx))
             })
             .child(
                 div()
@@ -352,7 +367,7 @@ impl TabGroupRenderer for PanelHeaders {
                     .child(crate::detached::title_area(bar)),
             )
             .when(right == node, |row| {
-                row.children(crate::detached::window_buttons(false, window, cx))
+                row.children(crate::detached::window_buttons(false, tabs, window, cx))
             })
             .into_any_element()
     }

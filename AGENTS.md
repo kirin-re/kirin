@@ -216,8 +216,14 @@ window above it, so the window under the pointer is found once it hears
 the pointer entered: at once on most compositors, at the next motion on
 Smithay's (fakeland), so `released` waits up to half a second. A detached
 window's only panel is dragged by its title text (`dock_skin`'s
-`TITLE_DRAG`, handed from the tab bar to `tab_title`); the rest of its
-header moves the window.
+`TITLE_DRAG`, handed from the tab bar to `tab_title`). Everywhere in a
+detached window, a press on a panel's handle (a tab, or the title text of
+a panel alone in its group: `detached::handle_pressed`, keyed by the
+press position) drags the panel and any other press on a tab bar moves
+the window; the move starts in the capture phase, ahead of the dock's
+drag of a lone panel's header, which spans all of it. No drop preview
+shows in another window: Wayland tells an app neither where its windows
+are nor, during a drag, anything in the window under the pointer.
 Its commands run through the main window's `execute_command` with the
 detached window, except those that arrange the main dock or open the
 sidebars, which run in the main window; the command palette opens where it

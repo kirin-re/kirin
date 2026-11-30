@@ -239,7 +239,7 @@ impl Render for Startup {
                     .child(
                         Button::new(("startup-discard", index))
                             .label(if row.state == State::Confirming {
-                                "Discard changes?"
+                                "Discard project?"
                             } else {
                                 "Discard"
                             })

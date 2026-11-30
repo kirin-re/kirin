@@ -40,6 +40,9 @@ thread_local! {
     /// Where the left button went down on a detached window's tab bar,
     /// until it moves the window or is released.
     static PRESS: Cell<Option<Point<Pixels>>> = const { Cell::new(None) };
+    /// Where the last press on a panel's handle was, for the title area it
+    /// bubbles to (a press in a main window has none, so it is matched).
+    static ON_HANDLE: Cell<Option<Point<Pixels>>> = const { Cell::new(None) };
     /// Set while a panel is taken out of one dock for another, so it does
     /// not act as closed (a program view would close its source).
     static MOVING: Cell<bool> = const { Cell::new(false) };
@@ -53,9 +56,9 @@ thread_local! {
 
 /// The window buttons beside a detached window's tab bars, in the order
 /// and on the side the desktop asks for, those the window manager offers:
-/// none when it draws its own decorations. The close button returns the
-/// window's panels, as any close does.
-pub fn window_buttons(left: bool, window: &Window, cx: &App) -> Option<AnyElement> {
+/// none when it draws its own decorations. Beside `tabs` they continue the
+/// tab strip's background and bottom border.
+pub fn window_buttons(left: bool, tabs: bool, window: &Window, cx: &App) -> Option<AnyElement> {
     if !matches!(window.window_decorations(), Decorations::Client { .. }) {
         return None;
     }
@@ -134,9 +137,14 @@ pub fn window_buttons(left: bool, window: &Window, cx: &App) -> Option<AnyElemen
         div()
             .flex()
             .flex_shrink_0()
-            .items_center()
-            .child(div().w(px(1.)).h(px(14.)).mx_1().bg(theme.border))
-            .child(row.self_stretch())
+            .when(tabs, |buttons| {
+                buttons
+                    .bg(theme.tokens.tab_bar)
+                    .border_b_1()
+                    .border_color(theme.border)
+            })
+            .child(div().w(px(1.)).ml_1().bg(theme.border))
+            .child(row)
             .when(left, |buttons| buttons.flex_row_reverse())
             .into_any_element(),
     )
@@ -397,32 +405,50 @@ fn group_at(
 }
 
 /// A detached window's tab bar, which serves as its title bar: dragging
-/// its empty space moves the window, double-clicking it maximizes, and a
-/// right click opens the window menu. A press on a tab or a button is
-/// theirs: a tab's own drag (past GPUI's 2 px) starts first, and buttons
-/// prevent the default.
+/// it moves the window, double-clicking it maximizes, and a right click
+/// opens the window menu. A press on a panel's handle (a tab, or the title
+/// of a panel alone in its group: `handle_pressed`) drags the panel
+/// instead, and buttons prevent the default. The move starts in the
+/// capture phase, ahead of the dock's own drag of a lone panel's header,
+/// which spans all of it.
 pub fn title_area(bar: AnyElement) -> AnyElement {
     div()
         .id("detached-title-area")
+        .relative()
         .w_full()
         .child(bar)
+        .child(
+            canvas(
+                |_, _, _| {},
+                |_, _, window, _| {
+                    window.on_mouse_event(|event: &MouseMoveEvent, phase, window, cx| {
+                        if phase != DispatchPhase::Capture {
+                            return;
+                        }
+                        let Some(start) = PRESS.get() else {
+                            return;
+                        };
+                        if event.pressed_button != Some(MouseButton::Left) || cx.has_active_drag() {
+                            PRESS.set(None);
+                            return;
+                        }
+                        // GPUI starts a drag past 2 px, after this.
+                        if (event.position - start).magnitude() > 2. {
+                            PRESS.set(None);
+                            cx.stop_propagation();
+                            window.start_window_move();
+                        }
+                    });
+                },
+            )
+            .absolute()
+            .size_full(),
+        )
         .on_mouse_down(MouseButton::Left, |event, window, _| {
-            PRESS.set((!window.default_prevented()).then_some(event.position));
+            let handle = ON_HANDLE.take() == Some(event.position);
+            PRESS.set((!window.default_prevented() && !handle).then_some(event.position));
         })
         .on_mouse_up(MouseButton::Left, |_, _, _| PRESS.set(None))
-        .on_mouse_move(|event, window, cx| {
-            let Some(start) = PRESS.get() else {
-                return;
-            };
-            if event.pressed_button != Some(MouseButton::Left) || cx.has_active_drag() {
-                PRESS.set(None);
-                return;
-            }
-            if (event.position - start).magnitude() > 4. {
-                PRESS.set(None);
-                window.start_window_move();
-            }
-        })
         .on_mouse_down(MouseButton::Right, |event, window, _| {
             if !window.default_prevented() {
                 window.show_window_menu(event.position);
@@ -434,6 +460,13 @@ pub fn title_area(bar: AnyElement) -> AnyElement {
             }
         })
         .into_any_element()
+}
+
+/// Marks the left press now dispatching as one on a panel's handle, which
+/// drags the panel rather than moving a detached window. Called by the
+/// handle before the title area sees the press.
+pub fn handle_pressed(event: &MouseDownEvent) {
+    ON_HANDLE.set(Some(event.position));
 }
 
 /// Whether the panel being removed is moving to another window, not closing.
