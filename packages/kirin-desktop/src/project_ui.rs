@@ -456,11 +456,7 @@ impl Workspace {
                 .and_then(|view| view.upgrade())
         };
         if let Some(view) = view {
-            let id = panel_handle(view.clone()).panel_id(cx);
-            let focus = view.read(cx).focus.clone();
-            self.dock
-                .update(cx, |dock, cx| dock.select_panel(id, window, cx));
-            window.focus(&focus, cx);
+            self.show_view(view, |_, _| {}, window, cx);
         }
     }
 
@@ -661,6 +657,18 @@ impl Workspace {
                 .filter_map(|(id, _)| hub.views.get(id)?.upgrade())
                 .collect()
         };
+        // Views in its detached windows close there.
+        for (handle, host) in crate::detached::of(self.window_id, cx) {
+            let dock = host.read(cx).dock.clone();
+            let views = views.clone();
+            let _ = handle.update(cx, |_, window, cx| {
+                dock.update(cx, |dock, cx| {
+                    for view in views {
+                        dock.remove_panel(view, window, cx);
+                    }
+                })
+            });
+        }
         self.dock.update(cx, |dock, cx| {
             for view in views {
                 dock.remove_panel(view, window, cx);
@@ -975,6 +983,7 @@ impl Workspace {
             request.cancel();
         }
         crate::workspaces::unregister(self.handle, cx);
+        crate::detached::close_all(self.window_id, cx);
         self.save(cx);
         window.remove_window();
     }

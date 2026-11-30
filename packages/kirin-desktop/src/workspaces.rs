@@ -12,9 +12,30 @@ use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, sync::Arc};
 
 /// The id a main window's program views are registered under
-/// (`navigation::Sources`).
+/// (`navigation::Sources`). A detached window (`detached.rs`) answers its
+/// main window's id, since its panels belong to that window's project.
 pub fn id(window: &Window) -> u64 {
+    let own = own_id(window);
+    OWNERS.with_borrow(|owners| owners.get(&own).copied().unwrap_or(own))
+}
+
+/// The window's own id, a detached window's too.
+pub fn own_id(window: &Window) -> u64 {
     window.window_handle().window_id().as_u64()
+}
+
+thread_local! {
+    /// Each detached window's main window, by id.
+    static OWNERS: std::cell::RefCell<std::collections::HashMap<u64, u64>> =
+        Default::default();
+}
+
+/// Records `detached` as a window of `owner`'s (see `id`).
+pub(crate) fn set_owner(detached: u64, owner: Option<u64>) {
+    OWNERS.with_borrow_mut(|owners| match owner {
+        Some(owner) => owners.insert(detached, owner),
+        None => owners.remove(&detached),
+    });
 }
 
 /// The saved session: every main window, in the order they were opened.
@@ -28,6 +49,17 @@ const SESSION_VERSION: u32 = 2;
 /// One window of the session.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct WindowState {
+    pub width: f32,
+    pub height: f32,
+    pub dock: DockAreaState,
+    /// Its detached windows (`detached.rs`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub detached: Vec<DetachedState>,
+}
+
+/// A detached window of the session.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct DetachedState {
     pub width: f32,
     pub height: f32,
     pub dock: DockAreaState,
@@ -176,7 +208,9 @@ pub fn open(state: Option<WindowState>, first: bool, cx: &mut App) -> Option<Any
     let (width, height) = state
         .as_ref()
         .map_or((1200., 800.), |state| (state.width, state.height));
-    let layout = state.map(|state| state.dock);
+    let (layout, detached) = state.map_or((None, Vec::new()), |state| {
+        (Some(state.dock), state.detached)
+    });
     let handle = gpui_kit::open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
@@ -193,7 +227,25 @@ pub fn open(state: Option<WindowState>, first: bool, cx: &mut App) -> Option<Any
         move |window, cx| cx.new(|cx| Workspace::new(window, layout, first, cx)),
     );
     match handle {
-        Ok((handle, _)) => Some(handle),
+        Ok((handle, workspace)) => {
+            // After the main window's own layout, whose program views
+            // install the projects the detached ones show.
+            if !detached.is_empty() {
+                let workspace = workspace.downgrade();
+                cx.defer(move |cx| {
+                    for state in detached {
+                        crate::detached::open(
+                            handle,
+                            workspace.clone(),
+                            Some(state),
+                            Vec::new(),
+                            cx,
+                        );
+                    }
+                });
+            }
+            Some(handle)
+        }
         Err(error) => {
             log::warn!(target: "kirin::ui", "Could not open a Kirin window: {error}");
             None
@@ -274,6 +326,7 @@ fn snapshot(cx: &App) -> SessionFile {
                 width,
                 height,
                 dock: workspace.dock.read(cx).dump(cx),
+                detached: crate::detached::snapshot(workspace.window_id, cx),
             }
         })
         .collect();

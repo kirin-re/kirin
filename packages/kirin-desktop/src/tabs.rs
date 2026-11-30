@@ -192,6 +192,16 @@ fn current_group(window: &Window, cx: &App) -> Option<TabGroupContext> {
     tabs.groups.get(&PanelId::from(view.entity_id())).cloned()
 }
 
+/// The panel a window command acts on: the focused one, else the active
+/// tab of the program views' group.
+pub(crate) fn command_panel(window: &Window, cx: &App) -> Option<PanelId> {
+    focused_group(window, cx)
+        .map(|(panel, _)| panel)
+        .or_else(|| {
+            current_group(window, cx).and_then(|group| Some(group.active_panel()?.panel_id(cx)))
+        })
+}
+
 /// The group's tabs that are shown, by index into its panels.
 fn visible(group: &TabGroupContext, cx: &App) -> Vec<usize> {
     group
@@ -262,7 +272,11 @@ impl Workspace {
             if program && !crate::panel_hub::allow_discarding_views(window, cx) {
                 return;
             }
-            this.dock.update(cx, |dock, cx| {
+            // Its own window's dock: a detached one's, perhaps.
+            let dock = this
+                .dock_holding(panel, cx)
+                .map_or_else(|| this.dock.clone(), |(_, dock)| dock);
+            dock.update(cx, |dock, cx| {
                 crate::dock_skin::close_sole_panel(dock, panel, window, cx)
             });
             this.save(cx);
@@ -341,13 +355,7 @@ impl Workspace {
                 // The focused panel, else the program views' active tab. A
                 // program view closes as from its tab: its project's last
                 // view asks about unsaved changes.
-                let panel = focused_group(window, cx)
-                    .map(|(panel, _)| panel)
-                    .or_else(|| {
-                        current_group(window, cx)
-                            .and_then(|group| Some(group.active_panel()?.panel_id(cx)))
-                    });
-                if let Some(panel) = panel {
+                if let Some(panel) = command_panel(window, cx) {
                     self.close_panel(panel, window, cx);
                 }
                 true

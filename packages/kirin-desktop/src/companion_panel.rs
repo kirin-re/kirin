@@ -1458,6 +1458,11 @@ impl BasePanel for CompanionPanel {
         state
     }
 }
+impl CompanionPanel {
+    pub(crate) fn role(&self) -> Companion {
+        self.role
+    }
+}
 impl Panel for CompanionPanel {
     fn title_suffix(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         crate::tabs::take_search(cx.entity_id(), cx)
@@ -1465,15 +1470,16 @@ impl Panel for CompanionPanel {
     fn dropdown_menu(
         &mut self,
         menu: PopupMenu,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> PopupMenu {
-        crate::source_menu::source_menu(menu, &self.state, cx, |this, mode, cx| {
+        let menu = crate::source_menu::source_menu(menu, &self.state, cx, |this, mode, cx| {
             mode.apply(&mut this.state);
             cx.emit(PanelEvent::LayoutChanged);
             panel_hub::hub(cx).update(cx, |_, cx| cx.notify());
             cx.notify();
-        })
+        });
+        crate::detached::menu_item(menu.separator(), cx.entity_id(), window)
     }
 
     fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

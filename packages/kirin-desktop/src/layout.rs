@@ -55,6 +55,13 @@ impl Workspace {
                 }
             }
         }
+        // The decompiler leads its group, wherever it was.
+        if let Some(id) = decompiler
+            && let Some(at) = groups[2].iter().position(|&panel| panel == id)
+        {
+            let id = groups[2].remove(at);
+            groups[2].insert(0, id);
+        }
         // Only missing default roles get new entities. Existing filters and bindings survive.
         if groups[1].is_empty() {
             let panel =

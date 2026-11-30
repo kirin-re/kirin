@@ -52,6 +52,24 @@ See `agents/docs/types-roadmap.md` (Progress) for detail and remaining gaps.
 - Live tests: `KIRIN_KUNA="$PWD/runtime/kuna/kuna" cargo test -p
   kirin-application --test user_types -- --ignored`.
 
+## Detached windows (2026-11-30)
+
+- Detach panel / Reattach panel (each panel's ⋯ menu; View → Detach
+  panel) moves a live panel between its main window and a detached window
+  (`detached.rs`), keeping
+  its state; linked panels in either follow the main window's views, and
+  the session restores them. Experimental.
+- Detached windows have no title bar: the tab bar moves the window and
+  carries its minimize, maximize and close buttons. Tabs dragged out of a
+  window land in another window of the same main window, or in a new one;
+  a detached window's only panel drags by its title. Closing a detached
+  window closes its panels; Reset layout gathers them first.
+- Not yet: drop indicators in the window being dropped on (Wayland sends
+  it nothing during another window's drag), restoring onto a visible
+  display
+  when one is missing (moot on Wayland, where windows are placed by the
+  compositor), named layouts.
+
 ## Callee signatures reach callers (2026-11-29)
 
 - A function's saved signature is sent as a prototype when its callers are

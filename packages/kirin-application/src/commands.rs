@@ -76,6 +76,7 @@ pub const MENUS: &[Menu] = &[
             "",
             "kirin.duplicate-program",
             "kirin.move-panel",
+            "kirin.detach-panel",
             "",
             "kirin.next-tab",
             "kirin.previous-tab",
@@ -565,6 +566,13 @@ pub fn builtins() -> Registry {
             "Join another panel's tab group or split left, right, above, or below it",
             None,
             Some("movable-panel"),
+        ),
+        (
+            "kirin.detach-panel",
+            "Detach panel",
+            "Move the focused panel into a window of its own, or a detached one back to its main window",
+            None,
+            None,
         ),
         (
             "kirin.reset-layout",

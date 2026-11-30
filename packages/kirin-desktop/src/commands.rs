@@ -10,6 +10,8 @@ use kirin_application::navigation::Binding;
 
 pub(super) struct Palette {
     state: Entity<CommandState>,
+    /// The window showing it: the main window, or a detached one of its.
+    window: AnyWindowHandle,
     find: bool,
     source: Option<u64>,
     previous_focus: Option<FocusHandle>,
@@ -306,7 +308,7 @@ impl Workspace {
         }
         None
     }
-    pub(super) fn execute_command(
+    pub(crate) fn execute_command(
         &mut self,
         id: &str,
         window: &mut Window,
@@ -321,6 +323,33 @@ impl Workspace {
         }
         if let Some(reason) = self.command_reason(id, cx) {
             alerts::toast(window, alerts::Tone::Info, reason, cx);
+            return;
+        }
+        if id == "kirin.close-window" && crate::workspaces::own_id(window) != self.window_id {
+            crate::detached::close(window, cx);
+            return;
+        }
+        // From a detached window: commands that arrange this window's own
+        // dock or open its forms run in this window.
+        if crate::workspaces::own_id(window) != self.window_id
+            && matches!(
+                id,
+                "kirin.move-panel"
+                    | "kirin.reset-layout"
+                    | "kirin.restore-layout"
+                    | "kirin.decompiler"
+                    | "kirin.inventory"
+                    | "kirin.context"
+                    | "kirin.duplicate-program"
+            )
+        {
+            let (handle, workspace, id) = (self.handle, cx.entity().downgrade(), id.to_owned());
+            cx.defer(move |cx| {
+                let _ = handle.update(cx, |_, window, cx| {
+                    window.activate_window();
+                    let _ = workspace.update(cx, |this, cx| this.execute_command(&id, window, cx));
+                });
+            });
             return;
         }
         if self.tab_command(id, window, cx) {
@@ -563,7 +592,9 @@ impl Workspace {
                 }
             }
             "kirin.move-panel" => self.open_panel_movement(window, cx),
+            "kirin.detach-panel" => self.detach_focused(window, cx),
             "kirin.reset-layout" => {
+                crate::detached::gather(self, window, cx);
                 self.previous = Some(self.dock.read(cx).dump(cx));
                 self.reset_layout(window, cx);
                 self.save(cx);
@@ -710,6 +741,7 @@ impl Workspace {
         state.update(cx, |state, cx| state.focus(window, cx));
         self.palette = Some(Palette {
             state,
+            window: window.window_handle(),
             find,
             source,
             previous_focus,
@@ -717,6 +749,14 @@ impl Workspace {
             results: None,
             search_task: None,
         });
+    }
+    /// The palette `window` shows, if any: a detached window redraws as
+    /// it changes.
+    pub(crate) fn palette_in(&self, window: &Window) -> Option<Entity<CommandState>> {
+        self.palette
+            .as_ref()
+            .filter(|palette| palette.window == window.window_handle())
+            .map(|palette| palette.state.clone())
     }
     fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(palette) = self.palette.take()
@@ -782,7 +822,14 @@ impl Workspace {
             });
         }));
     }
-    pub(super) fn render_palette(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn render_palette(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        if self
+            .palette
+            .as_ref()
+            .is_none_or(|palette| palette.window != window.window_handle())
+        {
+            return div().into_any_element();
+        }
         self.refresh_palette_search(cx);
         let Some(palette) = &self.palette else {
             return div().into_any_element();

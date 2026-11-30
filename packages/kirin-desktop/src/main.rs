@@ -10,6 +10,7 @@ mod commands;
 mod companion_panel;
 mod decode_ui;
 mod decompiler_panel;
+mod detached;
 mod dialog_window;
 mod dock_skin;
 mod field_ui;
@@ -254,13 +255,8 @@ impl Workspace {
                     .get(&event.source)
                     .and_then(|view| view.upgrade());
                 if let Some(view) = view {
-                    let id = panel_handle(view.clone()).panel_id(cx);
-                    view.update(cx, |view, cx| {
-                        view.navigate(event.address, cx);
-                        window.focus(&view.focus, cx);
-                    });
-                    this.dock
-                        .update(cx, |dock, cx| dock.select_panel(id, window, cx));
+                    let address = event.address;
+                    this.show_view(view, move |view, cx| view.navigate(address, cx), window, cx);
                 }
             },
         )
@@ -721,7 +717,7 @@ impl Render for Workspace {
             gpui_kit::component::GlobalState::global_mut(cx).set_app_menus(menus);
             self.menu_bar.update(cx, |bar, cx| bar.reload(cx));
         }
-        div()
+        detached::drag_out(div())
             .track_focus(&self.focus)
             .key_context("Workspace")
             .relative()

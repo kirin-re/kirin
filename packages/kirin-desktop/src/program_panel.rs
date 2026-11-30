@@ -960,6 +960,10 @@ impl BasePanel for ProgramPanel {
         self.publish_context(active, false, cx);
     }
     fn on_removed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Moving to another window, not closing.
+        if crate::detached::moving() {
+            return;
+        }
         let id = self.id;
         panel_hub::hub(cx).update(cx, |hub, cx| {
             hub.sources.close(id);
@@ -1016,6 +1020,14 @@ impl ProgramPanel {
     }
 }
 impl Panel for ProgramPanel {
+    fn dropdown_menu(
+        &mut self,
+        menu: gpui_kit::component::menu::PopupMenu,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::component::menu::PopupMenu {
+        crate::detached::menu_item(menu, cx.entity_id(), window)
+    }
     fn title_suffix(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         crate::tabs::take_search(cx.entity_id(), cx)
     }

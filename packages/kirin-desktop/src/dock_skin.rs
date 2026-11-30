@@ -8,7 +8,17 @@ use gpui_kit::{
     prelude::FluentBuilder,
     *,
 };
-use std::{rc::Rc, sync::Arc};
+use std::{cell::RefCell, collections::HashMap, rc::Rc, sync::Arc};
+
+/// A panel's drag and the panel, for its preview.
+type TitleDrag = (DragPanel, Arc<dyn BasePanelView>);
+
+thread_local! {
+    /// A panel drag its title starts, handed from the tab bar to the title
+    /// it renders: a detached window's only panel, whose header otherwise
+    /// moves the window.
+    static TITLE_DRAG: RefCell<HashMap<EntityId, TitleDrag>> = RefCell::default();
+}
 
 /// Shared title typography for standalone headers, dock tabs, and drag previews.
 pub fn panel_title(
@@ -77,12 +87,25 @@ pub fn tab_title(
         .my(px(-8.))
         .py(px(8.))
         .child(
+            // The text alone, as a single panel's title fills its header.
             div()
+                .id(("tab-title-text", panel))
                 .flex()
                 .items_center()
                 .min_w_0()
                 .max_w(px(TAB_TITLE_MAX))
-                .child(title),
+                .child(title)
+                .when_some(
+                    TITLE_DRAG.with_borrow_mut(|drags| drags.remove(&panel)),
+                    |title, (drag, preview)| {
+                        title.on_drag(drag, move |drag, offset, _, cx| {
+                            cx.stop_propagation();
+                            drag.set_drag_offset(offset);
+                            drag.set_preview_size(size(px(240.), px(30.)));
+                            cx.new(|_| PanelPreview(preview.clone()))
+                        })
+                    },
+                ),
         )
         .when(slot, |tab| {
             tab.child(close_slot(panel, hover, active, closable, modified, cx))
@@ -284,7 +307,10 @@ struct PanelHeaders {
 }
 impl TabGroupRenderer for PanelHeaders {
     fn frame(&self, group: &TabGroupContext, window: &mut Window, cx: &mut App) -> Stateful<Div> {
-        self.stock.frame(group, window, cx)
+        // Where a tab dragged from another window lands.
+        self.stock
+            .frame(group, window, cx)
+            .child(crate::detached::record_group(group.node(), window))
     }
     fn content_frame(
         &self,
@@ -300,9 +326,99 @@ impl TabGroupRenderer for PanelHeaders {
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
+        // A detached window has no title bar: its tab bars move it, and
+        // the top corners' hold its window buttons.
+        let detached = crate::detached::host(crate::workspaces::own_id(window), cx).is_some();
+        let bar = self.tab_bar(group, detached, window, cx);
+        if !detached {
+            return bar;
+        }
+        let (right, left) = self
+            .area
+            .upgrade()
+            .map(|area| crate::detached::corner_groups(area.read(cx)))
+            .unwrap_or_default();
+        let node = Some(group.node());
+        div()
+            .flex()
+            .w_full()
+            .when(left == node, |row| {
+                row.children(crate::detached::window_buttons(true, window, cx))
+            })
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(crate::detached::title_area(bar)),
+            )
+            .when(right == node, |row| {
+                row.children(crate::detached::window_buttons(false, window, cx))
+            })
+            .into_any_element()
+    }
+    fn render_active_panel(
+        &self,
+        panel: AnyView,
+        group: &TabGroupContext,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        self.stock.render_active_panel(panel, group, window, cx)
+    }
+    fn render_drop_indicator(
+        &self,
+        indicator: DropIndicator,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<AnyElement> {
+        self.stock.render_drop_indicator(indicator, window, cx)
+    }
+    fn render_empty(
+        &self,
+        group: &TabGroupContext,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<AnyElement> {
+        self.stock.render_empty(group, window, cx)
+    }
+}
+impl PanelHeaders {
+    /// Whether this dock holds one panel.
+    fn sole(&self, cx: &App) -> bool {
+        self.area
+            .upgrade()
+            .is_some_and(|area| crate::detached::panels(area.read(cx)).len() == 1)
+    }
+
+    fn tab_bar(
+        &self,
+        group: &TabGroupContext,
+        detached: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
         crate::tabs::record(group, cx);
         crate::tabs::stash_search(group, window, cx);
+        // A detached window's only panel: its title drags the panel, so it
+        // can dock elsewhere; the rest of the header moves the window.
+        let sole = (detached && self.sole(cx) && !group.is_locked())
+            .then(|| {
+                let (index, panel) = group
+                    .panels()
+                    .iter()
+                    .enumerate()
+                    .find(|(_, panel)| panel.visible(cx))?;
+                let drag = group.drag_panel(index, cx)?;
+                let id = EntityId::from(panel.panel_id(cx).as_u64());
+                TITLE_DRAG.with_borrow_mut(|drags| drags.insert(id, (drag, (*panel).clone())));
+                Some(id)
+            })
+            .flatten();
         let bar = self.stock.render_tab_bar(group, window, cx);
+        // One its title did not take is not left for a later frame.
+        if let Some(id) = sole {
+            TITLE_DRAG.with_borrow_mut(|drags| drags.remove(&id));
+        }
         let visible: Vec<_> = group
             .panels()
             .iter()
@@ -321,7 +437,9 @@ impl TabGroupRenderer for PanelHeaders {
         }
         let movable = !group.is_locked();
         let id = panel.panel_id(cx);
-        let drag = (movable && !group.is_draggable())
+        // In a detached window the header's empty space moves the window
+        // instead; the tab itself still drags the panel.
+        let drag = (movable && !group.is_draggable() && !detached)
             .then(|| group.drag_panel(*index, cx))
             .flatten();
         let area = self.area.clone();
@@ -358,63 +476,47 @@ impl TabGroupRenderer for PanelHeaders {
                             })
                     }),
             )
-            .when(panel.closable(cx), |header| {
-                header.child(
-                    Button::new("close-standalone-panel")
-                        .xsmall()
-                        .ghost()
-                        .icon(IconName::Close)
-                        .accessibility_label("Close panel")
-                        .tooltip("Close panel")
-                        .mr_1()
-                        .on_click(move |_, window, cx| {
-                            let (area, group) = (area.clone(), group.clone());
-                            let close = move |window: &mut Window, cx: &mut App| {
-                                let handled = area
-                                    .update(cx, |area, cx| close_sole_panel(area, id, window, cx));
-                                if matches!(handled, Ok(false)) {
-                                    group.close(id, window, cx);
+            // A detached window's only panel closes with its window, whose
+            // close button returns it; one beside it would close the panel.
+            .when(
+                panel.closable(cx) && !(detached && self.sole(cx)),
+                |header| {
+                    header.child(
+                        Button::new("close-standalone-panel")
+                            .xsmall()
+                            .ghost()
+                            .icon(IconName::Close)
+                            .accessibility_label("Close panel")
+                            .tooltip("Close panel")
+                            .mr_1()
+                            .on_click(move |_, window, cx| {
+                                let (area, group) = (area.clone(), group.clone());
+                                let close = move |window: &mut Window, cx: &mut App| {
+                                    let handled = area.update(cx, |area, cx| {
+                                        close_sole_panel(area, id, window, cx)
+                                    });
+                                    if matches!(handled, Ok(false)) {
+                                        group.close(id, window, cx);
+                                    }
+                                };
+                                // A project's last view asks about its unsaved
+                                // changes first.
+                                match crate::workspaces::by_id(crate::workspaces::id(window), cx) {
+                                    Some((_, workspace)) => workspace.update(cx, |this, cx| {
+                                        this.close_view_asking(
+                                            id,
+                                            window,
+                                            cx,
+                                            move |_, window, cx| close(window, cx),
+                                        )
+                                    }),
+                                    None => close(window, cx),
                                 }
-                            };
-                            // A project's last view asks about its unsaved
-                            // changes first.
-                            match crate::workspaces::by_id(crate::workspaces::id(window), cx) {
-                                Some((_, workspace)) => workspace.update(cx, |this, cx| {
-                                    this.close_view_asking(id, window, cx, move |_, window, cx| {
-                                        close(window, cx)
-                                    })
-                                }),
-                                None => close(window, cx),
-                            }
-                        }),
-                )
-            })
+                            }),
+                    )
+                },
+            )
             .into_any_element()
-    }
-    fn render_active_panel(
-        &self,
-        panel: AnyView,
-        group: &TabGroupContext,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> AnyElement {
-        self.stock.render_active_panel(panel, group, window, cx)
-    }
-    fn render_drop_indicator(
-        &self,
-        indicator: DropIndicator,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Option<AnyElement> {
-        self.stock.render_drop_indicator(indicator, window, cx)
-    }
-    fn render_empty(
-        &self,
-        group: &TabGroupContext,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Option<AnyElement> {
-        self.stock.render_empty(group, window, cx)
     }
 }
 struct PanelPreview(Arc<dyn BasePanelView>);

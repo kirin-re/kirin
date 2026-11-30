@@ -62,6 +62,8 @@ fn publish_signature(result: &DecompilerOutput, cx: &mut App) {
 }
 
 pub struct DecompilerPanel {
+    /// The editor's subscriptions, for the window showing the panel.
+    editor_watch: Vec<Subscription>,
     /// The touchpad pinch in progress.
     pinch: crate::pinch::Pinch,
     /// The editor scroll a zoom asked for, until the editor lays it out:
@@ -111,34 +113,16 @@ impl DecompilerPanel {
             None => "Decompiler".into(),
         }
     }
-    pub fn new(binding: Binding, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        cx.observe(&panel_hub::hub(cx), |_, _, cx| cx.notify())
-            .detach();
-        cx.on_release(|this, cx| {
-            panel_hub::hub(cx).update(cx, |hub, cx| {
-                hub.annotation_drafts.remove(&this.id);
-                cx.notify();
-            });
-            panel_hub::activity(this.id, None, cx);
-            if let Some(request) = this.pending.take() {
-                request.cancel();
-            }
-        })
-        .detach();
-        let type_scope = type_completion::Shared::default();
-        let editor = cx.new(|cx| {
-            let mut editor = EditorState::new(window, cx)
-                .replaceable(false)
-                .language("c")
-                .line_number(true)
-                .soft_wrap(false);
-            editor.lsp_mut().completion_provider = Some(std::rc::Rc::new(
-                type_completion::Provider(type_scope.clone()),
-            ));
-            editor
-        });
-        cx.subscribe_in(
-            &editor,
+    /// Watches the editor's edits and selection, in `window`: again
+    /// whenever the panel moves to another window (`on_added_to`), since
+    /// these read the window's focus.
+    fn watch_editor(
+        editor: &Entity<EditorState>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<Subscription> {
+        let changes = cx.subscribe_in(
+            editor,
             window,
             |this, editor, event: &gpui_kit::component::input::InputEvent, window, cx| {
                 if matches!(event, gpui_kit::component::input::InputEvent::Change) {
@@ -172,9 +156,8 @@ impl DecompilerPanel {
                     }
                 }
             },
-        )
-        .detach();
-        cx.observe_in(&editor, window, |this, editor, window, cx| {
+        );
+        let selections = cx.observe_in(editor, window, |this, editor, window, cx| {
             let expected = this
                 .edit_state
                 .as_ref()
@@ -238,12 +221,41 @@ impl DecompilerPanel {
                 }
             }
             cx.notify();
+        });
+        vec![changes, selections]
+    }
+    pub fn new(binding: Binding, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        cx.observe(&panel_hub::hub(cx), |_, _, cx| cx.notify())
+            .detach();
+        cx.on_release(|this, cx| {
+            panel_hub::hub(cx).update(cx, |hub, cx| {
+                hub.annotation_drafts.remove(&this.id);
+                cx.notify();
+            });
+            panel_hub::activity(this.id, None, cx);
+            if let Some(request) = this.pending.take() {
+                request.cancel();
+            }
         })
         .detach();
+        let type_scope = type_completion::Shared::default();
+        let editor = cx.new(|cx| {
+            let mut editor = EditorState::new(window, cx)
+                .replaceable(false)
+                .language("c")
+                .line_number(true)
+                .soft_wrap(false);
+            editor.lsp_mut().completion_provider = Some(std::rc::Rc::new(
+                type_completion::Provider(type_scope.clone()),
+            ));
+            editor
+        });
+        let editor_watch = Self::watch_editor(&editor, window, cx);
         let decorations = editor.update(cx, |state, cx| {
             state.create_decorations_collection(vec![], cx)
         });
         Self {
+            editor_watch,
             pinch: Default::default(),
             zoom_scroll: None,
             zoom_anchor_x: None,
@@ -676,6 +688,15 @@ impl Focusable for DecompilerPanel {
 }
 impl EventEmitter<PanelEvent> for DecompilerPanel {}
 impl BasePanel for DecompilerPanel {
+    fn on_added_to(
+        &mut self,
+        _: WeakEntity<gpui_kit::component::dock::TabGroup>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // A move to another window: watch the editor there.
+        self.editor_watch = Self::watch_editor(&self.editor, window, cx);
+    }
     fn closable(&self, _: &App) -> bool {
         self.edit_state.is_none()
     }
@@ -700,17 +721,18 @@ impl Panel for DecompilerPanel {
     fn dropdown_menu(
         &mut self,
         menu: gpui_kit::component::menu::PopupMenu,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui_kit::component::menu::PopupMenu {
         if self.edit_state.is_some() {
             return menu.item(PopupMenuItem::new("Save or cancel the edit first").disabled(true));
         }
-        crate::source_menu::source_menu(menu, &self.state, cx, |this, mode, cx| {
+        let menu = crate::source_menu::source_menu(menu, &self.state, cx, |this, mode, cx| {
             mode.apply(&mut this.state);
             panel_hub::notify_session(cx);
             cx.notify();
-        })
+        });
+        crate::detached::menu_item(menu.separator(), cx.entity_id(), window)
     }
 
     fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

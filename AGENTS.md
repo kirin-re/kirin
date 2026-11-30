@@ -191,6 +191,50 @@ are ignored while a dialog is open. Events on
 the shared `PanelHub` (`RevealProgram`, `ViewsClosed`) are handled only by
 the workspace of the window they concern.
 
+Detached windows (`detached.rs`, an experiment the user may drop): one
+item in each panel's ⋯ menu (`detached::menu_item`: Detach panel, or
+Reattach panel in a detached window) and one command (`kirin.detach-panel`,
+View menu, acting on the focused panel) put a panel, live, into a window of
+its own that belongs to its main window, or back (program views in the
+middle, others in their sidebar). The panel is taken
+out without being closed (`detached::take`; `ProgramPanel::on_removed`
+checks `detached::moving`). `workspaces::id` answers the main window's id
+for a detached window (`own_id` is the window's own), so its panels count
+as that window's project and follow its views. A detached window has its
+own dock and no title bar: its tab bar moves the window
+(`detached::title_area`, used by the dock skin), double-click maximizes,
+and the top corner groups (`detached::corner_groups`) end with the window
+buttons the desktop's layout and the window manager allow
+(`detached::window_buttons`). A window's only panel has no close button
+of its own there. A tab dragged out of any
+window of the family (`detached::drag_out` on both roots) lands, after
+the release, in the tab group under the pointer of another window of the
+same main window (`GROUPS`, painted bounds by window and node), else that
+window's usual place, else, released outside, in a new detached window.
+Wayland keeps the drag's events with its source window, even over a
+window above it, so the window under the pointer is found once it hears
+the pointer entered: at once on most compositors, at the next motion on
+Smithay's (fakeland), so `released` waits up to half a second. A detached
+window's only panel is dragged by its title text (`dock_skin`'s
+`TITLE_DRAG`, handed from the tab bar to `tab_title`); the rest of its
+header moves the window.
+Its commands run through the main window's `execute_command` with the
+detached window, except those that arrange the main dock or open the
+sidebars, which run in the main window; the command palette opens where it
+was asked for (`Palette::window`). Closing it (its ×, Ctrl+Shift+W, the
+compositor) closes its panels as their tabs would, asking about a
+project whose last view it holds (`Workspace::close_detached`); Reattach
+panel is the way back. Closing its project or main window closes it; one
+left without panels closes. Reset layout first gathers every detached
+window's panels into the main window (`detached::gather`), since detached
+windows are part of the layout. The session saves it under its main window
+(`WindowState::detached`). The decompiler re-subscribes to its editor in
+each window (`on_added_to`), since those handlers read the window's focus.
+Windows open from a task, never `cx.defer`: deferred effects can run inside
+a Wayland callback and panic. fakeland ignores move requests, so moving a
+window by its tab bar is unverified there, and it reports no minimize or
+maximize, so only close shows.
+
 Preserve these distinctions:
 
 - Immutable source bytes and their content hash.
