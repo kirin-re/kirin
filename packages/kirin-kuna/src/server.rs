@@ -360,7 +360,7 @@ impl Server {
                 return Err(if cancel.is_cancelled() {
                     Error::Cancelled
                 } else {
-                    Error::Engine("Kuna query timed out".into())
+                    Error::Engine(crate::process::TIMED_OUT.into())
                 });
             }
         }

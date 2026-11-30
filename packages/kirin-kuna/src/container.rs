@@ -177,7 +177,8 @@ pub(crate) fn raw_input(
 
 /// The engine input for decoding `program`'s code. A native ELF is read
 /// through a container of its own executable memory, at the same addresses
-/// and under the same ELF machine, so the engine picks the same language:
+/// and under the same ELF machine (a PE's: `pe_header`), so the engine
+/// picks the same language:
 /// decoding needs only bytes at addresses, while loading the whole file
 /// (symbols, debug info, runtime metadata) costs seconds per run on a large
 /// binary (2.9 s against 0.07 s for one window of a 113 MB Go executable).
@@ -197,7 +198,7 @@ pub(crate) fn decode_input(
     {
         return input(source, program, cancel);
     }
-    let Some(header) = elf_header(source)? else {
+    let Some(header) = elf_header(source)?.or(pe_header(source)?) else {
         return input(source, program, cancel);
     };
     let regions = executable_regions(program);
@@ -250,6 +251,35 @@ pub(crate) fn decode_input(
             stem,
         })),
     })
+}
+
+/// The ELF header a PE file's code decodes under: the ELF machine of its
+/// COFF machine, for which the engine picks the same processor language
+/// (the compiler specification differs, which a decode does not read).
+/// The whole file costs 0.57 s a window on a 10 MB PE, a slice 0.16 s.
+fn pe_header(path: &Path) -> Result<Option<Header>> {
+    let mut head = vec![0u8; 4096];
+    let read = std::io::Read::read(&mut std::fs::File::open(path)?, &mut head)?;
+    head.truncate(read);
+    if !head.starts_with(b"MZ") || head.len() < 0x40 {
+        return Ok(None);
+    }
+    let pe = u32::from_le_bytes(head[0x3c..0x40].try_into().unwrap()) as usize;
+    if head.get(pe..pe + 4) != Some(b"PE\0\0".as_slice()) || head.len() < pe + 6 {
+        return Ok(None);
+    }
+    let (wide, machine) = match u16::from_le_bytes([head[pe + 4], head[pe + 5]]) {
+        0x8664 => (true, 62),  // x86-64
+        0x014c => (false, 3),  // i386
+        0xaa64 => (true, 183), // AArch64
+        _ => return Ok(None),
+    };
+    Ok(Some(Header {
+        wide,
+        big: false,
+        machine,
+        flags: 0,
+    }))
 }
 
 /// The class, byte order, machine and flags of an ELF file.

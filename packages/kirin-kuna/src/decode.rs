@@ -247,13 +247,14 @@ impl Kuna {
         } else {
             requested.clone()
         };
-        let linear = self.linear(
+        let (linear, first) = self.linear_window(
             &engine,
             program,
             (window.clone(), pass_isa.as_deref()),
             cancel,
             verified,
             &mut notes,
+            follow_flow && lifts_past(program),
         )?;
         let (decoded, flows, extents, replaced, data, noreturn, absorbed, crawled) = if follow_flow
         {
@@ -281,13 +282,20 @@ impl Kuna {
                     RESUME_WINDOW
                 };
                 // A window: where flow goes beyond it, it resumes again.
+                let range = address..requested.end.min(address.saturating_add(length));
+                // Most often the job's own window already lifted it.
+                if isa == pass_isa.as_deref()
+                    && let Some(listing) = first.serve(&range)
+                {
+                    let decoded = convert_instructions(listing, program, range)?;
+                    return self
+                        .unbundle(&engine, program, isa, decoded, cancel)
+                        .map(Some);
+                }
                 self.linear(
                     &engine,
                     program,
-                    (
-                        address..requested.end.min(address.saturating_add(length)),
-                        isa,
-                    ),
+                    (range, isa),
                     cancel,
                     verified,
                     &mut ignored,
@@ -473,15 +481,33 @@ impl Kuna {
         &self,
         engine: &crate::container::Input,
         program: &Program,
-        (requested, isa): (Range<u64>, Option<&str>),
+        window: (Range<u64>, Option<&str>),
         cancel: &Cancellation,
         verified: bool,
         notes: &mut Vec<String>,
     ) -> Result<Vec<(Instruction, flow::Flow)>> {
+        self.linear_window(engine, program, window, cancel, verified, notes, false)
+            .map(|(decoded, _)| decoded)
+    }
+
+    /// `linear`, and the window it read. With `past` (flow decoding), the
+    /// engine also lifts past the bytes the decode stopped at
+    /// (`Window::serve`).
+    #[allow(clippy::too_many_arguments)]
+    fn linear_window(
+        &self,
+        engine: &crate::container::Input,
+        program: &Program,
+        (requested, isa): (Range<u64>, Option<&str>),
+        cancel: &Cancellation,
+        verified: bool,
+        notes: &mut Vec<String>,
+        past: bool,
+    ) -> Result<(Linear, std::sync::Arc<Window>)> {
         let range = format!("0x{:x}-0x{:x}", requested.start, requested.end);
         let mode = isa;
         let engine = &engine.window(&requested, cancel)?;
-        let args = window_args(engine, program, requested.clone(), isa);
+        let args = window_args(engine, program, requested.clone(), isa, past);
         let args: Vec<&OsStr> = args.iter().map(OsString::as_os_str).collect();
         let key = windows::key(&self.executable, &engine.path, &args);
         let window = windows::fetch(key, || {
@@ -503,14 +529,16 @@ impl Kuna {
         if window.truncated {
             notes.push(format!("Decoding {range} is incomplete"));
         }
-        let decoded = match std::sync::Arc::try_unwrap(window) {
-            Ok(window) => window.decoded,
-            Err(shared) => shared.decoded.clone(),
-        }
-        .map_err(Error::Protocol)?;
-        self.unbundle(engine, program, mode, decoded, cancel)
+        let decoded = window.decoded.clone().map_err(Error::Protocol)?;
+        Ok((
+            self.unbundle(engine, program, mode, decoded, cancel)?,
+            window,
+        ))
     }
 }
+
+/// A linear decode's instructions with their flow.
+type Linear = Vec<(Instruction, flow::Flow)>;
 
 /// The engine arguments of a linear decode of `range` in mode `isa`.
 fn window_args(
@@ -518,6 +546,7 @@ fn window_args(
     program: &Program,
     range: Range<u64>,
     isa: Option<&str>,
+    past: bool,
 ) -> Vec<OsString> {
     let limit = (range.end - range.start).to_string();
     // `with_range` rewrites the range (third) and both limits.
@@ -535,7 +564,19 @@ fn window_args(
     .chain(engine.args().map(OsStr::to_owned))
     .chain(crate::isa::decode_mode(program))
     .chain(crate::isa::args(isa))
+    .chain(past.then(|| "--past-undecodable".into()))
     .collect()
+}
+
+/// Whether flow decoding of `program` lifts past bytes that do not decode
+/// (`Window::serve`): not on 32-bit ARM, where a run carries context from
+/// one instruction to the next (the mode, an IT block's conditions), so a
+/// served resume can differ from a run of its own. Tried on the ARM raw
+/// corpus image: 1 of 13 served resumes differed (Thumb, 9 instructions
+/// against 84), and with the walk stepping a byte past each skipped word,
+/// few resumes landed where the window held an instruction.
+fn lifts_past(program: &Program) -> bool {
+    !program.arm32()
 }
 
 /// A decoding window as analysis reads it: the engine's listing converted
@@ -550,23 +591,99 @@ pub(crate) struct Window {
     truncated: bool,
     /// The instructions, or why the listing could not be read.
     decoded: std::result::Result<Vec<(Instruction, flow::Flow)>, String>,
+    /// With `--past-undecodable`: what the engine lifted after the first
+    /// unit that did not lift, as it printed it, and the units that did not
+    /// lift. `decoded` ends where a plain run would have stopped.
+    beyond: Vec<wire::Instruction>,
+    skipped: BTreeSet<u64>,
 }
 impl Window {
+    /// The listing a plain linear run over `range` would print, when this
+    /// window's engine output holds it: the instructions from `range.start`,
+    /// one after another, up to a unit that does not lift, an instruction
+    /// that would cross `range.end`, or `range.end`. A run from elsewhere
+    /// lifts each instruction exactly as one starting there (checked), so
+    /// flow resuming past where the window's decode stopped (MSVC's jump
+    /// tables in `.text`, a marker word) needs no engine run of its own.
+    /// `None` when it does not hold it: `range.start` not where an
+    /// instruction or skipped unit begins, or the listing ending first.
+    fn serve(&self, range: &Range<u64>) -> Option<Vec<wire::Instruction>> {
+        if self.skipped.contains(&range.start) {
+            return Some(Vec::new());
+        }
+        let first = self.beyond.partition_point(|i| i.address < range.start);
+        if self.beyond.get(first)?.address != range.start {
+            return None;
+        }
+        let mut cursor = range.start;
+        let mut listing = Vec::new();
+        for instruction in &self.beyond[first..] {
+            if instruction.address != cursor {
+                break;
+            }
+            let end = cursor.checked_add(instruction.size)?;
+            if end > range.end {
+                return Some(listing);
+            }
+            listing.push(instruction.clone());
+            cursor = end;
+            if cursor == range.end {
+                return Some(listing);
+            }
+        }
+        self.skipped.contains(&cursor).then_some(listing)
+    }
+
+    /// The window as a plain run, without what it lifted past where that
+    /// run would have stopped: `None` when it lifted nothing past it.
+    fn plain(&self) -> Option<Window> {
+        if self.beyond.is_empty() && self.skipped.is_empty() {
+            return None;
+        }
+        Some(Window {
+            notes: self.notes.clone(),
+            error: self.error.clone(),
+            truncated: self.truncated,
+            decoded: self.decoded.clone(),
+            beyond: Vec::new(),
+            skipped: BTreeSet::new(),
+        })
+    }
+
     /// About how much memory the window holds.
     fn size(&self) -> usize {
-        self.decoded.as_ref().map_or(0, |decoded| {
-            decoded
-                .iter()
-                .map(|(instruction, _)| {
-                    std::mem::size_of::<(Instruction, flow::Flow)>()
-                        + instruction.bytes.len()
-                        + instruction.mnemonic.len()
-                        + instruction.operands.len()
-                        + instruction.memory_references.len()
-                            * std::mem::size_of::<MemoryReference>()
-                })
-                .sum()
-        })
+        let beyond: usize = self
+            .beyond
+            .iter()
+            .map(|instruction| {
+                std::mem::size_of::<wire::Instruction>()
+                    + instruction.bytes.len()
+                    + instruction.mnemonic.len()
+                    + instruction.operands.len()
+                    + instruction
+                        .ops
+                        .iter()
+                        .map(|op| {
+                            std::mem::size_of::<wire::Op>()
+                                + op.inputs.len() * std::mem::size_of::<wire::Varnode>()
+                        })
+                        .sum::<usize>()
+            })
+            .sum();
+        beyond
+            + self.decoded.as_ref().map_or(0, |decoded| {
+                decoded
+                    .iter()
+                    .map(|(instruction, _)| {
+                        std::mem::size_of::<(Instruction, flow::Flow)>()
+                            + instruction.bytes.len()
+                            + instruction.mnemonic.len()
+                            + instruction.operands.len()
+                            + instruction.memory_references.len()
+                                * std::mem::size_of::<MemoryReference>()
+                    })
+                    .sum()
+            })
     }
 }
 
@@ -603,13 +720,24 @@ fn run_listing(
         let piece = range.start + PIECE;
         return split_listing(executable, args, cancel, verified, range, piece);
     }
-    let output = match process::run_output_with_priority(
-        executable,
-        args,
-        cancel,
-        Duration::from_secs(if verified { 2 } else { 120 }),
-        verified,
-    ) {
+    let run =
+        |timeout| process::run_output_with_priority(executable, args, cancel, timeout, verified);
+    let result = match run(if verified {
+        BACKGROUND_TIME
+    } else {
+        FOREGROUND_TIME
+    }) {
+        // A background engine runs niced beside others and the user's
+        // decompiles, so a window that takes half a second alone can pass
+        // its limit on a busy machine. Running out of time says nothing
+        // about the bytes: the window runs again with the foreground limit,
+        // so what decodes never depends on timing.
+        Err(Error::Engine(message)) if verified && message == process::TIMED_OUT => {
+            run(FOREGROUND_TIME)
+        }
+        result => result,
+    };
+    let output = match result {
         Err(Error::Engine(message))
             if message == process::OUTPUT_OVERFLOW && range.end - range.start >= 2 * MIN_SPLIT =>
         {
@@ -620,6 +748,11 @@ fn run_listing(
     };
     decode_listing(output)
 }
+
+/// How long a background decoding window may run at first, so a stuck one
+/// does not hold a job, and how long any window may run.
+const BACKGROUND_TIME: Duration = Duration::from_secs(2);
+const FOREGROUND_TIME: Duration = Duration::from_secs(120);
 
 /// The largest function automatic decoding reads as one job.
 pub const LARGEST_FUNCTION: u64 = 1 << 20;
@@ -649,6 +782,13 @@ fn split_listing(
         run_listing(executable, &args, cancel, verified, range)
     };
     let mut first = run(range.start..middle)?;
+    // A run past undecodable units that skipped one goes no further: a
+    // plain run stopped there, and what the first part lifted past it
+    // answers the resumes nearby. Reading every further piece of a long
+    // extent of data cost one engine run after another.
+    if !first.skipped.is_empty() {
+        return Ok(first);
+    }
     let end = first
         .instructions
         .last()
@@ -667,6 +807,7 @@ fn split_listing(
     };
     let second = run(resume..range.end)?;
     first.instructions.extend(second.instructions);
+    first.skipped = second.skipped;
     first.notes.extend(second.notes);
     first.error = second.error;
     first.stop_reason = second.stop_reason;
@@ -689,12 +830,31 @@ fn with_range(args: &[&OsStr], range: &Range<u64>) -> Vec<OsString> {
 
 /// The instructions of one linear decode from `requested.start`, as far as
 /// the engine went.
-fn convert_window(listing: wire::Disassembly, program: &Program, requested: Range<u64>) -> Window {
+fn convert_window(
+    mut listing: wire::Disassembly,
+    program: &Program,
+    requested: Range<u64>,
+) -> Window {
+    // A run past undecodable units reads as the plain run up to the first
+    // of them (stopped there, truncated), plus what lies beyond it.
+    let beyond = match listing.skipped.first() {
+        Some(first) => {
+            let at = listing
+                .instructions
+                .partition_point(|i| i.address < first.address);
+            listing.error = Some(first.clone());
+            listing.truncated = true;
+            listing.instructions.split_off(at)
+        }
+        None => Vec::new(),
+    };
     let mut window = Window {
         notes: listing.notes,
         error: listing.error.map(|error| (error.address, error.message)),
         truncated: listing.truncated,
         decoded: Ok(Vec::new()),
+        beyond,
+        skipped: listing.skipped.iter().map(|s| s.address).collect(),
     };
     window.decoded = convert_instructions(listing.instructions, program, requested).map_err(
         |error| match error {
@@ -1042,9 +1202,11 @@ fn filler(instruction: &Instruction) -> bool {
 
 /// Engine calls and time a job may spend resuming decoding past bytes a
 /// linear pass stopped at or misread. Functions it does not reach in that
-/// budget are left as they were for a later job.
+/// budget are left as they were for a later job. The calls are the bound;
+/// the time (16 windows of half a second, niced on a busy machine) only
+/// stops runs that are all slow, since a job stopped by it fails for good.
 const MAX_RESUMES: usize = 16;
-const RESUME_TIME: Duration = Duration::from_secs(2);
+const RESUME_TIME: Duration = Duration::from_secs(8);
 const RESUME_WINDOW: u64 = 4096;
 
 struct Reach {
@@ -1805,6 +1967,7 @@ fn fetch_ahead(ahead: &std::sync::Arc<Ahead>, executable: &Path, cancel: &Cancel
         let cancel = cancel.clone();
         std::thread::spawn(move || {
             process::yield_thread_to_foreground();
+            process::fetch_ahead_here();
             loop {
                 let next = {
                     let mut queue = ahead.queue.lock().unwrap();
@@ -2112,7 +2275,13 @@ impl DecodeSession {
                 };
                 let isa = crate::isa::at(program, job.start);
                 let engine = engine.window(&window, cancel).ok()?;
-                let args = window_args(&engine, program, window.clone(), isa.as_deref());
+                let args = window_args(
+                    &engine,
+                    program,
+                    window.clone(),
+                    isa.as_deref(),
+                    lifts_past(program),
+                );
                 let borrowed: Vec<&OsStr> = args.iter().map(OsString::as_os_str).collect();
                 let key = windows::key(&self.kuna.executable, &engine.path, &borrowed)?;
                 Some((key, args, window, facts.clone()))
@@ -2522,7 +2691,9 @@ mod windows {
         let index = cache.entries.iter().position(|entry| entry.key == *key)?;
         if cache.entries[index].size > KEPT {
             FETCHED.notify_all();
-            cache.entries.remove(index).map(|entry| entry.listing)
+            let entry = cache.entries.remove(index)?;
+            keep_plain(cache, key, &entry.listing);
+            Some(entry.listing)
         } else {
             Some(cache.entries[index].listing.clone())
         }
@@ -2559,8 +2730,23 @@ mod windows {
         // Kept for a later job reading it again; large ones are not.
         if size <= KEPT {
             store(&mut cache, key, size, listing.clone());
+        } else {
+            keep_plain(&mut cache, &key, &listing);
         }
         Ok(listing)
+    }
+
+    /// A window too large to keep whole is still kept as the plain run
+    /// it holds, without what it lifted past where that run stopped, when
+    /// that is small: a later job reading it again (a recrawl) gets the
+    /// same instructions, and runs the engine for resumes past the stop.
+    fn keep_plain(cache: &mut Cache, key: &Key, listing: &Disassembly) {
+        if let Some(plain) = listing.plain() {
+            let size = plain.size();
+            if size <= KEPT {
+                store(cache, key.clone(), size, std::sync::Arc::new(plain));
+            }
+        }
     }
 
     /// Bytes of windows fetched ahead and not yet read.

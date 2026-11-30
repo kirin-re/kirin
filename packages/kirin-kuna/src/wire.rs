@@ -30,6 +30,10 @@ pub struct Disassembly {
     pub instructions: Vec<Instruction>,
     pub truncated: bool,
     pub notes: Vec<String>,
+    /// With `--past-undecodable`: the units that did not lift, which the
+    /// walk went on past.
+    #[serde(default)]
+    pub skipped: Vec<DecodeError>,
 }
 /// `kuna disassemble --json`: instructions without p-code.
 #[derive(Clone, Deserialize)]
@@ -71,15 +75,75 @@ pub fn hex_bytes(hex: &str) -> Result<Vec<u8>> {
         .collect()
 }
 
+/// A p-code opcode or address space name. A listing holds a few dozen
+/// distinct ones over millions of ops, so each is read once per thread and
+/// shared: reading a window allocates less, and a window kept to answer
+/// later resumes (`--past-undecodable`) holds far less.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct Name(std::sync::Arc<str>);
+impl Name {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+impl From<&str> for Name {
+    fn from(text: &str) -> Self {
+        Name(text.into())
+    }
+}
+impl PartialEq<str> for Name {
+    fn eq(&self, other: &str) -> bool {
+        &*self.0 == other
+    }
+}
+impl PartialEq<&str> for Name {
+    fn eq(&self, other: &&str) -> bool {
+        &*self.0 == *other
+    }
+}
+impl std::fmt::Debug for Name {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+impl<'de> Deserialize<'de> for Name {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        struct Visitor;
+        impl serde::de::Visitor<'_> for Visitor {
+            type Value = Name;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a name")
+            }
+            fn visit_str<E: serde::de::Error>(self, text: &str) -> std::result::Result<Name, E> {
+                thread_local! {
+                    static NAMES: std::cell::RefCell<std::collections::HashSet<std::sync::Arc<str>>> =
+                        Default::default();
+                }
+                Ok(Name(NAMES.with_borrow_mut(|names| {
+                    if let Some(name) = names.get(text) {
+                        return name.clone();
+                    }
+                    let name: std::sync::Arc<str> = text.into();
+                    names.insert(name.clone());
+                    name
+                })))
+            }
+        }
+        deserializer.deserialize_str(Visitor)
+    }
+}
+
 #[derive(Clone, Deserialize)]
 pub struct Op {
-    pub opcode: String,
+    pub opcode: Name,
     pub output: Option<Varnode>,
     pub inputs: Vec<Varnode>,
 }
 #[derive(Clone, Deserialize)]
 pub struct Varnode {
-    pub space: String,
+    pub space: Name,
     pub offset: u64,
     #[serde(default)]
     pub size: u64,

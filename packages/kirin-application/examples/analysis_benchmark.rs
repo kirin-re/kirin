@@ -99,6 +99,7 @@ fn main() {
                 .map(|f| serde_json::json!({"start": f.start, "end": f.end, "name": f.name, "noreturn": f.noreturn, "isa": f.isa}))
                 .collect::<Vec<_>>(),
             "instructions": program.instructions.iter().map(|i| i.address).collect::<Vec<_>>(),
+            "notes": &notes,
             "data": program
                 .data
                 .iter()

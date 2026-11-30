@@ -28,6 +28,8 @@ const OUTPUT_LIMIT: u64 = 64 * 1024 * 1024;
 /// a decoding window is (`decode::split_listing`): a 30 MB Rust program's
 /// prints 107 MB.
 const STRINGS_OUTPUT_LIMIT: u64 = 1024 * 1024 * 1024;
+/// The error of a run stopped for taking longer than its limit.
+pub(crate) const TIMED_OUT: &str = "Kuna query timed out";
 /// The error of a run whose output passed its limit.
 pub(crate) const OUTPUT_OVERFLOW: &str = "Kuna output exceeded the query limit";
 /// How much a run of the engine with `args` may print.
@@ -205,6 +207,9 @@ struct Slots {
     foreground: usize,
     background: usize,
     foreground_waiters: usize,
+    /// Background runs a job is waiting for, or will soon: they start
+    /// before windows fetched ahead for later jobs (`fetch_ahead`).
+    urgent_waiters: usize,
     /// A background engine runs alone, with the whole background budget.
     exclusive: bool,
 }
@@ -212,8 +217,20 @@ static SLOTS: std::sync::Mutex<Slots> = std::sync::Mutex::new(Slots {
     foreground: 0,
     background: 0,
     foreground_waiters: 0,
+    urgent_waiters: 0,
     exclusive: false,
 });
+
+thread_local! {
+    /// This thread fetches windows ahead for later jobs.
+    static AHEAD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Marks the calling thread as fetching windows ahead for later jobs: its
+/// engines start only when no other background run waits.
+pub(crate) fn fetch_ahead_here() {
+    AHEAD.set(true);
+}
 /// One of the engine slots, and the memory cap its engine runs under. Two
 /// foreground engines run at once at most. Background engines run only while
 /// no foreground engine runs or waits, as many at once as
@@ -244,14 +261,21 @@ pub(crate) fn acquire(cancel: &Cancellation, background: bool) -> Result<Permit>
 }
 /// Waits for a slot; an exclusive background engine runs alone.
 fn acquire_slot(cancel: &Cancellation, background: bool, exclusive: bool) -> Result<Permit> {
+    let urgent = background && !AHEAD.get();
     if !background {
         SLOTS.lock().unwrap().foreground_waiters += 1;
+    }
+    if urgent {
+        SLOTS.lock().unwrap().urgent_waiters += 1;
     }
     loop {
         let mut slots = SLOTS.lock().unwrap();
         if cancel.is_cancelled() {
             if !background {
                 slots.foreground_waiters -= 1;
+            }
+            if urgent {
+                slots.urgent_waiters -= 1;
             }
             return Err(Error::Cancelled);
         }
@@ -270,6 +294,7 @@ fn acquire_slot(cancel: &Cancellation, background: bool, exclusive: bool) -> Res
             && slots.foreground == 0
             && slots.foreground_waiters == 0
             && !slots.exclusive
+            && (urgent || slots.urgent_waiters == 0)
             && (if exclusive {
                 slots.background == 0
             } else {
@@ -278,6 +303,9 @@ fn acquire_slot(cancel: &Cancellation, background: bool, exclusive: bool) -> Res
         {
             slots.background += 1;
             slots.exclusive = exclusive;
+            if urgent {
+                slots.urgent_waiters -= 1;
+            }
             let running = slots.background;
             drop(slots);
             // The engines running beside it share the background budget.
@@ -599,7 +627,7 @@ fn run_permitted(
             } else if overflow.load(Ordering::Relaxed) {
                 Error::Engine(OUTPUT_OVERFLOW.into())
             } else {
-                Error::Engine("Kuna query timed out".into())
+                Error::Engine(TIMED_OUT.into())
             });
         }
         match child.try_wait() {

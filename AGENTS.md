@@ -270,7 +270,7 @@ must not allow an older snapshot to overwrite a newer published revision.
 
 ## Analysis and performance
 
-Kuna is pinned to **1.1007-kirin.6**, bundled at `runtime/kuna/kuna`. Verify
+Kuna is pinned to **1.1007-kirin.7**, bundled at `runtime/kuna/kuna`. Verify
 compatibility rather than silently accepting a different executable.
 `KIRIN_KUNA` selects an explicit engine for tests. The bundled binary embeds
 processor specifications; `kuna specs` is not a language catalog.
@@ -279,7 +279,7 @@ That version is a private fork, `~/Projects/kuna` (GitHub
 `tropicaaal/kuna-kirin`, private; pushing to upstream is disabled there). It is
 upstream v1.1007 plus a short patch series on branch `kirin-server`; read its
 `kirin/README.md` before changing it. Every patch is opt-in, so default output
-stays upstream's. Today there are three:
+stays upstream's. Today there are four:
 
 - `--tokens` adds a verified token map to `decompile --json`. Field tokens name
   their owning type and offset.
@@ -299,6 +299,10 @@ stays upstream's. Today there are three:
   `signature-records` and `write-signatures` (PATCHLEVEL 6) are its
   reverse: they fingerprint named functions with the same code and write
   a `.fid` or `.sig` (address-encoding operand bytes left variable).
+
+- `raw-pcode --past-undecodable` (PATCHLEVEL 7) goes on past code units
+  that do not lift, listing them as `skipped`, instead of stopping at the
+  first; rows are still what the engine lifts at their own addresses.
 
 (Branch `kirin`, PATCHLEVEL 2, holds the older grammar patch for
 `__attribute__((packed))`; the server replaced it.)
@@ -725,8 +729,12 @@ spurious; x86 raw instruction coverage is 97% (bytes between
 functions). ARM raw background (~11 s) is the slowest: `raw-pcode` stops at
 the first word that does not lift, so each literal pool costs one engine run
 (~0.07 s, mostly startup). Those resume windows depend on what the previous
-one found, so fetching ahead (below) does not reach them; the fix belongs in
-Kuna (a way to lift past undecodable units in one run).
+one found, so fetching ahead (below) does not reach them. Lifting past
+undecodable units (below) is off on 32-bit ARM: a run carries context
+(mode, IT conditions) from one instruction to the next, and enabled there
+1 of 13 served resumes differed from a run of its own (Thumb: 9
+instructions against 84). Most of that image's time is the crawl's
+other-mode retries (46 Thumb runs, 5.6 s of 14.5 s, on an all-ARM image).
 
 Background decoding fetches engine windows in parallel, but Kirin's flow
 analysis consumes them in job order, so results never depend on timing.
@@ -735,7 +743,9 @@ analysis consumes them in job order, so results never depend on timing.
   as many as `background_parallelism` allows, never more than fit in
   memory: that many at twice the largest recent background peak in 40% of
   available memory (with a user-set cap, that many at the cap in 80%). It
-  is one until a background run has been measured.
+  is one until a background run has been measured. A background run a
+  job reads (its own window or resume) starts before windows fetched ahead
+  for later jobs (`fetch_ahead_here`, `Slots::urgent_waiters`).
 - How many is Preferences → Analysis → Engines (`BackgroundEngines`,
   `EngineCount`). Automatic starts at half the ceiling and runs from 1 to
   every core but one (`engine_ceiling`). Each batch calls
@@ -749,7 +759,17 @@ analysis consumes them in job order, so results never depend on timing.
   still bounded by memory.
 - Concurrent background engines divide the automatic cap. One killed for
   outgrowing its share reruns alone under the whole cap. Background engines
-  and the prefetch threads run at nice 10.
+  and the prefetch threads run at nice 10. A background window gets 2 s,
+  and one that runs out runs again with the foreground limit (120 s):
+  niced beside other engines and the user's decompiles, a 64 KiB window
+  can pass 2 s, and a timed-out resume once read as bytes that do not
+  decode, a timed-out first window as a failed job ("Kuna query timed
+  out", seen creating functions). The resume budget is 16 runs or 8 s.
+  Speculatively fetching resumes at the known function starts past where
+  a job's pass stopped was tried and measured slower (79-112 s against
+  ~60 s on pepakura): x86 passes mostly decode through jump tables and
+  realign, so most were never read, and the engines were already busy.
+  `--past-undecodable` (below) replaced it.
 - Each batch predicts its next 32 jobs (`BackgroundAnalysis::upcoming`, sharing
   `job_range` with the real loop) and calls `DecodeSession::prefetch`,
   which replaces the session's queue of first windows (`window_args`, as
@@ -807,8 +827,8 @@ every window takes it with the same output. Kuna's per-run cost is
 mostly load-time scans of its whole input (strings, entries), not
 decoding or JSON (serde parses a 64 KiB window, ~37 MB, in 0.04 s of a
 0.7 s run; simd-json would not pay), so input size is what to shrink.
-Native ELFs decode against a container of only their executable
-file-backed regions (`container::decode_input`, `<hash>.decode.elf`
+Native ELFs and PEs (x86-64, i386, AArch64) decode against an ELF
+container of only their executable file-backed regions (`container::decode_input`, `<hash>.decode.elf`
 beside the raw containers, named by image and layout), whose load costs
 ~0.05 s instead of ~2.9 s on dockerd; discovery and strings still read
 the original. A window of up to 64 KiB reads a slice of that container
@@ -816,7 +836,9 @@ instead (`Input::window`, `<hash>.<start>.slice.elf`: the regions within
 an address-aligned 1 MiB plus a 64 KiB + 64 byte margin, under the same
 header, written on first use and never pruned): 0.2 s against 0.7 s a
 window on dockerd, with identical engine output (checked across slice
-ends). Neither applies on
+ends). PEs (x86-64, i386, AArch64) get the same container: on
+pepakura6.exe (10 MB MSVC x86-64 PE) a window cost 0.57 s against the
+whole PE and 0.16 s on a slice. Neither applies on
 32-bit ARM (`Program::arm32`, which recognizes both Sleigh IDs `ARM:…` and
 the loader's `Arm`: test architecture with it, never `starts_with("ARM")`
 alone), whose mapping symbols and discovery set ARM/Thumb. Fast mode skips
@@ -828,6 +850,33 @@ background job and recrawl starts with nothing decoded. A linear run can
 switch mode mid-way through mixed ARM/Thumb code, so a rejected ARM crawl
 candidate is lifted afresh from its own start in the other mode and then
 its own (`fresh`), replacing what the earlier run read there.
+
+Flow decoding's first window of a job passes `--past-undecodable`
+(`lifts_past`; not on 32-bit ARM, where a run carries its mode from one
+instruction to the next). Its listing is cut at the first skipped unit, so
+analysis reads what a plain run gives; what the engine lifted beyond it is
+kept as printed (`Window::beyond`) and answers resumes (`Window::serve`):
+a resume at an instruction there gets the run of instructions from it up
+to a skipped unit, one that would cross its end, or its end, which is what
+a run of its own prints (checked), converted afresh as that run would be
+(the constant propagator's state starts there). Anything else runs the
+engine. Served resumes still count against the job's resume budget, so
+results are unchanged. A long job's pieces (`split_listing`) stop at the
+first piece that skipped a unit, as the plain run did: lifting every 64 KiB
+piece of a long extent of data, one after another, doubled Shell.efi's
+time. A window too large to keep for a second reader is kept as its plain
+run (`Window::plain`, `keep_plain`), so a recrawl reading it again needs
+no engine run. Measured with the flag and without (same build, quiet
+machine): pepakura 48-50 s against 65 s, typst 150 s against 171 s, gh
+and Shell.efi the same, identical functions and instructions. MSVC places jump tables in `.text` after their
+functions, so a plain pass stopped before every later function of a job
+and each cost a ~0.15 s run (process start and load, whatever the window
+size): on pepakura6.exe ~120 serial runs became ~19, and its background
+decoding fell from 193 s (HEAD before this work) to 43-48 s. P-code
+opcode and space names are interned (`wire::Name`) so kept windows stay
+small (peak 1.46 GB against 1.39). What remains is mostly Kirin's
+per-batch whole-program work (clone, listing rows, minimap), during which
+no engine runs.
 
 Relevant files: `kirin-domain/src/raw_image.rs`, `kirin-kuna/src/raw_image.rs`,
 `kirin-application/src/open.rs`, `knowledge.rs`, `recent.rs`, and

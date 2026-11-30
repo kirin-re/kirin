@@ -52,6 +52,25 @@ See `agents/docs/types-roadmap.md` (Progress) for detail and remaining gaps.
 - Live tests: `KIRIN_KUNA="$PWD/runtime/kuna/kuna" cargo test -p
   kirin-application --test user_types -- --ignored`.
 
+## Decoding speed (2026-11-30)
+
+- PEs decode against an ELF container and 1 MiB slices of their code, as
+  native ELFs do: pepakura6.exe's background decoding fell from 224 s to
+  about 60 s, with the same instructions (wined3d 317 s to 7.6 s, where
+  whole-PE windows had timed out).
+- A background window that passes its 2 s limit runs again with the
+  foreground limit instead of failing the job or reading as undecodable
+  bytes; the resume budget's time bound is 8 s. Runs a job waits for start
+  before windows fetched ahead for later jobs.
+- Kuna 1.1007-kirin.7 adds `raw-pcode --past-undecodable`; a job's first
+  window lifts past bytes that do not decode and answers the resumes after
+  them (`Window::serve`), so MSVC's jump tables in `.text` no longer cost an
+  engine run per function after them. pepakura6.exe: 193 s at HEAD to
+  43-48 s, same functions and instructions; the nine-architecture corpus
+  scores the same.
+- Not yet: the same on 32-bit ARM (literal pools), and Kirin's per-batch
+  whole-program work, now the larger part of what remains.
+
 ## Detached windows (2026-11-30)
 
 - Detach panel / Reattach panel (each panel's ⋯ menu; View → Detach
