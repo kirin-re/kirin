@@ -253,6 +253,11 @@ pub struct DebugInfo {
     pub types: TypeTable,
     /// Signatures of functions, by entry address.
     pub functions: BTreeMap<u64, Signature>,
+    /// Names of functions, by entry address: they name the program's
+    /// functions still called `sub_…` (a PDB the engine did not find, DWARF
+    /// in a file stripped of its symbol table).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub names: BTreeMap<u64, String>,
     /// Types of variables at fixed addresses, with their names.
     pub globals: BTreeMap<u64, (String, TypeExpr)>,
     /// Named stack locals of functions, by entry address: name and offset

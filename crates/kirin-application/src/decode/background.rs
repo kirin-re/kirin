@@ -357,7 +357,9 @@ impl BackgroundAnalysis {
         if let Some(session) = session.as_ref() {
             session.verify(baseline).map_err(|e| e.to_string())?;
         }
+        // Strings are analysis: a program only loaded has none yet.
         if initializing
+            && program.analysis.is_some()
             && program.evidence.strings.is_empty()
             && let Err(error) = session
                 .as_ref()
@@ -538,11 +540,14 @@ impl BackgroundAnalysis {
             let mut inferred = self.inferred.lock().unwrap();
             // Inference reads the whole program, which takes most of a second
             // on a large one: it runs at most every 2 s, and never more than an
-            // eighth of the time.
-            if initializing
-                || finished
-                || inferred
-                    .is_none_or(|(at, took)| at.elapsed() >= Duration::from_secs(2).max(took * 8))
+            // eighth of the time. A program only loaded has no data analysis
+            // (code the user disassembles there still decodes).
+            if program.analysis.is_some()
+                && (initializing
+                    || finished
+                    || inferred.is_none_or(|(at, took)| {
+                        at.elapsed() >= Duration::from_secs(2).max(took * 8)
+                    }))
             {
                 let started = Instant::now();
                 crate::data_analysis::infer(&mut program);

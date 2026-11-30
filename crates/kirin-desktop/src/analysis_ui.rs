@@ -19,6 +19,7 @@ use gpui_kit::{
     *,
 };
 use kirin_application::open::OpenRequest;
+use kirin_application::types::debug::{self, Available, PdbFile};
 use kirin_domain::{
     analysis::{AnalysisOptions, Lanes, SignatureKind},
     program::Program,
@@ -433,8 +434,8 @@ pub fn notice(program: &Arc<Program>, source: Option<PathBuf>, cx: &App) -> Opti
             );
             (
                 alerts::Tone::Info,
-                "Not analyzed yet: the listing shows the loaded bytes and symbols.".into(),
-                target.map(|target| analyze_button("Analyze…", target)),
+                "This program hasn't been analyzed yet, so the program listing remains unclassified.".into(),
+                target.map(|target| analyze_button("Analyze", target)),
             )
         }
         None => return None,
@@ -534,8 +535,11 @@ pub fn prompt(targets: Vec<Target>, window: &mut Window, cx: &mut App) {
             count,
             targets: targets.clone(),
             error: None,
+            debug: None,
+            chose_pdb: false,
         };
         form.scan(cx);
+        form.detect(cx);
         form
     });
     let title = match targets.as_slice() {
@@ -579,9 +583,83 @@ struct Form {
     count: Entity<InputState>,
     targets: Vec<Target>,
     error: Option<String>,
+    /// The debug information the programs offer, once read.
+    debug: Option<Available>,
+    /// A PDB was chosen by hand in this dialog, which only analyzing reads.
+    chose_pdb: bool,
 }
 
 impl Form {
+    /// Reads what debug information the programs offer. Several programs
+    /// (an archive's members) never read a PDB.
+    fn detect(&mut self, cx: &mut Context<Self>) {
+        let targets: Vec<_> = self
+            .targets
+            .iter()
+            .map(|t| (t.program.clone(), t.source.clone()))
+            .collect();
+        let work = cx.background_executor().spawn(async move {
+            let found: Vec<Available> = targets
+                .iter()
+                .map(|(program, source)| debug::available(program, source))
+                .collect();
+            match found.as_slice() {
+                [one] => one.clone(),
+                many => Available {
+                    dwarf: many.iter().any(|a| a.dwarf),
+                    pdb: None,
+                },
+            }
+        });
+        cx.spawn(async move |this, cx| {
+            let found = work.await;
+            let _ = this.update(cx, |this, cx| {
+                this.debug = Some(found);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+    fn choose_pdb(&mut self, cx: &mut Context<Self>) {
+        let [target] = self.targets.as_slice() else {
+            return;
+        };
+        let source = target.source.clone();
+        let selection = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Choose PDB".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = selection.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let checked = path.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move { debug::choose_pdb(&source, &checked) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                match result {
+                    Ok(()) => {
+                        if let Some(debug) = &mut this.debug {
+                            debug.pdb = Some(PdbFile::Found(path));
+                        }
+                        this.options.pdb = true;
+                        this.chose_pdb = true;
+                        this.error = None;
+                    }
+                    Err(error) => this.error = Some(error),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
     fn scan(&mut self, cx: &mut Context<Self>) {
         let work = cx.background_executor().spawn(async move {
             use kirin_application::preferences::*;
@@ -616,9 +694,10 @@ impl Form {
     /// Whether Apply can take these options: debug information is read only
     /// by analyzing.
     fn applicable(&self) -> bool {
-        self.current.as_ref().is_some_and(|current| {
-            current.dwarf == self.options.dwarf && current.pdb == self.options.pdb
-        })
+        !self.chose_pdb
+            && self.current.as_ref().is_some_and(|current| {
+                current.dwarf == self.options.dwarf && current.pdb == self.options.pdb
+            })
     }
     /// Applies the signature and lane options to the analyzed program;
     /// returns whether the dialog closes.
@@ -757,6 +836,37 @@ fn count(n: usize, one: &str, many: &str) -> String {
 }
 
 impl Form {
+    /// The PDB row: a switch when the PDB was found, else a way to choose it.
+    fn pdb_row(&self, pdb: &PdbFile, cx: &mut Context<Self>) -> Div {
+        let choose = Button::new("analysis-pdb-choose")
+            .label("Choose…")
+            .small()
+            .on_click(cx.listener(|this, _, _, cx| this.choose_pdb(cx)));
+        match pdb {
+            PdbFile::Found(path) => row(
+                "PDB",
+                format!(
+                    "Import types, function signatures and labels from {}.",
+                    file_name(path)
+                ),
+                Switch::new("analysis-pdb")
+                    .checked(self.options.pdb)
+                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                        this.options.pdb = *checked;
+                        cx.notify();
+                    })),
+                cx,
+            ),
+            PdbFile::Missing { name } => row(
+                "PDB",
+                format!(
+                    "This program was linked with {name}, which was not found beside it. Choose it to import its types, function signatures and labels."
+                ),
+                choose,
+                cx,
+            ),
+        }
+    }
     /// What the signature folder holds, in a line.
     fn folder_summary(&self) -> String {
         let place = tilde(&kirin_application::preferences::signature_folder());
@@ -788,6 +898,12 @@ impl Form {
 
 impl Render for Form {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Built first: its listeners need the context the rows below borrow.
+        let pdb_row = self
+            .debug
+            .as_ref()
+            .and_then(|debug| debug.pdb.as_ref())
+            .map(|pdb| self.pdb_row(pdb, cx));
         let options = &self.options;
         let custom = matches!(options.lanes, Lanes::Fixed(_));
         let files = options.signatures.iter().enumerate().map(|(index, path)| {
@@ -869,20 +985,29 @@ impl Render for Form {
             ))
             .child(
                 group("Debug information")
-                    .child(row(
-                        "DWARF",
-                        "If DWARF debugging information is available, use it to import types, function signatures, and labels.",
-                        switch("analysis-dwarf", options.dwarf, |f, on| {
-                            f.options.dwarf = on
-                        }),
-                        cx,
-                    ))
-                    .child(row(
-                        "PDB",
-                        "Uses PDB debug info to import types, function signatures, and labels if available.",
-                        switch("analysis-pdb", options.pdb, |f, on| f.options.pdb = on),
-                        cx,
-                    ))
+                    .map(|group| match &self.debug {
+                        None => group.child(hint("Reading debug information…", cx)),
+                        Some(Available { dwarf: false, pdb: None }) => group.child(hint(
+                            if self.targets.len() == 1 {
+                                "No debug information available for this program."
+                            } else {
+                                "No debug information available for these programs."
+                            },
+                            cx,
+                        )),
+                        Some(found) => group
+                            .when(found.dwarf, |group| {
+                                group.child(row(
+                                    "DWARF",
+                                    "Import types, function signatures and labels from the program's DWARF debug information.",
+                                    switch("analysis-dwarf", options.dwarf, |f, on| {
+                                        f.options.dwarf = on
+                                    }),
+                                    cx,
+                                ))
+                            })
+                            .children(pdb_row),
+                    })
                     .when(self.current.is_some() && !self.applicable(), |group| {
                         group.child(hint("Debug information changes apply by reanalyzing.", cx))
                     }),

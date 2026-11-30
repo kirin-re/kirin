@@ -56,12 +56,23 @@ See `docs/types-roadmap.md` (Progress) for detail and remaining gaps.
 
 - Importing loads bytes, regions and loader symbols only; the **Analysis
   options** dialog (`analysis_ui.rs`) then asks how to analyze. Its groups
-  follow Preferences' setting rows: Debug information (DWARF, PDB switches),
-  Library signatures (the signature folder switch with its contents and an
+  follow Preferences' setting rows: Debug information, Library signatures (the signature folder switch with its contents and an
   Open button, plus files added for this analysis alone) and Function
   discovery (Automatic or a custom lane count). **Not now** leaves the
   program unanalyzed with a notice offering Analyze…; **Analyze** saves the
   choices (not one-off files) as the next defaults.
+- Debug information shows only what the file has
+  (`types::debug::available`, read on a worker as the dialog opens): a
+  DWARF switch when it has `.debug_info`; for a PE naming a PDB, a PDB
+  switch naming the file found, or, when no search finds it, its recorded
+  name and **Choose…**. A chosen PDB must match the program's GUID and age
+  (`pdb::choose`, which then registers it, so analysis finds it and the
+  project embeds it); choosing one needs Reanalyze on an analyzed program.
+  With neither: "No debug information available for this program." The
+  engine does not see a chosen PDB, so debug-info function names
+  (`DebugInfo::names`) name placeholder functions (`debug::name_functions`,
+  `ANALYSIS_VERSION` 22); this also names a DWARF program stripped of its
+  symbol table. Not yet: split DWARF (`.gnu_debuglink`, build-id).
 - The signature folder is fixed at `$XDG_DATA_HOME/kirin/signatures` (and its
   subfolders); Preferences → Analysis → Signatures only opens it. Every
   import asks how to analyze (raw images take their wizard's choice).

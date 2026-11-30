@@ -418,11 +418,19 @@ or library; thin archives; COFF object and `.lib`).
 Importing only loads a program (`Kuna::load`, `OpenRequest::open(path,
 None)`): bytes, regions, loader symbols as labels, a relocatable object's
 relocated bytes; no inventory, strings, data inference or debug layer.
+Background decoding of such a program (it still decodes what the user
+disassembles) runs no strings inventory or data inference either.
 `Program::analysis` is `None` until it is analyzed. The view opens at once
 and the Analysis options dialog (`analysis_ui.rs`, modal) appears over it:
 DWARF and PDB types (`AnalysisOptions::dwarf`/`pdb`, read by
 `types::debug::layer`; DWARF off also passes `--option dwarf off` to the
-decompiler), library signatures (the fixed folder
+decompiler; each row appears only when the file has it,
+`types::debug::available`, else "No debug information available for this
+program."; a PE whose PDB is not found shows its name and Choose…, which
+accepts only a PDB of matching GUID and age, `pdb::choose`, registering it
+so analysis reads it and the project embeds it; since the engine never sees
+that PDB, debug-info function names name placeholder functions,
+`debug::name_functions`), library signatures (the fixed folder
 `$XDG_DATA_HOME/kirin/signatures` and its subfolders, which the user does
 not configure, plus files chosen for this analysis alone), and discovery lanes (`--jobs`). Not now leaves it
 unanalyzed: the view's notice offers Analyze…, as does Analysis → Analyze

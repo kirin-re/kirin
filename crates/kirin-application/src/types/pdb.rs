@@ -74,6 +74,37 @@ fn fingerprint(bytes: &[u8]) -> Option<Fingerprint> {
     Some((info.guid.to_bytes_le(), info.age))
 }
 
+/// Makes the PDB at `path`, which the user chose for the PE `object`, the
+/// one its analysis reads ([`register`]), once it is checked to be the
+/// program database that program was linked with.
+pub fn choose(object: &[u8], path: &Path) -> Result<(), String> {
+    let name = path
+        .file_name()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy()
+        .into_owned();
+    let record = record(object).ok_or("This program names no PDB.")?;
+    let bytes = std::fs::read(path).map_err(|e| format!("{name} could not be read: {e}"))?;
+    if !is_pdb(&bytes) {
+        return Err(format!("{name} is not a PDB file."));
+    }
+    let (guid, age) =
+        fingerprint(&bytes).ok_or_else(|| format!("{name} could not be read as a PDB."))?;
+    if guid != record.guid {
+        return Err(format!(
+            "{name} belongs to a different build: this program was not linked with it."
+        ));
+    }
+    if age != record.age {
+        return Err(format!(
+            "{name} is from another link of this program (age {age}, the program expects {}).",
+            record.age
+        ));
+    }
+    register(path);
+    Ok(())
+}
+
 /// Whether `bytes` start like a program database (an MSF 7 file).
 pub fn is_pdb(bytes: &[u8]) -> bool {
     bytes.starts_with(b"Microsoft C/C++ MSF 7.00\r\n\x1aDS\0\0\0")

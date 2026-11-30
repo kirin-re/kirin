@@ -97,6 +97,11 @@ pub fn layer(program: &Program, source: &Path) -> Result<DebugInfo, String> {
         let Some(address) = place(entity, &functions) else {
             continue;
         };
+        if !entity.name.is_empty() {
+            info.names
+                .entry(address)
+                .or_insert_with(|| entity.name.clone());
+        }
         if let Ok((_, TypeExpr::Function(signature))) =
             c::parse_declaration(&entity.declaration, &info.types, program.layout)
         {
@@ -133,6 +138,100 @@ pub fn layer(program: &Program, source: &Path) -> Result<DebugInfo, String> {
         }
     }
     Ok(info)
+}
+
+/// Names `program`'s placeholder functions (`sub_…`) after its debug
+/// information, unless another function has the name.
+pub fn name_functions(program: &mut Program) {
+    let debug = program.debug.clone();
+    if debug.names.is_empty() {
+        return;
+    }
+    let mut used: std::collections::HashSet<String> =
+        program.functions.iter().map(|f| f.name.clone()).collect();
+    for function in program.functions.iter_mut() {
+        if !kirin_kuna::identify::is_placeholder(&function.name) {
+            continue;
+        }
+        if let Some(name) = debug.names.get(&function.start)
+            && used.insert(name.clone())
+        {
+            function.name = name.clone();
+        }
+    }
+}
+
+/// The debug information a program's file offers, which the Analysis
+/// options dialog shows only when it applies.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Available {
+    /// It has DWARF sections.
+    pub dwarf: bool,
+    /// It is a PE that names the PDB it was linked with.
+    pub pdb: Option<PdbFile>,
+}
+
+/// Where a PE's PDB is, as [`super::pdb::locate`] finds it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PdbFile {
+    Found(std::path::PathBuf),
+    /// Not beside the program or at the path it records; `name` is the
+    /// file name it records.
+    Missing {
+        name: String,
+    },
+}
+
+/// What debug information `program`, read from `source`, offers. Reads the
+/// file; belongs on a worker.
+pub fn available(program: &Program, source: &Path) -> Available {
+    if program.raw_image.is_some() {
+        return Available::default();
+    }
+    let cancel = kirin_kuna::Cancellation::default();
+    let Ok(file) = kirin_kuna::source::open(source, &cancel) else {
+        return Available::default();
+    };
+    let member = program.member.as_ref().map(|m| m.selector.as_str());
+    let bytes = match member {
+        Some(selector) => match kirin_kuna::archive::member_bytes(&file.bytes, selector) {
+            Ok((bytes, _)) => bytes,
+            Err(_) => return Available::default(),
+        },
+        None => file.bytes.clone(),
+    };
+    use object::{Object, ObjectSection};
+    let dwarf = object::File::parse(&*bytes).is_ok_and(|object| {
+        object
+            .section_by_name(".debug_info")
+            .or_else(|| object.section_by_name(".zdebug_info"))
+            .is_some_and(|section| section.size() > 0)
+    });
+    // A member's PDB is not read (see `read`).
+    let pdb = member
+        .is_none()
+        .then(|| super::pdb::record(&bytes))
+        .flatten()
+        .map(|record| match super::pdb::locate(&bytes, source) {
+            Some((path, _)) => PdbFile::Found(path),
+            None => PdbFile::Missing {
+                name: record
+                    .path
+                    .rsplit(['\\', '/'])
+                    .next()
+                    .unwrap_or_default()
+                    .to_owned(),
+            },
+        });
+    Available { dwarf, pdb }
+}
+
+/// Makes `pdb`, chosen by the user, the PDB `source`'s analysis reads,
+/// once it is checked to match ([`super::pdb::choose`]).
+pub fn choose_pdb(source: &Path, pdb: &Path) -> Result<(), String> {
+    let cancel = kirin_kuna::Cancellation::default();
+    let file = kirin_kuna::source::open(source, &cancel).map_err(|e| e.to_string())?;
+    super::pdb::choose(&file.bytes, pdb)
 }
 
 /// What debug info the program in `source` (its archive member `member`)

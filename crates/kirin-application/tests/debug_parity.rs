@@ -485,3 +485,84 @@ fn a_pdb_travels_with_its_project() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A PE whose PDB is not where it says reports it missing by name; a PDB
+/// the user chooses is read only when it is the one the program was linked
+/// with, and the analysis then reads it.
+#[test]
+#[ignore = "requires pinned Kuna, clang-cl and rust-lld"]
+fn a_chosen_pdb_must_match_its_program() {
+    use kirin_application::types::debug::{Available, PdbFile, available, choose_pdb, layer};
+    let dir = std::env::temp_dir().join(format!("kirin-pdb-choose-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let built = builds(&dir);
+    let exe = |wanted: &str| {
+        built
+            .iter()
+            .find(|(name, _)| name == wanted)
+            .map(|(_, binary)| binary.clone())
+            .expect("clang-cl and rust-lld could not build a PE with a PDB")
+    };
+    let (binary, other) = (exe("clang-cl-x86_64-O1"), exe("clang-cl-i686-O1"));
+    let cancel = Cancellation::default();
+    let program = Kuna::discover().analyze(&binary, &cancel).unwrap().program;
+    let pdb = binary.with_extension("pdb");
+    assert_eq!(
+        available(&program, &binary),
+        Available {
+            dwarf: false,
+            pdb: Some(PdbFile::Found(pdb.clone()))
+        }
+    );
+    // Moved away under another name, so no search finds it.
+    let hidden = dir.join("hidden");
+    std::fs::create_dir_all(&hidden).unwrap();
+    let chosen = hidden.join("symbols.pdb");
+    std::fs::rename(&pdb, &chosen).unwrap();
+    assert_eq!(
+        available(&program, &binary),
+        Available {
+            dwarf: false,
+            pdb: Some(PdbFile::Missing {
+                name: "clang-cl-x86_64-O1.pdb".into()
+            })
+        }
+    );
+    assert!(!layer(&program, &binary).unwrap().from_kirin());
+    let refused = choose_pdb(&binary, &other.with_extension("pdb")).unwrap_err();
+    assert!(refused.contains("different build"), "{refused}");
+    let refused = choose_pdb(&binary, &other).unwrap_err();
+    assert!(refused.contains("not a PDB"), "{refused}");
+    choose_pdb(&binary, &chosen).unwrap();
+    assert_eq!(
+        available(&program, &binary).pdb,
+        Some(PdbFile::Found(chosen))
+    );
+    let read = layer(&program, &binary).unwrap();
+    assert!(read.from_kirin(), "the chosen PDB was not read");
+    // Where the engine does not find it, its functions are named from it.
+    let mut named = program.clone();
+    for function in named.functions.iter_mut() {
+        function.name = format!("sub_{:x}", function.start);
+    }
+    named.debug = std::sync::Arc::new(read);
+    kirin_application::types::debug::name_functions(&mut named);
+    assert!(named.functions.iter().any(|f| f.name == "sum"));
+    // An ELF with DWARF offers DWARF and no PDB; stripped, nothing.
+    let elf = exe("gcc-x86_64-O0");
+    let program = Kuna::discover().analyze(&elf, &cancel).unwrap().program;
+    assert_eq!(
+        available(&program, &elf),
+        Available {
+            dwarf: true,
+            pdb: None
+        }
+    );
+    let stripped = dir.join("stripped");
+    assert!(run(Command::new("strip")
+        .arg("-o")
+        .arg(&stripped)
+        .arg(&elf)));
+    assert_eq!(available(&program, &stripped), Available::default());
+    let _ = std::fs::remove_dir_all(&dir);
+}
