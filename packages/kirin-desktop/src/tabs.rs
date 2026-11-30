@@ -17,7 +17,7 @@ struct Tabs {
     active: HashMap<NodeId, PanelId>,
     /// Panels alone in their group, whose header has a title, not tabs.
     alone: std::collections::HashSet<PanelId>,
-    /// Panels whose tab shows a close button, as last rendered.
+    /// Panels whose tab may be closed, as last rendered.
     closable: std::collections::HashSet<PanelId>,
     /// Panels by when they were last active, most recent first.
     recent: Vec<PanelId>,
@@ -127,17 +127,15 @@ pub fn record(group: &TabGroupContext, cx: &mut App) {
     let active = group.active_panel().map(|p| p.panel_id(cx));
     // Read here, not while a tab's title renders: the dock renders a title
     // while updating its panel, which closability may read. A group showing
-    // one panel has a header, not tabs: its close button is the header's,
-    // at the right edge, and its title has none.
+    // one panel has a header, not tabs; its title keeps its own close
+    // button (over an unsaved dot) beside the header's.
     let alone = group.panels().iter().filter(|p| p.visible(cx)).count() == 1;
     let closable: Vec<bool> = group
         .panels()
         .iter()
         .zip(&ids)
         .map(|(panel, id)| {
-            !alone
-                && !group.is_collapsed()
-                && (group.is_panel_closable(*id, cx) || is_program(panel))
+            !group.is_collapsed() && (group.is_panel_closable(*id, cx) || is_program(panel))
         })
         .collect();
     let tabs = cx.global_mut::<Tabs>();
