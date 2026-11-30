@@ -1186,3 +1186,126 @@ fn debug_info_globals_are_renamed_in_the_decompiler() {
         "{code}"
     );
 }
+
+/// A callee's saved signature types what its callers pass it and receive
+/// from it, as Ghidra propagates a prototype into its callers.
+#[test]
+#[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
+fn callee_signatures_type_their_callers() {
+    let fixture = Fixture(std::env::temp_dir().join(format!(
+        "kirin-callee-signatures-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    )));
+    std::fs::create_dir(&fixture.0).unwrap();
+    let source = fixture.0.join("pair.c");
+    std::fs::write(
+        &source,
+        "struct Pair { long first; long second; };\n\
+         struct Pair pool;\n\
+         __attribute__((noinline)) long total(struct Pair *p) { return p->first + p->second; }\n\
+         __attribute__((noinline)) struct Pair *make(void) { return &pool; }\n\
+         __attribute__((noinline)) long build(long x) { struct Pair local; local.first = x; local.second = x * 3; return total(&local); }\n\
+         __attribute__((noinline)) long reader(void) { return make()->second; }\n\
+         void _start(void) { build(5); reader(); for (;;) {} }\n",
+    )
+    .unwrap();
+    let binary = fixture.0.join("pair");
+    assert!(
+        Command::new("cc")
+            .args(["-O1", "-nostdlib", "-no-pie", "-fno-stack-protector"])
+            .arg(&source)
+            .arg("-o")
+            .arg(&binary)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let analysis = Kuna::discover()
+        .analyze(&binary, &Cancellation::default())
+        .unwrap();
+    let program = &analysis.program;
+    let start = |name: &str| {
+        program
+            .functions
+            .iter()
+            .find(|f| f.name == name)
+            .unwrap()
+            .start
+    };
+    let knowledge = Knowledge::load_at(program, Some(&binary), fixture.0.join("p.kirin")).unwrap();
+    let parsed = c::parse(
+        "struct Pair { long first; long second; };",
+        &knowledge.types(program),
+        program.layout,
+        Provenance::User,
+    )
+    .unwrap();
+    let (id, def) = parsed.types[0].clone();
+    let mut knowledge = knowledge
+        .edit_types(
+            knowledge.revision(),
+            program,
+            "Define Pair",
+            &[TypeEdit::Set(id, def)],
+        )
+        .unwrap();
+    let request = DecompileRequest::default();
+    let decompile = |knowledge: &Knowledge, name: &str| {
+        request
+            .run_with_knowledge(&binary, program, start(name), Some(knowledge))
+            .unwrap()
+            .display
+    };
+    let before = (
+        decompile(&knowledge, "build"),
+        decompile(&knowledge, "reader"),
+    );
+    assert!(!before.0.code.contains("Pair"), "{}", before.0.code);
+    assert!(!before.1.code.contains("second"), "{}", before.1.code);
+    for (function, prototype) in [
+        ("total", "long total(struct Pair *p);"),
+        ("make", "struct Pair *make(void);"),
+    ] {
+        let signature = c::parse(
+            prototype,
+            &knowledge.types(program),
+            program.layout,
+            Provenance::User,
+        )
+        .unwrap()
+        .types
+        .into_iter()
+        .find_map(|(_, def)| match def.kind {
+            kirin_domain::types::TypeKind::Function(signature) => Some(signature),
+            _ => None,
+        })
+        .unwrap();
+        knowledge = knowledge
+            .edit_signature(
+                knowledge.revision(),
+                program,
+                start(function),
+                Some(&signature),
+            )
+            .unwrap();
+    }
+    // An argument the caller builds, and a result it reads.
+    let build = decompile(&knowledge, "build");
+    assert!(
+        build.code.contains("Pair ") && build.code.contains(".first = "),
+        "build:\n{}\n{:?}",
+        build.code,
+        build.warnings
+    );
+    let reader = decompile(&knowledge, "reader");
+    assert!(
+        reader.code.contains("->second"),
+        "reader:\n{}\n{:?}",
+        reader.code,
+        reader.warnings
+    );
+}

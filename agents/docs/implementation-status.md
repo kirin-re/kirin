@@ -52,6 +52,14 @@ See `agents/docs/types-roadmap.md` (Progress) for detail and remaining gaps.
 - Live tests: `KIRIN_KUNA="$PWD/runtime/kuna/kuna" cargo test -p
   kirin-application --test user_types -- --ignored`.
 
+## Callee signatures reach callers (2026-11-29)
+
+- A function's saved signature is sent as a prototype when its callers are
+  decompiled, so a caller's untyped locals and results take its parameter
+  and return types (`decompile::type_annotations`). Test:
+  `user_types::callee_signatures_type_their_callers` (a stack struct passed
+  by address becomes `Pair`; `make()->second` through a typed return).
+
 ## Diagnostics and recovery (2026-11-29)
 
 - Log at `$XDG_STATE_HOME/kirin/logs/kirin.log` (`diagnostics`), crash

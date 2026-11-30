@@ -1082,6 +1082,14 @@ ARM and Thumb stay distinguishable.
 - Decompiler member names of user structures are drafts
   (`decompile::members`, `DecompileRequest::rename_member`): saving renames the
   field through `edit_types`, one undo step.
+- A saved signature (`annotation.signature`) reaches the function's
+  callers too: `type_annotations` sends a `PrototypeAt` for every callee
+  that has one (call targets, references and the token map's `callee`), over
+  the debug info's, so the engine types the arguments a caller builds and
+  the results it reads, as Ghidra does. Locals with saved types keep them.
+  A callee signature naming a deleted type is left out with a note, since
+  the engine would refuse the caller's whole annotation set. Callers
+  refresh because the decompiler panel re-runs on any knowledge revision.
 - Direct identifier/comment editing is intentional. Preserve cursor position when
   saving drafts. Enter submits; Shift+Enter inserts comment newlines. Keep errors
   actionable and avoid strict C-identifier assumptions for compiler-generated names.

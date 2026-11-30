@@ -1217,7 +1217,49 @@ fn type_annotations(
         .filter_map(|address| typed.get(address).map(|t| (*address, *t)))
         .collect();
     roots.extend(globals.iter().map(|(_, (id, _))| *id));
-    // What the debug info says beneath it: the user's signature and typed
+    // The saved signatures of the functions it calls, so the engine types
+    // what it passes them and what they return, as Ghidra propagates a
+    // callee's prototype into its callers. Locals with a saved type keep
+    // it: their own directives win.
+    let mut callees: std::collections::BTreeSet<u64> = baseline
+        .tokens
+        .iter()
+        .filter_map(|token| token.callee)
+        .collect();
+    callees.extend(used.iter().copied());
+    let mut prototyped = std::collections::BTreeSet::new();
+    for address in callees {
+        if address == function || program.functions.starting_at(address).is_none() {
+            continue;
+        }
+        let Some(signature) = knowledge.signature(&program.location(address)) else {
+            continue;
+        };
+        let ty = kirin_domain::types::TypeExpr::Function(Box::new(signature));
+        let named = crate::knowledge::signatures::named_types(&ty);
+        // A signature naming a type since deleted would make the engine
+        // refuse every annotation of this function, not only this one.
+        if !types
+            .closure(&named)
+            .iter()
+            .chain(&named)
+            .all(|id| types.get(*id).is_some())
+        {
+            notes.push(format!(
+                "The saved signature of {} names a type that no longer exists; calls to it are decompiled without it.",
+                callee_name(program, knowledge, address)
+            ));
+            continue;
+        }
+        roots.extend(named);
+        let name = callee_name(program, knowledge, address);
+        annotations.push(Annotation::PrototypeAt {
+            address,
+            declaration: types.declare(&ty, &name, Spelling::Engine),
+        });
+        prototyped.insert(address);
+    }
+    // What the debug info says beneath it: the user's signatures and typed
     // globals take precedence.
     let debug = if program.debug.from_kirin() {
         debug_directives(
@@ -1225,7 +1267,11 @@ fn type_annotations(
             types,
             function,
             &used,
-            |address| (address == function && own_signature) || typed.contains_key(&address),
+            |address| {
+                (address == function && own_signature)
+                    || prototyped.contains(&address)
+                    || typed.contains_key(&address)
+            },
             |address| {
                 crate::symbols::user_name(program, Some(knowledge), address)
                     .filter(|name| kirin_domain::types::identifier(name))
@@ -1313,6 +1359,14 @@ fn type_annotations(
         )
     }));
     (annotations, notes)
+}
+
+/// The name a callee's prototype directive declares: its name when that is
+/// a C identifier, else one made from its address.
+fn callee_name(program: &Program, knowledge: &crate::knowledge::Knowledge, address: u64) -> String {
+    crate::symbols::name(program, Some(knowledge), address)
+        .filter(|name| kirin_domain::types::identifier(name))
+        .map_or_else(|| format!("fun_{address:x}"), str::to_owned)
 }
 
 /// The debug info's knowledge for decompiling `function` without knowledge
