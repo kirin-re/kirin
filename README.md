@@ -4,4 +4,10 @@ Kirin is an expermental application for static analysis and software reverse-eng
 
 Kirin uses Zed's [GPUI toolkit](http://gpui.rs/) and maintains smooth responsiveness on even extremely large (100mb+) binaries.
 
+
+> [!IMPORTANT]
+> Kirin is in early development and is not yet ready/tested for general use.
+>
+> Additionally, this codebase heavily leans on AI assistance at the moment, although I don't intend this project to be a slopfest in the long-term. If that isn't your cup of tea, I totally understand.
+
 ![screenshot](./assets/screenshot.png)
