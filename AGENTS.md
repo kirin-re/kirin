@@ -511,8 +511,10 @@ are named that way. On 32-bit ARM each instruction set gets its own request.
 Missing or unusable files become notes. File → Export →
 FLIRT signatures… and Function ID database… (`signature_export_ui.rs`,
 `kirin_application::signature_export`, `kirin_kuna::signature_export`)
-write the active program's named functions (not placeholders or import
-stubs) to a file, by default in the signatures folder; a FLIRT file's
+write the active program's functions to a file: those whose name is their
+own (`Function::name_source`: symbol, debug info or signature match, not
+`Generated`, so a symbol spelled `sub_401000` counts) and those the user
+named, in any spelling (the files hold names only), never import stubs, by default in the signatures folder; a FLIRT file's
 library is its file name. Not yet: Rust signature-bank manifests. Test:
 `kirin-application --test analysis_options` (ignored; needs cc, c++ and
 Kuna).

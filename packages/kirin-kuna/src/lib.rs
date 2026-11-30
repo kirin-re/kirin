@@ -465,6 +465,11 @@ impl Kuna {
                             .expect("validated region"),
                     );
                 if end > function.address {
+                    let name_source = crate::identify::engine_name_source(
+                        &program.labels,
+                        function.address,
+                        &function.name,
+                    );
                     program.functions.push(Function {
                         name: function.name,
                         start: function.address,
@@ -472,6 +477,7 @@ impl Kuna {
                         blocks: vec![],
                         isa: None,
                         noreturn: false,
+                        name_source,
                     });
                 }
             }

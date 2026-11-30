@@ -231,6 +231,7 @@ pub fn apply(program: &mut Program, identified: &Identified) -> usize {
                 continue;
             }
             function.name = matched.name.clone();
+            function.name_source = kirin_domain::program::NameSource::Library;
         }
         program.library_functions.insert(*start, matched.clone());
         applied += 1;
@@ -239,6 +240,23 @@ pub fn apply(program: &mut Program, identified: &Identified) -> usize {
 }
 
 /// The engine's (or Kirin's) name for a function nothing named.
+/// Where a name the engine gave the function at `start` came from: a name
+/// shaped like a placeholder is the program's own only when one of its
+/// symbols there reads the same (a binary renamed from another tool's
+/// output can hold `sub_401000`).
+pub fn engine_name_source(
+    labels: &std::collections::BTreeMap<u64, String>,
+    start: u64,
+    name: &str,
+) -> kirin_domain::program::NameSource {
+    use kirin_domain::program::NameSource;
+    if !is_placeholder(name) || labels.get(&start).is_some_and(|label| label == name) {
+        NameSource::Symbol
+    } else {
+        NameSource::Generated
+    }
+}
+
 pub fn is_placeholder(name: &str) -> bool {
     ["sub_", "FUN_"].iter().any(|prefix| {
         name.strip_prefix(prefix)

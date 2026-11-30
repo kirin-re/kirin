@@ -297,6 +297,7 @@ mod tests {
             blocks: vec![],
             isa: None,
             noreturn: false,
+            name_source: Default::default(),
         }]
         .into();
         let listing = program.listing().unwrap();

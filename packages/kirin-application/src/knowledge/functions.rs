@@ -135,34 +135,37 @@ pub fn apply(program: &mut Program, edits: &BTreeMap<u64, FunctionEdit>) {
             Ok(index) => index,
             Err(index) => {
                 let end = edit.end.unwrap_or_else(|| default_end(program, *start));
+                use kirin_domain::program::NameSource;
+                // A loader label there names it, as a symbol names the
+                // functions analysis finds; else a signature match
+                // background analysis made there.
+                let (name, name_source) = program
+                    .labels
+                    .get(start)
+                    .map(|label| (label.clone(), NameSource::Symbol))
+                    .or_else(|| {
+                        // Only while its file is still matched: one the
+                        // user turned off names nothing more.
+                        let matched = program.library_functions.get(start)?;
+                        let file = matched.file.as_ref()?;
+                        program
+                            .analysis
+                            .as_ref()?
+                            .signatures
+                            .contains(file)
+                            .then(|| (matched.name.clone(), NameSource::Library))
+                    })
+                    .unwrap_or_else(|| (format!("sub_{start:x}"), NameSource::Generated));
                 program.functions.insert(
                     index,
                     kirin_domain::program::Function {
-                        // A loader label there names it, as a symbol names
-                        // the functions analysis finds; else a signature
-                        // match background analysis made there.
-                        name: program
-                            .labels
-                            .get(start)
-                            .cloned()
-                            .or_else(|| {
-                                // Only while its file is still matched: one
-                                // the user turned off names nothing more.
-                                let matched = program.library_functions.get(start)?;
-                                let file = matched.file.as_ref()?;
-                                program
-                                    .analysis
-                                    .as_ref()?
-                                    .signatures
-                                    .contains(file)
-                                    .then(|| matched.name.clone())
-                            })
-                            .unwrap_or_else(|| format!("sub_{start:x}")),
+                        name,
                         start: *start,
                         end,
                         blocks: vec![],
                         isa: None,
                         noreturn: false,
+                        name_source,
                     },
                 );
                 index

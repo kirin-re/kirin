@@ -840,6 +840,7 @@ impl DecompileRequest {
             blocks: vec![],
             isa: program.seeds.get(&run.start).cloned().flatten(),
             noreturn: false,
+            name_source: Default::default(),
         };
         program.functions.insert(index, function);
         self.run_with_knowledge(source, &program, run.start, knowledge)

@@ -157,6 +157,7 @@ pub fn name_functions(program: &mut Program) {
             && used.insert(name.clone())
         {
             function.name = name.clone();
+            function.name_source = kirin_domain::program::NameSource::Debug;
         }
     }
 }

@@ -240,6 +240,7 @@ pub(crate) fn call_targets(program: &mut Program) -> CallTargets {
                 blocks: vec![],
                 isa,
                 noreturn: false,
+                name_source: Default::default(),
             },
         );
         result.added.push(target);
@@ -624,6 +625,7 @@ mod tests {
                 blocks: vec![],
                 isa: Some("arm".into()),
                 noreturn: false,
+                name_source: Default::default(),
             },
             // A gap walk's extent over two functions.
             Function {
@@ -633,6 +635,7 @@ mod tests {
                 blocks: vec![],
                 isa: None,
                 noreturn: false,
+                name_source: Default::default(),
             },
         ]
         .into();

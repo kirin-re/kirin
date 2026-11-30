@@ -372,6 +372,7 @@ impl Kuna {
                         blocks: vec![],
                         isa,
                         noreturn: false,
+                        name_source: Default::default(),
                     });
                 }
             }
@@ -1969,6 +1970,8 @@ impl DecodeSession {
                 .min(next);
             // An ARM seed with the Thumb bit names a Thumb function.
             let isa = crate::isa::seed(program, seeds, start);
+            let name_source =
+                crate::identify::engine_name_source(&program.labels, start, &function.name);
             program.functions.push(kirin_domain::program::Function {
                 name: function.name,
                 start,
@@ -1976,6 +1979,7 @@ impl DecodeSession {
                 blocks: vec![],
                 isa,
                 noreturn: false,
+                name_source,
             });
             added.push(start);
         }
@@ -2244,6 +2248,7 @@ mod tests {
             blocks: vec![],
             isa: None,
             noreturn: false,
+            name_source: Default::default(),
         }]
         .into();
         let instruction = |address, mnemonic: &str| Instruction {
@@ -2330,6 +2335,7 @@ mod tests {
             blocks: vec![],
             isa: None,
             noreturn: false,
+            name_source: Default::default(),
         }]
         .into();
         let instruction = |address| Instruction {

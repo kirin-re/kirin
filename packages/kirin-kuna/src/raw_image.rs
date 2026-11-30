@@ -113,6 +113,7 @@ pub(crate) fn inspect(
                 blocks: vec![],
                 isa: raw.isa.clone(),
                 noreturn: false,
+                name_source: Default::default(),
             });
         }
         (program, opens_at)

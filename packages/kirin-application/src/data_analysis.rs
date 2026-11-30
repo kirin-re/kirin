@@ -1009,6 +1009,7 @@ mod tests {
             blocks: vec![],
             isa: None,
             noreturn: false,
+            name_source: Default::default(),
         });
         program.instructions[1].target = Some(0x2050);
         program.instructions[1].reference_kind = ReferenceKind::Call;

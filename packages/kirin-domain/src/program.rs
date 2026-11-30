@@ -94,6 +94,31 @@ pub struct Function {
     /// call that does not return), so a call to it does not fall through.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub noreturn: bool,
+    /// Where `name` came from. The user's own name, a saved annotation,
+    /// is not recorded here; it replaces this one in composition.
+    #[serde(default, skip_serializing_if = "NameSource::is_generated")]
+    pub name_source: NameSource,
+}
+/// Where a function's name came from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum NameSource {
+    /// Analysis made it up (`sub_401000`, a raw image's `entry`): the
+    /// function has no name of its own.
+    #[default]
+    Generated,
+    /// The program's own symbols: its symbol tables, exports, a loader
+    /// label, or names the engine reads from metadata (Go's function table).
+    Symbol,
+    /// The program's debug information.
+    Debug,
+    /// A signature file matched it (`Program::library_functions`).
+    Library,
+}
+impl NameSource {
+    pub fn is_generated(&self) -> bool {
+        *self == Self::Generated
+    }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Block {
@@ -1531,6 +1556,7 @@ pub fn sample() -> Program {
                 end: 0x1013,
                 isa: None,
                 noreturn: false,
+                name_source: Default::default(),
                 blocks: vec![
                     Block {
                         start: 0x1000,
@@ -1567,6 +1593,7 @@ pub fn sample() -> Program {
                 end: 0x1046,
                 isa: None,
                 noreturn: false,
+                name_source: Default::default(),
                 blocks: vec![Block {
                     start: 0x1040,
                     end: 0x1046,
@@ -1617,6 +1644,7 @@ mod tests {
             blocks: vec![],
             isa: None,
             noreturn: false,
+            name_source: Default::default(),
         };
         let scan = |functions: &[Function], address: u64| {
             functions
