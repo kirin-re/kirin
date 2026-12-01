@@ -158,7 +158,7 @@ struct Workspace {
     /// The window title last set: the active program's project.
     window_title: String,
     menu_bar: Entity<AppMenuBar>,
-    menu_signature: Vec<(String, bool)>,
+    menu_signature: Vec<(String, bool, bool)>,
     focus: FocusHandle,
     palette: Option<commands::Palette>,
     /// Commands run from the palette this session, most recent first.
@@ -690,13 +690,17 @@ impl Render for Workspace {
             .iter()
             .map(|menu| self.command_menu(menu.title, menu.commands, cx))
             .collect();
-        // Labels and availability, submenus included: a change reloads the bar.
-        fn signature(items: &[OwnedMenuItem], out: &mut Vec<(String, bool)>) {
+        // Labels, availability and checks, submenus included: a change
+        // reloads the bar.
+        fn signature(items: &[OwnedMenuItem], out: &mut Vec<(String, bool, bool)>) {
             for item in items {
                 match item {
-                    OwnedMenuItem::Action { name, disabled, .. } => {
-                        out.push((name.clone(), *disabled))
-                    }
+                    OwnedMenuItem::Action {
+                        name,
+                        disabled,
+                        checked,
+                        ..
+                    } => out.push((name.clone(), *disabled, *checked)),
                     OwnedMenuItem::Submenu(menu) => signature(&menu.items, out),
                     _ => {}
                 }

@@ -79,13 +79,12 @@ pub const MENUS: &[Menu] = &[
             "kirin.duplicate-program",
             "kirin.move-panel",
             "kirin.detach-panel",
+            "kirin.reset-layout",
+            "kirin.restore-layout",
             "",
             "kirin.next-tab",
             "kirin.previous-tab",
             "kirin.close-tab",
-            "",
-            "kirin.reset-layout",
-            "kirin.restore-layout",
             "",
             "kirin.commands",
         ],
@@ -784,6 +783,21 @@ mod menu_tests {
                 );
                 assert!(seen.insert(id), "Repeated menu command {id}");
             }
+        }
+    }
+
+    /// GPUI Kit makes a menu of more than 20 entries (separators count)
+    /// scrollable, and a scrollable menu opens scrolled to its checked item,
+    /// as a picker does: the View menu opened scrolled to Graph view.
+    #[test]
+    fn menus_stay_short_enough_not_to_scroll() {
+        for menu in super::MENUS.iter().chain(super::SUBMENUS) {
+            assert!(
+                menu.commands.len() <= 20,
+                "{} has {} entries",
+                menu.title,
+                menu.commands.len()
+            );
         }
     }
 }

@@ -787,7 +787,10 @@ impl ProgramPanel {
             .flex()
             .flex_col()
             .child(
-                div().key_context("ProgramControls").child(
+                div()
+                .key_context("ProgramControls")
+                .on_mouse_up(MouseButton::Left, self.refocus_after_click(cx))
+                .child(
                 Toolbar::new(SharedString::from(format!("graph-toolbar-{}", cx.entity_id())))
                     .xsmall()
                     .flex_wrap()

@@ -1320,7 +1320,11 @@ ARM and Thumb stay distinguishable.
   from the prototype last decompiled this session (`PanelHub::signatures`).
   Tab and F5 (`kirin.decompiler`) show and focus a decompiler, opening one
   only when the window has none; Space (`kirin.toggle-graph`, View ▸ Graph
-  view, checked while shown) switches Linear and Graph.
+  view, checked while shown) switches Linear and Graph. Menubar shortcut hints
+  follow focus (the kit looks keys up from the focused element), so a
+  pointer click on a program toolbar control hands focus back to the view
+  (`ProgramPanel::refocus_after_click`). Keep every menu at 20 entries or
+  fewer: the kit scrolls a longer one to its checked item.
 - A saved signature (`annotation.signature`) reaches the function's
   callers too: `type_annotations` sends a `PrototypeAt` for every callee
   that has one (call targets, references and the token map's `callee`), over

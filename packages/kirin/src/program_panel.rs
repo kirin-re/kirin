@@ -826,6 +826,34 @@ impl ProgramPanel {
         panel_hub::notify_session(cx);
         cx.notify();
     }
+    /// After a pointer click on a toolbar control, the view takes focus back
+    /// from the control the click left it on, so the view's keys (and the
+    /// menus' shortcut hints, which follow focus) keep working. A popover
+    /// the click opened keeps its focus.
+    pub(super) fn refocus_after_click(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> impl Fn(&MouseUpEvent, &mut Window, &mut App) + 'static {
+        let focus = self.focus.clone();
+        let entity = cx.entity().downgrade();
+        move |_, window, cx| {
+            let focus = focus.clone();
+            let entity = entity.clone();
+            window.defer(cx, move |window, cx| {
+                if entity.upgrade().is_none() {
+                    return;
+                }
+                let stack = window.context_stack();
+                let on_control = stack.iter().any(|c| c.contains("ProgramControls"));
+                let in_popup = stack
+                    .iter()
+                    .any(|c| c.contains("PopupMenu") || c.contains("Popover"));
+                if on_control && !in_popup {
+                    focus.focus(window, cx);
+                }
+            });
+        }
+    }
     pub(crate) fn change_presentation(&mut self, mode: Presentation, cx: &mut Context<Self>) {
         if self.view.navigation.current.presentation == mode {
             return;
@@ -2319,6 +2347,7 @@ impl Render for ProgramPanel {
             .child(
                 div()
                     .key_context("ProgramControls")
+                    .on_mouse_up(MouseButton::Left, self.refocus_after_click(cx))
                     .flex_shrink_0()
                     .child(toolbar),
             )
