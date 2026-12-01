@@ -1,4 +1,4 @@
-//! Publish classification snapshots separately from replaceable automatic analysis.
+//! UI wiring for publishing code/data classification changes.
 use crate::{knowledge_ui, panel_hub, program_panel::ProgramPanel};
 use gpui_kit::*;
 use kirin_application::{

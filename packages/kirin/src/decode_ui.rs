@@ -1,4 +1,4 @@
-//! Shared per-image analysis. Closing a pane does not cancel another pane's work.
+//! Coordinates background analysis tasks across panes viewing the same image.
 use crate::{panel_hub, program_panel::ProgramPanel};
 use gpui_kit::*;
 use kirin_application::decode::{

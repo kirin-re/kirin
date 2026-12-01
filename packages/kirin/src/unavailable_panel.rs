@@ -1,4 +1,4 @@
-//! A readable stand-in that returns the provider's saved state verbatim.
+//! Placeholder panel shown when a saved panel type isn't currently available.
 use gpui_kit::{
     component::{
         IconName,

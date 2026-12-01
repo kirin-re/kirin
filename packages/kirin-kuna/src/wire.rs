@@ -1,4 +1,4 @@
-//! Tolerate additive fields, reject missing fields that determine semantic meaning.
+//! Wire protocol types for Kuna CLI and server JSON responses.
 use crate::{Error, Result};
 use serde::Deserialize;
 #[derive(Clone, Deserialize)]

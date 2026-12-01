@@ -1,5 +1,5 @@
-//! Per-image analysis policy. Commit batches only against their original baseline
-//! and manual assertions. Workers own parsing, indexing, and input verification.
+//! Background analysis worker that runs incremental decoding and commits
+//! updated program snapshots against the original baseline.
 use super::automatic_target;
 use crate::{knowledge::ClassifiedRange, program_view::ProgramView};
 use kirin_domain::program::Program;

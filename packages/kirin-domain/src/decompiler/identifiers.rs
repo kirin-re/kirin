@@ -1,4 +1,4 @@
-//! Resolved identifiers belong to one decompiler output, not to source spelling.
+//! Identifier resolution anchored to a single decompiler output.
 use std::ops::Range;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -17,14 +17,13 @@ pub struct Reference {
 pub struct LocalField {
     pub declaration: Option<Range<usize>>,
     pub range: Range<usize>,
-    /// Index into the owning snapshot's engine variable inventory.
+    /// Index into the decompiler output's variable list.
     pub variable: usize,
-    /// Engine selector, independent of any subsequent presentation label.
+    /// Underlying engine variable selector, independent of user renames.
     pub selector: String,
 }
 
-/// None means that a resolver has not established that part of the document.
-/// These derived ranges are deliberately not persisted in an analysis cache.
+/// Byte spans of resolved identifiers in a decompiler document (`None` if unresolved).
 #[derive(Clone, Debug, Default)]
 pub struct Identifiers {
     pub declaration: Option<Range<usize>>,
@@ -34,8 +33,7 @@ pub struct Identifiers {
 }
 
 impl Identifiers {
-    /// Translate known semantic ranges through a presentation-only replacement.
-    /// Overlapping occurrences other than the exact replaced token are discarded.
+    /// Shifts resolved spans after replacing `range` with `replacement_len` bytes.
     pub fn replace(&mut self, replaced: Range<usize>, length: usize) {
         fn translate(range: &mut Range<usize>, edit: &Range<usize>, length: usize) -> bool {
             if range.start >= edit.end {

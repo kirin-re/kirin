@@ -1,4 +1,4 @@
-//! Object container metadata only. Kuna supplies all instruction decoding and analysis.
+//! Object container metadata (ELF, PE, Mach-O) before Kuna analysis.
 use crate::{Error, Result};
 use kirin_domain::bytes::Bytes;
 use kirin_domain::program::{MemoryBlock, Program, Region};

@@ -1,11 +1,7 @@
-//! What a Ctrl+click on a token means when native evidence did not link it.
+//! Fallback Ctrl+click lookup for decompiler tokens without direct instruction evidence.
 //!
-//! `references::resolve` links a name only with an instruction in the
-//! function that refers to it, and only as far as analysis had gone when the
-//! function was decompiled. A name the rest of the program knows (a function
-//! found later, a labelled global) should still be followable, and a token
-//! that cannot be followed should say why: outside mapped memory, several
-//! places with that name, or no place at all.
+//! Resolves symbols or globals discovered elsewhere in the program, or explains
+//! why a token can't be followed (unmapped, ambiguous, or missing).
 use crate::knowledge::{Knowledge, Property};
 use kirin_domain::{decompiler::DecompilerOutput, program::Program};
 use std::{

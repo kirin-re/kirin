@@ -1,4 +1,4 @@
-//! Bounded listing overview, built once per immutable analysis snapshot.
+//! Downsampled listing overview for the scrollbar minimap.
 use kirin_domain::program::{Listing, ListingKind};
 #[derive(Clone, Copy, Default)]
 pub struct Bin {

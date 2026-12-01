@@ -1,5 +1,7 @@
-//! Kuna is Kirin's only analysis engine. Its CLI protocol is private to this crate.
-//! The process boundary provides cancellation and crash isolation, not a sandbox.
+//! Adapter for Kuna, Kirin's headless analysis and decompilation engine.
+//!
+//! Kuna runs out-of-process for cancellation and crash isolation (not sandboxing);
+//! its CLI and server wire protocols are private to this crate.
 pub mod archive;
 mod decode;
 pub use decode::{DecodeSession, free_seeds};

@@ -1,4 +1,4 @@
-//! Durable annotation operations. These assertions do not change engine analysis.
+//! Helpers for reading and committing durable user annotations to the project store.
 use kirin_domain::{Location, program::Program};
 use kirin_project::{
     Assertion, AssertionKey, Change, ImageIdentity, Origin, Project, Store, Transaction,

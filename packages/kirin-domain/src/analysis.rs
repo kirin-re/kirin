@@ -1,7 +1,8 @@
-//! How a program's automatic analysis runs. Importing only loads a
-//! program; the user then chooses these in the Analysis options dialog (or
-//! leaves the program unanalyzed), and the project keeps them with the
-//! program so a reopened project analyzes it the same way.
+//! Settings controlling automatic analysis.
+//!
+//! Importing a binary only loads its bytes and headers; the user picks these
+//! options in the Analysis dialog, and the project stores them alongside the
+//! program so re-opening or re-analyzing behaves identically.
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -20,10 +21,8 @@ pub struct AnalysisOptions {
     /// `.fid`), as resolved when the analysis was chosen: the signature
     /// folder's files (with `folder`) and any chosen for this program alone.
     pub signatures: Vec<PathBuf>,
-    /// Where a raw image's analysis starts, if the user knows: the first
-    /// function, named `entry`. Absent, analysis grows only from where the
-    /// user disassembles. Other programs' entry is the loader's. Never one
-    /// of the defaults new analyses start from.
+    /// Optional entry point for a raw image (named `entry`). If unset, analysis
+    /// only starts from addresses the user explicitly disassembles.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub entry: Option<u64>,
 }

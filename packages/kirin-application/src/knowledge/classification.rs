@@ -1,4 +1,4 @@
-//! User classification intent is durable; decoded instruction facts are replaceable.
+//! Durable user code/data classifications layered over automatic analysis.
 use super::*;
 use kirin_domain::data::DataType;
 use std::{collections::BTreeMap, ops::Range};

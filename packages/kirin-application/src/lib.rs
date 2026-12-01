@@ -1,8 +1,8 @@
-//! Headless application behavior shared by windows and future runtime adapters.
+//! Headless application layer shared across windows and UI frontends.
 //!
-//! Owns navigation, panel bindings, command registration, and workspace persistence.
-//! GUI entities and Kuna types must not appear in these contracts. The public
-//! extension contract is provisional until findings and visualization plugins prove it.
+//! Owns navigation, panel bindings, commands, project/knowledge editing,
+//! decompiler interaction, and workspace persistence, keeping GUI toolkit
+//! details and Kuna engine internals out of the public API.
 pub mod data_analysis;
 pub mod navigation;
 pub mod recent;

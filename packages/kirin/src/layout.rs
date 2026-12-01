@@ -1,4 +1,4 @@
-//! Layout reset moves live panels; it never reconstructs their working state.
+//! Resets dock layouts while keeping existing panel instances alive.
 use crate::*;
 use gpui_kit::component::dock::InsertTarget;
 

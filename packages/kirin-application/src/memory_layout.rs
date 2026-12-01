@@ -1,4 +1,4 @@
-//! Durable memory-layout intent, separate from loader facts and source bytes.
+//! User-edited memory region definitions and permissions.
 use kirin_domain::program::{MemoryBlock, MemoryOverlay, Program, Region};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, ops::Range, path::Path};

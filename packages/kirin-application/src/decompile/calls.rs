@@ -1,4 +1,4 @@
-//! Call labels require output-language syntax and a native direct-call target.
+//! Resolves editable call-site labels using output syntax and native direct-call targets.
 use kirin_domain::{
     decompiler::DecompilerOutput,
     program::{Program, ReferenceKind},

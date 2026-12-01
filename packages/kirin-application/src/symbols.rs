@@ -1,4 +1,4 @@
-//! Resolve display names without modifying engine facts.
+//! Resolves display names by layering user labels over analysis symbols.
 use crate::knowledge::{Knowledge, Property};
 use kirin_domain::program::Program;
 

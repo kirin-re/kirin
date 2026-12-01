@@ -1,4 +1,4 @@
-//! Disambiguate memory block captions without changing loader facts or user names.
+//! Formats unambiguous display captions for memory blocks.
 use std::collections::BTreeMap;
 pub fn labels<'a>(blocks: impl IntoIterator<Item = (&'a str, &'a str, u64)>) -> Vec<String> {
     let blocks: Vec<_> = blocks.into_iter().collect();

@@ -1,4 +1,4 @@
-//! Shared source binding controls for panels that follow a program selection.
+//! Source-binding selector for panels that follow a program view.
 use gpui_kit::component::{
     ActiveTheme, Disableable, Sizable,
     button::{Button, ButtonVariants},

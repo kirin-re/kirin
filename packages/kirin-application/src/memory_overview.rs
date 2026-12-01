@@ -1,4 +1,4 @@
-//! Bounded address-space overview, independent of window size and mapped byte count.
+//! Downsampled address-space overview for the memory map.
 use crate::memory_layout::Layout;
 use std::{collections::BTreeMap, sync::Arc};
 const BIN_COUNT: usize = 512;

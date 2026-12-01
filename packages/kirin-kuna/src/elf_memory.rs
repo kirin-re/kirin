@@ -1,5 +1,5 @@
-//! Resolve ELF load mappings and allocated sections without duplicating primary bytes.
-//! The primary space follows PT_LOAD. Conflicting descriptions are explicit overlays.
+//! Maps ELF `PT_LOAD` segments and allocated sections into virtual memory,
+//! keeping conflicting section views as overlays.
 use crate::{Error, Result};
 use kirin_domain::bytes::Bytes;
 use kirin_domain::program::{MemoryBlock, MemoryOverlay, Region};

@@ -1,4 +1,4 @@
-//! Adapt native GPUI Kit theme files to a deterministic, reloadable catalog.
+//! Loads and catalogs GPUI Kit themes.
 use gpui_kit::{
     component::{Theme, ThemeConfig, ThemeRegistry, ThemeSet, theme::try_parse_color},
     *,

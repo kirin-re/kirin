@@ -1,4 +1,4 @@
-//! Deterministic graph geometry, independent of the windowing system.
+//! Control-flow graph layout and node/edge geometry.
 use kirin_domain::program::{Function, Program};
 use std::collections::{BTreeMap, VecDeque};
 

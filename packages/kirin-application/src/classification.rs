@@ -1,6 +1,8 @@
-//! Compose explicit user intent over an immutable automatic-analysis snapshot.
-//! Run on a worker: code ranges may invoke the engine. Never cache the result as
-//! the automatic baseline, or undo would lose the facts it needs to restore.
+//! Applies user code/data classifications on top of an automatic-analysis snapshot.
+//!
+//! Runs on a worker thread (classifying code ranges may invoke Kuna). Keep the
+//! composed result separate from the automatic baseline so undo can restore
+//! the original analysis.
 use crate::knowledge::{Classification, Knowledge};
 use kirin_domain::{
     data::DataType,

@@ -1,4 +1,4 @@
-//! UI coordination for application-owned durable annotations.
+//! Bridges UI annotation edits to the project knowledge store.
 use crate::panel_hub;
 use gpui_kit::{
     component::{

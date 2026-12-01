@@ -1,4 +1,4 @@
-//! Explicit interpretation of a headerless byte image. Addresses are byte addresses.
+//! Loader configuration and memory map for headerless (raw) binaries.
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -6,9 +6,8 @@ pub struct RawImage {
     pub target: String,
     pub isa: Option<String>,
     pub source_identity: String,
-    /// The memory map: where each part of the file (or another file, or
-    /// zero fill) is loaded. Where analysis starts is not part of it: that
-    /// is `AnalysisOptions::entry`.
+    /// Memory regions describing how file bytes (or zero-fill) are mapped.
+    /// The initial entry point lives separately in `AnalysisOptions::entry`.
     pub regions: Vec<RawRegion>,
 }
 
@@ -25,13 +24,10 @@ pub struct RawRegion {
     pub executable: bool,
     /// Load address of the region's first byte.
     pub address: u64,
-    /// Bytes read from the file from `offset`; the rest reads as zero.
-    /// Absent, the whole region comes from the file.
+    /// Number of bytes read from `offset` (any remainder is zero-filled). If `None`, the entire region is file-backed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub initialized: Option<u64>,
-    /// The file `offset` points into: absent for the imported file, else
-    /// another file's content identity (`sha256:<hex>`). Part of the image's
-    /// identity, so the same layout over different files never collides.
+    /// Source file for `offset` (`None` for the primary image, or `sha256:<hex>` for another file).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
 }

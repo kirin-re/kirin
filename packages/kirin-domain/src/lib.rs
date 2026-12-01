@@ -1,7 +1,7 @@
-//! Semantic program data and immutable analysis snapshots.
+//! Core domain types and immutable analysis snapshots.
 //!
-//! This crate has no window, runtime, engine, or filesystem dependencies.
-//! Virtual addresses stay qualified by image identity and address space.
+//! Pure data models shared across Kirin—programs, memory blocks, types,
+//! locations, and decompiler output—with no I/O, engine, or UI dependencies.
 pub mod analysis;
 pub mod bytes;
 pub mod data;

@@ -1,4 +1,4 @@
-//! Actions for a captured Inventory/Context location, independent of active focus.
+//! Context menu actions for a right-clicked Inventory or Context entry.
 use gpui_kit::{
     component::menu::{PopupMenu, PopupMenuItem},
     *,

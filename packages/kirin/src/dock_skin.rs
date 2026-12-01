@@ -1,4 +1,4 @@
-//! Stock chrome with live-placeholder reuse during arrangement restoration.
+//! Customizes dock panel chrome and preserves live panels during layout resets.
 use gpui_kit::{
     component::{
         ActiveTheme, IconName, Sizable,

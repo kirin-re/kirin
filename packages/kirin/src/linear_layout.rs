@@ -1,4 +1,4 @@
-//! Cache listing extents off the UI thread; row virtualization remains unchanged.
+//! Computes and caches linear listing row extents off the UI thread.
 use crate::program_panel::ProgramPanel;
 use gpui_kit::*;
 

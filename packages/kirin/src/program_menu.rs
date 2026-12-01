@@ -1,4 +1,4 @@
-//! Context actions capture the clicked view and address, never the later active selection.
+//! Context menu for the program listing, anchored to the clicked address.
 use crate::{knowledge_ui, program_panel::ProgramPanel};
 use gpui_kit::{
     component::menu::{PopupMenu, PopupMenuItem},

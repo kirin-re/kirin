@@ -1,4 +1,4 @@
-//! Clickable decompiler references backed by syntax and native analysis evidence.
+//! Maps decompiler tokens to clickable native addresses using syntax and analysis evidence.
 use crate::{knowledge::Knowledge, symbols};
 use kirin_domain::{
     decompiler::DecompilerOutput,

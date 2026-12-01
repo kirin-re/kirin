@@ -1,4 +1,4 @@
-//! Output-language parsing is separate from symbol identity and project labels.
+//! Tree-sitter parsing for decompiler output (C, Rust, Go).
 use kirin_domain::decompiler::DecompilerOutput;
 use std::ops::Range;
 

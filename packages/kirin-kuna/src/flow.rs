@@ -1,4 +1,4 @@
-//! Build basic blocks only from Kuna's decoded p-code flow operations.
+//! Basic-block construction from Kuna's decoded p-code flow.
 use kirin_domain::program::{Block, Edge, Program};
 use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Debug)]

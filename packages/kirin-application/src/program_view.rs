@@ -1,4 +1,4 @@
-//! Headless program-view behavior. GUI widgets provide input and viewport measurements.
+//! Headless state and navigation logic for a program view.
 use crate::navigation::{Navigation, Presentation};
 use kirin_domain::{
     Selection,

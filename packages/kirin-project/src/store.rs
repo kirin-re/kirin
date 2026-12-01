@@ -1,4 +1,4 @@
-//! SQLite is the project file format. SQL and connection types stay private to this crate.
+//! SQLite-backed [`Store`] implementation.
 use super::*;
 use kirin_domain::Location;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
@@ -37,8 +37,7 @@ pub struct Store {
     connection: Connection,
 }
 impl Store {
-    /// Creates a new database holding `sources` and `images`; never replaces
-    /// an existing file. Each image's primary source must be among `sources`.
+    /// Creates a new project database with `sources` and `images` (fails if the file exists).
     pub fn create(
         path: &Path,
         sources: &[(SourceFile, &[u8])],
@@ -82,7 +81,7 @@ impl Store {
         }
         initialized
     }
-    /// Refuses JSON, other SQLite applications, and unsupported schemas without rewriting them.
+    /// Opens an existing project database, rejecting unrecognized formats or schema versions.
     pub fn open(path: &Path) -> Result<Self> {
         let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         let app: i64 = connection.pragma_query_value(None, "application_id", |r| r.get(0))?;
@@ -101,8 +100,7 @@ impl Store {
     pub fn assertion(&self, key: &AssertionKey) -> Result<Option<Assertion>> {
         assertion(&self.connection, key)
     }
-    /// Keyset pagination within one image and address space. The caller carries the
-    /// last returned key to the next page; a changed revision rejects mixed snapshots.
+    /// Keyset-paginates assertions within one image and address space, rejecting stale revisions.
     pub fn assertions_page(
         &self,
         expected_revision: u64,
@@ -261,7 +259,7 @@ impl Store {
         tx.commit()?;
         Ok(next)
     }
-    /// An explicit full snapshot for export or small in-memory consumers. Normal lookups use the index.
+    /// Materializes a full in-memory [`Project`] snapshot (prefer indexed lookups for normal queries).
     pub fn snapshot(&self) -> Result<Project> {
         let tx = self.connection.unchecked_transaction()?;
         let (revision, cursor) = meta(&tx)?;
@@ -384,8 +382,7 @@ impl Store {
                 .blob_open(rusqlite::MAIN_DB, "sources", "bytes", row, true)?;
         Ok(std::io::copy(&mut blob, out)?)
     }
-    /// Writes a complete, compacted copy of the project to `path`, replacing
-    /// it atomically: a reader sees the old file or the new one, never part.
+    /// Writes a compacted copy of the project to `path` atomically.
     pub fn save_to(&self, path: &Path) -> Result<()> {
         let directory = path
             .parent()

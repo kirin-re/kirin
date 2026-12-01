@@ -1,5 +1,4 @@
-//! Loader metadata about data: named object extents and pointer-sized words the
-//! loader relocates. Read directly from the container; no inference here.
+//! Loader-provided data hints: defined data symbols and relocated pointer words.
 use kirin_domain::data::{DataEvidence, DataSymbol};
 use object::{
     Endianness, Object, ObjectSymbol, SymbolKind,

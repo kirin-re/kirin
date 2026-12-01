@@ -1,4 +1,4 @@
-//! Editable external identifiers resolved to native addresses, never by spelling alone.
+//! Resolves editable external symbols in decompiled code to their native addresses.
 use crate::knowledge::{Knowledge, Property};
 use kirin_domain::{decompiler::DecompilerOutput, program::Program};
 use std::ops::Range;

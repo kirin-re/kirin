@@ -1,4 +1,4 @@
-//! Incremental decoding against a verified immutable input snapshot.
+//! Incremental instruction decoding, flow-following, and gap-crawling via Kuna.
 use crate::{Cancellation, Error, Kuna, Result, decode_listing, flow, process, wire};
 use kirin_domain::program::{Instruction, MemoryReference, Program, ReferenceKind};
 use std::{
@@ -83,14 +83,10 @@ impl Kuna {
         Ok((updated, notes))
     }
 
-    /// The code reachable from `start`, as half-open ranges: flow falls
-    /// through and follows direct jumps, but not calls, computed jumps or
-    /// anything past the next data item or function start (or 16 KiB). With
-    /// `into_code` false it also stops at the next decoded instruction, where
-    /// flow joins code analysis already found.
-    /// This is what "disassemble here" decodes; the caller records the ranges
-    /// as code. Jump targets that the linear pass did not decode on an
-    /// instruction boundary are left alone.
+    /// Returns the half-open code ranges reachable from `start` via fall-through
+    /// and direct jumps (stopping at calls, computed jumps, data items, function
+    /// starts, or 16 KiB). When `into_code` is false, it also stops at already
+    /// decoded instructions. Used by "Disassemble here".
     pub fn reachable_code(
         &self,
         input: &Path,
@@ -143,9 +139,7 @@ impl Kuna {
         Ok(ranges)
     }
 
-    /// Decode a bounded linear range without requiring function metadata.
-    /// This returns analysis facts; persisting a user's classification is the
-    /// application's responsibility. No function boundaries are inferred here.
+    /// Linearly decodes a bounded address range without inferring function boundaries.
     pub fn decode_range(
         &self,
         input: &Path,
@@ -174,9 +168,8 @@ impl Kuna {
         requested: Range<u64>,
         cancel: &Cancellation,
         verified: bool,
-        // Automatic decoding follows control flow from each known function
-        // start, or from a seed. A range the user asked to disassemble is
-        // decoded linearly as asked.
+        // Automatic decoding follows control flow from function starts or seeds;
+        // explicit user ranges are decoded linearly.
         mode: Decoding,
     ) -> Result<Decoded> {
         let follow_flow = mode != Decoding::Linear;
@@ -281,7 +274,7 @@ impl Kuna {
                 } else {
                     RESUME_WINDOW
                 };
-                // A window: where flow goes beyond it, it resumes again.
+                // Decode window; flow crossing its boundary triggers another pass.
                 let range = address..requested.end.min(address.saturating_add(length));
                 // Most often the job's own window already lifted it.
                 if isa == pass_isa.as_deref()
@@ -355,8 +348,8 @@ impl Kuna {
             .instructions
             .partition_point(|i| i.address < replaced.end);
         updated.instructions.splice(first..last, decoded);
-        // Preserve unrelated functions, and invalidate affected CFGs unless
-        // this response supplies every instruction's flow semantics.
+        // Keep unrelated functions intact and invalidate affected CFGs unless
+        // full flow semantics were returned.
         let mut functions = std::mem::take(&mut updated.functions);
         if updated.raw_image.is_some() {
             functions.retain(|f| !absorbed.contains(&f.start));
@@ -537,7 +530,7 @@ impl Kuna {
     }
 }
 
-/// A linear decode's instructions with their flow.
+/// Instructions and flow operations produced by a linear decode.
 type Linear = Vec<(Instruction, flow::Flow)>;
 
 /// The engine arguments of a linear decode of `range` in mode `isa`.

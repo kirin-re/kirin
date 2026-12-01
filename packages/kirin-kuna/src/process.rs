@@ -1,4 +1,4 @@
-//! Bounded, cancellable subprocess execution. Never run this on a rendering thread.
+//! Bounded, cancellable subprocess runner for Kuna (run on worker threads).
 use crate::{Error, Result};
 use std::{
     ffi::OsStr,

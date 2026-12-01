@@ -1,10 +1,10 @@
-//! Durable user knowledge, revision-checked transactions, and project persistence.
+//! Project persistence and revision-checked user knowledge.
 //!
-//! Analysis snapshots and workspace layouts do not belong in this crate.
-//! Only application services commit edits; renderers and runtimes submit requests.
-//! `Store` persists a normalized SQLite database, identified by application_id KIRN
-//! and user_version 2. `Project` is an explicitly materialized read snapshot, not a
-//! serialized project file. There is no JSON project reader or migration path.
+//! A `.kirin` project is a SQLite database (`application_id = KIRN`,
+//! `user_version = 2`) managed through [`Store`]. It stores durable user edits
+//! (renames, comments, types, and embedded source files) with undo/redo
+//! transactions, separate from replaceable analysis snapshots and UI layouts.
+//! [`Project`] is an in-memory snapshot materialized from a store.
 use kirin_domain::Location;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -47,16 +47,16 @@ pub struct ImageIdentity {
     pub processor: String,
     pub processor_version: String,
     pub abi: String,
-    /// The source this image's loader interpretation reads.
+    /// Source file that this image's loader interpretation reads from.
     #[serde(default)]
     pub primary_source: Option<String>,
 }
-/// An embedded file, without its bytes. `id` is `sha256:<hex>` of the bytes.
+/// Metadata for an embedded source file (`id` is `sha256:<hex>` of its contents).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SourceFile {
     pub id: String,
     pub name: String,
-    /// Where the file was when it was added: a hint for relinking only.
+    /// Original path when added (used only as a hint for relinking).
     pub original_path: String,
     pub size: u64,
 }
@@ -72,7 +72,6 @@ pub struct Project {
     pub images: Vec<ImageIdentity>,
     #[serde(default)]
     pub sources: Vec<SourceFile>,
-    // Materialized snapshot order is independent of the SQLite storage layout.
     assertions: Vec<(AssertionKey, Assertion)>,
     undo: Vec<Transaction>,
     redo: Vec<Transaction>,

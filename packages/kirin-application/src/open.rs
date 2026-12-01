@@ -1,5 +1,4 @@
-//! Application-level open operation and replaceable analysis cache.
-//! The desktop only receives domain objects, paths, and diagnostics.
+//! Opens binaries and manages the cached automatic-analysis snapshots.
 use kirin_domain::program::Program;
 use serde::{Deserialize, Serialize};
 use std::{

@@ -1,5 +1,4 @@
-//! A field draft over an immutable decompiler document. The UI resolves semantic
-//! identity before opening a draft; this module never guesses identity from text.
+//! Inline text-editing drafts over an immutable decompiler document, keyed by resolved token identity.
 use std::ops::Range;
 mod history;
 

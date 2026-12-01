@@ -1,4 +1,4 @@
-//! Scale stock menu chrome without replacing its navigation or popup behavior.
+//! Adjusts menu bar sizing and styling.
 use gpui_kit::{component::menu::AppMenuBar, *};
 
 pub fn render(menu: Entity<AppMenuBar>) -> impl IntoElement {

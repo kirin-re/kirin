@@ -1,4 +1,4 @@
-//! Keep an identifier selection relative to its semantic target after reprinting.
+//! Preserves caret/selection position on an identifier after decompiler text refreshes.
 use std::ops::Range;
 
 #[derive(Clone, Copy)]

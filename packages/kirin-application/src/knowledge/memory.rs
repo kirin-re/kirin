@@ -1,4 +1,4 @@
-//! One atomic, versioned memory-layout assertion per image. Undo restores loader intent.
+//! Atomic, undoable memory-layout overrides per image.
 use super::*;
 use crate::memory_layout::Layout;
 const PROPERTY: &str = "analysis.memory-layout";

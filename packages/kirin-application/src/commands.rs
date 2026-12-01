@@ -1,4 +1,4 @@
-//! Stable built-in command identities and context requirements. Hosts execute these IDs.
+//! Built-in command IDs and the context each command requires.
 use crate::registry::{Command, PanelRegistration, Registry};
 
 /// Menu organization is application policy; desktop hosts supply native widgets.

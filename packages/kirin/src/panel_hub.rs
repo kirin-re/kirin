@@ -1,4 +1,4 @@
-//! GPUI handles for the headless binding model. Never exported to extensions.
+//! Maps headless panel bindings to live GPUI panel handles.
 use crate::program_panel::ProgramPanel;
 use gpui_kit::*;
 use kirin_application::{

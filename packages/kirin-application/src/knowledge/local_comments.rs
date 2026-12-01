@@ -1,4 +1,4 @@
-//! User comments on locals, independent of generated register/storage metadata.
+//! User comments attached to local variables.
 use super::*;
 use kirin_domain::decompiler::{DecompilerOutput, Variable};
 use serde::{Deserialize, Serialize};

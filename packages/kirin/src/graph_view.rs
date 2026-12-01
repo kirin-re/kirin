@@ -1,4 +1,4 @@
-//! GPUI rendering and input for the application-owned graph geometry.
+//! GPUI rendering and mouse/keyboard handling for the control-flow graph.
 use crate::{panel_hub, program_panel::ProgramPanel};
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder;

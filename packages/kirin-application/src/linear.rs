@@ -1,4 +1,4 @@
-//! Conservative text extents without expanding sparse listing ranges.
+//! Estimates linear listing row counts and text extents without materializing sparse ranges.
 use crate::knowledge::{Knowledge, Property, annotation_preview};
 use kirin_domain::program::{Listing, ListingKind, Program};
 

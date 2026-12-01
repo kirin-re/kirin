@@ -1,5 +1,4 @@
-//! Match reference spellings emitted by the pinned Kuna printer, never identity
-//! by text alone. Callers must also require native address evidence.
+//! Identifier matching against Kuna's output syntax (paired with native address evidence).
 // Verified against v1.1007 p9_emit/{printc,kuna_rusttypes,kuna_langgo}.rs:
 // https://github.com/Noelo-Lab/kuna/tree/v1.1007/decompiler/crates/kuna-decomp/src/p9_emit
 

@@ -1,4 +1,4 @@
-//! Local labels are presentation edits over resolved variable identities.
+//! Local-variable rename edits anchored to resolved engine variable identities.
 use super::{fields, labels, symbols};
 use crate::knowledge::Knowledge;
 use kirin_domain::{decompiler::DecompilerOutput, program::Program};

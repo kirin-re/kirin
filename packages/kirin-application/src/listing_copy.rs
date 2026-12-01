@@ -1,4 +1,4 @@
-//! Bounded text export for semantic listing selections, independent of painted rows.
+//! Formats listing selections into plain text for copying.
 use crate::{
     bytes,
     knowledge::{Knowledge, Property},

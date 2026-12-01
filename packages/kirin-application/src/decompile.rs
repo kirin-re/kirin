@@ -1,4 +1,4 @@
-//! Cancellable worker operation. A caller must reject results for superseded selections.
+//! Cancellable decompiler requests; callers should ignore results for superseded selections.
 mod calls;
 mod comments;
 pub mod declarations;
@@ -284,7 +284,7 @@ pub fn rebase(result: &mut DecompilerOutput, revision: u64) {
 #[derive(Clone, Default)]
 pub struct DecompileRequest {
     cancellation: kirin_kuna::Cancellation,
-    /// The output language; none lets the engine follow the binary.
+    /// Output language override (`None` lets Kuna pick based on the binary).
     language: Option<kirin_domain::decompiler::OutputLanguage>,
 }
 impl DecompileRequest {

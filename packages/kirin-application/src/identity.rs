@@ -1,4 +1,4 @@
-//! Process-wide allocation for persisted panel instances, shared by every panel type.
+//! Allocates unique IDs for persisted panel instances.
 use std::{collections::BTreeSet, sync::Mutex};
 static IDS: Mutex<(u64, BTreeSet<u64>)> = Mutex::new((1, BTreeSet::new()));
 

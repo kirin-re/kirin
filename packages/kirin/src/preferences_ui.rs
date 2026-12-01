@@ -1,4 +1,4 @@
-//! Toolkit settings window and observable application preferences.
+//! Preferences window and observable UI settings.
 use gpui_kit::{
     component::{
         ActiveTheme, IconName, Sizable, TitleBar,

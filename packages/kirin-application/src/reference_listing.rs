@@ -1,4 +1,4 @@
-//! Reference-table projection; navigation destinations retain native reference identity.
+//! Builds rows for the References table while preserving native target addresses.
 use crate::{knowledge::Knowledge, references::Index, symbols};
 use kirin_domain::program::Program;
 

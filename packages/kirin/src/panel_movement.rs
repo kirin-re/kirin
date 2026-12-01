@@ -1,4 +1,4 @@
-//! Keyboard-accessible movement of live dock panels.
+//! Keyboard shortcuts for moving panels between dock groups.
 use crate::*;
 use gpui_kit::component::{
     IndexPath, Placement, WindowExt,

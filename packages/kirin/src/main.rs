@@ -1,3 +1,5 @@
+//! Kirin desktop application (GPUI frontend).
+
 mod about_ui;
 mod alerts;
 mod analysis_ui;

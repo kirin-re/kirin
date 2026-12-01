@@ -1,4 +1,4 @@
-//! Application display preferences, separate from projects and navigation history.
+//! Persistent user display preferences.
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 

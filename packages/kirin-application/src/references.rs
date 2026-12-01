@@ -1,5 +1,4 @@
-//! Direct references reported by analysis and pointer values stored in typed
-//! data; no operand-text inference.
+//! Cross-references from analysis and typed pointer data.
 use kirin_domain::{
     data::{DataType, Scalar},
     program::Program,

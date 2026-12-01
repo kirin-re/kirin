@@ -1,4 +1,4 @@
-//! Inventory rows are data; rendering can virtualize them without owning analysis objects.
+//! Virtualizable sidebar inventory rows (functions, imports, exports, strings, labels).
 use kirin_domain::program::Program;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;

@@ -1,4 +1,4 @@
-//! Application information, available even without an open program.
+//! About dialog.
 use gpui_kit::{
     component::{
         ActiveTheme, IconName, Sizable, TitleBar,

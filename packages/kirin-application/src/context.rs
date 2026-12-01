@@ -1,4 +1,4 @@
-//! Binding resolution and retained content for dependent panels.
+//! Tracks which program/location dependent panels (decompiler, references, etc.) follow.
 use crate::navigation::{Binding, PanelId, Sources, WindowId};
 use kirin_domain::{Selection, program::Program};
 use std::{collections::BTreeMap, sync::Arc};

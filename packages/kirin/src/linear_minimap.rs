@@ -1,4 +1,4 @@
-//! Cached semantic overview and scrollbar for the virtualized linear listing.
+//! Scrollbar minimap for the linear listing.
 use crate::{panel_hub, program_panel::ProgramPanel};
 use gpui_kit::{
     component::{

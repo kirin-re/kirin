@@ -1,4 +1,4 @@
-//! Program queries return semantic destinations, never UI entities.
+//! Searches program symbols, strings, and addresses.
 use kirin_domain::{Location, program::Program};
 
 #[derive(Clone, Debug)]

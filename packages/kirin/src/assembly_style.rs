@@ -1,4 +1,4 @@
-//! Theme mapping for application-owned assembly tokens, shared by both program presentations.
+//! Maps assembly token kinds to theme colors for both linear and graph views.
 use gpui_kit::{component::ActiveTheme, *};
 use kirin_application::assembly::{Kind, Line};
 

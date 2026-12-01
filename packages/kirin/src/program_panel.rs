@@ -387,7 +387,7 @@ impl ProgramPanel {
         self.publish_context(active, active, cx);
     }
     fn publish_context(&self, active: bool, claim_selection: bool, cx: &mut Context<Self>) {
-        // Not placed in a window yet: nothing to register under.
+        // Wait until the view is placed in a window before registering.
         let Some(window) = self.window else {
             return;
         };

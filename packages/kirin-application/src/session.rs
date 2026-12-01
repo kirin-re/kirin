@@ -1,4 +1,4 @@
-//! Workspace persistence independent of semantic project data.
+//! Saves and restores open windows, panel layouts, and workspace state.
 use std::{fs, io, path::Path};
 
 pub fn save<T: serde::Serialize>(path: &Path, state: &T) -> io::Result<()> {

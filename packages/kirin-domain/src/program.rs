@@ -1,4 +1,4 @@
-//! Immutable analysis snapshots. Addresses are virtual addresses in one named space.
+//! Immutable analysis snapshots (`Program`) built from loader metadata and Kuna output.
 use crate::{
     Location,
     data::{DataLayout, DataType, Scalar},
@@ -35,8 +35,7 @@ pub struct MemoryBlock {
     pub start: u64,
     pub length: u64,
     pub file_offset: u64,
-    /// The file `file_offset` points into: absent for the program's primary
-    /// source, else another file's content identity (`sha256:<hex>`).
+    /// Backing file for `file_offset` (`None` for the primary binary, or `sha256:<hex>`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
     /// Usually a zero-copy window into the mapped source file.
@@ -94,8 +93,7 @@ pub struct Function {
     /// call that does not return), so a call to it does not fall through.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub noreturn: bool,
-    /// Where `name` came from. The user's own name, a saved annotation,
-    /// is not recorded here; it replaces this one in composition.
+    /// Provenance of `name` (user renames live in project knowledge and override this).
     #[serde(default, skip_serializing_if = "NameSource::is_generated")]
     pub name_source: NameSource,
 }

@@ -1,4 +1,4 @@
-//! Retained selection participants for virtualized listing text.
+//! Tracks text selection state across virtualized listing rows.
 use gpui_kit::{
     base::{
         TextSelectionCoverage, TextSelectionHandle, TextSelectionRegistration, TextSelectionRun,

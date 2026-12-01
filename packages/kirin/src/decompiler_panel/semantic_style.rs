@@ -1,4 +1,4 @@
-//! Resolved identifiers stay a single visual token, including qualified labels.
+//! Styles resolved identifiers (including qualified labels) as single visual tokens.
 use super::*;
 use kirin_domain::{decompiler::identifiers::Target, program::Program};
 use std::{collections::BTreeSet, ops::Range};

@@ -1,6 +1,7 @@
-//! What an image takes from other modules and offers to them, as its loader
-//! metadata records it. Loader facts only: which code reaches an import (a
-//! PLT stub, an import thunk) is decided where analysis is composed.
+//! Imports and exports recorded in loader metadata.
+//!
+//! This captures only what the binary's headers declare; mapping imports to
+//! PLT stubs or thunks happens later during analysis.
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,9 +28,8 @@ pub struct Import {
     /// table slot), when known.
     #[serde(default)]
     pub slot: Option<u64>,
-    /// Where references to it point when the image gives it an address but
-    /// no bytes: a relocatable object's external symbols, which the engine
-    /// places after the object's sections.
+    /// Synthetic address assigned by the engine when an external symbol has no
+    /// bytes in the image (e.g. relocatable object imports).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<u64>,
 }

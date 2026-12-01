@@ -1,5 +1,5 @@
-//! Editable local-name spans are derived from syntax and engine variable evidence.
-//! Strings, comments, field names, globals and unresolved declarations stay protected.
+//! Computes editable local-variable spans from syntax and engine variable evidence,
+//! leaving strings, comments, struct fields, and globals non-editable.
 use kirin_domain::decompiler::DecompilerOutput;
 use std::{collections::BTreeMap, ops::Range};
 use tree_sitter::Node;
