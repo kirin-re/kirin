@@ -98,7 +98,7 @@ projects of one binary must be open at once).
    hidden-project fallbacks in `open.rs` go away. Raw-import settings move
    from the `kirin.raw-import` extension lookup by hidden path to the
    project itself.
-3. `kirin-desktop`: Open project…, Import binary…, Save, Save As, Close
+3. `kirin`: Open project…, Import binary…, Save, Save As, Close
    project commands and
    bindings; modified markers; prompts on closing a last view, Quit and
    window close; recent entries; session restore; welcome screen.

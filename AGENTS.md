@@ -88,7 +88,7 @@ network probes explicit timeouts and clean up only processes you started.
   extension data. Keep user knowledge separate from replaceable derived analysis.
 - **kirin-application**: headless workflows, commands, knowledge composition,
   selection/navigation behavior, caching, background scheduling, projections.
-- **kirin-desktop**: GPUI entities, windows, focus, rendering and interaction.
+- **kirin** (the desktop application): GPUI entities, windows, focus, rendering and interaction.
   Prefer small feature modules over growing `main.rs` or panel implementations.
 
 Kuna is the sole analysis backend. Ghidra is a comparison/reference implementation,
@@ -953,7 +953,7 @@ no engine runs.
 
 Relevant files: `kirin-domain/src/raw_image.rs`, `kirin-kuna/src/raw_image.rs`,
 `kirin-application/src/open.rs`, `knowledge.rs`, `recent.rs`, and
-`kirin-desktop/src/raw_import_ui.rs` (all under `packages/`). Tests cover nine processor
+`kirin/src/raw_import_ui.rs` (all under `packages/`). Tests cover nine processor
 presets, rebasing identity isolation, source changes, background decoding,
 undecodable input, SQLite cache-loss recovery, and preserved memory edits.
 
@@ -1162,7 +1162,7 @@ ARM and Thumb stay distinguishable.
   pointer is inside it.
 - Use GPUI Kit components for tabs, toolbars, menus and standard controls where
   their behavior fits. Do not recreate a menubar as independent click-only buttons.
-- Alerts share one vocabulary (`kirin-desktop/src/alerts.rs`): tones Progress,
+- Alerts share one vocabulary (`kirin/src/alerts.rs`): tones Progress,
   Info, Warning, Error with toast-matching icons and colours. Workspace banners
   (import progress, import failures, layout/session problems) and panel notices
   are `alerts::strip`; action outcomes are `alerts::toast`. The status bar's

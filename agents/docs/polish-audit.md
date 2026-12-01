@@ -353,7 +353,7 @@ and `target/ui/toolbar-alignment/`.
 - Tooltips trimmed to at most two short sentences. Shortcut hints use
   "Save (Enter)". Dialog titles use "Dialog: item".
 - Welcome page: import action cards, shortcut keys, Preferences in the header.
-- Loading, empty and stale states share `kirin-desktop/src/panel_state.rs` (built on
+- Loading, empty and stale states share `kirin/src/panel_state.rs` (built on
   GPUI Kit `Empty`, `Spinner`): centred `loading`/`empty` replace content; a slim
   `notice` strip sits above retained content (refreshing, stale after failure,
   source closed). Used by Decompiler, Graph, Explorer/Context, References and the

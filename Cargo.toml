@@ -4,9 +4,9 @@ members = [
     "packages/kirin-project",
     "packages/kirin-kuna",
     "packages/kirin-application",
-    "packages/kirin-desktop",
+    "packages/kirin",
 ]
-default-members = ["packages/kirin-desktop"]
+default-members = ["packages/kirin"]
 resolver = "2"
 
 [workspace.package]

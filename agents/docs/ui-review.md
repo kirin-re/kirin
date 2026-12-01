@@ -272,7 +272,7 @@ Layout reset verification:
 - Reset now uses dock movement APIs, retaining existing panel entities. Explorer panels move left, Context/pseudocode move right, and program/other working panels move to center tabs. Missing Explorer/Context roles get new panels; existing queries and bindings remain intact.
 - `reset-preserved.png` starts from a program moved into the left dock, Explorer in the center, and a closed Context dock. Reset restores their default positions and opens Context. Program navigation, selection, graph camera and ID match exactly; Explorer retains its collapsed Functions group.
 - `reset-working-baseline.session.json` and `reset-working-panels.session.json` contain identical working state for all five existing panels, including pseudocode and a legacy working panel. Comparing current serialized baselines avoids mistaking newly defaulted fields in old fixtures for reset changes.
-- Layout code lives in `kirin-desktop/src/layout.rs`; domain, engine and storage layers remain independent of docking.
+- Layout code lives in `kirin/src/layout.rs`; domain, engine and storage layers remain independent of docking.
 - Build, all 31 workspace tests, formatting and warnings-denied workspace Clippy pass. Two opt-in live-engine tests were excluded.
 
 Previous-layout restore verification:

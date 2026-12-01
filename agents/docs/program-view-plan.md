@@ -609,7 +609,7 @@ Evidence from other tools:
 Current Kirin constraints:
 
 - `kirin-kuna/src/lib.rs::analyze` performs version checking, container inspection, whole-image function inventory, a linear raw-pcode request for the first 64 KiB of each executable region, then strings and CFG construction before returning. The byte cap is per region and every query allows 120 seconds, so it is not a total startup latency budget. An entry point beyond the prefix may initially remain undecoded. There is no measured startup baseline in this proposal.
-- `kirin-desktop/src/decode_ui.rs` schedules only the selected incomplete known function, with one decode per image and attempted-function suppression. The worker request belongs to a panel. `kirin-application/src/decode.rs` returns a complete new view and rewrites the complete cache after every result. Expanding this loop to thousands of functions without changing publication/cache costs would scale poorly.
+- `kirin/src/decode_ui.rs` schedules only the selected incomplete known function, with one decode per image and attempted-function suppression. The worker request belongs to a panel. `kirin-application/src/decode.rs` returns a complete new view and rewrites the complete cache after every result. Expanding this loop to thousands of functions without changing publication/cache costs would scale poorly.
 - Each incremental adapter request queries the engine version and reads/hashes the entire input before and after decoding. It invokes a fresh raw-pcode process and builds a new program snapshot. These checks protect against source changes; optimization must preserve that protection.
 - The automatic target guard excludes functions overlapping explicit classifications. Manual disassembly already accepts mapped ranges without function metadata; it does not infer new function boundaries. Raw file import remains unsupported by `image::inspect`, and files above 256 MiB are rejected before analysis. Lack of DWARF is different from lack of a recognized container.
 - Kuna 1.1007 local `raw-pcode --help` exposes `--follow`, which walks direct branches and fall-through and returns blocks/successors in a different JSON shape. The current adapter consumes straight-line instruction output. The help also exposes raw-image target/base options. Neither is integrated here, and the inspected command does not expose multi-function batching or a persistent analysis session. Confirm behavior with fixtures before depending on it.
@@ -641,7 +641,7 @@ Package boundaries:
 - `kirin-kuna`: capability detection, bounded cancellable engine operations, wire decoding and validation against immutable input. No panel selection policy or project persistence.
 - `kirin-application`: per-image coordinator, priority/fairness policy, budgets, progress aggregation, assertion-aware commits and cache orchestration. Keep these as cohesive modules first; a new crate is warranted only by an independently reusable boundary.
 - `kirin-project`: durable assertions, import/analysis configuration and schema. A replaceable cache can use a separate storage module/database without mixing workspace view state into semantic data.
-- `kirin-desktop`: sends navigation/visibility priority hints and user commands; subscribes to immutable snapshots and activity. No ownership of background analysis by an individual pane.
+- `kirin`: sends navigation/visibility priority hints and user commands; subscribes to immutable snapshots and activity. No ownership of background analysis by an individual pane.
 
 Validation and proposed acceptance gates:
 
