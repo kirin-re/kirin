@@ -170,7 +170,7 @@ impl Knowledge {
             } if !renames.is_empty() => "Edit local declaration",
             DeclarationParts {
                 retype: Some(_), ..
-            } => "Retype local variable",
+            } => "Change local variable type",
             _ => "Rename local variable",
         };
         self.commit_changes(expected_revision, label.into(), changes)
@@ -248,7 +248,7 @@ impl Knowledge {
         self.commit_changes(
             expected_revision,
             if ty.is_some() {
-                "Retype local variable".into()
+                "Change local variable type".into()
             } else {
                 "Clear local variable type".into()
             },

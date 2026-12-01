@@ -1467,9 +1467,9 @@ fn type_annotations(
         });
         prototyped.insert(address);
     }
-    // Call types: the prototype one call is read with. The name in the
+    // Call signatures: the prototype one call is read with. The name in the
     // declaration is not the engine's concern.
-    for (address, signature) in knowledge.call_types(&program.location(function)) {
+    for (address, signature) in knowledge.call_signatures(&program.location(function)) {
         let ty = kirin_domain::types::TypeExpr::Function(Box::new(signature));
         let named = crate::knowledge::signatures::named_types(&ty);
         if !types
@@ -1479,12 +1479,12 @@ fn type_annotations(
             .all(|id| types.get(*id).is_some())
         {
             notes.push(format!(
-                "The call type at 0x{address:x} names a type that no longer exists; the call is decompiled without it."
+                "The call signature at 0x{address:x} names a type that no longer exists; the call is decompiled without it."
             ));
             continue;
         }
         roots.extend(named);
-        annotations.push(Annotation::CallType {
+        annotations.push(Annotation::CallSignature {
             address,
             declaration: types.declare(&ty, "call", Spelling::Engine),
         });

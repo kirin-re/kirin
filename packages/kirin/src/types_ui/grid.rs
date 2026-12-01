@@ -236,7 +236,7 @@ pub(super) fn edit_cell(
             } else {
                 match cursor.column {
                     Column::Offset => format!("Move field {}", field.name),
-                    Column::Type => format!("Retype field {}", field.name),
+                    Column::Type => format!("Change type of field {}", field.name),
                     Column::Name => format!("Rename field to {}", field.name),
                     _ => format!("Comment field {}", field.name),
                 }
@@ -1059,6 +1059,7 @@ impl TypesWindow {
                         )
                         .item(
                             PopupMenuItem::new(format!("Delete {plural}"))
+                                .danger()
                                 .on_click(run(|this, window, cx| this.remove_item(window, cx))),
                         );
                 }

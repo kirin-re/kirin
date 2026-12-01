@@ -927,8 +927,8 @@ impl Render for DecompilerPanel {
                 },
             ))
             .capture_action(cx.listener(
-                |this, action: &identifier_menu::OverrideCallType, window, cx| {
-                    this.override_call_type(action, window, cx);
+                |this, action: &identifier_menu::OverrideCallSignature, window, cx| {
+                    this.override_call_signature(action, window, cx);
                     cx.stop_propagation();
                 },
             ))
@@ -965,6 +965,12 @@ impl Render for DecompilerPanel {
             .capture_action(cx.listener(
                 |this, action: &identifier_menu::EditSignature, window, cx| {
                     this.edit_signature(action, window, cx);
+                    cx.stop_propagation();
+                },
+            ))
+            .capture_action(cx.listener(
+                |this, action: &identifier_menu::FollowToken, window, cx| {
+                    this.follow_token(action, window, cx);
                     cx.stop_propagation();
                 },
             ))

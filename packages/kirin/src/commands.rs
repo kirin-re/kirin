@@ -126,12 +126,25 @@ impl Workspace {
                         name: self.command_label(id, cx),
                         action,
                         os_action: None,
-                        checked: false,
+                        checked: id == "kirin.toggle-graph" && self.graph_shown(cx),
                         disabled: self.command_reason(id, cx).is_some(),
                     })
                 })
                 .collect(),
         }
+    }
+    /// Whether the active program view shows a graph.
+    fn graph_shown(&self, cx: &App) -> bool {
+        let hub = panel_hub::hub(cx).read(cx);
+        hub.sources
+            .last_active
+            .get(&self.window_id)
+            .and_then(|id| hub.views.get(id))
+            .and_then(|view| view.upgrade())
+            .is_some_and(|panel| {
+                panel.read(cx).view.navigation.current.presentation
+                    == kirin_application::navigation::Presentation::Graph
+            })
     }
     /// Whether `id` can apply to the active program at all; menus and the
     /// palette leave out those that cannot (rather than disabling them), as
@@ -197,6 +210,28 @@ impl Workspace {
                 .is_some_and(|raw| raw.isa.is_some())
             {
                 return Some("Only ARM raw images choose an instruction set".into());
+            }
+        }
+        if id == "kirin.toggle-graph" {
+            let hub = panel_hub::hub(cx).read(cx);
+            let Some(view) = hub
+                .sources
+                .last_active
+                .get(&self.window_id)
+                .and_then(|id| hub.views.get(id))
+                .and_then(|view| view.upgrade())
+            else {
+                return Some("Open a program first".into());
+            };
+            let view = &view.read(cx).view;
+            if view.navigation.current.presentation
+                != kirin_application::navigation::Presentation::Graph
+                && view
+                    .program
+                    .function_at(view.selected_address())
+                    .is_none_or(|function| function.blocks.is_empty())
+            {
+                return Some("No decoded control flow at this location".into());
             }
         }
         if navigation_jump(id).is_some() || matches!(id, "kirin.back" | "kirin.forward") {
@@ -274,7 +309,7 @@ impl Workspace {
                     else {
                         return Some("Open a program first".into());
                     };
-                    if id == "kirin.edit-function-comment"
+                    if matches!(id, "kirin.edit-function-comment" | "kirin.edit-signature")
                         && context.program.function_at(context.address()).is_none()
                     {
                         return Some("Select a location inside a known function".into());
@@ -389,6 +424,26 @@ impl Workspace {
             }
             "kirin.shortcuts" => crate::shortcuts_ui::open(window, cx),
             "kirin.preferences" => preferences_ui::open(cx),
+            "kirin.toggle-graph" => {
+                let hub = panel_hub::hub(cx).read(cx);
+                if let Some(view) = hub
+                    .sources
+                    .last_active
+                    .get(&self.window_id)
+                    .and_then(|id| hub.views.get(id))
+                    .cloned()
+                {
+                    let _ = view.update(cx, |panel, cx| {
+                        use kirin_application::navigation::Presentation;
+                        let mode = match panel.view.navigation.current.presentation {
+                            Presentation::Graph => Presentation::Linear,
+                            _ => Presentation::Graph,
+                        };
+                        panel.change_presentation(mode, cx);
+                        window.focus(&panel.focus, cx);
+                    });
+                }
+            }
             "kirin.memory-blocks"
             | "kirin.types"
             | "kirin.strings"
@@ -601,6 +656,36 @@ impl Workspace {
             }
             "kirin.restore-layout" => self.restore_previous_layout(window, cx),
             "kirin.decompiler" => {
+                // Show and focus a decompiler this window has; it follows
+                // the program view, so it shows the cursor's function.
+                let found = {
+                    let dock = self.dock.read(cx);
+                    [
+                        DockPlacement::Right,
+                        DockPlacement::Center,
+                        DockPlacement::Left,
+                        DockPlacement::Bottom,
+                    ]
+                    .into_iter()
+                    .find_map(|placement| {
+                        let tree = dock.layout(placement)?;
+                        tree.panels().find_map(|id| {
+                            let panel = dock.panel(id)?;
+                            (panel.panel_name(cx) == "kirin.decompiler")
+                                .then(|| (placement, id, panel.focus_handle(cx)))
+                        })
+                    })
+                };
+                if let Some((placement, id, focus)) = found {
+                    self.dock.update(cx, |dock, cx| {
+                        if placement != DockPlacement::Center && !dock.is_dock_open(placement) {
+                            dock.toggle_dock(placement, window, cx);
+                        }
+                        dock.select_panel(id, window, cx);
+                    });
+                    window.focus(&focus, cx);
+                    return;
+                }
                 let binding = panel_hub::hub(cx)
                     .read(cx)
                     .sources
@@ -661,6 +746,7 @@ impl Workspace {
             "kirin.edit-name"
             | "kirin.edit-comment"
             | "kirin.edit-function-comment"
+            | "kirin.edit-signature"
             | "kirin.undo-knowledge"
             | "kirin.redo-knowledge" => {
                 let hub = panel_hub::hub(cx);
@@ -682,6 +768,21 @@ impl Workspace {
                                 crate::knowledge_ui::open_editor(
                                     function_context,
                                     kirin_application::knowledge::Property::FunctionComment,
+                                    window,
+                                    cx,
+                                );
+                            }
+                        }
+                        "kirin.edit-signature" => {
+                            if let Some(start) = context
+                                .program
+                                .function_at(context.address())
+                                .map(|function| function.start)
+                            {
+                                crate::signature_ui::edit_function(
+                                    context.clone(),
+                                    start,
+                                    None,
                                     window,
                                     cx,
                                 );

@@ -275,12 +275,12 @@ pub fn open_type(
     );
     let initial = initial.unwrap_or_else(|| existing.spelled(&types));
     let title = match context.selection.byte_ranges() {
-        Some(ranges) if ranges.len() > 1 => format!("Define data: {} ranges", ranges.len()),
+        Some(ranges) if ranges.len() > 1 => format!("Change type: {} ranges", ranges.len()),
         Some(ranges) => format!(
-            "Define data: 0x{:x}..0x{:x}",
+            "Change type: 0x{:x}..0x{:x}",
             ranges[0].start, ranges[0].end
         ),
-        None => format!("Define data: 0x{address:x}"),
+        None => format!("Change type: 0x{address:x}"),
     };
     let key = format!("define-data:{}", context.program.image);
     crate::dialog_window::open(

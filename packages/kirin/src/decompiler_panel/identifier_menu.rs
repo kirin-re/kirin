@@ -20,11 +20,26 @@ pub(super) struct RetypeIdentifier {
 #[action(namespace = decompiler, no_json)]
 pub(super) struct EditSignature {
     generation: u64,
+    /// A callee's start; `None` is the decompiled function.
+    function: Option<u64>,
+    /// The call the callee was chosen at, whose prototype the form starts
+    /// from when the callee was not decompiled this session.
+    offset: Option<usize>,
+}
+
+/// Go to what a token names, as Ctrl+click does, or (`references`) show
+/// the references to the address it names.
+#[derive(Action, Clone, PartialEq, serde::Deserialize)]
+#[action(namespace = decompiler, no_json)]
+pub(super) struct FollowToken {
+    offset: usize,
+    generation: u64,
+    references: bool,
 }
 
 #[derive(Action, Clone, PartialEq, serde::Deserialize)]
 #[action(namespace = decompiler, no_json)]
-pub(super) struct OverrideCallType {
+pub(super) struct OverrideCallSignature {
     offset: usize,
     generation: u64,
 }
@@ -453,9 +468,95 @@ impl DecompilerPanel {
             return;
         };
         let function = result.function.virtual_address;
-        let name = result.name.clone();
-        let current = kirin_application::decompile::signature(&result.code);
-        crate::signature_ui::edit_signature(context, function, name, current, window, cx);
+        match action.function.filter(|callee| *callee != function) {
+            Some(callee) => {
+                let fallback = action
+                    .offset
+                    .and_then(|offset| self.call_at(offset))
+                    .map(|call| call.prototype);
+                crate::signature_ui::edit_function(context, callee, fallback, window, cx);
+            }
+            None => {
+                let name = result.name.clone();
+                let current = kirin_application::decompile::signature(&result.code);
+                crate::signature_ui::edit_signature(context, function, name, current, window, cx);
+            }
+        }
+    }
+
+    /// The link at `offset`: what a Ctrl+click there follows.
+    fn link_at(
+        &self,
+        offset: usize,
+        cx: &App,
+    ) -> Option<kirin_application::decompile::references::Reference> {
+        use kirin_application::decompile::{lookup, references};
+        if self.edit_state.is_some()
+            || self.saving
+            || !self.is_current()
+            || self.state.source_closed
+        {
+            return None;
+        }
+        let context = self.state.retained.as_ref()?;
+        let result = self.result.as_ref()?;
+        let knowledge = crate::knowledge_ui::snapshot(&context.program.image, cx);
+        let links = references::resolve(result, &context.program, knowledge.as_deref());
+        if let Some(link) = links.iter().find(|link| link.range.contains(&offset)) {
+            return Some(link.clone());
+        }
+        lookup::tokens(result, &context.program, knowledge.as_deref(), &links)
+            .into_iter()
+            .find(|token| token.range.contains(&offset))
+            .and_then(|token| match token.outcome {
+                lookup::Outcome::Address(address) => Some(references::Reference {
+                    range: token.range,
+                    target: references::Target::Address(address),
+                }),
+                _ => None,
+            })
+    }
+
+    pub(super) fn follow_token(
+        &mut self,
+        action: &FollowToken,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use kirin_application::decompile::references::Target;
+        if action.generation != self.generation {
+            return;
+        }
+        let (Some(link), Some(context)) =
+            (self.link_at(action.offset, cx), self.state.retained.clone())
+        else {
+            return;
+        };
+        match link.target {
+            Target::Address(address) if action.references => {
+                let view = panel_hub::hub(cx)
+                    .read(cx)
+                    .views
+                    .get(&context.source)
+                    .cloned();
+                if let Some(view) = view {
+                    let _ = view.update(cx, |panel, cx| panel.show_references(address, window, cx));
+                }
+            }
+            Target::Address(address) => {
+                let source = context.source;
+                panel_hub::hub(cx).update(cx, |_, cx| {
+                    cx.emit(panel_hub::RevealProgram { source, address })
+                });
+            }
+            Target::Declaration(range) => {
+                self.editor.update(cx, |editor, cx| {
+                    editor.set_selected_range_with_direction(range, true, cx);
+                    editor.focus_handle(cx).focus(window, cx);
+                });
+            }
+        }
+        cx.notify();
     }
 
     /// The call whose expression holds the token at `offset`.
@@ -468,9 +569,9 @@ impl DecompilerPanel {
             .call
             .clone()
     }
-    pub(super) fn override_call_type(
+    pub(super) fn override_call_signature(
         &mut self,
-        action: &OverrideCallType,
+        action: &OverrideCallSignature,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -485,7 +586,7 @@ impl DecompilerPanel {
             return;
         };
         let function = result.function.virtual_address;
-        crate::signature_ui::override_call_type(context, function, call, window, cx);
+        crate::signature_ui::override_call_signature(context, function, call, window, cx);
     }
 
     fn identifier_at(&self, offset: usize, cx: &App) -> Option<Range<usize>> {
@@ -554,44 +655,54 @@ impl DecompilerPanel {
         let fill = target
             .zip(selector.clone())
             .map(|((_, name), selector)| format!("Auto fill {name} from {selector}'s uses"));
-        let menu = menu
-            .menu_with_disabled(
-                label,
-                identifier.is_none(),
-                Box::new(RenameIdentifier {
-                    offset,
-                    generation: self.generation,
-                }),
-            )
-            .menu_with_disabled(
-                match self.local_at(offset).map(|(_, selector)| selector) {
-                    Some(selector) => format!("Retype {selector}…"),
-                    None => "Retype variable…".to_owned(),
-                },
-                self.local_at(offset).is_none(),
+        // Only what applies to the token clicked: a name, a local, a
+        // constant, a union field, a call.
+        let action = |offset| RenameIdentifier {
+            offset,
+            generation: self.generation,
+        };
+        let mut menu = menu;
+        let mut any = false;
+        if identifier.is_some() {
+            menu = menu.menu(label, Box::new(action(offset)));
+            any = true;
+        }
+        if let Some(selector) = &selector {
+            menu = menu.menu(
+                format!("Change type of {selector}…"),
                 Box::new(RetypeIdentifier {
                     offset,
                     generation: self.generation,
                 }),
-            )
-            .menu_with_disabled(
-                structure,
-                local.is_none() || fill.is_some(),
-                Box::new(super::structure_from_uses::CreateStructure {
+            );
+            menu = match fill {
+                Some(label) => menu.menu(
+                    label,
+                    Box::new(super::structure_from_uses::AutoFill {
+                        offset,
+                        generation: self.generation,
+                    }),
+                ),
+                None => menu.menu(
+                    structure,
+                    Box::new(super::structure_from_uses::CreateStructure {
+                        offset,
+                        generation: self.generation,
+                    }),
+                ),
+            };
+            any = true;
+        }
+        if self.split_at(offset).is_some() {
+            menu = menu.menu(
+                "Split out as new variable",
+                Box::new(SplitVariable {
                     offset,
                     generation: self.generation,
                 }),
             );
-        let menu = match fill {
-            Some(label) => menu.menu(
-                label,
-                Box::new(super::structure_from_uses::AutoFill {
-                    offset,
-                    generation: self.generation,
-                }),
-            ),
-            None => menu,
-        };
+            any = true;
+        }
         let menu = match self.constant_at(offset, cx) {
             Some((constant, current)) => menu.submenu(
                 "Display as",
@@ -631,33 +742,82 @@ impl DecompilerPanel {
             }
             None => menu,
         };
-        let menu = menu
-            .menu_with_disabled(
-                "Split out as new variable",
-                self.split_at(offset).is_none(),
-                Box::new(SplitVariable {
-                    offset,
-                    generation: self.generation,
-                }),
-            )
-            .menu_with_disabled(
-                "Edit signature…",
-                !self.can_edit_signature(),
+        let menu = if any
+            || self.constant_at(offset, cx).is_some()
+            || self.union_edge_at(offset, cx).is_some()
+        {
+            menu.separator()
+        } else {
+            menu
+        };
+        // Where the token leads, as Ctrl+click.
+        let context = self.state.retained.as_ref();
+        let knowledge = context.and_then(|c| crate::knowledge_ui::snapshot(&c.program.image, cx));
+        let follow = |references| {
+            Box::new(FollowToken {
+                offset,
+                generation: self.generation,
+                references,
+            })
+        };
+        let mut menu = match (self.link_at(offset, cx).map(|link| link.target), context) {
+            (
+                Some(kirin_application::decompile::references::Target::Address(address)),
+                Some(context),
+            ) => {
+                let name = kirin_application::symbols::destination(
+                    &context.program,
+                    knowledge.as_deref(),
+                    address,
+                );
+                menu.menu(format!("Go to {name}"), follow(false))
+                    .menu(format!("Show references to {name}…"), follow(true))
+                    .separator()
+            }
+            (Some(kirin_application::decompile::references::Target::Declaration(_)), _) => {
+                menu.menu("Go to declaration", follow(false)).separator()
+            }
+            _ => menu,
+        };
+        // The function: a callee's signature on a call to it, else this one's.
+        let function = self.result.as_ref().map(|r| r.function.virtual_address);
+        let callee = self.result.as_ref().and_then(|result| {
+            result
+                .tokens
+                .iter()
+                .find(|token| token.range.contains(&offset))?
+                .callee
+                .filter(|callee| Some(*callee) != function)
+        });
+        if self.can_edit_signature() {
+            let callee_name = callee.zip(context).map(|(callee, context)| {
+                kirin_application::symbols::destination(
+                    &context.program,
+                    knowledge.as_deref(),
+                    callee,
+                )
+            });
+            menu = menu.menu(
+                match &callee_name {
+                    Some(name) => format!("Edit {name} signature…"),
+                    None => "Edit signature…".to_owned(),
+                },
                 Box::new(EditSignature {
                     generation: self.generation,
+                    function: callee,
+                    offset: Some(offset),
                 }),
             );
-        let menu = match self.call_at(offset) {
-            Some(_) => menu.menu_with_disabled(
-                "Override call type…",
-                !self.can_edit_signature(),
-                Box::new(OverrideCallType {
-                    offset,
-                    generation: self.generation,
-                }),
-            ),
-            None => menu,
-        };
+            if self.call_at(offset).is_some() {
+                menu = menu.menu(
+                    "Override call signature…",
+                    Box::new(OverrideCallSignature {
+                        offset,
+                        generation: self.generation,
+                    }),
+                );
+            }
+        }
         menu.separator()
             .menu_with_disabled("Cut", !editable || !selected, Box::new(input::Cut))
             .menu_with_disabled("Copy", !selected, Box::new(input::Copy))

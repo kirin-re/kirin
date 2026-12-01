@@ -47,7 +47,7 @@ pub fn build(
             }
         }),
     );
-    let view = source;
+    let view = source.clone();
     if edit_region.is_none() {
         menu = menu.item(
             PopupMenuItem::new("Show references…")
@@ -76,15 +76,14 @@ pub fn build(
         ("Copy address", Some(format!("0x{address:x}"))),
         ("Copy name", name),
     ] {
-        menu = menu.item(
-            PopupMenuItem::new(label)
-                .disabled(value.is_none())
-                .on_click(move |_, _, cx| {
-                    if let Some(value) = &value {
-                        cx.write_to_clipboard(ClipboardItem::new_string(value.clone()));
-                    }
-                }),
-        );
+        if value.is_none() {
+            continue;
+        }
+        menu = menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
+            if let Some(value) = &value {
+                cx.write_to_clipboard(ClipboardItem::new_string(value.clone()));
+            }
+        }));
     }
     let ready = mapped && crate::knowledge_ui::ready(&context.program.image, cx);
     let has_inline = rename.is_some();
@@ -116,6 +115,57 @@ pub fn build(
                 crate::knowledge_ui::open_editor(context.clone(), property, window, cx)
             },
         ));
+    }
+    // A function's or data item's own edits, as in the listing.
+    let file = source
+        .as_ref()
+        .and_then(|view| view.upgrade())
+        .and_then(|view| view.read(cx).source().cloned());
+    if context.program.functions.starting_at(address).is_some() {
+        let (edit, signature, delete) = (context.clone(), context.clone(), context.clone());
+        menu = menu
+            .separator()
+            .item(
+                PopupMenuItem::new("Edit function…")
+                    .disabled(!ready)
+                    .on_click(move |_, window, cx| {
+                        crate::function_ui::open_edit(edit.clone(), file.clone(), window, cx)
+                    }),
+            )
+            .item(
+                PopupMenuItem::new("Edit signature…")
+                    .disabled(!ready)
+                    .on_click(move |_, window, cx| {
+                        crate::signature_ui::edit_function(
+                            signature.clone(),
+                            address,
+                            None,
+                            window,
+                            cx,
+                        )
+                    }),
+            )
+            .separator()
+            .item(
+                PopupMenuItem::new("Delete function")
+                    .danger()
+                    .disabled(!ready)
+                    .on_click(move |_, window, cx| {
+                        crate::function_ui::delete(delete.clone(), window, cx)
+                    }),
+            );
+    } else if context
+        .program
+        .data_at(address)
+        .is_some_and(|data| data.address == address)
+    {
+        menu = menu.separator().item(
+            PopupMenuItem::new("Change type…")
+                .disabled(!ready)
+                .on_click(move |_, window, cx| {
+                    crate::classification_form::open_type(context.clone(), None, window, cx)
+                }),
+        );
     }
     menu
 }

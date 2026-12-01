@@ -1,4 +1,4 @@
-//! Call types (Binary Ninja's "Override Call Type"): the prototype one call
+//! Call signatures (Ghidra's "Override Signature"): the prototype one call
 //! is decompiled with, here a variadic call whose format string the
 //! decompiler cannot see without it.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -38,9 +38,9 @@ fn signature(
 
 #[test]
 #[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
-fn a_call_type_types_one_call() {
+fn a_call_signature_types_one_call() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
-        "kirin-call-types-{}-{}",
+        "kirin-call-signatures-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -101,10 +101,10 @@ fn a_call_type_types_one_call() {
     let indirect = decompile(&knowledge, "dispatch");
     let pointer = indirect.tokens.iter().find_map(|t| t.call.clone()).unwrap();
     signature(&pointer.prototype, &knowledge, &program);
-    // A variadic call type gives the format its type.
+    // A variadic call signature gives the format its type.
     let typed = signature("int logf_(char *fmt, ...)", &knowledge, &program);
     let knowledge = knowledge
-        .edit_call_type(
+        .edit_call_signature(
             knowledge.revision(),
             &program,
             start("report"),

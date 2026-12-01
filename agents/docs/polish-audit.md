@@ -817,8 +817,8 @@ section lists what landed. These findings came from fakeland checks against
   bug in the linear listing (masked there by the row drag's repaints).
   Verified in fakeland at output scale 1.25 with `target/debug/kirin`
   (`target/ui/graph-fixes/`), including a screenshot taken mid-drag.
-- **Known upstream issue: title-bar control hover ignores the window corner
-  (2026-11-28, not fixed).** In the main window, GPUI Kit's window controls
+- **Upstream issue: title-bar control hover ignored the window corner
+  (2026-11-28; fixed upstream in GPUI Kit 0.12, adopted 2026-12-01).** In the main window, GPUI Kit's window controls
   (`gpui-component` 0.11.0 `title_bar.rs`, private `ControlIcon`) paint a
   square hover background (`danger` for close, `secondary_hover` otherwise)
   flush against the title bar, which only rounds itself (`rounded_tr`). The
@@ -827,6 +827,9 @@ section lists what landed. These findings came from fakeland checks against
   outermost control taking `window_corner_radii`) or Kirin-drawn controls; the
   user chose to leave it for now. Kirin's dialog and preferences windows are
   unaffected: their close buttons are inset ghost buttons.
+  `gpui-component` 0.12.0 rounds each control group's outermost button with
+  the window corner (`control_corner_radii`). Not yet seen on a desktop with
+  rounded windows: fakeland draws none.
 - **Touchpad pinch zoom (2026-11-28).** The linear listing, the graph and the
   decompiler zoom with a touchpad pinch (GPUI `PinchEvent`: Wayland pointer
   gestures, XInput 2.4, macOS, Windows), about the pinch centre like
@@ -1026,3 +1029,38 @@ shown disabled (`Workspace::command_applies`): Disassemble as ARM/Thumb
 appear only for ARM raw images. Disabled items remain for commands that
 apply but are unavailable now.
 
+
+## Menus and keys (2026-12-01)
+
+An audit of every menu found context menus full of greyed-out items that
+could never apply where they opened, one action under several names, and
+important actions reachable from one place only. Changes:
+
+- **Only what applies.** The decompiler's menu shows Rename, Change type,
+  structure from uses, Split, Display as and Force field only on tokens they
+  concern; the listing's hides Follow target without a target, Go to
+  function start at the start, Undefine on undefined bytes, Restore
+  automatic analysis without a manual classification, references when
+  there are none, and Copy bytes or text when there is nothing to copy.
+  Back and Forward left the listing's menu (Alt+arrows, toolbar).
+- **One name each.** Change type… (Y; Binary Ninja's word) replaces Set
+  type and Retype; Override call signature… replaces Override call type
+  (stored as `annotation.call-signature.`); D is Define integer, which is
+  what it does; menubar labels take the ellipsis when they open a form;
+  View lists Inventory, Context and Decompiler without "Open".
+- **Reachable.** Edit signature… is a command (Analysis menu, listing
+  Function ▸, Inventory function rows) as well as the decompiler's; on a
+  call it edits the callee. Function commands are one group in Analysis.
+  Inventory function rows offer Edit function… and Delete function, data
+  rows Change type…. The decompiler's menu goes to (and shows references
+  to) what a Ctrl+click follows. Tab and F5 show and focus the decompiler;
+  Space switches Linear and Graph (View ▸ Graph view, checked).
+- **Keys shown.** Listing items that are commands carry their command, so
+  Enter, Alt+Home, X, P and F5 show beside them.
+- **Destructive.** Delete function and Delete type are red (`.danger()`,
+  new in GPUI Kit 0.12). The menubar and the decompiler's native menu
+  cannot be styled so.
+
+Verified in fakeland with `target/debug/kirin` (Rust 1.100.1) on the small
+C sample: each menu by token and row kind, the menubar, Space and Tab
+(`target/ui/menu-audit2/`).

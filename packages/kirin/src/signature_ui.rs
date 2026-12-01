@@ -1,5 +1,5 @@
-//! Retype a local, edit a function's signature and override one call's
-//! type: small forms over the decompiler, saved as project knowledge the
+//! Change a local's type, edit a function's signature and override one
+//! call's signature: small forms over the decompiler, saved as project knowledge the
 //! next decompile applies.
 use crate::{knowledge_ui, panel_hub};
 use gpui_kit::{
@@ -67,7 +67,7 @@ pub fn retype(
         .clone()
         .or_else(|| variable.ty.clone())
         .unwrap_or_default();
-    let title = format!("Retype {selector}");
+    let title = format!("Change type of {selector}");
     open(
         title,
         context,
@@ -121,9 +121,32 @@ pub fn edit_signature(
     );
 }
 
-/// Override the type of one call of the function at `function`: the
+/// Edit the signature of the function starting at `function`, from outside
+/// its decompile: the listing, the Inventory, a call in another function.
+/// The form starts from the prototype last decompiled this session, else
+/// `fallback` (a call's prototype).
+pub fn edit_function(
+    context: ProgramContext,
+    function: u64,
+    fallback: Option<String>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let knowledge = knowledge_ui::snapshot(&context.program.image, cx);
+    let name = kirin_application::symbols::name(&context.program, knowledge.as_deref(), function)
+        .map_or_else(|| format!("sub_{function:x}"), str::to_owned);
+    let current = panel_hub::hub(cx)
+        .read(cx)
+        .signatures
+        .get(&(context.program.image.clone(), function))
+        .cloned()
+        .or(fallback);
+    edit_signature(context, function, name, current, window, cx);
+}
+
+/// Override the signature of one call of the function at `function`: the
 /// prototype the decompiler reads that call with.
-pub fn override_call_type(
+pub fn override_call_signature(
     context: ProgramContext,
     function: u64,
     call: kirin_domain::decompiler::CallSite,
@@ -143,7 +166,7 @@ pub fn override_call_type(
         .unwrap_or("call")
         .to_owned();
     let saved = document
-        .call_type(&context.program.location(function), call.address)
+        .call_signature(&context.program.location(function), call.address)
         .map(|signature| {
             document.types(&context.program).declare(
                 &TypeExpr::Function(Box::new(signature)),
@@ -153,7 +176,7 @@ pub fn override_call_type(
         });
     let initial = saved.clone().unwrap_or(call.prototype);
     open(
-        format!("Override call type at 0x{:x}", call.address),
+        format!("Override call signature at 0x{:x}", call.address),
         context,
         document,
         Target::Call {
@@ -308,7 +331,7 @@ impl Form {
                 };
                 let (function, address) = (*function, *address);
                 Box::new(move || {
-                    document.edit_call_type(
+                    document.edit_call_signature(
                         document.revision(),
                         &program,
                         function,

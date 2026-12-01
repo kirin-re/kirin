@@ -1288,14 +1288,39 @@ ARM and Thumb stay distinguishable.
   directives; enumerations resolve at each decompile, so enum edits follow,
   and one that no longer names the value is a warning. Not yet in the
   listing's operands.
-- Override call type… (Binary Ninja's "Override Call Type", Ghidra's
-  "Override Signature"; the decompiler's context menu on any token of a
-  call expression, `Token::call`) opens the signature form
-  (`signature_ui::override_call_type`) starting from the prototype the
-  call is read with. Saved per function by call instruction
-  (`annotation.call-type.`, `knowledge/call_types.rs`, one undo step) and
-  sent as `callproto` directives with the annotated decompile only; Remove
-  override clears it. For calls through pointers and variadic calls.
+- Override call signature… (Ghidra's "Override Signature", Binary
+  Ninja's "Override Call Type"; the decompiler's context menu on any token
+  of a call expression, `Token::call`) opens the signature form
+  (`signature_ui::override_call_signature`) starting from the prototype
+  the call is read with. Saved per function by call instruction
+  (`annotation.call-signature.`, `knowledge/call_signatures.rs`, one undo
+  step) and sent as `callproto` directives with the annotated decompile
+  only; Remove override clears it. For calls through pointers and variadic
+  calls.
+- Menus offer only what applies where they open; an action that applies
+  but cannot run now is greyed out with its reason. The listing's context
+  menu: expand or collapse, where the item leads (Follow target, Go to
+  function start, Show references…, Decompile; references only when there
+  are any), copying, Rename and comment, classification (Disassemble,
+  Create function, Undefine and Restore automatic analysis only when they
+  apply, Define data ▸), then Function ▸ (Edit function…, Edit
+  signature…, Edit function comment…, Retry function decoding, Delete
+  function). Items that are commands carry `InvokeCommand`, so their keys
+  show; their click handlers still act on the clicked address. The
+  decompiler's menu likewise: Rename, Change type of…, structure from
+  uses, Split, Display as, Force field only on tokens they concern, then Go
+  to and Show references… for what a Ctrl+click follows, then Edit
+  signature… (on a call, the callee's: `EditSignature::function`) and
+  Override call signature…. Inventory rows (`location_menu`) add Edit
+  function…, Edit signature… and Delete function on functions, Change
+  type… on data. Delete items use the kit's `.danger()`; the menubar and the
+  decompiler's native menu cannot. One verb for setting a type everywhere:
+  Change type… (Y, Binary Ninja's word). Edit signature (`kirin.edit-signature`,
+  Analysis menu, `signature_ui::edit_function`) works from anywhere, starting
+  from the prototype last decompiled this session (`PanelHub::signatures`).
+  Tab and F5 (`kirin.decompiler`) show and focus a decompiler, opening one
+  only when the window has none; Space (`kirin.toggle-graph`, View ▸ Graph
+  view, checked while shown) switches Linear and Graph.
 - A saved signature (`annotation.signature`) reaches the function's
   callers too: `type_annotations` sends a `PrototypeAt` for every callee
   that has one (call targets, references and the token map's `callee`), over

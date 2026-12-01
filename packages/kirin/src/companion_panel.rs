@@ -1783,9 +1783,11 @@ fn types_menu(
             )
             .separator()
             .item(
-                PopupMenuItem::new(format!("Delete {kind}")).on_click(move |_, window, cx| {
-                    crate::types_ui::delete(context.clone(), type_id, window, cx)
-                }),
+                PopupMenuItem::new(format!("Delete {kind}"))
+                    .danger()
+                    .on_click(move |_, window, cx| {
+                        crate::types_ui::delete(context.clone(), type_id, window, cx)
+                    }),
             );
     }
     menu

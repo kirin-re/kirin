@@ -366,7 +366,7 @@ pub enum Annotation {
     },
     /// The prototype one call of the decompiled function is read with
     /// (Binary Ninja's "Override Call Type").
-    CallType {
+    CallSignature {
         address: u64,
         declaration: String,
     },

@@ -239,7 +239,7 @@ fn directive(annotation: &Annotation) -> Result<String> {
             Ok(format!("data 0x{address:x} {text}"))
         }
         Annotation::DisplayAs { constant, display } => Ok(constant.directive(display)),
-        Annotation::CallType {
+        Annotation::CallSignature {
             address,
             declaration: text,
         } => {

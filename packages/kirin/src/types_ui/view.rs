@@ -95,6 +95,7 @@ impl TypesWindow {
                     .separator()
                     .item(
                         PopupMenuItem::new(format!("Delete {kind}"))
+                            .danger()
                             .disabled(!ready)
                             .on_click(move |_, window, cx| {
                                 delete(delete_context.clone(), id, window, cx)
@@ -226,6 +227,7 @@ impl TypesWindow {
                 .separator()
                 .item(
                     PopupMenuItem::new(format!("Delete {kind}"))
+                        .danger()
                         .disabled(!ready)
                         .on_click(move |_, window, cx| {
                             delete(delete_context.clone(), id, window, cx)

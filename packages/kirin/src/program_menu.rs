@@ -13,7 +13,7 @@ pub fn build(
     window: &mut Window,
     cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
-    let Ok(Some((context, back, forward))) = view.update(cx, |panel, cx| {
+    let Ok(Some(context)) = view.update(cx, |panel, cx| {
         if !panel
             .view
             .program
@@ -24,12 +24,7 @@ pub fn build(
             return None;
         }
         window.focus(&panel.focus, cx);
-        let context = panel.context_at(address, cx);
-        Some((
-            context,
-            panel.view.navigation.can_go_back(),
-            panel.view.navigation.can_go_forward(),
-        ))
+        Some(panel.context_at(address, cx))
     }) else {
         return menu
             .item(PopupMenuItem::new("Unmapped address").disabled(true))
@@ -111,12 +106,16 @@ pub fn build(
     };
     let text_label = if is_range {
         if text.is_some() {
-            "Copy selected listing rows"
+            "Copy selected rows"
         } else {
-            "Copy listing (selection exceeds copy limit)"
+            "Copy selected rows (selection exceeds copy limit)"
         }
+    } else if instruction.is_some() {
+        "Copy instruction"
+    } else if text.is_some() {
+        "Copy data"
     } else {
-        "Copy instruction or data text"
+        ""
     };
     let padding = view
         .update(cx, |panel, _| panel.view.listing.padding_at(address))
@@ -172,83 +171,79 @@ pub fn build(
             )
             .separator();
     }
+    // Where the item leads. Each carries its command, so its key shows.
+    let command = |id: &str| Box::new(crate::commands::InvokeCommand { id: id.into() });
+    let mapped = |target: u64| program.regions.iter().any(|region| region.contains(target));
+    let mut leads = false;
     if targets.len() > 1 {
         let view = view.clone();
         menu = menu.item(
-            PopupMenuItem::new("Follow target…").on_click(move |_, window, cx| {
-                let _ = view.update(cx, |panel, cx| panel.follow_at(address, window, cx));
-            }),
-        );
-    }
-    for (label, destination) in [
-        (
-            target.map_or_else(
-                || "Follow target (no direct target)".into(),
-                |target| {
-                    if program.regions.iter().any(|region| region.contains(target)) {
-                        format!("Follow target → 0x{target:x}")
-                    } else {
-                        format!("Follow target → 0x{target:x} (unmapped)")
-                    }
-                },
-            ),
-            target.filter(|target| {
-                program
-                    .regions
-                    .iter()
-                    .any(|region| region.contains(*target))
-            }),
-        ),
-        (
-            "Go to function start".into(),
-            function_start.filter(|start| *start != address),
-        ),
-    ] {
-        if targets.len() > 1 && label.starts_with("Follow target") {
-            continue;
-        }
-        let view = view.clone();
-        menu = menu.item(
-            PopupMenuItem::new(label)
-                .disabled(destination.is_none())
+            PopupMenuItem::new("Follow target…")
+                .action(command("kirin.follow-target"))
                 .on_click(move |_, window, cx| {
-                    if let Some(destination) = destination {
-                        let _ = view.update(cx, |panel, cx| {
-                            panel.navigate(destination, cx);
-                            window.focus(&panel.focus, cx);
-                        });
-                    }
+                    let _ = view.update(cx, |panel, cx| panel.follow_at(address, window, cx));
                 }),
         );
-    }
-    let reference_view = view.clone();
-    menu = menu.item(
-        PopupMenuItem::new(format!(
-            "References ({} incoming, {} outgoing)",
-            context
-                .references
-                .incoming_item(&context.program, address)
-                .len(),
-            context.references.outgoing(address).len()
-        ))
-        .on_click(move |_, window, cx| {
-            let _ =
-                reference_view.update(cx, |panel, cx| panel.show_references(address, window, cx));
-        }),
-    );
-    menu = menu.separator();
-    for (label, backward, enabled) in [("Back", true, back), ("Forward", false, forward)] {
+        leads = true;
+    } else if let Some(target) = target {
         let view = view.clone();
-        menu = menu.item(PopupMenuItem::new(label).disabled(!enabled).on_click(
-            move |_, window, cx| {
-                let _ = view.update(cx, |panel, cx| {
-                    panel.history(backward, cx);
-                    window.focus(&panel.focus, cx);
-                });
-            },
-        ));
+        let label = if mapped(target) {
+            format!("Follow target → 0x{target:x}")
+        } else {
+            format!("Follow target → 0x{target:x} (unmapped)")
+        };
+        menu = menu.item(
+            PopupMenuItem::new(label)
+                .action(command("kirin.follow-target"))
+                .disabled(!mapped(target))
+                .on_click(move |_, window, cx| {
+                    let _ = view.update(cx, |panel, cx| {
+                        panel.navigate(target, cx);
+                        window.focus(&panel.focus, cx);
+                    });
+                }),
+        );
+        leads = true;
     }
-    menu = menu.separator();
+    if let Some(start) = function_start.filter(|start| *start != address) {
+        let view = view.clone();
+        menu = menu.item(
+            PopupMenuItem::new("Go to function start")
+                .action(command("kirin.function-start"))
+                .on_click(move |_, window, cx| {
+                    let _ = view.update(cx, |panel, cx| {
+                        panel.navigate(start, cx);
+                        window.focus(&panel.focus, cx);
+                    });
+                }),
+        );
+        leads = true;
+    }
+    let incoming = context
+        .references
+        .incoming_item(&context.program, address)
+        .len();
+    let outgoing = context.references.outgoing(address).len();
+    if incoming + outgoing > 0 {
+        let reference_view = view.clone();
+        menu = menu.item(
+            PopupMenuItem::new(format!("Show references… ({incoming} in, {outgoing} out)"))
+                .action(command("kirin.references"))
+                .on_click(move |_, window, cx| {
+                    let _ = reference_view
+                        .update(cx, |panel, cx| panel.show_references(address, window, cx));
+                }),
+        );
+        leads = true;
+    }
+    if function_start.is_some() {
+        // The decompiler shows the cursor's function, which this click set.
+        menu = menu.item(PopupMenuItem::new("Decompile").action(command("kirin.decompiler")));
+        leads = true;
+    }
+    if leads {
+        menu = menu.separator();
+    }
     let bytes_label = if byte_text.is_some() {
         if context.selection.is_range() {
             "Copy selected bytes"
@@ -258,13 +253,16 @@ pub fn build(
     } else if length > 65536 {
         "Copy bytes (selection exceeds 64 KiB)"
     } else {
-        "Copy bytes (unavailable)"
+        ""
     };
     for (label, value) in [
         ("Copy address", Some(format!("0x{address:x}"))),
         (bytes_label, byte_text),
         (text_label, text),
     ] {
+        if label.is_empty() {
+            continue;
+        }
         menu = menu.item(
             PopupMenuItem::new(label)
                 .disabled(value.is_none())
@@ -297,94 +295,17 @@ pub fn build(
             }),
         );
     }
-    // What concerns the function: its comment and extent, creating or
-    // deleting it, and decoding it again.
-    {
-        let source = view
-            .upgrade()
-            .and_then(|view| view.read(cx).source().cloned());
-        let starts_here =
-            function_start == Some(kirin_application::cursor::item_span(program, address).start);
-        let retry_reason = view
-            .upgrade()
-            .map(|panel| panel.read(cx).retry_decode_target(address, cx).err())
-            .unwrap_or(Some("Source view closed"));
-        let function_context = function_start.map(|start| {
-            let mut function_context = context.clone();
-            function_context.selection = kirin_domain::Selection::Object(program.location(start));
-            function_context
-        });
-        let (context, view) = (context.clone(), view.clone());
-        menu = menu.submenu("Function", window, cx, move |mut menu, _, _| {
-            let suffix = if ready {
-                ""
-            } else {
-                " (annotations unavailable)"
-            };
-            let command = |id: &str| Box::new(crate::commands::InvokeCommand { id: id.into() });
-            if let Some(function_context) = function_context.clone() {
-                let (edit, delete) = (context.clone(), context.clone());
-                let edit_source = source.clone();
-                menu = menu
-                    .item(
-                        PopupMenuItem::new(format!("Edit function comment…{suffix}"))
-                            .disabled(!ready)
-                            .on_click(move |_, window, cx| {
-                                knowledge_ui::open_editor(
-                                    function_context.clone(),
-                                    Property::FunctionComment,
-                                    window,
-                                    cx,
-                                )
-                            }),
-                    )
-                    .item(
-                        PopupMenuItem::new(format!("Edit function…{suffix}"))
-                            .action(command("kirin.edit-function"))
-                            .disabled(!ready)
-                            .on_click(move |_, window, cx| {
-                                crate::function_ui::open_edit(
-                                    edit.clone(),
-                                    edit_source.clone(),
-                                    window,
-                                    cx,
-                                )
-                            }),
-                    )
-                    .item(
-                        PopupMenuItem::new(format!("Delete function{suffix}"))
-                            .disabled(!ready)
-                            .on_click(move |_, window, cx| {
-                                crate::function_ui::delete(delete.clone(), window, cx)
-                            }),
-                    );
-            }
-            if !starts_here {
-                let (create, source) = (context.clone(), source.clone());
-                menu = menu.item(
-                    PopupMenuItem::new(format!("Create function here{suffix}"))
-                        .action(command("kirin.create-function"))
-                        .disabled(!ready)
-                        .on_click(move |_, window, cx| {
-                            crate::function_ui::create(create.clone(), source.clone(), window, cx)
-                        }),
-                );
-            }
-            let retry_view = view.clone();
-            menu.item(
-                // Unavailable is plain enough: greyed out, without a reason.
-                PopupMenuItem::new("Retry function decoding")
-                    .disabled(retry_reason.is_some())
-                    .on_click(move |_, window, cx| {
-                        let _ = retry_view
-                            .update(cx, |panel, cx| panel.retry_decoding(address, window, cx));
-                    }),
-            )
-        });
-    }
     let source = view
         .upgrade()
         .and_then(|view| view.read(cx).source().cloned());
+    let command = |id: &str| Box::new(crate::commands::InvokeCommand { id: id.into() });
+    let suffix = if ready {
+        ""
+    } else {
+        " (annotations unavailable)"
+    };
+    let starts_here =
+        function_start == Some(kirin_application::cursor::item_span(program, address).start);
     // Classification acts on the selection, or the item under the cursor.
     menu = menu.separator();
     let targets = crate::classification_form::target_ranges(&context, None).unwrap_or_default();
@@ -413,8 +334,9 @@ pub fn build(
         .is_some_and(|raw| raw.isa.is_some())
         && !selected;
     let mode_context = context.clone();
-    let unreadable = source.is_none();
-    for (label, kind, command, unavailable) in [
+    // Only what applies here: disassembling needs the source file, undefining
+    // something defined, restoring a manual classification.
+    for (label, kind, id, applies) in [
         (
             if selected {
                 "Disassemble selection"
@@ -423,7 +345,7 @@ pub fn build(
             },
             Some(Classification::Code),
             "kirin.disassemble",
-            source.is_none(),
+            source.is_some(),
         ),
         (
             if selected {
@@ -433,39 +355,52 @@ pub fn build(
             },
             Some(Classification::Undefined),
             "kirin.undefine",
-            !defined,
+            defined,
         ),
         (
             "Restore automatic analysis",
             None,
             "kirin.restore-classification",
-            !overridden,
+            overridden,
         ),
     ] {
-        let context = context.clone();
-        let source = source.clone();
-        menu = menu.item(
-            PopupMenuItem::new(label)
-                .action(Box::new(crate::commands::InvokeCommand {
-                    id: command.into(),
-                }))
-                .disabled(!ready || unavailable)
-                .on_click(move |_, window, cx| {
-                    crate::classification_form::apply_to_selection(
-                        context.clone(),
-                        kind,
-                        source.clone(),
-                        window,
-                        cx,
-                    );
-                }),
-        );
-        if modes && command == "kirin.disassemble" {
-            menu = seed_modes(menu, &mode_context, !ready || unreadable);
+        if applies {
+            let context = context.clone();
+            let source = source.clone();
+            menu = menu.item(
+                PopupMenuItem::new(format!("{label}{suffix}"))
+                    .action(command(id))
+                    .disabled(!ready)
+                    .on_click(move |_, window, cx| {
+                        crate::classification_form::apply_to_selection(
+                            context.clone(),
+                            kind,
+                            source.clone(),
+                            window,
+                            cx,
+                        );
+                    }),
+            );
+        }
+        if id == "kirin.disassemble" {
+            if modes && source.is_some() {
+                menu = seed_modes(menu, &mode_context, !ready);
+            }
+            if !starts_here {
+                let (create, source) = (context.clone(), source.clone());
+                menu = menu.item(
+                    PopupMenuItem::new(format!("Create function{suffix}"))
+                        .action(command("kirin.create-function"))
+                        .disabled(!ready)
+                        .on_click(move |_, window, cx| {
+                            crate::function_ui::create(create.clone(), source.clone(), window, cx)
+                        }),
+                );
+            }
         }
     }
     let define_context = context.clone();
-    menu.submenu(
+    let menu = menu.submenu(
         if ready {
             "Define data"
         } else {
@@ -526,7 +461,7 @@ pub fn build(
                         }),
                 )
                 .item(
-                    PopupMenuItem::new("Set type…")
+                    PopupMenuItem::new("Change type…")
                         .action(Box::new(crate::commands::InvokeCommand {
                             id: "kirin.define-data".into(),
                         }))
@@ -541,7 +476,127 @@ pub fn build(
                         }),
                 )
         },
+    );
+    function_menu(
+        view,
+        address,
+        function_start,
+        &context,
+        ready,
+        menu,
+        window,
+        cx,
     )
+}
+
+/// The Function submenu: what concerns the function at the cursor, and
+/// decoding it again. Absent outside functions, unless decoding can be
+/// retried there.
+#[allow(clippy::too_many_arguments)]
+fn function_menu(
+    view: &WeakEntity<ProgramPanel>,
+    address: u64,
+    function_start: Option<u64>,
+    context: &kirin_application::context::ProgramContext,
+    ready: bool,
+    menu: PopupMenu,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+    let source = view
+        .upgrade()
+        .and_then(|view| view.read(cx).source().cloned());
+    let retry = view
+        .upgrade()
+        .is_some_and(|panel| panel.read(cx).retry_decode_target(address, cx).is_ok());
+    if function_start.is_none() && !retry {
+        return menu;
+    }
+    let program = &context.program;
+    let function_context = function_start.map(|start| {
+        let mut function_context = context.clone();
+        function_context.selection = kirin_domain::Selection::Object(program.location(start));
+        function_context
+    });
+    let (context, view) = (context.clone(), view.clone());
+    menu.separator()
+        .submenu("Function", window, cx, move |mut menu, _, _| {
+            let suffix = if ready {
+                ""
+            } else {
+                " (annotations unavailable)"
+            };
+            let command = |id: &str| Box::new(crate::commands::InvokeCommand { id: id.into() });
+            if let (Some(function_context), Some(start)) =
+                (function_context.clone(), function_start)
+            {
+                let (edit, signature) = (context.clone(), context.clone());
+                let edit_source = source.clone();
+                menu = menu
+                    .item(
+                        PopupMenuItem::new(format!("Edit function…{suffix}"))
+                            .action(command("kirin.edit-function"))
+                            .disabled(!ready)
+                            .on_click(move |_, window, cx| {
+                                crate::function_ui::open_edit(
+                                    edit.clone(),
+                                    edit_source.clone(),
+                                    window,
+                                    cx,
+                                )
+                            }),
+                    )
+                    .item(
+                        PopupMenuItem::new(format!("Edit signature…{suffix}"))
+                            .action(command("kirin.edit-signature"))
+                            .disabled(!ready)
+                            .on_click(move |_, window, cx| {
+                                crate::signature_ui::edit_function(
+                                    signature.clone(),
+                                    start,
+                                    None,
+                                    window,
+                                    cx,
+                                )
+                            }),
+                    )
+                    .item(
+                        PopupMenuItem::new(format!("Edit function comment…{suffix}"))
+                            .action(command("kirin.edit-function-comment"))
+                            .disabled(!ready)
+                            .on_click(move |_, window, cx| {
+                                knowledge_ui::open_editor(
+                                    function_context.clone(),
+                                    Property::FunctionComment,
+                                    window,
+                                    cx,
+                                )
+                            }),
+                    );
+            }
+            if retry {
+                let retry_view = view.clone();
+                menu = menu.item(PopupMenuItem::new("Retry function decoding").on_click(
+                    move |_, window, cx| {
+                        let _ = retry_view
+                            .update(cx, |panel, cx| panel.retry_decoding(address, window, cx));
+                    },
+                ));
+            }
+            if function_start.is_some() {
+                let delete = context.clone();
+                menu = menu.separator().item(
+                    PopupMenuItem::new(format!("Delete function{suffix}"))
+                        .action(command("kirin.delete-function"))
+                        .danger()
+                        .disabled(!ready)
+                        .on_click(move |_, window, cx| {
+                            crate::function_ui::delete(delete.clone(), window, cx)
+                        }),
+                );
+            }
+            menu
+        })
 }
 
 /// Rename and comment for a field row of a typed item.

@@ -4,7 +4,7 @@ use kirin_project::{
     Assertion, AssertionKey, Change, ImageIdentity, Origin, Project, Store, Transaction,
 };
 use std::path::{Path, PathBuf};
-pub mod call_types;
+pub mod call_signatures;
 mod classification;
 pub mod constant_display;
 mod functions;

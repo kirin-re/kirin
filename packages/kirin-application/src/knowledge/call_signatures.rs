@@ -1,5 +1,5 @@
-//! Call types: the prototype one call is decompiled with (Binary Ninja's
-//! "Override Call Type", Ghidra's "Override Signature"), for an indirect
+//! Call signatures: the prototype one call is decompiled with (Ghidra's
+//! "Override Signature", Binary Ninja's "Override Call Type"), for an indirect
 //! call or a variadic one whose arguments differ from call to call. Kept
 //! per function, by the call instruction, and sent as `callproto`
 //! directives with every annotated decompile of the function.
@@ -7,7 +7,7 @@ use super::*;
 use kirin_domain::types::Signature;
 use serde::{Deserialize, Serialize};
 
-const PREFIX: &str = "annotation.call-type.";
+const PREFIX: &str = "annotation.call-signature.";
 
 #[derive(Serialize, Deserialize)]
 struct Record {
@@ -16,8 +16,8 @@ struct Record {
 }
 
 impl Knowledge {
-    /// The call types of the function at `function`, by call instruction.
-    pub fn call_types(&self, function: &Location) -> Vec<(u64, Signature)> {
+    /// The call signatures of the function at `function`, by call instruction.
+    pub fn call_signatures(&self, function: &Location) -> Vec<(u64, Signature)> {
         let mut types: Vec<(u64, Signature)> = self
             .project
             .assertions()
@@ -32,9 +32,9 @@ impl Knowledge {
         types
     }
 
-    /// The call type of the call at `address` in the function at `function`.
-    pub fn call_type(&self, function: &Location, address: u64) -> Option<Signature> {
-        self.call_types(function)
+    /// The call signature of the call at `address` in the function at `function`.
+    pub fn call_signature(&self, function: &Location, address: u64) -> Option<Signature> {
+        self.call_signatures(function)
             .into_iter()
             .find(|(at, _)| *at == address)
             .map(|(_, signature)| signature)
@@ -42,7 +42,7 @@ impl Knowledge {
 
     /// Decompile the call at `address` in the function at `function` with
     /// `signature`, or with `None` as the decompiler reads it. One undo step.
-    pub fn edit_call_type(
+    pub fn edit_call_signature(
         &self,
         expected_revision: u64,
         program: &Program,
@@ -75,9 +75,9 @@ impl Knowledge {
             return Ok(self.clone());
         }
         let label = if signature.is_some() {
-            "Override call type"
+            "Override call signature"
         } else {
-            "Clear call type override"
+            "Remove call signature override"
         };
         self.commit_changes(
             expected_revision,

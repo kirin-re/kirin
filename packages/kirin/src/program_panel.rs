@@ -826,7 +826,7 @@ impl ProgramPanel {
         panel_hub::notify_session(cx);
         cx.notify();
     }
-    fn change_presentation(&mut self, mode: Presentation, cx: &mut Context<Self>) {
+    pub(crate) fn change_presentation(&mut self, mode: Presentation, cx: &mut Context<Self>) {
         if self.view.navigation.current.presentation == mode {
             return;
         }
@@ -1219,18 +1219,42 @@ impl Render for ProgramPanel {
                     .segmented()
                     .flex_shrink_0()
                     .selected_index(usize::from(mode == Presentation::Graph))
-                    .child(Tab::new().label("Linear").aria_label("Linear assembly"))
+                    .child(
+                        Tab::new()
+                            .label("Linear")
+                            .aria_label("Linear assembly")
+                            .tooltip(|window, cx| {
+                                Tooltip::new("Show the linear listing")
+                                    .action(
+                                        &crate::commands::InvokeCommand {
+                                            id: "kirin.toggle-graph".into(),
+                                        },
+                                        None,
+                                    )
+                                    .build(window, cx)
+                            }),
+                    )
                     .child(
                         Tab::new()
                             .label("Graph")
                             .aria_label("Function control-flow graph")
                             .disabled(function.is_none_or(|f| f.blocks.is_empty()))
                             .tooltip(move |window, cx| {
-                                Tooltip::new(if function_available {
+                                let tooltip = Tooltip::new(if function_available {
                                     "Show this function’s control flow"
                                 } else {
                                     "No decoded control flow at this location"
-                                })
+                                });
+                                if function_available {
+                                    tooltip.action(
+                                        &crate::commands::InvokeCommand {
+                                            id: "kirin.toggle-graph".into(),
+                                        },
+                                        None,
+                                    )
+                                } else {
+                                    tooltip
+                                }
                                 .build(window, cx)
                             }),
                     )
