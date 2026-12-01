@@ -271,7 +271,7 @@ must not allow an older snapshot to overwrite a newer published revision.
 
 ## Analysis and performance
 
-Kuna is pinned to **1.1011-kirin.8**, bundled at `runtime/kuna/kuna`. Verify
+Kuna is pinned to **1.1011-kirin.9**, bundled at `runtime/kuna/kuna`. Verify
 compatibility rather than silently accepting a different executable.
 `KIRIN_KUNA` selects an explicit engine for tests. The bundled binary embeds
 processor specifications; `kuna specs` is not a language catalog.
@@ -280,7 +280,7 @@ That version is a private fork, `~/Projects/kuna` (GitHub
 `tropicaaal/kuna-kirin`, private; pushing to upstream is disabled there). It is
 upstream v1.1011 plus a short patch series on branch `kirin-server`; read its
 `kirin/README.md` before changing it. Every patch is opt-in, so default output
-stays upstream's. Today there are five:
+stays upstream's. Today there are six:
 
 - `--tokens` adds a verified token map to `decompile --json`. Field tokens name
   their owning type and offset.
@@ -312,6 +312,12 @@ stays upstream's. Today there are five:
   unnamed, unlocked, isolated Symbols before the first pass, so the request's
   `name` and `type` directives read the split output. The answer says per
   split whether its value ended up in a variable of its own.
+
+- Forcing a union field (PATCHLEVEL 9), Ghidra's "Force Union Field":
+  `--tokens` gives each field token of a union a `facet` (the reading
+  edge's data-flow hash and anchor, the union and its field names), and
+  `serve`'s `decompile` takes `facets` (edge plus field index), mapped as
+  `UnionFacetSymbol`s. The answer says per facet whether it held.
 
 (Branch `kirin`, PATCHLEVEL 2, holds the older grammar patch for
 `__attribute__((packed))`; the server replaced it.)
@@ -1248,6 +1254,14 @@ ARM and Thumb stay distinguishable.
   one part of the split variable that does not hold the token split). A
   split the engine does not apply is refused before saving; a saved one
   that stops applying is a decompiler warning. Undo is the way back.
+- Force *union* field (a submenu of the decompiler's context menu on a
+  union field token that carries a `Token::union_edge`: Automatic, then
+  each field, the printed one checked) saves the field per function and
+  edge (`annotation.union-field.`, `knowledge/union_fields.rs`,
+  `DecompileRequest::force_union_field`, one undo step); Automatic removes
+  it. Forced fields go with the annotated decompile only
+  (`prepare_annotations`), not the baseline. A field the engine refuses is
+  not saved; a saved one that stops applying is a decompiler warning.
 - A saved signature (`annotation.signature`) reaches the function's
   callers too: `type_annotations` sends a `PrototypeAt` for every callee
   that has one (call targets, references and the token map's `callee`), over

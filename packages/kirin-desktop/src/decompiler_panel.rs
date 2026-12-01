@@ -927,6 +927,12 @@ impl Render for DecompilerPanel {
                 },
             ))
             .capture_action(cx.listener(
+                |this, action: &identifier_menu::ForceUnionField, window, cx| {
+                    this.force_union_field(action, window, cx);
+                    cx.stop_propagation();
+                },
+            ))
+            .capture_action(cx.listener(
                 |this, action: &identifier_menu::SplitVariable, window, cx| {
                     this.split_variable(action, window, cx);
                     cx.stop_propagation();

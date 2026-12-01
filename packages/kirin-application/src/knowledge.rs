@@ -14,6 +14,7 @@ mod seeds;
 pub mod signatures;
 pub mod splits;
 pub mod types;
+pub mod union_fields;
 pub use classification::{Classification, ClassifiedRange};
 pub use functions::{FunctionEdit, apply as apply_function_edits};
 

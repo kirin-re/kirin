@@ -64,6 +64,28 @@ struct EngineToken {
     field: Option<i64>,
     global: Option<u64>,
     split: Option<EngineSplit>,
+    facet: Option<EngineFacet>,
+}
+
+/// A union field token's edge as the engine reports it.
+#[derive(Clone, Debug, Deserialize)]
+struct EngineFacet {
+    address: u64,
+    hash: String,
+    union: String,
+    fields: Vec<String>,
+}
+
+impl EngineFacet {
+    fn edge(&self) -> Option<kirin_domain::decompiler::UnionEdge> {
+        let digits = self.hash.strip_prefix("0x")?;
+        Some(kirin_domain::decompiler::UnionEdge {
+            address: self.address,
+            hash: u64::from_str_radix(digits, 16).ok()?,
+            union: self.union.clone(),
+            fields: self.fields.clone(),
+        })
+    }
 }
 
 /// A token's split as the engine reports it; the hash is hexadecimal text.
@@ -127,6 +149,7 @@ fn tokens(code: &str, tokens: Vec<EngineToken>) -> Vec<kirin_domain::decompiler:
             field: token.field,
             global: token.global,
             split: token.split.as_ref().and_then(EngineSplit::split),
+            union_edge: token.facet.as_ref().and_then(EngineFacet::edge),
         });
     }
     out
@@ -191,7 +214,9 @@ fn directive(annotation: &Annotation) -> Result<String> {
             declaration(text)?;
             Ok(format!("data 0x{address:x} {text}"))
         }
-        Annotation::Split(_) => Err(Error::Protocol("A split is not a directive".into())),
+        Annotation::Split(_) | Annotation::UnionField(_) => Err(Error::Protocol(
+            "Splits and union fields are not directives".into(),
+        )),
     }
 }
 
@@ -565,7 +590,16 @@ impl Kuna {
                 _ => None,
             })
             .collect();
-        let directed = |a: &&Annotation| !matches!(a, Annotation::Split(_));
+        // Forced union fields likewise (`facets`).
+        let facets: Vec<&kirin_domain::decompiler::UnionField> = annotations
+            .iter()
+            .filter_map(|a| match a {
+                Annotation::UnionField(field) => Some(field),
+                _ => None,
+            })
+            .collect();
+        let directed =
+            |a: &&Annotation| !matches!(a, Annotation::Split(_) | Annotation::UnionField(_));
         let mut ordered: Vec<&Annotation> = annotations
             .iter()
             .filter(directed)
@@ -604,6 +638,12 @@ impl Kuna {
                 "hash": format!("0x{:x}", s.hash),
                 "size": s.size,
             })).collect::<Vec<_>>(),
+            "facets": facets.iter().map(|f| serde_json::json!({
+                "address": f.address,
+                "hash": format!("0x{:x}", f.hash),
+                "union": f.union,
+                "field": f.field,
+            })).collect::<Vec<_>>(),
         });
         let reply = crate::server::decompile(&key, request, cancel, Duration::from_secs(120))?;
         let mut response: Response = serde_json::from_value(reply.document)?;
@@ -621,6 +661,17 @@ impl Kuna {
                 .map(|(split, _)| Rejection {
                     directive: split.directive(),
                     detail: "the variable could not be split there".into(),
+                }),
+        );
+        // A forced field whose edge is gone, or that the engine read otherwise.
+        rejected.extend(
+            facets
+                .iter()
+                .zip(&reply.facets)
+                .filter(|(_, applied)| !**applied)
+                .map(|(field, _)| Rejection {
+                    directive: field.directive(),
+                    detail: "the union field could not be forced there".into(),
                 }),
         );
         // An advisory retype whose local is gone is expected, not news.

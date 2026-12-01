@@ -107,6 +107,8 @@ pub(crate) struct Reply {
     pub refused: Vec<(String, String)>,
     /// Whether each of the request's splits separated its value.
     pub splits: Vec<bool>,
+    /// Whether each of the request's forced union fields held.
+    pub facets: Vec<bool>,
 }
 
 /// Recent replies, newest last. A reply depends only on the server's key and
@@ -144,15 +146,18 @@ pub(crate) fn decompile(
         .get("document")
         .cloned()
         .ok_or_else(|| Error::Protocol("Kuna server answered without a document".into()))?;
-    let splits = answer
-        .get("splits")
-        .and_then(Value::as_array)
-        .map(|splits| splits.iter().map(|s| s.as_bool() == Some(true)).collect())
-        .unwrap_or_default();
+    let outcomes = |key: &str| -> Vec<bool> {
+        answer
+            .get(key)
+            .and_then(Value::as_array)
+            .map(|all| all.iter().map(|s| s.as_bool() == Some(true)).collect())
+            .unwrap_or_default()
+    };
     let reply = Reply {
         document,
         refused,
-        splits,
+        splits: outcomes("splits"),
+        facets: outcomes("facets"),
     };
     // An engine error may be the moment's (memory, time), so it is asked again.
     if reply.document.get("error").is_none_or(Value::is_null) {

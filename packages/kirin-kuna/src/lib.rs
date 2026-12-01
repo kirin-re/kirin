@@ -34,7 +34,7 @@ use std::{
     time::Duration,
 };
 
-pub const TESTED_VERSION: &str = "1.1011-kirin.8";
+pub const TESTED_VERSION: &str = "1.1011-kirin.9";
 #[derive(Debug)]
 pub enum Error {
     Io(std::io::Error),

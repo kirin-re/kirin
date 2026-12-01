@@ -93,6 +93,9 @@ pub struct Token {
     /// apart, the split that separates its value.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub split: Option<Split>,
+    /// On a field token of a union, the edge whose field can be forced.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub union_edge: Option<UnionEdge>,
 }
 
 /// One value of a merged variable, which a split makes a variable of its
@@ -111,6 +114,51 @@ impl Split {
     /// How a split the engine did not apply is named among its rejections.
     pub fn directive(&self) -> String {
         format!("split at 0x{:x}", self.address)
+    }
+}
+
+/// Where code reads a union through one of its fields, which another field
+/// can replace (Ghidra's "Force Union Field"): the engine's data-flow hash of
+/// the op and slot that read it, the instruction the hash is anchored at, the
+/// union, and its fields' names in order.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct UnionEdge {
+    pub address: u64,
+    pub hash: u64,
+    pub union: String,
+    pub fields: Vec<String>,
+}
+
+impl UnionEdge {
+    /// This edge read through field `field` (an index into `fields`).
+    pub fn force(&self, field: usize) -> UnionField {
+        UnionField {
+            address: self.address,
+            hash: self.hash,
+            union: self.union.clone(),
+            field: field as u32,
+        }
+    }
+}
+
+/// A union field forced at an edge (see [`UnionEdge`]).
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct UnionField {
+    pub address: u64,
+    pub hash: u64,
+    pub union: String,
+    pub field: u32,
+}
+
+impl UnionField {
+    /// Whether this forces a field at `edge`.
+    pub fn at(&self, edge: &UnionEdge) -> bool {
+        self.address == edge.address && self.hash == edge.hash
+    }
+    /// How a forced field the engine did not apply is named among its
+    /// rejections.
+    pub fn directive(&self) -> String {
+        format!("union field of {} at 0x{:x}", self.union, self.address)
     }
 }
 
@@ -210,6 +258,8 @@ pub enum Annotation {
     },
     /// A value split out of its variable.
     Split(Split),
+    /// A union field forced where code reads the union.
+    UnionField(UnionField),
 }
 impl Annotation {
     /// Type knowledge the engine may decline without making the result wrong:
@@ -395,6 +445,7 @@ mod tests {
             field: None,
             global: None,
             split: None,
+            union_edge: None,
         };
         // `node *p; q` with tokens `node *`, `p`, `q`.
         let mut result: DecompilerOutput = serde_json::from_value(serde_json::json!({

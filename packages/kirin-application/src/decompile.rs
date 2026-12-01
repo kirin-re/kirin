@@ -131,6 +131,15 @@ pub struct LocalSplit<'a> {
     pub at: u64,
 }
 
+/// A union field to force where code reads the union, or `None` to let the
+/// decompiler choose (see [`DecompileRequest::force_union_field`]).
+pub struct UnionFieldEdit<'a> {
+    /// The baseline the panel shows; its function is the one edited.
+    pub baseline: &'a DecompilerOutput,
+    pub edge: &'a kirin_domain::decompiler::UnionEdge,
+    pub field: Option<usize>,
+}
+
 pub struct LocalCommentEdit<'a> {
     pub baseline: &'a DecompilerOutput,
     pub variable: &'a kirin_domain::decompiler::Variable,
@@ -662,6 +671,56 @@ impl DecompileRequest {
         let output = self.run_with_knowledge(source, program, function, Some(&saved))?;
         Ok((saved, output))
     }
+    /// Force a union field where code reads the union, as Ghidra's "Force
+    /// Union Field", or let the decompiler choose again. Refused, saving
+    /// nothing, when the engine cannot read the union through that field
+    /// there.
+    pub fn force_union_field(
+        &self,
+        source: &Path,
+        program: &Program,
+        knowledge: &crate::knowledge::Knowledge,
+        edit: UnionFieldEdit<'_>,
+    ) -> Result<(crate::knowledge::Knowledge, Decompilation), String> {
+        use kirin_domain::decompiler::Annotation;
+        let this = self.like(edit.baseline);
+        let location = &edit.baseline.function;
+        let function = location.virtual_address;
+        if edit
+            .field
+            .is_some_and(|field| field >= edit.edge.fields.len())
+        {
+            return Err("The union has no such field".into());
+        }
+        let forced = edit.field.map(|field| edit.edge.force(field));
+        if let Some(forced) = &forced {
+            let splits = knowledge.local_splits(location);
+            let baseline = this.run_split(source, program, function, &splits)?;
+            let (mut annotations, _) = prepare_annotations(program, knowledge, &baseline)?;
+            annotations
+                .retain(|a| !matches!(a, Annotation::UnionField(field) if field.at(edit.edge)));
+            annotations.push(Annotation::UnionField(forced.clone()));
+            let (types, _) = display_types(program, knowledge);
+            let display =
+                this.run_with_annotations(source, program, function, &types, &annotations)?;
+            let directive = forced.directive();
+            if display.rejected.iter().any(|r| r.directive == directive) {
+                return Err("The decompiler cannot read the union through that field here".into());
+            }
+            if self.cancellation.is_cancelled() {
+                return Err("Cancelled".into());
+            }
+        }
+        let saved = knowledge.force_union_field(
+            knowledge.revision(),
+            program,
+            location,
+            edit.edge,
+            forced,
+        )?;
+        let output = self.run_with_knowledge(source, program, function, Some(&saved))?;
+        Ok((saved, output))
+    }
     /// Resolve and render a local label before committing knowledge. Names never
     /// change the engine's variable inventory or naming policy.
     pub fn rename_local(
@@ -1118,6 +1177,12 @@ fn prepare_annotations(
             .local_splits(&baseline.function)
             .into_iter()
             .map(Annotation::Split),
+    );
+    annotations.extend(
+        knowledge
+            .union_fields(&baseline.function)
+            .into_iter()
+            .map(Annotation::UnionField),
     );
     Ok((annotations, warnings))
 }

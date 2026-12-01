@@ -29,6 +29,15 @@ pub(super) struct SplitVariable {
     generation: u64,
 }
 
+#[derive(Action, Clone, PartialEq, serde::Deserialize)]
+#[action(namespace = decompiler, no_json)]
+pub(super) struct ForceUnionField {
+    offset: usize,
+    generation: u64,
+    /// The field's index in the union; `None` lets the decompiler choose.
+    field: Option<usize>,
+}
+
 impl DecompilerPanel {
     /// The local printed at `offset`, as the unannotated result knows it.
     pub(super) fn local_at(
@@ -65,6 +74,98 @@ impl DecompilerPanel {
             .find(|token| token.range.contains(&offset) && token.split.is_some())?;
         let split = token.split?;
         Some((split, token.address.unwrap_or(split.address)))
+    }
+    /// The union edge of the field token at `offset`, and the field forced
+    /// there if any.
+    fn union_edge_at(
+        &self,
+        offset: usize,
+        cx: &App,
+    ) -> Option<(
+        kirin_domain::decompiler::UnionEdge,
+        Option<kirin_domain::decompiler::UnionField>,
+    )> {
+        if !self.can_edit_signature() || self.baseline.is_none() {
+            return None;
+        }
+        let result = self.result.as_ref()?;
+        let edge = result
+            .tokens
+            .iter()
+            .find(|token| token.range.contains(&offset))?
+            .union_edge
+            .clone()?;
+        let context = self.state.retained.as_ref()?;
+        let knowledge = crate::knowledge_ui::snapshot(&context.program.image, cx)?;
+        let forced = knowledge
+            .union_fields(&result.function)
+            .into_iter()
+            .find(|field| field.at(&edge));
+        Some((edge, forced))
+    }
+    pub(super) fn force_union_field(
+        &mut self,
+        action: &ForceUnionField,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if action.generation != self.generation {
+            return;
+        }
+        let (Some((edge, _)), Some(context), Some(baseline), Some(source)) = (
+            self.union_edge_at(action.offset, cx),
+            self.state.retained.clone(),
+            self.baseline.clone(),
+            self.source(cx),
+        ) else {
+            return;
+        };
+        let image = context.program.image.clone();
+        let Some(knowledge) = crate::knowledge_ui::snapshot(&image, cx) else {
+            return;
+        };
+        if !crate::knowledge_ui::ready(&image, cx) {
+            return;
+        }
+        let program = context.program.clone();
+        let request = DecompileRequest::default();
+        let field = action.field;
+        self.pending = Some(request.clone());
+        self.saving = true;
+        panel_hub::activity(self.id, Some("Forcing union field…".into()), cx);
+        let work = cx.background_executor().spawn(async move {
+            request
+                .force_union_field(
+                    &source,
+                    &program,
+                    &knowledge,
+                    kirin_application::decompile::UnionFieldEdit {
+                        baseline: &baseline,
+                        edge: &edge,
+                        field,
+                    },
+                )
+                .map(|(knowledge, _)| knowledge)
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = work.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.pending = None;
+                this.saving = false;
+                panel_hub::activity(this.id, None, cx);
+                if let Some(error) = crate::knowledge_ui::finish(&image, result, false, cx) {
+                    crate::alerts::toast(
+                        window,
+                        crate::alerts::Tone::Error,
+                        format!("Could not force the union field: {error}"),
+                        cx,
+                    );
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
     }
     pub(super) fn split_variable(
         &mut self,
@@ -275,6 +376,38 @@ impl DecompilerPanel {
                     generation: self.generation,
                 }),
             ),
+            None => menu,
+        };
+        let menu = match self.union_edge_at(offset, cx) {
+            Some((edge, forced)) => {
+                let action = |field| {
+                    Box::new(ForceUnionField {
+                        offset,
+                        generation: self.generation,
+                        field,
+                    })
+                };
+                // The field printed is the one checked: forced or chosen.
+                let printed = self
+                    .result
+                    .as_ref()
+                    .and_then(|result| {
+                        let token = result.tokens.iter().find(|t| t.range.contains(&offset))?;
+                        result.code.get(token.range.clone())
+                    })
+                    .unwrap_or_default();
+                let mut fields =
+                    NativeMenu::new().menu_with_check("Automatic", forced.is_none(), action(None));
+                fields = fields.separator();
+                for (index, name) in edge.fields.iter().enumerate() {
+                    let checked = match &forced {
+                        Some(forced) => forced.field as usize == index,
+                        None => name == printed,
+                    };
+                    fields = fields.menu_with_check(name.clone(), checked, action(Some(index)));
+                }
+                menu.submenu(format!("Force {} field", edge.union), fields)
+            }
             None => menu,
         };
         menu.menu_with_disabled(

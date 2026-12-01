@@ -93,8 +93,9 @@ impl Knowledge {
     /// The changes that rebind the function's local records from `before`
     /// to `after`. A record that resolves in `after` already stays; one that
     /// resolved in `before` moves to the variable of `after` with the same
-    /// identity apart from its printed name, else to the one part of its
-    /// variable that does not hold `at`. Records that would land on one
+    /// identity apart from its printed name, else to the part of its
+    /// variable that does not hold `at` and shares the most instructions
+    /// with it. Records that would land on one
     /// variable, or on none, stay as they are.
     fn carry_locals(
         &self,
@@ -135,18 +136,24 @@ impl Knowledge {
             if let [index] = same[..] {
                 return Some(index);
             }
-            let parts: Vec<usize> = (0..after.variables.len())
-                .filter(|&i| {
-                    let v = &after.variables[i];
-                    v.kind == old.kind
-                        && v.size == old.size
-                        && !v.addresses.is_empty()
-                        && !v.addresses.contains(&at)
-                        && v.addresses.iter().all(|a| old.addresses.contains(a))
-                })
-                .collect();
-            match parts[..] {
-                [index] => Some(index),
+            // The split variable's other part: of its kind and size, without
+            // `at`, sharing the most instructions with it. The merge pass may
+            // join that part to a neighbour's values, so it need not be a
+            // subset of the variable's.
+            let shared = |i: usize| {
+                let v = &after.variables[i];
+                if v.kind != old.kind || v.size != old.size || v.addresses.contains(&at) {
+                    return 0;
+                }
+                v.addresses
+                    .iter()
+                    .filter(|a| old.addresses.contains(a))
+                    .count()
+            };
+            let best = (0..after.variables.len()).map(shared).max().unwrap_or(0);
+            let mut parts = (0..after.variables.len()).filter(|&i| best > 0 && shared(i) == best);
+            match (parts.next(), parts.next()) {
+                (Some(index), None) => Some(index),
                 _ => None,
             }
         };
