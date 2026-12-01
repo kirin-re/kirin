@@ -271,16 +271,16 @@ must not allow an older snapshot to overwrite a newer published revision.
 
 ## Analysis and performance
 
-Kuna is pinned to **1.1007-kirin.7**, bundled at `runtime/kuna/kuna`. Verify
+Kuna is pinned to **1.1011-kirin.8**, bundled at `runtime/kuna/kuna`. Verify
 compatibility rather than silently accepting a different executable.
 `KIRIN_KUNA` selects an explicit engine for tests. The bundled binary embeds
 processor specifications; `kuna specs` is not a language catalog.
 
 That version is a private fork, `~/Projects/kuna` (GitHub
 `tropicaaal/kuna-kirin`, private; pushing to upstream is disabled there). It is
-upstream v1.1007 plus a short patch series on branch `kirin-server`; read its
+upstream v1.1011 plus a short patch series on branch `kirin-server`; read its
 `kirin/README.md` before changing it. Every patch is opt-in, so default output
-stays upstream's. Today there are four:
+stays upstream's. Today there are five:
 
 - `--tokens` adds a verified token map to `decompile --json`. Field tokens name
   their owning type and offset.
@@ -304,6 +304,14 @@ stays upstream's. Today there are four:
 - `raw-pcode --past-undecodable` (PATCHLEVEL 7) goes on past code units
   that do not lift, listing them as `skipped`, instead of stopping at the
   first; rows are still what the engine lifts at their own addresses.
+
+- Splitting a merged variable (PATCHLEVEL 8), Ghidra's "Split Out As New
+  Variable": `--tokens` gives each token of a variable whose values carry
+  more than one merge group a `split` (data-flow hash, its anchor address,
+  size; one per group), and `serve`'s `decompile` takes `splits`, mapped as
+  unnamed, unlocked, isolated Symbols before the first pass, so the request's
+  `name` and `type` directives read the split output. The answer says per
+  split whether its value ended up in a variable of its own.
 
 (Branch `kirin`, PATCHLEVEL 2, holds the older grammar patch for
 `__attribute__((packed))`; the server replaced it.)
@@ -1228,6 +1236,18 @@ ARM and Thumb stay distinguishable.
 - Decompiler member names of user structures are drafts
   (`decompile::members`, `DecompileRequest::rename_member`): saving renames the
   field through `edit_types`, one undo step.
+- Split out as new variable (the decompiler's context menu on a variable
+  token that carries a `Token::split`) saves the split per function
+  (`annotation.local-split.`, `knowledge/splits.rs`,
+  `DecompileRequest::split_local`, one undo step). Every decompile of the
+  function sends its splits, the baseline included (`run_split`), so local
+  records resolve against the split result and the new variable is named,
+  typed and commented like any local. Evidence includes printed names, so a
+  split carries the function's local names, types and comments over to the
+  split result (`carry_locals`: same identity apart from the name, else the
+  one part of the split variable that does not hold the token split). A
+  split the engine does not apply is refused before saving; a saved one
+  that stops applying is a decompiler warning. Undo is the way back.
 - A saved signature (`annotation.signature`) reaches the function's
   callers too: `type_annotations` sends a `PrototypeAt` for every callee
   that has one (call targets, references and the token map's `callee`), over

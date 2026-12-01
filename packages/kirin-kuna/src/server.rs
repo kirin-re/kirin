@@ -105,6 +105,8 @@ pub fn stop_images(images: &[String]) {
 pub(crate) struct Reply {
     pub document: Value,
     pub refused: Vec<(String, String)>,
+    /// Whether each of the request's splits separated its value.
+    pub splits: Vec<bool>,
 }
 
 /// Recent replies, newest last. A reply depends only on the server's key and
@@ -142,7 +144,16 @@ pub(crate) fn decompile(
         .get("document")
         .cloned()
         .ok_or_else(|| Error::Protocol("Kuna server answered without a document".into()))?;
-    let reply = Reply { document, refused };
+    let splits = answer
+        .get("splits")
+        .and_then(Value::as_array)
+        .map(|splits| splits.iter().map(|s| s.as_bool() == Some(true)).collect())
+        .unwrap_or_default();
+    let reply = Reply {
+        document,
+        refused,
+        splits,
+    };
     // An engine error may be the moment's (memory, time), so it is asked again.
     if reply.document.get("error").is_none_or(Value::is_null) {
         let mut replies = REPLIES.lock().unwrap();

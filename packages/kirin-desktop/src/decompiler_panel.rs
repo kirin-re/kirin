@@ -927,6 +927,12 @@ impl Render for DecompilerPanel {
                 },
             ))
             .capture_action(cx.listener(
+                |this, action: &identifier_menu::SplitVariable, window, cx| {
+                    this.split_variable(action, window, cx);
+                    cx.stop_propagation();
+                },
+            ))
+            .capture_action(cx.listener(
                 |this, action: &structure_from_uses::CreateStructure, window, cx| {
                     this.create_structure(action, window, cx);
                     cx.stop_propagation();

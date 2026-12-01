@@ -89,6 +89,29 @@ pub struct Token {
     /// The global data a variable token names.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub global: Option<u64>,
+    /// On a variable token whose variable merged values that could stand
+    /// apart, the split that separates its value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub split: Option<Split>,
+}
+
+/// One value of a merged variable, which a split makes a variable of its
+/// own (Ghidra's "Split Out As New Variable"): the engine's data-flow hash
+/// of the value, the instruction the hash is anchored at, and the value's
+/// size. Every token of the values that must stay together names the same
+/// split.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct Split {
+    pub address: u64,
+    pub hash: u64,
+    pub size: u32,
+}
+
+impl Split {
+    /// How a split the engine did not apply is named among its rejections.
+    pub fn directive(&self) -> String {
+        format!("split at 0x{:x}", self.address)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -185,6 +208,8 @@ pub enum Annotation {
         address: u64,
         declaration: String,
     },
+    /// A value split out of its variable.
+    Split(Split),
 }
 impl Annotation {
     /// Type knowledge the engine may decline without making the result wrong:
@@ -369,6 +394,7 @@ mod tests {
             ty: None,
             field: None,
             global: None,
+            split: None,
         };
         // `node *p; q` with tokens `node *`, `p`, `q`.
         let mut result: DecompilerOutput = serde_json::from_value(serde_json::json!({

@@ -22,6 +22,13 @@ pub(super) struct EditSignature {
     generation: u64,
 }
 
+#[derive(Action, Clone, PartialEq, serde::Deserialize)]
+#[action(namespace = decompiler, no_json)]
+pub(super) struct SplitVariable {
+    offset: usize,
+    generation: u64,
+}
+
 impl DecompilerPanel {
     /// The local printed at `offset`, as the unannotated result knows it.
     pub(super) fn local_at(
@@ -42,6 +49,85 @@ impl DecompilerPanel {
             field,
         )
         .ok()
+    }
+    /// The split of the value the variable token at `offset` prints, and
+    /// the instruction it stands for, when its variable merged values that
+    /// can stand apart.
+    fn split_at(&self, offset: usize) -> Option<(kirin_domain::decompiler::Split, u64)> {
+        if !self.can_edit_signature() || self.baseline.is_none() {
+            return None;
+        }
+        let token = self
+            .result
+            .as_ref()?
+            .tokens
+            .iter()
+            .find(|token| token.range.contains(&offset) && token.split.is_some())?;
+        let split = token.split?;
+        Some((split, token.address.unwrap_or(split.address)))
+    }
+    pub(super) fn split_variable(
+        &mut self,
+        action: &SplitVariable,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if action.generation != self.generation {
+            return;
+        }
+        let (Some((split, at)), Some(context), Some(baseline), Some(source)) = (
+            self.split_at(action.offset),
+            self.state.retained.clone(),
+            self.baseline.clone(),
+            self.source(cx),
+        ) else {
+            return;
+        };
+        let image = context.program.image.clone();
+        let Some(knowledge) = crate::knowledge_ui::snapshot(&image, cx) else {
+            return;
+        };
+        if !crate::knowledge_ui::ready(&image, cx) {
+            return;
+        }
+        let program = context.program.clone();
+        let request = DecompileRequest::default();
+        self.pending = Some(request.clone());
+        self.saving = true;
+        panel_hub::activity(self.id, Some("Splitting variable…".into()), cx);
+        let work = cx.background_executor().spawn(async move {
+            request
+                .split_local(
+                    &source,
+                    &program,
+                    &knowledge,
+                    kirin_application::decompile::LocalSplit {
+                        baseline: &baseline,
+                        split,
+                        at,
+                    },
+                )
+                .map(|(knowledge, _)| knowledge)
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = work.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.pending = None;
+                this.saving = false;
+                panel_hub::activity(this.id, None, cx);
+                if let Some(error) = crate::knowledge_ui::finish(&image, result, false, cx) {
+                    crate::alerts::toast(
+                        window,
+                        crate::alerts::Tone::Error,
+                        format!("Could not split the variable: {error}"),
+                        cx,
+                    );
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
     }
     fn can_edit_signature(&self) -> bool {
         self.editable()
@@ -192,6 +278,14 @@ impl DecompilerPanel {
             None => menu,
         };
         menu.menu_with_disabled(
+            "Split out as new variable",
+            self.split_at(offset).is_none(),
+            Box::new(SplitVariable {
+                offset,
+                generation: self.generation,
+            }),
+        )
+        .menu_with_disabled(
             "Edit signature…",
             !self.can_edit_signature(),
             Box::new(EditSignature {

@@ -63,6 +63,26 @@ struct EngineToken {
     ty: Option<String>,
     field: Option<i64>,
     global: Option<u64>,
+    split: Option<EngineSplit>,
+}
+
+/// A token's split as the engine reports it; the hash is hexadecimal text.
+#[derive(Clone, Debug, Deserialize)]
+struct EngineSplit {
+    address: u64,
+    hash: String,
+    size: u32,
+}
+
+impl EngineSplit {
+    fn split(&self) -> Option<kirin_domain::decompiler::Split> {
+        let digits = self.hash.strip_prefix("0x")?;
+        Some(kirin_domain::decompiler::Split {
+            address: self.address,
+            hash: u64::from_str_radix(digits, 16).ok()?,
+            size: self.size,
+        })
+    }
 }
 
 /// The tokens as byte ranges of `code`, or none at all unless every one reads
@@ -106,6 +126,7 @@ fn tokens(code: &str, tokens: Vec<EngineToken>) -> Vec<kirin_domain::decompiler:
             ty: token.ty,
             field: token.field,
             global: token.global,
+            split: token.split.as_ref().and_then(EngineSplit::split),
         });
     }
     out
@@ -170,6 +191,7 @@ fn directive(annotation: &Annotation) -> Result<String> {
             declaration(text)?;
             Ok(format!("data 0x{address:x} {text}"))
         }
+        Annotation::Split(_) => Err(Error::Protocol("A split is not a directive".into())),
     }
 }
 
@@ -535,10 +557,27 @@ impl Kuna {
                     | Annotation::GlobalType { .. }
             )
         };
-        let mut ordered: Vec<&Annotation> =
-            annotations.iter().filter(|a| program_scoped(a)).collect();
+        // Splits are sent apart from the directives (`kuna serve`'s `splits`).
+        let splits: Vec<kirin_domain::decompiler::Split> = annotations
+            .iter()
+            .filter_map(|a| match a {
+                Annotation::Split(split) => Some(*split),
+                _ => None,
+            })
+            .collect();
+        let directed = |a: &&Annotation| !matches!(a, Annotation::Split(_));
+        let mut ordered: Vec<&Annotation> = annotations
+            .iter()
+            .filter(directed)
+            .filter(|a| program_scoped(a))
+            .collect();
         let split = ordered.len();
-        ordered.extend(annotations.iter().filter(|a| !program_scoped(a)));
+        ordered.extend(
+            annotations
+                .iter()
+                .filter(directed)
+                .filter(|a| !program_scoped(a)),
+        );
         let directives = ordered
             .iter()
             .map(|annotation| directive(annotation).map(|text| text.replace("{function}", &target)))
@@ -560,6 +599,11 @@ impl Kuna {
             "program": directives[..split],
             "assertions": directives[split..],
             "language": language.map(|l| format!("{}-language", l.id())),
+            "splits": splits.iter().map(|s| serde_json::json!({
+                "address": s.address,
+                "hash": format!("0x{:x}", s.hash),
+                "size": s.size,
+            })).collect::<Vec<_>>(),
         });
         let reply = crate::server::decompile(&key, request, cancel, Duration::from_secs(120))?;
         let mut response: Response = serde_json::from_value(reply.document)?;
@@ -568,6 +612,17 @@ impl Kuna {
             return Err(Error::Engine(error));
         }
         let mut rejected = check_assertions(&directives, &soft, &response.assertions)?;
+        // A split whose value is gone, or that the engine merged back anyway.
+        rejected.extend(
+            splits
+                .iter()
+                .zip(&reply.splits)
+                .filter(|(_, applied)| !**applied)
+                .map(|(split, _)| Rejection {
+                    directive: split.directive(),
+                    detail: "the variable could not be split there".into(),
+                }),
+        );
         // An advisory retype whose local is gone is expected, not news.
         let advisory: Vec<&String> = ordered
             .iter()

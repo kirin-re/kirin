@@ -55,7 +55,7 @@ impl DecompilerPanel {
         matches!(def.kind, TypeKind::Struct { .. }).then(|| (id, def.name.clone()))
     }
 
-    fn source(&self, cx: &App) -> Option<std::path::PathBuf> {
+    pub(super) fn source(&self, cx: &App) -> Option<std::path::PathBuf> {
         let context = self.state.retained.as_ref()?;
         panel_hub::hub(cx)
             .read(cx)

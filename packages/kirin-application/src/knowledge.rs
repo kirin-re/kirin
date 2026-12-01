@@ -12,6 +12,7 @@ pub mod locals;
 mod memory;
 mod seeds;
 pub mod signatures;
+pub mod splits;
 pub mod types;
 pub use classification::{Classification, ClassifiedRange};
 pub use functions::{FunctionEdit, apply as apply_function_edits};

@@ -122,6 +122,15 @@ pub struct LocalRename<'a> {
     pub name: &'a str,
 }
 
+/// A value of a merged variable to split out (see [`DecompileRequest::split_local`]).
+pub struct LocalSplit<'a> {
+    /// The baseline the panel shows; its function is the one split.
+    pub baseline: &'a DecompilerOutput,
+    pub split: kirin_domain::decompiler::Split,
+    /// The instruction of the token split, which the new variable holds.
+    pub at: u64,
+}
+
 pub struct LocalCommentEdit<'a> {
     pub baseline: &'a DecompilerOutput,
     pub variable: &'a kirin_domain::decompiler::Variable,
@@ -283,7 +292,9 @@ impl DecompileRequest {
         edit: LocalCommentEdit<'_>,
     ) -> Result<(crate::knowledge::Knowledge, Decompilation), String> {
         let this = self.like(edit.baseline);
-        let baseline = this.run(source, program, edit.baseline.function.virtual_address)?;
+        let function = edit.baseline.function.virtual_address;
+        let splits = knowledge.local_splits(&program.location(function));
+        let baseline = this.run_split(source, program, function, &splits)?;
         let original = crate::knowledge::locals::evidence(edit.variable);
         if baseline
             .variables
@@ -615,6 +626,42 @@ impl DecompileRequest {
             });
         Ok((saved, output))
     }
+    /// Split a value out of its merged variable, as Ghidra's "Split Out As
+    /// New Variable": the value and the values that must stay with it become
+    /// a variable of their own. Refused, saving nothing, when the engine
+    /// cannot split it there. The function's local names, types and comments
+    /// follow their variables into the split result (one undo step).
+    pub fn split_local(
+        &self,
+        source: &Path,
+        program: &Program,
+        knowledge: &crate::knowledge::Knowledge,
+        edit: LocalSplit<'_>,
+    ) -> Result<(crate::knowledge::Knowledge, Decompilation), String> {
+        let this = self.like(edit.baseline);
+        let function = edit.baseline.function.virtual_address;
+        let mut splits = knowledge.local_splits(&edit.baseline.function);
+        let before = this.run_split(source, program, function, &splits)?;
+        splits.push(edit.split);
+        let after = this.run_split(source, program, function, &splits)?;
+        let directive = edit.split.directive();
+        if after.rejected.iter().any(|r| r.directive == directive) {
+            return Err("The decompiler cannot split this variable here".into());
+        }
+        if self.cancellation.is_cancelled() {
+            return Err("Split cancelled".into());
+        }
+        let saved = knowledge.split_local(
+            knowledge.revision(),
+            program,
+            &before,
+            &after,
+            edit.split,
+            edit.at,
+        )?;
+        let output = self.run_with_knowledge(source, program, function, Some(&saved))?;
+        Ok((saved, output))
+    }
     /// Resolve and render a local label before committing knowledge. Names never
     /// change the engine's variable inventory or naming policy.
     pub fn rename_local(
@@ -758,8 +805,25 @@ impl DecompileRequest {
         program: &Program,
         function: u64,
     ) -> Result<DecompilerOutput, String> {
+        self.run_split(source, program, function, &[])
+    }
+    /// The baseline with `splits`: what the engine makes of the function with
+    /// the debug info and the variables the user split out. Local records
+    /// resolve against it, so a split-off variable is a local like any other.
+    pub fn run_split(
+        &self,
+        source: &Path,
+        program: &Program,
+        function: u64,
+        splits: &[kirin_domain::decompiler::Split],
+    ) -> Result<DecompilerOutput, String> {
         // What the engine makes of the function with the debug info alone.
-        let (annotations, notes) = debug_baseline(program, function);
+        let (mut annotations, notes) = debug_baseline(program, function);
+        annotations.extend(
+            splits
+                .iter()
+                .map(|split| kirin_domain::decompiler::Annotation::Split(*split)),
+        );
         let types = if program.debug.from_kirin() {
             engine_types(program, &program.debug.types)
         } else {
@@ -867,7 +931,10 @@ impl DecompileRequest {
         let language = knowledge
             .and_then(|knowledge| knowledge.decompiler_language(&program.location(function)));
         let this = self.in_language(language);
-        let baseline = this.run(source, program, function)?;
+        let splits = knowledge
+            .map(|knowledge| knowledge.local_splits(&program.location(function)))
+            .unwrap_or_default();
+        let baseline = this.run_split(source, program, function, &splits)?;
         let Some(knowledge) = knowledge else {
             return Ok(Decompilation {
                 display: baseline.clone(),
@@ -1046,6 +1113,12 @@ fn prepare_annotations(
     let (types, notes) = type_annotations(program, knowledge, baseline);
     annotations.extend(types);
     warnings.extend(notes);
+    annotations.extend(
+        knowledge
+            .local_splits(&baseline.function)
+            .into_iter()
+            .map(Annotation::Split),
+    );
     Ok((annotations, warnings))
 }
 
