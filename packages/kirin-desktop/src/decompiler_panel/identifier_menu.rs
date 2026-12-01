@@ -38,6 +38,15 @@ pub(super) struct ForceUnionField {
     field: Option<usize>,
 }
 
+#[derive(Action, Clone, PartialEq, serde::Deserialize)]
+#[action(namespace = decompiler, no_json)]
+pub(super) struct DisplayConstant {
+    offset: usize,
+    generation: u64,
+    /// `None` prints the constant as the decompiler chooses.
+    display: Option<kirin_domain::decompiler::DisplayAs>,
+}
+
 impl DecompilerPanel {
     /// The local printed at `offset`, as the unannotated result knows it.
     pub(super) fn local_at(
@@ -158,6 +167,174 @@ impl DecompilerPanel {
                         window,
                         crate::alerts::Tone::Error,
                         format!("Could not force the union field: {error}"),
+                        cx,
+                    );
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+    /// The constant the token at `offset` prints, and how it was asked to
+    /// print if it was.
+    fn constant_at(
+        &self,
+        offset: usize,
+        cx: &App,
+    ) -> Option<(
+        kirin_domain::decompiler::Constant,
+        Option<kirin_domain::decompiler::DisplayAs>,
+    )> {
+        if !self.can_edit_signature() || self.baseline.is_none() {
+            return None;
+        }
+        let result = self.result.as_ref()?;
+        let constant = result
+            .tokens
+            .iter()
+            .find(|token| token.range.contains(&offset))?
+            .constant?;
+        let context = self.state.retained.as_ref()?;
+        let knowledge = crate::knowledge_ui::snapshot(&context.program.image, cx)?;
+        let display = knowledge
+            .constant_displays(&result.function)
+            .into_iter()
+            .find(|(c, _)| *c == constant)
+            .map(|(_, display)| display);
+        Some((constant, display))
+    }
+    /// The Display As submenu for the constant at `offset`.
+    fn display_menu(
+        &self,
+        offset: usize,
+        constant: kirin_domain::decompiler::Constant,
+        current: Option<kirin_domain::decompiler::DisplayAs>,
+        cx: &App,
+    ) -> NativeMenu {
+        use kirin_domain::decompiler::DisplayAs;
+        let action = |display| {
+            Box::new(DisplayConstant {
+                offset,
+                generation: self.generation,
+                display,
+            })
+        };
+        let mut menu = NativeMenu::new()
+            .menu_with_check("Default", current.is_none(), action(None))
+            .separator();
+        for (label, display) in [
+            ("Hexadecimal", DisplayAs::Hex),
+            ("Decimal", DisplayAs::Decimal),
+            ("Octal", DisplayAs::Octal),
+            ("Binary", DisplayAs::Binary),
+        ] {
+            menu = menu.menu_with_check(label, current == Some(display), action(Some(display)));
+        }
+        // Only where the output language has a valid literal for the value.
+        let language = self
+            .result
+            .as_ref()
+            .and_then(|result| kirin_domain::decompiler::OutputLanguage::parse(&result.language))
+            .unwrap_or(kirin_domain::decompiler::OutputLanguage::C);
+        let character = Some(DisplayAs::Character);
+        menu = if constant.has_character(language) || current == character {
+            menu.menu_with_check("Character", current == character, action(character))
+        } else {
+            menu.menu_with_disabled("Character", true, action(character))
+        };
+        // The enumerations with members for the value, by name.
+        let types = self
+            .state
+            .retained
+            .as_ref()
+            .and_then(|context| {
+                let knowledge = crate::knowledge_ui::snapshot(&context.program.image, cx)?;
+                Some(knowledge.types(&context.program))
+            })
+            .unwrap_or_default();
+        let mut enums: Vec<(String, DisplayAs)> = types
+            .iter()
+            .filter_map(|(id, def)| {
+                let names = types.enum_names(id, constant.value, constant.size)?;
+                let label = format!("{} ({})", def.name, names.replace('|', " | "));
+                Some((label, DisplayAs::Enumeration(id)))
+            })
+            .collect();
+        enums.sort_by_key(|(label, _)| label.to_lowercase());
+        let mut enumeration = NativeMenu::new();
+        if enums.is_empty() {
+            enumeration = enumeration.menu_with_disabled(
+                format!("No enumeration names 0x{:x}", constant.value),
+                true,
+                action(None),
+            );
+        }
+        for (label, display) in enums {
+            enumeration =
+                enumeration.menu_with_check(label, current == Some(display), action(Some(display)));
+        }
+        menu.separator().submenu("Enumeration", enumeration)
+    }
+    pub(super) fn display_constant(
+        &mut self,
+        action: &DisplayConstant,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if action.generation != self.generation {
+            return;
+        }
+        let (Some((constant, _)), Some(context), Some(baseline), Some(source)) = (
+            self.constant_at(action.offset, cx),
+            self.state.retained.clone(),
+            self.baseline.clone(),
+            self.source(cx),
+        ) else {
+            return;
+        };
+        let image = context.program.image.clone();
+        let Some(knowledge) = crate::knowledge_ui::snapshot(&image, cx) else {
+            return;
+        };
+        if !crate::knowledge_ui::ready(&image, cx) {
+            return;
+        }
+        let program = context.program.clone();
+        let request = DecompileRequest::default();
+        let display = action.display;
+        self.pending = Some(request.clone());
+        self.saving = true;
+        panel_hub::activity(
+            self.id,
+            Some("Changing how the constant displays…".into()),
+            cx,
+        );
+        let work = cx.background_executor().spawn(async move {
+            request
+                .display_constant(
+                    &source,
+                    &program,
+                    &knowledge,
+                    kirin_application::decompile::ConstantDisplayEdit {
+                        baseline: &baseline,
+                        constant,
+                        display,
+                    },
+                )
+                .map(|(knowledge, _)| knowledge)
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = work.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.pending = None;
+                this.saving = false;
+                panel_hub::activity(this.id, None, cx);
+                if let Some(error) = crate::knowledge_ui::finish(&image, result, false, cx) {
+                    crate::alerts::toast(
+                        window,
+                        crate::alerts::Tone::Error,
+                        format!("Could not change how the constant displays: {error}"),
                         cx,
                     );
                 }
@@ -375,6 +552,13 @@ impl DecompilerPanel {
                     offset,
                     generation: self.generation,
                 }),
+            ),
+            None => menu,
+        };
+        let menu = match self.constant_at(offset, cx) {
+            Some((constant, current)) => menu.submenu(
+                "Display As",
+                self.display_menu(offset, constant, current, cx),
             ),
             None => menu,
         };

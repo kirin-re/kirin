@@ -5,6 +5,7 @@ use kirin_project::{
 };
 use std::path::{Path, PathBuf};
 mod classification;
+pub mod constant_display;
 mod functions;
 mod language;
 pub mod local_comments;

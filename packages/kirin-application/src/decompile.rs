@@ -131,6 +131,15 @@ pub struct LocalSplit<'a> {
     pub at: u64,
 }
 
+/// How a constant prints, or `None` as the decompiler chooses (see
+/// [`DecompileRequest::display_constant`]).
+pub struct ConstantDisplayEdit<'a> {
+    /// The baseline the panel shows; its function is the one edited.
+    pub baseline: &'a DecompilerOutput,
+    pub constant: kirin_domain::decompiler::Constant,
+    pub display: Option<kirin_domain::decompiler::DisplayAs>,
+}
+
 /// A union field to force where code reads the union, or `None` to let the
 /// decompiler choose (see [`DecompileRequest::force_union_field`]).
 pub struct UnionFieldEdit<'a> {
@@ -721,6 +730,53 @@ impl DecompileRequest {
         let output = self.run_with_knowledge(source, program, function, Some(&saved))?;
         Ok((saved, output))
     }
+    /// Print a constant as the user asks (Binary Ninja's "Display As"), or
+    /// as the decompiler chooses. Refused, saving nothing, when the engine
+    /// cannot print it so, or an enumeration names no member for its value.
+    pub fn display_constant(
+        &self,
+        source: &Path,
+        program: &Program,
+        knowledge: &crate::knowledge::Knowledge,
+        edit: ConstantDisplayEdit<'_>,
+    ) -> Result<(crate::knowledge::Knowledge, Decompilation), String> {
+        use kirin_domain::decompiler::Annotation;
+        let this = self.like(edit.baseline);
+        let location = &edit.baseline.function;
+        let function = location.virtual_address;
+        let constant = edit.constant;
+        if let Some(display_as) = edit.display {
+            let display = display_as
+                .display(&knowledge.types(program), &constant)
+                .ok_or("The enumeration has no member for this value")?;
+            let splits = knowledge.local_splits(location);
+            let baseline = this.run_split(source, program, function, &splits)?;
+            let (mut annotations, _) = prepare_annotations(program, knowledge, &baseline)?;
+            annotations.retain(
+                |a| !matches!(a, Annotation::DisplayAs { constant: c, .. } if *c == constant),
+            );
+            let directive = constant.directive(&display);
+            annotations.push(Annotation::DisplayAs { constant, display });
+            let (types, _) = display_types(program, knowledge);
+            let display =
+                this.run_with_annotations(source, program, function, &types, &annotations)?;
+            if display.rejected.iter().any(|r| r.directive == directive) {
+                return Err("The decompiler cannot print this constant that way".into());
+            }
+            if self.cancellation.is_cancelled() {
+                return Err("Cancelled".into());
+            }
+        }
+        let saved = knowledge.display_constant(
+            knowledge.revision(),
+            program,
+            location,
+            constant,
+            edit.display,
+        )?;
+        let output = self.run_with_knowledge(source, program, function, Some(&saved))?;
+        Ok((saved, output))
+    }
     /// Resolve and render a local label before committing knowledge. Names never
     /// change the engine's variable inventory or naming policy.
     pub fn rename_local(
@@ -1184,6 +1240,19 @@ fn prepare_annotations(
             .into_iter()
             .map(Annotation::UnionField),
     );
+    let displays = knowledge.constant_displays(&baseline.function);
+    if !displays.is_empty() {
+        let types = knowledge.types(program);
+        for (constant, display) in displays {
+            match display.display(&types, &constant) {
+                Some(display) => annotations.push(Annotation::DisplayAs { constant, display }),
+                None => warnings.push(format!(
+                    "The constant 0x{:x} at 0x{:x} is shown as a number: its enumeration no longer names it.",
+                    constant.value, constant.address
+                )),
+            }
+        }
+    }
     Ok((annotations, warnings))
 }
 

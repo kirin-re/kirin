@@ -1551,6 +1551,39 @@ impl TypeTable {
             }
         }
     }
+    /// The names enum `id` gives a constant of `size` bytes holding
+    /// `value`, as an equate spells them: a member, members joined by `|`
+    /// (flags whose members cover every bit), or either after `~` when the
+    /// complement is what they name. `None` when no member names it exactly.
+    pub fn enum_names(&self, id: TypeId, value: u64, size: u32) -> Option<String> {
+        let Some(TypeKind::Enum { members, flags, .. }) = self.get(id).map(|d| &d.kind) else {
+            return None;
+        };
+        let mask = if size >= 8 {
+            u64::MAX
+        } else {
+            (1u64 << (8 * size.max(1))) - 1
+        };
+        let names = |value: u64| -> Option<String> {
+            if let Some(member) = members.iter().find(|m| m.value as u64 & mask == value) {
+                return Some(member.name.clone());
+            }
+            if !flags || value == 0 {
+                return None;
+            }
+            let mut rest = value;
+            let mut names = Vec::new();
+            for member in members {
+                let bits = member.value as u64 & mask;
+                if bits != 0 && rest & bits == bits {
+                    names.push(member.name.as_str());
+                    rest &= !bits;
+                }
+            }
+            (rest == 0 && !names.is_empty()).then(|| names.join("|"))
+        };
+        names(value & mask).or_else(|| names(!value & mask).map(|names| format!("~{names}")))
+    }
     /// A member name for `value`, or `A | B` for flags; `None` when nothing matches.
     pub fn enum_text(&self, id: TypeId, value: i64, flags: bool) -> Option<String> {
         let Some(TypeKind::Enum { members, .. }) = self.get(id).map(|d| &d.kind) else {

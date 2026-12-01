@@ -65,6 +65,27 @@ struct EngineToken {
     global: Option<u64>,
     split: Option<EngineSplit>,
     facet: Option<EngineFacet>,
+    constant: Option<EngineConstant>,
+}
+
+/// A constant token's constant as the engine reports it; the value is
+/// hexadecimal text.
+#[derive(Clone, Debug, Deserialize)]
+struct EngineConstant {
+    address: u64,
+    value: String,
+    size: u32,
+}
+
+impl EngineConstant {
+    fn constant(&self) -> Option<kirin_domain::decompiler::Constant> {
+        let digits = self.value.strip_prefix("0x")?;
+        Some(kirin_domain::decompiler::Constant {
+            address: self.address,
+            value: u64::from_str_radix(digits, 16).ok()?,
+            size: self.size,
+        })
+    }
 }
 
 /// A union field token's edge as the engine reports it.
@@ -150,6 +171,7 @@ fn tokens(code: &str, tokens: Vec<EngineToken>) -> Vec<kirin_domain::decompiler:
             global: token.global,
             split: token.split.as_ref().and_then(EngineSplit::split),
             union_edge: token.facet.as_ref().and_then(EngineFacet::edge),
+            constant: token.constant.as_ref().and_then(EngineConstant::constant),
         });
     }
     out
@@ -214,6 +236,7 @@ fn directive(annotation: &Annotation) -> Result<String> {
             declaration(text)?;
             Ok(format!("data 0x{address:x} {text}"))
         }
+        Annotation::DisplayAs { constant, display } => Ok(constant.directive(display)),
         Annotation::Split(_) | Annotation::UnionField(_) => Err(Error::Protocol(
             "Splits and union fields are not directives".into(),
         )),

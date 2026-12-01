@@ -271,7 +271,7 @@ must not allow an older snapshot to overwrite a newer published revision.
 
 ## Analysis and performance
 
-Kuna is pinned to **1.1011-kirin.9**, bundled at `runtime/kuna/kuna`. Verify
+Kuna is pinned to **1.1011-kirin.10**, bundled at `runtime/kuna/kuna`. Verify
 compatibility rather than silently accepting a different executable.
 `KIRIN_KUNA` selects an explicit engine for tests. The bundled binary embeds
 processor specifications; `kuna specs` is not a language catalog.
@@ -280,7 +280,7 @@ That version is a private fork, `~/Projects/kuna` (GitHub
 `tropicaaal/kuna-kirin`, private; pushing to upstream is disabled there). It is
 upstream v1.1011 plus a short patch series on branch `kirin-server`; read its
 `kirin/README.md` before changing it. Every patch is opt-in, so default output
-stays upstream's. Today there are six:
+stays upstream's. Today there are seven:
 
 - `--tokens` adds a verified token map to `decompile --json`. Field tokens name
   their owning type and offset.
@@ -318,6 +318,15 @@ stays upstream's. Today there are six:
   edge's data-flow hash and anchor, the union and its field names), and
   `serve`'s `decompile` takes `facets` (edge plus field index), mapped as
   `UnionFacetSymbol`s. The answer says per facet whether it held.
+
+- Constants (PATCHLEVEL 10): `--tokens` gives each integer constant token
+  a `constant` (reading instruction, value, size), the identity upstream's
+  `format <addr> <format> <value>` directive takes; its format word may be
+  `equate:NAMES` (`READ|WRITE`, `~EXEC`), which the C printer shows as those
+  names (Ghidra's `pushEquate`, unported upstream), with Rust's `!` and
+  Go's `^` for `~`; `char:ascii` prints an ASCII character literal valid
+  in the output language (C and Go `'A'`, Rust `b'A'` on one byte only).
+  Go's converted constants take the same path.
 
 (Branch `kirin`, PATCHLEVEL 2, holds the older grammar patch for
 `__attribute__((packed))`; the server replaced it.)
@@ -1262,6 +1271,18 @@ ARM and Thumb stay distinguishable.
   it. Forced fields go with the annotated decompile only
   (`prepare_annotations`), not the baseline. A field the engine refuses is
   not saved; a saved one that stops applying is a decompiler warning.
+- Display As (Binary Ninja's terms; the decompiler's context menu on a
+  token with a `Token::constant`): Default, Hexadecimal, Decimal, Octal,
+  Binary, Character (ASCII only, so the output stays valid source;
+  `Constant::has_character`, disabled otherwise: Rust's `b'A'` is a `u8`,
+  so only one-byte constants there), and Enumeration ▸ listing the enums with members for
+  the value (`TypeTable::enum_names`: a member, flags joined by `|` with
+  nothing left over, or either after `~`). Saved per function by constant
+  (`annotation.display-as.`, `knowledge/constant_display.rs`,
+  `DecompileRequest::display_constant`, one undo step) and sent as `format`
+  directives; enumerations resolve at each decompile, so enum edits follow,
+  and one that no longer names the value is a warning. Not yet in the
+  listing's operands.
 - A saved signature (`annotation.signature`) reaches the function's
   callers too: `type_annotations` sends a `PrototypeAt` for every callee
   that has one (call targets, references and the token map's `callee`), over

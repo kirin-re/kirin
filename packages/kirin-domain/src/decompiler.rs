@@ -96,6 +96,93 @@ pub struct Token {
     /// On a field token of a union, the edge whose field can be forced.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub union_edge: Option<UnionEdge>,
+    /// On a token printing an integer constant, the constant.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub constant: Option<Constant>,
+}
+
+/// An integer constant the code prints: the instruction that reads it, its
+/// value and its size in bytes, which name it for "Display As".
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct Constant {
+    pub address: u64,
+    pub value: u64,
+    pub size: u32,
+}
+
+impl Constant {
+    /// Whether `language` has a valid character literal for this constant,
+    /// as the engine prints one: printable ASCII or NUL, tab, line feed or
+    /// carriage return; in Rust only at one byte, where `b'A'` is a `u8`.
+    pub fn has_character(&self, language: OutputLanguage) -> bool {
+        let ascii = (0x20..0x7f).contains(&self.value) || matches!(self.value, 0 | 9 | 10 | 13);
+        ascii && (language != OutputLanguage::Rust || self.size == 1)
+    }
+    /// The `format` directive that prints this constant as `display`.
+    pub fn directive(&self, display: &Display) -> String {
+        format!(
+            "format 0x{:x} {} 0x{:x}",
+            self.address,
+            display.word(),
+            self.value
+        )
+    }
+}
+
+/// How the user asked a constant to print (Binary Ninja's "Display As"):
+/// a format, or an enumeration whose member names spell it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum DisplayAs {
+    Hex,
+    Decimal,
+    Octal,
+    Binary,
+    Character,
+    Enumeration(crate::types::TypeId),
+}
+
+impl DisplayAs {
+    /// What the engine prints for `constant` in `types`; `None` for an
+    /// enumeration that is gone or names no member for the value.
+    pub fn display(&self, types: &crate::types::TypeTable, constant: &Constant) -> Option<Display> {
+        Some(match self {
+            Self::Hex => Display::Hex,
+            Self::Decimal => Display::Decimal,
+            Self::Octal => Display::Octal,
+            Self::Binary => Display::Binary,
+            Self::Character => Display::Character,
+            Self::Enumeration(id) => {
+                Display::Names(types.enum_names(*id, constant.value, constant.size)?)
+            }
+        })
+    }
+}
+
+/// How a constant prints, as the engine is told.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Display {
+    Hex,
+    Decimal,
+    Octal,
+    Binary,
+    Character,
+    /// An equate's names: `A`, `A|B`, `~A` (see `TypeTable::enum_names`).
+    Names(String),
+}
+
+impl Display {
+    /// The `format` directive's word.
+    pub fn word(&self) -> String {
+        match self {
+            Self::Hex => "hex".into(),
+            Self::Decimal => "dec".into(),
+            Self::Octal => "oct".into(),
+            Self::Binary => "bin".into(),
+            // An ASCII literal valid in the output language (`'A'`, `b'A'`).
+            Self::Character => "char:ascii".into(),
+            Self::Names(names) => format!("equate:{names}"),
+        }
+    }
 }
 
 /// One value of a merged variable, which a split makes a variable of its
@@ -260,6 +347,11 @@ pub enum Annotation {
     Split(Split),
     /// A union field forced where code reads the union.
     UnionField(UnionField),
+    /// How a constant prints.
+    DisplayAs {
+        constant: Constant,
+        display: Display,
+    },
 }
 impl Annotation {
     /// Type knowledge the engine may decline without making the result wrong:
@@ -446,6 +538,7 @@ mod tests {
             global: None,
             split: None,
             union_edge: None,
+            constant: None,
         };
         // `node *p; q` with tokens `node *`, `p`, `q`.
         let mut result: DecompilerOutput = serde_json::from_value(serde_json::json!({
