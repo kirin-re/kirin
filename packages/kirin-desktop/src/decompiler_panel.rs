@@ -927,6 +927,12 @@ impl Render for DecompilerPanel {
                 },
             ))
             .capture_action(cx.listener(
+                |this, action: &identifier_menu::OverrideCallType, window, cx| {
+                    this.override_call_type(action, window, cx);
+                    cx.stop_propagation();
+                },
+            ))
+            .capture_action(cx.listener(
                 |this, action: &identifier_menu::DisplayConstant, window, cx| {
                     this.display_constant(action, window, cx);
                     cx.stop_propagation();

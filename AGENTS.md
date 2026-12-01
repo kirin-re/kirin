@@ -271,7 +271,7 @@ must not allow an older snapshot to overwrite a newer published revision.
 
 ## Analysis and performance
 
-Kuna is pinned to **1.1011-kirin.10**, bundled at `runtime/kuna/kuna`. Verify
+Kuna is pinned to **1.1011-kirin.11**, bundled at `runtime/kuna/kuna`. Verify
 compatibility rather than silently accepting a different executable.
 `KIRIN_KUNA` selects an explicit engine for tests. The bundled binary embeds
 processor specifications; `kuna specs` is not a language catalog.
@@ -280,7 +280,7 @@ That version is a private fork, `~/Projects/kuna` (GitHub
 `tropicaaal/kuna-kirin`, private; pushing to upstream is disabled there). It is
 upstream v1.1011 plus a short patch series on branch `kirin-server`; read its
 `kirin/README.md` before changing it. Every patch is opt-in, so default output
-stays upstream's. Today there are seven:
+stays upstream's. Today there are eight:
 
 - `--tokens` adds a verified token map to `decompile --json`. Field tokens name
   their owning type and offset.
@@ -327,6 +327,11 @@ stays upstream's. Today there are seven:
   Go's `^` for `~`; `char:ascii` prints an ASCII character literal valid
   in the output language (C and Go `'A'`, Rust `b'A'` on one byte only).
   Go's converted constants take the same path.
+
+- Call sites (PATCHLEVEL 11): `--tokens` gives every token of a call
+  expression a `call` (the call instruction, and the prototype it is read
+  with as C: a locked one as it is, else the call's own arguments and
+  result), which upstream's `callproto <addr> <decl>` directive overrides.
 
 (Branch `kirin`, PATCHLEVEL 2, holds the older grammar patch for
 `__attribute__((packed))`; the server replaced it.)
@@ -1283,6 +1288,14 @@ ARM and Thumb stay distinguishable.
   directives; enumerations resolve at each decompile, so enum edits follow,
   and one that no longer names the value is a warning. Not yet in the
   listing's operands.
+- Override call type… (Binary Ninja's "Override Call Type", Ghidra's
+  "Override Signature"; the decompiler's context menu on any token of a
+  call expression, `Token::call`) opens the signature form
+  (`signature_ui::override_call_type`) starting from the prototype the
+  call is read with. Saved per function by call instruction
+  (`annotation.call-type.`, `knowledge/call_types.rs`, one undo step) and
+  sent as `callproto` directives with the annotated decompile only; Remove
+  override clears it. For calls through pointers and variadic calls.
 - A saved signature (`annotation.signature`) reaches the function's
   callers too: `type_annotations` sends a `PrototypeAt` for every callee
   that has one (call targets, references and the token map's `callee`), over

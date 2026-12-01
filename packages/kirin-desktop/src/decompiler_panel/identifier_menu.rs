@@ -24,6 +24,13 @@ pub(super) struct EditSignature {
 
 #[derive(Action, Clone, PartialEq, serde::Deserialize)]
 #[action(namespace = decompiler, no_json)]
+pub(super) struct OverrideCallType {
+    offset: usize,
+    generation: u64,
+}
+
+#[derive(Action, Clone, PartialEq, serde::Deserialize)]
+#[action(namespace = decompiler, no_json)]
 pub(super) struct SplitVariable {
     offset: usize,
     generation: u64,
@@ -451,6 +458,36 @@ impl DecompilerPanel {
         crate::signature_ui::edit_signature(context, function, name, current, window, cx);
     }
 
+    /// The call whose expression holds the token at `offset`.
+    fn call_at(&self, offset: usize) -> Option<kirin_domain::decompiler::CallSite> {
+        let result = self.result.as_ref()?;
+        result
+            .tokens
+            .iter()
+            .find(|token| token.range.contains(&offset))?
+            .call
+            .clone()
+    }
+    pub(super) fn override_call_type(
+        &mut self,
+        action: &OverrideCallType,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if action.generation != self.generation || !self.can_edit_signature() {
+            return;
+        }
+        let (Some(call), Some(context), Some(result)) = (
+            self.call_at(action.offset),
+            self.state.retained.clone(),
+            self.result.as_ref(),
+        ) else {
+            return;
+        };
+        let function = result.function.virtual_address;
+        crate::signature_ui::override_call_type(context, function, call, window, cx);
+    }
+
     fn identifier_at(&self, offset: usize, cx: &App) -> Option<Range<usize>> {
         if !self.editable()
             || self.saving
@@ -557,7 +594,7 @@ impl DecompilerPanel {
         };
         let menu = match self.constant_at(offset, cx) {
             Some((constant, current)) => menu.submenu(
-                "Display As",
+                "Display as",
                 self.display_menu(offset, constant, current, cx),
             ),
             None => menu,
@@ -594,27 +631,39 @@ impl DecompilerPanel {
             }
             None => menu,
         };
-        menu.menu_with_disabled(
-            "Split out as new variable",
-            self.split_at(offset).is_none(),
-            Box::new(SplitVariable {
-                offset,
-                generation: self.generation,
-            }),
-        )
-        .menu_with_disabled(
-            "Edit signature…",
-            !self.can_edit_signature(),
-            Box::new(EditSignature {
-                generation: self.generation,
-            }),
-        )
-        .separator()
-        .menu_with_disabled("Cut", !editable || !selected, Box::new(input::Cut))
-        .menu_with_disabled("Copy", !selected, Box::new(input::Copy))
-        .menu_with_disabled("Paste", !editable, Box::new(input::Paste))
-        .separator()
-        .menu("Select all", Box::new(input::SelectAll))
+        let menu = menu
+            .menu_with_disabled(
+                "Split out as new variable",
+                self.split_at(offset).is_none(),
+                Box::new(SplitVariable {
+                    offset,
+                    generation: self.generation,
+                }),
+            )
+            .menu_with_disabled(
+                "Edit signature…",
+                !self.can_edit_signature(),
+                Box::new(EditSignature {
+                    generation: self.generation,
+                }),
+            );
+        let menu = match self.call_at(offset) {
+            Some(_) => menu.menu_with_disabled(
+                "Override call type…",
+                !self.can_edit_signature(),
+                Box::new(OverrideCallType {
+                    offset,
+                    generation: self.generation,
+                }),
+            ),
+            None => menu,
+        };
+        menu.separator()
+            .menu_with_disabled("Cut", !editable || !selected, Box::new(input::Cut))
+            .menu_with_disabled("Copy", !selected, Box::new(input::Copy))
+            .menu_with_disabled("Paste", !editable, Box::new(input::Paste))
+            .separator()
+            .menu("Select all", Box::new(input::SelectAll))
     }
 
     pub(super) fn rename_identifier(

@@ -66,6 +66,7 @@ struct EngineToken {
     split: Option<EngineSplit>,
     facet: Option<EngineFacet>,
     constant: Option<EngineConstant>,
+    call: Option<kirin_domain::decompiler::CallSite>,
 }
 
 /// A constant token's constant as the engine reports it; the value is
@@ -172,6 +173,7 @@ fn tokens(code: &str, tokens: Vec<EngineToken>) -> Vec<kirin_domain::decompiler:
             split: token.split.as_ref().and_then(EngineSplit::split),
             union_edge: token.facet.as_ref().and_then(EngineFacet::edge),
             constant: token.constant.as_ref().and_then(EngineConstant::constant),
+            call: token.call.clone(),
         });
     }
     out
@@ -237,6 +239,13 @@ fn directive(annotation: &Annotation) -> Result<String> {
             Ok(format!("data 0x{address:x} {text}"))
         }
         Annotation::DisplayAs { constant, display } => Ok(constant.directive(display)),
+        Annotation::CallType {
+            address,
+            declaration: text,
+        } => {
+            declaration(text)?;
+            Ok(format!("callproto 0x{address:x} {text}"))
+        }
         Annotation::Split(_) | Annotation::UnionField(_) => Err(Error::Protocol(
             "Splits and union fields are not directives".into(),
         )),

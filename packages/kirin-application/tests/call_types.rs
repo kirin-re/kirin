@@ -1,0 +1,123 @@
+//! Call types (Binary Ninja's "Override Call Type"): the prototype one call
+//! is decompiled with, here a variadic call whose format string the
+//! decompiler cannot see without it.
+#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use kirin_application::{decompile::DecompileRequest, knowledge::Knowledge, types::c};
+use kirin_domain::types::{Provenance, Signature, TypeKind};
+use kirin_kuna::{Cancellation, Kuna};
+use std::{path::PathBuf, process::Command};
+
+struct Fixture(PathBuf);
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn signature(
+    text: &str,
+    knowledge: &Knowledge,
+    program: &kirin_domain::program::Program,
+) -> Signature {
+    let parsed = c::parse(
+        &format!("{text};"),
+        &knowledge.types(program),
+        program.layout,
+        Provenance::User,
+    )
+    .unwrap_or_else(|e| panic!("{text}: {}", e.message));
+    parsed
+        .types
+        .into_iter()
+        .find_map(|(_, def)| match def.kind {
+            TypeKind::Function(signature) => Some(signature),
+            _ => None,
+        })
+        .unwrap()
+}
+
+#[test]
+#[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
+fn a_call_type_types_one_call() {
+    let fixture = Fixture(std::env::temp_dir().join(format!(
+        "kirin-call-types-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    )));
+    std::fs::create_dir(&fixture.0).unwrap();
+    let source = fixture.0.join("fixture.c");
+    let binary = fixture.0.join("fixture.so");
+    std::fs::write(
+        &source,
+        "extern int logf_(const char *fmt, ...);\n\
+         typedef long (*handler)(void *);\n\
+         long dispatch(handler *table, int i, void *arg) { return table[i](arg); }\n\
+         int report(int a, int b) { return logf_(\"x\", a, b); }\n",
+    )
+    .unwrap();
+    assert!(
+        Command::new("cc")
+            .args(["-O1", "-g", "-shared", "-fPIC", "-Wl,--build-id=none"])
+            .arg(&source)
+            .arg("-o")
+            .arg(&binary)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let program = Kuna::discover()
+        .analyze(&binary, &Cancellation::default())
+        .unwrap()
+        .program;
+    let start = |name: &str| {
+        program
+            .functions
+            .iter()
+            .find(|f| f.name == name)
+            .unwrap()
+            .start
+    };
+    let knowledge =
+        Knowledge::load_at(&program, Some(&binary), fixture.0.join("project.kirin")).unwrap();
+    let request = DecompileRequest::default();
+    let decompile = |knowledge: &Knowledge, name: &str| {
+        request
+            .run_with_knowledge(&binary, &program, start(name), Some(knowledge))
+            .unwrap()
+            .display
+    };
+    let before = decompile(&knowledge, "report");
+    let call = before
+        .tokens
+        .iter()
+        .find(|t| &before.code[t.range.clone()] == "logf_")
+        .and_then(|t| t.call.clone())
+        .unwrap_or_else(|| panic!("no call in {}", before.code));
+    // The form starts from the call as the decompiler reads it, which parses.
+    signature(&call.prototype, &knowledge, &program);
+    let indirect = decompile(&knowledge, "dispatch");
+    let pointer = indirect.tokens.iter().find_map(|t| t.call.clone()).unwrap();
+    signature(&pointer.prototype, &knowledge, &program);
+    // A variadic call type gives the format its type.
+    let typed = signature("int logf_(char *fmt, ...)", &knowledge, &program);
+    let knowledge = knowledge
+        .edit_call_type(
+            knowledge.revision(),
+            &program,
+            start("report"),
+            call.address,
+            Some(&typed),
+        )
+        .unwrap();
+    let after = decompile(&knowledge, "report");
+    assert!(after.code.contains("logf_(\"x\",a,b)"), "{}", after.code);
+    assert!(after.warnings.is_empty(), "{:?}", after.warnings);
+    let reported = after.tokens.iter().find_map(|t| t.call.clone()).unwrap();
+    assert_eq!(reported.prototype, "int logf_(char *fmt, ...)");
+    // Undo is the way back.
+    let undone = knowledge.undo(knowledge.revision()).unwrap();
+    assert!(!decompile(&undone, "report").code.contains("\"x\""));
+}

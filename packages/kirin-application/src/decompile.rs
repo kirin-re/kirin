@@ -1467,6 +1467,28 @@ fn type_annotations(
         });
         prototyped.insert(address);
     }
+    // Call types: the prototype one call is read with. The name in the
+    // declaration is not the engine's concern.
+    for (address, signature) in knowledge.call_types(&program.location(function)) {
+        let ty = kirin_domain::types::TypeExpr::Function(Box::new(signature));
+        let named = crate::knowledge::signatures::named_types(&ty);
+        if !types
+            .closure(&named)
+            .iter()
+            .chain(&named)
+            .all(|id| types.get(*id).is_some())
+        {
+            notes.push(format!(
+                "The call type at 0x{address:x} names a type that no longer exists; the call is decompiled without it."
+            ));
+            continue;
+        }
+        roots.extend(named);
+        annotations.push(Annotation::CallType {
+            address,
+            declaration: types.declare(&ty, "call", Spelling::Engine),
+        });
+    }
     // What the debug info says beneath it: the user's signatures and typed
     // globals take precedence.
     let debug = if program.debug.from_kirin() {

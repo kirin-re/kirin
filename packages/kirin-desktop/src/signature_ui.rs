@@ -1,5 +1,6 @@
-//! Retype a local and edit a function's signature: small forms over the
-//! decompiler, saved as project knowledge the next decompile applies.
+//! Retype a local, edit a function's signature and override one call's
+//! type: small forms over the decompiler, saved as project knowledge the
+//! next decompile applies.
 use crate::{knowledge_ui, panel_hub};
 use gpui_kit::{
     component::{
@@ -26,6 +27,11 @@ enum Target {
     },
     Signature {
         function: u64,
+    },
+    /// One call of `function`, at `address`.
+    Call {
+        function: u64,
+        address: u64,
     },
 }
 
@@ -109,6 +115,53 @@ pub fn edit_signature(
         Target::Signature { function },
         initial,
         "long name(struct Node *list, int count)",
+        saved.is_some(),
+        window,
+        cx,
+    );
+}
+
+/// Override the type of one call of the function at `function`: the
+/// prototype the decompiler reads that call with.
+pub fn override_call_type(
+    context: ProgramContext,
+    function: u64,
+    call: kirin_domain::decompiler::CallSite,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let Some(document) = knowledge_ui::snapshot(&context.program.image, cx) else {
+        return;
+    };
+    // The name the decompiler gives the call (its callee's), kept in the text.
+    let name = call
+        .prototype
+        .split('(')
+        .next()
+        .and_then(|head| head.rsplit([' ', '*']).next())
+        .filter(|name| !name.is_empty())
+        .unwrap_or("call")
+        .to_owned();
+    let saved = document
+        .call_type(&context.program.location(function), call.address)
+        .map(|signature| {
+            document.types(&context.program).declare(
+                &TypeExpr::Function(Box::new(signature)),
+                &name,
+                Spelling::C,
+            )
+        });
+    let initial = saved.clone().unwrap_or(call.prototype);
+    open(
+        format!("Override call type at 0x{:x}", call.address),
+        context,
+        document,
+        Target::Call {
+            function,
+            address: call.address,
+        },
+        initial,
+        "int printf(const char *format, int count)",
         saved.is_some(),
         window,
         cx,
@@ -244,6 +297,26 @@ impl Form {
                     )
                 })
             }
+            Target::Call { function, address } => {
+                let signature = if clear {
+                    None
+                } else {
+                    match parse_signature(&text, &types, layout) {
+                        Ok(signature) => Some(signature),
+                        Err(error) => return self.fail(error, cx),
+                    }
+                };
+                let (function, address) = (*function, *address);
+                Box::new(move || {
+                    document.edit_call_type(
+                        document.revision(),
+                        &program,
+                        function,
+                        address,
+                        signature.as_ref(),
+                    )
+                })
+            }
         };
         self.busy = true;
         self.error = None;
@@ -298,7 +371,6 @@ fn parse_signature(
 
 impl Form {
     fn buttons(&self, form: &Entity<Self>) -> AnyElement {
-        let local = matches!(self.target, Target::Local { .. });
         let (save, clear) = (form.clone(), form.clone());
         div()
             .flex()
@@ -307,10 +379,10 @@ impl Form {
                 row.child(
                     Button::new("signature-clear")
                         .ghost()
-                        .label(if local {
-                            "Use the decompiler's type"
-                        } else {
-                            "Use the decompiler's signature"
+                        .label(match self.target {
+                            Target::Local { .. } => "Use the decompiler's type",
+                            Target::Signature { .. } => "Use the decompiler's signature",
+                            Target::Call { .. } => "Remove override",
                         })
                         .disabled(self.busy)
                         .on_click(move |_, window, cx| {
@@ -354,10 +426,10 @@ impl Render for Form {
                         div()
                             .text_xs()
                             .text_color(cx.theme().muted_foreground)
-                            .child(if local {
-                                "Built-in names (u32, char *) or your types (struct Node *). The decompiler applies it on its next run."
-                            } else {
-                                "Parameter names and types replace the decompiler's. Your types can be used by name."
+                            .child(match self.target {
+                                Target::Local { .. } => "Built-in names (u32, char *) or your types (struct Node *). The decompiler applies it on its next run.",
+                                Target::Signature { .. } => "Parameter names and types replace the decompiler's. Your types can be used by name.",
+                                Target::Call { .. } => "This call alone is read with these arguments and result, as for a call through a pointer or with variable arguments. The function's name is not used.",
                             }),
                     ),
             )

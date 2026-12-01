@@ -99,6 +99,18 @@ pub struct Token {
     /// On a token printing an integer constant, the constant.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub constant: Option<Constant>,
+    /// On every token of a call expression, the call.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call: Option<CallSite>,
+}
+
+/// A call the code makes: its instruction and the prototype the decompiler
+/// reads it with, as C (the callee's, an override, or else the call's own
+/// arguments and result).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CallSite {
+    pub address: u64,
+    pub prototype: String,
 }
 
 /// An integer constant the code prints: the instruction that reads it, its
@@ -352,6 +364,12 @@ pub enum Annotation {
         constant: Constant,
         display: Display,
     },
+    /// The prototype one call of the decompiled function is read with
+    /// (Binary Ninja's "Override Call Type").
+    CallType {
+        address: u64,
+        declaration: String,
+    },
 }
 impl Annotation {
     /// Type knowledge the engine may decline without making the result wrong:
@@ -539,6 +557,7 @@ mod tests {
             split: None,
             union_edge: None,
             constant: None,
+            call: None,
         };
         // `node *p; q` with tokens `node *`, `p`, `q`.
         let mut result: DecompilerOutput = serde_json::from_value(serde_json::json!({
