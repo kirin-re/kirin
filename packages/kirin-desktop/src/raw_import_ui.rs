@@ -11,7 +11,10 @@ use gpui_kit::component::{
     tab::{Tab, TabBar},
 };
 use kirin_application::memory_layout::{Backing, Block, Layout};
-use kirin_domain::raw_image::{RawImage, RawRegion, TARGETS, instruction_sets};
+use kirin_domain::{
+    load_address_guess::{Evidence, LoadAddressGuess},
+    raw_image::{RawImage, RawRegion, TARGETS, instruction_sets},
+};
 
 /// The import wizard's steps.
 const PROCESSOR: usize = 0;
@@ -104,6 +107,8 @@ impl Workspace {
             workspace,
             step: 0,
             regions: None,
+            guess: None,
+            guessing: None,
             others: Vec::new(),
             error: None,
         });
@@ -162,6 +167,11 @@ struct ImportWizard {
     step: usize,
     /// The memory map draft, once the step was reached.
     regions: Option<(Entity<RegionEditor>, Subscription)>,
+    /// The load address guessed for a processor (by catalog index), if one
+    /// stands out.
+    guess: Option<(usize, Option<LoadAddressGuess>)>,
+    /// The guess being made, for that processor.
+    guessing: Option<(usize, Task<()>)>,
     /// Other files regions read, with their lengths. Registered by identity,
     /// and embedded in the project the import creates.
     others: Vec<(FileChoice, u64)>,
@@ -394,6 +404,108 @@ impl ImportWizard {
         self.error = None;
         self.focus.focus(window, cx);
         self.prepare_regions(window, cx);
+        self.start_guess(window, cx);
+        cx.notify();
+    }
+    /// Guesses where the file is loaded for the chosen processor, on a
+    /// worker, once per processor. A guess fills in the map's start while
+    /// the map is still the file at zero with its start untouched.
+    fn start_guess(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let target = self.target;
+        if self.guess.as_ref().is_some_and(|(t, _)| *t == target)
+            || self.guessing.as_ref().is_some_and(|(t, _)| *t == target)
+        {
+            return;
+        }
+        let path = self.path.clone();
+        let id = TARGETS[target].1;
+        let work = cx.background_executor().spawn(async move {
+            use std::io::Read;
+            let mut bytes = Vec::new();
+            std::fs::File::open(&path)
+                .ok()?
+                .take(kirin_domain::load_address_guess::READ_LIMIT as u64)
+                .read_to_end(&mut bytes)
+                .ok()?;
+            kirin_domain::load_address_guess::guess(&bytes, id)
+        });
+        let task = cx.spawn_in(window, async move |this, cx| {
+            let found = work.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.guessing = None;
+                this.guess = Some((target, found));
+                if let Some(found) = found
+                    && this.target == target
+                    && this.untouched(cx)
+                    && let Some((editor, _)) = &this.regions
+                {
+                    editor.update(cx, |editor, cx| {
+                        editor.propose_start(found.address, false, window, cx)
+                    });
+                }
+                cx.notify();
+            });
+        });
+        self.guessing = Some((target, task));
+    }
+    /// The map is still the one it opened with: the whole file at zero.
+    fn untouched(&self, cx: &App) -> bool {
+        self.regions.as_ref().is_some_and(|(editor, _)| {
+            matches!(
+                editor.read(cx).layout().blocks.as_slice(),
+                [Block {
+                    start: 0,
+                    backing: Backing::File {
+                        source: None,
+                        offset: 0,
+                        ..
+                    },
+                    ..
+                }]
+            )
+        })
+    }
+    /// Whether every region from the imported file is where `address`
+    /// places it.
+    fn placed_at(&self, address: u64, cx: &App) -> bool {
+        self.regions.as_ref().is_some_and(|(editor, _)| {
+            editor
+                .read(cx)
+                .layout()
+                .blocks
+                .iter()
+                .all(|block| match block.backing {
+                    Backing::File {
+                        source: None,
+                        offset,
+                        ..
+                    } => address.checked_add(offset) == Some(block.start),
+                    _ => true,
+                })
+        })
+    }
+    /// Loads the file at `address`: each region from it moves to where
+    /// `address` puts its offset.
+    fn use_guess(&mut self, address: u64, cx: &mut Context<Self>) {
+        let Some((editor, _)) = &self.regions else {
+            return;
+        };
+        editor.update(cx, |editor, cx| {
+            let mut layout = (**editor.layout()).clone();
+            for block in &mut layout.blocks {
+                if let Backing::File {
+                    source: None,
+                    offset,
+                    ..
+                } = block.backing
+                    && let Some(start) = address.checked_add(offset)
+                {
+                    block.start = start;
+                }
+            }
+            editor.set_layout(layout, cx);
+        });
+        self.error = None;
         cx.notify();
     }
     fn editing(&self, cx: &App) -> bool {
@@ -506,6 +618,46 @@ impl ImportWizard {
             )
             .into_any_element()
     }
+    /// The guessed load address, as a banner with a button to use it;
+    /// nothing while guessing or when no address stands out.
+    fn render_guess(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let found = self
+            .guess
+            .as_ref()
+            .filter(|(target, _)| *target == self.target)
+            .and_then(|(_, found)| *found)?;
+        let evidence = match found.evidence {
+            Evidence::Calls => format!("{} calls there land just after a return.", found.matches),
+            Evidence::Strings => format!(
+                "{} pointers there lead to the start of a string.",
+                found.matches
+            ),
+            Evidence::VectorTable { handlers } => format!(
+                "{} of {handlers} vector table handlers start with an instruction there.",
+                found.matches
+            ),
+        };
+        let address = found.address;
+        Some(
+            crate::alerts::strip(
+                crate::alerts::Tone::Info,
+                Some(format!("Likely loaded at 0x{address:x}").into()),
+                evidence,
+                crate::alerts::Density::Compact,
+                cx,
+            )
+            // While a region is open, its own fields hold the change.
+            .when(!self.editing(cx) && !self.placed_at(address, cx), |strip| {
+                strip.child(
+                    Button::new("raw-import-use-guess")
+                        .xsmall()
+                        .outline()
+                        .label("Use")
+                        .on_click(cx.listener(move |this, _, _, cx| this.use_guess(address, cx))),
+                )
+            }),
+        )
+    }
     fn render_steps(&self, cx: &App) -> Div {
         let mut row = div().flex().items_center().gap_2();
         for (index, label) in STEPS.into_iter().enumerate() {
@@ -553,7 +705,7 @@ impl ImportWizard {
     }
 }
 impl Render for ImportWizard {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let hint = |text: &str, cx: &App| {
             div()
                 .text_xs()
@@ -606,21 +758,30 @@ impl Render for ImportWizard {
                     ))
                 }),
             _ => div()
+                .size_full()
                 .flex()
                 .flex_col()
                 .gap_2()
                 .child(hint(
-                    "Set where the file is loaded. Split it into named regions, add RAM, or leave parts unmapped. You can change them later from the Inventory.",
+                    "Configure the memory layout of your binary here.",
                     cx,
                 ))
                 .child(
                     div()
-                        .h(px(400.))
+                        .flex_1()
+                        .min_h_0()
+                        .flex()
+                        .flex_col()
                         .border_1()
                         .border_color(cx.theme().border)
                         .rounded(cx.theme().radius)
                         .overflow_hidden()
-                        .children(self.regions.as_ref().map(|(editor, _)| editor.clone())),
+                        .children(self.render_guess(cx))
+                        .child(
+                            div().flex_1().min_h_0().children(
+                                self.regions.as_ref().map(|(editor, _)| editor.clone()),
+                            ),
+                        ),
                 ),
         };
         let editing = self.step == MEMORY && self.editing(cx);
@@ -635,7 +796,7 @@ impl Render for ImportWizard {
                     .text_color(cx.theme().muted_foreground)
                     .child(if self.step == PROCESSOR && self.detected {
                         format!(
-                            "{} bytes with no executable header. Choose how to load them.",
+                            "{} bytes with no executable header. Select the architecture of your binary.",
                             self.length
                         )
                     } else if self.step == PROCESSOR {
@@ -647,8 +808,15 @@ impl Render for ImportWizard {
                     }),
             )
             .child(self.render_steps(cx))
-            // One height for every step, so the buttons stay put.
-            .child(div().h(px(440.)).child(content))
+            // One height for every step, so the buttons stay put: tall
+            // enough for a region's whole form, banner included, where the
+            // window has room (the dialog's title, steps and buttons take
+            // about 300 pixels more); the form scrolls in smaller windows.
+            .child(
+                div()
+                    .h((window.viewport_size().height - px(300.)).clamp(px(440.), px(648.)))
+                    .child(content),
+            )
             .children(
                 self.error
                     .clone()

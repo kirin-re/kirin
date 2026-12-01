@@ -181,6 +181,38 @@ impl RegionEditor {
             });
         }
     }
+    /// Writes `start` into the open region page's start field, selected, if
+    /// it still holds the region's own start (`force` writes it anyway).
+    /// Answers whether it did.
+    pub fn propose_start(
+        &mut self,
+        start: u64,
+        force: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(form) = &self.form else {
+            return false;
+        };
+        let Some(block) = form.index.and_then(|i| self.layout.blocks.get(i)) else {
+            return false;
+        };
+        let field = form.fields[2].clone();
+        if form.page != Page::Edit
+            || (!force && parse_hex(&field.read(cx).value()) != Some(block.start))
+        {
+            return false;
+        }
+        let focused = field.read(cx).focus_handle(cx).is_focused(window);
+        field.update(cx, |input, cx| {
+            input.set_value(format!("{start:x}"), window, cx);
+            if focused {
+                input.select_all(window, cx);
+            }
+        });
+        cx.notify();
+        true
+    }
     /// How many bytes the form's region reads from its file by default: its
     /// length, or what the file holds past the offset when that is less.
     fn file_fill(&self, form: &Form, cx: &App) -> Option<u64> {

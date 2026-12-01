@@ -607,6 +607,36 @@ past its offset when less (`FileChoice::length`), and follows length,
 offset, file and backing until the user types their own value. The entry
 point is not part of the import: see the Analysis dialog above.
 
+The memory step guesses the load address on a worker
+(`kirin_domain::load_address_guess`, best effort, first 64 MiB): on 32-
+and 64-bit targets, the 0x100-aligned base where the most pointer-sized
+words point at string starts; on 8-bit targets with absolute calls (8051,
+6502, Z80/8085, 6809, 6805/HC08, HC12, MSP430), the base where the most
+call targets follow a return. Cortex-M entries (`ARM` variants `Cortex`
+and `v8-m` only, never Cortex-A's) first read the vector table at offset
+0 (a stack pointer, then odd handlers or zeros within a file's length of
+the reset handler): the 0x80-aligned base where the most distinct handlers
+land past the table on a handler's first instruction (`push`, `push.w`,
+`b .`, `bx lr`, `cpsid i`, `ldr rN, [pc]`), with at least 3 and half of
+them, or both of a bootloader's two (reset and a shared default). Each base is scored by its matches beyond chance (the values inside
+the file at that base times the share of plausible offsets), and a guess
+is made only at 8 or more (3 for handlers) and 1.5 times the next.
+Matches confined to one 64 KiB window are refused where strings fill
+several (ARM `movw`, MIPS `addiu`, PowerPC `li` immediates), and on ARM
+words 0xe0000000-0xefffffff are not pointers (instructions with the
+"always" condition: branches, `mov`, `str`; they outscored the right base
+of VEXos's ARM-mode images). A guess fills
+in the Start of the untouched first region and shows as an Info banner at
+the top of the memory map, with Use (moves the imported file's regions)
+while the map places the file elsewhere; without one, nothing shows.
+Measured: right on u-boot (e500, 0xf00000), OpenBIOS (PowerPC, SPARC
+32/64), skiboot (0), vn2 (8051, 0x2800), a Cortex-M0 application (0x2000,
+12 of 12 handlers; none as v7 or v8) and its bootloader (0, 2 of 2), the
+VEXos V5 Zynq partitions MainLoop (0x1000000) and system (0x3400000), and
+seven of the nine arch corpus images; no guess, rather than a wrong one,
+for OpenSBI, SLOF, the VEXos FSBL (few strings, `movw`/`movt` addresses),
+the tiny QEMU boot ROMs and the MIPS corpus images.
+
 A raw image opens without engine work (`raw_image::inspect`): bytes mapped,
 nothing classified, as any import. Analyzing it (`Kuna::analyze_raw` adds
 the entry as a function named `entry`; `fresh_raw` scans strings and infers
