@@ -120,6 +120,8 @@ See `agents/docs/types-roadmap.md` (Progress) for detail and remaining gaps.
 - Log at `$XDG_STATE_HOME/kirin/logs/kirin.log` (`diagnostics`), crash
   reports from a panic hook under `logs/crashes/`, shown at the next start
   with Copy report / Show report; Help → Show logs opens the folder.
+- Terminal stderr uses colored severity labels; log files and crash reports
+  remain plain text. A nonempty `NO_COLOR` disables terminal colors.
 - Working copies are locked while open and record their project file and
   saved revision; at startup those a stopped Kirin left with unsaved
   changes are offered for Recover or Discard (`recovery_ui.rs`).

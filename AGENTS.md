@@ -349,11 +349,13 @@ default output stays upstream's. Today there are eleven:
   one per line, and prints a JSON array of each as the engine names
   functions (`demangle_name`), `null` where it is not mangled. It loads no
   program (6,000 names in ~13 ms). Kirin runs it once per load
-  (`Kuna::demangle_linkage`, input through `process::run_with_input`) for
-  import and export names, kept as `Import::demangled`/`Export::demangled`
-  (Mach-O's leading `_` dropped, as the engine drops it) and shown by
-  `display()` in the Inventory, the listing's externals and Ctrl+click
-  lookup; the raw name stays the identity, and the row's hover shows it.
+  (`Kuna::demangle_names`, input through `process::run_with_input`) over
+  import and export names and loader labels, with Mach-O's leading `_`
+  dropped as the engine drops it. Imports and exports keep their link
+  name as identity and gain `Import::demangled`/`Export::demangled`,
+  shown by `display()` in the Inventory (hover shows the raw name), the
+  listing's externals and Ctrl+click lookup; labels are only shown, so
+  `Program::labels` holds the demangled names.
 
 (Branch `kirin`, PATCHLEVEL 2, holds the older grammar patch for
 `__attribute__((packed))`; the server replaced it.)

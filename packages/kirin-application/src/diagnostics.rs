@@ -56,11 +56,36 @@ fn line(
     now: &mut DeferredNow,
     record: &log::Record,
 ) -> std::io::Result<()> {
+    write_line(out, now, record, false)
+}
+
+fn terminal_line(
+    out: &mut dyn std::io::Write,
+    now: &mut DeferredNow,
+    record: &log::Record,
+) -> std::io::Result<()> {
+    write_line(out, now, record, true)
+}
+
+fn write_line(
+    out: &mut dyn std::io::Write,
+    now: &mut DeferredNow,
+    record: &log::Record,
+    colored: bool,
+) -> std::io::Result<()> {
+    write!(out, "{} ", utc(now.now_utc_owned()))?;
+    if colored {
+        write!(
+            out,
+            "{}",
+            flexi_logger::style(record.level()).paint(format!("{:5}", record.level()))
+        )?;
+    } else {
+        write!(out, "{:5}", record.level())?;
+    }
     write!(
         out,
-        "{} {:5} [{}] {}: {}",
-        utc(now.now_utc_owned()),
-        record.level(),
+        " [{}] {}: {}",
         std::process::id(),
         record.target(),
         record.args()
@@ -95,7 +120,12 @@ pub fn init(echo: bool) {
         None if echo => logger.log_to_stderr(),
         None => logger.do_not_log(),
     };
-    if let Ok(handle) = logger.format_for_stderr(line).start() {
+    let stderr_format = if std::env::var_os("NO_COLOR").is_some_and(|value| !value.is_empty()) {
+        line
+    } else {
+        terminal_line
+    };
+    if let Ok(handle) = logger.format_for_stderr(stderr_format).start() {
         let _ = LOGGER.set(handle);
     }
     let previous = std::panic::take_hook();
@@ -297,6 +327,27 @@ pub fn timestamp(time: SystemTime) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terminal_colors_do_not_reach_file_logs() {
+        let record = log::Record::builder()
+            .level(log::Level::Error)
+            .target("kirin::test")
+            .args(format_args!("test message"))
+            .build();
+        let mut now = DeferredNow::new();
+        let mut file = Vec::new();
+        let mut terminal = Vec::new();
+        line(&mut file, &mut now, &record).unwrap();
+        terminal_line(&mut terminal, &mut now, &record).unwrap();
+        let file = String::from_utf8(file).unwrap();
+        let terminal = String::from_utf8(terminal).unwrap();
+        assert!(!file.contains('\u{1b}'));
+        assert!(terminal.contains("\u{1b}["));
+        let suffix = format!(" [{}] kirin::test: test message", std::process::id());
+        assert!(file.ends_with(&suffix));
+        assert!(terminal.ends_with(&suffix));
+    }
 
     #[test]
     fn timestamps_are_utc_dates() {

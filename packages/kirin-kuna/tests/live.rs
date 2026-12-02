@@ -917,7 +917,7 @@ fn linkage_names_read_as_the_engine_names_functions() {
     std::fs::write(
         &source,
         "namespace ext { void ping(); }\n\
-         namespace app { int answer(int x) { ext::ping(); return x + 1; } }\n\
+         namespace app { int answer(int x) { ext::ping(); return x + 1; } int counter = 3; }\n\
          extern \"C\" int plain(void) { return 2; }\n",
     )
     .unwrap();
@@ -954,4 +954,10 @@ fn linkage_names_read_as_the_engine_names_functions() {
     assert_eq!(export("_ZN3app6answerEi").display(), "app::answer");
     // A C name is not mangled; only Mach-O's leading `_` would be dropped.
     assert_eq!(export("plain").demangled, None);
+    // Loader labels read demangled too: the global's symbol names its data.
+    let counter = export("_ZN3app7counterE").address;
+    assert_eq!(
+        program.labels.get(&counter).map(String::as_str),
+        Some("app::counter")
+    );
 }
