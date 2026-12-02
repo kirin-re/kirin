@@ -25,6 +25,27 @@ def mix(a, b, t):
     return "#" + "".join(f"{round(p + (q - p) * t):02x}" for p, q in zip(x, y))
 
 
+def contrast(a, b):
+    """WCAG contrast ratio of two #rrggbb colours."""
+
+    def luminance(c):
+        rgb = [int(c[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+        r, g, b = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in rgb]
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    x, y = sorted([luminance(a), luminance(b)])
+    return (y + 0.05) / (x + 0.05)
+
+
+def legible(c, towards, bg, ratio):
+    """`c` moved towards `towards` just far enough to reach `ratio` against `bg`."""
+    for step in range(101):
+        moved = mix(c, towards, step / 100)
+        if contrast(moved, bg) >= ratio:
+            return moved
+    return towards
+
+
 def theme(name, mode, p):
     """A starter theme from palette roles; unset roles take their usual fallbacks."""
     p = dict(p)
@@ -260,6 +281,64 @@ PALETTES = [
         "text": "#3c3836", "subtext0": "#665c54", "blue": "#076678", "green": "#79740e",
         "red": "#9d0006", "peach": "#af3a03", "teal": "#427b58", "mauve": "#8f3f71",
     }), "Gruvbox Dark"),
+    ("Nord", "dark", {
+        # Nord has nothing darker than its background, so panels take the
+        # next Polar Night step up. Comments use the brightened nord3 of
+        # Nord's own editor ports.
+        "bg": "#2e3440", "fg": "#d8dee9", "mantle": "#3b4252", "surface": "#434c5e",
+        "accent": "#4c566a", "border": "#4c566a", "primary": "#88c0d0",
+        "muted": mix("#616e88", "#d8dee9", 0.45), "line_number": "#616e88",
+        "active_line": "#3b4252", "green": "#a3be8c", "red": "#bf616a",
+        "warning": "#ebcb8b", "info": "#8fbcbb", "purple": "#b48ead",
+        "syntax": {
+            "keyword": "#81a1c1", "function": "#88c0d0", "variable.special": "#d08770",
+            "number": "#b48ead", "string": "#a3be8c", "type": "#8fbcbb",
+            "comment": "#616e88", "punctuation": "#eceff4", "operator": "#81a1c1",
+            "tag": "#81a1c1",
+        },
+    }, None),
+    ("Nord Light", "light", {
+        # Not an official Nord theme: Snow Storm surfaces with Polar Night
+        # text, and Frost and Aurora accents taken towards nord0 until they
+        # read on the light background (4.5:1 for text, 3:1 for icons).
+        "bg": "#eceff4", "fg": "#2e3440", "mantle": "#e5e9f0", "surface": "#d8dee9",
+        "accent": mix("#d8dee9", "#4c566a", 0.25), "border": mix("#d8dee9", "#4c566a", 0.25),
+        "primary": "#5e81ac", "on_primary": "#eceff4", "muted": "#4c566a",
+        "active_line": "#e5e9f0",
+        "green": legible("#a3be8c", "#2e3440", "#eceff4", 3),
+        "red": legible("#bf616a", "#2e3440", "#eceff4", 3),
+        "warning": legible("#d08770", "#2e3440", "#eceff4", 3),
+        "yellow": legible("#ebcb8b", "#2e3440", "#eceff4", 3),
+        "info": legible("#88c0d0", "#2e3440", "#eceff4", 3),
+        "cyan": legible("#8fbcbb", "#2e3440", "#eceff4", 3),
+        "purple": legible("#b48ead", "#2e3440", "#eceff4", 3),
+        "syntax": {
+            "keyword": legible("#5e81ac", "#2e3440", "#eceff4", 4.5),
+            "function": legible("#88c0d0", "#2e3440", "#eceff4", 4.5),
+            "variable.special": legible("#d08770", "#2e3440", "#eceff4", 4.5),
+            "number": legible("#b48ead", "#2e3440", "#eceff4", 4.5),
+            "string": legible("#a3be8c", "#2e3440", "#eceff4", 4.5),
+            "type": legible("#8fbcbb", "#2e3440", "#eceff4", 4.5),
+            "comment": legible("#616e88", "#2e3440", "#eceff4", 4.5),
+            "punctuation": "#4c566a",
+            "tag": legible("#bf616a", "#2e3440", "#eceff4", 4.5),
+        },
+    }, "Nord"),
+    ("VS Code Light", "light", {
+        # Light+ (light_vs.json with light_plus.json), as VS Code Dark is Dark+.
+        "bg": "#ffffff", "fg": "#333333", "editor_fg": "#000000", "mantle": "#f3f3f3",
+        "surface": "#e8e8e8", "accent": "#d6d6d6", "border": "#d4d4d4",
+        "primary": "#007acc", "on_primary": "#ffffff", "selection": "#add6ff",
+        "muted": "#6f6f6f", "line_number": "#237893", "active_line": "#f3f3f3",
+        "green": "#388a34", "red": "#e51400", "warning": "#bf8803", "info": "#1a85ff",
+        "cyan": "#267f99", "purple": "#af00db",
+        "syntax": {
+            "keyword": "#0000ff", "function": "#795e26", "variable": "#001080",
+            "variable.special": "#001080", "number": "#098658", "string": "#a31515",
+            "type": "#267f99", "comment": "#008000", "punctuation": "#000000",
+            "tag": "#800000",
+        },
+    }, "VS Code Dark"),
     ("Dracula", "dark", {
         "bg": "#282a36", "fg": "#f8f8f2", "mantle": "#21222c", "surface": "#343746",
         "accent": "#44475a", "border": "#44475a", "selection": "#44475a",

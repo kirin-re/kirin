@@ -267,7 +267,7 @@ mod tests {
     }
     #[test]
     fn starter_and_custom_themes_validate_without_silently_accepting_bad_colors() {
-        assert_eq!(parse(STARTERS).unwrap().themes.len(), 31);
+        assert_eq!(parse(STARTERS).unwrap().themes.len(), 34);
         assert!(parse(r##"{"themes":[{"name":"Custom","mode":"dark","colors":{"background":"#102030"}}]}"##).is_ok());
         assert!(
             parse(r#"{"themes":[{"name":"Custom","mode":"dark","colors":{"background":"oops"}}]}"#)
