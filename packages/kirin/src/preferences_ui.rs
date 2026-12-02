@@ -389,11 +389,14 @@ fn fonts_group(cx: &App) -> SettingGroup {
                     crate::fonts::options(monospace, current, cx),
                     move |cx| {
                         let values = values(cx);
-                        crate::fonts::selected(if monospace {
-                            &values.mono_font
-                        } else {
-                            &values.ui_font
-                        })
+                        crate::fonts::selected(
+                            if monospace {
+                                &values.mono_font
+                            } else {
+                                &values.ui_font
+                            },
+                            monospace,
+                        )
                     },
                     move |name, cx| {
                         update(cx, |values| {
@@ -407,7 +410,7 @@ fn fonts_group(cx: &App) -> SettingGroup {
                         crate::fonts::apply(cx);
                     },
                 )
-                .default_value("bundled"),
+                .default_value(if monospace { "bundled" } else { "system" }),
             )
             .description(description),
         );

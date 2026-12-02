@@ -6,7 +6,7 @@ use gpui_kit::{
 use kirin_application::preferences::FontChoice;
 use std::borrow::Cow;
 
-const SANS: &str = "IBM Plex Sans";
+const SYSTEM_UI: &str = ".SystemUIFont";
 const MONO: &str = "Lilex";
 
 struct Fonts {
@@ -18,41 +18,17 @@ impl Global for Fonts {}
 
 pub fn init(cx: &mut App) {
     // Resolve before registering the bundle: GPUI's fallback stack includes
-    // Plex and Lilex, which would otherwise replace a missing platform font.
+    // Lilex, which would otherwise replace a missing platform font.
     let text = cx.text_system();
     let system_ui = if text.all_font_names().is_empty() {
-        SANS.into()
+        SYSTEM_UI.into()
     } else {
-        text.get_font_for_id(text.resolve_font(&font(".SystemUIFont")))
+        text.get_font_for_id(text.resolve_font(&font(SYSTEM_UI)))
             .map(|font| font.family)
-            .unwrap_or_else(|| SANS.into())
+            .unwrap_or_else(|| SYSTEM_UI.into())
     };
     let system_mono = cx.theme().mono_font_family.clone();
     text.add_fonts(vec![
-        Cow::Borrowed(include_bytes!(
-            "../fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf"
-        )),
-        Cow::Borrowed(include_bytes!(
-            "../fonts/ibm-plex-sans/IBMPlexSans-Italic.ttf"
-        )),
-        Cow::Borrowed(include_bytes!(
-            "../fonts/ibm-plex-sans/IBMPlexSans-Medium.ttf"
-        )),
-        Cow::Borrowed(include_bytes!(
-            "../fonts/ibm-plex-sans/IBMPlexSans-MediumItalic.ttf"
-        )),
-        Cow::Borrowed(include_bytes!(
-            "../fonts/ibm-plex-sans/IBMPlexSans-SemiBold.ttf"
-        )),
-        Cow::Borrowed(include_bytes!(
-            "../fonts/ibm-plex-sans/IBMPlexSans-SemiBoldItalic.ttf"
-        )),
-        Cow::Borrowed(include_bytes!(
-            "../fonts/ibm-plex-sans/IBMPlexSans-Bold.ttf"
-        )),
-        Cow::Borrowed(include_bytes!(
-            "../fonts/ibm-plex-sans/IBMPlexSans-BoldItalic.ttf"
-        )),
         Cow::Borrowed(include_bytes!("../fonts/lilex/Lilex-Regular.ttf")),
         Cow::Borrowed(include_bytes!("../fonts/lilex/Lilex-Italic.ttf")),
         Cow::Borrowed(include_bytes!("../fonts/lilex/Lilex-Medium.ttf")),
@@ -80,15 +56,15 @@ pub fn init(cx: &mut App) {
 
 fn resolve(
     choice: &FontChoice,
-    bundled: &str,
+    fallback: &str,
     system: &SharedString,
     families: &[String],
 ) -> SharedString {
     match choice {
-        FontChoice::Bundled => bundled.to_owned().into(),
+        FontChoice::Bundled => fallback.to_owned().into(),
         FontChoice::System => system.clone(),
         FontChoice::Family(name) if families.contains(name) => name.clone().into(),
-        FontChoice::Family(_) => bundled.to_owned().into(),
+        FontChoice::Family(_) => fallback.to_owned().into(),
     }
 }
 
@@ -96,7 +72,12 @@ fn resolve(
 pub fn apply(cx: &mut App) {
     let values = crate::preferences_ui::values(cx);
     let fonts = cx.global::<Fonts>();
-    let sans = resolve(&values.ui_font, SANS, &fonts.system_ui, &fonts.families);
+    let sans = resolve(
+        &values.ui_font,
+        &fonts.system_ui,
+        &fonts.system_ui,
+        &fonts.families,
+    );
     let mono = resolve(&values.mono_font, MONO, &fonts.system_mono, &fonts.families);
     Theme::update(cx, |theme| {
         theme.font_family = sans;
@@ -105,9 +86,10 @@ pub fn apply(cx: &mut App) {
     cx.refresh_windows();
 }
 
-pub fn selected(choice: &FontChoice) -> SharedString {
+pub fn selected(choice: &FontChoice, monospace: bool) -> SharedString {
     match choice {
-        FontChoice::Bundled => "bundled".into(),
+        FontChoice::Bundled if monospace => "bundled".into(),
+        FontChoice::Bundled => "system".into(),
         FontChoice::System => "system".into(),
         FontChoice::Family(name) => format!("family:{name}").into(),
     }
@@ -130,16 +112,17 @@ pub fn options(
     cx: &App,
 ) -> Vec<(SharedString, SharedString)> {
     let fonts = cx.global::<Fonts>();
-    let bundled = if monospace { MONO } else { SANS };
+    let fallback = if monospace { MONO } else { &fonts.system_ui };
     let system = if monospace {
         &fonts.system_mono
     } else {
         &fonts.system_ui
     };
-    let mut options = vec![
-        ("bundled".into(), format!("{bundled} (bundled)").into()),
-        ("system".into(), format!("System default ({system})").into()),
-    ];
+    let mut options = Vec::new();
+    if monospace {
+        options.push(("bundled".into(), format!("{MONO} (bundled)").into()));
+    }
+    options.push(("system".into(), format!("System default ({system})").into()));
     options.extend(
         fonts
             .families
@@ -150,8 +133,8 @@ pub fn options(
         && !fonts.families.contains(name)
     {
         options.push((
-            selected(current),
-            format!("{name} (unavailable; using {bundled})").into(),
+            selected(current, monospace),
+            format!("{name} (unavailable; using {fallback})").into(),
         ));
     }
     options
@@ -165,7 +148,7 @@ mod tests {
     fn missing_family_uses_bundle_without_losing_the_choice() {
         let choice = FontChoice::Family("Missing".into());
         assert_eq!(resolve(&choice, MONO, &"System mono".into(), &[]), MONO);
-        assert_eq!(super::choice(&selected(&choice)), choice);
+        assert_eq!(super::choice(&selected(&choice, true)), choice);
     }
 
     #[core::prelude::v1::test]

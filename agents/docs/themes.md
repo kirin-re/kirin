@@ -7,16 +7,17 @@ The starter collection includes Catppuccin Mocha/Latte/Frappé/Macchiato, Tokyo 
 ## Fonts
 
 Preferences → Appearance → Fonts chooses the interface and code families
-independently. The defaults are bundled IBM Plex Sans 3.006 and Lilex 2.630,
-including regular, medium, semibold, bold and their italics. Their unmodified
-TrueType files and licenses live in `packages/kirin/fonts/` and are embedded in
-the executable; startup registers them through GPUI's `add_fonts`.
+independently. The interface defaults to the system sans-serif font. Code defaults
+to bundled Lilex 2.630, including regular, medium, semibold, bold and their italics.
+Its unmodified TrueType files and license live in `packages/kirin/fonts/` and are
+embedded in the executable; startup registers them through GPUI's `add_fonts`.
 
 Each choice also offers the system default and the installed families. The
 system defaults are resolved before registering the bundle so GPUI's fallback
 stack cannot mistake a bundled font for a system font. Installed families are
 listed at startup; restart after installing a font. An unavailable saved family
-is retained in the picker and uses the bundled default until available again.
+is retained in the picker and uses the system interface font or bundled code
+font until available again.
 Choices apply immediately to all windows and persist in `preferences.json`.
 The preview shows interface and code samples. Listings, graphs, addresses,
 technical fields and the decompiler share the code family.

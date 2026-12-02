@@ -33,11 +33,13 @@ Validation includes workspace tests, warnings-denied Clippy, opt-in real Kuna fi
 
 ## Bundled fonts and Appearance settings (2026-12-02)
 
-IBM Plex Sans 3.006 and Lilex 2.630 are embedded with their OFL licenses and
-registered at startup. Preferences → Appearance → Fonts offers separate
-interface/code families: the bundle, system defaults, or installed families,
+The interface defaults to the system sans-serif font. Lilex 2.630 is embedded
+with its OFL license and registered at startup as the default code font. Preferences → Appearance → Fonts offers separate
+interface/code families: system defaults or installed families, plus bundled Lilex
+for code,
 with a live preview. Choices persist across restarts and override color-theme
-families. Missing saved families use the bundle and remain visible in the picker.
+families. Missing saved families use the default for their role and remain
+visible in the picker.
 Technical text now reads the shared theme monospace family throughout the UI.
 See `themes.md` for details.
 

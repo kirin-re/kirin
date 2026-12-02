@@ -96,7 +96,7 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             theme: "System".into(),
-            ui_font: FontChoice::Bundled,
+            ui_font: FontChoice::System,
             mono_font: FontChoice::Bundled,
             linear_bytes: true,
             linear_comments: true,
