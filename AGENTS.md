@@ -375,7 +375,7 @@ live tests.
   Menus evaluate every command's availability while rendering; jumps that
   walk a run of code are memoized per view (`ProgramView::walks`). The
   Inventory groups its rows once per rebuild (`Grouped`), not per frame.
-  Replaced snapshots and Inventory rows go to `retire.rs`, which frees them
+  Replaced snapshots, background batches' snapshots that are not kept (rejected, unchanged or cancelled) and Inventory rows go to `retire.rs`, which frees them
   on a background thread once only it holds them: freeing a large program
   on the GUI thread stalled it for up to a second, often from a stale
   element closure. The desktop binary uses mimalloc (the user approved the

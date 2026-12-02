@@ -103,14 +103,27 @@ pub(super) fn cell(
     );
     let address = row.address();
     let end = address + row.byte_len();
-    let segments: Vec<(Arrow, Segment, bool)> = arrows
-        .iter()
-        .filter_map(|arrow| {
-            let segment = branch_arrows::segment(&arrow.branch, address, end, heading)?;
-            let active = arrow.branch.from == cursor || arrow.branch.to == cursor;
-            Some((*arrow, segment, active))
-        })
-        .collect();
+    let mut segments: Vec<(Arrow, Segment, bool)> = Vec::new();
+    for arrow in arrows.iter() {
+        let Some(segment) = branch_arrows::segment(&arrow.branch, address, end, heading) else {
+            continue;
+        };
+        let active = arrow.branch.from == cursor || arrow.branch.to == cursor;
+        // Branches past the last lane share it, so in a large function many
+        // pass through a row on the same line (about three for each one
+        // drawn, in dockerd's protobuf decoders). Paint each line once.
+        let same_line = |(other, other_segment, other_active): &(Arrow, Segment, bool)| {
+            matches!(other_segment, Segment::Through)
+                && other.lane == arrow.lane
+                && other.branch.conditional == arrow.branch.conditional
+                && other.branch.backward() == arrow.branch.backward()
+                && *other_active == active
+        };
+        if matches!(segment, Segment::Through) && segments.iter().any(same_line) {
+            continue;
+        }
+        segments.push((*arrow, segment, active));
+    }
     let colors = Colors {
         forward: cx.theme().muted_foreground.opacity(0.8),
         backward: cx.theme().info.opacity(0.75),

@@ -70,7 +70,11 @@ pub fn layout(
         .filter(|b| b.low() <= high && b.high() >= low)
         .collect();
     visible.sort_by_key(|b| (b.high() - b.low(), b.low()));
-    let mut occupied: Vec<Vec<(u64, u64)>> = vec![Vec::new(); lanes.max(1)];
+    let last = lanes.max(1) - 1;
+    // The last lane takes whatever the others cannot, overlapping or not, so
+    // only the others keep their spans: in a large function most branches
+    // end up in it, and checking each against all of them was quadratic.
+    let mut occupied: Vec<Vec<(u64, u64)>> = vec![Vec::new(); last];
     visible
         .into_iter()
         .map(|branch| {
@@ -78,8 +82,10 @@ pub fn layout(
             let lane = occupied
                 .iter()
                 .position(|lane| lane.iter().all(|(l, h)| span.1 < *l || span.0 > *h))
-                .unwrap_or(occupied.len() - 1);
-            occupied[lane].push(span);
+                .unwrap_or(last);
+            if let Some(spans) = occupied.get_mut(lane) {
+                spans.push(span);
+            }
             Arrow { branch, lane }
         })
         .collect()

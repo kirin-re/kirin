@@ -225,10 +225,21 @@ fn start(image: String, source: PathBuf, cx: &mut App) {
                             .get(&image)
                             .is_some_and(|s| s.analysis.same_session(&analysis))
                         {
+                            // A batch's snapshot is as large as the
+                            // program's, so every one not kept is freed off
+                            // the GUI thread: dropped here, they stalled
+                            // scrolling for up to a quarter of a second on
+                            // dockerd.
+                            if let Ok(batch) = result {
+                                crate::retire::retire(crate::retire::parts(batch.view), cx);
+                            }
                             return false;
                         }
                         hub.decoding.remove(&image);
                         if analysis.is_cancelled() {
+                            if let Ok(batch) = result {
+                                crate::retire::retire(crate::retire::parts(batch.view), cx);
+                            }
                             return false;
                         }
                         match result {
@@ -246,6 +257,7 @@ fn start(image: String, source: PathBuf, cx: &mut App) {
                                     || current_ranges.as_ref() != Some(&ranges)
                                 {
                                     analysis.reject(&batch);
+                                    crate::retire::retire(crate::retire::parts(batch.view), cx);
                                     cx.notify();
                                     return false;
                                 }
@@ -255,17 +267,15 @@ fn start(image: String, source: PathBuf, cx: &mut App) {
                                         entry.1.push(note);
                                     }
                                 }
-                                if batch.changed {
-                                    // A large program's last snapshot is freed
-                                    // off the GUI thread.
-                                    crate::retire::retire(
-                                        crate::retire::parts(std::mem::replace(
-                                            &mut entry.0,
-                                            batch.view,
-                                        )),
-                                        cx,
-                                    );
-                                }
+                                // The snapshot replaced, or the batch's own
+                                // when nothing changed, is freed off the GUI
+                                // thread.
+                                let unused = if batch.changed {
+                                    std::mem::replace(&mut entry.0, batch.view)
+                                } else {
+                                    batch.view
+                                };
+                                crate::retire::retire(crate::retire::parts(unused), cx);
                                 cx.notify();
                                 batch.changed
                             }
