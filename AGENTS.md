@@ -1324,7 +1324,9 @@ ARM and Thumb stay distinguishable.
   add a panel of that kind, always. Tab and F5 are Navigate ▸ Show
   decompiler (`kirin.show-decompiler`), which shows and focuses one,
   adding one only when the window has none; Space (`kirin.toggle-graph`, View ▸ Graph
-  view, checked while shown) switches Linear and Graph. The kit looks a
+  view, checked while shown) switches Linear and Graph. F11 (`kirin.toggle-fullscreen`, View ▸
+  Fullscreen, checked while fullscreen) toggles fullscreen for the window it
+  is pressed in, a detached one included. The kit looks a
   menu item's key up from the element focused when the menu opened, then
   from the menu's own path, so every command key is also bound in the
   menubar's context (`keybindings::MENU_CONTEXT`) as an inert hint

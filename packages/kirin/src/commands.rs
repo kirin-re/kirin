@@ -145,7 +145,8 @@ impl Workspace {
                         name: self.command_label(id, cx),
                         action,
                         os_action: None,
-                        checked: id == "kirin.toggle-graph" && self.graph_shown(cx),
+                        checked: (id == "kirin.toggle-graph" && self.graph_shown(cx))
+                            || (id == "kirin.toggle-fullscreen" && self.fullscreen),
                         disabled: self.command_reason(id, cx).is_some(),
                     })
                 })
@@ -444,6 +445,7 @@ impl Workspace {
             }
             "kirin.shortcuts" => crate::shortcuts_ui::open(window, cx),
             "kirin.preferences" => preferences_ui::open(cx),
+            "kirin.toggle-fullscreen" => window.toggle_fullscreen(),
             "kirin.toggle-graph" => {
                 let hub = panel_hub::hub(cx).read(cx);
                 if let Some(view) = hub

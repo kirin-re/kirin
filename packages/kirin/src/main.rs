@@ -171,6 +171,9 @@ struct Workspace {
     showing_welcome: bool,
     /// This window's id, which its program views are registered under.
     window_id: u64,
+    /// Whether the window is fullscreen, for the View menu's check, read as
+    /// it renders (entering or leaving fullscreen resizes it).
+    fullscreen: bool,
     handle: AnyWindowHandle,
     /// The window's size, as last rendered, for the session.
     window_size: (f32, f32),
@@ -224,6 +227,7 @@ impl Workspace {
             welcome,
             showing_welcome: false,
             window_id: workspaces::id(window),
+            fullscreen: false,
             handle: window.window_handle(),
             window_size: (f32::from(bounds.width), f32::from(bounds.height)),
             import_into: None,
@@ -688,6 +692,7 @@ impl Render for Workspace {
         }
         self.showing_welcome = showing_welcome;
         self.adapt_docks(window, cx);
+        self.fullscreen = window.is_fullscreen();
         let menus: Vec<_> = kirin_application::commands::MENUS
             .iter()
             .map(|menu| self.command_menu(menu.title, menu.commands, cx))

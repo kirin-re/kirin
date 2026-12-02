@@ -32,6 +32,7 @@ pub const DEFAULTS: &[(&str, &str, Scope)] = &[
     ("kirin.preferences", "ctrl-,", Scope::Global),
     ("kirin.quit", "ctrl-q", Scope::Global),
     ("kirin.commands", "ctrl-shift-p", Scope::Global),
+    ("kirin.toggle-fullscreen", "f11", Scope::Global),
     ("kirin.find", "ctrl-p", Scope::Global),
     ("kirin.next-tab", "ctrl-tab", Scope::Global),
     ("kirin.next-tab", "ctrl-pagedown", Scope::Global),
