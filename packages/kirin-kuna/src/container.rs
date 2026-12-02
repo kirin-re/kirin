@@ -60,6 +60,11 @@ impl Input {
         let Some(slices) = &self.slices else {
             return Ok(whole());
         };
+        // A decode server loads its input once, so a slice would only
+        // load another program.
+        if crate::server::decodes() {
+            return Ok(whole());
+        }
         let start = range.start - range.start % SLICE;
         let end = start.saturating_add(SLICE + MARGIN);
         if range.end.saturating_sub(range.start) > MARGIN - 64 || range.end > end - 64 {

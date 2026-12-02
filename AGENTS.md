@@ -273,7 +273,7 @@ must not allow an older snapshot to overwrite a newer published revision.
 
 ## Analysis and performance
 
-Kuna is pinned to **1.1011-kirin.11**, bundled at `runtime/kuna/kuna`. Verify
+Kuna is pinned to **1.1011-kirin.12**, bundled at `runtime/kuna/kuna`. Verify
 compatibility rather than silently accepting a different executable.
 `KIRIN_KUNA` selects an explicit engine for tests. The bundled binary embeds
 processor specifications; `kuna specs` is not a language catalog.
@@ -282,7 +282,7 @@ That version is a private fork, `~/Projects/kuna` (GitHub
 `tropicaaal/kuna-kirin`, private; pushing to upstream is disabled there). It is
 upstream v1.1011 plus a short patch series on branch `kirin-server`; read its
 `kirin/README.md` before changing it. Every patch is opt-in, so default output
-stays upstream's. Today there are eight:
+stays upstream's. Today there are nine:
 
 - `--tokens` adds a verified token map to `decompile --json`. Field tokens name
   their owning type and offset.
@@ -335,6 +335,12 @@ stays upstream's. Today there are eight:
   with as C: a locked one as it is, else the call's own arguments and
   result), which upstream's `callproto <addr> <decl>` directive overrides.
 
+- Decoding on a loaded program (PATCHLEVEL 12): `kuna serve --decode`
+  answers `run` requests, a `raw-pcode` or `disassemble` command line, by
+  running the command unchanged in a forked child that is handed the
+  program the run would load, loaded once in the server. Output equals a
+  separate run's, byte for byte.
+
 (Branch `kirin`, PATCHLEVEL 2, holds the older grammar patch for
 `__attribute__((packed))`; the server replaced it.)
 
@@ -349,8 +355,15 @@ and request (`server::REPLIES`), since a reply depends on nothing else: a
 rename re-reads results the panel already had (0.23 s to 0.03 s on a
 pepakura function) and a retype runs only the annotated decompile. They
 go with their program's servers. Closing a project stops its servers
-(`decompile::release`). Other engine commands (discovery, decoding, strings)
-still run the CLI.
+(`decompile::release`). Decoding runs (`raw-pcode`, `disassemble`) go to a
+decode server on Unix (`server::decode`, called from
+`process::run_output_with_priority`): one per engine, pooled apart from the
+decompile servers, stopped when any project closes. Each run still takes an
+engine slot, and the child's peak memory is recorded like a background
+engine's. Decode containers are then read whole, not as slices. A request
+the server cannot answer (it did not start, stopped, crashed or ran out of
+memory) runs as a separate process; `KIRIN_DECODE_SERVER=0` turns the
+server off. Discovery and strings still run the CLI.
 
 Keep new fork code in `kirin_*` files with marked one-line hooks, and list every
 hook in the fork README. Move to a new upstream release with

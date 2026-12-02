@@ -54,7 +54,16 @@ pub(crate) struct Key {
     pub types: EngineTypes,
 }
 
-type Answer = std::result::Result<Value, String>;
+/// An answer line, and the bytes after it that it states the length of
+/// (a decode server's captured output).
+impl Key {
+    /// Whether this is a decode server's key ([`decode`]).
+    fn decodes(&self) -> bool {
+        self.args.first().is_some_and(|arg| arg == DECODE)
+    }
+}
+
+type Answer = std::result::Result<(Value, Vec<u8>), String>;
 
 struct Server {
     key: Key,
@@ -89,10 +98,12 @@ pub fn stop_all() {
 
 /// Stops the servers of `images`' programs, as when their project closes.
 pub fn stop_images(images: &[String]) {
+    // Decode servers serve every program (`decode`), so they go too and
+    // start again when next asked.
     SERVERS
         .lock()
         .unwrap()
-        .retain(|server| !images.contains(&server.key.image));
+        .retain(|server| !server.key.decodes() && !images.contains(&server.key.image));
     REPLIES
         .lock()
         .unwrap()
@@ -226,11 +237,15 @@ fn server(
     let mut servers = SERVERS.lock().unwrap();
     servers.retain(|other| other.key != *key);
     servers.push(server.clone());
-    // The least recently used go first.
-    while servers.len() > POOL {
+    // The least recently used of its kind go first; decode servers are
+    // pooled apart, one per engine.
+    let kind = key.decodes();
+    let pool = if kind { 1 } else { POOL };
+    while servers.iter().filter(|s| s.key.decodes() == kind).count() > pool {
         let oldest = servers
             .iter()
             .enumerate()
+            .filter(|(_, server)| server.key.decodes() == kind)
             .min_by_key(|(_, server)| *server.used.lock().unwrap())
             .map(|(index, _)| index)
             .unwrap();
@@ -279,17 +294,36 @@ fn start(key: &Key, cancel: &Cancellation, timeout: Duration, background: bool) 
         let waiting = waiting.clone();
         let dead = dead.clone();
         thread::spawn(move || {
-            for line in BufReader::new(stdout).lines() {
-                let Ok(line) = line else { break };
-                let Some(answer) = line.strip_prefix(MARK) else {
+            let mut stdout = BufReader::new(stdout);
+            let mut line = Vec::new();
+            loop {
+                line.clear();
+                if !matches!(stdout.read_until(b'\n', &mut line), Ok(n) if n > 0) {
+                    break;
+                }
+                let Some(answer) = line.strip_prefix(MARK.as_bytes()) else {
                     continue;
                 };
-                let answer: Answer =
-                    serde_json::from_str::<Value>(answer).map_err(|e| e.to_string());
+                let header = serde_json::from_slice::<Value>(answer).map_err(|e| e.to_string());
+                // A run's output and diagnostics follow its line, then a newline.
+                let length = header.as_ref().ok().map_or(0, |header| {
+                    let field = |key| header.get(key).and_then(Value::as_u64).unwrap_or(0);
+                    field("stdout") + field("stderr")
+                });
+                let mut payload = vec![0; length as usize];
+                if length > 0 {
+                    let mut newline = [0u8];
+                    if stdout.read_exact(&mut payload).is_err()
+                        || stdout.read_exact(&mut newline).is_err()
+                    {
+                        break;
+                    }
+                }
+                let answer: Answer = header.map(|header| (header, payload));
                 let id = answer
                     .as_ref()
                     .ok()
-                    .and_then(|a| a.get("id"))
+                    .and_then(|(a, _)| a.get("id"))
                     .and_then(Value::as_u64);
                 if let Some(id) = id
                     && let Some(waiter) = waiting.lock().unwrap().remove(&id)
@@ -314,6 +348,10 @@ fn start(key: &Key, cancel: &Cancellation, timeout: Duration, background: bool) 
         used: Mutex::new(Instant::now()),
         limit,
     };
+    if key.decodes() {
+        // Each run's program is loaded when it is first asked for.
+        return Ok(server);
+    }
     let answer = server.ask(
         json!({ "op": "load", "types": key.types, "memory": limit }),
         cancel,
@@ -342,11 +380,23 @@ impl Server {
     /// honouring cancellation, the timeout and the memory cap.
     fn ask(
         &self,
-        mut request: Value,
+        request: Value,
         cancel: &Cancellation,
         timeout: Duration,
         background: bool,
     ) -> Result<Value> {
+        self.ask_with_payload(request, cancel, timeout, background)
+            .map(|(answer, _)| answer)
+    }
+
+    /// [`Server::ask`], with the bytes that follow the answer.
+    fn ask_with_payload(
+        &self,
+        mut request: Value,
+        cancel: &Cancellation,
+        timeout: Duration,
+        background: bool,
+    ) -> Result<(Value, Vec<u8>)> {
         let _permit = process::acquire(cancel, background)?;
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         request["id"] = json!(id);
@@ -369,9 +419,9 @@ impl Server {
         let mut watch = self.limit.map(|_| process::MemoryWatch::new(pid));
         loop {
             match answers.recv_timeout(Duration::from_millis(10)) {
-                Ok(Ok(answer)) => {
+                Ok(Ok((answer, payload))) => {
                     if answer.get("ok").and_then(Value::as_bool) == Some(true) {
-                        return Ok(answer);
+                        return Ok((answer, payload));
                     }
                     let error = answer
                         .get("error")
@@ -445,4 +495,117 @@ fn retire_self(server: &Server) {
         .lock()
         .unwrap()
         .retain(|other| !std::ptr::eq(Arc::as_ptr(other), server));
+}
+
+/// The argument that starts a decode server.
+const DECODE: &str = "--decode";
+
+/// Whether `raw-pcode` and `disassemble` runs go to a decode server:
+/// on Unix, where it forks a copy of its loaded program for each run, and
+/// unless `KIRIN_DECODE_SERVER=0` (to compare with separate runs).
+pub(crate) fn decodes() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    !DECODE_FAILED.load(Ordering::Relaxed)
+        && *ON.get_or_init(|| {
+            cfg!(unix) && std::env::var_os("KIRIN_DECODE_SERVER").is_none_or(|value| value != "0")
+        })
+}
+
+/// Set when a decode server could not answer a request at all (an engine
+/// without `serve --decode` exits at once): decoding runs separately from
+/// then on, rather than starting a server for every run.
+static DECODE_FAILED: AtomicBool = AtomicBool::new(false);
+
+/// Stops sending runs to decode servers for this session.
+fn give_up_decoding(why: &str) {
+    if !DECODE_FAILED.swap(true, Ordering::Relaxed) {
+        log::warn!(target: "kirin::engine", "Decoding runs separately from now on: {why}");
+    }
+}
+
+/// A `raw-pcode` or `disassemble` run (`args`, the command first) through
+/// the decode server of `executable`, which keeps the program loaded between
+/// runs: the output a separate run gives, without its process start and
+/// load. `None` when the server could not answer for a reason of its own
+/// (it did not start, stopped, or ran out of memory), so the caller runs
+/// the command separately; time, cancellation and the output limit are
+/// reported as a separate run reports them.
+pub(crate) fn decode(
+    executable: &std::path::Path,
+    args: &[&std::ffi::OsStr],
+    cancel: &Cancellation,
+    timeout: Duration,
+    background: bool,
+    output_limit: u64,
+) -> Option<Result<std::process::Output>> {
+    let argv: Option<Vec<&str>> = args.iter().map(|arg| arg.to_str()).collect();
+    let argv = argv?;
+    let key = Key {
+        image: String::new(),
+        executable: executable.to_owned(),
+        args: vec![DECODE.into()],
+        types: EngineTypes::default(),
+    };
+    let request = json!({ "op": "run", "argv": argv, "memory": process::memory_limit() });
+    let mut answer = None;
+    for attempt in 0..2 {
+        let server = match server(&key, cancel, timeout, background) {
+            Ok(server) => server,
+            Err(Error::Cancelled) => return Some(Err(Error::Cancelled)),
+            Err(error) => {
+                give_up_decoding(&format!("the decode server did not start ({error})"));
+                return None;
+            }
+        };
+        match server.ask_with_payload(request.clone(), cancel, timeout, background) {
+            Err(Error::Engine(error)) if server.dead.load(Ordering::Relaxed) => {
+                retire(&server);
+                // One that stops twice in a row is not going to serve.
+                if attempt == 1 {
+                    give_up_decoding(&format!("the decode server stopped ({error})"));
+                    return None;
+                }
+            }
+            result => {
+                answer = Some(result);
+                break;
+            }
+        }
+    }
+    let (header, mut payload) = match answer? {
+        Ok(answer) => answer,
+        Err(Error::Cancelled) => return Some(Err(Error::Cancelled)),
+        Err(Error::Engine(message)) if message == process::TIMED_OUT => {
+            return Some(Err(Error::Engine(message)));
+        }
+        // An engine that does not know the request.
+        Err(Error::Engine(message)) if message.starts_with("unreadable request") => {
+            give_up_decoding(&message);
+            return None;
+        }
+        // A request that crashed or ran out of memory runs on its own,
+        // where the watchdog and the retry alone under the whole cap apply.
+        Err(_) => return None,
+    };
+    let field = |key: &str| header.get(key).and_then(Value::as_u64);
+    let (Some(status), Some(length)) = (field("status"), field("stdout")) else {
+        give_up_decoding("the engine answers runs without their output");
+        return None;
+    };
+    if background && let Some(peak) = field("peak").filter(|&peak| peak > 0) {
+        process::record_peak(peak);
+    }
+    if length > output_limit {
+        return Some(Err(Error::Engine(process::OUTPUT_OVERFLOW.into())));
+    }
+    let stderr = payload.split_off((length as usize).min(payload.len()));
+    #[cfg(unix)]
+    let status = std::os::unix::process::ExitStatusExt::from_raw((status as i32 & 0xff) << 8);
+    #[cfg(not(unix))]
+    let status = std::os::windows::process::ExitStatusExt::from_raw(status as u32);
+    Some(Ok(std::process::Output {
+        status,
+        stdout: payload,
+        stderr,
+    }))
 }

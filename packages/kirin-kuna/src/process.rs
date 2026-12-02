@@ -331,7 +331,7 @@ fn acquire_slot(cancel: &Cancellation, background: bool, exclusive: bool) -> Res
 static PEAKS: std::sync::Mutex<std::collections::VecDeque<u64>> =
     std::sync::Mutex::new(std::collections::VecDeque::new());
 
-fn record_peak(bytes: u64) {
+pub(crate) fn record_peak(bytes: u64) {
     let mut peaks = PEAKS.lock().unwrap();
     if peaks.len() >= 16 {
         peaks.pop_front();
@@ -528,6 +528,22 @@ pub(crate) fn run_output_with_priority(
     timeout: Duration,
     background: bool,
 ) -> Result<std::process::Output> {
+    if crate::server::decodes()
+        && args
+            .first()
+            .is_some_and(|command| *command == "raw-pcode" || *command == "disassemble")
+        && let Some(result) = crate::server::decode(
+            executable,
+            args,
+            cancel,
+            timeout,
+            background,
+            output_limit(args),
+        )
+    {
+        log_outcome(args, &result);
+        return result;
+    }
     let permit = acquire(cancel, background)?;
     let shared = permit.shared;
     let result = match run_permitted(executable, args, cancel, timeout, permit) {
