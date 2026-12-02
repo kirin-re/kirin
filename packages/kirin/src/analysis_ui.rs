@@ -10,7 +10,7 @@ use gpui_kit::{
     component::{
         ActiveTheme, Disableable, Icon, IconName, IndexPath, Sizable, WindowExt,
         button::{Button, ButtonVariants},
-        group_box::GroupBox,
+        group_box::{GroupBox, GroupBoxVariants},
         input::{Input, InputEvent, InputState},
         select::{SearchableVec, Select, SelectEvent, SelectState},
         switch::Switch,
@@ -1060,14 +1060,8 @@ impl Render for Form {
                     cx.notify();
                 }))
         };
-        let group = |title: &'static str| {
-            GroupBox::new().id(title).title(
-                div()
-                    .text_sm()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(title),
-            )
-        };
+        // As Preferences draws its groups.
+        let group = |title: &'static str| GroupBox::new().id(title).outline().title(title);
         let entry_changed = self
             .current
             .as_ref()
@@ -1101,7 +1095,7 @@ impl Render for Form {
                             cx,
                         ))
                         .when(entry_changed, |group| {
-                            group.child(hint("A new entry point applies by reanalyzing.", cx))
+                            group.footer("A new entry point applies by reanalyzing.")
                         }),
                 )
             })
@@ -1121,12 +1115,7 @@ impl Render for Form {
                     })
                     .when(
                         self.current.is_some() && !self.applicable(cx) && !entry_changed,
-                        |group| {
-                            group.child(hint(
-                                "Debug information changes apply by reanalyzing.",
-                                cx,
-                            ))
-                        },
+                        |group| group.footer("Debug information changes apply by reanalyzing."),
                     ),
             )
             .child(

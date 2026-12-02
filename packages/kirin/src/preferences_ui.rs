@@ -3,6 +3,7 @@ use gpui_kit::{
     component::{
         ActiveTheme, IconName, Sizable, TitleBar,
         button::{Button, ButtonVariants},
+        group_box::GroupBoxVariant,
         setting::{SettingField, SettingGroup, SettingItem, SettingPage, Settings},
     },
     *,
@@ -237,27 +238,18 @@ impl Render for PreferencesWindow {
                         )
                         .description("Colors for the interface and syntax highlighting."),
                     )
-                    .item(SettingItem::render(move |_, _, cx| {
-                        let preferences = preferences.clone();
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child("Add JSON theme files to this folder, then reload."),
-                            )
-                            .child(
+                    .item(
+                        SettingItem::new(
+                            "Theme files",
+                            SettingField::render(move |_, _, _| {
+                                let preferences = preferences.clone();
                                 div()
                                     .flex()
-                                    .flex_wrap()
                                     .gap_2()
                                     .child(
                                         Button::new("open-themes-folder")
                                             .icon(IconName::FolderOpen)
-                                            .label("Open themes folder")
+                                            .label("Open folder")
                                             .tooltip(
                                                 crate::themes_ui::directory().display().to_string(),
                                             )
@@ -270,13 +262,23 @@ impl Render for PreferencesWindow {
                                     .child(
                                         Button::new("reload-themes")
                                             .icon(IconName::RefreshCw)
-                                            .label("Reload themes")
+                                            .tooltip("Reload themes")
+                                            .accessibility_label("Reload themes")
                                             .on_click(|_, _, cx| crate::themes_ui::reload(cx)),
-                                    ),
-                            )
-                            .children(folder_error.clone().map(|error| {
-                                div().text_sm().text_color(cx.theme().danger).child(error)
-                            }))
+                                    )
+                            }),
+                        )
+                        .description(
+                            "Add JSON theme files to the themes folder, then reload them.",
+                        ),
+                    )
+                    .items(folder_error.map(|error| {
+                        SettingItem::render(move |_, _, cx| {
+                            div()
+                                .text_sm()
+                                .text_color(cx.theme().danger)
+                                .child(error.clone())
+                        })
                     })),
             )
             .group(fonts_group(cx))
@@ -341,6 +343,7 @@ impl Render for PreferencesWindow {
                 div().flex_1().min_h_0().child(
                     Settings::new("preferences")
                         .sidebar_width(px(180.))
+                        .with_group_variant(GroupBoxVariant::Outline)
                         .page(appearance)
                         .page(
                             SettingPage::new("Program view")
@@ -415,20 +418,48 @@ fn fonts_group(cx: &App) -> SettingGroup {
             .description(description),
         );
     }
-    group.item(SettingItem::render(|_, _, cx| {
-        div().flex().flex_col().gap_2()
-            .child(div().font_family(cx.theme().font_family.clone()).child("The quick brown fox jumps over the lazy dog."))
-            .child(div().font_family(cx.theme().mono_font_family.clone()).child("00401000  mov rax, [rbp + 0x10]  // 0O 1Il"))
-            .child(div().text_sm().text_color(cx.theme().muted_foreground)
-                .child("Installed fonts are listed at startup. Restart Kirin after installing a font."))
-    }))
+    group
+        .item(SettingItem::render(|_, _, cx| {
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(
+                    div()
+                        .font_family(cx.theme().font_family.clone())
+                        .child("The quick brown fox jumps over the lazy dog."),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .font_family(cx.theme().mono_font_family.clone())
+                        .child(
+                            div()
+                                .text_color(cx.theme().muted_foreground)
+                                .child("00401000"),
+                        )
+                        .child(crate::assembly_style::render(
+                            kirin_application::assembly::instruction(
+                                "x86_64",
+                                "mov",
+                                "rax, [rbp + 0x10]  // 0O 1Il",
+                                false,
+                            ),
+                            cx,
+                        )),
+                )
+        }))
+        .footer(
+            |_, _| "Installed fonts are listed at startup. Restart Kirin after installing a font.",
+        )
 }
 
 fn decompiler_page(cx: &App) -> SettingPage {
     use kirin_application::preferences::EngineMemory;
     let automatic = kirin_kuna_limit_text();
     let mode = values(cx).engine_memory;
-    let mut group = SettingGroup::new().title("Engine memory").item(
+    let mut group = engines_group(cx).item(
         SettingItem::new(
             "Memory limit",
             SettingField::dropdown(
@@ -464,8 +495,8 @@ fn decompiler_page(cx: &App) -> SettingPage {
             .default_value("automatic"),
         )
         .description(
-            "Memory one analysis process may use; background processes running together \
-             share it. Large binaries fail with a clear error instead of exhausting system \
+            "Memory one engine process may use; background engines running together share \
+             it. A process that needs more stops with an error instead of exhausting system \
              memory.",
         ),
     );
@@ -491,10 +522,7 @@ fn decompiler_page(cx: &App) -> SettingPage {
                 )
                 .default_value(4.),
             )
-            .description(
-                "Each decompiler process may use this much; background processes running \
-                 together share it.",
-            ),
+            .description("Memory each engine process may use."),
         );
     }
     if mode == EngineMemory::Unlimited {
@@ -506,45 +534,34 @@ fn decompiler_page(cx: &App) -> SettingPage {
     }
     SettingPage::new("Analysis")
         .description("Applies to analysis and decompilation started from now on.")
-        .group(group)
         .group(signatures_group())
-        .group(engines_group(cx))
+        .group(group)
         .group(analysis_memory_group(cx))
 }
 
 /// Where library signature files go.
 fn signatures_group() -> SettingGroup {
-    SettingGroup::new()
-        .title("Signatures")
-        .item(SettingItem::render(|_, _, cx| {
-            let folder = kirin_application::preferences::signature_folder();
-            div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(
-                            "Add FLIRT (.sig) and Function ID (.fid) files to this folder, or \
-                             its subfolders, to name library functions when analyzing.",
-                        ),
-                )
-                .child(
-                    div().flex().child(
-                        Button::new("open-signatures-folder")
-                            .icon(IconName::FolderOpen)
-                            .label("Open signatures folder")
-                            .tooltip(folder.display().to_string())
-                            .on_click(move |_, _, cx| {
-                                // Created on first use, so it can be filled.
-                                let _ = std::fs::create_dir_all(&folder);
-                                cx.open_with_system(&folder);
-                            }),
-                    ),
-                )
-        }))
+    SettingGroup::new().title("Library signatures").item(
+        SettingItem::new(
+            "Signature folder",
+            SettingField::render(|_, _, _| {
+                let folder = kirin_application::preferences::signature_folder();
+                Button::new("open-signatures-folder")
+                    .icon(IconName::FolderOpen)
+                    .label("Open folder")
+                    .tooltip(folder.display().to_string())
+                    .on_click(move |_, _, cx| {
+                        // Created on first use, so it can be filled.
+                        let _ = std::fs::create_dir_all(&folder);
+                        cx.open_with_system(&folder);
+                    })
+            }),
+        )
+        .description(
+            "FLIRT (.sig) and Function ID (.fid) files in this folder and its subfolders name \
+             library functions when analyzing.",
+        ),
+    )
 }
 
 /// How much memory Kirin's own analysis may hold before background
@@ -556,7 +573,7 @@ fn analysis_memory_group(cx: &App) -> SettingGroup {
             format!("{:.1} GiB", bytes as f64 / (1u64 << 30) as f64)
         });
     let mode = values(cx).analysis_memory;
-    let mut group = SettingGroup::new().title("Kirin memory").item(
+    let mut group = SettingGroup::new().title("Background analysis").item(
         SettingItem::new(
             "Analysis memory",
             SettingField::dropdown(
@@ -636,7 +653,7 @@ fn engines_group(cx: &App) -> SettingGroup {
     let ceiling = kirin_application::preferences::engine_ceiling();
     // A custom count starts at half the automatic ceiling.
     let start = (ceiling / 2).max(1);
-    let mut group = SettingGroup::new().title("Background analysis").item(
+    let mut group = SettingGroup::new().title("Engine processes").item(
         SettingItem::new(
             "Engines",
             SettingField::dropdown(
@@ -669,7 +686,7 @@ fn engines_group(cx: &App) -> SettingGroup {
             .default_value("automatic"),
         )
         .description(
-            "Analysis processes decoding at once. Automatic adds one while analysis waits \
+            "Engines decoding in the background at once. Automatic adds one while analysis waits \
              for them and removes one while their results wait, using every core but one. \
              No more than fit in memory run at once.",
         ),
