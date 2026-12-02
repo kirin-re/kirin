@@ -789,6 +789,14 @@ impl Render for Workspace {
                             .items_center()
                             .gap_4()
                             .w_full()
+                            // The kit pads a fullscreen title bar's content
+                            // by 0.75rem, for macOS, whose window buttons
+                            // hide then; elsewhere it only moved the
+                            // wordmark.
+                            .when(
+                                window.is_fullscreen() && !cfg!(target_os = "macos"),
+                                |bar| bar.ml(-(window.rem_size() * 0.75)),
+                            )
                             .child(
                                 div()
                                     .flex_shrink_0()
