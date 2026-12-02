@@ -2,7 +2,9 @@
 
 ## Start here
 
-Kirin is a native Rust binary-analysis application using GPUI Kit and Kuna. Read
+Kirin is a native Rust binary-analysis application using GPUI Kit (on its
+gpui-fast backend, Longbridge's GPUI fork; see the workspace `Cargo.toml`)
+and Kuna. Read
 `agents/docs/ui-specification.md`, `agents/docs/implementation-status.md`, `agents/docs/polish-audit.md`,
 and the relevant parts of `agents/docs/program-view-plan.md` before substantial changes.
 `agents/docs/graph-design-review.md`, `agents/docs/ui-review.md`, and `agents/docs/themes.md` provide
