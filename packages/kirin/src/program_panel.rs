@@ -1674,6 +1674,10 @@ impl Render for ProgramPanel {
                             ..
                         } => (format!("{path}: {type_text} {value}"), target, true),
                     };
+                    let selected = selectable
+                        && !heading
+                        && !raw
+                        && (selected_range.contains(address) || padding_selected);
                     let annotation = selection_parts[2].clone().unwrap_or_default();
                     let cells = row_bounds.map(|(start, end)| raw_row::Cells {
                         program: &program,
@@ -1737,13 +1741,7 @@ impl Render for ProgramPanel {
                                 .border_t_1()
                                 .border_color(cx.theme().border)
                         })
-                        .when(
-                            selectable
-                                && !heading
-                                && !raw
-                                && (selected_range.contains(address) || padding_selected),
-                            |row| row.bg(cx.theme().selection),
-                        )
+                        .when(selected, |row| row.bg(cx.theme().selection))
                         .when_some(gutter, |line, gutter| line.child(gutter))
                         .child(
                             div()
@@ -1751,7 +1749,14 @@ impl Render for ProgramPanel {
                                 .w(px(address_width * scale))
                                 .flex_shrink_0()
                                 .relative()
-                                .text_color(cx.theme().muted_foreground.opacity(0.65))
+                                // A selected row's address takes the accent,
+                                // so the selection is easy to follow down the
+                                // column.
+                                .text_color(if selected {
+                                    cx.theme().primary
+                                } else {
+                                    cx.theme().muted_foreground.opacity(0.65)
+                                })
                                 .child(format!("{address:08x}"))
                                 .on_mouse_down(MouseButton::Left, move |event, window, cx| {
                                     if event.click_count == 2 && selectable {
