@@ -8,6 +8,7 @@ description = "Kirin native reverse-engineering workbench"
 log = "0.4"
 kirin-domain.workspace = true
 kirin-application.workspace = true
+dirs.workspace = true
 gpui-kit.workspace = true
 # The kit's editor completion API speaks these types; same versions as the kit.
 lsp-types = "0.97"

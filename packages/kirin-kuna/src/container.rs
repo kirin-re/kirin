@@ -348,12 +348,7 @@ fn directory() -> PathBuf {
     if let Some(path) = std::env::var_os("KIRIN_ENGINE_INPUTS") {
         return path.into();
     }
-    std::env::var_os("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("LOCALAPPDATA").map(PathBuf::from))
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))
-        .unwrap_or_else(std::env::temp_dir)
-        .join("kirin/engine-inputs-v1")
+    crate::paths::cache().join("engine-inputs-v1")
 }
 
 /// ELF machine values Kuna's loader recognizes for a catalog processor. Any

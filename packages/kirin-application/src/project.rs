@@ -33,20 +33,14 @@ pub fn is_project(path: &Path) -> bool {
 
 /// Where an open project's working copies live.
 pub fn working_directory() -> Result<PathBuf, String> {
-    let base = std::env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))
-        .ok_or("No state directory is configured")?;
-    Ok(base.join("kirin/working"))
+    Ok(kirin_kuna::paths::state()
+        .ok_or("No home folder to keep working copies in")?
+        .join("working"))
 }
 
 /// Embedded sources unpacked for the engine, which reads files by path.
 pub fn unpacked_directory() -> PathBuf {
-    std::env::var_os("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))
-        .unwrap_or_else(std::env::temp_dir)
-        .join("kirin/sources")
+    kirin_kuna::paths::cache().join("sources")
 }
 
 /// Where working copies and unpacked sources go.

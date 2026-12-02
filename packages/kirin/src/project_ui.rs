@@ -501,7 +501,7 @@ impl Workspace {
             .or(source.as_ref())
             .and_then(|path| path.parent())
             .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
+            .or_else(dirs::home_dir)
             .unwrap_or_else(|| PathBuf::from("."));
         let suggested = format!("{title}.{}", project::EXTENSION);
         let selection = cx.prompt_for_new_path(&directory, Some(&suggested));

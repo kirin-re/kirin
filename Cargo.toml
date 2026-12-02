@@ -15,6 +15,7 @@ edition = "2024"
 
 [workspace.dependencies]
 mimalloc = "0.1.52"
+dirs = "6"
 kirin-domain = { path = "packages/kirin-domain" }
 kirin-project = { path = "packages/kirin-project" }
 kirin-kuna = { path = "packages/kirin-kuna" }

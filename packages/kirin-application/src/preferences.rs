@@ -111,11 +111,7 @@ pub fn apply(preferences: &Preferences) {
     crate::decode::background::set_allowance(preferences.analysis_memory.allowance());
 }
 pub fn path() -> PathBuf {
-    std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
-        .unwrap_or_else(std::env::temp_dir)
-        .join("kirin/preferences.json")
+    kirin_kuna::paths::config().join("preferences.json")
 }
 pub fn load() -> Result<Preferences, String> {
     match std::fs::read(path()) {
@@ -129,11 +125,7 @@ pub fn load() -> Result<Preferences, String> {
 /// Where signature files are kept: every analysis may match those in it
 /// and its subfolders, besides files chosen for one program.
 pub fn signature_folder() -> PathBuf {
-    std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))
-        .unwrap_or_else(std::env::temp_dir)
-        .join("kirin/signatures")
+    kirin_kuna::paths::data().join("signatures")
 }
 
 /// The signature files in `folder` and its subfolders (four levels deep),

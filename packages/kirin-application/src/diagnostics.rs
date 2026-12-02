@@ -22,10 +22,7 @@ const RECENT: usize = 300;
 const REPORTS_KEPT: usize = 20;
 
 fn state_directory() -> Option<PathBuf> {
-    std::env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))
-        .map(|base| base.join("kirin"))
+    kirin_kuna::paths::state()
 }
 
 /// Where the log is written.

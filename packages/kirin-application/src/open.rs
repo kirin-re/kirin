@@ -415,11 +415,9 @@ fn cache_path(image: &str) -> Result<PathBuf, String> {
         .strip_prefix("sha256:")
         .filter(|hash| hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
         .ok_or("Invalid image identity")?;
-    let base = std::env::var_os("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))
-        .unwrap_or_else(std::env::temp_dir);
-    Ok(base.join("kirin/analysis-v5").join(format!("{hash}.json")))
+    Ok(kirin_kuna::paths::cache()
+        .join("analysis-v5")
+        .join(format!("{hash}.json")))
 }
 /// The cached analysis of `image`, read from its original input.
 pub fn restore(image: &str) -> Result<OpenedProgram, String> {

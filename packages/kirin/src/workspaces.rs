@@ -91,11 +91,9 @@ pub struct Startup {
 }
 
 fn state_path() -> PathBuf {
-    let base = std::env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))
-        .unwrap_or_else(std::env::temp_dir);
-    base.join("kirin/workspace.json")
+    kirin_application::paths::state()
+        .unwrap_or_else(|| std::env::temp_dir().join("kirin"))
+        .join("workspace.json")
 }
 
 /// Reads the session and recent files and sets up their writers.

@@ -4,6 +4,7 @@
 //! its CLI and server wire protocols are private to this crate.
 pub mod archive;
 mod decode;
+pub mod paths;
 pub use decode::{DecodeSession, free_seeds};
 mod constprop;
 mod container;

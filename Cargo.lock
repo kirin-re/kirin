@@ -3762,6 +3762,7 @@ name = "kirin"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "dirs 6.0.0",
  "gpui-kit",
  "kirin-application",
  "kirin-domain",
@@ -3803,6 +3804,7 @@ dependencies = [
 name = "kirin-kuna"
 version = "0.1.0"
 dependencies = [
+ "dirs 6.0.0",
  "gimli",
  "kirin-domain",
  "libc",

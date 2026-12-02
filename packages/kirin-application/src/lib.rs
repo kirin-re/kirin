@@ -52,6 +52,8 @@ pub mod goto;
 
 pub mod minimap;
 pub mod scratch;
+/// Where Kirin keeps its files.
+pub use kirin_kuna::paths;
 
 pub mod keybindings;
 pub mod preferences;
