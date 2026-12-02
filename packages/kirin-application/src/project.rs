@@ -1194,7 +1194,12 @@ mod tests {
                 Path::new("/lib/sub/a.o"),
                 Path::new("/lib/b.o"),
             ]),
-            ["lib/a.o", "sub/a.o", "b.o"]
+            // Joined with the platform's separator, as tabs show them.
+            [
+                &format!("lib{}a.o", std::path::MAIN_SEPARATOR),
+                &format!("sub{}a.o", std::path::MAIN_SEPARATOR),
+                "b.o"
+            ]
         );
         assert_eq!(
             distinct_names(&[Path::new("/a"), Path::new("/a")]),

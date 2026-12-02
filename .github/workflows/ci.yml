@@ -71,7 +71,8 @@ jobs:
       # Live engine tests are #[ignore]d: they need the pinned Kuna engine,
       # which is not in the repository (runtime/ is ignored).
       - name: Test
-        run: cargo test --workspace --locked
+        # Every failing crate at once, not only the first.
+        run: cargo test --workspace --locked --no-fail-fast
 
       - name: Build release binary
         run: cargo build --release -p kirin --locked

@@ -3,15 +3,19 @@ use kirin_domain::Location;
 use std::path::PathBuf;
 struct Database(PathBuf);
 impl Database {
+    /// A path of its own: tests run in parallel, and macOS's clock reads
+    /// in microseconds, so the time alone gave two tests the same file.
     fn new() -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         Self(std::env::temp_dir().join(format!(
-                "kirin-sqlite-{}-{}.kirin",
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .as_nanos()
-            )))
+            "kirin-sqlite-{}-{}-{}.kirin",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        )))
     }
 }
 impl Drop for Database {

@@ -400,7 +400,11 @@ impl Store {
         let result = (|| {
             self.connection
                 .execute("VACUUM INTO ?1", [temporary.to_string_lossy()])?;
-            std::fs::File::open(&temporary)?.sync_all()?;
+            // Windows flushes only through a handle that may write.
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(&temporary)?
+                .sync_all()?;
             std::fs::rename(&temporary, path)?;
             if let Ok(directory) = std::fs::File::open(directory) {
                 let _ = directory.sync_all();
