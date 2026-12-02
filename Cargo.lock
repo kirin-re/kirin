@@ -3804,6 +3804,7 @@ dependencies = [
  "tree-sitter-c",
  "tree-sitter-go",
  "tree-sitter-rust",
+ "triskel",
 ]
 
 [[package]]
@@ -7189,6 +7190,11 @@ dependencies = [
  "serde",
  "stable_deref_trait",
 ]
+
+[[package]]
+name = "triskel"
+version = "0.1.0"
+source = "git+https://github.com/kirin-re/triskel#57fdc3bd5e7a2a98bf2d25c5d829633907c59e5b"
 
 [[package]]
 name = "try-lock"

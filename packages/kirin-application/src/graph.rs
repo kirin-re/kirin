@@ -1,9 +1,14 @@
 //! Control-flow graph layout and node/edge geometry.
 use kirin_domain::program::{Function, Program};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::BTreeMap;
 
 pub const BLOCK_HEADER_HEIGHT: f32 = 36.;
 pub const INSTRUCTION_HEIGHT: f32 = 24.;
+/// Space around the drawing.
+const MARGIN: f32 = 24.;
+/// Between blocks side by side, and between rows: room for edges and labels.
+const NODE_GAP: f64 = 48.;
+const LAYER_GAP: f64 = 64.;
 
 #[derive(Clone, Debug)]
 pub struct Node {
@@ -67,27 +72,6 @@ impl Graph {
             .enumerate()
             .map(|(i, b)| (b.start, i))
             .collect();
-        let mut ranks = vec![None; function.blocks.len()];
-        let mut next_rank = 0;
-        for root in 0..ranks.len() {
-            if ranks[root].is_some() {
-                continue;
-            }
-            ranks[root] = Some(next_rank);
-            let mut queue = VecDeque::from([root]);
-            while let Some(index) = queue.pop_front() {
-                let rank = ranks[index].unwrap();
-                next_rank = next_rank.max(rank + 1);
-                for edge in &function.blocks[index].edges {
-                    if let Some(&target) = indices.get(&edge.destination)
-                        && ranks[target].is_none()
-                    {
-                        ranks[target] = Some(rank + 1);
-                        queue.push_back(target);
-                    }
-                }
-            }
-        }
         let mut nodes: Vec<_> = function
             .blocks
             .iter()
@@ -195,73 +179,7 @@ impl Graph {
                 }
             })
             .collect();
-        let mut rows: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
-        for (index, rank) in ranks.into_iter().enumerate() {
-            rows.entry(rank.unwrap()).or_default().push(index);
-        }
-        let mut size = [48., 48.];
-        for row in rows.values() {
-            let mut x = 24.;
-            let height = row.iter().map(|&i| nodes[i].size[1]).fold(0., f32::max);
-            for &index in row {
-                nodes[index].origin = [x, size[1]];
-                x += nodes[index].size[0] + 72.;
-            }
-            size[0] = size[0].max(x);
-            size[1] += height + 100.;
-        }
-        let mut edges = Vec::new();
-        let mut outer_lane = 0;
-        for (index, block) in function.blocks.iter().enumerate() {
-            let mut outgoing: Vec<_> = block.edges.iter().collect();
-            outgoing.sort_by(|a, b| {
-                let x = |address| {
-                    indices
-                        .get(&address)
-                        .map(|&i| nodes[i].center()[0])
-                        .unwrap_or(f32::MAX)
-                };
-                x(a.destination).total_cmp(&x(b.destination))
-            });
-            for (ordinal, edge) in outgoing.iter().enumerate() {
-                let Some(&target) = indices.get(&edge.destination) else {
-                    continue;
-                };
-                let a = &nodes[index];
-                let b = &nodes[target];
-                let start = [
-                    a.origin[0] + a.size[0] * (ordinal + 1) as f32 / (block.edges.len() + 1) as f32,
-                    a.origin[1] + a.size[1],
-                ];
-                let end = [b.center()[0], b.origin[1]];
-                let points = if end[1] > start[1] {
-                    let mid = (start[1] + end[1]) / 2.;
-                    vec![start, [start[0], mid], [end[0], mid], end]
-                } else {
-                    let lane = size[0] + 20. * outer_lane as f32;
-                    outer_lane += 1;
-                    vec![
-                        start,
-                        [start[0], start[1] + 24.],
-                        [lane, start[1] + 24.],
-                        [lane, end[1] - 24.],
-                        [end[0], end[1] - 24.],
-                        end,
-                    ]
-                };
-                edges.push(Edge {
-                    source: block.start,
-                    destination: edge.destination,
-                    label: edge.label.clone(),
-                    points,
-                });
-            }
-        }
-        for edge in &edges {
-            for point in &edge.points {
-                size[0] = size[0].max(point[0] + 24.);
-            }
-        }
+        let (edges, size) = place(function, &indices, &mut nodes);
         Self { nodes, edges, size }
     }
     pub fn node_at(&self, address: u64) -> Option<&Node> {
@@ -270,11 +188,22 @@ impl Graph {
             .find(|n| n.start <= address && address < n.end)
     }
     pub fn fit(&self, viewport: [f32; 2]) -> ([f32; 2], f32) {
+        self.fit_within(viewport, [0., 0., viewport[0], viewport[1]])
+    }
+
+    /// The centre and scale that fit the whole graph in `area` (`[x, y, width,
+    /// height]` in viewport pixels), centred in it, for a viewport whose centre
+    /// shows the returned centre.
+    pub fn fit_within(&self, viewport: [f32; 2], area: [f32; 4]) -> ([f32; 2], f32) {
+        let scale = (area[2] / self.size[0])
+            .min(area[3] / self.size[1])
+            .clamp(0.15, 1.);
         (
-            [self.size[0] / 2., self.size[1] / 2.],
-            (viewport[0] / self.size[0])
-                .min(viewport[1] / self.size[1])
-                .clamp(0.15, 1.),
+            [
+                self.size[0] / 2. - (area[0] + area[2] / 2. - viewport[0] / 2.) / scale,
+                self.size[1] / 2. - (area[1] + area[3] / 2. - viewport[1] / 2.) / scale,
+            ],
+            scale,
         )
     }
 
@@ -313,9 +242,133 @@ impl Graph {
     }
 }
 
+/// Places `nodes` (sized, at the origin) and routes the function's edges with
+/// triskel: single-entry, single-exit regions (an `if`, a loop body) are laid
+/// out as units, so nesting reads as nesting, and edges are orthogonal.
+/// Returns the edges and the drawing's size.
+fn place(
+    function: &Function,
+    indices: &BTreeMap<u64, usize>,
+    nodes: &mut [Node],
+) -> (Vec<Edge>, [f32; 2]) {
+    let mut graph = triskel::Graph::with_capacity(nodes.len(), nodes.len() * 2);
+    for node in nodes.iter() {
+        graph.add_node(f64::from(node.size[0]), f64::from(node.size[1]));
+    }
+    // Edges by triskel's identity, in insertion order.
+    let mut routed = Vec::new();
+    for (index, block) in function.blocks.iter().enumerate() {
+        for edge in &block.edges {
+            if let Some(&target) = indices.get(&edge.destination)
+                && let Ok(id) = graph.add_edge(triskel::NodeId(index), triskel::NodeId(target))
+            {
+                routed.push((id, block.start, edge));
+            }
+        }
+    }
+    let options = triskel::Options {
+        entry: indices
+            .get(&function.start)
+            .map(|&index| triskel::NodeId(index)),
+        node_spacing: NODE_GAP,
+        layer_spacing: LAYER_GAP,
+        margin: f64::from(MARGIN),
+        ..Default::default()
+    };
+    let layout = match std::panic::catch_unwind(|| triskel::layout(&graph, &options)) {
+        Ok(Ok(layout)) => layout,
+        Ok(Err(error)) => {
+            log::warn!(target: "kirin::graph", "Graph layout failed at 0x{:x} ({error}); blocks are stacked", function.start);
+            return stacked(function, indices, nodes);
+        }
+        Err(_) => {
+            log::warn!(target: "kirin::graph", "Graph layout panicked at 0x{:x}; blocks are stacked", function.start);
+            return stacked(function, indices, nodes);
+        }
+    };
+    for (node, placed) in nodes.iter_mut().zip(&layout.nodes) {
+        node.origin = [placed.origin.x as f32, placed.origin.y as f32];
+    }
+    let edges = routed
+        .into_iter()
+        .filter_map(|(id, source, edge)| {
+            Some(Edge {
+                source,
+                destination: edge.destination,
+                label: edge.label.clone(),
+                points: layout
+                    .edge_points(id)?
+                    .iter()
+                    .map(|p| [p.x as f32, p.y as f32])
+                    .collect(),
+            })
+        })
+        .collect();
+    (edges, [layout.size.width as f32, layout.size.height as f32])
+}
+
+/// Blocks in one column in address order, edges drawn directly: what the
+/// graph shows if triskel fails.
+fn stacked(
+    function: &Function,
+    indices: &BTreeMap<u64, usize>,
+    nodes: &mut [Node],
+) -> (Vec<Edge>, [f32; 2]) {
+    let mut y = MARGIN;
+    let mut width = 0f32;
+    for node in nodes.iter_mut() {
+        node.origin = [MARGIN, y];
+        y += node.size[1] + LAYER_GAP as f32;
+        width = width.max(node.size[0]);
+    }
+    let mut edges = Vec::new();
+    for (index, block) in function.blocks.iter().enumerate() {
+        for edge in &block.edges {
+            let Some(&target) = indices.get(&edge.destination) else {
+                continue;
+            };
+            let (a, b) = (&nodes[index], &nodes[target]);
+            edges.push(Edge {
+                source: block.start,
+                destination: edge.destination,
+                label: edge.label.clone(),
+                points: vec![
+                    [a.center()[0], a.origin[1] + a.size[1]],
+                    [b.center()[0], b.origin[1]],
+                ],
+            });
+        }
+    }
+    (edges, [width + 2. * MARGIN, y])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fit_within_centres_the_graph_in_the_area() {
+        let program = kirin_domain::program::sample();
+        let graph = Graph::layout(&program, program.functions.iter().next().unwrap());
+        let viewport = [800., 600.];
+        let area = [0., 0., 600., 400.];
+        let (center, scale) = graph.fit_within(viewport, area);
+        let project = |p: [f32; 2]| {
+            [
+                (p[0] - center[0]) * scale + viewport[0] / 2.,
+                (p[1] - center[1]) * scale + viewport[1] / 2.,
+            ]
+        };
+        let [left, top] = project([0., 0.]);
+        let [right, bottom] = project(graph.size);
+        assert!(left >= -0.01 && top >= -0.01 && right <= 600.01 && bottom <= 400.01);
+        assert!(((left + right) / 2. - 300.).abs() < 0.01);
+        assert!(((top + bottom) / 2. - 200.).abs() < 0.01);
+        assert_eq!(
+            graph.fit(viewport),
+            graph.fit_within(viewport, [0., 0., 800., 600.])
+        );
+    }
     #[test]
     fn annotations_expand_geometry_and_reveal_interior_instruction_bytes() {
         use crate::knowledge::{Knowledge, Property};

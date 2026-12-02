@@ -42,6 +42,50 @@ const OVERVIEW_SIZE: [f32; 2] = [152., 112.];
 const OVERVIEW_HEADER: f32 = 24.;
 
 impl ProgramPanel {
+    /// Where the overview's top left corner sits in a surface of `dimensions`.
+    fn overview_position(&self, dimensions: [f32; 2]) -> [f32; 2] {
+        let position = self.graph_overview.position.unwrap_or([
+            dimensions[0] - OVERVIEW_SIZE[0] - 12.,
+            dimensions[1] - OVERVIEW_SIZE[1] - 12.,
+        ]);
+        [
+            position[0].clamp(8., (dimensions[0] - OVERVIEW_SIZE[0] - 8.).max(8.)),
+            position[1].clamp(8., (dimensions[1] - OVERVIEW_SIZE[1] - 8.).max(8.)),
+        ]
+    }
+
+    /// Fit function: the whole graph in the surface, clear of the overview
+    /// when it is shown and would cover the graph, in whichever free side of
+    /// it (above, below, left or right) allows the largest zoom.
+    fn fit(&self, graph: &Graph, dimensions: [f32; 2]) -> ([f32; 2], f32) {
+        let whole = graph.fit(dimensions);
+        if !self.graph_overview.visible {
+            return whole;
+        }
+        let [x, y] = self.overview_position(dimensions);
+        let [right, bottom] = [x + OVERVIEW_SIZE[0], y + OVERVIEW_SIZE[1]];
+        let covers = |(center, scale): ([f32; 2], f32)| {
+            let left = (0. - center[0]) * scale + dimensions[0] / 2.;
+            let top = (0. - center[1]) * scale + dimensions[1] / 2.;
+            let (width, height) = (graph.size[0] * scale, graph.size[1] * scale);
+            left < right && x < left + width && top < bottom && y < top + height
+        };
+        if !covers(whole) {
+            return whole;
+        }
+        [
+            [0., 0., x, dimensions[1]],
+            [right, 0., dimensions[0] - right, dimensions[1]],
+            [0., 0., dimensions[0], y],
+            [0., bottom, dimensions[0], dimensions[1] - bottom],
+        ]
+        .into_iter()
+        .filter(|area| area[2] > 0. && area[3] > 0.)
+        .map(|area| graph.fit_within(dimensions, area))
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .unwrap_or(whole)
+    }
+
     fn navigate_graph_overview(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         let Some(graph) = &self.graph else {
             return;
@@ -235,14 +279,7 @@ impl ProgramPanel {
         let selected_block = graph
             .node_at(self.view.selected_address())
             .map(|node| node.start);
-        let overview_position = self.graph_overview.position.unwrap_or([
-            dimensions[0] - OVERVIEW_SIZE[0] - 12.,
-            dimensions[1] - OVERVIEW_SIZE[1] - 12.,
-        ]);
-        let overview_position = [
-            overview_position[0].clamp(8., (dimensions[0] - OVERVIEW_SIZE[0] - 8.).max(8.)),
-            overview_position[1].clamp(8., (dimensions[1] - OVERVIEW_SIZE[1] - 8.).max(8.)),
-        ];
+        let overview_position = self.overview_position(dimensions);
         let weak = cx.entity().downgrade();
         let drawing = graph.clone();
         let mut surface = div()
@@ -260,10 +297,13 @@ impl ProgramPanel {
                             {
                                 this.graph_fit_pending = false;
                                 if let Some(graph) = this.ensure_graph(cx) {
-                                    let (center, scale) = graph.fit([
-                                        f32::from(bounds.size.width),
-                                        f32::from(bounds.size.height),
-                                    ]);
+                                    let (center, scale) = this.fit(
+                                        &graph,
+                                        [
+                                            f32::from(bounds.size.width),
+                                            f32::from(bounds.size.height),
+                                        ],
+                                    );
                                     this.view.navigation.current.viewport.graph_center = center;
                                     this.view.navigation.current.viewport.graph_scale = scale;
                                     this.graph_changed(cx);
@@ -806,10 +846,13 @@ impl ProgramPanel {
                             .label("Fit function").icon(IconName::Scan)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if let Some(graph) = this.ensure_graph(cx) {
-                                    let (center, scale) = graph.fit([
-                                        f32::from(this.graph_bounds.size.width),
-                                        f32::from(this.graph_bounds.size.height),
-                                    ]);
+                                    let (center, scale) = this.fit(
+                                        &graph,
+                                        [
+                                            f32::from(this.graph_bounds.size.width),
+                                            f32::from(this.graph_bounds.size.height),
+                                        ],
+                                    );
                                     this.view.navigation.current.viewport.graph_center = center;
                                     this.view.navigation.current.viewport.graph_scale = scale;
                                     this.graph_changed(cx);
