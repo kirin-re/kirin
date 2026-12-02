@@ -20,12 +20,8 @@ impl Drop for Fixture {
 #[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
 fn a_forced_union_field_is_read_until_automatic_or_undo() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
-        "kirin-union-fields-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
+        "kirin-union-fields-{}",
+        kirin_application::scratch::unique()
     )));
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("fixture.c");

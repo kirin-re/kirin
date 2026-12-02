@@ -40,12 +40,8 @@ fn signature(
 #[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
 fn a_call_signature_types_one_call() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
-        "kirin-call-signatures-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
+        "kirin-call-signatures-{}",
+        kirin_application::scratch::unique()
     )));
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("fixture.c");

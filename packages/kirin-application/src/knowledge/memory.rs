@@ -105,14 +105,8 @@ mod tests {
     #[test]
     fn layout_is_atomic_durable_undoable_and_resettable() {
         let program = kirin_domain::program::sample();
-        let path = std::env::temp_dir().join(format!(
-            "kirin-memory-{}-{}.kirin",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("kirin-memory-{}.kirin", crate::scratch::unique()));
         let initial = Knowledge::load_at(&program, None, path.clone()).unwrap();
         let mut layout = Layout::from_program(&program);
         layout.blocks[0].name = "custom text".into();

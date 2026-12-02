@@ -962,14 +962,7 @@ mod tests {
         }
     }
     fn scratch() -> Scratch {
-        let path = std::env::temp_dir().join(format!(
-            "kirin-project-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let path = std::env::temp_dir().join(format!("kirin-project-{}", crate::scratch::unique()));
         std::fs::create_dir_all(&path).unwrap();
         Scratch(path)
     }

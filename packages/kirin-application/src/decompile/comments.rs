@@ -161,12 +161,8 @@ mod tests {
     fn local_comments_follow_renames_and_translate_display_locations() {
         let program = kirin_domain::program::sample();
         let path = std::env::temp_dir().join(format!(
-            "kirin-local-display-{}-{}.kirin",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            "kirin-local-display-{}.kirin",
+            crate::scratch::unique()
         ));
         let knowledge = crate::knowledge::Knowledge::load_at(&program, None, path.clone()).unwrap();
         let baseline = DecompilerOutput {

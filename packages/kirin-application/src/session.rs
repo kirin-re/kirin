@@ -66,14 +66,8 @@ mod tests {
     use super::*;
     #[test]
     fn superseded_writes_cannot_replace_the_latest_session() {
-        let path = std::env::temp_dir().join(format!(
-            "kirin-session-{}-{}.json",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("kirin-session-{}.json", crate::scratch::unique()));
         let writer = Writer::new(path.clone());
         let old = writer.request();
         let current = writer.request();

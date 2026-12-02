@@ -15,13 +15,9 @@ impl Drop for Fixture {
 #[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
 fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
-            "kirin-annotations-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        )));
+        "kirin-annotations-{}",
+        kirin_application::scratch::unique()
+    )));
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("source.S");
     let binary = fixture.0.join("example");
@@ -393,13 +389,9 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
 #[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
 fn local_comments_survive_engine_renames_and_reopen() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
-            "kirin-local-comments-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        )));
+        "kirin-local-comments-{}",
+        kirin_application::scratch::unique()
+    )));
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("source.c");
     let binary = fixture.0.join("example");
@@ -505,13 +497,9 @@ fn local_comments_survive_engine_renames_and_reopen() {
 #[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
 fn call_and_global_edits_keep_caller_context_and_reapply_labels() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
-            "kirin-external-labels-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        )));
+        "kirin-external-labels-{}",
+        kirin_application::scratch::unique()
+    )));
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("source.S");
     let binary = fixture.0.join("example");
@@ -625,8 +613,8 @@ fn call_and_global_edits_keep_caller_context_and_reapply_labels() {
 #[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
 fn compiler_suffixes_resolve_in_original_output_and_remain_editable() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
-        "kirin-native-identifiers-{}-{}", std::process::id(),
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        "kirin-native-identifiers-{}",
+        kirin_application::scratch::unique()
     )));
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("source.S");

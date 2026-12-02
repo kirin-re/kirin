@@ -102,12 +102,8 @@ mod tests {
 
     fn fresh(program: &Program) -> (Knowledge, std::path::PathBuf) {
         let path = std::env::temp_dir().join(format!(
-            "kirin-signature-export-{}-{}.kirin",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            "kirin-signature-export-{}.kirin",
+            crate::scratch::unique()
         ));
         (
             Knowledge::load_at(program, None, path.clone()).unwrap(),

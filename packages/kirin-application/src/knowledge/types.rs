@@ -360,14 +360,9 @@ mod tests {
     #[test]
     fn types_persist_resize_their_data_refuse_dangling_uses_and_undo() {
         let program = kirin_domain::program::sample();
-        let path = Database(std::env::temp_dir().join(format!(
-            "kirin-types-{}-{}.kirin",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        )));
+        let path = Database(
+            std::env::temp_dir().join(format!("kirin-types-{}.kirin", crate::scratch::unique())),
+        );
         let knowledge = Knowledge::load_at(&program, None, path.0.clone()).unwrap();
         let id = TypeId(1);
         let typed = DataType::Typed { id, count: 2 };

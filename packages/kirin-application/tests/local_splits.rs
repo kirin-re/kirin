@@ -49,12 +49,8 @@ fn stale(output: &DecompilerOutput) -> Vec<&String> {
 #[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
 fn a_split_variable_keeps_its_name_and_the_new_one_takes_another() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
-        "kirin-local-splits-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
+        "kirin-local-splits-{}",
+        kirin_application::scratch::unique()
     )));
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("fixture.c");

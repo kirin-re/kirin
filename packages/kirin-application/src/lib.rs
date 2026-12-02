@@ -51,6 +51,7 @@ pub mod references;
 pub mod goto;
 
 pub mod minimap;
+pub mod scratch;
 
 pub mod keybindings;
 pub mod preferences;

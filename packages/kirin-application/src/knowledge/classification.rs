@@ -315,13 +315,9 @@ mod tests {
     }
     fn database() -> Database {
         Database(std::env::temp_dir().join(format!(
-                "kirin-classification-{}-{}.kirin",
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .as_nanos()
-            )))
+            "kirin-classification-{}.kirin",
+            crate::scratch::unique()
+        )))
     }
     fn ranges(document: &Knowledge, program: &Program) -> Vec<(Range<u64>, Classification)> {
         document

@@ -248,12 +248,8 @@ mod tests {
     fn conflicting_argument_and_local_names_never_commit() {
         let program = kirin_domain::program::sample();
         let path = std::env::temp_dir().join(format!(
-            "kirin-local-collisions-{}-{}.kirin",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            "kirin-local-collisions-{}.kirin",
+            crate::scratch::unique()
         ));
         let empty = Knowledge::load_at(&program, None, path.clone()).unwrap();
         let argument = |index| Variable {
@@ -378,12 +374,8 @@ mod tests {
     fn names_reopen_undo_and_resolve_only_the_original_variable() {
         let program = kirin_domain::program::sample();
         let path = std::env::temp_dir().join(format!(
-            "kirin-local-name-{}-{}.kirin",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            "kirin-local-name-{}.kirin",
+            crate::scratch::unique()
         ));
         let empty = Knowledge::load_at(&program, None, path.clone()).unwrap();
         let variable = Variable {

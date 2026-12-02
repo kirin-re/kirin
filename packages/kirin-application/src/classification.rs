@@ -379,14 +379,9 @@ mod tests {
             })
             .collect();
         program.memory.sort_by_key(|block| block.start);
-        let database = Database(std::env::temp_dir().join(format!(
-                "kirin-compose-{}-{}.kirin",
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .as_nanos()
-            )));
+        let database = Database(
+            std::env::temp_dir().join(format!("kirin-compose-{}.kirin", crate::scratch::unique())),
+        );
         let knowledge = Knowledge::load_at(&program, None, database.0.clone()).unwrap();
         (program, knowledge, database)
     }

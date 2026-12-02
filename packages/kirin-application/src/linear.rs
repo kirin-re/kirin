@@ -283,12 +283,8 @@ mod tests {
         let program = kirin_domain::program::sample();
         let listing = program.listing().unwrap();
         let path = std::env::temp_dir().join(format!(
-            "kirin-function-heading-{}-{}.kirin",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            "kirin-function-heading-{}.kirin",
+            crate::scratch::unique()
         ));
         let knowledge = Knowledge::load_at(&program, None, path.clone())
             .unwrap()

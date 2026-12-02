@@ -83,14 +83,8 @@ mod tests {
     #[test]
     fn seeds_are_undoable_assertions_in_executable_memory() {
         let program = kirin_domain::program::sample();
-        let path = std::env::temp_dir().join(format!(
-            "kirin-seeds-{}-{}.kirin",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("kirin-seeds-{}.kirin", crate::scratch::unique()));
         let empty = Knowledge::load_at(&program, None, path.clone()).unwrap();
         assert!(empty.add_seed(0, &program, 0x10, None).is_err(), "unmapped");
         assert!(

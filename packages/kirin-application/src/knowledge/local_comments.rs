@@ -141,12 +141,8 @@ mod tests {
     fn comments_reopen_and_undo_without_rebinding_to_changed_variables() {
         let program = kirin_domain::program::sample();
         let path = std::env::temp_dir().join(format!(
-            "kirin-local-comment-{}-{}.kirin",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            "kirin-local-comment-{}.kirin",
+            crate::scratch::unique()
         ));
         let empty = Knowledge::load_at(&program, None, path.clone()).unwrap();
         let variable = Variable {

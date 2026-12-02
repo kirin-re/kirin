@@ -2139,12 +2139,8 @@ mod selection_tests {
         use crate::knowledge::{Classification, Knowledge};
         let program = sample();
         let path = std::env::temp_dir().join(format!(
-            "kirin-unclassified-{}-{}.kirin",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            "kirin-unclassified-{}.kirin",
+            crate::scratch::unique()
         ));
         let knowledge = Knowledge::load_at(&program, None, path.clone()).unwrap();
         let function = program.functions[0].clone();
@@ -2183,12 +2179,8 @@ mod selection_tests {
         use kirin_domain::decompiler::Annotation;
         let program = sample();
         let path = std::env::temp_dir().join(format!(
-            "kirin-comment-plan-{}-{}.kirin",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            "kirin-comment-plan-{}.kirin",
+            crate::scratch::unique()
         ));
         let mut knowledge = Knowledge::load_at(&program, None, path.clone()).unwrap();
         for (address, text) in [

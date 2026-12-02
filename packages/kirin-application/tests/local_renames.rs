@@ -19,13 +19,9 @@ impl Drop for Fixture {
 #[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
 fn argument_collisions_are_rejected_and_legacy_duplicates_can_be_repaired() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
-            "kirin-local-renames-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        )));
+        "kirin-local-renames-{}",
+        kirin_application::scratch::unique()
+    )));
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("fixture.c");
     let binary = fixture.0.join("fixture");

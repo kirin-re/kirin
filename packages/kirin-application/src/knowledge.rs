@@ -287,12 +287,8 @@ mod tests {
     fn annotations_survive_reload_reject_stale_edits_and_undo_durably() {
         let program = kirin_domain::program::sample();
         let path = std::env::temp_dir().join(format!(
-            "kirin-knowledge-{}-{}.kirin",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            "kirin-knowledge-{}.kirin",
+            crate::scratch::unique()
         ));
         let empty = Knowledge::load_at(&program, None, path.clone()).unwrap();
         let location = program.location(0x1000);

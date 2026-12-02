@@ -214,12 +214,8 @@ mod tests {
     #[test]
     fn reload_is_deterministic_and_removes_deleted_custom_themes() {
         let path = std::env::temp_dir().join(format!(
-            "kirin-themes-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            "kirin-themes-{}",
+            kirin_application::scratch::unique()
         ));
         std::fs::create_dir(&path).unwrap();
         std::fs::write(

@@ -204,12 +204,8 @@ mod tests {
             identifiers: Default::default(),
         };
         let path = std::env::temp_dir().join(format!(
-            "kirin-selector-language-{}-{}.kirin",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            "kirin-selector-language-{}.kirin",
+            crate::scratch::unique()
         ));
         let knowledge = Knowledge::load_at(&program, None, path.clone())
             .unwrap()
@@ -300,13 +296,9 @@ mod tests {
                 identifiers: Default::default(),
             };
             let path = std::env::temp_dir().join(format!(
-                "kirin-local-labels-{}-{}-{}.kirin",
+                "kirin-local-labels-{}-{}.kirin",
                 baseline.language,
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .as_nanos()
+                crate::scratch::unique()
             ));
             let mut knowledge = Knowledge::load_at(&program, None, path.clone()).unwrap();
             let variable = &baseline.variables[0];

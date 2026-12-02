@@ -233,12 +233,8 @@ mod tests {
             size: 0,
         });
         let path = std::env::temp_dir().join(format!(
-            "kirin-symbol-fields-{}-{}.kirin",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            "kirin-symbol-fields-{}.kirin",
+            crate::scratch::unique()
         ));
         let knowledge = Knowledge::load_at(&program, None, path.clone()).unwrap();
         let code = "long main(long count) {\nreturn helper() + dat_2000; /* note */\n}";

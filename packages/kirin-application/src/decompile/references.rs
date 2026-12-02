@@ -499,12 +499,8 @@ mod tests {
         assert_eq!(labels, [("label_1004", 0x1004), ("label_1004", 0x1004)]);
 
         let path = std::env::temp_dir().join(format!(
-            "kirin-goto-labels-{}-{}.kirin",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            "kirin-goto-labels-{}.kirin",
+            crate::scratch::unique()
         ));
         let knowledge = Knowledge::load_at(&program, None, path.clone()).unwrap();
         assert!(

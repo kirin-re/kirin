@@ -21,12 +21,8 @@ impl Drop for Fixture {
 #[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
 fn typed_globals_decompile_with_their_field_names() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
-        "kirin-user-types-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
+        "kirin-user-types-{}",
+        kirin_application::scratch::unique()
     )));
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("config.c");
@@ -135,12 +131,8 @@ fn typed_globals_decompile_with_their_field_names() {
 #[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
 fn local_types_and_signatures_name_fields() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
-        "kirin-signatures-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
+        "kirin-signatures-{}",
+        kirin_application::scratch::unique()
     )));
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("walk.c");
@@ -273,12 +265,8 @@ fn local_types_and_signatures_name_fields() {
 #[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
 fn recovered_records_adopt_and_rename_fields() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
-        "kirin-adopt-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
+        "kirin-adopt-{}",
+        kirin_application::scratch::unique()
     )));
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("rec.c");
@@ -421,12 +409,8 @@ fn installed_binary_records_share_adopted_names() {
         std::env::var("KIRIN_INSTALLED_BINARY").unwrap_or_else(|_| "/usr/bin/ls".into()),
     );
     let fixture = Fixture(std::env::temp_dir().join(format!(
-        "kirin-installed-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
+        "kirin-installed-{}",
+        kirin_application::scratch::unique()
     )));
     std::fs::create_dir(&fixture.0).unwrap();
     let analysis = Kuna::discover()
@@ -539,12 +523,8 @@ fn installed_binary_records_share_adopted_names() {
 fn structures_from_uses_and_auto_fill() {
     use kirin_application::types::uses;
     let fixture = Fixture(std::env::temp_dir().join(format!(
-        "kirin-uses-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
+        "kirin-uses-{}",
+        kirin_application::scratch::unique()
     )));
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("walk.c");
@@ -662,12 +642,8 @@ fn structures_from_uses_and_auto_fill() {
 fn prototype_drafts_save_and_undo_as_one_change() {
     use kirin_application::decompile::{DeclarationEdit, declarations};
     let fixture = Fixture(std::env::temp_dir().join(format!(
-        "kirin-declarations-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
+        "kirin-declarations-{}",
+        kirin_application::scratch::unique()
     )));
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("walk.c");
@@ -822,12 +798,8 @@ fn prototype_drafts_save_and_undo_as_one_change() {
 #[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
 fn debug_info_types_are_edited_where_the_debug_info_uses_them() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
-        "kirin-debug-layer-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
+        "kirin-debug-layer-{}",
+        kirin_application::scratch::unique()
     )));
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("list.c");
@@ -958,12 +930,8 @@ fn debug_info_types_are_edited_where_the_debug_info_uses_them() {
 #[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
 fn debug_info_bit_fields_resolve_without_an_engine_owner() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
-        "kirin-debug-bits-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
+        "kirin-debug-bits-{}",
+        kirin_application::scratch::unique()
     )));
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("bits.c");
@@ -1026,12 +994,8 @@ fn debug_info_bit_fields_resolve_without_an_engine_owner() {
 #[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
 fn unnamed_records_of_one_shape_keep_their_own_fields() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
-        "kirin-debug-anon-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
+        "kirin-debug-anon-{}",
+        kirin_application::scratch::unique()
     )));
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("regs.c");
@@ -1095,12 +1059,8 @@ fn unnamed_records_of_one_shape_keep_their_own_fields() {
 #[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
 fn debug_info_globals_are_renamed_in_the_decompiler() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
-        "kirin-debug-global-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
+        "kirin-debug-global-{}",
+        kirin_application::scratch::unique()
     )));
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("settings.c");
@@ -1193,12 +1153,8 @@ fn debug_info_globals_are_renamed_in_the_decompiler() {
 #[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
 fn callee_signatures_type_their_callers() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
-        "kirin-callee-signatures-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
+        "kirin-callee-signatures-{}",
+        kirin_application::scratch::unique()
     )));
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("pair.c");
