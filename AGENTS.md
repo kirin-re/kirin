@@ -1318,12 +1318,18 @@ ARM and Thumb stay distinguishable.
   Change type… (Y, Binary Ninja's word). Edit signature (`kirin.edit-signature`,
   Analysis menu, `signature_ui::edit_function`) works from anywhere, starting
   from the prototype last decompiled this session (`PanelHub::signatures`).
-  Tab and F5 (`kirin.decompiler`) show and focus a decompiler, opening one
-  only when the window has none; Space (`kirin.toggle-graph`, View ▸ Graph
-  view, checked while shown) switches Linear and Graph. Menubar shortcut hints
-  follow focus (the kit looks keys up from the focused element), so a
-  pointer click on a program toolbar control hands focus back to the view
-  (`ProgramPanel::refocus_after_click`). Keep every menu at 20 entries or
+  View's panel items (Program view, Inventory, Context, Decompiler) each
+  add a panel of that kind, always. Tab and F5 are Navigate ▸ Show
+  decompiler (`kirin.show-decompiler`), which shows and focuses one,
+  adding one only when the window has none; Space (`kirin.toggle-graph`, View ▸ Graph
+  view, checked while shown) switches Linear and Graph. The kit looks a
+  menu item's key up from the element focused when the menu opened, then
+  from the menu's own path, so every command key is also bound in the
+  menubar's context (`keybindings::MENU_CONTEXT`) as an inert hint
+  (`InvokeCommand::hint`, ignored by the workspace; equality ignores it):
+  the menubar shows every key wherever focus is. A pointer click on a
+  program toolbar control hands focus back to the view
+  (`ProgramPanel::refocus_after_click`), so the view's keys keep working. Keep every menu at 20 entries or
   fewer: the kit scrolls a longer one to its checked item.
 - A saved signature (`annotation.signature`) reaches the function's
   callers too: `type_annotations` sends a `PrototypeAt` for every callee

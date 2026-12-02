@@ -83,7 +83,20 @@ pub fn command_action(id: &str) -> Box<dyn Action> {
         "kirin.commands" => Box::new(crate::RunCommand),
         "kirin.quit" => Box::new(crate::QuitKirin),
         "kirin.preferences" => Box::new(crate::OpenPreferences),
-        _ => Box::new(InvokeCommand { id: id.into() }),
+        _ => Box::new(InvokeCommand::new(id)),
+    }
+}
+
+/// The action a command's menubar hint is bound to: the command itself,
+/// inert for `InvokeCommand`, whose keys include plain letters. The others
+/// all take a modifier and act anywhere, so pressed in a menu they run.
+fn hint_action(id: &str) -> Box<dyn Action> {
+    match command_action(id).as_any().downcast_ref::<InvokeCommand>() {
+        Some(command) => Box::new(InvokeCommand {
+            hint: true,
+            ..command.clone()
+        }),
+        None => command_action(id),
     }
 }
 
@@ -97,6 +110,12 @@ fn managed(action: &dyn Action) -> bool {
         || any.is::<crate::QuitKirin>()
         || any.is::<crate::OpenPreferences>()
 }
+
+/// The menubar's key context. Its menus look a command's key up from the
+/// element focused when they opened, then from their own path: inside the
+/// decompiler or the Inventory, the listing's keys would be missing.
+/// Every command key is bound here too, as an inert hint.
+pub const MENU_CONTEXT: &str = "KirinMenuBar";
 
 pub fn context(scope: Scope) -> Option<&'static str> {
     match scope {
@@ -170,8 +189,23 @@ fn install(cx: &mut App) {
         ) {
             Ok(key) => bindings.push(key),
             Err(error) => {
-                log::warn!(target: "kirin::ui", "Ignoring shortcut {}: {error}", binding.key)
+                log::warn!(target: "kirin::ui", "Ignoring shortcut {}: {error}", binding.key);
+                continue;
             }
+        }
+        if binding.scope != Scope::Global
+            && let Ok(hint) = KeyBinding::load(
+                &binding.key,
+                hint_action(&binding.command),
+                KeyBindingContextPredicate::parse(MENU_CONTEXT)
+                    .ok()
+                    .map(Rc::new),
+                false,
+                None,
+                cx,
+            )
+        {
+            bindings.push(hint);
         }
     }
     cx.clear_key_bindings();

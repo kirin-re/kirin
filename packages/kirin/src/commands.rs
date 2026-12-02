@@ -35,10 +35,29 @@ enum Destination {
     /// A Go to expression, resolved while typing; it needs no search.
     Jump(kirin_domain::Location),
 }
-#[derive(Action, Clone, PartialEq, serde::Deserialize)]
+#[derive(Action, Clone, serde::Deserialize)]
 #[action(namespace = kirin, no_json)]
 pub(super) struct InvokeCommand {
     pub id: String,
+    /// A copy of the command's key bound only inside the menubar's menus,
+    /// so they show the key wherever focus is (`keybindings::install`).
+    /// Pressed there, it does nothing.
+    #[serde(skip)]
+    pub hint: bool,
+}
+impl InvokeCommand {
+    pub(crate) fn new(id: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            hint: false,
+        }
+    }
+}
+/// Equal by command alone, so a menu item finds its key through the hint.
+impl PartialEq for InvokeCommand {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
 }
 
 fn navigation_jump(id: &str) -> Option<kirin_application::program_view::Jump> {
@@ -373,9 +392,10 @@ impl Workspace {
                     | "kirin.reset-layout"
                     | "kirin.restore-layout"
                     | "kirin.decompiler"
+                    | "kirin.show-decompiler"
                     | "kirin.inventory"
                     | "kirin.context"
-                    | "kirin.duplicate-program"
+                    | "kirin.program-view"
             )
         {
             let (handle, workspace, id) = (self.handle, cx.entity().downgrade(), id.to_owned());
@@ -655,7 +675,7 @@ impl Workspace {
                 self.save(cx);
             }
             "kirin.restore-layout" => self.restore_previous_layout(window, cx),
-            "kirin.decompiler" => {
+            "kirin.show-decompiler" => {
                 // Show and focus a decompiler this window has; it follows
                 // the program view, so it shows the cursor's function.
                 let found = {
@@ -686,6 +706,9 @@ impl Workspace {
                     window.focus(&focus, cx);
                     return;
                 }
+                self.execute_command("kirin.decompiler", window, cx);
+            }
+            "kirin.decompiler" => {
                 let binding = panel_hub::hub(cx)
                     .read(cx)
                     .sources
@@ -714,7 +737,7 @@ impl Workspace {
                 let panel = cx.new(|cx| CompanionPanel::new(role, window, cx));
                 self.open_in_sidebar(panel_handle(panel), placement, window, cx);
             }
-            "kirin.duplicate-program" => {
+            "kirin.program-view" => {
                 let hub = panel_hub::hub(cx);
                 let hub = hub.read(cx);
                 let view = hub

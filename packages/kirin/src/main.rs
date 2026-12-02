@@ -729,7 +729,9 @@ impl Render for Workspace {
             .on_modifiers_changed(|_, window, _| window.refresh())
             .on_action(
                 cx.listener(|this, action: &commands::InvokeCommand, window, cx| {
-                    this.execute_command(&action.id, window, cx)
+                    if !action.hint {
+                        this.execute_command(&action.id, window, cx)
+                    }
                 }),
             )
             .on_action(cx.listener(|_, _: &OpenPreferences, _, cx| preferences_ui::open(cx)))

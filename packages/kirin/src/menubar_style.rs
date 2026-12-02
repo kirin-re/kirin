@@ -2,9 +2,15 @@
 use gpui_kit::{component::menu::AppMenuBar, *};
 
 pub fn render(menu: Entity<AppMenuBar>) -> impl IntoElement {
-    div().size_full().opacity(0.9).child(MenuScale {
-        child: menu.into_any_element(),
-    })
+    // Command keys are bound in this context too, so the menus show them
+    // wherever focus is (`keybindings::MENU_CONTEXT`).
+    div()
+        .key_context(crate::keybindings::MENU_CONTEXT)
+        .size_full()
+        .opacity(0.9)
+        .child(MenuScale {
+            child: menu.into_any_element(),
+        })
 }
 
 // AppMenuBar's Small buttons use 0.875rem text and expose no style override.

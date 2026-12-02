@@ -929,7 +929,9 @@ impl Render for Host {
             .relative()
             .on_action(cx.listener(
                 |this, action: &crate::commands::InvokeCommand, window, cx| {
-                    this.run(&action.id, window, cx)
+                    if !action.hint {
+                        this.run(&action.id, window, cx)
+                    }
                 },
             ))
             .on_action(cx.listener(|this, _: &crate::OpenPreferences, window, cx| {

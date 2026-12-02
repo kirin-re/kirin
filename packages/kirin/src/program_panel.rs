@@ -1254,9 +1254,7 @@ impl Render for ProgramPanel {
                             .tooltip(|window, cx| {
                                 Tooltip::new("Show the linear listing")
                                     .action(
-                                        &crate::commands::InvokeCommand {
-                                            id: "kirin.toggle-graph".into(),
-                                        },
+                                        &crate::commands::InvokeCommand::new("kirin.toggle-graph"),
                                         None,
                                     )
                                     .build(window, cx)
@@ -1275,9 +1273,7 @@ impl Render for ProgramPanel {
                                 });
                                 if function_available {
                                     tooltip.action(
-                                        &crate::commands::InvokeCommand {
-                                            id: "kirin.toggle-graph".into(),
-                                        },
+                                        &crate::commands::InvokeCommand::new("kirin.toggle-graph"),
                                         None,
                                     )
                                 } else {

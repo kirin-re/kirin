@@ -76,8 +76,8 @@ pub const DEFAULTS: &[(&str, &str, Scope)] = &[
     ("kirin.follow-target", "enter", Scope::Program),
     ("kirin.next-block", "alt-down", Scope::Program),
     ("kirin.previous-block", "alt-up", Scope::Program),
-    ("kirin.decompiler", "tab", Scope::Program),
-    ("kirin.decompiler", "f5", Scope::Program),
+    ("kirin.show-decompiler", "tab", Scope::Program),
+    ("kirin.show-decompiler", "f5", Scope::Program),
     ("kirin.toggle-graph", "space", Scope::Program),
 ];
 
