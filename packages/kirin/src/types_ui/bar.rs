@@ -202,7 +202,7 @@ impl TypesWindow {
                         .child(
                             div()
                                 .flex_shrink_0()
-                                .font_family("Noto Sans Mono")
+                                .font_family(cx.theme().mono_font_family.clone())
                                 .child(summary),
                         ),
                 ),

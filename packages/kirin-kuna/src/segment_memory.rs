@@ -1,5 +1,6 @@
-//! Maps ELF `PT_LOAD` segments and allocated sections into virtual memory,
-//! keeping conflicting section views as overlays.
+//! Maps segments and their sections (ELF `PT_LOAD` segments and allocated
+//! sections; Mach-O segments and sections) into virtual memory, keeping
+//! conflicting section views as overlays.
 use crate::{Error, Result};
 use kirin_domain::bytes::Bytes;
 use kirin_domain::program::{MemoryBlock, MemoryOverlay, Region};
@@ -21,6 +22,10 @@ struct Mapping {
     file_size: u64,
     permissions: Permissions,
     segment: bool,
+    /// A section whose own permissions narrow its segment's (Mach-O:
+    /// `__cstring` is not executable inside an executable `__TEXT`). ELF
+    /// sections take their segment's.
+    narrows: bool,
 }
 impl Mapping {
     fn file_at(&self, address: u64) -> Option<u64> {
@@ -40,7 +45,7 @@ fn invalid(message: impl Into<String>) -> Error {
     Error::Unsupported(message.into())
 }
 
-pub(crate) fn resolve(
+pub(crate) fn elf(
     object: &object::File<'_>,
     bytes: &Bytes,
 ) -> Result<(Vec<Region>, Vec<MemoryBlock>, Vec<MemoryOverlay>)> {
@@ -68,6 +73,7 @@ pub(crate) fn resolve(
                 execute: p_flags & object::elf::PF_X != 0,
             },
             segment: true,
+            narrows: false,
         });
     }
     if mappings.is_empty() {
@@ -106,21 +112,108 @@ pub(crate) fn resolve(
                 execute: sh_flags & u64::from(object::elf::SHF_EXECINSTR) != 0,
             },
             segment: false,
+            narrows: false,
         });
     }
-    resolve_mappings(&mappings, bytes)
+    resolve_mappings(&mappings, bytes, "elf")
+}
+
+/// A Mach-O image's segments, split at their sections. Sections are
+/// executable only when they hold instructions, as Ghidra's loader reads
+/// them, so strings and constants in `__TEXT` are data.
+pub(crate) fn macho(
+    object: &object::File<'_>,
+    bytes: &Bytes,
+) -> Result<(Vec<Region>, Vec<MemoryBlock>, Vec<MemoryOverlay>)> {
+    use object::macho;
+    let mut mappings = Vec::new();
+    for (index, segment) in object.segments().enumerate() {
+        let SegmentFlags::MachO { initprot, .. } = segment.flags() else {
+            continue;
+        };
+        // The reserved page zero has no access and no content.
+        if segment.size() == 0 || initprot == 0 {
+            continue;
+        }
+        let (file_offset, file_size) = segment.file_range();
+        mappings.push(Mapping {
+            name: segment
+                .name()
+                .ok()
+                .flatten()
+                .filter(|name| !name.is_empty())
+                .map_or_else(|| format!("Segment {index}"), str::to_owned),
+            start: segment.address(),
+            end: segment
+                .address()
+                .checked_add(segment.size())
+                .ok_or_else(|| invalid("Mach-O segment address overflow"))?,
+            file_offset,
+            file_size: file_size.min(segment.size()),
+            permissions: Permissions {
+                read: initprot & macho::VM_PROT_READ != 0,
+                write: initprot & macho::VM_PROT_WRITE != 0,
+                execute: initprot & macho::VM_PROT_EXECUTE != 0,
+            },
+            segment: true,
+            narrows: false,
+        });
+    }
+    if mappings.is_empty() {
+        return Err(invalid("This Mach-O image has no mapped segments"));
+    }
+    for section in object.sections() {
+        let SectionFlags::MachO { flags } = section.flags() else {
+            continue;
+        };
+        if section.size() == 0 {
+            continue;
+        }
+        let zero_fill = matches!(
+            flags & macho::SECTION_TYPE,
+            macho::S_ZEROFILL | macho::S_GB_ZEROFILL | macho::S_THREAD_LOCAL_ZEROFILL
+        );
+        let (file_offset, file_size) = match section.file_range() {
+            Some(range) if !zero_fill => range,
+            _ => (0, 0),
+        };
+        let instructions =
+            flags & (macho::S_ATTR_PURE_INSTRUCTIONS | macho::S_ATTR_SOME_INSTRUCTIONS) != 0;
+        mappings.push(Mapping {
+            name: section
+                .name()
+                .map_err(|e| invalid(format!("Invalid Mach-O section name: {e}")))?
+                .to_owned(),
+            start: section.address(),
+            end: section
+                .address()
+                .checked_add(section.size())
+                .ok_or_else(|| invalid("Mach-O section address overflow"))?,
+            file_offset,
+            file_size,
+            permissions: Permissions {
+                read: true,
+                write: true,
+                execute: instructions,
+            },
+            segment: false,
+            narrows: true,
+        });
+    }
+    resolve_mappings(&mappings, bytes, "macho")
 }
 
 fn resolve_mappings(
     mappings: &[Mapping],
     bytes: &Bytes,
+    format: &str,
 ) -> Result<(Vec<Region>, Vec<MemoryBlock>, Vec<MemoryOverlay>)> {
     // Start/end and initialized-tail boundaries form a sweep. Work scales with
     // descriptors and overlaps, never with virtual address-space size.
     let mut events: BTreeMap<u64, Vec<(usize, bool)>> = BTreeMap::new();
     for (index, mapping) in mappings.iter().enumerate() {
         if mapping.end <= mapping.start || mapping.file_size > mapping.end - mapping.start {
-            return Err(invalid("Invalid ELF mapping size"));
+            return Err(invalid(format!("Invalid {format} mapping size")));
         }
         if mapping.file_size > 0
             && mapping
@@ -129,7 +222,7 @@ fn resolve_mappings(
                 .is_none_or(|end| end > bytes.len() as u64)
         {
             return Err(invalid(format!(
-                "ELF mapping {} extends beyond the input file",
+                "Mapping {} extends beyond the input file",
                 mapping.name
             )));
         }
@@ -214,7 +307,11 @@ fn resolve_mappings(
         };
         push_piece(
             &mut primary,
-            piece(owner, backing_map, backing_map.permissions),
+            piece(
+                owner,
+                backing_map,
+                narrowed(backing_map.permissions, &mappings[owner]),
+            ),
         );
         let mut seen = BTreeSet::from([file_at]);
         for &index in sections.iter().rev().chain(segments.iter().rev()) {
@@ -227,7 +324,7 @@ fn resolve_mappings(
                         if mappings[index].segment {
                             mappings[index].permissions
                         } else {
-                            backing_map.permissions
+                            narrowed(backing_map.permissions, &mappings[index])
                         },
                     ),
                 );
@@ -241,13 +338,24 @@ fn resolve_mappings(
             let (regions, memory) = materialize(&pieces, mappings, bytes);
             MemoryOverlay {
                 name: mappings[index].name.clone(),
-                address_space: format!("elf.overlay.{index}"),
+                address_space: format!("{format}.overlay.{index}"),
                 regions,
                 memory,
             }
         })
         .collect();
     Ok((regions, memory, overlays))
+}
+/// `segment`'s permissions, narrowed by `owner`'s when it narrows them.
+fn narrowed(segment: Permissions, owner: &Mapping) -> Permissions {
+    if !owner.narrows {
+        return segment;
+    }
+    Permissions {
+        read: segment.read && owner.permissions.read,
+        write: segment.write && owner.permissions.write,
+        execute: segment.execute && owner.permissions.execute,
+    }
 }
 fn push_piece(pieces: &mut Vec<Piece>, piece: Piece) {
     if let Some(last) = pieces.last_mut()
@@ -328,7 +436,49 @@ mod tests {
             file_size,
             permissions: if segment { RX } else { RW },
             segment,
+            narrows: false,
         }
+    }
+    #[test]
+    fn mach_o_sections_narrow_their_segment() {
+        let section = |name: &str, start, end, execute| Mapping {
+            permissions: Permissions {
+                read: true,
+                write: true,
+                execute,
+            },
+            narrows: true,
+            ..map(name, start, end, start - 0x1000, end - start, false)
+        };
+        let mappings = vec![
+            map("__TEXT", 0x1000, 0x3000, 0, 0x2000, true),
+            section("__text", 0x1400, 0x2000, true),
+            section("__cstring", 0x2000, 0x2400, false),
+        ];
+        let (regions, _, overlays) =
+            resolve_mappings(&mappings, &Bytes::from(vec![0; 0x2000]), "macho").unwrap();
+        let seen: Vec<_> = regions
+            .iter()
+            .map(|r| {
+                (
+                    r.name.as_str(),
+                    r.start,
+                    r.readable,
+                    r.writable,
+                    r.executable,
+                )
+            })
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                ("__TEXT", 0x1000, true, false, true),
+                ("__text", 0x1400, true, false, true),
+                ("__cstring", 0x2000, true, false, false),
+                ("__TEXT", 0x2400, true, false, true),
+            ]
+        );
+        assert!(overlays.is_empty());
     }
     #[test]
     fn sections_split_segments_reuse_file_mapping_and_inherit_permissions() {
@@ -339,7 +489,7 @@ mod tests {
         ];
         let bytes: Vec<_> = (0..0x4000).map(|i| i as u8).collect();
         let (regions, memory, overlays) =
-            resolve_mappings(&mappings, &Bytes::from(bytes.clone())).unwrap();
+            resolve_mappings(&mappings, &Bytes::from(bytes.clone()), "elf").unwrap();
         assert_eq!(
             regions
                 .iter()
@@ -380,7 +530,7 @@ mod tests {
         ];
         let bytes: Vec<_> = (0..0xc0).map(|i| i as u8).collect();
         let (regions, memory, overlays) =
-            resolve_mappings(&mappings, &Bytes::from(bytes.clone())).unwrap();
+            resolve_mappings(&mappings, &Bytes::from(bytes.clone()), "elf").unwrap();
         assert_eq!(regions.iter().map(|r| r.length).sum::<u64>(), 0x100);
         assert_eq!(memory.iter().map(|m| m.bytes.len()).sum::<usize>(), 0x80);
         assert_eq!(overlays.len(), 2);
@@ -402,7 +552,7 @@ mod tests {
             map("last-name", 0x1020, 0x1030, 0x60, 0x10, false),
         ];
         let (regions, memory, overlays) =
-            resolve_mappings(&mappings, &Bytes::from([0; 0xa0])).unwrap();
+            resolve_mappings(&mappings, &Bytes::from([0; 0xa0]), "elf").unwrap();
         assert_eq!(regions[1].name, "last-name");
         assert_eq!(memory.iter().map(|b| b.length).sum::<u64>(), 0x60);
         assert_eq!(overlays.len(), 1);
@@ -417,7 +567,7 @@ mod tests {
             map("early", 0x1000, 0x1040, 0x40, 0x40, false),
             map("late", 0x1010, 0x1030, 0x50, 0x20, false),
         ];
-        let (_, _, overlays) = resolve_mappings(&mappings, &Bytes::from([0; 0x80])).unwrap();
+        let (_, _, overlays) = resolve_mappings(&mappings, &Bytes::from([0; 0x80]), "elf").unwrap();
         assert_eq!(
             overlays
                 .iter()
@@ -436,7 +586,7 @@ mod tests {
             map("outside", 0x2000, 0x2020, 0x40, 0x20, false),
         ];
         let (regions, memory, overlays) =
-            resolve_mappings(&mappings, &Bytes::from([0; 0x60])).unwrap();
+            resolve_mappings(&mappings, &Bytes::from([0; 0x60]), "elf").unwrap();
         assert_eq!(regions.len(), 1);
         assert_eq!(memory[0].length, 0x40);
         assert_eq!(overlays[0].regions[0].start, 0x2000);
@@ -447,20 +597,23 @@ mod tests {
         assert!(
             resolve_mappings(
                 &[map("bad", 0x1000, 0x1010, 0, 17, true)],
-                &Bytes::from([0; 17])
+                &Bytes::from([0; 17]),
+                "elf"
             )
             .is_err()
         );
         assert!(
             resolve_mappings(
                 &[map("bad", 0x1000, 0x1010, u64::MAX, 16, true)],
-                &Bytes::from([0; 16])
+                &Bytes::from([0; 16]),
+                "elf"
             )
             .is_err()
         );
         let (regions, memory, _) = resolve_mappings(
             &[map("huge", 0x1000, 1 << 40, 0, 1, true)],
             &Bytes::from([42]),
+            "elf",
         )
         .unwrap();
         assert_eq!(regions.len(), 1);
@@ -489,7 +642,7 @@ mod tests {
             )
         }));
         let (regions, memory, overlays) =
-            resolve_mappings(&mappings, &Bytes::from(vec![0; count as usize * 16])).unwrap();
+            resolve_mappings(&mappings, &Bytes::from(vec![0; count as usize * 16]), "elf").unwrap();
         assert_eq!(regions.len(), count as usize);
         assert_eq!(
             memory.iter().map(|b| b.bytes.len()).sum::<usize>(),

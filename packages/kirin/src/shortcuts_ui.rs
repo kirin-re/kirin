@@ -383,7 +383,7 @@ impl Render for Editor {
                                 .w(relative(0.4))
                                 .max_w(px(220.))
                                 .flex_shrink_0()
-                                .font_family("Noto Sans Mono")
+                                .font_family(cx.theme().mono_font_family.clone())
                                 .text_xs()
                                 .text_color(theme.muted_foreground)
                                 .child(*keys),

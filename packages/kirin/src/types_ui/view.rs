@@ -307,7 +307,7 @@ impl TypesWindow {
                             .w(px(52.))
                             .flex_shrink_0()
                             .text_xs()
-                            .font_family("Noto Sans Mono")
+                            .font_family(cx.theme().mono_font_family.clone())
                             .text_color(theme.muted_foreground)
                             .child("//"),
                     )
@@ -498,12 +498,12 @@ impl TypesWindow {
 
 impl TypesWindow {
     /// A typedef's target, with type-name completion under it.
-    fn target_field(&self, ready: bool, _: &mut Context<Self>) -> Div {
+    fn target_field(&self, ready: bool, cx: &mut Context<Self>) -> Div {
         div().flex_1().max_w(px(420.)).child(
             Input::new(&self.target)
                 .small()
                 .w_full()
-                .font_family("Noto Sans Mono")
+                .font_family(cx.theme().mono_font_family.clone())
                 .disabled(!ready)
                 .list(&self.target_types),
         )

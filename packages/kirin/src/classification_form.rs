@@ -577,7 +577,7 @@ impl Render for TypeForm {
                     .child(div().text_sm().child("Type"))
                     .child(
                         Input::new(&self.data_type)
-                            .font_family("Noto Sans Mono")
+                            .font_family(cx.theme().mono_font_family.clone())
                             .disabled(self.busy)
                             .list(&self.types),
                     )

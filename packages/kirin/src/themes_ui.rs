@@ -188,6 +188,7 @@ pub fn apply(window: Option<&mut Window>, cx: &mut App) {
             .unwrap_or(8)
     };
     Theme::update(cx, |theme| theme.window_radius = px(radius as f32));
+    crate::fonts::apply(cx);
 }
 #[cfg(test)]
 mod tests {

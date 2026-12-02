@@ -1,9 +1,10 @@
 //! Imports and exports, read from the container's loader metadata.
 use kirin_domain::linkage::{Export, Import, Linkage, SymbolKind};
 use object::{
-    LittleEndian as LE, Object, ObjectSymbol, ObjectSymbolTable, RelocationTarget,
+    LittleEndian as LE, Object, ObjectSection, ObjectSymbol, ObjectSymbolTable, RelocationTarget,
     read::{
         ReadRef,
+        macho::{MachHeader, MachOFile, Section as _},
         pe::{self, ImageNtHeaders, PeFile},
     },
 };
@@ -15,6 +16,8 @@ pub fn collect(object: &object::File) -> Linkage {
         object::File::Pe32(file) => pe_imports(file),
         object::File::Pe64(file) => pe_imports(file),
         object::File::Elf32(_) | object::File::Elf64(_) => elf_imports(object),
+        object::File::MachO32(file) => macho_imports(file),
+        object::File::MachO64(file) => macho_imports(file),
         _ => other_imports(object),
     };
     match imports {
@@ -75,6 +78,8 @@ fn elf_imports(object: &object::File) -> object::Result<Vec<Import>> {
                 library: libraries.get(name).cloned(),
                 kind: kind(&symbol),
                 slot: slots.get(&symbol.index()).copied(),
+                stub: None,
+                demangled: None,
                 address: None,
             })
         })
@@ -113,6 +118,8 @@ fn pe_imports<'data, Pe: ImageNtHeaders, R: ReadRef<'data>>(
                 library: Some(library.clone()),
                 kind: SymbolKind::Unknown,
                 slot: Some(base + u64::from(first) + position * width),
+                stub: None,
+                demangled: None,
                 address: None,
             });
             position += 1;
@@ -157,6 +164,8 @@ fn delay_imports<'data, Pe: ImageNtHeaders, R: ReadRef<'data>>(
                 library: Some(library.clone()),
                 kind: SymbolKind::Unknown,
                 slot: Some(base + u64::from(slots) + position * width),
+                stub: None,
+                demangled: None,
                 address: None,
             });
             position += 1;
@@ -165,8 +174,93 @@ fn delay_imports<'data, Pe: ImageNtHeaders, R: ReadRef<'data>>(
     Ok(())
 }
 
-/// Mach-O and other formats: names and libraries only.
-fn other_imports(object: &object::File) -> object::Result<Vec<Import>> {
+/// Mach-O imports with their slots (`__got`, `__la_symbol_ptr`) and stubs
+/// (`__stubs`), read from the indirect symbol table: each entry of those
+/// sections names its symbol through it, whether the image binds with
+/// chained fixups or bind opcodes.
+fn macho_imports<'data, Mach: MachHeader, R: ReadRef<'data>>(
+    file: &MachOFile<'data, Mach, R>,
+) -> object::Result<Vec<Import>> {
+    use object::macho;
+    let mut imports = other_imports(file)?;
+    let endian = file.endian();
+    let mut indirect = None;
+    let mut commands = file.macho_load_commands()?;
+    while let Some(command) = commands.next()? {
+        if let Some(dysymtab) = command.dysymtab()? {
+            indirect = Some(dysymtab.indirect_symbols(endian, file.data())?);
+        }
+    }
+    let Some(indirect) = indirect else {
+        return Ok(imports);
+    };
+    let mut by_name: HashMap<String, usize> = HashMap::new();
+    for (index, import) in imports.iter().enumerate() {
+        by_name.entry(import.name.clone()).or_insert(index);
+    }
+    let pointer = if file.is_64() { 8 } else { 4 };
+    for section in file.sections() {
+        let header = section.macho_section();
+        let stub = match header.flags(endian) & macho::SECTION_TYPE {
+            macho::S_NON_LAZY_SYMBOL_POINTERS | macho::S_LAZY_SYMBOL_POINTERS => false,
+            macho::S_SYMBOL_STUBS => true,
+            _ => continue,
+        };
+        let stride = if stub {
+            u64::from(header.reserved2(endian))
+        } else {
+            pointer
+        };
+        if stride == 0 {
+            continue;
+        }
+        let first = header.reserved1(endian) as usize;
+        for entry in 0..section.size() / stride {
+            let Some(symbol) = indirect.get(first + entry as usize) else {
+                break;
+            };
+            let symbol = symbol.get(endian);
+            if symbol & (macho::INDIRECT_SYMBOL_LOCAL | macho::INDIRECT_SYMBOL_ABS) != 0 {
+                continue;
+            }
+            let Ok(symbol) = file.symbol_by_index(object::SymbolIndex(symbol as usize)) else {
+                continue;
+            };
+            let Some(name) = symbol
+                .is_undefined()
+                .then(|| symbol.name().ok())
+                .flatten()
+                .filter(|name| !name.is_empty())
+            else {
+                continue;
+            };
+            let index = *by_name.entry(name.to_owned()).or_insert_with(|| {
+                imports.push(Import {
+                    name: name.to_owned(),
+                    library: None,
+                    kind: SymbolKind::Unknown,
+                    slot: None,
+                    stub: None,
+                    demangled: None,
+                    address: None,
+                });
+                imports.len() - 1
+            });
+            let import = &mut imports[index];
+            let address = section.address() + entry * stride;
+            if stub {
+                import.stub.get_or_insert(address);
+                import.kind = SymbolKind::Function;
+            } else {
+                import.slot.get_or_insert(address);
+            }
+        }
+    }
+    Ok(imports)
+}
+
+/// Other formats: names and libraries only.
+fn other_imports<'data>(object: &impl Object<'data>) -> object::Result<Vec<Import>> {
     Ok(object
         .imports()?
         .into_iter()
@@ -176,6 +270,8 @@ fn other_imports(object: &object::File) -> object::Result<Vec<Import>> {
                 .filter(|library| !library.is_empty()),
             kind: SymbolKind::Unknown,
             slot: None,
+            stub: None,
+            demangled: None,
             address: None,
         })
         .collect())
@@ -214,6 +310,7 @@ fn exports(object: &object::File) -> object::Result<Vec<Export>> {
                 name,
                 address,
                 kind,
+                demangled: None,
             }
         })
         .filter(|export| !export.name.is_empty())

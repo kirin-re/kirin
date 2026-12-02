@@ -142,7 +142,7 @@ impl Workspace {
             .px_3()
             .border_r_1()
             .border_color(cx.theme().status_bar_border)
-            .font_family("monospace")
+            .font_family(cx.theme().mono_font_family.clone())
             .min_w_0()
             .overflow_hidden()
             .when(wide, |segment| segment.flex_shrink_0())

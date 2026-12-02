@@ -239,24 +239,29 @@ impl Names {
                     .insert(data.address);
             }
         }
-        // Exports by their link names. An import's name means the one place
-        // the Inventory shows it at (its stub, else its slot), even where the
-        // engine also named the slot after it.
+        // Exports by their link names, and demangled as the Inventory shows
+        // them. An import's name means the one place the Inventory shows it
+        // at (its stub, else its slot), even where the engine also named the
+        // slot after it.
         for export in &program.linkage.exports {
-            by_name
-                .entry(export.name.clone())
-                .or_default()
-                .insert(export.address);
-        }
-        for reached in crate::linkage::resolve(program).imports {
-            let name = &program.linkage.imports[reached.import].name;
-            if user.contains(name) {
+            for name in std::iter::once(&export.name).chain(&export.demangled) {
                 by_name
                     .entry(name.clone())
                     .or_default()
-                    .insert(reached.address);
-            } else {
-                by_name.insert(name.clone(), BTreeSet::from([reached.address]));
+                    .insert(export.address);
+            }
+        }
+        for reached in crate::linkage::resolve(program).imports {
+            let import = &program.linkage.imports[reached.import];
+            for name in std::iter::once(&import.name).chain(&import.demangled) {
+                if user.contains(name) {
+                    by_name
+                        .entry(name.clone())
+                        .or_default()
+                        .insert(reached.address);
+                } else {
+                    by_name.insert(name.clone(), BTreeSet::from([reached.address]));
+                }
             }
         }
         Self { by_name, user }
@@ -405,6 +410,8 @@ mod tests {
             library: None,
             kind: SymbolKind::Unknown,
             slot: Some(slot),
+            stub: None,
+            demangled: None,
             address: None,
         };
         program.linkage = Linkage {
@@ -425,6 +432,7 @@ mod tests {
                 name: "visible".into(),
                 address: region.start + 24,
                 kind: SymbolKind::Data,
+                demangled: None,
             }],
             notes: vec![],
         };

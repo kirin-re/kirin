@@ -11,6 +11,11 @@
 //!   compares and any table shape (absolute, relative, scaled offsets,
 //!   tables of branches) resolve alike.
 //!
+//! Along the way it notes the addresses an instruction forms from values
+//! earlier ones set (`Propagator::formed`): AArch64 `adrp`+`add` or
+//! `adrp`+`ldr`, MIPS `lui`+`addiu`, PowerPC `lis`+`addi`, ARM
+//! `movw`+`movt`. That is how such code names its strings and globals.
+//!
 //! Register values are expressions over symbols, which stand for values
 //! not known here (a register read before any write). Values are known
 //! only within a run of instructions flow passes in order: a gap in the
@@ -35,6 +40,17 @@ pub enum Resolved {
         targets: Vec<u64>,
         bytes: Vec<Range<u64>>,
     },
+}
+
+/// An address an instruction formed from propagated values.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Formed {
+    /// Read at this address, this many bytes.
+    Read(u64, u64),
+    /// Written at this address, this many bytes.
+    Write(u64, u64),
+    /// Computed into a register (`add x1, x1, #0x9c3` after an `adrp`).
+    Address(u64),
 }
 
 /// `loads` as sorted runs, joining only those that touch or overlap.
@@ -367,6 +383,10 @@ pub struct Propagator {
     /// Where the previous instruction ended, to notice gaps.
     next: Option<u64>,
     symbols: u32,
+    /// What the last instruction stepped formed.
+    formed: Vec<Formed>,
+    /// Known register values the instruction being stepped read.
+    read_constants: Vec<u64>,
 }
 
 impl Propagator {
@@ -377,7 +397,16 @@ impl Propagator {
             conditions: Vec::new(),
             next: None,
             symbols: 0,
+            formed: Vec::new(),
+            read_constants: Vec::new(),
         }
+    }
+
+    /// The addresses the last instruction stepped formed from values
+    /// propagated into it. A constant it holds itself (an `adrp` page, an
+    /// immediate) is not one.
+    pub fn formed(&self) -> &[Formed] {
+        &self.formed
     }
 
     fn reset(&mut self) {
@@ -441,6 +470,9 @@ impl Propagator {
                 .unwrap_or_else(|| self.symbol(varnode.size)),
             "register" => {
                 if let Some(value) = self.registers.get(&key) {
+                    if let Some(constant) = value.constant() {
+                        self.read_constants.push(constant);
+                    }
                     return value.clone();
                 }
                 // Part of a wider register's value.
@@ -525,6 +557,10 @@ impl Propagator {
         }
         let next = instruction.address.saturating_add(instruction.size);
         self.next = Some(next);
+        self.formed.clear();
+        self.read_constants.clear();
+        // Registers this instruction wrote, with their last values.
+        let mut written: Vec<((u64, u64), Rc<Expr>)> = Vec::new();
         let mut unique = HashMap::new();
         let mut resolved = None;
         let mut transfers = false;
@@ -537,7 +573,16 @@ impl Propagator {
                 ("COPY", [input]) => Some(self.read(input, &unique)),
                 ("LOAD", [_, address]) => {
                     let address = self.read(address, &unique);
+                    if let Some(at) = address.constant() {
+                        self.formed.push(Formed::Read(at, output_size));
+                    }
                     Some(self.op(Code::Load, output_size, vec![address]))
+                }
+                ("STORE", [_, address, value]) => {
+                    if let Some(at) = self.read(address, &unique).constant() {
+                        self.formed.push(Formed::Write(at, value.size));
+                    }
+                    None
                 }
                 ("CBRANCH", [target, condition]) => {
                     if target.space != "ram" || target.offset == next {
@@ -596,7 +641,28 @@ impl Propagator {
                     Some(value) if !predicated => value,
                     _ => self.symbol(output.size),
                 };
+                if output.space == "register" {
+                    let key = (output.offset, output.size);
+                    written.retain(|(k, _)| *k != key);
+                    written.push((key, value.clone()));
+                }
                 self.write(output, value, &mut unique);
+            }
+        }
+        // A register given a new constant computed from a known one is an
+        // address formed (`add x1, x1, #0x9c3`); flags are too narrow to be
+        // one, a copy keeps a value read, and a call's return address
+        // (`jalr` to a known target) is the next instruction.
+        if !self.read_constants.is_empty() {
+            for ((_, size), value) in &written {
+                if let Some(at) = value.constant()
+                    && *size >= 2
+                    && at != next
+                    && !self.read_constants.contains(&at)
+                    && !self.formed.contains(&Formed::Address(at))
+                {
+                    self.formed.push(Formed::Address(at));
+                }
             }
         }
         // Flow comes back after a call with registers clobbered, and the
@@ -691,6 +757,82 @@ mod tests {
             ],
         );
         assert_eq!(p.step(&jalr, &no_memory), Some(Resolved::Call(0x10a8c)));
+    }
+
+    #[test]
+    fn adrp_then_add_or_ldr_forms_the_address() {
+        let x0 = v("register", 0x4000, 8);
+        let x1 = v("register", 0x4008, 8);
+        let mut p = Propagator::new(false);
+        let adrp = |address, register: &Varnode| {
+            insn(
+                address,
+                4,
+                vec![op(
+                    "COPY",
+                    Some(register.clone()),
+                    vec![v("const", 0x4000, 8)],
+                )],
+            )
+        };
+        // The page alone is not an address formed.
+        p.step(&adrp(0x100, &x1), &no_memory);
+        assert_eq!(p.formed(), []);
+        // add x1, x1, #0x9c3: through a temporary, with flags.
+        let add = insn(
+            0x104,
+            4,
+            vec![
+                op(
+                    "COPY",
+                    Some(v("unique", 0x100, 8)),
+                    vec![v("const", 0x9c3, 8)],
+                ),
+                op(
+                    "INT_CARRY",
+                    Some(v("register", 0x105, 1)),
+                    vec![x1.clone(), v("unique", 0x100, 8)],
+                ),
+                op(
+                    "INT_ADD",
+                    Some(v("unique", 0x200, 8)),
+                    vec![x1.clone(), v("unique", 0x100, 8)],
+                ),
+                op("COPY", Some(x1.clone()), vec![v("unique", 0x200, 8)]),
+            ],
+        );
+        p.step(&add, &no_memory);
+        assert_eq!(p.formed(), [Formed::Address(0x49c3)]);
+        // mov x0, x1 copies it: nothing new.
+        p.step(
+            &insn(
+                0x108,
+                4,
+                vec![op("COPY", Some(x0.clone()), vec![x1.clone()])],
+            ),
+            &no_memory,
+        );
+        assert_eq!(p.formed(), []);
+        // adrp x0, page; ldr x0, [x0, #0x80] reads a slot.
+        p.step(&adrp(0x10c, &x0), &no_memory);
+        let ldr = insn(
+            0x110,
+            4,
+            vec![
+                op(
+                    "INT_ADD",
+                    Some(v("unique", 0x300, 8)),
+                    vec![x0.clone(), v("const", 0x80, 8)],
+                ),
+                op(
+                    "LOAD",
+                    Some(x0),
+                    vec![v("const", 0, 8), v("unique", 0x300, 8)],
+                ),
+            ],
+        );
+        p.step(&ldr, &no_memory);
+        assert_eq!(p.formed(), [Formed::Read(0x4080, 8)]);
     }
 
     #[test]

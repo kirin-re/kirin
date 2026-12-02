@@ -45,7 +45,9 @@ pub fn content(
                 .flex_1()
                 .min_w_0()
                 .text_ellipsis()
-                .when(mono_name, |name| name.font_family("Noto Sans Mono"))
+                .when(mono_name, |name| {
+                    name.font_family(cx.theme().mono_font_family.clone())
+                })
                 .child(name.into()),
         )
         .child(
@@ -55,7 +57,7 @@ pub fn content(
                 // before it crowds out the name.
                 .max_w(relative(0.45))
                 .text_ellipsis()
-                .font_family("Noto Sans Mono")
+                .font_family(cx.theme().mono_font_family.clone())
                 .text_color(theme.muted_foreground)
                 .child(trailing.into()),
         )

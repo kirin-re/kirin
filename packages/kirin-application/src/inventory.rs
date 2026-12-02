@@ -123,7 +123,9 @@ pub fn rows_with_knowledge(
             .filter_map(|reached| {
                 let import = &program.linkage.imports[reached.import];
                 let library = import.library.as_deref().unwrap_or("");
-                matches(&import.name, library, reached.address).then(|| Row {
+                (matches(import.display(), library, reached.address)
+                    || matches(&import.name, "", reached.address))
+                .then(|| Row {
                     symbol: Some(if reached.function {
                         Symbol::Function
                     } else {
@@ -132,9 +134,14 @@ pub fn rows_with_knowledge(
                     aside: import.library.as_deref().map(crate::linkage::short_library),
                     function: reached.function,
                     category: Category::Imports,
-                    label: import.name.clone(),
+                    label: import.display().to_owned(),
                     detail: format!(
-                        "Imported{}; {} at 0x{:x}",
+                        "{}Imported{}; {} at 0x{:x}",
+                        import
+                            .demangled
+                            .as_ref()
+                            .map(|_| format!("{}; ", import.name))
+                            .unwrap_or_default(),
                         import
                             .library
                             .as_ref()
@@ -159,7 +166,10 @@ pub fn rows_with_knowledge(
             .linkage
             .exports
             .iter()
-            .filter(|export| matches(&export.name, "", export.address))
+            .filter(|export| {
+                matches(export.display(), "", export.address)
+                    || matches(&export.name, "", export.address)
+            })
             .map(|export| {
                 let end = function_ends.get(&export.address);
                 Row {
@@ -171,7 +181,7 @@ pub fn rows_with_knowledge(
                     aside: None,
                     function: end.is_some(),
                     category: Category::Exports,
-                    label: export.name.clone(),
+                    label: export.display().to_owned(),
                     detail: format!("Exported as {} at 0x{:x}", export.name, export.address),
                     address: Some(export.address),
                     length: end.map_or(1, |end| end.saturating_sub(export.address)),
@@ -490,6 +500,49 @@ mod tests {
         assert!(!high.contains(0));
     }
     #[test]
+    fn imports_and_exports_read_demangled_and_filter_by_either_name() {
+        use kirin_domain::linkage::{Export, Import, Linkage, SymbolKind};
+        let mut program = kirin_domain::program::sample();
+        let exported = program.functions[1].start;
+        program.linkage = Linkage {
+            imports: vec![Import {
+                name: "__ZNSt3__14coutE".into(),
+                library: Some("/usr/lib/libc++.1.dylib".into()),
+                kind: SymbolKind::Data,
+                slot: Some(0x9000),
+                stub: None,
+                demangled: Some("std::__1::cout".into()),
+                address: None,
+            }],
+            exports: vec![Export {
+                name: "_ZN3app4mainEv".into(),
+                address: exported,
+                kind: SymbolKind::Function,
+                demangled: Some("app::main".into()),
+            }],
+            notes: vec![],
+        };
+        let labels = |query| -> Vec<(Category, String)> {
+            rows(&program, query)
+                .into_iter()
+                .filter(|row| {
+                    matches!(row.category, Category::Imports | Category::Exports)
+                        && row.address.is_some()
+                })
+                .map(|row| (row.category, row.label))
+                .collect()
+        };
+        let both = vec![
+            (Category::Imports, "std::__1::cout".to_owned()),
+            (Category::Exports, "app::main".to_owned()),
+        ];
+        assert_eq!(labels(""), both);
+        assert_eq!(labels("cout"), both[..1]);
+        assert_eq!(labels("14coute"), both[..1]);
+        assert_eq!(labels("4mainev"), both[1..]);
+    }
+
+    #[test]
     fn imports_and_exports_are_listed_and_marked_among_functions() {
         use kirin_domain::linkage::{Export, Import, Linkage, SymbolKind};
         let mut program = kirin_domain::program::sample();
@@ -501,12 +554,15 @@ mod tests {
                 library: Some("libc.so.6".into()),
                 kind: SymbolKind::Function,
                 slot: Some(0x9000),
+                stub: None,
+                demangled: None,
                 address: None,
             }],
             exports: vec![Export {
                 name: "entry_point".into(),
                 address: exported,
                 kind: SymbolKind::Function,
+                demangled: None,
             }],
             notes: vec![],
         };

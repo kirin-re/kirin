@@ -441,7 +441,7 @@ impl Render for Form {
                     .child(div().text_sm().child(if local { "Type" } else { "Prototype" }))
                     .child(
                         Input::new(&self.input)
-                            .font_family("Noto Sans Mono")
+                            .font_family(cx.theme().mono_font_family.clone())
                             .disabled(self.busy)
                             .list(&self.types),
                     )

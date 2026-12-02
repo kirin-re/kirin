@@ -44,7 +44,7 @@ pub fn name<'a>(
                 .imports
                 .iter()
                 .find(|import| import.address == Some(address))
-                .map(|import| import.name.as_str())
+                .map(|import| import.display())
         })
 }
 

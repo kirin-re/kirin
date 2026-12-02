@@ -41,8 +41,11 @@ pub fn resolve(program: &Program) -> Resolved {
         .iter()
         .enumerate()
         .filter_map(|(index, import)| {
-            let (address, function) = match (by_name.get(import.name.as_str()), import.slot) {
-                (Some(&stub), _) => (stub, true),
+            let stub = import
+                .stub
+                .or_else(|| by_name.get(import.name.as_str()).copied());
+            let (address, function) = match (stub, import.slot) {
+                (Some(stub), _) => (stub, true),
                 (None, Some(slot)) => (slot, false),
                 // An object file's external, placed by the engine.
                 (None, None) => (
@@ -82,14 +85,15 @@ impl Link<'_> {
 }
 
 /// What `address` is to the linkage, as `resolve` would show it: an import's
-/// slot, a function named after an import (its stub), or an export. Scans
+/// slot or stub, a function named after an import, or an export. Scans
 /// only the import and export lists, so it is cheap enough per row.
 pub fn at(program: &Program, address: u64) -> Option<Link<'_>> {
     let imports = &program.linkage.imports;
-    if let Some(import) = imports
-        .iter()
-        .find(|import| import.slot == Some(address) || import.address == Some(address))
-    {
+    if let Some(import) = imports.iter().find(|import| {
+        import.slot == Some(address)
+            || import.stub == Some(address)
+            || import.address == Some(address)
+    }) {
         return Some(Link::Import(import));
     }
     if let Some(function) = program
@@ -154,6 +158,8 @@ mod tests {
             library: Some("libc.so.6".into()),
             kind: SymbolKind::Function,
             slot,
+            stub: None,
+            demangled: None,
             address: None,
         }
     }
@@ -173,6 +179,7 @@ mod tests {
                 name: "main".into(),
                 address: 0x1234,
                 kind: SymbolKind::Function,
+                demangled: None,
             }],
             notes: vec![],
         };
@@ -193,5 +200,23 @@ mod tests {
             Some("exported as main")
         );
         assert_eq!(at(&program, 0x4321), None);
+    }
+
+    #[test]
+    fn a_known_stub_wins_over_names() {
+        // Mach-O names each stub's import; the engine names the stub
+        // demangled, which no import name matches.
+        let mut program = kirin_domain::program::sample();
+        let stub = program.functions[0].start;
+        program.linkage.imports = vec![Import {
+            stub: Some(stub),
+            ..import("__ZNSt3__14coutE", Some(0x9000))
+        }];
+        let resolved = resolve(&program);
+        assert_eq!(resolved.imports[0].address, stub);
+        assert!(resolved.imports[0].function);
+        assert!(
+            matches!(at(&program, stub), Some(Link::Import(i)) if i.name == "__ZNSt3__14coutE")
+        );
     }
 }

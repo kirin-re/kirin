@@ -546,12 +546,12 @@ pub(crate) fn run_output_with_priority(
     }
     let permit = acquire(cancel, background)?;
     let shared = permit.shared;
-    let result = match run_permitted(executable, args, cancel, timeout, permit) {
+    let result = match run_permitted(executable, args, None, cancel, timeout, permit) {
         // A background engine that outgrew its share of the budget runs
         // again alone, under the whole of it.
         Err(Error::Memory { .. }) if shared => {
             let permit = acquire_slot(cancel, true, true)?;
-            run_permitted(executable, args, cancel, timeout, permit)
+            run_permitted(executable, args, None, cancel, timeout, permit)
         }
         result => result,
     };
@@ -592,9 +592,25 @@ fn log_outcome(args: &[&OsStr], result: &Result<std::process::Output>) {
     }
 }
 
+/// `run`, with `input` on the engine's standard input (`kuna demangle`
+/// reads names there: a program's may not fit on a command line).
+pub(crate) fn run_with_input(
+    executable: &Path,
+    args: &[&OsStr],
+    input: Vec<u8>,
+    cancel: &Cancellation,
+    timeout: Duration,
+) -> Result<Vec<u8>> {
+    let permit = acquire(cancel, false)?;
+    let result = run_permitted(executable, args, Some(input), cancel, timeout, permit);
+    log_outcome(args, &result);
+    checked_output(result?)
+}
+
 fn run_permitted(
     executable: &Path,
     args: &[&OsStr],
+    input: Option<Vec<u8>>,
     cancel: &Cancellation,
     timeout: Duration,
     permit: Permit,
@@ -607,12 +623,25 @@ fn run_permitted(
     }
     command
         .args(args)
-        .stdin(Stdio::null())
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut child = command
         .spawn()
         .map_err(|e| Error::Engine(format!("Cannot start {}: {e}", executable.display())))?;
+    // Written from a thread, so an engine that answers as it reads cannot
+    // fill its output pipe while this one waits to write. Dropping the pipe
+    // ends the input.
+    if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
+        thread::spawn(move || {
+            use std::io::Write;
+            let _ = stdin.write_all(&input);
+        });
+    }
     let overflow = Arc::new(AtomicBool::new(false));
     let out = child.stdout.take().expect("piped stdout");
     let err = child.stderr.take().expect("piped stderr");

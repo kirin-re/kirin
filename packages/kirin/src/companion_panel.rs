@@ -883,10 +883,10 @@ impl CompanionPanel {
                                             // element paints glyphs 1px below the row
                                             // label at the same box and line height.
                                             .mt(px(-1.))
-                                            .font_family("Noto Sans Mono")
+                                            .font_family(cx.theme().mono_font_family.clone())
                                             .disabled(*busy),
                                     )
-                                    .child(div().flex_shrink_0().font_family("Noto Sans Mono").text_xs()
+                                    .child(div().flex_shrink_0().font_family(cx.theme().mono_font_family.clone()).text_xs()
                                         .text_color(cx.theme().muted_foreground).child(format!("{address:x}"))))
                                 .into_any_element();
                         }
@@ -1034,7 +1034,7 @@ impl CompanionPanel {
                 .pb_1()
                 .child(
                     div()
-                        .font_family("Noto Sans Mono")
+                        .font_family(cx.theme().mono_font_family.clone())
                         .text_base()
                         .text_color(number)
                         .child(format!("0x{address:x}")),
@@ -1042,7 +1042,7 @@ impl CompanionPanel {
                 .when_some(selection, |block, selection| {
                     block.child(
                         div()
-                            .font_family("Noto Sans Mono")
+                            .font_family(cx.theme().mono_font_family.clone())
                             .text_xs()
                             .text_color(muted)
                             .child(selection),
@@ -1066,13 +1066,13 @@ impl CompanionPanel {
                             .id("context-function")
                             .cursor_pointer()
                             .hover(|style| style.underline())
-                            .child(mono(name, function_color))
+                            .child(mono(name, function_color, cx))
                             .on_click(
                                 cx.listener(move |this, _, _, cx| this.navigate(start, true, cx)),
                             ),
                     )
                     .when(offset != 0, |row| {
-                        row.child(mono(format!("+0x{offset:x}"), number))
+                        row.child(mono(format!("+0x{offset:x}"), number, cx))
                     }),
                 cx,
             ));
@@ -1170,7 +1170,7 @@ impl CompanionPanel {
                     .flex()
                     .gap_2()
                     .min_w_0()
-                    .child(mono(region.name.clone(), cx.theme().foreground))
+                    .child(mono(region.name.clone(), cx.theme().foreground, cx))
                     .child(mono(
                         format!(
                             "{}{}{}",
@@ -1179,8 +1179,9 @@ impl CompanionPanel {
                             if region.executable { "x" } else { "-" }
                         ),
                         muted,
+                        cx,
                     )),
-                None => mono("Unmapped", muted),
+                None => mono("Unmapped", muted, cx),
             },
             cx,
         ));
@@ -1213,17 +1214,20 @@ impl CompanionPanel {
             );
             details = details
                 .child(section_title("Instruction", cx))
-                .child(div().font_family("Noto Sans Mono").text_ellipsis().child(
-                    crate::assembly_style::render(
-                        kirin_application::assembly::instruction(
-                            &program.architecture,
-                            &instruction.mnemonic,
-                            &operands,
-                            false,
-                        ),
-                        cx,
-                    ),
-                ))
+                .child(
+                    div()
+                        .font_family(cx.theme().mono_font_family.clone())
+                        .text_ellipsis()
+                        .child(crate::assembly_style::render(
+                            kirin_application::assembly::instruction(
+                                &program.architecture,
+                                &instruction.mnemonic,
+                                &operands,
+                                false,
+                            ),
+                            cx,
+                        )),
+                )
                 .child(detail(
                     "Bytes",
                     mono(
@@ -1234,13 +1238,14 @@ impl CompanionPanel {
                             .collect::<Vec<_>>()
                             .join(" "),
                         muted,
+                        cx,
                     ),
                     cx,
                 ))
                 .when(instruction.address != address, |details| {
                     details.child(detail(
                         "Starts at",
-                        mono(format!("0x{:x}", instruction.address), number),
+                        mono(format!("0x{:x}", instruction.address), number, cx),
                         cx,
                     ))
                 });
@@ -1256,8 +1261,8 @@ impl CompanionPanel {
                         .min_w_0()
                         .cursor_pointer()
                         .hover(|style| style.underline())
-                        .child(mono(format!("0x{target:x}"), number))
-                        .when_some(name, |row, name| row.child(mono(name, function_color)))
+                        .child(mono(format!("0x{target:x}"), number, cx))
+                        .when_some(name, |row, name| row.child(mono(name, function_color, cx)))
                         .on_click(
                             cx.listener(move |this, _, _, cx| this.navigate(target, false, cx)),
                         ),
@@ -1276,16 +1281,20 @@ impl CompanionPanel {
                     .to_owned();
             details = details
                 .child(section_title("Data", cx))
-                .child(detail("Name", mono(name, syntax("variable", cx)), cx))
+                .child(detail("Name", mono(name, syntax("variable", cx), cx), cx))
                 .child(detail(
                     "Type",
-                    mono(data.kind.description(&program.types), syntax("type", cx)),
+                    mono(
+                        data.kind.description(&program.types),
+                        syntax("type", cx),
+                        cx,
+                    ),
                     cx,
                 ))
                 .child(detail(
                     "Value",
                     div()
-                        .font_family("Noto Sans Mono")
+                        .font_family(cx.theme().mono_font_family.clone())
                         .text_color(value_color)
                         .line_clamp(3)
                         .child(data.display.clone()),
@@ -1293,7 +1302,7 @@ impl CompanionPanel {
                 ))
                 .child(detail(
                     "Size",
-                    mono(format!("{} bytes", data.bytes.len()), muted),
+                    mono(format!("{} bytes", data.bytes.len()), muted, cx),
                     cx,
                 ));
         }
@@ -1347,7 +1356,7 @@ impl CompanionPanel {
             );
         }
         if let Some(name) = name {
-            details = details.child(detail("Name", mono(name, function_color), cx));
+            details = details.child(detail("Name", mono(name, function_color, cx), cx));
         }
         if let Some(comment) = comment {
             details = details.child(detail(
@@ -1356,7 +1365,7 @@ impl CompanionPanel {
                     .id(("annotation-comment", address))
                     .max_h(px(240.))
                     .pr_2()
-                    .font_family("Noto Sans Mono")
+                    .font_family(cx.theme().mono_font_family.clone())
                     .text_color(syntax("comment", cx))
                     .child(comment)
                     .overflow_y_scrollbar(),
@@ -1388,12 +1397,12 @@ impl CompanionPanel {
             ))
             .child(detail(
                 "Architecture",
-                mono(program.architecture.clone(), cx.theme().foreground),
+                mono(program.architecture.clone(), cx.theme().foreground, cx),
                 cx,
             ))
             .child(detail(
                 "Address space",
-                mono(program.address_space.clone(), cx.theme().foreground),
+                mono(program.address_space.clone(), cx.theme().foreground, cx),
                 cx,
             ))
     }
@@ -1751,9 +1760,9 @@ fn detail(label: &'static str, value: impl IntoElement, cx: &App) -> Div {
         .child(div().flex_1().min_w_0().overflow_hidden().child(value))
 }
 
-fn mono(text: impl Into<SharedString>, color: Hsla) -> Div {
+fn mono(text: impl Into<SharedString>, color: Hsla, cx: &App) -> Div {
     div()
-        .font_family("Noto Sans Mono")
+        .font_family(cx.theme().mono_font_family.clone())
         .text_color(color)
         .text_ellipsis()
         .child(text.into())

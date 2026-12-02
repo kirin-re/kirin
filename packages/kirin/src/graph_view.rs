@@ -455,7 +455,7 @@ impl ProgramPanel {
                 .overflow_hidden()
                 .rounded_sm()
                 .bg(cx.theme().background)
-                .font_family("Noto Sans Mono")
+                .font_family(cx.theme().mono_font_family.clone())
                 .text_size(px(14. * scale))
                 .child(
                     at(
@@ -565,7 +565,7 @@ impl ProgramPanel {
                             } else {
                                 cx.theme().muted_foreground.opacity(0.65)
                             })
-                            .font_family("Noto Sans Mono")
+                            .font_family(cx.theme().mono_font_family.clone())
                             .child(format!("{address:0address_digits$x}"))
                             .on_mouse_down(
                                 MouseButton::Left,
@@ -577,26 +577,28 @@ impl ProgramPanel {
                                 }),
                             ),
                     )
-                    .child(div().font_family("Noto Sans Mono").child(
-                        self.graph_selection.linked_text(
-                            address,
-                            line.assembly.text.clone(),
-                            crate::assembly_style::highlights(&line.assembly, cx),
-                            self.scroll.clone(),
-                            {
-                                let ranges = kirin_application::symbols::reference_ranges(
-                                    &self.view.program,
-                                    knowledge.as_deref(),
-                                    instruction,
-                                    &line.assembly,
-                                );
-                                let view = cx.entity().downgrade();
-                                let hover_view = view.clone();
-                                (!ranges.is_empty()).then(|| crate::listing_selection::Links {
-                                    hover: Some(std::rc::Rc::new(
-                                        move |target, rect: Bounds<Pixels>, window, cx| {
-                                            let _ = hover_view.update(cx, |panel, cx| {
-                                                panel.hover(
+                    .child(
+                        div()
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .child(self.graph_selection.linked_text(
+                                address,
+                                line.assembly.text.clone(),
+                                crate::assembly_style::highlights(&line.assembly, cx),
+                                self.scroll.clone(),
+                                {
+                                    let ranges = kirin_application::symbols::reference_ranges(
+                                        &self.view.program,
+                                        knowledge.as_deref(),
+                                        instruction,
+                                        &line.assembly,
+                                    );
+                                    let view = cx.entity().downgrade();
+                                    let hover_view = view.clone();
+                                    (!ranges.is_empty()).then(|| crate::listing_selection::Links {
+                                        hover: Some(std::rc::Rc::new(
+                                            move |target, rect: Bounds<Pixels>, window, cx| {
+                                                let _ = hover_view.update(cx, |panel, cx| {
+                                                    panel.hover(
                                                     Some((
                                                         target,
                                                         crate::program_panel::hover::Kind::Target,
@@ -606,21 +608,21 @@ impl ProgramPanel {
                                                     window,
                                                     cx,
                                                 )
+                                                });
+                                            },
+                                        )),
+                                        ranges,
+                                        follow: std::rc::Rc::new(move |target, window, cx| {
+                                            let _ = view.update(cx, |panel, cx| {
+                                                window.focus(&panel.focus, cx);
+                                                panel.navigate(target, cx);
                                             });
-                                        },
-                                    )),
-                                    ranges,
-                                    follow: std::rc::Rc::new(move |target, window, cx| {
-                                        let _ = view.update(cx, |panel, cx| {
-                                            window.focus(&panel.focus, cx);
-                                            panel.navigate(target, cx);
-                                        });
-                                    }),
-                                })
-                            },
-                            cx,
-                        ),
-                    ))
+                                        }),
+                                    })
+                                },
+                                cx,
+                            )),
+                    )
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -884,7 +886,7 @@ impl ProgramPanel {
                                 this.graph_changed(cx);
                             })),
                     )
-                    .content(div().font_family("Noto Sans Mono").child(format!("{:.0}%", scale * 100.)))
+                    .content(div().font_family(cx.theme().mono_font_family.clone()).child(format!("{:.0}%", scale * 100.)))
                     .child(Button::new("zoom-in").xsmall().ghost().icon(IconName::ZoomIn)
                         .accessibility_label("Zoom in").tooltip("Zoom in (Ctrl++)").disabled(scale >= 3.).on_click(
                         cx.listener(|this, _, _, cx| {

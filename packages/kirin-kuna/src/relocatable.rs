@@ -216,6 +216,8 @@ pub(crate) fn inspect(
                     library: None,
                     kind,
                     slot: None,
+                    stub: None,
+                    demangled: None,
                     address: None,
                 });
             }
@@ -234,6 +236,7 @@ pub(crate) fn inspect(
                 name: name.to_owned(),
                 address: at,
                 kind,
+                demangled: None,
             });
         }
     }

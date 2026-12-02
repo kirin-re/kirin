@@ -10,7 +10,6 @@ mod constprop;
 mod container;
 mod data_evidence;
 mod decompiler;
-mod elf_memory;
 mod flow;
 pub mod identifier;
 pub mod identify;
@@ -20,6 +19,7 @@ mod linkage;
 mod process;
 mod raw_image;
 mod relocatable;
+mod segment_memory;
 pub mod server;
 pub mod signature_export;
 pub mod source;
@@ -37,7 +37,7 @@ use std::{
     time::Duration,
 };
 
-pub const TESTED_VERSION: &str = "1.1011-kirin.12";
+pub const TESTED_VERSION: &str = "1.1011-kirin.14";
 #[derive(Debug)]
 pub enum Error {
     Io(std::io::Error),
@@ -181,6 +181,75 @@ impl Kuna {
             cancel,
             Duration::from_secs(120),
         )?)?)
+    }
+    /// Gives `linkage`'s import and export names the spelling the engine
+    /// gives function names (`kuna demangle`), since the container's are
+    /// the linker's: `__ZNSt3__14coutE` reads `std::__1::cout`. Mach-O
+    /// prefixes every symbol with `_`, which the engine drops from the names
+    /// it does not demangle too (`_printf` is `printf`). One engine run for
+    /// all of them; it loads no program.
+    fn demangle_linkage(
+        &self,
+        linkage: &mut kirin_domain::linkage::Linkage,
+        macho: bool,
+        cancel: &Cancellation,
+    ) -> Result<()> {
+        // One name per line: a name holding a line break is not sent.
+        let sendable = |name: &str| !name.is_empty() && !name.contains(['\n', '\r']);
+        let names: Vec<&str> = linkage
+            .imports
+            .iter()
+            .map(|import| import.name.as_str())
+            .chain(linkage.exports.iter().map(|export| export.name.as_str()))
+            .filter(|name| sendable(name))
+            .collect();
+        if names.is_empty() {
+            return Ok(());
+        }
+        let mut input = names.join("\n");
+        input.push('\n');
+        let output = process::run_with_input(
+            &self.executable,
+            &[OsStr::new("demangle")],
+            input.into_bytes(),
+            cancel,
+            Duration::from_secs(120),
+        )?;
+        let demangled: Vec<Option<String>> = serde_json::from_slice(&output)?;
+        if demangled.len() != names.len() {
+            return Err(Error::Protocol(format!(
+                "kuna demangle answered {} names for {}",
+                demangled.len(),
+                names.len()
+            )));
+        }
+        let mut demangled = demangled.into_iter();
+        let targets = linkage
+            .imports
+            .iter_mut()
+            .map(|import| (&import.name, &mut import.demangled))
+            .chain(
+                linkage
+                    .exports
+                    .iter_mut()
+                    .map(|export| (&export.name, &mut export.demangled)),
+            );
+        for (name, slot) in targets {
+            let engine = if sendable(name) {
+                demangled.next().flatten()
+            } else {
+                None
+            };
+            let plain = || {
+                macho
+                    .then(|| name.strip_prefix('_'))
+                    .flatten()
+                    .filter(|rest| !rest.is_empty())
+                    .map(str::to_owned)
+            };
+            *slot = engine.or_else(plain).filter(|text| text != name);
+        }
+        Ok(())
     }
     pub fn analyze(&self, input: &Path, cancel: &Cancellation) -> Result<Analysis> {
         self.analyze_impl(input, cancel, false, None, None, Some(&Default::default()))
@@ -377,7 +446,23 @@ impl Kuna {
                     notes: vec![],
                 });
             }
-            None => load_object(&input, &source, member)?,
+            None => {
+                let mut loaded = load_object(&input, &source, member)?;
+                let macho = matches!(
+                    object::FileKind::parse(&*source.bytes),
+                    Ok(object::FileKind::MachO32 | object::FileKind::MachO64)
+                );
+                match self.demangle_linkage(&mut loaded.0.linkage, macho, cancel) {
+                    Err(Error::Cancelled) => return Err(Error::Cancelled),
+                    Err(error) => loaded
+                        .0
+                        .linkage
+                        .notes
+                        .push(format!("Names could not be demangled: {error}")),
+                    Ok(()) => {}
+                }
+                loaded
+            }
         };
         let Some(options) = options else {
             return self.loaded(
@@ -639,12 +724,14 @@ impl Kuna {
             let memory = decode::memory_reader(&program);
             for instruction in listing.instructions {
                 let resolved = propagator.step(&instruction, &memory);
+                let formed = propagator.formed().to_vec();
                 let (mut instruction, mut flow) = decode::convert(
                     instruction,
                     &program.architecture,
                     region.start..region.end().expect("validated region"),
                 )?;
                 decode::resolve_computed(&program, &mut instruction, &mut flow, resolved);
+                decode::add_formed(&program, &mut instruction, &formed);
                 decoded.push((instruction, flow));
             }
             drop(memory);

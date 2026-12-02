@@ -871,6 +871,7 @@ fn convert_instructions(
     let memory = memory_reader(program);
     for instruction in instructions {
         let resolved = propagator.step(&instruction, &memory);
+        let formed = propagator.formed().to_vec();
         let (indexed, constants) = if raw {
             (
                 instruction.indexed_accesses(),
@@ -882,6 +883,7 @@ fn convert_instructions(
         let (mut instruction, mut flow) =
             convert(instruction, &program.architecture, requested.clone())?;
         resolve_computed(program, &mut instruction, &mut flow, resolved);
+        add_formed(program, &mut instruction, &formed);
         // Without object metadata or position-independent code (or with
         // an object's relocations applied), an immediate inside the
         // mapped image is how code names its data;
@@ -936,6 +938,39 @@ fn convert_instructions(
         decoded.push((instruction, flow));
     }
     Ok(decoded)
+}
+
+/// Adds the addresses `instruction` formed from propagated values
+/// (`constprop::Formed`) that lie in mapped memory as its references.
+pub(crate) fn add_formed(
+    program: &Program,
+    instruction: &mut Instruction,
+    formed: &[crate::constprop::Formed],
+) {
+    use crate::constprop::Formed;
+    for &formed in formed {
+        let (address, kind, size) = match formed {
+            Formed::Read(address, size) => (address, ReferenceKind::Read, size),
+            Formed::Write(address, size) => (address, ReferenceKind::Write, size),
+            Formed::Address(address) => (address, ReferenceKind::Address, 0),
+        };
+        let mapped = address >= MIN_CONSTANT_ADDRESS
+            && address
+                .checked_add(size.max(1))
+                .is_some_and(|end| program.contains_range(&(address..end)));
+        let references = &mut instruction.memory_references;
+        if mapped
+            && !references
+                .iter()
+                .any(|r| r.address == address && r.kind == kind)
+        {
+            references.push(MemoryReference {
+                address,
+                kind,
+                size: u8::try_from(size).unwrap_or(0),
+            });
+        }
+    }
 }
 
 /// Instruction sets whose branches have delay slots: p-code lifts the

@@ -220,7 +220,11 @@ impl RegionEditor {
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
                     .child(div().flex_1().min_w_0().text_ellipsis().child(detail))
-                    .child(div().font_family("Noto Sans Mono").child(range)),
+                    .child(
+                        div()
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .child(range),
+                    ),
             )
             .into_any_element()
     }

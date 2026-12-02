@@ -91,6 +91,8 @@ mod tests {
             library: None,
             kind: Default::default(),
             slot: None,
+            stub: None,
+            demangled: None,
             address: None,
         });
         let names: Vec<_> = exportable(&program, None)

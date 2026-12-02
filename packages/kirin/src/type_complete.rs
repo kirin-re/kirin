@@ -125,7 +125,7 @@ impl ListDelegate for TypeList {
                         div()
                             .flex_shrink_0()
                             .whitespace_nowrap()
-                            .font_family("Noto Sans Mono")
+                            .font_family(cx.theme().mono_font_family.clone())
                             .child(item.name.clone()),
                     )
                     .child(

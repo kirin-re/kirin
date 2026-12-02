@@ -31,6 +31,22 @@ Project files intentionally have no legacy JSON migration, per the product decis
 
 Validation includes workspace tests, warnings-denied Clippy, opt-in real Kuna fixtures and selected interactions under a private headless Wayland compositor. The work plan identifies the captures and measured scope. Ongoing subtask results must be reviewed before this document records them as complete.
 
+## Bundled fonts and Appearance settings (2026-12-02)
+
+IBM Plex Sans 3.006 and Lilex 2.630 are embedded with their OFL licenses and
+registered at startup. Preferences → Appearance → Fonts offers separate
+interface/code families: the bundle, system defaults, or installed families,
+with a live preview. Choices persist across restarts and override color-theme
+families. Missing saved families use the bundle and remain visible in the picker.
+Technical text now reads the shared theme monospace family throughout the UI.
+See `themes.md` for details.
+
+Validation: formatting, workspace tests (live engine suites remain ignored),
+warnings-denied workspace Clippy and desktop build passed. Private fakeland
+checks of `target/debug/kirin` covered bundled rendering, switching both roles to
+system fonts, theme reload, saved choices after restart, resetting to bundled
+fonts and the sample listing. Captures are in `target/ui/fonts/`.
+
 ## User-defined types (2026-11-27)
 
 See `agents/docs/types-roadmap.md` (Progress) for detail and remaining gaps.

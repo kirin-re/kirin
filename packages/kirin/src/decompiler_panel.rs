@@ -1274,7 +1274,7 @@ impl Render for DecompilerPanel {
                 div()
                     .flex_1()
                     .min_h_0()
-                    .font_family("Noto Sans Mono")
+                    .font_family(cx.theme().mono_font_family.clone())
                     .id("decompiler-editor-surface")
                     .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                         if !*hovered && this.reference_navigation.hovered.take().is_some() {

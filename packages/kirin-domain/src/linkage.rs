@@ -28,10 +28,25 @@ pub struct Import {
     /// table slot), when known.
     #[serde(default)]
     pub slot: Option<u64>,
+    /// The stub code calls it through, when the image says which (Mach-O
+    /// `__stubs`); otherwise a stub is found by the function named after it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stub: Option<u64>,
     /// Synthetic address assigned by the engine when an external symbol has no
     /// bytes in the image (e.g. relocatable object imports).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<u64>,
+    /// `name` as the engine names functions, when that differs: demangled
+    /// (`kuna demangle`), and without Mach-O's leading `_`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub demangled: Option<String>,
+}
+
+impl Import {
+    /// The name to show: as the engine names functions.
+    pub fn display(&self) -> &str {
+        self.demangled.as_deref().unwrap_or(&self.name)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,6 +55,16 @@ pub struct Export {
     pub address: u64,
     #[serde(default)]
     pub kind: SymbolKind,
+    /// `name` as the engine names functions, when that differs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub demangled: Option<String>,
+}
+
+impl Export {
+    /// The name to show: as the engine names functions.
+    pub fn display(&self) -> &str {
+        self.demangled.as_deref().unwrap_or(&self.name)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -897,7 +897,9 @@ impl TypesWindow {
                 .when(problem && column == Column::Offset, |cell| {
                     cell.text_color(theme.warning)
                 })
-                .when(mono, |cell| cell.font_family("Noto Sans Mono"));
+                .when(mono, |cell| {
+                    cell.font_family(cx.theme().mono_font_family.clone())
+                });
             if editing {
                 let weak = cx.entity().downgrade();
                 let tab = weak.clone();

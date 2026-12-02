@@ -1165,7 +1165,7 @@ impl Render for ProgramPanel {
                     .flex_1()
                     .text_sm()
                     .text_ellipsis()
-                    .font_family("Noto Sans Mono")
+                    .font_family(cx.theme().mono_font_family.clone())
                     .text_color(cx.theme().muted_foreground)
                     .child(breadcrumb),
             )
@@ -1745,7 +1745,7 @@ impl Render for ProgramPanel {
                         .when_some(gutter, |line, gutter| line.child(gutter))
                         .child(
                             div()
-                                .font_family("Noto Sans Mono")
+                                .font_family(cx.theme().mono_font_family.clone())
                                 .w(px(address_width * scale))
                                 .flex_shrink_0()
                                 .relative()
@@ -1771,7 +1771,7 @@ impl Render for ProgramPanel {
                             let wide = raw || span.is_some();
                             row.child(
                                 div()
-                                    .font_family("Noto Sans Mono")
+                                    .font_family(cx.theme().mono_font_family.clone())
                                     // A heading's text may be longer than the
                                     // column: it widens rather than running
                                     // under the label beside it.
@@ -1807,7 +1807,7 @@ impl Render for ProgramPanel {
                         })
                         .child(
                             div()
-                                .font_family("Noto Sans Mono")
+                                .font_family(cx.theme().mono_font_family.clone())
                                 .min_w_0()
                                 .flex_1()
                                 .flex()

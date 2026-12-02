@@ -6,6 +6,8 @@ use std::path::PathBuf;
 #[serde(default)]
 pub struct Preferences {
     pub theme: String,
+    pub ui_font: FontChoice,
+    pub mono_font: FontChoice,
     pub linear_bytes: bool,
     pub linear_comments: bool,
     pub linear_minimap: bool,
@@ -16,6 +18,15 @@ pub struct Preferences {
     /// The analysis options a new import starts from (signature files
     /// chosen for one program are not remembered).
     pub analysis: kirin_domain::analysis::AnalysisOptions,
+}
+/// A bundled face, the platform default, or an installed font family.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", tag = "source", content = "family")]
+pub enum FontChoice {
+    #[default]
+    Bundled,
+    System,
+    Family(String),
 }
 /// How much memory Kirin's own analysis may hold before background
 /// decoding pauses (`decode::background::Allowance`).
@@ -85,6 +96,8 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             theme: "System".into(),
+            ui_font: FontChoice::Bundled,
+            mono_font: FontChoice::Bundled,
             linear_bytes: true,
             linear_comments: true,
             linear_minimap: true,

@@ -1422,7 +1422,7 @@ fn find_item(result: &kirin_application::search::Match) -> CommandItem {
                     .max_w(relative(0.5))
                     .min_w_0()
                     .text_ellipsis()
-                    .font_family("Noto Sans Mono")
+                    .font_family(cx.theme().mono_font_family.clone())
                     .text_color(color)
                     .child(label.clone()),
             )
@@ -1439,7 +1439,7 @@ fn find_item(result: &kirin_application::search::Match) -> CommandItem {
                 row.child(
                     div()
                         .flex_shrink_0()
-                        .font_family("Noto Sans Mono")
+                        .font_family(cx.theme().mono_font_family.clone())
                         .text_xs()
                         .text_color(syntax("number"))
                         .child(address.clone()),

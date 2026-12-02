@@ -633,7 +633,7 @@ impl RegionEditor {
                                         .child(
                                             div()
                                                 .text_xs()
-                                                .font_family("Noto Sans Mono")
+                                                .font_family(cx.theme().mono_font_family.clone())
                                                 .text_color(cx.theme().muted_foreground)
                                                 .text_ellipsis()
                                                 .child(span),
@@ -744,7 +744,12 @@ impl RegionEditor {
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .child(div().text_lg().font_family("Noto Sans Mono").child(label))
+                    .child(
+                        div()
+                            .text_lg()
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .child(label),
+                    )
                     .child(
                         div()
                             .text_xs()
@@ -1085,7 +1090,9 @@ fn property(label: &str, value: String, monospace: bool, cx: &App) -> Div {
                 .flex_1()
                 .min_w_0()
                 .text_sm()
-                .when(monospace, |value| value.font_family("Noto Sans Mono"))
+                .when(monospace, |value| {
+                    value.font_family(cx.theme().mono_font_family.clone())
+                })
                 .child(value),
         )
 }
@@ -1096,7 +1103,7 @@ fn permission_letters(block: &Block, cx: &App) -> Div {
     div()
         .flex()
         .flex_shrink_0()
-        .font_family("Noto Sans Mono")
+        .font_family(cx.theme().mono_font_family.clone())
         .text_xs()
         .children(
             [block.readable, block.writable, block.executable]

@@ -64,7 +64,7 @@ impl ProgramPanel {
         let grip_color = cx.theme().foreground.opacity(0.7);
         let label_color = cx.theme().muted_foreground;
         let label_background = cx.theme().background.opacity(0.55);
-        let label_font = font("Noto Sans Mono");
+        let label_font = font(cx.theme().mono_font_family.clone());
         let weak = cx.entity().downgrade();
         let menu_view = weak.clone();
         let drag_view = weak.clone();

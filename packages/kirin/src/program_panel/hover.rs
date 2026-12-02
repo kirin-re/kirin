@@ -256,7 +256,7 @@ impl ProgramPanel {
                             )
                             .child(
                                 div()
-                                    .font_family("Noto Sans Mono")
+                                    .font_family(cx.theme().mono_font_family.clone())
                                     .text_xs()
                                     .whitespace_nowrap()
                                     .overflow_hidden()

@@ -926,6 +926,8 @@ mod tests {
                 library: None,
                 kind: SymbolKind::Function,
                 slot: Some(slot),
+                stub: None,
+                demangled: None,
                 address: None,
             })
             .collect();

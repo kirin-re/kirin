@@ -17,6 +17,7 @@ mod dialog_window;
 mod dock_skin;
 mod field_ui;
 mod file_drop;
+mod fonts;
 mod function_ui;
 mod graph_view;
 mod import_target;
@@ -1002,6 +1003,7 @@ fn main() {
         .with_assets(assets::Assets)
         .run(|cx| {
             gpui_kit::init(cx);
+            fonts::init(cx);
             preferences_ui::init(cx);
             themes_ui::reload(cx);
             program_panel::init(cx);

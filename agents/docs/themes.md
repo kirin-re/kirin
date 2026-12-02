@@ -4,6 +4,27 @@ Open **Preferences → Appearance** with Ctrl+,. Selecting a theme updates all w
 
 The starter collection includes Catppuccin Mocha/Latte/Frappé/Macchiato, Tokyo Night, Gruvbox Dark/Light, One Dark, Lume, Solarized Dark/Light, Ayu Dark/Light/Mirage, VS Code Dark/Light, Monokai Pro, Dracula, GitHub Light/Dark/Dark Dimmed, Rosé Pine (main, Moon, Dawn), Everforest Dark/Light, Darcula, JetBrains Dark/Light Kanagawa Wave/Dragon/Lotus and Nord/Nord Light. These are Kirin adaptations of the palettes, not official ports. The mapping covers interface surfaces, selections, controls, status colors and syntax in linear, graph and pseudocode views.
 
+## Fonts
+
+Preferences → Appearance → Fonts chooses the interface and code families
+independently. The defaults are bundled IBM Plex Sans 3.006 and Lilex 2.630,
+including regular, medium, semibold, bold and their italics. Their unmodified
+TrueType files and licenses live in `packages/kirin/fonts/` and are embedded in
+the executable; startup registers them through GPUI's `add_fonts`.
+
+Each choice also offers the system default and the installed families. The
+system defaults are resolved before registering the bundle so GPUI's fallback
+stack cannot mistake a bundled font for a system font. Installed families are
+listed at startup; restart after installing a font. An unavailable saved family
+is retained in the picker and uses the bundled default until available again.
+Choices apply immediately to all windows and persist in `preferences.json`.
+The preview shows interface and code samples. Listings, graphs, addresses,
+technical fields and the decompiler share the code family.
+
+Font family preferences override `font.family` and `mono_font.family` from
+custom themes, including after a theme reload or system appearance change.
+Theme font sizes still apply. There are no font size controls in Preferences.
+
 ## Custom themes
 
 Place a JSON theme set in `$XDG_CONFIG_HOME/kirin/themes/`, or `~/.config/kirin/themes/` when XDG_CONFIG_HOME is unset. Use **Open themes folder** in Preferences to create and open the directory in your file manager; hover the button to see its path. Files load at startup; click **Reload themes** after adding, changing or removing a file. The application does not watch this directory continuously.

@@ -596,7 +596,7 @@ impl ImportWizard {
                                     div()
                                         .flex_shrink_0()
                                         .text_xs()
-                                        .font_family("Noto Sans Mono")
+                                        .font_family(cx.theme().mono_font_family.clone())
                                         .text_color(cx.theme().muted_foreground)
                                         .child(id.to_owned()),
                                 )

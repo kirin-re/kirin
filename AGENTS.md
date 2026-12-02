@@ -274,7 +274,7 @@ must not allow an older snapshot to overwrite a newer published revision.
 
 ## Analysis and performance
 
-Kuna is pinned to **1.1011-kirin.12**, bundled at `runtime/kuna/kuna`. Verify
+Kuna is pinned to **1.1011-kirin.14**, bundled at `runtime/kuna/kuna`. Verify
 compatibility rather than silently accepting a different executable.
 `KIRIN_KUNA` selects an explicit engine for tests. The bundled binary embeds
 processor specifications; `kuna specs` is not a language catalog.
@@ -282,8 +282,8 @@ processor specifications; `kuna specs` is not a language catalog.
 That version is a private fork, `~/Projects/kuna` (GitHub
 `tropicaaal/kuna-kirin`, private; pushing to upstream is disabled there). It is
 upstream v1.1011 plus a short patch series on branch `kirin-server`; read its
-`kirin/README.md` before changing it. Every patch is opt-in, so default output
-stays upstream's. Today there are nine:
+`kirin/README.md` before changing it. Every patch but one is opt-in, so
+default output stays upstream's. Today there are eleven:
 
 - `--tokens` adds a verified token map to `decompile --json`. Field tokens name
   their owning type and offset.
@@ -341,6 +341,19 @@ stays upstream's. Today there are nine:
   running the command unchanged in a forked child that is handed the
   program the run would load, loaded once in the server. Output equals a
   separate run's, byte for byte.
+
+- Rust v0 names in Mach-O (PATCHLEVEL 13, the one fix to default output):
+  the demangler admits `__R…`, Mach-O's spelling of `_R…`.
+
+- Demangling names (PATCHLEVEL 14): `kuna demangle` reads names on stdin,
+  one per line, and prints a JSON array of each as the engine names
+  functions (`demangle_name`), `null` where it is not mangled. It loads no
+  program (6,000 names in ~13 ms). Kirin runs it once per load
+  (`Kuna::demangle_linkage`, input through `process::run_with_input`) for
+  import and export names, kept as `Import::demangled`/`Export::demangled`
+  (Mach-O's leading `_` dropped, as the engine drops it) and shown by
+  `display()` in the Inventory, the listing's externals and Ctrl+click
+  lookup; the raw name stays the identity, and the row's hover shows it.
 
 (Branch `kirin`, PATCHLEVEL 2, holds the older grammar patch for
 `__attribute__((packed))`; the server replaced it.)
@@ -465,6 +478,10 @@ nonoverlapping primary blocks: section names take precedence for equivalent
 file-to-memory mappings, while containing load-segment permissions usually win.
 Segment remainders are legitimate mapped gaps, not duplicate copies. Conflicting
 or alternative mappings are preserved in separate overlay address spaces.
+Mach-O goes through the same resolver (`kirin-kuna/src/segment_memory.rs`),
+except that a section narrows its segment's permissions: only sections that
+hold instructions are executable, as in Ghidra, so `__cstring` inside the
+r-x `__TEXT` is data and its strings are kept.
 
 Never resolve overlaps using addresses alone; file offsets/backing matter. Keep
 half-open ranges and overflow checks consistent. Support instructions/functions
@@ -784,6 +801,13 @@ across architectures; ARM specifics live in `kirin-kuna/src/isa.rs`.
   is evaluated for every index into `Flow::Table` (targets as block leaders,
   table bytes as data), covering pointer and offset tables on every
   architecture (`decode::resolve_computed`). Targets must be executable.
+  The propagator also reports the addresses an instruction forms from
+  values earlier ones set (`Propagator::formed`: a load or store at a
+  known address, a register given a new constant computed from a known
+  one, as AArch64 `adrp`+`add`/`ldr`), which become the instruction's
+  references in mapped memory (`decode::add_formed`). Without them no
+  AArch64 or 32-bit ARM string had a reference. A page alone, a copy and
+  a call's return address are not addresses formed.
   A table's bytes are runs, not one span: glibc's `vfprintf` reads an index
   byte in `.rodata` and then a pointer in `.data.rel.ro`, and the span
   between them (all of `.text`) once made every function of a job data
@@ -1242,8 +1266,11 @@ ARM and Thumb stay distinguishable.
   stub is a function, a slot data). Imports and exports
   are loader facts (`Program::linkage`, read in `kirin-kuna/src/linkage.rs`:
   ELF undefined dynamic symbols with `verneed` libraries and relocation
-  slots; PE import and delay-load descriptors with IAT slots; Mach-O names
-  only). Data inference places a pointer at each slot named `__imp_<name>`;
+  slots; PE import and delay-load descriptors with IAT slots; Mach-O
+  names with their `__got`/`__la_symbol_ptr` slots and `__stubs` entries
+  from the indirect symbol table, `Import::stub`, which placement prefers
+  to a function named after the import, since the engine names stubs
+  demangled). Data inference places a pointer at each slot named `__imp_<name>`;
   the decompiler shows such analysis labels in place of the engine's
   placeholders (`dat_7ee0`), never Kirin's own `dat_`/`str_` ones, and
   without warnings when one would collide (`decompile/symbols.rs`). Likewise

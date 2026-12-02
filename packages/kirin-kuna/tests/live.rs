@@ -908,3 +908,50 @@ fn object_without_function_symbols_decodes_its_first_label() {
         .unwrap();
     assert_eq!(call.target, Some(printf));
 }
+
+#[test]
+#[ignore = "requires the pinned Kuna executable and an x86-64 C++ toolchain"]
+fn linkage_names_read_as_the_engine_names_functions() {
+    let fixture = fixture();
+    let source = fixture.0.join("lib.cc");
+    std::fs::write(
+        &source,
+        "namespace ext { void ping(); }\n\
+         namespace app { int answer(int x) { ext::ping(); return x + 1; } }\n\
+         extern \"C\" int plain(void) { return 2; }\n",
+    )
+    .unwrap();
+    let library = fixture.0.join("lib.so");
+    assert!(
+        Command::new("c++")
+            .args(["-shared", "-fPIC", "-O1"])
+            .arg(&source)
+            .arg("-o")
+            .arg(&library)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let program = Kuna::discover()
+        .load(&library, None, &Cancellation::default())
+        .unwrap()
+        .program;
+    let linkage = &program.linkage;
+    assert!(linkage.notes.is_empty(), "{:?}", linkage.notes);
+    let import = linkage
+        .imports
+        .iter()
+        .find(|import| import.name == "_ZN3ext4pingEv")
+        .unwrap();
+    assert_eq!(import.display(), "ext::ping");
+    let export = |name: &str| {
+        linkage
+            .exports
+            .iter()
+            .find(|export| export.name == name)
+            .unwrap()
+    };
+    assert_eq!(export("_ZN3app6answerEi").display(), "app::answer");
+    // A C name is not mangled; only Mach-O's leading `_` would be dropped.
+    assert_eq!(export("plain").demangled, None);
+}

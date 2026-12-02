@@ -274,7 +274,9 @@ impl TableDelegate for Rows {
         };
         div()
             .text_sm()
-            .when(col != 2, |d| d.font_family("Noto Sans Mono"))
+            .when(col != 2, |d| {
+                d.font_family(cx.theme().mono_font_family.clone())
+            })
             .when(col == STRING, |d| d.whitespace_nowrap().text_ellipsis())
             .when_some(color, |d, color| d.text_color(color))
             .child(self.cell(row, col))

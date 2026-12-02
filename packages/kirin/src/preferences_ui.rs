@@ -279,7 +279,8 @@ impl Render for PreferencesWindow {
                             }))
                     })),
             )
-            .description("Choose a built-in theme or load your own theme files.");
+            .group(fonts_group(cx))
+            .description("Choose colors and fonts for all windows.");
         let mut theme_errors = cx.global::<crate::themes_ui::Catalog>().errors.clone();
         if missing {
             theme_errors.push(format!(
@@ -362,6 +363,62 @@ impl Render for PreferencesWindow {
                     .map(|error| div().p_3().text_sm().child(error)),
             )
     }
+}
+
+fn fonts_group(cx: &App) -> SettingGroup {
+    let preferences = values(cx);
+    let mut group = SettingGroup::new().title("Fonts");
+    for (monospace, title, description, current) in [
+        (
+            false,
+            "Interface font",
+            "Menus, buttons and panel titles.",
+            &preferences.ui_font,
+        ),
+        (
+            true,
+            "Code font",
+            "Listings, graphs, addresses and the decompiler.",
+            &preferences.mono_font,
+        ),
+    ] {
+        group = group.item(
+            SettingItem::new(
+                title,
+                SettingField::scrollable_dropdown(
+                    crate::fonts::options(monospace, current, cx),
+                    move |cx| {
+                        let values = values(cx);
+                        crate::fonts::selected(if monospace {
+                            &values.mono_font
+                        } else {
+                            &values.ui_font
+                        })
+                    },
+                    move |name, cx| {
+                        update(cx, |values| {
+                            let choice = crate::fonts::choice(&name);
+                            if monospace {
+                                values.mono_font = choice;
+                            } else {
+                                values.ui_font = choice;
+                            }
+                        });
+                        crate::fonts::apply(cx);
+                    },
+                )
+                .default_value("bundled"),
+            )
+            .description(description),
+        );
+    }
+    group.item(SettingItem::render(|_, _, cx| {
+        div().flex().flex_col().gap_2()
+            .child(div().font_family(cx.theme().font_family.clone()).child("The quick brown fox jumps over the lazy dog."))
+            .child(div().font_family(cx.theme().mono_font_family.clone()).child("00401000  mov rax, [rbp + 0x10]  // 0O 1Il"))
+            .child(div().text_sm().text_color(cx.theme().muted_foreground)
+                .child("Installed fonts are listed at startup. Restart Kirin after installing a font."))
+    }))
 }
 
 fn decompiler_page(cx: &App) -> SettingPage {

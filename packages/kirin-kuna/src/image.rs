@@ -16,7 +16,9 @@ pub fn inspect_at(path: &Path, bytes: &Bytes, offset: u64) -> Result<(Program, u
     let mut overlays = Vec::new();
     let mut memory = Vec::new();
     if object.format() == object::BinaryFormat::Elf {
-        (regions, memory, overlays) = crate::elf_memory::resolve(&object, bytes)?;
+        (regions, memory, overlays) = crate::segment_memory::elf(&object, bytes)?;
+    } else if object.format() == object::BinaryFormat::MachO {
+        (regions, memory, overlays) = crate::segment_memory::macho(&object, bytes)?;
     } else {
         for (index, segment) in object.segments().enumerate() {
             if segment.size() == 0 {
@@ -24,18 +26,11 @@ pub fn inspect_at(path: &Path, bytes: &Bytes, offset: u64) -> Result<(Program, u
             }
             let executable = match segment.flags() {
                 SegmentFlags::Elf { p_flags } => p_flags & object::elf::PF_X != 0,
-                SegmentFlags::MachO { initprot, .. } => {
-                    initprot & object::macho::VM_PROT_EXECUTE != 0
-                }
                 SegmentFlags::Coff { characteristics } => {
                     characteristics & object::pe::IMAGE_SCN_MEM_EXECUTE != 0
                 }
                 _ => false,
             };
-            // Mach-O's reserved page-zero has no access permissions and is not mapped content.
-            if matches!(segment.flags(), SegmentFlags::MachO { initprot: 0, .. }) {
-                continue;
-            }
             let name = segment
                 .name()
                 .ok()
@@ -72,18 +67,12 @@ pub fn inspect_at(path: &Path, bytes: &Bytes, offset: u64) -> Result<(Program, u
                 start: segment.address(),
                 length: segment.size(),
                 readable: match segment.flags() {
-                    SegmentFlags::MachO { initprot, .. } => {
-                        initprot & object::macho::VM_PROT_READ != 0
-                    }
                     SegmentFlags::Coff { characteristics } => {
                         characteristics & object::pe::IMAGE_SCN_MEM_READ != 0
                     }
                     _ => false,
                 },
                 writable: match segment.flags() {
-                    SegmentFlags::MachO { initprot, .. } => {
-                        initprot & object::macho::VM_PROT_WRITE != 0
-                    }
                     SegmentFlags::Coff { characteristics } => {
                         characteristics & object::pe::IMAGE_SCN_MEM_WRITE != 0
                     }

@@ -286,7 +286,9 @@ impl TableDelegate for Rows {
         };
         let cell = div()
             .text_sm()
-            .when(col >= 2, |d| d.font_family("Noto Sans Mono"))
+            .when(col >= 2, |d| {
+                d.font_family(cx.theme().mono_font_family.clone())
+            })
             .when_some(color, |d, color| d.text_color(color));
         match data.mnemonic.filter(|_| col == 4 && data.mapped) {
             Some(length) if data.instruction.is_char_boundary(length) => {
@@ -467,7 +469,7 @@ impl ReferenceTable {
             .child(
                 div()
                     .flex_shrink_0()
-                    .font_family("Noto Sans Mono")
+                    .font_family(cx.theme().mono_font_family.clone())
                     .text_sm()
                     .child(format!("0x{:x}", self.address)),
             )
