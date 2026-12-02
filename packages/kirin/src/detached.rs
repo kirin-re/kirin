@@ -54,11 +54,35 @@ thread_local! {
     static GROUPS: RefCell<HashMap<(u64, NodeId), Bounds<Pixels>>> = RefCell::default();
 }
 
+/// The width macOS's window buttons take at the top left, as the kit's
+/// title bar leaves them (at 9 px, three 14 px buttons 6 px apart).
+const TRAFFIC_LIGHTS: Pixels = px(72.);
+
 /// The window buttons beside a detached window's tab bars, in the order
 /// and on the side the desktop asks for, those the window manager offers:
 /// none when it draws its own decorations. Beside `tabs` they continue the
 /// tab strip's background and bottom border.
 pub fn window_buttons(left: bool, tabs: bool, window: &Window, cx: &App) -> Option<AnyElement> {
+    // macOS draws its own buttons (the traffic lights) over the top left
+    // corner, where the left group leaves room for them; none in fullscreen.
+    if cfg!(target_os = "macos") {
+        if !left || window.is_fullscreen() {
+            return None;
+        }
+        let theme = cx.theme();
+        return Some(
+            div()
+                .flex_shrink_0()
+                .w(TRAFFIC_LIGHTS)
+                .when(tabs, |space| {
+                    space
+                        .bg(theme.tokens.tab_bar)
+                        .border_b_1()
+                        .border_color(theme.border)
+                })
+                .into_any_element(),
+        );
+    }
     if !matches!(window.window_decorations(), Decorations::Client { .. }) {
         return None;
     }
