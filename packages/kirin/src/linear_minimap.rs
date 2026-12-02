@@ -67,6 +67,8 @@ impl ProgramPanel {
         let label_font = font("Noto Sans Mono");
         let weak = cx.entity().downgrade();
         let menu_view = weak.clone();
+        let drag_view = weak.clone();
+        let dragging = self.minimap_drag.is_some();
         div()
             .id("linear-minimap")
             .w(px(64.))
@@ -87,6 +89,40 @@ impl ProgramPanel {
                         let _ = weak.update(cx, |panel, _| panel.minimap_bounds = bounds);
                     },
                     move |bounds, _, window, cx| {
+                        // A drag follows the pointer anywhere in the window,
+                        // as a scrollbar's does: the element's own handlers
+                        // hear it only while it is over the minimap.
+                        if dragging {
+                            let view = drag_view.clone();
+                            window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                                if phase != DispatchPhase::Bubble {
+                                    return;
+                                }
+                                let _ = view.update(cx, |this, cx| {
+                                    match (event.pressed_button, this.minimap_drag) {
+                                        (Some(MouseButton::Left), Some(grab)) => {
+                                            this.minimap_scroll(event.position.y, grab, cx)
+                                        }
+                                        // Released where no event reached us.
+                                        _ => {
+                                            this.minimap_drag = None;
+                                            cx.notify();
+                                        }
+                                    }
+                                });
+                            });
+                            let view = drag_view.clone();
+                            window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+                                if phase == DispatchPhase::Bubble
+                                    && event.button == MouseButton::Left
+                                {
+                                    let _ = view.update(cx, |this, cx| {
+                                        this.minimap_drag = None;
+                                        cx.notify();
+                                    });
+                                }
+                            });
+                        }
                         // The overview spans the whole track; the thumb marks the rows on screen.
                         let height = f32::from(bounds.size.height);
                         // Merge subpixel bins before painting: no alpha stacking or dense striping.
@@ -203,19 +239,6 @@ impl ProgramPanel {
                     this.minimap_scroll(event.position.y, grab, cx);
                     cx.stop_propagation();
                 }),
-            )
-            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
-                if event.pressed_button == Some(MouseButton::Left) {
-                    if let Some(grab) = this.minimap_drag {
-                        this.minimap_scroll(event.position.y, grab, cx);
-                    }
-                } else {
-                    this.minimap_drag = None;
-                }
-            }))
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|this, _, _, _| this.minimap_drag = None),
             )
             .on_scroll(cx.listener(move |this, event: &ScrollEvent, window, cx| {
                 let offset = this.scroll.0.borrow().base_handle.offset();
