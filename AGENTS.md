@@ -1281,7 +1281,9 @@ ARM and Thumb stay distinguishable.
   (the import's `display()`, so demangled);
   the decompiler shows such analysis labels in place of the engine's
   placeholders (`dat_7ee0`), never Kirin's own `dat_`/`str_` ones, and
-  without warnings when one would collide (`decompile/symbols.rs`). Likewise
+  without warnings when one would collide (`decompile/symbols.rs`). A slot
+  takes its label whatever the engine printed: it names a slot after the
+  import, so a Mach-O stub jumping through one read as calling itself. Likewise
   a function's or external's analysis name replaces the engine's `sub_…`
   placeholder (callees found by the token map's `callee`), and the
   declaration takes its function's name when no label is saved.

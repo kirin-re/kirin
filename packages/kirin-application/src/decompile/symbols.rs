@@ -186,12 +186,20 @@ pub(super) fn apply(
 /// an import's slot reads as `__imp_write` and an object's external or a
 /// function named only by its symbol by that name, as the listing shows
 /// them. Kirin's own placeholders (`sub_…`, `dat_…`, `str_…`) are not names.
+/// A slot is renamed whatever the engine printed: it names a slot after its
+/// import, so a Mach-O stub, which jumps through its slot, read as calling
+/// itself (`__cxa_throw` calling `__cxa_throw`).
 fn derived_label<'a>(
     result: &DecompilerOutput,
     program: &'a Program,
     field: &Field,
 ) -> Option<&'a str> {
-    placeholder(&result.code[field.range.clone()]).then_some(())?;
+    let slot = program
+        .linkage
+        .imports
+        .iter()
+        .any(|import| import.slot == Some(field.address));
+    (slot || placeholder(&result.code[field.range.clone()])).then_some(())?;
     analysis_name(program, field.address)
 }
 
@@ -218,6 +226,75 @@ mod tests {
         decompiler::{CommentKind, CommentSpan, LineMapping},
         program::{MemoryReference, ReferenceKind},
     };
+
+    #[test]
+    fn a_call_through_an_import_slot_reads_as_the_slot() {
+        // A Mach-O stub jumps through its slot, and the engine names the
+        // slot after the import: the stub read as calling itself.
+        use kirin_domain::{
+            decompiler::{Token, TokenKind},
+            linkage::{Import, SymbolKind},
+        };
+        let mut program = kirin_domain::program::sample();
+        program.linkage.imports.push(Import {
+            name: "_write".into(),
+            library: None,
+            kind: SymbolKind::Function,
+            slot: Some(0x2000),
+            stub: Some(0x1040),
+            demangled: Some("write".into()),
+            address: None,
+        });
+        program.data.retain(|data| data.address != 0x2000);
+        program.data.push(kirin_domain::program::DefinedData {
+            address: 0x2000,
+            bytes: vec![0; 8],
+            label: "__imp_write".into(),
+            display: String::new(),
+            kind: Default::default(),
+        });
+        program.data.sort_by_key(|data| data.address);
+        let path = std::env::temp_dir().join(format!(
+            "kirin-symbol-slot-{}.kirin",
+            crate::scratch::unique()
+        ));
+        let knowledge = Knowledge::load_at(&program, None, path.clone()).unwrap();
+        let code = "long write(void) {\nreturn write();\n}";
+        let call = code.rfind("write").unwrap();
+        let mut result = DecompilerOutput {
+            tokens: vec![Token {
+                range: call..call + 5,
+                kind: TokenKind::Function,
+                address: None,
+                callee: Some(0x2000),
+                variable: None,
+                declaration: None,
+                ty: None,
+                field: None,
+                global: None,
+                split: None,
+                union_edge: None,
+                constant: None,
+                call: None,
+            }],
+            rejected: Vec::new(),
+            types: Vec::new(),
+            body: Vec::new(),
+            identifiers: Default::default(),
+            function: program.location(0x1040),
+            revision: program.revision,
+            name: "write".into(),
+            language: "c".into(),
+            code: code.into(),
+            variables: vec![],
+            mappings: vec![],
+            warnings: vec![],
+            comments: vec![],
+        };
+        apply(&mut result, &program, &knowledge, None);
+        assert_eq!(result.code, "long write(void) {\nreturn __imp_write();\n}");
+        let _ = std::fs::remove_file(path);
+    }
 
     #[test]
     fn call_and_global_labels_keep_native_identity_and_comment_offsets() {

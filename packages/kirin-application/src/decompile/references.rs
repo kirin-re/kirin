@@ -57,7 +57,15 @@ pub fn resolve(
         }
     }
     // A callee the engine named only by its address (an object's external,
-    // which is no function in the listing) links by the token's callee.
+    // which is no function in the listing) links by the token's callee, as
+    // does an import's slot the engine calls through (a Mach-O stub's jump),
+    // which it names after the import as if it were the function.
+    let slots: BTreeSet<u64> = program
+        .linkage
+        .imports
+        .iter()
+        .filter_map(|import| import.slot)
+        .collect();
     for token in &result.tokens {
         let Some(address) = token.callee else {
             continue;
@@ -65,7 +73,7 @@ pub fn resolve(
         let Some(printed) = result.code.get(token.range.clone()) else {
             continue;
         };
-        if super::symbols::placeholder(printed)
+        if (super::symbols::placeholder(printed) || slots.contains(&address))
             && !calls.bindings.contains(printed)
             && !references
                 .iter()
