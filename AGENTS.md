@@ -274,7 +274,7 @@ must not allow an older snapshot to overwrite a newer published revision.
 
 ## Analysis and performance
 
-Kuna is pinned to **1.1011-kirin.14**, bundled at `runtime/kuna/kuna`. Verify
+Kuna is pinned to **1.1011-kirin.15**, bundled at `runtime/kuna/kuna`. Verify
 compatibility rather than silently accepting a different executable.
 `KIRIN_KUNA` selects an explicit engine for tests. The bundled binary embeds
 processor specifications; `kuna specs` is not a language catalog.
@@ -283,7 +283,7 @@ That version is a private fork, `~/Projects/kuna` (GitHub
 `tropicaaal/kuna-kirin`, private; pushing to upstream is disabled there). It is
 upstream v1.1011 plus a short patch series on branch `kirin-server`; read its
 `kirin/README.md` before changing it. Every patch but one is opt-in, so
-default output stays upstream's. Today there are eleven:
+default output stays upstream's. Today there are twelve:
 
 - `--tokens` adds a verified token map to `decompile --json`. Field tokens name
   their owning type and offset.
@@ -356,6 +356,11 @@ default output stays upstream's. Today there are eleven:
   shown by `display()` in the Inventory (hover shows the raw name), the
   listing's externals and Ctrl+click lookup; labels are only shown, so
   `Program::labels` holds the demangled names.
+
+- Display As on an array index (PATCHLEVEL 15, a fix): Kuna's
+  `castarith` makes `((int *)p)[0xd]` from `p + 0x34` after dynamic
+  Symbols are bound, so a `format` on that index was always refused as
+  not found again; it now anchors to the byte offset the index replaced.
 
 (Branch `kirin`, PATCHLEVEL 2, holds the older grammar patch for
 `__attribute__((packed))`; the server replaced it.)
@@ -1272,7 +1277,8 @@ ARM and Thumb stay distinguishable.
   names with their `__got`/`__la_symbol_ptr` slots and `__stubs` entries
   from the indirect symbol table, `Import::stub`, which placement prefers
   to a function named after the import, since the engine names stubs
-  demangled). Data inference places a pointer at each slot named `__imp_<name>`;
+  demangled). Data inference places a pointer at each slot named `__imp_<name>`
+  (the import's `display()`, so demangled);
   the decompiler shows such analysis labels in place of the engine's
   placeholders (`dat_7ee0`), never Kirin's own `dat_`/`str_` ones, and
   without warnings when one would collide (`decompile/symbols.rs`). Likewise

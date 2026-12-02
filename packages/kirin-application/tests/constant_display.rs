@@ -33,7 +33,8 @@ fn constants_display_as_formats_and_enumerations() {
          enum mode current;\n\
          extern int sys(int, int);\n\
          int open_it(int fd) { return sys(fd, READ | WRITE) + sys(fd, 100) + sys(fd, 65); }\n\
-         int mask(int x) { return x & ~EXEC; }\n",
+         int mask(int x) { return x & ~EXEC; }\n\
+         int pick(void *p) { return ((int *)p)[3] + ((int *)p)[13]; }\n",
     )
     .unwrap();
     assert!(
@@ -159,6 +160,21 @@ fn constants_display_as_formats_and_enumerations() {
         },
     );
     assert!(refused.is_err());
+    // An array index the decompiler makes from a byte offset (`p + 0x34`
+    // read as `int`s) takes a format too, and keeps it.
+    let picked = decompile(&knowledge, "pick");
+    let (knowledge, output) = display(&knowledge, &picked, "0xd", Some(DisplayAs::Decimal));
+    assert!(
+        output.display.code.contains("((int *)p)[13]"),
+        "{}",
+        output.display.code
+    );
+    assert!(
+        decompile(&knowledge, "pick")
+            .display
+            .code
+            .contains("((int *)p)[13]")
+    );
     // Default lets the decompiler choose again; undo brings the names back.
     let (knowledge, output) = display(&knowledge, &named, "WRITE", None);
     assert!(

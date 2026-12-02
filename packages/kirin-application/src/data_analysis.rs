@@ -114,7 +114,8 @@ impl<'a> Inference<'a> {
         }
         // Each import's slot is its own pointer, named after the import as
         // toolchains name such pointers (`__imp_getenv`), unless a symbol
-        // already names it.
+        // already names it. The name is the import's as shown, demangled
+        // where the engine demangles it (`__imp_std::terminate`).
         let pointer_bytes = Scalar::Pointer.size(program.layout);
         for import in &program.linkage.imports {
             let Some(slot) = import.slot else {
@@ -126,7 +127,7 @@ impl<'a> Inference<'a> {
             }
             names
                 .entry(slot)
-                .or_insert_with(|| format!("__imp_{}", import.name).into());
+                .or_insert_with(|| format!("__imp_{}", import.display()).into());
         }
         let mut functions = BTreeMap::<u64, u64>::new();
         for function in &program.functions {
@@ -918,24 +919,27 @@ mod tests {
         // Relocated neighbours would otherwise form one table.
         program.evidence = Default::default();
         program.evidence.pointers = vec![first, second];
-        program.linkage.imports = ["getenv", "abort"]
-            .iter()
-            .zip([first, second])
-            .map(|(name, slot)| Import {
-                name: (*name).into(),
-                library: None,
-                kind: SymbolKind::Function,
-                slot: Some(slot),
-                stub: None,
-                demangled: None,
-                address: None,
-            })
-            .collect();
+        program.linkage.imports = [
+            ("getenv", None),
+            ("_ZSt9terminatev", Some("std::terminate")),
+        ]
+        .iter()
+        .zip([first, second])
+        .map(|((name, demangled), slot)| Import {
+            name: (*name).into(),
+            library: None,
+            kind: SymbolKind::Function,
+            slot: Some(slot),
+            stub: None,
+            demangled: demangled.map(Into::into),
+            address: None,
+        })
+        .collect();
         infer(&mut program);
         let item = |address| program.data.iter().find(|d| d.address == address).unwrap();
         assert_eq!(item(first).label, "__imp_getenv");
         assert_eq!(item(first).kind, DataType::Scalar(Scalar::Pointer));
-        assert_eq!(item(second).label, "__imp_abort");
+        assert_eq!(item(second).label, "__imp_std::terminate");
     }
 
     #[test]
