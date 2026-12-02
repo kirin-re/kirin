@@ -424,8 +424,8 @@ live tests.
 - There is no input-size guard. Sources open through `kirin-kuna/src/source.rs`:
   files of 64 MiB or more are memory-mapped and shared as zero-copy `Bytes`, and
   identities are cached per file stamp. Engine memory is the real limit: every
-  Kuna process runs under a portable resident-memory watchdog (plus a Unix data
-  rlimit backstop) set by Preferences → Analysis. Benchmark large inputs only
+  Kuna process runs under a portable resident-memory watchdog (plus a data rlimit
+  backstop on Unix other than macOS, whose allocator it does not limit) set by Preferences → Analysis. Benchmark large inputs only
   inside an external memory cap; an uncapped run here once triggered the kernel
   OOM killer against the user's desktop applications.
 - Distinguish loader facts, user overrides and analysis exclusions. Remapping bytes

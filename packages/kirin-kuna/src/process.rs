@@ -449,7 +449,12 @@ fn background_limit(share: usize) -> (Option<u64>, bool) {
 
 /// An engine command in its own process group, with the memory backstop and
 /// no core file. `limit` is the memory cap it runs under.
+///
+/// The backstop is a data rlimit, except on macOS: its allocator maps memory
+/// that `RLIMIT_DATA` does not count, and setting one there made every capped
+/// start fail with EINVAL. The resident-memory watchdog is the cap everywhere.
 pub(crate) fn engine_command(executable: &Path, limit: Option<u64>) -> Command {
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut command = Command::new(executable);
     #[cfg(unix)]
     {
@@ -458,6 +463,7 @@ pub(crate) fn engine_command(executable: &Path, limit: Option<u64>) -> Command {
         unsafe {
             // Only async-signal-safe calls between fork and exec.
             command.pre_exec(move || {
+                #[cfg(not(target_os = "macos"))]
                 if let Some(limit) = limit {
                     let backstop = limit.saturating_add(limit / 2);
                     let data = libc::rlimit {
@@ -478,7 +484,7 @@ pub(crate) fn engine_command(executable: &Path, limit: Option<u64>) -> Command {
             });
         }
     }
-    #[cfg(not(unix))]
+    #[cfg(any(not(unix), target_os = "macos"))]
     let _ = limit;
     command
 }
@@ -554,6 +560,8 @@ fn log_outcome(args: &[&OsStr], result: &Result<std::process::Output>) {
             log::warn!(target: "kirin::engine", "Kuna {command}: {message}")
         }
         Ok(output) => {
+            #[cfg(not(unix))]
+            let _ = output;
             #[cfg(unix)]
             if let Some(signal) = std::os::unix::process::ExitStatusExt::signal(&output.status) {
                 let errors = String::from_utf8_lossy(&output.stderr);
@@ -713,7 +721,13 @@ mod tests {
             Duration::from_secs(5),
         )
         .unwrap();
-        assert_eq!(String::from_utf8_lossy(&output.stdout), "98304\n0\n");
+        // A 96 MiB data backstop (none on macOS) and no core file.
+        let limits = String::from_utf8_lossy(&output.stdout);
+        if cfg!(target_os = "macos") {
+            assert!(limits.ends_with("\n0\n"), "{limits}");
+        } else {
+            assert_eq!(limits, "98304\n0\n");
+        }
         // The watchdog, not the backstop, stops a process resident above the cap.
         if Path::new("/usr/bin/python3").exists() {
             let started = Instant::now();
