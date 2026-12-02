@@ -499,6 +499,12 @@ impl ProgramPanel {
                     );
                 }
                 let drag_block = block.clone();
+                let selected = self.view.selection_contains(address)
+                    || self
+                        .view
+                        .selected_address()
+                        .checked_sub(address)
+                        .is_some_and(|offset| offset < instruction.bytes.len() as u64);
                 body = body.child(
                     at(
                         div().id(("graph-instruction", address)),
@@ -506,21 +512,19 @@ impl ProgramPanel {
                     )
                     .font_family(cx.theme().font_family.clone())
                     .px(px(8. * scale))
-                    .when(
-                        self.view.selection_contains(address)
-                            || self
-                                .view
-                                .selected_address()
-                                .checked_sub(address)
-                                .is_some_and(|offset| offset < instruction.bytes.len() as u64),
-                        |row| row.bg(selection),
-                    )
+                    .when(selected, |row| row.bg(selection))
                     .flex()
                     .gap(px(12. * scale))
                     .child(
                         div()
                             .flex_shrink_0()
-                            .text_color(cx.theme().muted_foreground.opacity(0.65))
+                            // As in the listing: a selected row's address
+                            // takes the accent.
+                            .text_color(if selected {
+                                cx.theme().primary
+                            } else {
+                                cx.theme().muted_foreground.opacity(0.65)
+                            })
                             .font_family("Noto Sans Mono")
                             .child(format!("{address:0address_digits$x}"))
                             .on_mouse_down(
