@@ -6,6 +6,9 @@ description = "Headless workspace and application behavior"
 
 [dependencies]
 log = "0.4"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+crc32fast = "1.5"
+flexi_logger = { version = "0.31", default-features = false }
 kirin-domain.workspace = true
 kirin-project.workspace = true
 kirin-kuna.workspace = true

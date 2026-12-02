@@ -10,6 +10,13 @@
 //! covers the source hash and every setting) and rebuilt when missing.
 use crate::{Cancellation, Error, Result};
 use kirin_domain::raw_image::{RawImage, RawRegion};
+use object::{
+    Endianness,
+    write::{
+        StringId,
+        elf::{self, SectionIndex},
+    },
+};
 use std::{
     ffi::OsString,
     io::Write,
@@ -88,7 +95,7 @@ impl Input {
         if regions.is_empty() {
             return Ok(whole());
         }
-        let plan = Plan::layout(slices.header, None, regions, None)?;
+        let plan = Plan::layout(slices.header, regions, None)?;
         let path = self
             .path
             .with_file_name(format!("{}.{start:x}.slice.elf", slices.stem));
@@ -225,7 +232,7 @@ pub(crate) fn decode_input(
             .as_bytes(),
         );
     }
-    let plan = Plan::layout(header, None, regions.clone(), None)?;
+    let plan = Plan::layout(header, regions.clone(), None)?;
     let directory = directory();
     let stem = format!("{:x}", sha2::Digest::finalize(hash));
     let path = directory.join(format!("{stem}.decode.elf"));
@@ -392,53 +399,28 @@ struct Header {
 
 /// A container's layout, computed without reading the source.
 struct Plan {
-    wide: bool,
-    big: bool,
-    machine: u16,
-    flags: u32,
-    entry: u64,
-    segments: Vec<Segment>,
-    sections: Vec<Section>,
-    symbols: Vec<Symbol>,
-    names: Vec<u8>,
-    strings: Vec<u8>,
-    tables: u64,
-    headers: u64,
+    header: Header,
+    /// Sorted by address.
+    regions: Vec<RawRegion>,
+    /// An ARM mapping symbol (`$a`, `$t`) at the first code.
+    mapping: Option<&'static [u8]>,
     length: u64,
-}
-struct Segment {
-    region: RawRegion,
-    start: u64,
-    /// Where the region's file bytes go in the container.
-    offset: u64,
-}
-struct Section {
-    name: u32,
-    kind: u32,
-    flags: u64,
-    address: u64,
-    offset: u64,
-    size: u64,
-    link: u32,
-    info: u32,
-    align: u64,
-    entry_size: u64,
-}
-struct Symbol {
-    name: u32,
-    value: u64,
-    section: u16,
 }
 
 const SEGMENT_ALIGN: u64 = 16;
-const PT_LOAD: u32 = 1;
-const SHT_PROGBITS: u32 = 1;
-const SHT_SYMTAB: u32 = 2;
-const SHT_STRTAB: u32 = 3;
-const SHT_NOBITS: u32 = 8;
-const SHF_WRITE: u64 = 1;
-const SHF_ALLOC: u64 = 2;
-const SHF_EXECINSTR: u64 = 4;
+
+/// Where [`Plan::reserve`] put each region's bytes, and the indexes the
+/// write needs.
+struct Reserved {
+    offsets: Vec<u64>,
+    /// Per region: its loaded section, its zero-filled section.
+    sections: Vec<(Option<Section>, Option<Section>)>,
+    mapping: Option<(StringId, SectionIndex, u64)>,
+}
+struct Section {
+    name: StringId,
+    index: SectionIndex,
+}
 
 impl Plan {
     fn new(raw: &RawImage) -> Result<Self> {
@@ -458,196 +440,104 @@ impl Plan {
         let mapping = target
             .starts_with("ARM:")
             .then_some(if isa == Some("thumb") {
-                &b"$t\0"[..]
+                &b"$t"[..]
             } else {
-                &b"$a\0"[..]
+                &b"$a"[..]
             });
-        Self::layout(
-            Header {
-                wide,
-                big: target.split(':').nth(1) == Some("BE"),
-                machine,
-                flags,
-            },
-            None,
-            regions,
-            mapping,
-        )
+        let header = Header {
+            wide,
+            big: target.split(':').nth(1) == Some("BE"),
+            machine,
+            flags,
+        };
+        Self::layout(header, regions, mapping)
     }
 
     /// The layout of `regions` (each at its `address`, reading its file
     /// bytes from `offset`), with an optional ARM mapping symbol at the
-    /// entry (else the first code).
+    /// first code.
     fn layout(
-        header_fields: Header,
-        entry: Option<u64>,
+        header: Header,
         mut regions: Vec<RawRegion>,
         mapping: Option<&'static [u8]>,
     ) -> Result<Self> {
-        let Header {
-            wide,
-            big,
-            machine,
-            flags,
-        } = header_fields;
-        let (header, program_header, section_header) =
-            if wide { (64, 56, 64) } else { (52, 32, 40) };
         regions.sort_by_key(|r| r.address);
-        let mut names = vec![0u8];
-        let mut name = |text: &str| {
-            let at = names.len() as u32;
-            names.extend_from_slice(text.as_bytes());
-            names.push(0);
-            at
-        };
-        let mut cursor = header + program_header * regions.len() as u64;
-        let mut segments = Vec::new();
-        let mut sections = vec![Section {
-            name: 0,
-            kind: 0,
-            flags: 0,
-            address: 0,
-            offset: 0,
-            size: 0,
-            link: 0,
-            info: 0,
-            align: 0,
-            entry_size: 0,
-        }];
-        for region in regions {
-            let start = region.address;
-            // Offsets agree with addresses modulo the segment alignment.
-            cursor += start.wrapping_sub(cursor) % SEGMENT_ALIGN;
-            let flags = SHF_ALLOC
-                | if region.writable { SHF_WRITE } else { 0 }
-                | if region.executable { SHF_EXECINSTR } else { 0 };
-            let loaded = region.file_length();
-            let label = name(&region.name);
-            if loaded > 0 {
-                sections.push(Section {
-                    name: label,
-                    kind: SHT_PROGBITS,
-                    flags,
-                    address: start,
-                    offset: cursor,
-                    size: loaded,
-                    link: 0,
-                    info: 0,
-                    align: 1,
-                    entry_size: 0,
-                });
-            }
-            if loaded < region.length {
-                sections.push(Section {
-                    name: label,
-                    kind: SHT_NOBITS,
-                    flags,
-                    address: start + loaded,
-                    offset: cursor + loaded,
-                    size: region.length - loaded,
-                    link: 0,
-                    info: 0,
-                    align: 1,
-                    entry_size: 0,
-                });
-            }
-            segments.push(Segment {
-                region,
-                start,
-                offset: cursor,
-            });
-            cursor += loaded;
-        }
-        let mut strings = vec![0u8];
-        let mut symbols = Vec::new();
-        let code = |s: &Section| s.kind == SHT_PROGBITS && s.flags & SHF_EXECINSTR != 0;
-        let marked = match entry {
-            Some(entry) => sections
-                .iter()
-                .position(|s| code(s) && s.address <= entry && entry - s.address < s.size)
-                .map(|index| (index, entry)),
-            None => sections
-                .iter()
-                .position(code)
-                .map(|index| (index, sections[index].address)),
-        };
-        if let Some(symbol) = mapping
-            && let Some((index, value)) = marked
-        {
-            symbols.push(Symbol {
-                name: strings.len() as u32,
-                value,
-                section: u16::try_from(index)
-                    .map_err(|_| Error::Unsupported("Too many memory regions".into()))?,
-            });
-            strings.extend_from_slice(symbol);
-        }
-        let symtab = name(".symtab");
-        let strtab = name(".strtab");
-        let shstrtab = name(".shstrtab");
-        let symbol_size: u64 = if wide { 24 } else { 16 };
-        let tables = cursor.next_multiple_of(8);
-        let symbols_at = tables;
-        let strings_at = symbols_at + symbol_size * (symbols.len() as u64 + 1);
-        let names_at = strings_at + strings.len() as u64;
-        let headers = (names_at + names.len() as u64).next_multiple_of(8);
-        let first_table = sections.len() as u32;
-        sections.push(Section {
-            name: symtab,
-            kind: SHT_SYMTAB,
-            flags: 0,
-            address: 0,
-            offset: symbols_at,
-            size: strings_at - symbols_at,
-            link: first_table + 1,
-            // Every symbol is local.
-            info: symbols.len() as u32 + 1,
-            align: 8,
-            entry_size: symbol_size,
-        });
-        sections.push(Section {
-            name: strtab,
-            kind: SHT_STRTAB,
-            flags: 0,
-            address: 0,
-            offset: strings_at,
-            size: strings.len() as u64,
-            link: 0,
-            info: 0,
-            align: 1,
-            entry_size: 0,
-        });
-        sections.push(Section {
-            name: shstrtab,
-            kind: SHT_STRTAB,
-            flags: 0,
-            address: 0,
-            offset: names_at,
-            size: names.len() as u64,
-            link: 0,
-            info: 0,
-            align: 1,
-            entry_size: 0,
-        });
-        if sections.len() >= 0xff00 {
+        // Two sections a region at most, and the three tables.
+        if regions.len() * 2 + 4 >= 0xff00 {
             return Err(Error::Unsupported("Too many memory regions".into()));
         }
-        let length = headers + section_header * sections.len() as u64;
-        Ok(Self {
-            wide,
-            big,
-            machine,
-            flags,
-            entry: entry.unwrap_or(0),
-            segments,
+        for region in &regions {
+            usize::try_from(region.offset.saturating_add(region.file_length()))
+                .map_err(|_| Error::Unsupported("Region exceeds this platform".into()))?;
+        }
+        let mut plan = Self {
+            header,
+            regions,
+            mapping,
+            length: 0,
+        };
+        let mut sink = object::write::StreamingBuffer::new(std::io::sink());
+        let mut writer = elf::Writer::new(plan.endian(), header.wide, &mut sink);
+        plan.reserve(&mut writer);
+        plan.length = writer.reserved_len() as u64;
+        Ok(plan)
+    }
+
+    fn endian(&self) -> Endianness {
+        if self.header.big {
+            Endianness::Big
+        } else {
+            Endianness::Little
+        }
+    }
+
+    /// The reservation pass, identical for measuring and writing.
+    fn reserve<'a>(&'a self, w: &mut elf::Writer<'a>) -> Reserved {
+        w.reserve_file_header();
+        w.reserve_program_headers(self.regions.len() as u32);
+        w.reserve_null_section_index();
+        let mut offsets = Vec::new();
+        let mut sections = Vec::new();
+        for region in &self.regions {
+            // Offsets agree with addresses modulo the segment alignment.
+            let cursor = w.reserved_len() as u64;
+            let offset = cursor + region.address.wrapping_sub(cursor) % SEGMENT_ALIGN;
+            w.reserve_until(offset as usize);
+            w.reserve(region.file_length() as usize, 1);
+            offsets.push(offset);
+            let name = w.add_section_name(region.name.as_bytes());
+            let mut section = |present: bool| {
+                present.then(|| Section {
+                    name,
+                    index: w.reserve_section_index(),
+                })
+            };
+            let loaded = region.file_length();
+            sections.push((section(loaded > 0), section(loaded < region.length)));
+        }
+        w.reserve_null_symbol_index();
+        let mapping = self.mapping.and_then(|symbol| {
+            let (region, (code, _)) = self
+                .regions
+                .iter()
+                .zip(&sections)
+                .find(|(region, (loaded, _))| region.executable && loaded.is_some())?;
+            let index = code.as_ref()?.index;
+            w.reserve_symbol_index(Some(index));
+            Some((w.add_string(symbol), index, region.address))
+        });
+        w.reserve_symtab_section_index();
+        w.reserve_symtab();
+        w.reserve_strtab_section_index();
+        w.reserve_strtab();
+        w.reserve_shstrtab_section_index();
+        w.reserve_shstrtab();
+        w.reserve_section_headers();
+        Reserved {
+            offsets,
             sections,
-            symbols,
-            names,
-            strings,
-            tables,
-            headers,
-            length,
-        })
+            mapping,
+        }
     }
 
     /// A container already written for this identity; its name covers the content.
@@ -655,56 +545,55 @@ impl Plan {
         let Ok(mut file) = std::fs::File::open(path) else {
             return false;
         };
-        let mut header = Vec::new();
+        let mut head = Vec::new();
+        let expected = self.head();
         file.metadata().is_ok_and(|m| m.len() == self.length)
-            && std::io::Read::read_to_end(&mut std::io::Read::take(&mut file, 64), &mut header)
-                .is_ok()
-            && header == self.header()[..header.len()]
+            && std::io::Read::read_to_end(
+                &mut std::io::Read::take(&mut file, expected.len() as u64),
+                &mut head,
+            )
+            .is_ok()
+            && head == expected
     }
 
-    fn header(&self) -> Vec<u8> {
-        let mut out = Writer::new(self.big, self.wide);
-        out.bytes(b"\x7fELF");
-        out.bytes(&[
-            if self.wide { 2 } else { 1 },
-            if self.big { 2 } else { 1 },
-            1,
-            0,
-        ]);
-        out.bytes(&[0; 8]);
-        out.u16(2); // executable
-        out.u16(self.machine);
-        out.u32(1);
-        out.word(self.entry);
-        out.word(if self.wide { 64 } else { 52 });
-        out.word(self.headers);
-        out.u32(self.flags);
-        out.u16(if self.wide { 64 } else { 52 });
-        out.u16(if self.wide { 56 } else { 32 });
-        out.u16(self.segments.len() as u16);
-        out.u16(if self.wide { 64 } else { 40 });
-        out.u16(self.sections.len() as u16);
-        out.u16(self.sections.len() as u16 - 1);
-        for segment in &self.segments {
-            let region = &segment.region;
-            let flags = u32::from(region.readable) << 2
-                | u32::from(region.writable) << 1
-                | u32::from(region.executable);
-            out.u32(PT_LOAD);
-            if self.wide {
-                out.u32(flags);
-            }
-            out.word(segment.offset);
-            out.word(segment.start);
-            out.word(segment.start);
-            out.word(region.file_length());
-            out.word(region.length);
-            if !self.wide {
-                out.u32(flags);
-            }
-            out.word(SEGMENT_ALIGN);
+    /// The file and program headers, as [`Plan::write`] writes them.
+    fn head(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut buffer = object::write::StreamingBuffer::new(&mut out);
+        let mut w = elf::Writer::new(self.endian(), self.header.wide, &mut buffer);
+        let reserved = self.reserve(&mut w);
+        // Without sources, nothing past the headers is written.
+        let _ = self.write_headers(&mut w, &reserved);
+        drop(w);
+        out
+    }
+
+    fn write_headers(&self, w: &mut elf::Writer<'_>, reserved: &Reserved) -> Result<()> {
+        w.write_file_header(&elf::FileHeader {
+            os_abi: 0,
+            abi_version: 0,
+            e_type: object::elf::ET_EXEC,
+            e_machine: self.header.machine,
+            e_entry: 0,
+            e_flags: self.header.flags,
+        })
+        .map_err(|e| Error::Protocol(e.to_string()))?;
+        w.write_align_program_headers();
+        for (region, &offset) in self.regions.iter().zip(&reserved.offsets) {
+            w.write_program_header(&elf::ProgramHeader {
+                p_type: object::elf::PT_LOAD,
+                p_flags: u32::from(region.readable) << 2
+                    | u32::from(region.writable) << 1
+                    | u32::from(region.executable),
+                p_offset: offset,
+                p_vaddr: region.address,
+                p_paddr: region.address,
+                p_filesz: region.file_length(),
+                p_memsz: region.length,
+                p_align: SEGMENT_ALIGN,
+            });
         }
-        out.buffer
+        Ok(())
     }
 
     /// Writes the container: `primary` is the imported file, `others` every
@@ -715,123 +604,91 @@ impl Plan {
         others: &std::collections::BTreeMap<String, kirin_domain::bytes::Bytes>,
         out: &mut impl Write,
     ) -> Result<()> {
-        let mut written = 0u64;
-        let mut emit = |out: &mut dyn Write, bytes: &[u8], at: u64| -> Result<()> {
-            if at < written {
-                return Err(Error::Protocol("Container layout overlaps".into()));
-            }
-            out.write_all(&vec![0; (at - written) as usize])?;
-            out.write_all(bytes)?;
-            written = at + bytes.len() as u64;
-            Ok(())
-        };
-        emit(out, &self.header(), 0)?;
-        for segment in &self.segments {
-            let start = usize::try_from(segment.region.offset)
-                .map_err(|_| Error::Unsupported("File offset exceeds this platform".into()))?;
-            let end = start
-                + usize::try_from(segment.region.file_length())
-                    .map_err(|_| Error::Unsupported("Region exceeds this platform".into()))?;
-            let source: &[u8] = match &segment.region.source {
+        let mut buffer = object::write::StreamingBuffer::new(out);
+        let mut w = elf::Writer::new(self.endian(), self.header.wide, &mut buffer);
+        let reserved = self.reserve(&mut w);
+        self.write_headers(&mut w, &reserved)?;
+        for (region, &offset) in self.regions.iter().zip(&reserved.offsets) {
+            let source: &[u8] = match &region.source {
                 None => primary,
                 Some(id) => others.get(id).ok_or_else(|| {
                     Error::Protocol("A region reads a file that is unavailable".into())
                 })?,
             };
+            let start = region.offset as usize;
             let bytes = source
-                .get(start..end)
+                .get(start..start + region.file_length() as usize)
                 .ok_or_else(|| Error::Protocol("Region lies outside the file".into()))?;
-            emit(out, bytes, segment.offset)?;
+            w.pad_until(offset as usize);
+            w.write(bytes);
         }
-        let mut tables = Writer::new(self.big, self.wide);
-        let symbol = |tables: &mut Writer, name: u32, value: u64, section: u16| {
-            tables.u32(name);
-            if tables.wide {
-                tables.bytes(&[0, 0]);
-                tables.u16(section);
-                tables.word(value);
-                tables.word(0);
-            } else {
-                tables.word(value);
-                tables.word(0);
-                tables.bytes(&[0, 0]);
-                tables.u16(section);
+        w.write_null_symbol();
+        if let Some((name, section, value)) = reserved.mapping {
+            w.write_symbol(&elf::Sym {
+                name: Some(name),
+                section: Some(section),
+                st_info: object::elf::STB_LOCAL << 4 | object::elf::STT_NOTYPE,
+                st_other: 0,
+                st_shndx: 0,
+                st_value: value,
+                st_size: 0,
+            });
+        }
+        w.write_strtab();
+        w.write_shstrtab();
+        w.write_null_section_header();
+        let placed = self.regions.iter().zip(&reserved.offsets);
+        for ((region, &at), (loaded, zero)) in placed.zip(&reserved.sections) {
+            let flags = u64::from(object::elf::SHF_ALLOC)
+                | if region.writable {
+                    u64::from(object::elf::SHF_WRITE)
+                } else {
+                    0
+                }
+                | if region.executable {
+                    u64::from(object::elf::SHF_EXECINSTR)
+                } else {
+                    0
+                };
+            let file = region.file_length();
+            for (section, kind, address, offset, size) in [
+                (loaded, object::elf::SHT_PROGBITS, region.address, at, file),
+                (
+                    zero,
+                    object::elf::SHT_NOBITS,
+                    region.address + file,
+                    at + file,
+                    region.length - file,
+                ),
+            ] {
+                if let Some(section) = section {
+                    w.write_section_header(&elf::SectionHeader {
+                        name: Some(section.name),
+                        sh_type: kind,
+                        sh_flags: flags,
+                        sh_addr: address,
+                        sh_offset: offset,
+                        sh_size: size,
+                        sh_link: 0,
+                        sh_info: 0,
+                        sh_addralign: 1,
+                        sh_entsize: 0,
+                    });
+                }
             }
-        };
-        symbol(&mut tables, 0, 0, 0);
-        for s in &self.symbols {
-            symbol(&mut tables, s.name, s.value, s.section);
         }
-        tables.bytes(&self.strings);
-        tables.bytes(&self.names);
-        emit(out, &tables.buffer, self.tables)?;
-        let mut headers = Writer::new(self.big, self.wide);
-        for s in &self.sections {
-            headers.u32(s.name);
-            headers.u32(s.kind);
-            headers.word(s.flags);
-            headers.word(s.address);
-            headers.word(s.offset);
-            headers.word(s.size);
-            headers.u32(s.link);
-            headers.u32(s.info);
-            headers.word(s.align);
-            headers.word(s.entry_size);
-        }
-        emit(out, &headers.buffer, self.headers)?;
-        if written != self.length {
+        // Every symbol is local.
+        w.write_symtab_section_header(1 + u32::from(reserved.mapping.is_some()));
+        w.write_strtab_section_header();
+        w.write_shstrtab_section_header();
+        if w.len() as u64 != self.length {
             return Err(Error::Protocol(
                 "Container length disagrees with its layout".into(),
             ));
         }
+        drop(w);
+        buffer.result()?;
         Ok(())
-    }
-}
-
-struct Writer {
-    big: bool,
-    wide: bool,
-    buffer: Vec<u8>,
-}
-impl Writer {
-    fn new(big: bool, wide: bool) -> Self {
-        Self {
-            big,
-            wide,
-            buffer: Vec::new(),
-        }
-    }
-    fn bytes(&mut self, bytes: &[u8]) {
-        self.buffer.extend_from_slice(bytes);
-    }
-    fn u16(&mut self, value: u16) {
-        let bytes = if self.big {
-            value.to_be_bytes()
-        } else {
-            value.to_le_bytes()
-        };
-        self.bytes(&bytes);
-    }
-    fn u32(&mut self, value: u32) {
-        let bytes = if self.big {
-            value.to_be_bytes()
-        } else {
-            value.to_le_bytes()
-        };
-        self.bytes(&bytes);
-    }
-    /// An address-sized field. ELF32 fields were validated to fit.
-    fn word(&mut self, value: u64) {
-        if self.wide {
-            let bytes = if self.big {
-                value.to_be_bytes()
-            } else {
-                value.to_le_bytes()
-            };
-            self.bytes(&bytes);
-        } else {
-            self.u32(value as u32);
-        }
     }
 }
 
@@ -916,7 +773,7 @@ mod tests {
             let code = file.section_by_name("code").unwrap();
             assert!(matches!(
                 code.flags(),
-                object::SectionFlags::Elf { sh_flags } if sh_flags & SHF_EXECINSTR != 0
+                object::SectionFlags::Elf { sh_flags } if sh_flags & u64::from(object::elf::SHF_EXECINSTR) != 0
             ));
             let symbols: Vec<_> = file
                 .symbols()

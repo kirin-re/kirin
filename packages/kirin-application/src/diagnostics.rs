@@ -1,22 +1,25 @@
 //! Logging and crash reports.
 //!
-//! Kirin logs through the `log` crate (GPUI does too) to
-//! `$XDG_STATE_HOME/kirin/logs/kirin.log`, one line an event, and keeps the
-//! latest lines in memory. A panic writes a crash report to
-//! `$XDG_STATE_HOME/kirin/logs/crashes/`: what failed and where, a backtrace,
-//! the versions and those recent lines. The next launch shows reports not
-//! yet seen ([`unseen_crashes`]). Nothing leaves the machine.
+//! Kirin logs through the `log` crate (GPUI does too), with `flexi_logger`,
+//! to `$XDG_STATE_HOME/kirin/logs/kirin.log`, one line an event. A panic
+//! writes a crash report to `$XDG_STATE_HOME/kirin/logs/crashes/`: what
+//! failed and where, a backtrace, the versions and this process's latest log
+//! lines. The next launch shows reports not yet seen ([`unseen_crashes`]).
+//! Nothing leaves the machine.
 use std::{
-    collections::VecDeque,
-    io::Write as _,
     path::{Path, PathBuf},
-    sync::{Mutex, OnceLock},
+    sync::OnceLock,
     time::{SystemTime, UNIX_EPOCH},
 };
 
-/// A log is started afresh (the old one kept as `kirin.1.log`) past this.
+use flexi_logger::{
+    Cleanup, Criterion, DeferredNow, Duplicate, FileSpec, LogSpecification, Logger, LoggerHandle,
+    Naming,
+};
+
+/// The log is started afresh past this, the old one kept beside it.
 const LOG_LIMIT: u64 = 4 << 20;
-/// Lines kept in memory for a crash report.
+/// This process's latest log lines in a crash report.
 const RECENT: usize = 300;
 /// Crash reports kept; older ones are removed.
 const REPORTS_KEPT: usize = 20;
@@ -35,81 +38,65 @@ pub fn crashes_directory() -> Option<PathBuf> {
     logs_directory().map(|dir| dir.join("crashes"))
 }
 
-struct Logger {
-    file: Mutex<Option<std::fs::File>>,
-    recent: Mutex<VecDeque<String>>,
-    echo: bool,
-}
-
-static LOGGER: OnceLock<Logger> = OnceLock::new();
-
-impl log::Log for Logger {
-    fn enabled(&self, metadata: &log::Metadata) -> bool {
-        metadata.level() <= level_for(metadata.target())
-    }
-    fn log(&self, record: &log::Record) {
-        if !self.enabled(record.metadata()) {
-            return;
-        }
-        let line = format!(
-            "{} {:5} [{}] {}: {}",
-            timestamp(SystemTime::now()),
-            record.level(),
-            std::process::id(),
-            record.target(),
-            record.args()
-        );
-        if self.echo {
-            eprintln!("{line}");
-        }
-        if let Some(file) = self.file.lock().unwrap().as_mut() {
-            let _ = writeln!(file, "{line}");
-        }
-        let mut recent = self.recent.lock().unwrap();
-        if recent.len() == RECENT {
-            recent.pop_front();
-        }
-        recent.push_back(line);
-    }
-    fn flush(&self) {
-        if let Some(file) = self.file.lock().unwrap().as_mut() {
-            let _ = file.flush();
-        }
-    }
-}
+/// Kept for the process's lifetime: dropping it stops logging.
+static LOGGER: OnceLock<LoggerHandle> = OnceLock::new();
 
 /// Kirin's own crates log their information; others (GPUI, its toolkit)
 /// only warnings and errors.
-fn level_for(target: &str) -> log::LevelFilter {
-    if target.starts_with("kirin") {
-        log::LevelFilter::Info
-    } else {
-        log::LevelFilter::Warn
-    }
+fn specification() -> LogSpecification {
+    LogSpecification::builder()
+        .default(log::LevelFilter::Warn)
+        .module("kirin", log::LevelFilter::Info)
+        .build()
+}
+
+/// `2026-11-29 17:42:01.123Z WARN  [4242] kirin::engine: message`.
+fn line(
+    out: &mut dyn std::io::Write,
+    now: &mut DeferredNow,
+    record: &log::Record,
+) -> std::io::Result<()> {
+    write!(
+        out,
+        "{} {:5} [{}] {}: {}",
+        utc(now.now_utc_owned()),
+        record.level(),
+        std::process::id(),
+        record.target(),
+        record.args()
+    )
 }
 
 /// Starts logging and installs the crash-report hook. `echo` also prints
 /// each line to standard error. Call once, first thing.
 pub fn init(echo: bool) {
-    let file = logs_directory().and_then(|dir| {
-        std::fs::create_dir_all(&dir).ok()?;
-        let path = dir.join("kirin.log");
-        if std::fs::metadata(&path).is_ok_and(|m| m.len() > LOG_LIMIT) {
-            let _ = std::fs::rename(&path, dir.join("kirin.1.log"));
-        }
-        std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(path)
-            .ok()
-    });
-    let logger = LOGGER.get_or_init(|| Logger {
-        file: Mutex::new(file),
-        recent: Mutex::new(VecDeque::with_capacity(RECENT)),
-        echo,
-    });
-    if log::set_logger(logger).is_ok() {
-        log::set_max_level(log::LevelFilter::Info);
+    let logger = Logger::with(specification()).format(line);
+    let logger = match logs_directory() {
+        Some(dir) => logger
+            .log_to_file(
+                FileSpec::default()
+                    .directory(dir)
+                    .basename("kirin")
+                    .suppress_timestamp(),
+            )
+            .rotate(
+                Criterion::Size(LOG_LIMIT),
+                Naming::TimestampsCustomFormat {
+                    current_infix: Some(""),
+                    format: "%Y-%m-%d_%H-%M-%S",
+                },
+                Cleanup::KeepLogFiles(1),
+            )
+            .duplicate_to_stderr(if echo {
+                Duplicate::All
+            } else {
+                Duplicate::None
+            }),
+        None if echo => logger.log_to_stderr(),
+        None => logger.do_not_log(),
+    };
+    if let Ok(handle) = logger.format_for_stderr(line).start() {
+        let _ = LOGGER.set(handle);
     }
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -167,16 +154,7 @@ fn write_report(info: &std::panic::PanicHookInfo) -> Option<PathBuf> {
         |l| format!("{}:{}", l.file(), l.line()),
     );
     let thread = std::thread::current();
-    let recent = LOGGER
-        .get()
-        .map(|logger| {
-            logger
-                .recent
-                .lock()
-                .map(|r| r.iter().cloned().collect::<Vec<_>>())
-        })
-        .and_then(Result::ok)
-        .unwrap_or_default();
+    let recent = recent_lines();
     let report = format!(
         "Kirin crash report\n\
          \n\
@@ -292,33 +270,28 @@ pub fn mark_seen(report: &CrashReport) {
     let _ = std::fs::write(seen_marker(&report.path), b"");
 }
 
-/// `time` as UTC, `2026-11-29 17:42:01.123Z`.
-pub fn timestamp(time: SystemTime) -> String {
-    let since = time.duration_since(UNIX_EPOCH).unwrap_or_default();
-    let seconds = since.as_secs();
-    let (days, rest) = (seconds / 86_400, seconds % 86_400);
-    let (year, month, day) = civil(days as i64);
-    format!(
-        "{year:04}-{month:02}-{day:02} {:02}:{:02}:{:02}.{:03}Z",
-        rest / 3600,
-        rest % 3600 / 60,
-        rest % 60,
-        since.subsec_millis()
-    )
+/// This process's latest lines in the log, which other processes share.
+fn recent_lines() -> Vec<String> {
+    let Some(text) = logs_directory().and_then(|dir| std::fs::read(dir.join("kirin.log")).ok())
+    else {
+        return Vec::new();
+    };
+    let ours = format!(" [{}] ", std::process::id());
+    let lines: Vec<String> = String::from_utf8_lossy(&text)
+        .lines()
+        .filter(|line| line.contains(&ours))
+        .map(str::to_owned)
+        .collect();
+    lines[lines.len().saturating_sub(RECENT)..].to_vec()
 }
 
-/// The date `days` after 1970-01-01 (Howard Hinnant's algorithm).
-fn civil(days: i64) -> (i64, u32, u32) {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    (year, month, day)
+fn utc(time: chrono::DateTime<chrono::Utc>) -> String {
+    time.format("%Y-%m-%d %H:%M:%S%.3fZ").to_string()
+}
+
+/// `time` as UTC, `2026-11-29 17:42:01.123Z`.
+pub fn timestamp(time: SystemTime) -> String {
+    utc(time.into())
 }
 
 #[cfg(test)]

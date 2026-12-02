@@ -59,7 +59,7 @@ impl Wanted {
         };
         let identified = match (&self.build_id, &self.link) {
             (Some(id), _) => file.build_id().ok().flatten() == Some(id.as_slice()),
-            (None, Some((_, crc))) => crc32(bytes) == *crc,
+            (None, Some((_, crc))) => crc32fast::hash(bytes) == *crc,
             (None, None) => false,
         };
         identified && has_dwarf(&file)
@@ -127,7 +127,7 @@ pub fn register(path: &Path) {
     if let Some(id) = file.build_id().ok().flatten() {
         remember(id.to_vec(), path);
     }
-    remember(crc_key(crc32(&bytes)), path);
+    remember(crc_key(crc32fast::hash(&bytes)), path);
 }
 
 /// A separate debug file, read.
@@ -260,35 +260,8 @@ pub fn choose(object: &[u8], path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// CRC-32 (IEEE), as `.gnu_debuglink` records it.
-fn crc32(bytes: &[u8]) -> u32 {
-    static TABLE: std::sync::OnceLock<[u32; 256]> = std::sync::OnceLock::new();
-    let table = TABLE.get_or_init(|| {
-        let mut table = [0u32; 256];
-        for (n, entry) in table.iter_mut().enumerate() {
-            let mut c = n as u32;
-            for _ in 0..8 {
-                c = if c & 1 != 0 {
-                    0xEDB8_8320 ^ (c >> 1)
-                } else {
-                    c >> 1
-                };
-            }
-            *entry = c;
-        }
-        table
-    });
-    !bytes.iter().fold(!0u32, |c, &b| {
-        table[((c ^ u32::from(b)) & 0xff) as usize] ^ (c >> 8)
-    })
-}
-
 #[cfg(test)]
 mod tests {
-    #[core::prelude::v1::test]
-    fn crc32_is_ieee() {
-        assert_eq!(super::crc32(b"123456789"), 0xCBF4_3926);
-    }
     #[core::prelude::v1::test]
     fn build_id_paths_split_the_first_byte() {
         assert_eq!(

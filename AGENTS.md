@@ -148,11 +148,12 @@ project, changes still unsaved; untitled stays untitled) or Discard (two
 clicks). Copies left as they are are offered again.
 
 Diagnostics (`kirin_application::diagnostics`, initialised first in `main`):
-a `log` logger writing `$XDG_STATE_HOME/kirin/logs/kirin.log` (Kirin's
-targets at info, GPUI and others at warn; restarted past 4 MiB as
-`kirin.1.log`; echoed to stderr when it is a terminal) and a panic hook
-writing `logs/crashes/crash-<time>-<pid>.txt` (versions, OS, thread,
-location, message, backtrace, the last 300 log lines; 20 kept). The next
+a `flexi_logger` logger writing `$XDG_STATE_HOME/kirin/logs/kirin.log`
+(Kirin's targets at info, GPUI and others at warn; rotated past 4 MiB, the
+previous file kept as `kirin_<time>…log`; echoed to stderr when it is a
+terminal) and a panic hook writing `logs/crashes/crash-<time>-<pid>.txt`
+(versions, OS, thread, location, message, backtrace, the process's last 300
+lines of the log file; 20 kept). The next
 start shows the newest unseen report in the same dialog (Copy report, Show
 report) and marks it seen (`.seen`). Help → Show logs opens the folder.
 Log events, not frames: engine runs stopped for memory, time or output or
