@@ -1203,7 +1203,7 @@ mod tests {
         );
         assert_eq!(
             distinct_names(&[Path::new("/a"), Path::new("/a")]),
-            ["/a", "/a"]
+            vec![format!("{}a", std::path::MAIN_SEPARATOR); 2]
         );
         assert_eq!(added.sources().len(), 2);
         // Adding it again changes nothing.
