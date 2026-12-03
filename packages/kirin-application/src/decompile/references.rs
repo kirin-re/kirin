@@ -56,10 +56,12 @@ pub fn resolve(
             });
         }
     }
-    // A callee the engine named only by its address (an object's external,
-    // which is no function in the listing) links by the token's callee, as
-    // does an import's slot the engine calls through (a Mach-O stub's jump),
-    // which it names after the import as if it were the function.
+    // Every other callee links by the token's callee: a tail call is a jump,
+    // which the native call targets above do not cover. So does a callee the
+    // engine named only by its address (an object's external, which is no
+    // function in the listing), and an import's slot the engine calls
+    // through (a Mach-O stub's jump), which it names after the import as if
+    // it were the function.
     let slots: BTreeSet<u64> = program
         .linkage
         .imports
@@ -73,7 +75,12 @@ pub fn resolve(
         let Some(printed) = result.code.get(token.range.clone()) else {
             continue;
         };
-        if (super::symbols::placeholder(printed) || slots.contains(&address))
+        if (super::symbols::placeholder(printed)
+            || slots.contains(&address)
+            || program
+                .regions
+                .iter()
+                .any(|region| region.contains(address)))
             && !calls.bindings.contains(printed)
             && !references
                 .iter()
@@ -442,6 +449,43 @@ mod tests {
             result.code = member.into();
             assert!(resolve(&result, &program, None).is_empty(), "{language}");
         }
+    }
+
+    #[test]
+    fn tail_calls_link_by_the_engine_callee() {
+        use kirin_domain::decompiler::{Token, TokenKind};
+        let mut program = kirin_domain::program::sample();
+        program.functions[0].name = "memset".into();
+        // A jump, not a call: no native call target on this line.
+        let mut result = output(&program, "void f(void) {\n  memset(0,0,8);\n}");
+        result.mappings.clear();
+        let start = result.code.find("memset").unwrap();
+        let callee = |address| Token {
+            range: start..start + 6,
+            kind: TokenKind::Function,
+            address: None,
+            callee: Some(address),
+            variable: None,
+            declaration: None,
+            ty: None,
+            field: None,
+            global: None,
+            split: None,
+            union_edge: None,
+            constant: None,
+            call: None,
+        };
+        result.tokens = vec![callee(0x1000)];
+        assert_eq!(
+            resolve(&result, &program, None),
+            vec![Reference {
+                range: start..start + 6,
+                target: Target::Address(0x1000),
+            }]
+        );
+        // Not a named callee outside mapped memory: Ctrl+click explains it.
+        result.tokens = vec![callee(0x9000_0000)];
+        assert!(resolve(&result, &program, None).is_empty());
     }
 
     #[test]
