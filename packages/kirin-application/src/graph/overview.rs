@@ -1,0 +1,134 @@
+//! A bounded drawing for the graph's fixed-size overview, prepared off-thread.
+use super::Node;
+
+pub const WIDTH: usize = 136;
+pub const HEIGHT: usize = 72;
+const EXACT_LIMIT: usize = 512;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Rect {
+    pub origin: [f32; 2],
+    pub size: [f32; 2],
+}
+impl Rect {
+    pub fn node(node: &Node, scale: f32) -> Self {
+        Self {
+            origin: node.origin.map(|v| v * scale),
+            size: node.size.map(|v| (v * scale).max(1.)),
+        }
+    }
+}
+
+pub(super) fn build(nodes: &[Node], size: [f32; 2]) -> Vec<Rect> {
+    let scale = (WIDTH as f32 / size[0]).min(HEIGHT as f32 / size[1]);
+    let rects = nodes.iter().map(|node| Rect::node(node, scale));
+    if nodes.len() <= EXACT_LIMIT {
+        return rects.collect();
+    }
+    raster(rects)
+}
+
+fn raster(rects: impl Iterator<Item = Rect>) -> Vec<Rect> {
+    // Four updates per block, regardless of its projected area. Prefix sums
+    // recover occupied pixels without painting overlapping blocks repeatedly.
+    let stride = WIDTH + 1;
+    let mut coverage = vec![0i64; stride * (HEIGHT + 1)];
+    for rect in rects {
+        let x0 = rect.origin[0].floor().clamp(0., WIDTH as f32) as usize;
+        let y0 = rect.origin[1].floor().clamp(0., HEIGHT as f32) as usize;
+        let x1 = (rect.origin[0] + rect.size[0])
+            .ceil()
+            .clamp(0., WIDTH as f32) as usize;
+        let y1 = (rect.origin[1] + rect.size[1])
+            .ceil()
+            .clamp(0., HEIGHT as f32) as usize;
+        if x0 >= x1 || y0 >= y1 {
+            continue;
+        }
+        coverage[y0 * stride + x0] += 1;
+        coverage[y0 * stride + x1] -= 1;
+        coverage[y1 * stride + x0] -= 1;
+        coverage[y1 * stride + x1] += 1;
+    }
+    let mut drawing = Vec::new();
+    for y in 0..HEIGHT {
+        let mut horizontal = 0;
+        let mut start = None;
+        for x in 0..=WIDTH {
+            horizontal += coverage[y * stride + x];
+            let value = horizontal
+                + if y > 0 {
+                    coverage[(y - 1) * stride + x]
+                } else {
+                    0
+                };
+            coverage[y * stride + x] = value;
+            if x < WIDTH && value > 0 {
+                start.get_or_insert(x);
+            } else if let Some(start) = start.take() {
+                drawing.push(Rect {
+                    origin: [start as f32, y as f32],
+                    size: [(x - start) as f32, 1.],
+                });
+            }
+        }
+    }
+    drawing
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn occupancy_preserves_gaps_and_clips_boundary_rectangles() {
+        let rects = [
+            Rect {
+                origin: [2.2, 3.5],
+                size: [3., 2.],
+            },
+            Rect {
+                origin: [4., 4.],
+                size: [5., 2.],
+            },
+            Rect {
+                origin: [12., 3.],
+                size: [1., 3.],
+            },
+            Rect {
+                origin: [135.5, 71.5],
+                size: [10., 10.],
+            },
+        ];
+        let drawing = raster(rects.into_iter());
+        for y in 0..HEIGHT {
+            for x in 0..WIDTH {
+                let expected = rects.iter().any(|r| {
+                    x as f32 >= r.origin[0].floor()
+                        && (x as f32) < (r.origin[0] + r.size[0]).ceil()
+                        && y as f32 >= r.origin[1].floor()
+                        && (y as f32) < (r.origin[1] + r.size[1]).ceil()
+                });
+                let count = drawing
+                    .iter()
+                    .filter(|r| {
+                        x as f32 >= r.origin[0]
+                            && (x as f32) < r.origin[0] + r.size[0]
+                            && y as f32 == r.origin[1]
+                    })
+                    .count();
+                assert_eq!(count, usize::from(expected), "pixel {x}, {y}");
+            }
+        }
+    }
+    #[test]
+    fn repeated_blocks_have_bounded_paint_cost() {
+        let rect = Rect {
+            origin: [10., 10.],
+            size: [40., 30.],
+        };
+        let drawing = raster(std::iter::repeat_n(rect, 100_000));
+        assert_eq!(drawing.len(), 30);
+        assert!(drawing.iter().all(|r| r.size == [40., 1.]));
+        assert!(raster(std::iter::empty()).is_empty());
+    }
+}

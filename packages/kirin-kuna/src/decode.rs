@@ -10,6 +10,28 @@ use std::{
     time::Duration,
 };
 
+/// A batch starts from a tightly sized snapshot. Geometric growth for its
+/// first insertion would allocate twice the entire instruction inventory.
+fn reserve_instructions(
+    instructions: &mut kirin_domain::program::Instructions,
+    additional: usize,
+) -> Result<()> {
+    if instructions.is_unique() && additional <= instructions.capacity() - instructions.len() {
+        return Ok(());
+    }
+    // Leave room for nearby jobs in the batch, without proportional spare memory.
+    // If even that small allowance fails, try just the required extent.
+    instructions
+        .try_reserve_exact(additional.saturating_add(4096))
+        .or_else(|_| instructions.try_reserve_exact(additional))
+        .map_err(|error| {
+            Error::Io(std::io::Error::new(
+                std::io::ErrorKind::OutOfMemory,
+                format!("Not enough memory to extend the instruction inventory: {error}"),
+            ))
+        })
+}
+
 /// Constants below this are offsets and small integers far more often than
 /// addresses, even when an image maps its first page.
 const MIN_CONSTANT_ADDRESS: u64 = 0x1000;
@@ -347,6 +369,10 @@ impl Kuna {
         let last = updated
             .instructions
             .partition_point(|i| i.address < replaced.end);
+        reserve_instructions(
+            &mut updated.instructions,
+            decoded.len().saturating_sub(last - first),
+        )?;
         updated.instructions.splice(first..last, decoded);
         // Keep unrelated functions intact and invalidate affected CFGs unless
         // full flow semantics were returned.
@@ -2357,6 +2383,35 @@ impl DecodeSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn instruction_growth_is_bounded_and_failure_preserves_the_inventory() {
+        let instruction = kirin_domain::program::sample().instructions.remove(0);
+        let mut instructions: kirin_domain::program::Instructions =
+            vec![instruction; 50_000].into();
+        let initial = instructions.capacity();
+        let snapshot = instructions.clone();
+        reserve_instructions(&mut instructions, 1).unwrap();
+        assert_ne!(instructions.as_ptr(), snapshot.as_ptr());
+        assert_eq!(snapshot.len(), 50_000);
+        assert!(instructions.capacity() > initial);
+        assert!(instructions.capacity() <= initial + 4097);
+        let capacity = instructions.capacity();
+        reserve_instructions(&mut instructions, 2000).unwrap();
+        assert_eq!(instructions.capacity(), capacity);
+        let before = instructions[0].address;
+        let error = reserve_instructions(&mut instructions, usize::MAX).unwrap_err();
+        assert!(
+            matches!(error, Error::Io(error) if error.kind() == std::io::ErrorKind::OutOfMemory)
+        );
+        assert_eq!(instructions.len(), 50_000);
+        assert_eq!(instructions.capacity(), capacity);
+        assert!(
+            instructions
+                .iter()
+                .all(|instruction| instruction.address == before)
+        );
+    }
+
     #[test]
     fn split_windows_rewrite_their_range_and_limits() {
         let args = [

@@ -10,6 +10,14 @@ pub fn save<T: serde::Serialize>(path: &Path, state: &T) -> io::Result<()> {
 
 pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     use std::io::Write;
+    atomic_write_with(path, |file| file.write_all(bytes))
+}
+
+/// Publish only after the entire stream has been written and synchronized.
+pub(crate) fn atomic_write_with(
+    path: &Path,
+    write: impl FnOnce(&mut fs::File) -> io::Result<()>,
+) -> io::Result<()> {
     static NEXT_TEMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let sequence = NEXT_TEMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let temporary = path.with_extension(format!("tmp-{}-{sequence}", std::process::id()));
@@ -18,7 +26,7 @@ pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
         .create_new(true)
         .open(&temporary)?;
     let result = (|| {
-        file.write_all(bytes)?;
+        write(&mut file)?;
         file.sync_all()?;
         fs::rename(&temporary, path)
     })();
@@ -64,6 +72,27 @@ impl Writer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn failed_stream_preserves_destination_and_removes_partial_file() {
+        use std::io::Write;
+        let directory =
+            std::env::temp_dir().join(format!("kirin-stream-{}", crate::scratch::unique()));
+        fs::create_dir(&directory).unwrap();
+        let path = directory.join("cache.json");
+        atomic_write(&path, b"original").unwrap();
+        let result = atomic_write_with(&path, |file| {
+            file.write_all(b"incomplete")?;
+            Err(io::Error::other("interrupted"))
+        });
+        assert!(result.is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"original");
+        assert_eq!(fs::read_dir(&directory).unwrap().count(), 1);
+        atomic_write_with(&path, |file| file.write_all(b"replacement")).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"replacement");
+        fs::remove_file(path).unwrap();
+        fs::remove_dir(directory).unwrap();
+    }
+
     #[test]
     fn superseded_writes_cannot_replace_the_latest_session() {
         let path =

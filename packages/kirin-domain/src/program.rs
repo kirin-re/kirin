@@ -3,6 +3,8 @@ use crate::{
     Location,
     data::{DataLayout, DataType, Scalar},
 };
+mod instructions;
+pub use instructions::Instructions;
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
 
@@ -186,7 +188,7 @@ pub struct Program {
     #[serde(default)]
     pub linkage: crate::linkage::Linkage,
     pub functions: Functions,
-    pub instructions: Vec<Instruction>,
+    pub instructions: Instructions,
     pub data: Vec<DefinedData>,
     /// User types from project knowledge. Never cached with analysis: the
     /// project database is their only source.
@@ -359,8 +361,32 @@ impl Row {
         }
     }
 }
+/// Instruction display metadata stays compact; full `Row` values exist only
+/// for visible rows. Chunks bound allocations and share storage across views.
+#[derive(Clone, Debug)]
+struct InstructionRow {
+    address: u64,
+    length: u64,
+    mnemonic: std::sync::Arc<str>,
+    operands: std::sync::Arc<str>,
+    target: Option<u64>,
+}
+impl InstructionRow {
+    fn row(&self) -> Row {
+        Row::Instruction {
+            address: self.address,
+            length: self.length,
+            mnemonic: self.mnemonic.clone(),
+            operands: self.operands.clone(),
+            target: self.target,
+        }
+    }
+}
+const INSTRUCTION_CHUNK: usize = 4096;
+
 #[derive(Clone, Debug)]
 enum Span {
+    Instructions(std::sync::Arc<Vec<InstructionRow>>),
     Single(Row),
     Undefined {
         start: u64,
@@ -502,6 +528,7 @@ impl Span {
     fn address(&self) -> u64 {
         match self {
             Self::Single(row) => row.address(),
+            Self::Instructions(code) => code[0].address,
             Self::Undefined { start, .. } | Self::Padding { start, .. } => *start,
             Self::Array { address, .. } | Self::Composite { address, .. } => *address,
         }
@@ -513,6 +540,7 @@ impl Span {
     fn rows(&self) -> u64 {
         match self {
             Self::Single(_) => 1,
+            Self::Instructions(code) => code.len() as u64,
             Self::Padding {
                 start,
                 end,
@@ -545,6 +573,7 @@ impl Span {
     fn row(&self, offset: u64) -> Row {
         match self {
             Self::Single(row) => row.clone(),
+            Self::Instructions(code) => code[offset as usize].row(),
             Self::Padding {
                 start,
                 end,
@@ -716,7 +745,9 @@ impl Listing {
     pub fn runs(&self) -> impl Iterator<Item = (u64, u64, ListingKind)> + '_ {
         self.spans.iter().map(|(start, span)| {
             let kind = match span {
-                Span::Padding { code: Some(_), .. } => ListingKind::Instruction,
+                Span::Instructions(_) | Span::Padding { code: Some(_), .. } => {
+                    ListingKind::Instruction
+                }
                 Span::Undefined { .. } | Span::Padding { .. } => ListingKind::Undefined,
                 Span::Array { .. } | Span::Composite { .. } => ListingKind::Data,
                 Span::Single(row) => match row {
@@ -795,6 +826,13 @@ impl Listing {
         }
         let (index, span) = self.spans.get(candidate)?;
         match span {
+            Span::Instructions(code) => {
+                let offset = code
+                    .partition_point(|row| row.address <= address)
+                    .checked_sub(1)?;
+                let row = &code[offset];
+                (address - row.address < row.length).then_some(index + offset as u64)
+            }
             Span::Undefined { start, length } if address - start < *length => {
                 Some(index + address / 16 - start / 16)
             }
@@ -948,6 +986,42 @@ impl Listing {
             _ => false,
         })
     }
+    /// Restore view expansion choices in one pass. Repeated single-item
+    /// reshapes would shift the same suffix once for each saved choice.
+    pub fn restore_expansion(
+        &mut self,
+        padding: &std::collections::BTreeSet<u64>,
+        arrays: &std::collections::BTreeSet<u64>,
+    ) -> bool {
+        let mut changed = false;
+        let mut rows = 0;
+        for (row, span) in &mut self.spans {
+            match span {
+                Span::Padding {
+                    start, expanded, ..
+                } => {
+                    let desired = padding.contains(start);
+                    changed |= *expanded != desired;
+                    *expanded = desired;
+                }
+                Span::Array {
+                    address, collapsed, ..
+                }
+                | Span::Composite {
+                    address, collapsed, ..
+                } => {
+                    let desired = arrays.contains(address);
+                    changed |= *collapsed != desired;
+                    *collapsed = desired;
+                }
+                _ => {}
+            }
+            *row = rows;
+            rows += span.rows();
+        }
+        self.rows = rows;
+        changed
+    }
     /// Apply `change` to the first span at `start` it accepts, then move the
     /// later spans by the change in its row count. Nothing else is rebuilt.
     fn reshape(&mut self, start: u64, mut change: impl FnMut(&mut Span) -> bool) -> bool {
@@ -970,6 +1044,34 @@ impl Listing {
         false
     }
     fn push(&mut self, span: Span) {
+        if let Span::Single(Row::Instruction {
+            address,
+            length,
+            mnemonic,
+            operands,
+            target,
+        }) = span
+        {
+            let row = InstructionRow {
+                address,
+                length,
+                mnemonic,
+                operands,
+                target,
+            };
+            if let Some((_, Span::Instructions(code))) = self.spans.last_mut()
+                && code.len() < INSTRUCTION_CHUNK
+            {
+                std::sync::Arc::make_mut(code).push(row);
+            } else {
+                self.spans.push((
+                    self.rows,
+                    Span::Instructions(std::sync::Arc::new(vec![row])),
+                ));
+            }
+            self.rows += 1;
+            return;
+        }
         let count = span.rows();
         self.spans.push((self.rows, span));
         self.rows += count;
@@ -1108,9 +1210,14 @@ impl Program {
                     .unwrap_or(0),
             );
         }
-        self.instructions
-            .iter()
-            .find_map(|instruction| {
+        // Decoded rows are sorted and nonoverlapping. Missing backing is
+        // common in firmware MMIO regions; scanning every decoded object for
+        // each displayed unknown byte makes those views stall after analysis.
+        let instruction = self.instructions.partition_point(|i| i.address <= address);
+        instruction
+            .checked_sub(1)
+            .and_then(|index| {
+                let instruction = &self.instructions[index];
                 address
                     .checked_sub(instruction.address)
                     .and_then(|offset| usize::try_from(offset).ok())
@@ -1118,7 +1225,9 @@ impl Program {
                     .copied()
             })
             .or_else(|| {
-                self.data.iter().find_map(|data| {
+                let data = self.data.partition_point(|data| data.address <= address);
+                data.checked_sub(1).and_then(|index| {
+                    let data = &self.data[index];
                     address
                         .checked_sub(data.address)
                         .and_then(|offset| usize::try_from(offset).ok())
@@ -1168,7 +1277,7 @@ impl Program {
             evidence: Default::default(),
             linkage: Default::default(),
             functions: Default::default(),
-            instructions: Vec::new(),
+            instructions: Instructions::default(),
             data: Vec::new(),
             types: Default::default(),
             debug: Default::default(),
@@ -1361,8 +1470,8 @@ impl Program {
             objects.sort_unstable_by_key(ListingObject::address);
         }
         let mut listing = Listing {
-            // A span per object and heading; unclassified runs grow it.
-            spans: Vec::with_capacity(objects.len() + function_starts.len() + regions.len() * 2),
+            // Instructions share compact runs; headings and data split them.
+            spans: Vec::new(),
             rows: 0,
         };
         let mut objects = objects.into_iter().peekable();
@@ -1624,7 +1733,8 @@ pub fn sample() -> Program {
             instruction(0x1012, &[0xc3], "ret", "", None),
             instruction(0x1040, &[0xb8, 0x2a, 0, 0, 0], "mov", "eax, 42", None),
             instruction(0x1045, &[0xc3], "ret", "", None),
-        ],
+        ]
+        .into(),
         data: vec![DefinedData {
             address: 0x2000,
             bytes: b"Hello, Kirin!\0".to_vec(),
@@ -1638,6 +1748,63 @@ pub fn sample() -> Program {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn decoded_byte_fallback_preserves_interiors_and_holes() {
+        let mut program = sample();
+        program.memory.clear();
+        for address in 0xff0..0x2050 {
+            let expected = program
+                .regions
+                .iter()
+                .any(|r| r.contains(address))
+                .then(|| {
+                    program
+                        .instructions
+                        .iter()
+                        .find_map(|i| {
+                            address
+                                .checked_sub(i.address)
+                                .and_then(|offset| i.bytes.get(offset as usize))
+                                .copied()
+                        })
+                        .or_else(|| {
+                            program.data.iter().find_map(|d| {
+                                address
+                                    .checked_sub(d.address)
+                                    .and_then(|offset| d.bytes.get(offset as usize))
+                                    .copied()
+                            })
+                        })
+                })
+                .flatten();
+            assert_eq!(program.byte_at(address), expected, "{address:x}");
+        }
+        assert_eq!(program.byte_at(0x1003), Some(0xe5));
+        assert_eq!(program.byte_at(0x1013), None);
+        assert_eq!(program.byte_at(0x2001), Some(b'e'));
+        assert_eq!(program.byte_at(0x203f), None);
+    }
+
+    #[test]
+    fn unavailable_bytes_do_not_scan_the_instruction_inventory() {
+        let mut program = sample();
+        program.memory.clear();
+        program.regions[0].length = 1 << 24;
+        let prototype = program.instructions[0].clone();
+        program.instructions = (0..100_000)
+            .map(|index| {
+                let mut instruction = prototype.clone();
+                instruction.address = 0x1000 + index * 4;
+                instruction
+            })
+            .collect();
+        let start = std::time::Instant::now();
+        for address in 0x100000..0x101000 {
+            assert_eq!(std::hint::black_box(&program).byte_at(address), None);
+        }
+        assert!(start.elapsed() < std::time::Duration::from_secs(1));
+    }
+
     #[test]
     fn indexed_function_lookup_matches_a_scan_and_follows_edits() {
         let function = |start: u64, end: u64, name: &str| Function {
@@ -1687,6 +1854,31 @@ mod tests {
         functions.clear();
         assert!(functions.at(0x130).is_none());
     }
+    #[test]
+    fn function_lookup_skips_many_expired_inner_extents() {
+        let prototype = sample().functions[0].clone();
+        let mut functions: Functions = (0..100_000)
+            .map(|index| {
+                let mut function = prototype.clone();
+                function.start = index * 4;
+                function.end = if index == 0 { u64::MAX } else { index * 4 + 2 };
+                function
+            })
+            .collect();
+        for address in [400_000, 1_000_000, u64::MAX - 1] {
+            assert_eq!(functions.at(address).map(|f| f.start), Some(0));
+        }
+        assert!(functions.at(u64::MAX).is_none());
+        for index in [1, 50_000, 99_999] {
+            assert_eq!(functions.at(index * 4).map(|f| f.start), Some(index * 4));
+            assert_eq!(functions.at(index * 4 + 2).map(|f| f.start), Some(0));
+        }
+        let clone = functions.clone();
+        functions[0].end = 1;
+        assert!(functions.at(400_000).is_none());
+        assert_eq!(clone.at(400_000).map(|f| f.start), Some(0));
+    }
+
     #[test]
     fn unclassified_rows_align_to_sixteen_byte_lines() {
         let span = Span::Undefined {
@@ -1840,6 +2032,72 @@ mod tests {
                 .unwrap(),
             Row::Instruction { .. }
         ));
+    }
+    #[test]
+    fn batch_expansion_matches_individual_changes_and_restores_defaults() {
+        let mut original = Listing {
+            spans: Vec::new(),
+            rows: 0,
+        };
+        let mut padding = std::collections::BTreeSet::new();
+        let mut arrays = std::collections::BTreeSet::new();
+        for index in 0..512u64 {
+            let start = 0x1000 + index * 0x100;
+            original.push(Span::Padding {
+                start,
+                end: start + 0x80,
+                fill: Fill::Byte(0),
+                expanded: false,
+                code: None,
+            });
+            original.push(Span::Array {
+                collapsed: false,
+                address: start + 0x80,
+                label: "array".into(),
+                element: Scalar::Unsigned(1),
+                count: 128,
+                layout: sample().layout,
+                bytes: vec![7; 128].into(),
+            });
+            if index % 3 != 0 {
+                padding.insert(start);
+            }
+            if index % 2 == 0 {
+                arrays.insert(start + 0x80);
+            }
+        }
+        original.push(Span::Undefined {
+            start: 0x21000,
+            length: 1 << 40,
+        });
+        let mut individual = original.clone();
+        for start in &padding {
+            assert!(individual.set_padding_expanded(*start, true));
+        }
+        for start in &arrays {
+            assert!(individual.set_array_expanded(*start, false));
+        }
+        // Removed or reclassified items have no effect.
+        padding.insert(0x1001);
+        arrays.insert(u64::MAX);
+        let mut batch = original.clone();
+        assert!(batch.restore_expansion(&padding, &arrays));
+        assert!(!batch.restore_expansion(&padding, &arrays));
+        assert_eq!(batch.len(), individual.len());
+        for (row, span) in &individual.spans {
+            assert_eq!(batch.row(*row), individual.row(*row));
+            assert_eq!(
+                batch.row_for_address(span.address()),
+                individual.row_for_address(span.address())
+            );
+            let last = row + span.rows() - 1;
+            assert_eq!(batch.row(last), individual.row(last));
+        }
+        assert!(batch.restore_expansion(&Default::default(), &Default::default()));
+        assert_eq!(batch.len(), original.len());
+        for (row, _) in &original.spans {
+            assert_eq!(batch.row(*row), original.row(*row));
+        }
     }
     #[test]
     fn arrays_collapse_to_one_row_and_expand_back() {
@@ -2071,6 +2329,68 @@ mod tests {
             started.elapsed()
         );
     }
+    #[test]
+    fn compact_instruction_runs_preserve_navigation_and_share_clones() {
+        let mut listing = Listing {
+            spans: Vec::new(),
+            rows: 0,
+        };
+        let mut expected = Vec::new();
+        let mut address = 0x1000;
+        let mut entries = Vec::new();
+        for index in 0..20_000 {
+            if index % 7001 == 0 {
+                let heading = Row::Function {
+                    address,
+                    name: format!("function_{index}"),
+                };
+                entries.push((address, expected.len() as u64));
+                listing.push(Span::Single(heading.clone()));
+                expected.push(heading);
+            }
+            let length = 1 + index % 15;
+            let row = Row::Instruction {
+                address,
+                length,
+                mnemonic: "mov".into(),
+                operands: "rax, rbx".into(),
+                target: (index % 31 == 0).then_some(0x1000),
+            };
+            let row_index = expected.len() as u64;
+            listing.push(Span::Single(row.clone()));
+            expected.push(row);
+            for byte in address..address + length {
+                let wanted = entries
+                    .iter()
+                    .find(|(entry, _)| *entry == byte)
+                    .map_or(row_index, |(_, row)| *row);
+                assert_eq!(listing.row_for_address(byte), Some(wanted));
+            }
+            address += length;
+        }
+        assert_eq!(listing.len(), expected.len() as u64);
+        for (index, expected) in expected.iter().enumerate() {
+            assert_eq!(
+                format!("{:?}", listing.row(index as u64).unwrap()),
+                format!("{expected:?}")
+            );
+        }
+        assert_eq!(listing.row_for_address(address), None);
+        let cloned = listing.clone();
+        let mut bytes = listing.spans.capacity() * std::mem::size_of::<(u64, Span)>();
+        for ((_, span), (_, copy)) in listing.spans.iter().zip(&cloned.spans) {
+            if let (Span::Instructions(code), Span::Instructions(copy)) = (span, copy) {
+                assert!(std::sync::Arc::ptr_eq(code, copy));
+                assert!(code.len() <= INSTRUCTION_CHUNK);
+                bytes += code.capacity() * std::mem::size_of::<InstructionRow>();
+            }
+        }
+        let previous = expected.len() * std::mem::size_of::<(u64, Span)>();
+        eprintln!("instruction metadata: {bytes} bytes; individual spans: {previous} bytes");
+        assert!(bytes < previous / 2);
+        assert!(listing.spans.len() < 20);
+    }
+
     #[test]
     fn interior_bytes_resolve_to_their_listing_object() {
         let listing = sample().listing().unwrap();
@@ -2312,16 +2632,21 @@ pub struct Functions {
     index: std::sync::OnceLock<FunctionIndex>,
 }
 
-/// Function extents ordered by start (ties in list order), each with the
-/// latest end of it and every extent before it, so a lookup stops where no
-/// earlier function can reach.
+/// Function extents ordered by start (ties in list order), with a maximum-end
+/// tree that skips expired extents even inside a much longer outer function.
 struct FunctionIndex {
     /// (start, end, position in the list)
     extents: Vec<(u64, u64, usize)>,
+    /// Complete binary tree; leaves start at `reach.len() / 2`.
     reach: Vec<u64>,
 }
 
 impl Functions {
+    /// Builds the lookup index before publishing a snapshot to the UI.
+    pub fn prepare_index(&self) {
+        self.index();
+    }
+
     fn index(&self) -> &FunctionIndex {
         self.index.get_or_init(|| {
             let mut extents: Vec<_> = self
@@ -2333,11 +2658,13 @@ impl Functions {
             if !extents.is_sorted_by_key(|e| e.0) {
                 extents.sort_by_key(|e| (e.0, e.2));
             }
-            let mut reach = Vec::with_capacity(extents.len());
-            let mut latest = 0;
-            for extent in &extents {
-                latest = latest.max(extent.1);
-                reach.push(latest);
+            let leaves = extents.len().next_power_of_two();
+            let mut reach = vec![0; leaves * 2];
+            for (index, extent) in extents.iter().enumerate() {
+                reach[leaves + index] = extent.1;
+            }
+            for node in (1..leaves).rev() {
+                reach[node] = reach[node * 2].max(reach[node * 2 + 1]);
             }
             FunctionIndex { extents, reach }
         })
@@ -2346,19 +2673,11 @@ impl Functions {
     /// with that start, the last in the list.
     pub fn at(&self, address: u64) -> Option<&Function> {
         let index = self.index();
-        let mut cursor = index.extents.partition_point(|e| e.0 <= address);
-        while cursor > 0 {
-            cursor -= 1;
-            if index.reach[cursor] <= address {
-                return None;
-            }
-            let (_, end, position) = index.extents[cursor];
-            if address < end {
-                return Some(&self.list[position]);
-            }
-        }
-        None
+        let limit = index.extents.partition_point(|e| e.0 <= address);
+        let position = index.covering(1, 0, index.reach.len() / 2, limit, address)?;
+        Some(&self.list[index.extents[position].2])
     }
+
     /// The lowest function start after `address`.
     pub fn next_start(&self, address: u64) -> Option<u64> {
         let index = self.index();
@@ -2380,6 +2699,28 @@ impl Functions {
             .get(cursor)
             .filter(|e| e.0 == address)
             .map(|e| &self.list[e.2])
+    }
+}
+
+impl FunctionIndex {
+    /// Rightmost extent before `limit` whose end is past `address`.
+    fn covering(
+        &self,
+        node: usize,
+        low: usize,
+        high: usize,
+        limit: usize,
+        address: u64,
+    ) -> Option<usize> {
+        if low >= limit || self.reach[node] <= address {
+            return None;
+        }
+        if high - low == 1 {
+            return Some(low);
+        }
+        let middle = low + (high - low) / 2;
+        self.covering(node * 2 + 1, middle, high, limit, address)
+            .or_else(|| self.covering(node * 2, low, middle, limit, address))
     }
 }
 

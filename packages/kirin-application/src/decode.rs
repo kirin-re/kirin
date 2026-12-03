@@ -1,5 +1,6 @@
 //! Incremental analysis runs off the UI thread and publishes immutable view data.
 pub mod background;
+pub mod inputs;
 use crate::program_view::ProgramView;
 use kirin_domain::program::Program;
 use std::path::Path;
@@ -49,22 +50,7 @@ pub(crate) fn data_overlaps(program: &Program, range: std::ops::Range<u64>) -> b
 }
 /// Instructions tile `range` without a gap.
 fn covered(program: &Program, range: std::ops::Range<u64>) -> bool {
-    let mut cursor = range.start;
-    let first = program
-        .instructions
-        .partition_point(|i| i.address < range.start);
-    for instruction in &program.instructions[first..] {
-        if instruction.address >= range.end {
-            break;
-        }
-        if instruction.address != cursor {
-            return false;
-        }
-        cursor = instruction
-            .address
-            .saturating_add(instruction.bytes.len() as u64);
-    }
-    cursor == range.end
+    program.instructions.covers(range)
 }
 /// Inside an executable region, and between the first known function start
 /// and the last known function end there. Data commonly follows code in one

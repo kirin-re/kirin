@@ -238,7 +238,8 @@ mod tests {
             target: None,
             reference_kind: ReferenceKind::Unknown,
             memory_references: vec![].into(),
-        }];
+        }]
+        .into();
         let mut data: DefinedData = program.data[0].clone();
         data.address = 0x1030;
         data.bytes = vec![0; 4];

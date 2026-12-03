@@ -804,6 +804,9 @@ impl Workspace {
 
     /// Quits once every modified project is saved or discarded.
     pub(crate) fn quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if crate::project_cleanup::quitting(cx) {
+            return;
+        }
         let modified: Vec<(String, String)> = panel_hub::hub(cx)
             .read(cx)
             .knowledge
@@ -880,6 +883,9 @@ impl Workspace {
     /// Closes untitled projects (a later session could not reopen them),
     /// in every window, deletes every working copy and quits.
     fn finish_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !crate::project_cleanup::begin_quit(cx) {
+            return;
+        }
         for (handle, workspace) in crate::workspaces::all(cx) {
             // This window's workspace is the one being updated: read it as
             // `self`, never through its entity.
@@ -913,12 +919,16 @@ impl Workspace {
             }
         }
         // Saved projects stay listed, so the session records their files.
-        for state in panel_hub::hub(cx).read(cx).knowledge.values() {
-            if let Some(document) = &state.document {
-                project::discard(document);
-            }
+        let documents: Vec<_> = panel_hub::hub(cx)
+            .read(cx)
+            .knowledge
+            .values()
+            .filter_map(|state| state.document.clone())
+            .collect();
+        for document in documents {
+            crate::project_cleanup::discard(document, cx);
         }
-        cx.quit();
+        crate::project_cleanup::quit_when_idle(cx);
     }
 
     /// Closes this window and its project, asking about unsaved changes

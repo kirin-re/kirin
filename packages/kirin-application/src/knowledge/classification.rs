@@ -96,6 +96,9 @@ impl Knowledge {
             }
         }
         let mut ranges: Vec<ClassifiedRange> = Vec::new();
+        // The layout is the same for every range. Parsing and validating it
+        // per range makes large annotation sets expensive even to inspect.
+        let has_layout = !fields.is_empty() && self.memory_layout(program)?.is_some();
         for (start, (kind, end)) in fields {
             let classification = kind
                 .and_then(Classification::parse)
@@ -104,7 +107,7 @@ impl Knowledge {
                 .and_then(|s| s.parse().ok())
                 .ok_or("Invalid classification end")?;
             let range = start..end;
-            if self.memory_layout(program)?.is_none() {
+            if !has_layout {
                 validate_range(program, &range)?;
             } else if range.is_empty() {
                 return Err("Invalid classification range".into());

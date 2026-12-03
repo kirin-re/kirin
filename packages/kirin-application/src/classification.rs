@@ -9,6 +9,8 @@ use kirin_domain::{
     program::{DefinedData, Program},
 };
 use std::{ops::Range, path::Path};
+mod publication;
+pub use publication::Prepared;
 
 pub fn validate_decode(source: &Path, program: &Program, range: Range<u64>) -> Result<(), String> {
     kirin_kuna::Kuna::discover()
@@ -385,6 +387,149 @@ mod tests {
         let knowledge = Knowledge::load_at(&program, None, database.0.clone()).unwrap();
         (program, knowledge, database)
     }
+
+    #[test]
+    fn prepared_views_reuse_annotations_and_follow_classification_undo_redo() {
+        use crate::{knowledge::Property, program_view::ProgramView};
+        use kirin_domain::data::Scalar;
+        use std::sync::Arc;
+        let (program, knowledge, _database) = fixture();
+        let baseline = ProgramView::new(program).unwrap();
+        let request = ClassificationRequest::default();
+        let prepare = |knowledge: &Knowledge, previous: Option<&Arc<Prepared>>, revision| {
+            request
+                .prepare(None, &baseline, vec![], knowledge, previous, Some(revision))
+                .unwrap()
+        };
+        let initial = prepare(&knowledge, None, 1);
+        assert!(Arc::ptr_eq(&initial.view.program, &baseline.program));
+        let classified = knowledge
+            .classify(
+                knowledge.revision(),
+                &baseline.program,
+                0x1000..0x1001,
+                Some(Classification::Data(DataType::Scalar(Scalar::Unsigned(1)))),
+            )
+            .unwrap();
+        let data = prepare(&classified, Some(&initial), 2);
+        assert_eq!(data.view.program.data_at(0x1000).unwrap().bytes, [0x55]);
+        assert_eq!(data.view.program.revision, 2);
+        let annotated = classified
+            .edit(
+                classified.revision(),
+                &baseline.program,
+                baseline.program.location(0x1000),
+                Property::Comment,
+                "Retained byte".into(),
+            )
+            .unwrap();
+        let same = prepare(&annotated, Some(&data), 3);
+        assert!(Arc::ptr_eq(&data, &same));
+        let undo_comment = annotated.undo(annotated.revision()).unwrap();
+        let undo_data = undo_comment.undo(undo_comment.revision()).unwrap();
+        let restored = prepare(&undo_data, Some(&data), 4);
+        assert!(Arc::ptr_eq(&restored.view.program, &baseline.program));
+        let redo_data = undo_data.redo(undo_data.revision()).unwrap();
+        let redone = prepare(&redo_data, Some(&restored), 5);
+        assert_eq!(redone.view.program.data_at(0x1000).unwrap().bytes, [0x55]);
+        assert_eq!(redone.view.program.revision, 5);
+        request.cancel();
+        assert!(
+            request
+                .prepare(None, &baseline, vec![], &redo_data, Some(&redone), Some(6))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn prepared_views_reject_reuse_for_types_functions_layout_and_other_baselines() {
+        use crate::{
+            knowledge::{FunctionEdit, types::TypeEdit},
+            program_view::ProgramView,
+        };
+        use kirin_domain::types::{TypeDef, TypeId, TypeKind};
+        use std::sync::Arc;
+        let (program, knowledge, _database) = fixture();
+        let baseline = ProgramView::new(program).unwrap();
+        let request = ClassificationRequest::default();
+        let initial = request
+            .prepare(None, &baseline, vec![], &knowledge, None, Some(1))
+            .unwrap();
+        let typed = knowledge
+            .edit_types(
+                knowledge.revision(),
+                &baseline.program,
+                "Add type",
+                &[TypeEdit::Set(
+                    TypeId(1),
+                    TypeDef {
+                        name: "T".into(),
+                        kind: TypeKind::Opaque { size: None },
+                        comment: String::new(),
+                        provenance: Default::default(),
+                    },
+                )],
+            )
+            .unwrap();
+        let types = request
+            .prepare(None, &baseline, vec![], &typed, Some(&initial), Some(2))
+            .unwrap();
+        assert!(!Arc::ptr_eq(&initial, &types));
+        assert!(!types.view.program.types.is_empty());
+        let edited = typed
+            .edit_function(
+                typed.revision(),
+                &baseline.program,
+                0x1000,
+                Some(FunctionEdit {
+                    noreturn: Some(true),
+                    ..Default::default()
+                }),
+                None,
+                &[],
+            )
+            .unwrap();
+        let functions = request
+            .prepare(None, &baseline, vec![], &edited, Some(&types), Some(3))
+            .unwrap();
+        assert!(
+            functions
+                .view
+                .program
+                .functions
+                .starting_at(0x1000)
+                .unwrap()
+                .noreturn
+        );
+        let mut layout = crate::memory_layout::Layout::from_program(&baseline.program);
+        for block in &mut layout.blocks {
+            block.backing = crate::memory_layout::Backing::Unavailable;
+        }
+        layout.blocks[0].name = "Renamed region".into();
+        let mapped = edited
+            .edit_memory_layout(edited.revision(), &baseline.program, None, Some(layout))
+            .unwrap();
+        let mapping = request
+            .prepare(None, &baseline, vec![], &mapped, Some(&functions), Some(4))
+            .unwrap();
+        assert!(!Arc::ptr_eq(&functions, &mapping));
+        assert!(
+            mapping
+                .view
+                .program
+                .regions
+                .iter()
+                .any(|r| r.name == "Renamed region")
+        );
+        // Revisions alone cannot identify a baseline from another open request.
+        let other = ProgramView::new((*baseline.program).clone()).unwrap();
+        let reopened = request
+            .prepare(None, &other, vec![], &knowledge, Some(&initial), Some(5))
+            .unwrap();
+        assert!(Arc::ptr_eq(&reopened.view.program, &other.program));
+        assert!(!Arc::ptr_eq(&reopened, &initial));
+    }
+
     #[test]
     fn function_edits_persist_compose_and_undo_in_one_step() {
         let (program, knowledge, database) = fixture();

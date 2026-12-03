@@ -3,9 +3,9 @@
 //! the listing; arrows whose far end is off screen simply run off its edge.
 use super::ProgramPanel;
 use gpui_kit::{component::ActiveTheme, prelude::FluentBuilder, *};
-use kirin_application::branch_arrows::{self, Arrow, Branch, Segment};
-use kirin_domain::program::{Listing, Program, Row};
-use std::{cell::RefCell, collections::HashMap, ops::Range, rc::Rc};
+use kirin_application::branch_arrows::{self, Arrow, Segment};
+use kirin_domain::program::{Listing, Row};
+use std::{ops::Range, rc::Rc};
 
 pub(super) const LANES: usize = 6;
 const LANE: f32 = 11.;
@@ -17,53 +17,33 @@ pub(super) fn width(scale: f32) -> Pixels {
     px((LANES as f32 * LANE + 18.) * scale)
 }
 
-/// Branches per function, valid for one program revision.
-#[derive(Default)]
-pub(super) struct Cache {
-    key: Option<(String, u64)>,
-    functions: HashMap<u64, Rc<Vec<Branch>>>,
-}
-
 /// The arrows crossing the rows `range` of `listing`.
 pub(super) fn visible(
-    cache: &RefCell<Cache>,
-    program: &Program,
+    index: &kirin_application::branch_arrows::Index,
     listing: &Listing,
     range: &Range<usize>,
+    cursor: u64,
 ) -> Vec<Arrow> {
-    let first = listing.row(range.start as u64);
-    let last = (range.start..range.end)
-        .rev()
-        .find_map(|index| listing.row(index as u64));
-    let (Some(first), Some(last)) = (first, last) else {
+    // Expanded data can overlap its child rows. The last row alone does not
+    // bound all visible bytes, and would let compaction hide a parent's endpoint.
+    let bounds = range
+        .clone()
+        .filter_map(|index| listing.row(index as u64))
+        .map(|row| {
+            (
+                row.address(),
+                row.address()
+                    .saturating_add(row.byte_len().saturating_sub(1)),
+            )
+        })
+        .reduce(|(low, high), (start, end)| (low.min(start), high.max(end)));
+    let Some((low, high)) = bounds else {
         return vec![];
     };
-    let low = first.address();
-    let high = last.address() + last.byte_len().saturating_sub(1);
-    let mut cache = cache.borrow_mut();
-    let key = (program.image.clone(), program.revision);
-    if cache.key.as_ref() != Some(&key) {
-        cache.key = Some(key);
-        cache.functions.clear();
-    }
-    let functions = &program.functions;
-    let upto = functions.partition_point(|f| f.start <= high);
-    let mut branches = Vec::new();
-    // Functions are sorted by start; only the last few before the window can
-    // still extend into it.
-    for function in functions[..upto]
-        .iter()
-        .rev()
-        .take(256)
-        .filter(|f| f.end > low)
-    {
-        let list = cache
-            .functions
-            .entry(function.start)
-            .or_insert_with(|| Rc::new(branch_arrows::function_branches(program, function)));
-        branches.extend(list.iter().copied());
-    }
-    branch_arrows::layout(branches, low, high, LANES)
+    let branches = index.crossing(low, high);
+    let mut arrows = branch_arrows::layout(branches, low, high, LANES);
+    branch_arrows::compact_through(&mut arrows, low, high, cursor);
+    arrows
 }
 
 #[derive(Clone, Copy)]

@@ -1,9 +1,8 @@
 //! Coordinates background analysis tasks across panes viewing the same image.
+mod inputs;
 use crate::{panel_hub, program_panel::ProgramPanel};
 use gpui_kit::*;
-use kirin_application::decode::{
-    automatic_target, background::BackgroundAnalysis, undecoded_function,
-};
+use kirin_application::decode::{automatic_target, background::BackgroundAnalysis};
 use std::{
     path::PathBuf,
     time::{Duration, Instant},
@@ -11,20 +10,30 @@ use std::{
 #[derive(Default)]
 pub struct State {
     pub analysis: BackgroundAnalysis,
+    inputs: inputs::Cache,
     running: bool,
     source: Option<PathBuf>,
     /// The baseline grew from a seed the project no longer has (an undone
     /// disassembly): a fresh analysis is replacing it.
     resetting: bool,
 }
-/// Whether `baseline` grew from a seed `seeds` lacks, so it must be rebuilt.
-fn outgrown(baseline: &kirin_domain::program::Program, seeds: &Seeds) -> bool {
-    baseline
-        .seeds
-        .iter()
-        .any(|(address, isa)| seeds.get(address) != Some(isa))
+/// A weak anchor detects copy-on-write updates without copying or comparing
+/// note strings on unchanged frames. It also prevents allocation-address reuse.
+fn changed_notes(
+    previous: &mut Option<std::sync::Weak<Vec<String>>>,
+    notes: &std::sync::Arc<Vec<String>>,
+) -> bool {
+    let current = std::sync::Arc::downgrade(notes);
+    if previous
+        .as_ref()
+        .is_some_and(|previous| previous.ptr_eq(&current))
+    {
+        return false;
+    }
+    *previous = Some(current);
+    true
 }
-type Seeds = std::collections::BTreeMap<u64, Option<String>>;
+
 impl ProgramPanel {
     pub(super) fn retry_decode_target(&self, address: u64, cx: &App) -> Result<u64, &'static str> {
         let image = &self.view.program.image;
@@ -46,7 +55,9 @@ impl ProgramPanel {
             .expanded
             .get(image)
             .map_or(&self.view.program, |e| &e.0.program);
-        let function = undecoded_function(baseline, address)
+        let function = baseline
+            .function_at(address)
+            .map(|function| function.start)
             .ok_or("No incomplete function at this location")?;
         if !hub
             .analysis
@@ -55,12 +66,14 @@ impl ProgramPanel {
         {
             return Err("No previous decoding attempt to retry");
         }
-        let document =
-            crate::knowledge_ui::snapshot(image, cx).ok_or("Annotations are unavailable")?;
-        let ranges = document
-            .classifications(baseline)
+        // The scheduler prepares these on a worker and rejects stale program
+        // or annotation snapshots. Menu construction must not parse them again.
+        let prepared = inputs::current(hub, image).ok_or("Analysis state is being prepared")?;
+        let input = prepared
+            .result
+            .as_ref()
             .map_err(|_| "Manual classifications are unavailable")?;
-        automatic_target(baseline, address, &ranges)
+        automatic_target(baseline, address, &input.ranges)
     }
     pub(super) fn retry_decoding(
         &mut self,
@@ -83,12 +96,16 @@ impl ProgramPanel {
         let image = self.view.program.image.clone();
         if !hub.read(cx).expanded.contains_key(&image) {
             hub.update(cx, |hub, _| {
-                hub.expanded
-                    .insert(image.clone(), (self.view.clone(), self.notes.clone()));
+                hub.expanded.insert(
+                    image.clone(),
+                    (self.view.clone(), std::sync::Arc::new(self.notes.clone())),
+                );
             });
         }
         let notes = hub.read(cx).expanded[&image].1.clone();
-        self.record_decode_notes(notes);
+        if changed_notes(&mut self.decode_notes_source, &notes) {
+            self.record_decode_notes(notes.as_ref().clone());
+        }
         self.refresh_classification(window, cx);
         let Some(source) = self.source().cloned() else {
             return;
@@ -109,24 +126,8 @@ impl ProgramPanel {
                     .map(|f| f.start)
             })
             .flatten();
-        let document = crate::knowledge_ui::snapshot(&image, cx);
-        let ranges = document
-            .as_ref()
-            .and_then(|d| d.classifications(&self.view.program).ok());
-        let baseline = hub.read(cx).expanded[&image].0.program.clone();
-        let seeds = document.as_ref().and_then(|d| d.seeds(&baseline).ok());
-        let created = document
-            .as_ref()
-            .and_then(|d| d.created_functions(&baseline).ok())
-            .unwrap_or_default();
-        let reset = hub.update(cx, |hub, _| {
+        hub.update(cx, |hub, _| {
             let state = hub.analysis.entry(image.clone()).or_default();
-            if state.resetting {
-                return false;
-            }
-            if let Some(ranges) = &ranges {
-                state.analysis.reconcile_assertions(ranges);
-            }
             if state.analysis.is_cancelled() {
                 *state = State::default();
             }
@@ -134,19 +135,23 @@ impl ProgramPanel {
             if priority.is_some() {
                 state.analysis.prioritize(priority);
             }
-            let Some(seeds) = &seeds else {
+        });
+        let Some(prepared) = inputs::request(&image, cx) else {
+            return;
+        };
+        let Ok(input) = &prepared.result else { return };
+        let reset = hub.update(cx, |hub, _| {
+            let state = hub.analysis.get_mut(&image).unwrap();
+            if state.resetting {
                 return false;
-            };
-            if outgrown(&baseline, seeds) {
-                return true;
             }
-            state.analysis.reconcile_seeds(baseline.seeds != *seeds);
-            state
-                .analysis
-                .reconcile_unmatched(kirin_application::open::identification_owed(
-                    &baseline, &created,
-                ));
-            false
+            if !state.inputs.reconciled {
+                state.analysis.reconcile_assertions(&input.ranges);
+                state.analysis.reconcile_seeds(input.unseeded);
+                state.analysis.reconcile_unmatched(input.unmatched);
+                state.inputs.reconciled = true;
+            }
+            input.reset
         });
         if reset {
             rebuild(image, source, cx);
@@ -187,35 +192,37 @@ fn start(image: String, source: PathBuf, cx: &mut App) {
                         {
                             return None;
                         }
-                        let baseline = hub.expanded.get(&image)?.0.program.clone();
-                        let document = hub.knowledge.get(&image)?.document.clone()?;
-                        let ranges = document.classifications(&baseline).ok()?;
-                        // A removed seed rebuilds the baseline first.
-                        let seeds = document
-                            .seeds(&baseline)
-                            .ok()
-                            .filter(|seeds| !outgrown(&baseline, seeds))?;
-                        let created = document.created_functions(&baseline).ok()?;
-                        Some((baseline, ranges, seeds, created))
+                        let prepared = inputs::current(hub, &image)?;
+                        let input = prepared.result.as_ref().ok()?;
+                        (!input.reset).then_some(prepared)
                     })
                     .ok()
                     .flatten();
-                let Some((baseline, ranges, seeds, created)) = input else {
+                let Some(prepared) = input else {
                     cx.background_executor()
                         .timer(Duration::from_millis(100))
                         .await;
                     continue;
                 };
-                let revision = baseline.revision;
                 let request = analysis.clone();
                 let path = source.clone();
-                let worker_ranges = ranges.clone();
+                let worker_input = prepared.clone();
                 let _ = this.update(cx, |hub, cx| {
                     hub.decoding.insert(image.clone());
                     cx.notify();
                 });
                 let work = cx.background_executor().spawn(async move {
-                    request.run_batch(&path, &baseline, &worker_ranges, &seeds, &created)
+                    let input = worker_input
+                        .result
+                        .as_ref()
+                        .expect("validated scheduler inputs");
+                    request.run_batch(
+                        &path,
+                        &worker_input.baseline,
+                        &input.ranges,
+                        &input.seeds,
+                        &input.created,
+                    )
                 });
                 let result = work.await;
                 let accepted = this
@@ -231,40 +238,32 @@ fn start(image: String, source: PathBuf, cx: &mut App) {
                             // scrolling for up to a quarter of a second on
                             // dockerd.
                             if let Ok(batch) = result {
-                                crate::retire::retire(crate::retire::parts(batch.view), cx);
+                                crate::retire::retire(crate::retire::parts(batch.view));
                             }
                             return false;
                         }
                         hub.decoding.remove(&image);
                         if analysis.is_cancelled() {
                             if let Ok(batch) = result {
-                                crate::retire::retire(crate::retire::parts(batch.view), cx);
+                                crate::retire::retire(crate::retire::parts(batch.view));
                             }
                             return false;
                         }
                         match result {
                             Ok(batch) => {
-                                let current = hub.expanded.get(&image).map(|e| e.0.program.clone());
-                                let current_ranges = current.as_ref().and_then(|p| {
-                                    hub.knowledge
-                                        .get(&image)?
-                                        .document
-                                        .as_ref()?
-                                        .classifications(p)
-                                        .ok()
-                                });
-                                if current.as_ref().map(|p| p.revision) != Some(revision)
-                                    || current_ranges.as_ref() != Some(&ranges)
-                                {
+                                let current = inputs::current(hub, &image);
+                                if current.as_ref().is_none_or(|current| {
+                                    !std::sync::Arc::ptr_eq(current, &prepared)
+                                }) {
                                     analysis.reject(&batch);
-                                    crate::retire::retire(crate::retire::parts(batch.view), cx);
+                                    crate::retire::retire(crate::retire::parts(batch.view));
                                     cx.notify();
                                     return false;
                                 }
                                 let entry = hub.expanded.get_mut(&image).unwrap();
                                 for note in batch.notes {
                                     if entry.1.len() < 100 && !entry.1.contains(&note) {
-                                        entry.1.push(note);
+                                        std::sync::Arc::make_mut(&mut entry.1).push(note);
                                     }
                                 }
                                 // The snapshot replaced, or the batch's own
@@ -275,14 +274,16 @@ fn start(image: String, source: PathBuf, cx: &mut App) {
                                 } else {
                                     batch.view
                                 };
-                                crate::retire::retire(crate::retire::parts(unused), cx);
+                                crate::retire::retire(crate::retire::parts(unused));
                                 cx.notify();
                                 batch.changed
                             }
                             Err(error) => {
-                                analysis.stop();
+                                if !analysis.progress().budget_paused {
+                                    analysis.stop();
+                                }
                                 if let Some(entry) = hub.expanded.get_mut(&image) {
-                                    entry.1.push(error);
+                                    std::sync::Arc::make_mut(&mut entry.1).push(error);
                                 }
                                 cx.notify();
                                 false
@@ -308,7 +309,7 @@ fn start(image: String, source: PathBuf, cx: &mut App) {
                                 kirin_application::decode::background::checkpoint(
                                     &view.program,
                                     path,
-                                    notes,
+                                    notes.as_ref().clone(),
                                 )
                             })
                             .await;
@@ -318,7 +319,7 @@ fn start(image: String, source: PathBuf, cx: &mut App) {
                                     let note =
                                         format!("Analysis checkpoint could not be saved: {error}");
                                     if !entry.1.contains(&note) {
-                                        entry.1.push(note);
+                                        std::sync::Arc::make_mut(&mut entry.1).push(note);
                                     }
                                 }
                                 cx.notify();
@@ -380,8 +381,13 @@ fn rebuild(image: String, source: PathBuf, cx: &mut App) {
             hub.decoding.remove(&image);
             match result {
                 Ok(prepared) => {
-                    hub.expanded
-                        .insert(image.clone(), (prepared.view, prepared.notes));
+                    if let Some((view, notes)) = hub.expanded.insert(
+                        image.clone(),
+                        (prepared.view, std::sync::Arc::new(prepared.notes)),
+                    ) {
+                        crate::retire::retire(crate::retire::parts(view));
+                        crate::retire::retire([notes as _]);
+                    }
                     hub.analysis.insert(
                         image,
                         State {
@@ -394,8 +400,7 @@ fn rebuild(image: String, source: PathBuf, cx: &mut App) {
                 // automatic analysis, until the program is reopened.
                 Err(error) => {
                     if let Some(entry) = hub.expanded.get_mut(&image) {
-                        entry
-                            .1
+                        std::sync::Arc::make_mut(&mut entry.1)
                             .push(format!("Analysis could not be rebuilt: {error}"));
                     }
                 }
@@ -414,14 +419,18 @@ pub fn replace_baseline(
     view: kirin_application::program_view::ProgramView,
     notes: Vec<String>,
     source: PathBuf,
-    cx: &mut Context<panel_hub::PanelHub>,
+    _cx: &mut Context<panel_hub::PanelHub>,
 ) {
     if let Some(state) = hub.analysis.get(image) {
         state.analysis.cancel();
     }
     hub.decoding.remove(image);
-    if let Some(old) = hub.expanded.insert(image.to_owned(), (view, notes)) {
-        crate::retire::retire(crate::retire::parts(old.0), cx);
+    if let Some(old) = hub
+        .expanded
+        .insert(image.to_owned(), (view, std::sync::Arc::new(notes)))
+    {
+        crate::retire::retire(crate::retire::parts(old.0));
+        crate::retire::retire([old.1 as _]);
     }
     hub.analysis.insert(
         image.to_owned(),
@@ -437,24 +446,30 @@ pub fn cancel_unused(image: &str, cx: &mut App) {
         if hub.contexts.values().any(|c| c.program.image == image) {
             return None;
         }
-        let state = hub.analysis.remove(image)?;
-        state.analysis.cancel();
+        let state = hub.analysis.remove(image);
+        if let Some(state) = &state {
+            state.analysis.cancel();
+        }
         hub.decoding.remove(image);
-        hub.classifications.remove(image);
-        let (view, notes) = hub.expanded.remove(image)?;
-        Some((view, state.source, notes))
+        let classification = hub.classifications.remove(image);
+        if let Some(classification) = &classification {
+            classification.cancel();
+        }
+        let expanded = hub.expanded.remove(image);
+        Some((expanded, state.and_then(|s| s.source), classification))
     });
-    if let Some((view, source, notes)) = snapshot {
+    if let Some((expanded, source, classification)) = snapshot {
         cx.background_executor()
             .spawn(async move {
-                if let Some(source) = source {
+                drop(classification);
+                if let (Some((view, notes)), Some(source)) = (&expanded, source) {
                     let _ = kirin_application::decode::background::checkpoint(
                         &view.program,
                         source,
-                        notes,
+                        notes.as_ref().clone(),
                     );
                 }
-                drop(view);
+                drop(expanded);
             })
             .detach();
     }
@@ -467,6 +482,9 @@ pub fn shutdown(cx: &mut App) -> Task<()> {
         for state in hub.analysis.values() {
             state.analysis.cancel();
         }
+        for state in hub.classifications.values() {
+            state.cancel();
+        }
         hub.expanded
             .iter()
             .filter_map(|(image, (view, notes))| {
@@ -477,11 +495,38 @@ pub fn shutdown(cx: &mut App) -> Task<()> {
     });
     cx.background_executor().spawn(async move {
         for (program, source, notes) in snapshots {
-            if let Err(error) =
-                kirin_application::decode::background::checkpoint(&program, source, notes)
-            {
+            if let Err(error) = kirin_application::decode::background::checkpoint(
+                &program,
+                source,
+                notes.as_ref().clone(),
+            ) {
                 log::warn!(target: "kirin::ui", "Could not checkpoint analysis on exit: {error}");
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::changed_notes;
+    use std::sync::Arc;
+
+    #[test]
+    fn note_tracking_detects_unique_and_shared_updates_but_skips_unchanged_frames() {
+        let mut notes = Arc::new(vec!["first".to_owned()]);
+        let mut previous = None;
+        assert!(changed_notes(&mut previous, &notes));
+        assert!(!changed_notes(&mut previous, &notes));
+        // A weak observer must see mutation even without another strong owner.
+        Arc::make_mut(&mut notes).push("second".to_owned());
+        assert!(changed_notes(&mut previous, &notes));
+        assert!(!changed_notes(&mut previous, &notes));
+        let old = notes.clone();
+        Arc::make_mut(&mut notes)[0] = "replacement".to_owned();
+        assert!(changed_notes(&mut previous, &notes));
+        assert_eq!(old[0], "first");
+        let replacement = Arc::new(notes.as_ref().clone());
+        assert!(changed_notes(&mut previous, &replacement));
+        assert!(!changed_notes(&mut previous, &replacement));
+    }
 }

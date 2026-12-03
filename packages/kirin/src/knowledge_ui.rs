@@ -300,13 +300,16 @@ pub fn close(image: &str, cx: &mut App) {
         if let Some(state) = hub.knowledge.remove(image) {
             kirin_application::decompile::release(&state.images);
             if let Some(document) = state.document {
-                kirin_application::project::discard(&document);
+                crate::project_cleanup::discard(document, cx);
             }
         }
         cx.notify();
     });
 }
 pub fn ready(image: &str, cx: &App) -> bool {
+    if crate::project_cleanup::quitting(cx) {
+        return false;
+    }
     panel_hub::hub(cx)
         .read(cx)
         .knowledge

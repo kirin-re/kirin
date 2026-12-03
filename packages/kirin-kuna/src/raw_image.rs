@@ -84,7 +84,7 @@ pub(crate) fn inspect(
             .collect(),
         memory: memory(raw, regions, bytes, &others)?,
         functions: vec![].into(),
-        instructions: vec![],
+        instructions: Default::default(),
         data: vec![],
     })
     .map(|program| {

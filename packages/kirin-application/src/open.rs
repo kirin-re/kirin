@@ -496,22 +496,35 @@ fn save_cache_at(path: &Path, opened: &OpenedProgram) -> Result<(), String> {
 
     // Mapped bytes are verified and loaded from the original image on restore.
     // Serializing every byte as JSON dominated opening/checkpoint time on large inputs.
-    let cached = OpenedProgram {
-        program: Program {
-            memory: Vec::new(),
-            ..opened.program.clone()
-        },
-        source: opened.source.clone(),
-        entry: opened.entry,
-        engine_version: opened.engine_version.clone(),
-        analysis_version: ANALYSIS_VERSION,
-        notes: opened.notes.clone(),
+    let stripped;
+    let cached = if opened.program.memory.is_empty() && opened.analysis_version == ANALYSIS_VERSION
+    {
+        opened
+    } else {
+        stripped = OpenedProgram {
+            program: Program {
+                memory: Vec::new(),
+                ..opened.program.clone()
+            },
+            source: opened.source.clone(),
+            entry: opened.entry,
+            engine_version: opened.engine_version.clone(),
+            analysis_version: ANALYSIS_VERSION,
+            notes: opened.notes.clone(),
+        };
+        &stripped
     };
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let bytes = serde_json::to_vec(&cached).map_err(|e| e.to_string())?;
-    crate::session::atomic_write(path, &bytes).map_err(|e| e.to_string())?;
+    crate::session::atomic_write_with(path, |file| {
+        use std::io::Write;
+        // Checkpoints can exceed a gigabyte; never hold their JSON in memory.
+        let mut writer = std::io::BufWriter::with_capacity(64 * 1024, file);
+        serde_json::to_writer(&mut writer, cached).map_err(std::io::Error::other)?;
+        writer.flush()
+    })
+    .map_err(|e| e.to_string())?;
     revisions.insert(path.to_path_buf(), opened.program.revision);
     Ok(())
 }
@@ -617,6 +630,13 @@ mod tests {
         let saved: OpenedProgram = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(saved.program.revision, 10);
         assert!(saved.program.memory.is_empty());
+        opened.program.memory.clear();
+        opened.program.revision = 11;
+        save_cache_at(&path, &opened).unwrap();
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            serde_json::to_vec(&opened).unwrap()
+        );
         std::fs::remove_file(path).unwrap();
     }
 }

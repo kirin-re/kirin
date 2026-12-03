@@ -1,7 +1,8 @@
-//! Branch arrows for the linear listing's gutter. Branches are collected per
-//! function (once per program revision, by the caller's cache) and laid out
-//! only for the visible address window, so huge functions stay cheap.
+//! Branch arrows for the linear listing, collected on the snapshot worker.
+mod index;
+pub use index::Index;
 use kirin_domain::program::{Function, Program, ReferenceKind};
+use std::collections::{BTreeMap, HashSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Branch {
@@ -74,21 +75,46 @@ pub fn layout(
     // The last lane takes whatever the others cannot, overlapping or not, so
     // only the others keep their spans: in a large function most branches
     // end up in it, and checking each against all of them was quadratic.
-    let mut occupied: Vec<Vec<(u64, u64)>> = vec![Vec::new(); last];
+    let mut occupied: Vec<BTreeMap<u64, u64>> = vec![BTreeMap::new(); last];
     visible
         .into_iter()
         .map(|branch| {
             let span = (branch.low(), branch.high());
             let lane = occupied
                 .iter()
-                .position(|lane| lane.iter().all(|(l, h)| span.1 < *l || span.0 > *h))
+                .position(|lane| {
+                    // Spans in each lane are disjoint. Only the last one starting
+                    // before this branch ends can overlap it.
+                    lane.range(..=span.1)
+                        .next_back()
+                        .is_none_or(|(_, end)| *end < span.0)
+                })
                 .unwrap_or(last);
             if let Some(spans) = occupied.get_mut(lane) {
-                spans.push(span);
+                spans.insert(span.0, span.1);
             }
             Arrow { branch, lane }
         })
         .collect()
+}
+
+/// Keeps one representative of identical lines crossing the entire viewport.
+/// `low..=high` must contain every byte of every visible row, including parent
+/// data rows whose extents may contain later rows. Endpoints are never removed.
+/// Run after lane assignment, with the cursor used to paint these rows.
+pub fn compact_through(arrows: &mut Vec<Arrow>, low: u64, high: u64, cursor: u64) {
+    let mut seen = HashSet::new();
+    arrows.retain(|arrow| {
+        let branch = &arrow.branch;
+        branch.low() >= low
+            || branch.high() <= high
+            || seen.insert((
+                arrow.lane,
+                branch.conditional,
+                branch.backward(),
+                branch.from == cursor || branch.to == cursor,
+            ))
+    });
 }
 
 /// How an arrow passes through one listing row.
@@ -157,6 +183,110 @@ mod tests {
         // Overflow shares the outermost lane.
         let crowded = layout((0..5).map(|i| branch(i, 100 - i)), 0, 100, 2);
         assert!(crowded.iter().all(|a| a.lane < 2));
+    }
+
+    #[test]
+    fn indexed_lanes_match_exhaustive_assignment() {
+        // Include shared endpoints, duplicates, backwards jumps and overflow.
+        let mut branches = Vec::new();
+        let mut seed = 17_u64;
+        for _ in 0..2_000 {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            let from = seed % 10_000;
+            branches.push(branch(from, from.saturating_sub(seed % 100)));
+            branches.push(branch(from, from + seed % 200));
+        }
+        branches.extend([branch(u64::MAX - 8, u64::MAX), branch(0, u64::MAX)]);
+        for lanes in [0, 1, 2, 6] {
+            let actual = layout(branches.clone(), 0, u64::MAX, lanes);
+            let mut ordered = branches.clone();
+            ordered.sort_by_key(|b| (b.high() - b.low(), b.low()));
+            let last = lanes.max(1) - 1;
+            let mut occupied: Vec<Vec<(u64, u64)>> = vec![Vec::new(); last];
+            let expected: Vec<_> = ordered
+                .into_iter()
+                .map(|branch| {
+                    let span = (branch.low(), branch.high());
+                    let lane = occupied
+                        .iter()
+                        .position(|entries| {
+                            entries
+                                .iter()
+                                .all(|(low, high)| span.1 < *low || span.0 > *high)
+                        })
+                        .unwrap_or(last);
+                    if let Some(entries) = occupied.get_mut(lane) {
+                        entries.push(span);
+                    }
+                    Arrow { branch, lane }
+                })
+                .collect();
+            assert_eq!(actual, expected);
+        }
+    }
+
+    #[test]
+    fn many_disjoint_branches_share_the_inner_lane() {
+        let arrows = layout(
+            (0..100_000).map(|i| branch(i * 4, i * 4 + 2)),
+            0,
+            400_000,
+            6,
+        );
+        assert_eq!(arrows.len(), 100_000);
+        assert!(arrows.iter().all(|arrow| arrow.lane == 0));
+    }
+
+    #[test]
+    fn viewport_compaction_preserves_painted_segments_and_endpoints() {
+        let mut branches: Vec<_> = (0..10_000)
+            .map(|i| Branch {
+                from: if i % 2 == 0 { i } else { 100_000 - i },
+                to: if i % 2 == 0 { 100_000 - i } else { i },
+                conditional: i % 3 == 0,
+            })
+            .collect();
+        branches.extend([
+            branch(40_000, 40_010),
+            branch(40_020, 40_050),
+            branch(40_030, 40_000),
+            branch(0, 40_050),
+        ]);
+        let original = layout(branches, 40_000, 40_050, 6);
+        for cursor in [0, 1, 40_010, 100_000, u64::MAX] {
+            let mut compact = original.clone();
+            compact_through(&mut compact, 40_000, 40_050, cursor);
+            assert!(compact.len() <= 6 * 8 + 4);
+            for address in 40_000..=40_050 {
+                for heading in [false, true] {
+                    // Match the renderer's per-row Through deduplication and
+                    // compare drawing order as well as all navigable endpoints.
+                    let painted = |arrows: &[Arrow]| {
+                        let mut seen = HashSet::new();
+                        arrows
+                            .iter()
+                            .filter_map(|arrow| {
+                                let piece = segment(&arrow.branch, address, address + 1, heading)?;
+                                let active =
+                                    arrow.branch.from == cursor || arrow.branch.to == cursor;
+                                let style = (
+                                    arrow.lane,
+                                    arrow.branch.conditional,
+                                    arrow.branch.backward(),
+                                    active,
+                                );
+                                if piece == Segment::Through && !seen.insert(style) {
+                                    return None;
+                                }
+                                let endpoint = (piece != Segment::Through).then_some(arrow.branch);
+                                Some((style, piece, endpoint))
+                            })
+                            .collect::<Vec<_>>()
+                    };
+                    assert_eq!(painted(&original), painted(&compact));
+                }
+            }
+        }
     }
 
     #[test]

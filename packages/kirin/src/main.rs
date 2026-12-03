@@ -62,6 +62,7 @@ use companion_panel::{Companion, CompanionPanel};
 mod location_menu;
 mod program_menu;
 mod program_panel;
+mod project_cleanup;
 mod project_ui;
 mod signature_export_ui;
 use gpui_kit::component::{
@@ -1003,6 +1004,7 @@ fn main() {
             menus::init(cx);
             command_actions::listen_app(cx, Rc::new(workspaces::run_app_command));
             panel_hub::init(cx);
+            project_cleanup::init(cx);
             register_panel(cx, "kirin.welcome", |build, _, cx| {
                 if let Some(panel) = layout::reuse_panel(build.state(), cx) {
                     return panel;

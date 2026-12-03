@@ -59,6 +59,52 @@ fn transaction(label: &str, changes: Vec<Change>) -> Transaction {
     }
 }
 #[test]
+fn snapshot_lookup_keeps_sql_and_deserialized_key_order() {
+    let path = Database::new();
+    let mut store = Store::create(&path.0, &[], &[image("a"), image("b")]).unwrap();
+    let mut changes = Vec::new();
+    for image in ["b", "a"] {
+        for space in ["ram", "kirin.types"] {
+            for address in [u64::MAX, 256, 255, 0] {
+                for property in ["name", "comment"] {
+                    let mut entry = change(image, address, None, Some(property));
+                    entry.key.location.address_space = space.into();
+                    entry.key.property = property.into();
+                    changes.push(entry);
+                }
+            }
+        }
+    }
+    store
+        .commit(0, transaction("Annotations", changes.clone()))
+        .unwrap();
+    let snapshot = store.snapshot().unwrap();
+    let mut json = serde_json::to_value(&snapshot).unwrap();
+    json["assertions"].as_array_mut().unwrap().reverse();
+    let restored: Project = serde_json::from_value(json).unwrap();
+    for project in [&snapshot, &restored] {
+        for entry in &changes {
+            assert_eq!(project.assertion(&entry.key), entry.after.as_ref());
+            let mut absent = entry.key.clone();
+            absent.property = "missing".into();
+            assert!(project.assertion(&absent).is_none());
+        }
+    }
+    store.undo(1).unwrap();
+    assert!(
+        store
+            .snapshot()
+            .unwrap()
+            .assertion(&changes[0].key)
+            .is_none()
+    );
+    store.redo(2).unwrap();
+    assert_eq!(
+        store.snapshot().unwrap().assertion(&changes[0].key),
+        changes[0].after.as_ref()
+    );
+}
+#[test]
 fn file_is_sqlite_and_unsigned_addresses_are_qualified_by_image() {
     let path = Database::new();
     let mut store = Store::create(&path.0, &[], &[image("a"), image("b")]).unwrap();

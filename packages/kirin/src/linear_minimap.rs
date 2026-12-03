@@ -191,7 +191,7 @@ impl ProgramPanel {
                             ));
                             let _ = line.paint(origin, px(14.), TextAlign::Left, None, window, cx);
                         }
-                        let top = f32::from(-scroll.0.borrow().base_handle.offset().y) / row_height;
+                        let top = scroll.position().row() as f32;
                         let (y, size_y) = thumb(height, map.rows, height / row_height, top);
                         window.paint_quad(fill(
                             Bounds::new(
@@ -225,8 +225,7 @@ impl ProgramPanel {
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                     let height = f32::from(this.minimap_bounds.size.height);
-                    let top =
-                        f32::from(-this.scroll.0.borrow().base_handle.offset().y) / row_height;
+                    let top = this.scroll.position().row() as f32;
                     let (thumb_top, thumb_size) =
                         thumb(height, this.view.listing.len(), height / row_height, top);
                     let y = f32::from(event.position.y - this.minimap_bounds.top());
@@ -241,12 +240,12 @@ impl ProgramPanel {
                 }),
             )
             .on_scroll(cx.listener(move |this, event: &ScrollEvent, window, cx| {
-                let offset = this.scroll.0.borrow().base_handle.offset();
                 let delta = event.delta.pixel_delta(window.line_height());
-                let row = ((f32::from(-offset.y - delta.y) / row_height).max(0.) as u64)
-                    .min(this.view.listing.len().saturating_sub(1));
-                this.scroll
-                    .scroll_to_item_strict(row as usize, ScrollStrategy::Top);
+                let position = this.scroll.position().advance(
+                    -f64::from(f32::from(delta.y)) / f64::from(row_height),
+                    this.view.listing.len(),
+                );
+                this.scroll.set_position(position);
                 panel_hub::notify_session(cx);
                 cx.notify();
                 cx.stop_propagation();

@@ -1,4 +1,6 @@
+mod items;
 mod layout;
+use items::Items;
 mod rename;
 use crate::panel_hub;
 use crate::panel_state::{self, Tone};
@@ -13,7 +15,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use kirin_application::inventory::{Category, visible_indices};
+use kirin_application::inventory::Category;
 use kirin_application::{context::BoundContext, navigation::Binding};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -72,10 +74,7 @@ enum Item {
 /// pushed up by the next one, drawn as a decoration of the list so it
 /// follows the same scroll offset as the rows in every frame.
 struct SubgroupSticky {
-    items: std::rc::Rc<Vec<Item>>,
-    /// How far each row is drawn above its slot while a subgroup opens or
-    /// closes, and last how far the list's end is.
-    shifts: std::rc::Rc<Vec<f32>>,
+    items: std::rc::Rc<Items>,
     view: WeakEntity<CompanionPanel>,
 }
 impl UniformListDecoration for SubgroupSticky {
@@ -95,17 +94,13 @@ impl UniformListDecoration for SubgroupSticky {
             return div().into_any_element();
         }
         let top = (scroll_top / height).floor() as usize;
-        let Some(header) = (0..=top.min(self.items.len().saturating_sub(1)))
-            .rev()
-            .find(|&i| matches!(self.items[i], Item::Header { .. }))
+        let Some((header, end)) = self
+            .items
+            .heading(top.min(self.items.len().saturating_sub(1)))
         else {
             return div().into_any_element();
         };
-        // The next header ends this subgroup's run.
-        let end = (header + 1..self.items.len())
-            .find(|&i| matches!(self.items[i], Item::Header { .. }))
-            .unwrap_or(self.items.len());
-        let shift = self.shifts.get(end).copied().unwrap_or(0.);
+        let shift = self.items.shift(end);
         let y = scroll_top + (end as f32 * height - shift - scroll_top - height).min(0.);
         div()
             .child(
@@ -120,7 +115,7 @@ impl UniformListDecoration for SubgroupSticky {
                     .block_mouse_except_scroll()
                     .child(subgroup_row(
                         self.view.clone(),
-                        &self.items[header],
+                        &self.items.row(header),
                         true,
                         cx,
                     )),
@@ -237,11 +232,12 @@ pub struct CompanionPanel {
     /// `rows` by group, computed once per rebuild: a large program lists
     /// hundreds of thousands, too many to scan each frame.
     grouped: Arc<Grouped>,
-    visible_rows: Arc<Vec<usize>>,
     collapsed: BTreeSet<Category>,
     filtered_collapsed: BTreeSet<Category>,
     inventory_key: Option<(String, u64, Option<u64>, String)>,
     inventory_generation: u64,
+    inventory_running: bool,
+    inventory_published: Option<(String, String)>,
     loading: bool,
     references_tab: bool,
     /// Created when the References tab is first shown.
@@ -274,19 +270,10 @@ impl CompanionPanel {
                     .inventory_key
                     .as_ref()
                     .is_some_and(|(_, _, _, query)| query == this.query.read(cx).value().as_ref())
-                && let Some(address) = this
-                    .visible_rows
-                    .iter()
-                    .filter(|&&i| this.rows[i].category != Category::Types)
-                    .find_map(|&i| this.rows[i].address)
+                && let Some((address, function)) =
+                    this.grouped.first_navigation(this.active_collapsed())
             {
-                this.navigate(
-                    address,
-                    this.rows
-                        .iter()
-                        .any(|row| row.address == Some(address) && row.function),
-                    cx,
-                );
+                this.navigate(address, function, cx);
             }
             cx.notify();
         })
@@ -296,11 +283,12 @@ impl CompanionPanel {
             query,
             rows: Arc::new(vec![]),
             grouped: Arc::default(),
-            visible_rows: Arc::new(vec![]),
             collapsed: BTreeSet::new(),
             filtered_collapsed: BTreeSet::new(),
             inventory_key: None,
             inventory_generation: 0,
+            inventory_running: false,
+            inventory_published: None,
             loading: false,
             references_tab: false,
             reference_table: None,
@@ -362,7 +350,6 @@ impl CompanionPanel {
         }
         self.group_motion
             .insert(category, (std::time::Instant::now(), opening));
-        self.visible_rows = Arc::new(visible_indices(&self.rows, self.active_collapsed()));
     }
     /// Open Memory regions, on the region at `edit` when given.
     fn manage_memory(&self, edit: Option<u64>, cx: &mut Context<Self>) {
@@ -420,19 +407,11 @@ impl CompanionPanel {
         // opening or closing shows its first rows (no more than fit), the
         // last one partly, and what follows is drawn that much higher.
         let reach = (available / ROW_HEIGHT).ceil().max(0.) as usize + 1;
-        let mut symbol_items = Vec::new();
-        let mut symbol_shifts = Vec::new();
+        let mut symbol_items = Items::new(self.grouped.clone());
         let mut shift = 0.;
         for &(category, title) in &SYMBOLS {
             let entries = self.group_entries(category);
             let (closed, openness) = self.group_state(category);
-            symbol_items.push(Item::Header {
-                category,
-                title,
-                count: entries.len(),
-                closed,
-            });
-            symbol_shifts.push(shift);
             let (shown, hidden) = match openness {
                 Some(open) => {
                     let rows = open * entries.len().min(reach) as f32;
@@ -442,27 +421,31 @@ impl CompanionPanel {
                 None if closed => (0, 0.),
                 None => (entries.len(), 0.),
             };
-            for &entry in &entries[..shown.min(entries.len())] {
-                symbol_items.push(Item::Entry(entry));
-                symbol_shifts.push(shift);
-            }
+            symbol_items.push(
+                category,
+                Some(Item::Header {
+                    category,
+                    title,
+                    count: entries.len(),
+                    closed,
+                }),
+                shown.min(entries.len()),
+                shift,
+            );
             shift += hidden;
         }
         let symbol_hidden = shift;
         // One more, for the end of the list.
-        symbol_shifts.push(shift);
-        let symbol_shifts = std::rc::Rc::new(symbol_shifts);
+        symbol_items.finish(shift);
         let symbol_count = symbol_items.len();
         let mut symbol_items = Some(symbol_items);
         let mut items = |this: &Self, category: Category| {
             if category == Category::Symbols {
-                symbol_items.take().unwrap_or_default()
+                symbol_items.take().expect("symbols group occurs once")
             } else {
-                this.group_entries(category)
-                    .iter()
-                    .copied()
-                    .map(Item::Entry)
-                    .collect()
+                let mut items = Items::new(this.grouped.clone());
+                items.push(category, None, this.group_entries(category).len(), 0.);
+                items
             }
         };
         let nodes: Vec<layout::Node> = GROUPS
@@ -525,16 +508,10 @@ impl CompanionPanel {
             GROUPS.into_iter().zip(&nodes).zip(placed).enumerate()
         {
             let items = items(self, category);
-            let shifts = if category == Category::Symbols {
-                symbol_shifts.clone()
-            } else {
-                Default::default()
-            };
             sections = sections.child(self.group(
                 category,
                 title,
                 items,
-                shifts,
                 node,
                 &place,
                 index,
@@ -586,8 +563,7 @@ impl CompanionPanel {
         &mut self,
         category: Category,
         title: &str,
-        items: Vec<Item>,
-        shifts: std::rc::Rc<Vec<f32>>,
+        items: Items,
         node: &layout::Node,
         place: &layout::Placed,
         section_index: usize,
@@ -620,7 +596,6 @@ impl CompanionPanel {
         let gutter = place.list + 0.5 < node.demand;
         section.child(self.group_list(
             items,
-            shifts,
             category,
             section_index,
             place.list,
@@ -791,8 +766,7 @@ impl CompanionPanel {
     #[allow(clippy::too_many_arguments)]
     fn group_list(
         &mut self,
-        items: Vec<Item>,
-        shifts: std::rc::Rc<Vec<f32>>,
+        items: Items,
         category: Category,
         section_index: usize,
         height: f32,
@@ -818,7 +792,6 @@ impl CompanionPanel {
             .map(|r| (r.category, r.address, r.input.clone(), r.busy));
         let sticky = (category == Category::Symbols).then(|| SubgroupSticky {
             items: items.clone(),
-            shifts: shifts.clone(),
             view: cx.entity().downgrade(),
         });
         let scroll = self.group_scroll.entry(category).or_default();
@@ -833,7 +806,7 @@ impl CompanionPanel {
                 uniform_list(("inventory-section", section_index), count, move |range, _, cx| {
                     let end = range.end;
                     let render = |position: usize, cx: &mut App| -> AnyElement {
-                        let index = match &items[position] {
+                        let index = match &items.row(position) {
                             Item::Entry(index) => *index,
                             header => return subgroup_row(weak.clone(), header, false, cx),
                         };
@@ -961,7 +934,7 @@ impl CompanionPanel {
                             }).into_any_element()
                     };
                     range.map(|position| {
-                        let shift = |position: usize| shifts.get(position).copied().unwrap_or(0.);
+                        let shift = |position: usize| items.shift(position);
                         if shift(position) <= 0. {
                             return render(position, cx);
                         }
@@ -1598,9 +1571,13 @@ impl Render for CompanionPanel {
                 }
                 self.inventory_key = Some(key);
                 self.inventory_generation += 1;
-                let generation = self.inventory_generation;
                 self.loading = true;
                 panel_hub::activity(self.id, Some("Updating Inventory…".into()), cx);
+            }
+            if self.loading && !self.inventory_running {
+                self.inventory_running = true;
+                let generation = self.inventory_generation;
+                let published = (context.program.image.clone(), query.clone());
                 let program = context.program.clone();
                 let work = cx.background_executor().spawn(async move {
                     let rows = kirin_application::inventory::rows_with_knowledge(
@@ -1608,29 +1585,36 @@ impl Render for CompanionPanel {
                         knowledge.as_deref(),
                         &query,
                     );
-                    let grouped = Grouped::new(&rows);
+                    let grouped = Arc::new(Grouped::new(&rows));
+                    let rows = Arc::new(rows);
+                    // Rejected results and closed panels must also release large
+                    // inventories on the retirement worker.
+                    crate::retire::retire([rows.clone() as _, grouped.clone() as _]);
                     (rows, grouped)
                 });
                 cx.spawn(async move |this, cx| {
                     let (rows, grouped) = work.await;
                     let _ = this.update(cx, |this, cx| {
+                        this.inventory_running = false;
                         if generation != this.inventory_generation {
+                            cx.notify();
                             return;
                         }
-                        let visible = visible_indices(&rows, this.active_collapsed());
                         // The rows replaced may number hundreds of thousands:
                         // freed off the GUI thread.
-                        let replaced: [Arc<dyn std::any::Any + Send + Sync>; 3] = [
-                            std::mem::replace(&mut this.visible_rows, Arc::new(visible)) as _,
-                            std::mem::replace(&mut this.grouped, Arc::new(grouped)) as _,
-                            std::mem::replace(&mut this.rows, Arc::new(rows)) as _,
+                        let replaced: [Arc<dyn std::any::Any + Send + Sync>; 2] = [
+                            std::mem::replace(&mut this.grouped, grouped) as _,
+                            std::mem::replace(&mut this.rows, rows) as _,
                         ];
-                        crate::retire::retire(replaced, cx);
+                        crate::retire::retire(replaced);
                         this.loading = false;
                         panel_hub::activity(this.id, None, cx);
-                        for scroll in this.group_scroll.values() {
-                            scroll.scroll_to_item(0, ScrollStrategy::Top);
+                        if this.inventory_published.as_ref() != Some(&published) {
+                            for scroll in this.group_scroll.values() {
+                                scroll.scroll_to_item(0, ScrollStrategy::Top);
+                            }
                         }
+                        this.inventory_published = Some(published);
                         cx.notify();
                     });
                 })
@@ -1643,7 +1627,7 @@ impl Render for CompanionPanel {
                         Icon::new(IconName::Search).text_color(cx.theme().muted_foreground),
                     ),
                 ));
-            let indexed = self.rows.iter().any(|row| row.address.is_some());
+            let indexed = !self.grouped.entries.is_empty();
             content = if self.loading && !indexed {
                 content.child(panel_state::loading("Indexing program…", None))
             } else if !indexed && filtering {
@@ -1807,6 +1791,7 @@ fn types_menu(
 struct Grouped {
     entries: std::collections::BTreeMap<Category, Vec<usize>>,
     symbols: usize,
+    first: Vec<(Category, usize, u64, bool)>,
 }
 impl Grouped {
     fn new(rows: &[kirin_application::inventory::Row]) -> Self {
@@ -1822,6 +1807,41 @@ impl Grouped {
             .filter_map(|&index| rows[index].address)
             .collect::<std::collections::BTreeSet<_>>()
             .len();
-        Self { entries, symbols }
+        let mut first: Vec<_> = entries
+            .iter()
+            .filter(|(category, _)| **category != Category::Types)
+            .filter_map(|(&category, indices)| {
+                let index = *indices.first()?;
+                Some((category, index, rows[index].address?, false))
+            })
+            .collect();
+        let mut functions: BTreeMap<_, _> = first
+            .iter()
+            .map(|(_, _, address, _)| (*address, false))
+            .collect();
+        for row in rows.iter().filter(|row| row.function) {
+            if let Some(found) = row.address.and_then(|address| functions.get_mut(&address)) {
+                *found = true;
+            }
+        }
+        for (_, _, address, function) in &mut first {
+            *function = functions[address];
+        }
+        Self {
+            entries,
+            symbols,
+            first,
+        }
+    }
+    fn first_navigation(&self, collapsed: &BTreeSet<Category>) -> Option<(u64, bool)> {
+        self.first
+            .iter()
+            .filter(|(category, _, _, _)| {
+                !collapsed.contains(category)
+                    && !(collapsed.contains(&Category::Symbols)
+                        && SYMBOLS.iter().any(|(child, _)| child == category))
+            })
+            .min_by_key(|(_, index, _, _)| *index)
+            .map(|(_, _, address, function)| (*address, *function))
     }
 }
