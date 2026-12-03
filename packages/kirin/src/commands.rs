@@ -355,7 +355,7 @@ impl Workspace {
                         None
                     }
                 }
-                "program" | "analysis" | "previous-layout" | "movable-panel" => None,
+                "program" | "layout" | "analysis" | "previous-layout" | "movable-panel" => None,
                 _ => Some("Required capability is unavailable"),
             };
             if let Some(reason) = reason {
