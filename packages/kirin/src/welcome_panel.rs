@@ -23,6 +23,7 @@ pub struct WelcomePanel {
     id: u64,
     focus: FocusHandle,
     recent: kirin_application::recent::RecentFiles,
+    sky: crate::welcome_art::Sky,
 }
 impl WelcomePanel {
     pub fn new(id: Option<u64>, cx: &mut Context<Self>) -> Self {
@@ -30,6 +31,7 @@ impl WelcomePanel {
             id: kirin_application::identity::restore(id),
             focus: cx.focus_handle(),
             recent: Default::default(),
+            sky: crate::welcome_art::Sky::new(),
         }
     }
     pub fn set_recent(
@@ -381,7 +383,7 @@ impl Render for WelcomePanel {
                         )
                     }),
             );
-        div()
+        let content = div()
             .id("welcome-screen")
             .size_full()
             .overflow_y_scroll()
@@ -393,17 +395,29 @@ impl Render for WelcomePanel {
                     .mx_auto()
                     .px(if narrow { px(24.) } else { px(56.) })
                     .py(px(56.))
-                    .child(header)
-                    .child(actions)
                     .child(
+                        // The sky keeps its moon and planets clear of this.
                         div()
-                            .flex()
-                            .gap(px(40.))
-                            .mt(px(40.))
-                            .when(narrow, |this| this.flex_col())
-                            .child(recent)
-                            .child(tips),
+                            .relative()
+                            .child(self.sky.measure())
+                            .child(header)
+                            .child(actions)
+                            .child(
+                                div()
+                                    .flex()
+                                    .gap(px(40.))
+                                    .mt(px(40.))
+                                    .when(narrow, |this| this.flex_col())
+                                    .child(recent)
+                                    .child(tips),
+                            ),
                     ),
-            )
+            );
+        // The sky stays put while the content scrolls over it.
+        div()
+            .relative()
+            .size_full()
+            .child(self.sky.render(cx))
+            .child(content)
     }
 }

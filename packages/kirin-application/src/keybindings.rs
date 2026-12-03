@@ -487,10 +487,12 @@ mod tests {
 
     #[test]
     fn secondary_is_the_platform_command_key() {
+        // Modifiers come out in one order: `shift-super-p` on macOS.
         assert_eq!(
-            normalize("secondary-shift-p").as_deref(),
-            Some(&*format!("{SECONDARY}-shift-p"))
+            normalize("secondary-shift-p"),
+            normalize(&format!("{SECONDARY}-shift-p"))
         );
+        assert_ne!(normalize("secondary-shift-p"), normalize("shift-p"));
         assert_eq!(
             Keybindings::default().keys("kirin.open-project"),
             [format!("{SECONDARY}-o")]

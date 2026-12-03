@@ -55,6 +55,7 @@ mod themes_ui;
 mod type_complete;
 mod types_ui;
 mod unavailable_panel;
+mod welcome_art;
 mod welcome_panel;
 mod workspaces;
 use companion_panel::{Companion, CompanionPanel};
