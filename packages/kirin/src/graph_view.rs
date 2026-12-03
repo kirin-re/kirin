@@ -15,6 +15,38 @@ use kirin_application::graph::{BLOCK_HEADER_HEIGHT, Graph, INSTRUCTION_HEIGHT};
 use kirin_application::keybindings::COMMAND_KEY;
 use std::sync::Arc;
 
+/// Weak anchors prevent allocation-address reuse while a key is cached.
+#[derive(Clone)]
+pub(super) struct GraphKey {
+    start: u64,
+    program: std::sync::Weak<kirin_domain::program::Program>,
+    knowledge: Option<std::sync::Weak<kirin_application::knowledge::Knowledge>>,
+}
+impl GraphKey {
+    fn new(
+        start: u64,
+        program: &Arc<kirin_domain::program::Program>,
+        knowledge: Option<&Arc<kirin_application::knowledge::Knowledge>>,
+    ) -> Self {
+        Self {
+            start,
+            program: Arc::downgrade(program),
+            knowledge: knowledge.map(Arc::downgrade),
+        }
+    }
+}
+impl PartialEq for GraphKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.start == other.start
+            && self.program.ptr_eq(&other.program)
+            && match (&self.knowledge, &other.knowledge) {
+                (None, None) => true,
+                (Some(a), Some(b)) => a.ptr_eq(b),
+                _ => false,
+            }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum CameraAction {
     Center,
@@ -39,7 +71,10 @@ impl Default for Overview {
         }
     }
 }
-const OVERVIEW_SIZE: [f32; 2] = [152., 112.];
+const OVERVIEW_SIZE: [f32; 2] = [
+    kirin_application::graph::overview::WIDTH as f32 + 16.,
+    kirin_application::graph::overview::HEIGHT as f32 + 16. + OVERVIEW_HEADER,
+];
 const OVERVIEW_HEADER: f32 = 24.;
 
 impl ProgramPanel {
@@ -103,56 +138,51 @@ impl ProgramPanel {
 
     pub(super) fn ensure_graph(&mut self, cx: &mut Context<Self>) -> Option<Arc<Graph>> {
         let Some(function) = self.view.program.function_at(self.view.selected_address()) else {
-            self.graph_task.take();
             self.graph = None;
             self.graph_key = None;
             self.graph_camera_pending = None;
             return None;
         };
         let knowledge = crate::knowledge_ui::snapshot(&self.view.program.image, cx);
-        let key = (
-            function.start,
-            self.view.program.revision,
-            knowledge.as_ref().map(|knowledge| knowledge.revision()),
-        );
-        if self.graph_key != Some(key) {
+        let key = GraphKey::new(function.start, &self.view.program, knowledge.as_ref());
+        if self.graph_key.as_ref() != Some(&key) {
             self.graph_selection = Default::default();
-            self.graph_task.take();
             self.graph = None;
-            self.graph_key = Some(key);
+            self.graph_key = Some(key.clone());
             self.graph_camera_pending = None;
+        }
+        // Dropping a task cannot interrupt synchronous layout once it started.
+        // Keep one worker per panel; the next render starts the newest request.
+        if self.graph.is_none() && self.graph_task.is_none() {
             let program = self.view.program.clone();
+            let start = key.start;
             let work = cx.background_executor().spawn(async move {
                 // The immutable program owns the function for the lifetime of this job.
-                let function = program.function_at(key.0).expect("requested function");
-                Arc::new(Graph::layout_with_knowledge(
+                let function = program.function_at(start).expect("requested function");
+                let graph = Arc::new(Graph::layout_with_knowledge(
                     &program,
                     function,
                     knowledge.as_deref(),
-                ))
+                ));
+                crate::retire::retire([graph.clone() as _]);
+                graph
             });
             self.graph_task = Some(cx.spawn(async move |this, cx| {
                 let graph = work.await;
                 let _ = this.update(cx, |this, cx| {
-                    let revision = crate::knowledge_ui::snapshot(&this.view.program.image, cx)
-                        .as_ref()
-                        .map(|knowledge| knowledge.revision());
+                    let knowledge = crate::knowledge_ui::snapshot(&this.view.program.image, cx);
                     let current = this
                         .view
                         .program
                         .function_at(this.view.selected_address())
-                        .map(|function| (function.start, this.view.program.revision, revision));
-                    if this.graph_key != Some(key) {
-                        return;
-                    }
-                    if current != Some(key) {
-                        this.graph_task = None;
-                        this.graph_key = None;
-                        this.graph_camera_pending = None;
+                        .map(|function| {
+                            GraphKey::new(function.start, &this.view.program, knowledge.as_ref())
+                        });
+                    this.graph_task = None;
+                    if this.graph_key.as_ref() != Some(&key) || current.as_ref() != Some(&key) {
                         cx.notify();
                         return;
                     }
-                    this.graph_task = None;
                     this.graph = Some(graph);
                     let camera = this.graph_camera_pending.take();
                     if this.view.navigation.current.presentation
@@ -175,7 +205,7 @@ impl ProgramPanel {
             if let Some(node) = graph.node_at(self.view.selected_address()) {
                 self.view.navigation.current.viewport.graph_center = node.center();
                 self.view.navigation.current.viewport.graph_function =
-                    self.graph_key.map(|key| key.0);
+                    self.graph_key.as_ref().map(|key| key.start);
             }
         } else if self.graph_task.is_some() {
             self.graph_camera_pending = Some(CameraAction::Center);
@@ -195,7 +225,7 @@ impl ProgramPanel {
                     f32::from(self.graph_bounds.size.height),
                 ],
             );
-            viewport.graph_function = self.graph_key.map(|key| key.0);
+            viewport.graph_function = self.graph_key.as_ref().map(|key| key.start);
         } else if self.graph_task.is_some() {
             self.graph_camera_pending = Some(CameraAction::Reveal);
         }
@@ -222,7 +252,7 @@ impl ProgramPanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let Some(graph) = self.ensure_graph(cx) else {
-            return if self.graph_task.is_some() {
+            return if self.graph_key.is_some() && self.graph_task.is_some() {
                 crate::panel_state::loading("Laying out control flow…", None).into_any_element()
             } else {
                 crate::panel_state::empty(
@@ -238,7 +268,8 @@ impl ProgramPanel {
         if self.view.navigation.current.viewport.graph_center == [0., 0.] {
             self.center_graph(cx);
         }
-        self.view.navigation.current.viewport.graph_function = self.graph_key.map(|key| key.0);
+        self.view.navigation.current.viewport.graph_function =
+            self.graph_key.as_ref().map(|key| key.start);
         let viewport = &self.view.navigation.current.viewport;
         let center = viewport.graph_center;
         let scale = if viewport.graph_scale.is_finite() {
@@ -256,17 +287,13 @@ impl ProgramPanel {
                 (p[1] - center[1]) * scale + dimensions[1] / 2.,
             ]
         };
-        let address_digits = if self
-            .view
-            .program
-            .regions
-            .iter()
-            .any(|r| r.end().unwrap_or(r.start) > u32::MAX as u64)
-        {
-            16
-        } else {
-            8
-        };
+        // Screen-space margin includes edge labels, arrowheads and rounding.
+        let low = std::array::from_fn(|axis| center[axis] - (dimensions[axis] / 2. + 40.) / scale);
+        let high = std::array::from_fn(|axis| center[axis] + (dimensions[axis] / 2. + 40.) / scale);
+        let visible_nodes = graph.visible_nodes(low, high);
+        let visible_edges = graph.visible_edges(low, high);
+        let painted_edges = visible_edges.clone();
+        let address_digits = graph.address_digits;
         // Blocks and their rows are placed on whole device pixels from the
         // same projected layout coordinates, so rows tile their block exactly
         // at any zoom and display scale instead of each rounding on its own.
@@ -277,9 +304,8 @@ impl ProgramPanel {
         let muted = cx.theme().muted_foreground;
         let positive = cx.theme().success;
         let negative = cx.theme().danger;
-        let selected_block = graph
-            .node_at(self.view.selected_address())
-            .map(|node| node.start);
+        let selected_node = graph.node_at(self.view.selected_address());
+        let selected_block = selected_node.map(|node| node.start);
         let overview_position = self.overview_position(dimensions);
         let weak = cx.entity().downgrade();
         let drawing = graph.clone();
@@ -317,7 +343,8 @@ impl ProgramPanel {
                         });
                     },
                     move |bounds, _, window, _| {
-                        for edge in &drawing.edges {
+                        for index in &painted_edges {
+                            let edge = &drawing.edges[*index];
                             let active = selected_block == Some(edge.source)
                                 || selected_block == Some(edge.destination);
                             let color = match edge.label.as_str() {
@@ -325,7 +352,7 @@ impl ProgramPanel {
                                 "false" => negative.opacity(if active { 0.8 } else { 0.45 }),
                                 _ => muted.opacity(if active { 0.65 } else { 0.32 }),
                             };
-                            let mut path = PathBuilder::stroke(px(if active { 1.5 } else { 1. }));
+                            let mut path = PathBuilder::stroke(px(if active { 2. } else { 1. }));
                             for (i, p) in edge.points.iter().enumerate() {
                                 let p = project(*p);
                                 let p = bounds.origin + point(px(p[0]), px(p[1]));
@@ -423,7 +450,8 @@ impl ProgramPanel {
                 }
             }));
         let knowledge = crate::knowledge_ui::snapshot(&self.view.program.image, cx);
-        for node in &graph.nodes {
+        for index in visible_nodes {
+            let node = &graph.nodes[index];
             let p = project(node.origin);
             if p[0] > dimensions[0]
                 || p[1] > dimensions[1]
@@ -510,7 +538,10 @@ impl ProgramPanel {
                     }),
                 );
             }
-            for line in &node.lines {
+            // Include two screen pixels for device rounding at the boundary.
+            for line in
+                node.visible_lines((-p[1] - 2.) / scale, (dimensions[1] - p[1] + 2.) / scale)
+            {
                 let index = line.index;
                 let instruction = &self.view.program.instructions[index];
                 let address = instruction.address;
@@ -585,7 +616,7 @@ impl ProgramPanel {
                                 address,
                                 line.assembly.text.clone(),
                                 crate::assembly_style::highlights(&line.assembly, cx),
-                                self.scroll.clone(),
+                                (self.scroll.local.clone(), 0),
                                 {
                                     let ranges = kirin_application::symbols::reference_ranges(
                                         &self.view.program,
@@ -676,7 +707,8 @@ impl ProgramPanel {
             );
             surface = surface.child(body);
         }
-        for (index, edge) in graph.edges.iter().enumerate() {
+        for index in visible_edges {
+            let edge = &graph.edges[index];
             // At overview scales labels become larger than the blocks themselves.
             if scale < 0.55 {
                 continue;
@@ -708,6 +740,8 @@ impl ProgramPanel {
         let map_graph = graph.clone();
         let map_scale = ((map_size[0] - 16.) / graph.size[0])
             .min((map_size[1] - OVERVIEW_HEADER - 16.) / graph.size[1]);
+        let selected_overview = selected_node
+            .map(|node| kirin_application::graph::overview::Rect::node(node, map_scale));
         let weak = cx.entity().downgrade();
         let minimap = div()
             .id("graph-minimap")
@@ -782,24 +816,18 @@ impl ProgramPanel {
                             },
                             move |bounds, _, window, _| {
                                 let origin = bounds.origin + point(px(8.), px(8.));
-                                for node in &map_graph.nodes {
+                                for (rect, color) in map_graph
+                                    .overview
+                                    .iter()
+                                    .map(|rect| (rect, muted.opacity(0.3)))
+                                    .chain(selected_overview.as_ref().map(|rect| (rect, selection)))
+                                {
                                     window.paint_quad(fill(
                                         Bounds::new(
-                                            origin
-                                                + point(
-                                                    px(node.origin[0] * map_scale),
-                                                    px(node.origin[1] * map_scale),
-                                                ),
-                                            size(
-                                                px((node.size[0] * map_scale).max(1.)),
-                                                px((node.size[1] * map_scale).max(1.)),
-                                            ),
+                                            origin + point(px(rect.origin[0]), px(rect.origin[1])),
+                                            size(px(rect.size[0]), px(rect.size[1])),
                                         ),
-                                        if selected_block == Some(node.start) {
-                                            selection
-                                        } else {
-                                            muted.opacity(0.3)
-                                        },
+                                        color,
                                     ));
                                 }
                                 let visible = Bounds::new(
@@ -927,6 +955,22 @@ fn at<E: Styled>(element: E, (top, height): (f32, f32)) -> E {
 
 #[cfg(test)]
 mod tests {
+    #[core::prelude::v1::test]
+    fn layout_keys_distinguish_snapshots_with_the_same_revision() {
+        use super::{Arc, GraphKey};
+        let first = Arc::new(kirin_domain::program::sample());
+        let second = Arc::new(first.as_ref().clone());
+        assert_eq!(first.revision, second.revision);
+        let key = GraphKey::new(0x1000, &first, None);
+        assert!(key == GraphKey::new(0x1000, &first.clone(), None));
+        assert!(key != GraphKey::new(0x1000, &second, None));
+        assert!(key != GraphKey::new(0x1040, &first, None));
+        let anchor = key.program.clone();
+        drop(first);
+        assert!(anchor.upgrade().is_none());
+        assert!(anchor.ptr_eq(&key.program));
+    }
+
     #[core::prelude::v1::test]
     fn snapped_rows_tile_their_block() {
         for device in [1., 1.25, 1.5, 2.] {

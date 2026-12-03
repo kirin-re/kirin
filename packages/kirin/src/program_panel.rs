@@ -19,8 +19,11 @@ use kirin_domain::program::Row;
 pub(super) const BYTE_PREVIEW_BYTES: u64 = 6;
 pub(super) const BYTE_PREVIEW_WIDTH: f32 = 140.;
 mod arrows;
+mod expansion;
 pub(crate) mod hover;
 mod raw_row;
+pub(crate) mod scroll;
+mod signatures;
 mod sticky;
 
 actions!(
@@ -123,7 +126,9 @@ pub struct ProgramPanel {
     /// has placed it; it registers there.
     pub(super) window: Option<u64>,
     /// Saved signatures spelled for headings, by project revision.
-    saved_signatures: Option<(u64, std::rc::Rc<std::collections::BTreeMap<u64, String>>)>,
+    saved_signatures: signatures::Cache,
+    expansion: expansion::State,
+    pub(super) classification_projection_running: bool,
     pub(super) selection_anchor: Option<(u64, u64)>,
     row_drag: Option<Point<Pixels>>,
     /// Where a left-button drag over graph rows began.
@@ -134,10 +139,12 @@ pub struct ProgramPanel {
     hover_preview: Option<hover::Hover>,
     linear_bounds: Bounds<Pixels>,
     pub(super) notes: Vec<String>,
+    pub(super) decode_notes_source: Option<std::sync::Weak<Vec<String>>>,
+    note_index: std::collections::HashSet<String>,
+    notes_list: ListState,
     source: Option<std::path::PathBuf>,
     pub(super) view: ProgramView,
-    pub(super) scroll: UniformListScrollHandle,
-    branch_arrows: std::rc::Rc<std::cell::RefCell<arrows::Cache>>,
+    pub(super) scroll: scroll::Scroll,
     pub(super) minimap_bounds: Bounds<Pixels>,
     pub(super) minimap_drag: Option<f32>,
     pub(super) minimap_selection: Option<(u64, u64)>,
@@ -150,14 +157,13 @@ pub struct ProgramPanel {
     /// Rows are laid out on whole device pixels, so row height depends on it.
     device_scale: f32,
     pub(super) linear_width_hint: kirin_application::linear::WidthHint,
-    pub(super) linear_width_key: Option<(u64, Option<u64>, bool)>,
-    pub(super) linear_width_task: Option<Task<()>>,
+    pub(super) linear_width_cache: crate::linear_layout::WidthCache,
     pub(super) focus: FocusHandle,
     /// Makes the view its window's active program whenever it takes focus,
     /// so keys pressed in it act on it.
     focus_in: Option<Subscription>,
     pub(super) graph: Option<std::sync::Arc<kirin_application::graph::Graph>>,
-    pub(super) graph_key: Option<(u64, u64, Option<u64>)>,
+    pub(super) graph_key: Option<crate::graph_view::GraphKey>,
     pub(super) graph_fit_pending: bool,
     pub(super) graph_task: Option<Task<()>>,
     pub(super) graph_camera_pending: Option<crate::graph_view::CameraAction>,
@@ -166,45 +172,6 @@ pub struct ProgramPanel {
     pub(super) graph_overview: crate::graph_view::Overview,
 }
 impl ProgramPanel {
-    fn saved_signatures(
-        &mut self,
-        knowledge: Option<&kirin_application::knowledge::Knowledge>,
-    ) -> std::rc::Rc<std::collections::BTreeMap<u64, String>> {
-        let Some(knowledge) = knowledge else {
-            return Default::default();
-        };
-        if let Some((revision, saved)) = &self.saved_signatures
-            && *revision == knowledge.revision()
-        {
-            return saved.clone();
-        }
-        let program = &self.view.program;
-        let types = knowledge.types(program);
-        let saved: std::rc::Rc<std::collections::BTreeMap<u64, String>> = std::rc::Rc::new(
-            knowledge
-                .signatures(program)
-                .into_iter()
-                .map(|(start, signature)| {
-                    let name = program
-                        .functions
-                        .iter()
-                        .find(|f| f.start == start)
-                        .map_or_else(|| format!("sub_{start:x}"), |f| f.name.clone());
-                    (
-                        start,
-                        types.declare(
-                            &kirin_domain::types::TypeExpr::Function(Box::new(signature)),
-                            &name,
-                            kirin_domain::types::Spelling::C,
-                        ),
-                    )
-                })
-                .collect(),
-        );
-        self.saved_signatures = Some((knowledge.revision(), saved.clone()));
-        saved
-    }
-
     pub fn from_view(view: ProgramView, notes: Vec<String>, cx: &mut Context<Self>) -> Self {
         cx.observe(&crate::preferences_ui::state(cx), |_, _, cx| cx.notify())
             .detach();
@@ -213,7 +180,9 @@ impl ProgramPanel {
         let panel = Self {
             id: kirin_application::identity::allocate(),
             window: None,
-            saved_signatures: None,
+            saved_signatures: Default::default(),
+            expansion: Default::default(),
+            classification_projection_running: false,
             selection_anchor: None,
             row_drag: None,
             focus_in: None,
@@ -222,11 +191,13 @@ impl ProgramPanel {
             row_drag_task: None,
             hover_preview: None,
             linear_bounds: Bounds::default(),
+            notes_list: ListState::new(notes.len(), ListAlignment::Top, px(320.)),
+            note_index: notes.iter().cloned().collect(),
             notes,
+            decode_notes_source: None,
             source: None,
             view,
-            scroll: UniformListScrollHandle::new(),
-            branch_arrows: Default::default(),
+            scroll: scroll::Scroll::new(),
             minimap_bounds: Bounds::default(),
             minimap_drag: None,
             minimap_selection: None,
@@ -237,8 +208,7 @@ impl ProgramPanel {
             linear_left_pending: std::cell::Cell::new(true),
             device_scale: 1.,
             linear_width_hint: Default::default(),
-            linear_width_key: None,
-            linear_width_task: None,
+            linear_width_cache: Default::default(),
             focus: cx.focus_handle(),
             graph: None,
             graph_key: None,
@@ -261,10 +231,15 @@ impl ProgramPanel {
         (view, self.notes.clone(), self.source.clone())
     }
     pub(super) fn record_decode_notes(&mut self, notes: Vec<String>) {
+        let previous = self.notes.len();
         for note in notes {
-            if !self.notes.contains(&note) {
+            if self.note_index.insert(note.clone()) {
                 self.notes.push(note);
             }
+        }
+        if self.notes.len() != previous {
+            self.notes_list
+                .splice(previous..previous, self.notes.len() - previous);
         }
     }
     pub(super) fn record_decode_error(
@@ -273,8 +248,7 @@ impl ProgramPanel {
         error: String,
         cx: &mut Context<Self>,
     ) {
-        self.notes
-            .push(format!("Decoding at 0x{address:x} failed: {error}"));
+        self.record_decode_notes(vec![format!("Decoding at 0x{address:x} failed: {error}")]);
         cx.notify();
     }
     pub fn source(&self) -> Option<&std::path::PathBuf> {
@@ -442,13 +416,9 @@ impl ProgramPanel {
         if !(device_scale.is_finite() && device_scale > 0.) || device_scale == self.device_scale {
             return;
         }
-        let old_height = f64::from(self.linear_row_height());
+        // The scroll adapter reads the old geometry before applying the new
+        // row height during render, preserving the integer row and fraction.
         self.device_scale = device_scale;
-        let new_height = f64::from(self.linear_row_height());
-        let handle = &self.scroll.0.borrow().base_handle;
-        let offset = handle.offset();
-        let top = f64::from(-offset.y).max(0.) / old_height * new_height;
-        handle.set_offset(point(offset.x, px(-top as f32)));
     }
 
     fn zoom(&mut self, zoom_in: bool, cx: &mut Context<Self>) {
@@ -473,23 +443,27 @@ impl ProgramPanel {
             return;
         }
         let offset = self.scroll.0.borrow().base_handle.offset();
-        let top = f64::from(-offset.y).max(0.);
+        let top = self.scroll.position();
         let view_height = f64::from(self.linear_bounds.size.height);
         let anchor_x = anchor.map_or(0., |anchor| anchor.x.max(0.));
         let anchor = anchor.map(|anchor| f64::from(anchor.y)).unwrap_or_else(|| {
             self.view
                 .listing
                 .row_for_address(self.view.selected_address())
-                .map(|row| row as f64 * old_height - top)
+                .map(|row| {
+                    kirin_application::linear::scroll::Position::at(row).distance_from(top)
+                        * old_height
+                })
                 .filter(|y| *y >= 0. && *y + old_height <= view_height)
                 .unwrap_or(0.)
         });
         self.view.navigation.current.viewport.linear_scale = scale;
         let new_height = f64::from(self.linear_row_height());
-        // Rows from the top of the listing to the anchor, fraction included,
-        // in f64: deep in a large listing f32 pixels drop whole rows.
-        let rows = (top + anchor) / old_height;
-        let new_top = (rows * new_height - anchor).max(0.);
+        let new_top = top.advance(
+            anchor / old_height - anchor / new_height,
+            self.view.listing.len(),
+        );
+        self.scroll.set_position(new_top);
         // Content widths scale with the zoom: keep the column under the
         // pointer (or the left edge) where it was.
         let old_left = f32::from(-offset.x).max(0.);
@@ -498,7 +472,7 @@ impl ProgramPanel {
             .0
             .borrow()
             .base_handle
-            .set_offset(point(px(left), px(-new_top as f32)));
+            .set_offset(point(px(left), offset.y));
         panel_hub::notify_session(cx);
         cx.notify();
     }
@@ -510,9 +484,11 @@ impl ProgramPanel {
                 navigation.current.viewport.linear_left =
                     f32::from(-state.base_handle.offset().x).max(0.);
             }
-            if state.deferred_scroll_to_item.is_none() {
-                let top = ((f32::from(-state.base_handle.offset().y) / self.linear_row_height())
-                    .max(0.) as u64)
+            if !self.scroll.pending() {
+                let top = self
+                    .scroll
+                    .position()
+                    .row()
                     .min(self.view.listing.len().saturating_sub(1));
                 if let Some(row) = self.view.listing.row(top) {
                     navigation.scroll_linear(row.address());
@@ -598,9 +574,10 @@ impl ProgramPanel {
         } else if let Some(row) = self.view.listing.row_for_address(to) {
             // The sticky heading covers the top row's band: a cursor moving
             // into it scrolls so it lands just below the heading.
-            let height = self.linear_row_height();
-            let scrolled = f32::from(-self.scroll.0.borrow().base_handle.offset().y);
-            let under_heading = (row as f32 * height) < scrolled + height
+            let top = self.scroll.position();
+            let under_heading = kirin_application::linear::scroll::Position::at(row)
+                .distance_from(top)
+                < 1.
                 && kirin_application::sticky::heading(&self.view.program, &self.view.listing, row)
                     .is_some_and(|(heading, _)| heading < row);
             if under_heading {
@@ -651,9 +628,11 @@ impl ProgramPanel {
                         f32::from(-this.scroll.0.borrow().base_handle.offset().y),
                         this.linear_row_height(),
                         f32::from(bounds.size.height),
-                        this.view.listing.len(),
+                        this.view.listing.len().saturating_sub(this.scroll.origin()),
                         direction < 0,
                     );
+                    let origin = this.scroll.origin();
+                    let (top, next, edge) = (top + origin, next + origin, edge + origin);
                     if let Some(row) = this.view.listing.row(edge)
                         && !matches!(
                             row,
@@ -700,6 +679,7 @@ impl ProgramPanel {
         }));
     }
     pub(super) fn select_block(&mut self, address: u64, cx: &mut Context<Self>) {
+        self.cancel_scroll_restore();
         if self.view.select_block(address).is_ok() {
             self.selection_anchor = Some((address, address));
             self.publish(true, cx);
@@ -719,6 +699,7 @@ impl ProgramPanel {
     }
     /// Select a whole heading's or padding row's bytes.
     pub(super) fn select_span(&mut self, range: std::ops::Range<u64>, cx: &mut Context<Self>) {
+        self.cancel_scroll_restore();
         let start = range.start;
         if self.view.select_range(range).is_ok() {
             self.selection_anchor = Some((start, start));
@@ -728,23 +709,14 @@ impl ProgramPanel {
     }
     /// Expand or collapse the array containing `address`.
     pub(super) fn toggle_array(&mut self, address: u64, cx: &mut Context<Self>) {
-        let Some((_, expanded)) = self.view.listing.array_at(address) else {
-            return;
-        };
-        if self.view.set_array_expanded(address, !expanded) {
-            cx.notify();
-        }
+        self.toggle_expansion(true, address, cx);
     }
     /// Expand or collapse the padding run containing `address`.
     pub(super) fn toggle_padding(&mut self, address: u64, cx: &mut Context<Self>) {
-        let Some((_, expanded)) = self.view.listing.padding_at(address) else {
-            return;
-        };
-        if self.view.set_padding_expanded(address, !expanded) {
-            cx.notify();
-        }
+        self.toggle_expansion(false, address, cx);
     }
     pub(super) fn extend_selection(&mut self, address: u64, cx: &mut Context<Self>) {
+        self.cancel_scroll_restore();
         let anchor = self
             .selection_anchor
             .map_or(self.view.selected_address(), |(anchor, _)| anchor);
@@ -756,6 +728,11 @@ impl ProgramPanel {
             cx.notify();
         }
     }
+    fn cancel_scroll_restore(&mut self) {
+        if self.scroll.cancel_restore() {
+            self.view.navigation = self.snapshot();
+        }
+    }
     pub(super) fn restore_scroll(&self) {
         self.linear_left_pending.set(true);
         if let Some(row) = self
@@ -763,8 +740,15 @@ impl ProgramPanel {
             .listing
             .row_for_address(self.view.navigation.current.viewport.linear_top)
         {
+            let row = kirin_application::sticky::restored_top(
+                &self.view.program,
+                &self.view.listing,
+                row,
+            );
             self.scroll
                 .scroll_to_item_strict(row as usize, ScrollStrategy::Top);
+        } else {
+            self.scroll.wait_for_row();
         }
     }
     /// Scroll a navigation target to the top, one row lower when the
@@ -774,6 +758,7 @@ impl ProgramPanel {
     pub(super) fn reveal_top(&self) {
         let address = self.view.navigation.current.viewport.linear_top;
         let Some(row) = self.view.listing.row_for_address(address) else {
+            self.scroll.wait_for_row();
             return;
         };
         if let Some(heading) = self.view.listing.region_heading(address) {
@@ -919,6 +904,7 @@ impl ProgramPanel {
         }
     }
     pub(super) fn select_address(&mut self, address: u64, cx: &mut Context<Self>) {
+        self.cancel_scroll_restore();
         self.selection_anchor = None;
         if self.view.select(address).is_err() {
             return;
@@ -1085,31 +1071,9 @@ impl Render for ProgramPanel {
         let references = self.view.references.clone();
         let knowledge = crate::knowledge_ui::snapshot(&self.view.program.image, cx);
         // Saved signatures outlive the session.
-        let saved = self.saved_signatures(knowledge.as_deref());
-        // The decompiler's own prototype wins: it spells types as the
-        // decompiler output does.
-        let signatures: std::rc::Rc<std::collections::BTreeMap<u64, String>> = std::rc::Rc::new(
-            saved
-                .iter()
-                .map(|(address, signature)| (*address, signature.clone()))
-                .chain(
-                    panel_hub::hub(cx)
-                        .read(cx)
-                        .signatures
-                        .range(
-                            (self.view.program.image.clone(), 0)
-                                ..=(self.view.program.image.clone(), u64::MAX),
-                        )
-                        .map(|((_, address), signature)| (*address, signature.clone())),
-                )
-                .collect(),
-        );
+        let saved = self.saved_signatures(knowledge.as_ref(), cx);
         let program = self.view.program.clone();
-        let address_width = if program
-            .regions
-            .iter()
-            .any(|region| region.end().unwrap_or(region.start) > u32::MAX as u64)
-        {
+        let address_width = if self.view.address_digits == 16 {
             128.
         } else {
             72.
@@ -1187,8 +1151,9 @@ impl Render for ProgramPanel {
                 },
             )
             .when(!self.notes.is_empty(), |toolbar| {
-                let notes = self.notes.clone();
-                let count = notes.len();
+                let notes_view = cx.entity().downgrade();
+                let notes_list = self.notes_list.clone();
+                let count = self.notes.len();
                 toolbar.child(
                     Popover::new("program-analysis-notes")
                         .trigger(
@@ -1203,6 +1168,7 @@ impl Render for ProgramPanel {
                                 .tooltip(format!("Analysis notes ({count})")),
                         )
                         .content(move |_, window, cx| {
+                            let notes_view = notes_view.clone();
                             div()
                                 .w(px((f32::from(window.viewport_size().width) - 32.)
                                     .clamp(240., 480.)))
@@ -1224,18 +1190,24 @@ impl Render for ProgramPanel {
                                         ),
                                 )
                                 .child(
-                                    div()
-                                        .id("analysis-notes-list")
-                                        .text_sm()
-                                        .max_h(px((f32::from(window.viewport_size().height)
-                                            - 180.)
-                                            .clamp(96., 320.)))
-                                        .overflow_y_scroll()
-                                        .children(
-                                            notes
-                                                .iter()
-                                                .map(|note| div().py_1().child(note.clone())),
-                                        ),
+                                    list(notes_list.clone(), move |index, _, cx| {
+                                        let note = notes_view
+                                            .upgrade()
+                                            .and_then(|view| {
+                                                view.read(cx).notes.get(index).cloned()
+                                            })
+                                            .unwrap_or_default();
+                                        div()
+                                            .w_full()
+                                            .text_sm()
+                                            .py_1()
+                                            .child(note)
+                                            .into_any_element()
+                                    })
+                                    .w_full()
+                                    .text_sm()
+                                    .h(px((f32::from(window.viewport_size().height) - 180.)
+                                        .clamp(96., 320.))),
                                 )
                         }),
                 )
@@ -1316,18 +1288,22 @@ impl Render for ProgramPanel {
             let trailing_rows =
                 (f32::from(window.viewport_size().height) / row_height).ceil() as usize;
             let selection = self.listing_selection.clone();
-            let selection_scroll = self.scroll.clone();
+            let selection_scroll = self.scroll.local.clone();
             let listing_width = f32::from(self.scroll.0.borrow().base_handle.bounds().size.width);
             let show_arrows = preferences.linear_arrows
                 && (listing_width == 0. || listing_width >= arrows::MIN_LISTING_WIDTH);
-            let arrow_cache = self.branch_arrows.clone();
             let content_width = if show_arrows {
                 content_width + f32::from(arrows::width(scale)) + 8. * scale
             } else {
                 content_width
             };
-            let row_count = (self.view.listing.len() as usize).saturating_add(trailing_rows);
-            let arrow_program = program.clone();
+            let row_count = self.scroll.configure(
+                self.view.listing.len().saturating_add(trailing_rows as u64),
+                row_height,
+                f32::from(self.linear_bounds.size.height),
+            );
+            let row_origin = self.scroll.origin();
+            let arrow_references = references.clone();
             let arrow_listing = listing.clone();
             let sticky_program = program.clone();
             let sticky_listing = listing.clone();
@@ -1361,7 +1337,7 @@ impl Render for ProgramPanel {
                                     order,
                                     text,
                                     styles,
-                                    selection_scroll.clone(),
+                                    (selection_scroll.clone(), row_origin),
                                     links,
                                     cx,
                                 )
@@ -1522,7 +1498,7 @@ impl Render for ProgramPanel {
                             visible_arrows,
                             &row,
                             cursor,
-                            index as f32 * row_height,
+                            (index as u64).saturating_sub(row_origin) as f32 * row_height,
                             scale,
                             weak.clone(),
                             cx,
@@ -1541,7 +1517,15 @@ impl Render for ProgramPanel {
                             let mut facts = kirin_application::linear::size_text(
                                 function.end.saturating_sub(function.start),
                             );
-                            if let Some(signature) = signatures.get(&function.start) {
+                            // Look up only this visible heading. Copying every
+                            // saved prototype per frame scales with the project.
+                            let hub = panel_hub::hub(cx);
+                            let hub = hub.read(cx);
+                            if let Some(signature) = hub
+                                .signatures
+                                .get(&(program.image.clone(), function.start))
+                                .or_else(|| saved.get(&function.start))
+                            {
                                 facts = format!("{signature} · {facts}");
                             }
                             if function.noreturn {
@@ -2085,8 +2069,9 @@ impl Render for ProgramPanel {
             );
             let list_row = render_row.clone();
             let list = uniform_list("assembly", row_count, move |range, _, cx| {
+                let range = (range.start + row_origin as usize)..(range.end + row_origin as usize);
                 let visible_arrows = std::rc::Rc::new(if show_arrows {
-                    arrows::visible(&arrow_cache, &arrow_program, &arrow_listing, &range)
+                    arrows::visible(&arrow_references.branches, &arrow_listing, &range, cursor)
                 } else {
                     vec![]
                 });
@@ -2100,6 +2085,8 @@ impl Render for ProgramPanel {
                 program: sticky_program,
                 listing: sticky_listing,
                 render: render_row.clone(),
+                scroll: self.scroll.local.clone(),
+                origin: row_origin,
             })
             .size_full();
             let view = cx.entity().downgrade();
@@ -2119,22 +2106,48 @@ impl Render for ProgramPanel {
                         .h_full()
                         .child(
                             canvas(
-                                move |bounds, _, cx| {
+                                move |bounds, window, cx| {
                                     let _ = bounds_view
                                         .update(cx, |this, _| this.linear_bounds = bounds);
+                                    window.insert_hitbox(bounds, HitboxBehavior::Normal)
                                 },
-                                move |bounds, _, window, _| {
-                                    // Ctrl+wheel zooms about the pointer. Capture
-                                    // phase, before the list scrolls.
+                                move |bounds, hitbox, window, _| {
+                                    // Handle window-crossing wheel movement before GPUI
+                                    // can clamp it to the local list's edges.
                                     let pinch_view = zoom_view.clone();
                                     window.on_mouse_event(
-                                        move |event: &ScrollEvent, phase, _, cx| {
+                                        move |event: &ScrollEvent, phase, window, cx| {
                                             if phase != DispatchPhase::Capture
-                                                || !crate::keybindings::command_held(
-                                                    &event.modifiers,
-                                                )
-                                                || !bounds.contains(&event.position)
+                                                || !hitbox.should_handle_scroll(window)
                                             {
+                                                return;
+                                            }
+                                            if !crate::keybindings::command_held(&event.modifiers) {
+                                                let _ = zoom_view.update(cx, |this, _| {
+                                                    this.cancel_scroll_restore()
+                                                });
+                                                let delta =
+                                                    event.delta.pixel_delta(window.line_height());
+                                                if delta.y.abs() >= delta.x.abs()
+                                                    && delta.y != px(0.)
+                                                {
+                                                    let handled = zoom_view
+                                                        .update(cx, |this, cx| {
+                                                            let handled =
+                                                                this.scroll.overflow_scroll(
+                                                                    f32::from(delta.y),
+                                                                    f32::from(bounds.size.height),
+                                                                );
+                                                            if handled {
+                                                                cx.notify();
+                                                            }
+                                                            handled
+                                                        })
+                                                        .unwrap_or(false);
+                                                    if handled {
+                                                        cx.stop_propagation();
+                                                    }
+                                                }
                                                 return;
                                             }
                                             let delta = event.delta.pixel_delta(px(24.));
@@ -2174,7 +2187,11 @@ impl Render for ProgramPanel {
                             .absolute()
                             .size_full(),
                         )
-                        .child(self.listing_selection.retain(self.scroll.clone()))
+                        .child(self.listing_selection.retain(
+                            self.scroll.local.clone(),
+                            row_origin,
+                            row_height,
+                        ))
                         .child(list)
                         .horizontal_scrollbar(&self.scroll)
                         .when(!preferences.linear_minimap, |body| {
@@ -2183,8 +2200,7 @@ impl Render for ProgramPanel {
                         .when(
                             self.linear_reveal_pending
                                 || (self.linear_left_pending.get()
-                                    && self.linear_width_key.is_some()
-                                    && self.linear_width_task.is_none()),
+                                    && self.linear_width_cache.ready()),
                             |content| {
                                 content.child(
                                     canvas(
@@ -2194,7 +2210,7 @@ impl Render for ProgramPanel {
                                             }
                                             let _ = view.update(cx, |this, cx| {
                                                 if this.linear_left_pending.get()
-                                                    && this.linear_width_task.is_none()
+                                                    && this.linear_width_cache.ready()
                                                 {
                                                     this.restore_horizontal();
                                                     cx.notify();

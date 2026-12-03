@@ -151,11 +151,13 @@ impl DecompilerPanel {
         self.last_text_selection = selection.clone();
         self.edit_error = None;
         let offset = self.editor.read(cx).scroll_offset();
+        self.invalidate_decorations();
         self.editor.update(cx, |editor, cx| {
             editor.set_value(text, window, cx);
             editor.set_selected_range(selection, cx);
             editor.set_scroll_offset(offset, cx);
         });
+        self.remember_editor_text(cx);
         cx.notify();
     }
 
@@ -187,12 +189,14 @@ impl DecompilerPanel {
         }
         self.last_text_selection = position..position;
         let offset = self.editor.read(cx).scroll_offset();
+        self.invalidate_decorations();
         self.editor.update(cx, |editor, cx| {
             editor.set_value(text, window, cx);
             editor.set_selected_range(position..position, cx);
             editor.set_scroll_offset(offset, cx);
             editor.focus_handle(cx).focus(window, cx);
         });
+        self.remember_editor_text(cx);
     }
 
     pub(super) fn accept_edit(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
@@ -551,11 +555,13 @@ impl DecompilerPanel {
         let position = edit.draft.range().start;
         let offset = self.editor.read(cx).scroll_offset();
         self.last_text_selection = position..position;
+        self.invalidate_decorations();
         self.editor.update(cx, |editor, cx| {
             editor.set_value(edit.draft.cancel(), window, cx);
             editor.set_selected_range(position..position, cx);
             editor.set_scroll_offset(offset, cx);
         });
+        self.remember_editor_text(cx);
         self.edit_error = None;
         panel_hub::hub(cx).update(cx, |hub, cx| {
             hub.annotation_drafts.remove(&self.id);
@@ -680,7 +686,7 @@ impl DecompilerPanel {
             cx,
         );
         let work = cx.background_executor().spawn(async move {
-            match target {
+            let result = match target {
                 EditTarget::Declaration { region, display } => request.edit_declaration(
                     &source,
                     &program,
@@ -759,7 +765,11 @@ impl DecompilerPanel {
                         text: &name,
                     },
                 ),
-            }
+            };
+            result.map(|(knowledge, output)| {
+                let spans = semantic_style::spans(&output.display, Some(&program));
+                (knowledge, output, spans)
+            })
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = work.await;
@@ -769,7 +779,7 @@ impl DecompilerPanel {
                 panel_hub::activity(this.id, None, cx);
                 match result {
                     Err(error) => this.edit_error = Some(error),
-                    Ok((knowledge, output)) => {
+                    Ok((knowledge, output, spans)) => {
                         let local_range =
                             local_identity.as_ref().and_then(|(variable, selector)| {
                                 kirin_application::decompile::fields::local_fields(&output.display)
@@ -870,13 +880,9 @@ impl DecompilerPanel {
                             editor.set_selected_range_with_direction(selection, reversed, cx);
                             editor.set_scroll_offset(offset, cx);
                         });
-                        this.semantic_spans = semantic_style::spans(
-                            &output.display,
-                            this.state
-                                .retained
-                                .as_ref()
-                                .map(|context| context.program.as_ref()),
-                        );
+                        this.remember_editor_text(cx);
+                        this.semantic_spans = spans;
+                        this.invalidate_decorations();
                         publish_signature(&output.display, cx);
                         this.type_scope.borrow_mut().show(
                             this.state

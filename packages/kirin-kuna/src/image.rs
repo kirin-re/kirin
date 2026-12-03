@@ -118,7 +118,7 @@ pub fn inspect_at(path: &Path, bytes: &Bytes, offset: u64) -> Result<(Program, u
         evidence,
         linkage,
         functions: vec![].into(),
-        instructions: vec![],
+        instructions: Default::default(),
         data: vec![],
     };
     if program.regions.is_empty() {
@@ -180,7 +180,7 @@ fn relocatable(
         evidence,
         linkage,
         functions: vec![].into(),
-        instructions: vec![],
+        instructions: Default::default(),
         data: vec![],
     };
     program

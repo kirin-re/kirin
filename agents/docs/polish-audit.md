@@ -3,6 +3,1003 @@
 2026-11-27. Scope: make existing behavior clearer, faster and easier to maintain
 before expanding features. This is an active audit, not a completed quality gate.
 
+## Indexed instruction coverage (2026-12-03)
+
+Checking whether instructions tile a range walked every instruction in it.
+`Instructions` now records positions where consecutive instructions do not
+touch. Coverage checks binary-search both address boundaries and the next break;
+they still require exact start/end boundaries and reject gaps and overlaps.
+This serves both retry eligibility and background decoding's completeness checks.
+Functions with many blocks or seeds still walk those lists.
+
+The lazily built break vector is shared by cloned snapshots, invalidated on
+mutable access and excluded from serialization. `ProgramView` prepares it before
+publication, so UI coverage checks do not build it. A contiguous inventory has
+no break entries; a sparse one uses one usize per discontinuity. The regression
+compares every pair of test boundaries with the old scan, including gaps,
+overlaps, zero-length instructions, empty/reversed ranges and saturated ends
+near `u64::MAX`. It also checks clone isolation, mutation invalidation and the
+unchanged serialized instruction format. No GUI timing claim is made here.
+Workspace tests: 426 passed, 49 ignored; formatting, diff whitespace checks,
+warnings-denied workspace Clippy and release build passed.
+
+## Retry-decoding menu checks (2026-12-03)
+
+The retry menu check reparsed every classification and checked instruction
+coverage twice. It now checks whether the function was attempted before checking
+coverage, then reads the scheduler's prepared classifications. Their exact
+baseline and annotation allocation guards reject stale results. If preparation
+is pending, Retry is unavailable until a menu is opened with current inputs;
+execution rechecks eligibility as before. Preparation is driven by the existing
+per-image scheduler worker, not by opening the menu. The remaining coverage
+check and classification-range scan are still proportional to their input sizes.
+
+Existing automatic-target and prepared-input tests pass, including manual ranges
+and reopened snapshots with equal revision numbers. Workspace tests: 425 passed,
+49 ignored; formatting, diff whitespace checks, warnings-denied workspace Clippy
+and release build passed. No new GUI timing claim is made for this change.
+
+## Function lookup through overlapping extents (2026-12-03)
+
+The function index's prefix maximum could keep a backwards scan alive through
+every short function inside a long outer function. It now stores maximum ends
+in a complete binary tree and searches the rightmost eligible subtree, pruning
+expired ranges. Lookups preserve latest-start ownership and last-in-list ties;
+start navigation and exact-start lookup retain their existing ordering.
+`ProgramView` prepares the index before publishing its snapshot, including when
+listing construction would not otherwise exercise a function lookup. Mutable
+access still invalidates the index, and clones retain their own valid index.
+
+Tests cover scan equivalence on unsorted overlapping ranges, duplicate starts,
+gaps, edits, and 100,000 short extents inside a function ending at `u64::MAX`.
+A standalone optimized Rust benchmark measured 2,000 warm lookups after the
+short extents at 95.173 ms with the prefix scan and 194.244 microseconds with
+the tree. Index construction is excluded, and this is not a GUI frame timing.
+Source and results: `target/benchmarks/function-index/`. Tree storage uses two
+times the next power of two of the function count in u64 entries, versus one
+entry per function previously; this trades memory for bounded lookup work.
+Workspace tests: 425 passed, 49 ignored; formatting, diff whitespace checks,
+warnings-denied workspace Clippy and release build passed.
+
+## Branch lines crossing the viewport (2026-12-03)
+
+After lane assignment, the listing now keeps one representative of each line
+that crosses the entire viewport, grouped by lane, direction, conditional style
+and active selection. Previously every visible row visited all those branches
+before discarding identical Through segments. Endpoint arrows remain intact;
+compaction preserves the first representative and original drawing order. Six
+lanes need at most 48 representatives for full-viewport crossings. Branches with
+an endpoint in the viewport remain additional work, and querying and assigning
+all crossing branches still happen before compaction.
+
+Viewport bounds include every visible row's byte extent. Expanded parent data
+rows can extend beyond the last child shown, so the first and last row alone
+were insufficient for safely removing duplicates. A regression compares the
+renderer's ordered segments, styles and navigable endpoints with and without
+compaction for 10,000 crossing branches, five cursor positions, ordinary rows
+and headings. This is algorithmic verification, not a new GUI timing claim.
+Workspace tests: 424 passed, 49 ignored; formatting, diff whitespace checks,
+warnings-denied workspace Clippy and release build passed.
+
+## Branch-arrow lane assignment (2026-12-03)
+
+Assigning branches to gutter lanes checked every occupied span in each lane.
+Disjoint branches all use the innermost lane, making assignment quadratic when
+many appear in a viewport (including a collapsed row spanning many addresses).
+Each lane now keeps its disjoint spans in an ordered map. The last span starting
+at or before the incoming branch's end determines whether it overlaps, with
+inclusive endpoints preserved. Overflow still shares the outermost lane.
+
+A regression compares the complete assignments with the exhaustive algorithm
+for mixed directions, duplicate/shared endpoints, overflow, zero lanes and
+near-u64-max addresses. Another covers 100,000 disjoint branches. A standalone
+optimized Rust benchmark using the production algorithm and its old exhaustive
+equivalent measured 80,000 disjoint branches at 1.186 s versus 8.699 ms; 10,000
+took 18.152 ms versus 1.405 ms. Both include input-vector cloning, sorting and
+assignment, and compare their outputs. This is a synthetic algorithm benchmark,
+not a GUI frame measurement. Source and results: `target/benchmarks/branch-lanes/`.
+It does not bound the number of crossing arrows or per-row segment processing.
+
+Workspace tests: 423 passed, 49 ignored. Formatting, diff whitespace checks,
+warnings-denied workspace Clippy and the release build passed.
+
+## Listing branch-arrow interval index (2026-12-03)
+
+The listing cached branches per function, but a miss scanned all instructions
+in that function on the GUI thread. Each viewport update then copied every
+cached branch and filtered it. Branch collection now runs with the background
+reference-index preparation. The immutable snapshot owns a sorted interval tree
+of direct intra-function branches; viewport queries prune subtrees that cannot
+cross the visible address range before lane assignment. It retires with the
+reference index, so replacing a snapshot no longer clears a per-function GUI
+cache. The old 256-function lookback limit is removed.
+
+Function ownership uses sorted starts and prefix maximum ends, allowing an outer
+function to own both ends of a jump even when an overlapping inner function does
+not. Overlapping functions no longer duplicate the same arrow. Tests compare
+100,000 indexed short branches plus long/backward branches against exhaustive
+queries, including near-u64-max addresses, and compare collection against the
+per-function rules. This still returns every crossing branch: pathological
+numbers of crossings and per-row lane/segment processing remain unbounded.
+The additional whole-program index consumes memory and background preparation
+time. Two smooth-scroll samples during active dockerd analysis measured 58.80
+and 58.59 fps, with a maximum presentation interval of 33.33 ms in each.
+These used `target/release/kirin`, the fixed warm cache, Kuna 1.1011-kirin.15,
+fakeland at 1400×900 and a 12 GiB address-space cap. Artifacts are under
+`target/ui/listing-arrow-index/`. These short samples do not establish that
+intermittent long stalls are eliminated or measure index preparation overhead.
+The process was no longer running at the follow-up inspection; a clean close
+was not verified. Workspace tests: 421 passed, 49 ignored; warnings-denied
+workspace Clippy and the release build passed.
+
+## Editor selection checks use shared snapshots (2026-12-02)
+
+The decompiler's editor observer constructed the expected whole document and
+materialized the toolkit Rope as a second string on every notification, including
+selection, scrolling and decoration changes. It now compares the current Rope
+with the last accepted shared snapshot in constant time. Accepted input and all
+programmatic text replacements record that snapshot; a pending unvalidated edit
+does not drive program selection. Old snapshot roots are retired off-thread so
+the last buffer release is not moved onto the GUI thread. Actual input validation
+still reads the document, but no longer makes a second string copy via `value()`.
+
+The desktop declares a direct dependency on the toolkit's already-resolved
+Ropey 2.0.0-beta.1 to use `extra::esoterica::ropes_are_instances`. The helper
+guarantees matching unmodified clones and rejects different content; no behavior
+is inferred for separately allocated identical text. A regression checks clones,
+a same-byte-length Unicode edit, acceptance and restoration.
+
+Release GUI check (`target/release/kirin`, isolated warm cache, Kuna
+1.1011-kirin.15, fakeland 1400×900 and 12 GiB address-space cap) used the
+`graph-large/block` fixture. Typing a local rename kept draft highlighting;
+Cancel restored `v1`; typing into the protected `return` keyword was rejected
+and restored the original text. A fresh session confirmed that selecting the
+constant in `return v1 + 20000` navigated the listing to its mapped `0x40fa5d`.
+The earlier compositor session ended on a signal before the final navigation
+check, so it is not counted as a clean close. Artifacts: `target/ui/editor-snapshot/`.
+Workspace tests: 419 passed, 49 ignored; formatting, warnings-denied workspace
+Clippy and release build passed. This does not bound text replacement or actual
+input validation.
+
+## Stable decompiler decoration collections (2026-12-02)
+
+The decompiler rebuilt every semantic decoration on every render and called
+`TextDecorationCollection::set`. In the pinned toolkit, `set` normalizes the
+whole vector, replaces its indexed entries, advances a revision and notifies
+the editor even if the values are unchanged. The panel now keeps semantic
+styles in a separate collection, rebuilding only after a document/draft change
+or a change to the four relevant theme styles. Selection, hover and edit
+highlights use a second collection updated only when its values differ. The
+interaction collection is created first because the toolkit gives that one
+precedence, preserving hover colors over semantic colors.
+
+Invalidation covers new/empty results, input events, rejected edits, draft
+undo/redo, comment insertion, cancellation and saved edits. Tests cover unchanged
+keys, theme changes, draft lengths/kinds and explicit document invalidation.
+Release desktop check (`target/release/kirin`, isolated warm cache, Kuna
+1.1011-kirin.15, fakeland 1400×900, 12 GiB address-space cap) used the
+20,001-instruction `graph-large/block` fixture. Renaming `v1` to `counter`
+retained draft underlines and other-occurrence highlights; undo restored `v1`,
+redo and Save produced `counter` in both declaration and use with semantic
+colors retained. An idle five-second trace after saving contained ten frames
+at 500 ms intervals, consistent with caret blinking; its reported client time
+includes idle wait and is not a frame-work benchmark. No before/after timing
+claim is made. Artifacts: `target/ui/decompiler-decorations/`.
+
+Workspace tests: 418 passed, 49 ignored; formatting, workspace Clippy with
+warnings denied and release build passed. The editor observer still materializes
+and compares full document text on notifications, and replacing a very large
+editor document remains unbounded GUI work.
+
+## Decompiler semantic styles prepared off-thread (2026-12-02)
+
+Publishing a decompile or edit result built a set of every function start on
+the GUI thread, then called linkage lookup for each reference; linkage lookup
+scans imports and exports. Both result workers now prepare semantic spans
+before publication. Styling uses the function extent index for function/label
+classification and two import sets (addresses and names) built once per result,
+so export inventories are not scanned for a question about import colors.
+The GUI receives the completed spans with the result, under the existing
+publication guards. Styles follow the request's immutable program snapshot.
+
+The regression test covers import slots, explicit stubs, synthetic external
+addresses, name-matched stubs, ordinary functions, interior code labels,
+non-code variables, declarations, locals and absent program context. Import
+color retains precedence over function color. Editor text replacement and
+decoration installation still run on the GUI thread; this change does not
+claim those operations are bounded for arbitrarily large decompiler output.
+Verification: 417 workspace tests passed, 49 ignored; formatting, warnings-denied
+workspace Clippy and release build passed. No new GUI timing is claimed. Logs:
+`target/ui/decompiler-styles/`.
+
+## Prepared block ownership and address width (2026-12-02)
+
+`Graph::node_at` scanned every block to find the selected instruction on each
+render and camera update. Layout now resolves block extents into nonoverlapping
+ownership spans on the worker, then looks them up by binary search. The sweep
+retains the first block in original layout order for overlaps, matching the old
+scan; unsorted blocks, duplicate starts, gaps, empty/reversed extents and
+near-u64-max addresses are covered by comparisons with the original lookup.
+A 100,000-range nested case resolves to one span. This keeps overlap handling
+out of the render path rather than merely indexing starts and scanning backward.
+
+Graph address digits are prepared with layout. The shared program-panel render
+path also scanned all memory regions to choose an address-column width; it now
+reads `ProgramView::address_digits`, calculated when the immutable snapshot is
+built. There is no formatting or address-range policy change. No additional GUI
+frame-rate improvement is claimed for these lookup-only changes. Workspace
+verification: 416 tests passed, 49 ignored; formatting, warnings-denied workspace
+Clippy and release build passed. Logs: `target/ui/graph-lookups/`.
+
+## Bounded graph overview drawing (2026-12-02)
+
+The overview previously painted every block on each pan, even when thousands
+of blocks overlapped the same pixel. Layout now prepares its drawing on the
+worker. Graphs of at most 512 blocks retain exact projected rectangles; larger
+graphs use occupied horizontal pixel runs in the fixed 136×72 content area.
+A difference grid takes four updates per block and a fixed-size prefix pass,
+so preparation does not scan the projected area of every block. Painting is
+bounded by the overview area rather than block count. Gaps stay empty, and the
+selected block is painted separately with its exact projected geometry. Click
+and drag navigation still use the same graph-to-overview scale.
+
+Tests compare coverage pixel by pixel for overlapping, separated and clipped
+rectangles. A 100,000-block overlap case yields 30 runs; empty input yields none.
+These verify coverage and bounded output, not complete large-graph performance.
+Release GUI check used `target/release/kirin`, the 1,001-block fixture from
+`graph-many` (SHA256 `d7693f592a554084b9dd928b21ade4eed21745351f6e7fa18cd610345c2c605b`),
+a copied warm cache, Kuna 1.1011-kirin.15, fakeland 1400×900 at 60 Hz and a
+12 GiB address-space cap. Clicking the overview moved into the graph's middle;
+a four-second 1,000-pixel pan at 15% zoom measured 59.75 fps, 33.33 ms maximum
+presentation interval and 6.66 ms median client work. Zooming and selecting the
+row at `0x401aa0` preserved its highlight and emphasized incoming/outgoing
+edges. Artifacts: `target/ui/graph-overview/`. Workspace tests: 414 passed,
+49 ignored; formatting, workspace Clippy with warnings denied and release
+build passed. `node_at` still scans block extents.
+
+## Coalesced graph layout requests (2026-12-02)
+
+Changing a graph request used to drop the awaiting task and start a new worker.
+That does not interrupt synchronous layout already running. A panel now retains
+its one layout task until completion, records the latest desired key, rejects
+superseded results and lets the next render start the latest request. Leaving a
+function clears the displayed graph without losing the task handle. A stale
+completion preserves the newest pending camera action. This bounds layout work
+per panel, not across all panels, and does not interrupt triskel mid-layout.
+
+Graph keys now anchor the exact program and knowledge snapshots with weak
+references, rather than trusting revision numbers that may repeat across
+programs. Weak references prevent allocation-address reuse without retaining a
+large program's contents. The regression test distinguishes equal revisions in
+different snapshots, preserves equality for shared snapshots and checks that
+keys do not keep the program alive.
+
+Release desktop check (`target/release/kirin`, 12 GiB address-space cap,
+fakeland 1400×900, Kuna 1.1011-kirin.15, isolated cold cache): a three-function
+fixture with 1,001 blocks per function was navigated by five successive
+Inventory double-clicks, ending at `third`. The final graph header and rows
+show `third` at `0x402b5a`; selection and the decompiler agree. This verifies
+latest visible state, not a measured trace of maximum worker concurrency.
+Artifacts: `target/ui/graph-scheduling/`; fixture SHA256
+`0af0959b9e3d3d9418229d5c961df10a53c626278b26f2f82a6275b1fec5a249`.
+Workspace tests: 412 passed, 49 ignored; workspace Clippy with warnings denied
+and the release build passed. Overview painting still scales with block count.
+
+## Indexed graph viewport queries (2026-12-02)
+
+Graph layout now builds immutable rectangle trees for nodes and routed edges on
+the worker. Each frame queries the viewport with a 40-screen-pixel margin for
+arrowheads and labels. Blocks, edge paths and edge-label widgets use the query
+results in original paint order, rather than scanning every node and painting
+every edge. Edge bounds include the whole route, so a route crossing the
+viewport remains visible even when both endpoints are offscreen. An exhaustive
+comparison test covers 10,000 rectangles, boundary contact, empty queries and a
+crossing line. Long winding routes may still produce conservative candidates.
+
+Release desktop check used `target/release/kirin`, Kuna 1.1011-kirin.15, a cold
+isolated cache, fakeland 1400×900 at 60 Hz and a 12 GiB address-space cap.
+The 8,184-byte ELF fixture contains 500 conditional branches in one function;
+analysis produced 1,001 blocks and 1,500 edges. SHA256:
+`d7693f592a554084b9dd928b21ade4eed21745351f6e7fa18cd610345c2c605b`.
+After centering the selected block, four-second 1,000-pixel pans measured
+59.75 fps at 93% zoom (33.33 ms maximum presentation interval, 6.23 ms median
+client work) and 56.88 fps at 15% (50 ms maximum, 8.19 ms median client work).
+Screenshots verify visible blocks and routed edges in both cases, with branch
+labels at readable zoom. An earlier 93% sample ended over empty canvas and is
+not evidence for graph-rendering performance. Artifacts and fixture source:
+`target/ui/graph-many/`, valid timings `pan-centered-*-stats.txt`.
+
+The overview still paints every block, `node_at` still scans block extents,
+and graph layout scheduling remains unbounded across rapid changes. This is
+not complete large-graph acceptance. Workspace tests: 411 passed, 49 ignored;
+workspace Clippy with warnings denied and the release build passed.
+
+## Virtualized graph instruction rows (2026-12-02)
+
+Graph rendering culled offscreen blocks, but built every instruction widget and
+mouse handler in a block that touched the viewport. One very large basic block
+therefore bypassed virtualization. `Node::visible_lines` now binary-searches
+block-local row offsets; the desktop builds only intersecting rows, including a
+label when its instruction is just below the viewport. A two-screen-pixel
+margin covers device rounding. Blocks retain their full geometry, selection,
+context actions and overview position. Completed graph snapshots also register
+with the retirement worker before publication, so discarding an old graph does
+not free all of its assembly strings on the GUI thread.
+
+Tests cover partial rows, label-only intersections, empty views and a
+100,000-instruction block whose 600-pixel viewport returns only 25 rows.
+Release desktop verification used `target/release/kirin` and an ELF fixture built
+from 20,000 `add $1,%eax` instructions followed by `ret` in `_start` (one block,
+20,001 decoded instructions, analysis completed). The 64,688-byte file has
+SHA256 `cea83bae9866dbec397205ceca3e1415c9d73e26bc980cdc55cf30e65ab8a40e`.
+Kuna 1.1011-kirin.15, cold isolated cache, fakeland 1400×900 at 60 Hz, external
+12 GiB address-space cap. Four-second smooth pans measured 59.50 fps at 15%
+zoom and 59.77 fps at 93%, both with maximum presentation interval 33.33 ms.
+Median client work was 8.71 and 5.76 ms respectively. Clicking a row deep in
+the block selected `0x40f211`, with the correct highlight and status address.
+Artifacts and fixture source: `target/ui/graph-large/`.
+
+This validates large single blocks, not large numbers of blocks or edges.
+Whole-graph edge painting, block scans, overview painting and layout scheduling
+still need work. Workspace tests: 410 passed, 49 ignored; no live engine tests
+were enabled by the workspace run.
+
+## Scheduler lock duration (2026-12-02)
+
+The background decoder held its queue mutex while checking whole-program
+instruction coverage at initialization and while planning prefetch windows.
+The GUI takes the same mutex for progress, pause and navigation priority.
+Coverage and code-pointer scans now run outside it. Prefetch snapshots at most
+16 candidates per requested window, then checks coverage and plans windows
+without holding the queue; membership probes take short locks. This bounds
+prefetch lookahead only, without dropping analysis jobs. Memory sampling also
+runs before the batch's queue lock.
+
+Initial publication preserves pause and navigation changes made during
+preparation. If classifications changed, it leaves candidates queued for the
+usual current-range checks instead of publishing old exclusions. Eight scheduler
+tests pass, including preparation/edit ordering and non-consuming prefetch.
+This removes a source of GUI contention; it has not yet been shown to explain
+the observed 733 ms dockerd frame. Other queue operations, including assertion
+reconciliation, still need review.
+
+Release GUI check (`target/release/kirin`, isolated fakeland 1400×900 at 60 Hz,
+12 GiB address-space cap): `/usr/bin/dockerd`, 112,789,944 bytes, SHA256
+`ae2941b9d2d2d28e7be5c7574d6ec4ddc83f9df541326229f363a6f1b16f5bfc`,
+Kuna 1.1011-kirin.15, analysis version 26, the same warm cache seed recorded
+in `dockerd-bounded/cache-seed.sha256`. Five four-second smooth-scroll runs
+with analysis active measured listing 59.40 and 55.38 fps, Inventory 56.57,
+55.37 and 55.96 fps. Maximum presentation intervals were 50–83.33 ms;
+median client work was 5.62–9.49 ms. The 733 ms stall did not recur in these
+samples, which is not proof that all intermittent stalls are resolved.
+Artifacts: `target/ui/dockerd-scheduler/`. At 66 seconds the app held about
+4.26 GiB RSS and 11.04 GiB virtual memory and continued decoding (6,587 of
+46,102 queued functions in the screenshot). The test process has exited and its
+working-copy close is recorded in the isolated log. Workspace verification:
+408 tests passed, 49 intentionally ignored; formatting, workspace Clippy with
+warnings denied and the release build passed.
+
+## Background working-copy cleanup (2026-12-02)
+
+The triggered Quit stack showed working-copy deletion on the GUI thread.
+`project_cleanup` now owns background discard tasks for normal project close
+and the final Quit flow. Completed handles are pruned as jobs are added. Quit
+awaits all queued jobs while the regular event loop is still running, then calls
+GPUI's quit; its 200 ms shutdown-handler timeout is not used to bound deletion.
+Saved-project metadata remains available for session persistence. Duplicate Quit
+flows, command actions and knowledge mutations are suppressed during the final
+cleanup wait. Filesystem deletion semantics remain those of `project::discard`.
+
+The workspace tests (405 passed, 49 ignored), Clippy and release build passed.
+`target/release/kirin` imported dockerd in an isolated 12 GiB-capped session,
+creating a 108 MiB working copy. A breakpoint during Quit / Don't save hit
+`remove_working_files` on Worker-7, through `project_cleanup::discard`; the GUI
+thread was rendering buttons. After resuming, the app exited with code 0 and the
+working directory was empty, including all sidecars. The trace is
+`target/ui/project-cleanup/cleanup-stack.txt`; its compositor was stopped.
+Other stale-open/import rejection paths still call discard synchronously;
+they are separate from normal close and remain to be moved off the GUI thread.
+Decompiler-server release also remains synchronous and has not been profiled here.
+
+## Triggered GUI pause captures (2026-12-02)
+
+Temporary instrumentation in `target/ui/stall-trace/stall_capture.rs` updated an
+atomic heartbeat from a GUI task every 20 ms. A separate thread stopped only the
+isolated test process after a delay above 120 ms, allowing GDB to inspect it.
+The source hooks in `main.rs` were removed after compiling each test build; no
+instrumentation is part of the shipping source changes. The normal release binary
+was rebuilt successfully after these captures. Measurements from these runs are not
+performance comparisons: the heartbeat and debugger alter scheduling.
+
+The first run armed after 20 s and caught a 123 ms heartbeat delay during Quit
+at 81 s. `triggered-stack.txt` places the GUI thread in `unlink`, through
+`project::remove_working_files`, `project::discard`, and `knowledge_ui::close`.
+Working-copy cleanup is synchronous on the GUI thread. Moving it off-thread
+must also ensure Quit waits for cleanup, so discarded copies do not reappear as
+recoverable projects; the background cleanup change above handles normal close
+and Quit.
+
+A second run armed after 5 s and caught a 125 ms delay at 19.5 s while scrolling.
+`early-stack.txt` places the GUI thread in GPUI `dispatch_mouse_event`, invoking
+mouse-move listeners for a scroll event. The installed gpui-fast 0.1.20 code
+iterates the frame's listeners in capture and bubble phases and downcasts each
+event. This is a useful capture location, not proof of excessive listener count
+or proof that dispatch caused the entire preceding delay. The next trace needs
+listener counts or timing around dispatch/publication to distinguish those cases.
+Both stopped processes were resumed, then exited normally (code 0); their
+compositor was stopped. Ordinary sampling had missed these paths.
+
+## Shared-storage runtime check (2026-12-02)
+
+`target/ui/dockerd-shared/` exercised the rebuilt `target/release/kirin` from the
+same `dee6d438…` warm cache seed, 12 GiB virtual cap and 1400×900 output.
+The program-view scroll measured 57.38 fps, median client work 5.91 ms, maximum
+presentation interval 100 ms. Inventory measured 46.71 fps with a 733.33 ms
+presentation interval (715.17 ms client time). The intermittent stall is still
+unresolved; average frame rate does not establish responsiveness.
+
+After timing, 24 GUI-thread debugger samples mostly found idle polling or
+normal GPUI painting, plus one menu-construction sample. They did not directly
+identify the long frame. Debugger attachment affects timing and throughput, so
+later progress and memory readings are not a controlled comparison with the
+previous run. At 1 min 47 s the app was still decoding, showed 19,665/46,102
+completed, and held 5,370,936 KiB resident / 12,245,784 KiB virtual memory.
+No allocation failure was observed before a normal Quit / Don't save (exit 0).
+This is a bounded observation, not proof that it can finish analysis under the cap.
+
+Rapid filter replacements (`runtime`, `net/http`, `runtime.main`) settled on the
+last query. Enter navigated to `runtime.main` at `0x2b88600`; screenshots capture
+the result. The next profiling step needs timing around GUI publication/render
+work or a capture triggered by a long frame, since ordinary sampling missed it.
+
+## Shared instruction snapshots (2026-12-02)
+
+`Program.instructions` is now `Instructions`, a transparent, serialized shared
+vector. Cloning a program shares instruction backing; mutable access detaches it
+so older snapshots retain their instructions. Read-only classification views and
+checkpoint copies no longer clone the full instruction vector. The decoder's
+bounded reservation explicitly detaches shared storage using a fallible reserve
+before splicing. If allocation fails, the original and edited snapshots still
+share unchanged backing and the existing allocation-pause path receives the error.
+Other ordinary mutations retain copy-on-write behavior and are still infallible.
+
+Tests verify shared pointers before mutation, isolated instruction edits,
+unchanged JSON array encoding, round-trip decoding, transactional failed
+reservation, and bounded private capacity when the decoder starts from a shared
+snapshot. Workspace results: 405 passed, 49 intentionally ignored; Clippy with
+warnings denied passed. No analysis-version bump is needed: instruction content
+and serialized format are unchanged. Not yet: rebuilt dockerd measurements.
+Program metadata, data objects, listing construction, and the private vector
+needed for a mutating batch can still consume substantial memory.
+
+## Verified allocation pause and retained Inventory scroll (2026-12-02)
+
+`target/ui/dockerd-checkpoint/` retested `target/release/kirin` with the redundant
+checkpoint clone removed and Inventory scroll retention. It copied the same
+`dee6d438…` cache seed as `dockerd-bounded`, under the same 12 GiB virtual cap,
+1400×900 output and bundled engine. Program scrolling during decoding measured
+55.77 fps (100 ms maximum presentation interval); Inventory scrolling measured
+54.10 fps (33.33 ms maximum presentation interval). Inventory stayed in Code
+around address `0x2b9a300` across subsequent publications instead of returning to
+Imports. Screenshots show its later position and increased symbol count.
+
+The app reached allocation pressure and paused automatic analysis without
+aborting. `paused-notes.png` shows the exact instruction-inventory allocation
+failure and the paused status. Scrolling after the pause measured 59.00 fps
+(50 ms maximum presentation interval), and Quit / Don't save exited with code 0.
+The compositor was stopped. This proves recovery for the exercised instruction
+reservation, not every allocation or every large input. Resume under actual
+allocation pressure has unit coverage but was not clicked in this GUI run.
+
+Next memory issue to address: snapshots and the remaining checkpoint copy still
+clone `Program.instructions` in full. Sharing immutable instruction backing would
+reduce that pressure; mutation must retain snapshot isolation and use fallible
+reservation where analysis grows it. Large graph view and long-frame profiling
+also remain open.
+
+## Dockerd follow-up and checkpoint clone (2026-12-02)
+
+`target/ui/dockerd-bounded/` tested `target/release/kirin` with compact Inventory
+ranges, coalesced indexing, and bounded instruction growth, before the checkpoint
+clone and scroll-retention changes below. Same 12 GiB virtual cap and 1400×900
+output. This run copied the warm cache into its own directory; the original
+seed remains in `target/ui/dockerd-current/cache` and its SHA-256 is recorded in
+`cache-seed.sha256` (`dee6d438…`). Program scrolling measured 57.38 fps, maximum
+frame interval 50 ms; Inventory scrolling measured 49.36 fps, maximum 83.33 ms.
+These samples include background decoding. Inventory repeatedly returned to its
+first rows when new analysis was published.
+
+The run aborted again. `core-info.txt` identifies the instruction-vector clone
+inside `open::save_cache`, called from `checkpoint`. Checkpoint constructed an
+owned snapshot, then the writer cloned it again to omit mapped memory. Checkpoint
+now clears mapped memory in its own snapshot and the writer borrows snapshots
+that already omit it. Cache serialization and revision ordering stay unchanged;
+the checkpoint regression also compares the borrowed path's bytes with ordinary
+serialization. One full checkpoint clone remains; eliminating it is still open.
+The memory-pause path has unit-test coverage but this run did not exercise it.
+The isolated compositor was stopped after the crash.
+
+Inventory publication now resets scrolling only when the published image or
+filter changes. Ordinary analysis revisions retain the scroll handles' positions.
+This fixes the repeated reset observed during the Inventory scroll. These two
+follow-ups still require a rebuilt GUI check.
+
+## Instruction growth under memory pressure (2026-12-02)
+
+The dockerd core stack in `target/ui/dockerd-stream/core-info.txt` identified
+`Vec::splice` growing the instruction inventory by 1,089,188,672 bytes. Each
+batch starts from a tightly sized cloned snapshot; geometric growth on its
+first insertion can double the entire vector. `decode::reserve_instructions`
+now uses fallible exact reservation with at most 4,096 extra instruction slots.
+If that allowance cannot be reserved, it retries only the required extent.
+Failure returns an out-of-memory IO error before splicing the instructions.
+
+Automatic analysis recognizes that failure, requeues all unpublished batch jobs,
+clears their failed/in-flight markers and pauses for memory. The desktop keeps
+the last published snapshot and uses the existing Resume path. It does not
+classify the function as undecodable or keep trying more jobs in that batch.
+Tests check bounded growth, reuse of spare slots, deterministic capacity-overflow
+failure preserving the inventory, and pause/requeue/resume behavior. This is
+recovery for this allocation path only: snapshot clones and other allocations
+remain infallible and require further work. A GUI retest is still required.
+
+## Inventory render ranges (2026-12-02)
+
+Inventory's `items::Items` shares its grouped row index and stores one run per
+visible subgroup. Rendering no longer builds an `Item` and animation-shift entry
+for every symbol on each frame. Rows and shifts resolve from the runs only when
+visible. Sticky subgroup headings binary-search these runs instead of scanning
+backwards and forwards through all entries. The empty-state check reads the
+existing group index. Rejected Inventory jobs register their results for background
+retirement before returning, so rejection or a closed panel cannot free hundreds
+of thousands of row strings on the GUI thread.
+
+Tests cover entry ordering, empty and collapsed headers, partial animation shifts,
+end offsets, and a million-entry group sharing one index/run. Workspace checks:
+400 tests passed, 49 intentionally ignored; formatting, Clippy with warnings
+denied and `cargo build -p kirin` passed. Manual checks exercised
+`target/debug/kirin` on `/usr/bin/true`: collapsed Imports, subsequent Exports and
+Code headers, and scrolling into Data with its sticky header. Screenshots are in
+`target/ui/inventory-ranges/`; that isolated app exited normally and its compositor
+was stopped. Not yet: release performance measurements on dockerd.
+
+The remaining `visible_indices` vector was used only for Enter in the filter.
+It has been removed: the worker records the first navigable address per group,
+including whether another row at that address identifies a function. Enter now
+checks at most the number of groups; it skips types and collapsed groups,
+including children of collapsed Symbols. Publishing results and toggling groups
+no longer scan/copy all row indices. A regression covers empty headings, type
+identities, function aliases, and parent/child collapse. Inventory runs one job
+per panel at a time, rejecting superseded results and starting only the latest
+requested key on the next render. An in-progress job is still allowed to finish.
+The three Inventory projection/navigation tests and Clippy passed after this
+follow-up. Rapid-input and close/reopen runtime checks remain outstanding.
+
+## Compact instruction listings (2026-12-02)
+
+`Listing` stores ordinary instructions in shared chunks of at most 4,096
+compact records. Function, region and data headings split runs. Visible rows
+are materialized on request; address lookup binary-searches the run and its
+instruction records. Cloning a listing shares these chunks. Construction no
+longer reserves a full `Span` for every instruction before adding headings.
+
+A 20,000-instruction regression checks every instruction byte, variable lengths,
+function headings, chunk boundaries, row contents and clone sharing. Its retained
+vector storage is 1,444,224 bytes versus 3,040,456 bytes for individual spans
+without spare capacity. This excludes shared text and allocator overhead.
+The domain tests and all 238 application unit tests passed. Collapsed filler
+still stores full instruction rows.
+
+The rebuilt `target/release/kirin` was tested on dockerd under the same 12 GiB
+virtual-address-space cap, 1400×900, Kuna 1.1011-kirin.15, analysis version 26.
+It reused the isolated warm cache, which earlier runs had advanced, so these
+samples are not a controlled before/after comparison. Two 8,000-unit smooth
+scrolls over four seconds measured 56.79 and 48.89 fps; maximum frame intervals
+were 83.33 and 450 ms. At 53 seconds the process held about 4.38 GiB resident
+and 11.86 GiB virtual memory and reached another allocation failure. The stack
+now points to `save_cache` serializing the complete checkpoint into a `Vec<u8>`,
+not listing storage. Artifacts: `target/ui/dockerd-compact/`, including
+`allocation-stack.txt`. The GUI thread was waiting for events at that breakpoint;
+the 450 ms stall remains untraced.
+
+Cache writes now serialize through a 64 KiB buffered file writer, flush and sync
+before atomic rename, and keep the existing revision ordering. A failed-stream
+regression checks that the old destination survives and the partial file is
+removed. All 239 application unit tests passed, including checkpoint revision
+ordering. Saving still clones the program to omit memory backing; that allocation
+remains a scaling concern.
+
+The streaming build (`target/release/kirin`) was retested under the same cap and
+isolated cache in `target/ui/dockerd-stream/`. Scroll samples before and after a
+separate debugger sampling interval measured 57.18 and 54.78 fps, both with
+116.67 ms maximum frame intervals. The cache had advanced again, so these are
+workload observations, not controlled comparisons. The run aborted about 64 s
+after launch on a 1,089,188,672-byte allocation. The initial live debugger attach
+missed it; `core-info.txt` captures the system crash stack: `decode_range_mut`
+growing `Program.instructions` through `Vec::splice`. The process lingered while
+its core was written, so process existence after the crash was not evidence of
+continued progress. The compositor has been stopped.
+
+Sixteen GUI-thread samples did not capture the long stall directly. One landed
+in Inventory rendering; inspection found `inventory_sections` rebuilding the
+entire symbol item and shift vectors each render, plus linear subgroup-heading
+searches. Next: compact those per-frame projections, and address instruction
+snapshot growth without treating a larger memory cap as a fix.
+
+## BOOT project rendering (2026-12-02)
+
+Measurements in this section were taken before moving the generic fixes to
+`optimize/ui-responsiveness`, based on `origin/main` (`71c6099`). That branch
+excludes the experimental Ghidra commit (`0a54f9e`).
+
+The experimental V5 1.1.5.0 BOOT project exposed costs proportional to the
+whole project inside frame rendering. The fixes are independent of its importer:
+
+- `Project::assertion` searched all 175,308 assertions for each annotation.
+  It now binary-searches the snapshot's existing key order; deserialization
+  restores that order too. The real project's 2,000 mixed hit/miss lookups
+  took 470 ms before and 1.2 ms after (release `lookup_benchmark`).
+- `Knowledge::classifications` parsed and validated the same memory layout
+  for each of 26,089 ranges. It reads it once. The decompiler's empty-state
+  check also used to reconstruct these ranges on every redraw; it caches
+  its unclassified result by location, program revision and knowledge
+  revision. A debugger sample caught the GUI thread in this path.
+- After analysis arrived, every displayed unknown byte scanned all decoded
+  instructions and data. Another GUI-thread sample caught `byte_at` from
+  `raw_row::Cells::hex`. The fallback now searches the sorted inventories.
+  A regression checks 4,096 unavailable bytes against 100,000 instructions;
+  another compares retained decoded bytes and holes with the previous scan.
+- Function headings use the shared saved-prototype map and look up the
+  decompiler's override only for the visible function. Rendering no longer
+  copies every saved prototype, and building that map uses indexed function
+  lookup.
+- Sticky section ends use a bounded binary search. Previously, an end in
+  an unmapped hole started a backward walk from the listing's bottom.
+  A regression puts a terabyte region after such a hole. Sticky headings
+  are placed directly at the viewport origin, with a small push-off offset:
+  adding and subtracting billion-pixel offsets in layout had displaced the
+  heading at `0xe0001000` by about 130 pixels.
+
+Fixture: `/home/tropical/Projects/ghidra/VEXos-V5-1.1.5.0-BOOT.kirin`,
+178,622,464 bytes, SHA-256
+`18a3ba5cedeaa88a09f0905e9d81be7d529d72c3e6d213e3281fbed12fbdb945`.
+Kuna `1.1011-kirin.15`. UI checks use `target/release/kirin`, an isolated
+fakeland session at 1400×900/60 Hz, a 12 GiB address-space cap and a warm
+raw-image cache while the imported classifications compose. Initial
+scrolling measured 3.5 fps (283 ms median presentation interval).
+After the fixes, an 8,000-pixel scroll over four seconds through the early
+code reached 54.6 fps (16.7 ms median, 33.3 ms p99 presentation interval;
+12.7 ms median input-to-present). Captures and logs are under
+`target/ui/boot-performance`; `verified-start.png` shows the actual scrolled
+instructions and pinned function heading.
+After the imported classifications and all 5,564 types appeared, the same
+scroll through code near `0x03401000` reached 51.5 fps (16.7 ms median,
+33.3 ms p99 presentation interval; 16.2 ms median input-to-present), with
+background analysis/decompilation still active. `composed-system.png` and
+`composed-system-stats.txt` record that check.
+After composition, a 128,000-pixel/four-second scroll through unavailable
+MMIO bytes reached 35.2 fps (33.3 ms p99 presentation interval, 26.2 ms
+median input-to-present); `composed-mmio.png` confirms that the rows moved
+and the header stayed aligned. This uses large deltas deliberately, since
+small ones hit the precision limit below.
+
+Validation: formatting, warnings-denied workspace Clippy, debug and release
+builds, and workspace tests (379 passed, 51 ignored). The ignored integration
+tests were not run. The snapshot lookup regression covers image, address-space,
+property and unsigned-address ordering, deserialization, undo and redo.
+
+The desktop listing now uses `linear::scroll` through `program_panel::scroll`:
+an integer global row and a fractional local row, with an 8,192-row window.
+GPUI receives only local coordinates. Navigation, zoom, sticky headings, arrow
+geometry and cached text-selection bounds translate through that window;
+the minimap and ordinary scrollbar represent the whole listing. Tests cover
+one-pixel movement at BOOT scale and near `u64::MAX`, repeated rebasing,
+arbitrary jumps, scale changes, shrinking lists and boundary clamping.
+This addresses the earlier loss of small wheel deltas at far offsets.
+The BOOT fixture has
+2.34 GB of mapped addresses, mostly unavailable, or about 146 million raw
+rows despite only 1.6 MB of initialized bytes. Imported
+classification replay also remains expensive: a worker sample caught
+`decode_range_mut` rebuilding `Program::listing` while replaying ranges.
+Classification publication prepares its metadata and constructs `ProgramView`
+(listing, references, minimap) on its worker. `classification::Prepared` owns
+the parsed ranges, function edits, memory layout and types beside the view;
+the GUI shares it by `Arc`. Comparing changed knowledge also runs on the worker.
+Annotation-only edits reuse the whole prepared result; reuse requires the same
+baseline allocation, not just a revision number. Without overrides it shares
+the baseline's indexes. Same-key redraws return before copying a view.
+Superseded work is cancelled; close/quit cancels classification
+workers, and each completion must match its request identity as well as its
+baseline and knowledge revisions. Closing and reopening the same image cannot
+accept an old worker's result. Rejected results and closed classification state
+are freed off the GUI thread.
+
+Validation after branching: 373 workspace tests passed, 49 ignored; formatting,
+warnings-denied workspace Clippy and the debug build passed. Regression tests
+cover request identity across reopening and cancellation on state removal.
+Headless preparation tests exercise annotation reuse, classification undo/redo,
+type/function/layout changes, cancellation before reuse, and distinct baseline
+snapshots with the same revision.
+An isolated `target/debug/kirin /usr/bin/true` session exercised Define integer,
+Undo and Redo, with the data row appearing, disappearing and returning. Captures
+are under `target/ui/classification-worker` and `target/ui/classification-prepared`.
+These are behavior checks, not large-input timing claims. Saved signature text
+is prepared by one cancellable worker per panel, keyed by image, address space,
+program revision and knowledge revision. Superseding edits coalesce; stale
+results cannot replace the current map. A regression exercises saved and cleared
+signatures and cancellation. Workspace tests and warnings-denied Clippy passed.
+Preserving expanded listing state still has GUI-thread work to remove, in
+addition to the scroll-coordinate limitation above.
+
+Graph edges connected to the selected block use a 2 px stroke; other edges
+use 1 px. An isolated `target/debug/kirin --sample` session verified the
+distinction (`target/ui/graph-edges/selected.png`).
+
+Snapshot retirement no longer releases still-shared values after 30 seconds.
+That deadline allowed a stale element's eventual destruction to free its large
+snapshot on the GUI thread. A dedicated worker keeps one reference per allocation
+until no other readers remain. Producers queue values without taking the sweep's
+mutex; duplicate retirements are coalesced on the worker. Closing a panel also
+retires its saved-signature map. Tests cover retained readers, duplicates, nested
+allocations and the thread performing destruction. Workspace tests and the debug
+build passed; this is a lifetime guarantee for retired values, not a claim that
+all large GUI-owned values already use retirement.
+
+
+The `sparse_listing` example creates a repeatable project from `/usr/bin/true`
+(36,424 bytes, SHA-256
+`684bc05bc973d1bfec940279475ece99740a78765696fcd3ea2dbd540df16fb5`)
+with a one-terabyte unavailable region beginning at `0x100000000`. Kuna
+`1.1011-kirin.15`; the saved fixture is 104 KiB. An isolated fakeland session
+at 1400×900/60 Hz, under a 12 GiB address-space cap, verified small wheel
+movement near `0x8000000000`, continuous scrolling across local windows,
+zoom around the selection, and full-range ordinary scrollbar dragging with
+the minimap hidden. The warm `target/release/kirin` run scrolled 128,000 input
+units over four seconds at 59.0 fps (16.7 ms median, 33.3 ms p99 presentation
+interval; 14.9 ms median input-to-present). The debug build measured 9 fps;
+these builds must not be compared as a before/after optimization benchmark.
+Captures and stats are in `target/ui/window-scroll`.
+
+Validation for desktop windowing: 384 workspace tests passed, 49 ignored;
+formatting, warnings-denied workspace Clippy, debug and release builds passed.
+Session restore preserves an unresolved saved viewport until its memory region
+arrives, instead of snapshotting the temporary baseline's row zero over it.
+Explicit scrolling, selection or navigation supersedes that pending restore.
+Two adapter tests cover provisional frames, resolution and user cancellation.
+An isolated `target/debug/kirin` quit/reopen check returned to the same visible
+rows at `0x8000000000` (`restore-before.png` and `restore-after.png` under
+`target/ui/window-scroll`).
+Selected text retains its original bounds and integer window origin. Repeated
+rebases no longer add large pixel shifts to those bounds, which could lose
+coordinates on a far jump and return. A regression checks origin differences
+near `u64::MAX` and one-pixel movement after rebasing. In `target/debug/kirin`,
+selected instruction text copied correctly before a 300,000-row scroll, while
+offscreen and after the reverse scroll. Each repeat replaced the clipboard with
+a sentinel first, verifying a fresh copy. Captures are `selection-highlight.png`
+and `selection-return.png` under `target/ui/window-scroll`.
+Not yet: extending text selections across rebases, endpoints and multiple-monitor scale changes need
+further UI coverage. Expanded-listing state still rebuilds on the GUI thread.
+
+
+Window-crossing wheel events are intercepted before GPUI clamps them to the
+local list. Small events retain GPUI's usual handling; the capture handler uses
+a scroll hitbox so an overlaid menu keeps its input. An adapter regression
+checks multiple events before rendering and clamps at both list ends. In
+`target/debug/kirin`, one fakeland finger event moved the sparse listing from
+`0x8000000000` to `0x8000493e00` (300,000 rows); the reverse returned to the
+same address. Sending the event over an open context menu left the listing
+still. Captures are `target/ui/window-scroll/overflow-*.png`. Workspace tests (385 passed, 49 ignored), formatting, warnings-denied
+workspace Clippy and the debug build passed.
+
+
+Full BOOT recheck: `origin/main` cannot open the experimental project's raw
+interpretation without `0a54f9e`. A detached benchmark checkout at
+`target/boot-ui-benchmark` applies the generic optimization diff on that commit;
+no importer code was added to `optimize/ui-responsiveness`. Its release executable
+is `target/ui/boot-current/kirin-with-experiment`. `target/release/kirin` was
+restored to the current branch executable, verified against `kirin-main` by hash.
+The original project hash remained unchanged.
+
+With the same BOOT file, warm cache, Kuna `1.1011-kirin.15`, 1400×900/60 Hz
+fakeland and 12 GiB address-space cap, classification replay took roughly two
+minutes in the background. After all 5,564 types were visible, an 8,000-unit
+four-second scroll through decoded code near `0x03401000` measured 58.2 fps,
+16.7 ms median / 33.3 ms p99 presentation interval and 15.6 ms median
+input-to-present. A matching scroll through MMIO near `0xe0001000` measured
+36.0 fps, 33.3 ms median / p99 and 30.8 ms median input-to-present; background
+analysis changes were still being applied. A one-unit finger event visibly
+moved MMIO rows by three logical pixels while the header stayed pinned.
+Captures and reports are under `target/ui/boot-current`.
+
+The MMIO path still needs work: debugger samples during a separate scroll
+caught GPUI Div layout/global-ID allocation and interactive prepaint. Raw rows
+build 32 interactive byte cells per row (hex and text), roughly a thousand
+cells per viewport. These samples point to element overhead but do not yet
+quantify the savings of a replacement. Raw columns now use a custom painted element with one hitbox per column,
+replacing the 32 interactive Div cells per row. Text, cursor outlines and range
+fills use the inherited font/color and the same cell widths. Hit testing compares
+painted cell boundaries directly: division rounded a fractional-width boundary
+into the previous cell. Tests cover partial rows, fractional widths and addresses
+near `u64::MAX`. An isolated debug session verified a 35-byte drag range and
+text-column selection followed by Shift-right (two bytes).
+
+The loaded BOOT MMIO run with painted columns measured 41.2 fps (16.7 ms median,
+33.3 ms p99 presentation interval), 14.0 ms median client time and 27.1 ms median
+input-to-present, compared with 36.0 fps / 18.3 ms client time in the preceding
+run. All 5,564 types were visible; replay continued in the background, so this
+is a scenario comparison, not a controlled isolated renderer microbenchmark.
+The project, engine, display and memory cap were unchanged. Captures and reports
+are under `target/ui/painted-cells`. MMIO rendering still needs improvement.
+
+The benchmark now builds separately at `target/boot-only-build/release/kirin`.
+Sharing a Cargo target directory between the checkouts left fingerprints pointing
+to the other checkout's sources; a fresh main-branch build could therefore reuse
+the experimental executable. Main's owned crates were rebuilt from their own
+sources, and `target/release/kirin.d` was checked to contain no benchmark-checkout
+paths. Future benchmark builds must use the separate target directory.
+Listing-width estimation now keeps one worker per panel. A new program or
+listing snapshot cancels the old scan; completion starts only the latest request.
+The cache keys both immutable allocations and retains weak anchors to prevent
+address reuse from matching an old result. Closing the panel cancels its request.
+Horizontal restoration waits for the current estimate. The address-width check
+also moved into that worker; rendering no longer scans every memory region.
+Cancellation is checked between inventory items and a cancelled scan cannot
+publish a partial width. This bounds concurrent scans, but a single unusually
+large string or the annotation iterator's filtering can still delay cancellation.
+No new GUI timing is claimed for this scheduling change.
+
+Expansion restoration used to call a single-item reshape for every saved
+padding/array choice, shifting each later span repeatedly. `Listing::restore_expansion`
+sets the flags and recomputes row offsets in one pass. `ProgramView::keep_padding`
+uses it and retains choices even if the input listing already has their shape;
+reclassified or removed items are dropped. Tests compare individual and batched
+changes across 1,024 spans followed by a 1 TiB sparse tail, restore defaults, and
+check repeated application and removal.
+
+The release `listing_expansion_benchmark` example measured 10,000 synthetic
+arrays: individual reshapes 36.20 ms, batched restoration 0.378 ms. It excludes
+construction, cloning and minimap rebuilding, uses no engine or input file, and
+ran under a 12 GiB address-space cap. Array and padding toggles now prepare a replacement listing and minimap on a
+single worker per panel (`program_panel/expansion.rs`). Pending choices coalesce
+by item; a second click reverses the pending choice even while the old listing
+remains visible. Results require the same source program/listing allocations and
+click generation. A changed analysis snapshot retries the choices against its
+own listing; changing image or address space drops unrelated choices. Publication
+replaces expansion parts only, preserving current navigation and selection.
+Expansion sets share immutable backing, and discarded/replaced parts go through
+background retirement. Tests cover rapid toggles and immutable batch preparation.
+Manual checks in `target/debug/kirin` (fakeland, 1400×900, 12 GiB address-space
+cap) expanded a 1 MiB zero-filled run, defined a byte inside it, undid that edit,
+and collapsed it. The existing expanded prefix survived the classification
+change; undo restored the full expanded run and retained the selected address.
+Captures are in `target/ui/expansion-worker/`. The fixture generator also keeps
+the 1 TiB unavailable region and embeds `/usr/bin/true`. These are interaction
+checks, not frame-rate measurements.
+
+Carrying expansion choices into a newly composed analysis snapshot now runs on
+one worker per panel as well. Publication requires the same prepared result,
+baseline/knowledge revisions, source listing allocation, and no classification
+request in progress. Navigation is read at publication. Stale results retire
+off-thread and a later render retries the latest snapshot. With no expansion
+choices the prepared listing is shared directly.
+
+The GUI check found that restoring the final collapsed row could hide it
+completely beneath its sticky heading. `sticky::restored_top` leaves one row for
+that heading only at the end of the listing. A regression test and rebuilt GUI
+check cover collapse and session restoration. Other saved top rows stay exact.
+Not yet: a reshape already running completes if its panel closes (its result
+retires), and forced worker-completion ordering still needs broader testing.
+
+Analysis notes no longer copy their strings and merge them on every frame.
+The hub shares immutable note vectors; per-panel weak allocation anchors detect
+updates, including copy-on-write changes with only one strong owner. Per-panel
+duplicate checks use a hash index instead of scanning the accumulated notes for
+each incoming note. The closed toolbar popover captures a weak panel handle and
+reads notes only when its content is requested. Checkpoint serialization clones
+notes on workers; replaced baseline views and notes retire off-thread. A test
+covers unchanged frames, unique/shared mutation and snapshot replacement.
+The notes popover uses GPUI's variable-height virtual list with a viewport of
+at most 320 logical pixels. Only visible notes (plus overdraw) clone their text
+and create elements; text wraps and the list state persists across renders.
+Appending notes splices the list index. Inferred sizing initially exceeded the
+popover bounds, so the list uses an explicit viewport height.
+
+Manual checks in `target/debug/kirin`, fakeland at 1400×900 under a 12 GiB
+address-space cap, opened and scrolled a list of 10,000 synthetic notes with
+alternating short and wrapped text. The isolated cache lives under
+`target/ui/notes-list/cache`; normal cache files were not modified. Screenshots
+`open-fixed.png` and `scrolled.png` in that directory's parent show the bounded
+popover and scrolling past note 270. No new frame-rate measurement is claimed.
+Not yet: merging a changed note snapshot and building the initial list index
+remain proportional to the note count; a single enormous note can still be
+expensive to shape.
+
+A later release rerun with all current generic UI changes is recorded in
+`target/ui/boot-latest/`. It uses a fresh detached checkout at the experimental
+Ghidra commit with the current generic patch applied, compiled to
+`target/boot-only-build/release/kirin`; the dependency file points only to that
+checkout. Main's release executable was rebuilt separately and has no experimental
+checkout dependencies. No commits or pushes were made.
+
+Same BOOT source hash, warm cache, engine 1.1011-kirin.15, 1400×900, 12 GiB
+address-space cap, 8,000-unit smooth scroll over four seconds: initial MMIO
+56.2 fps before types loaded; with all 5,564 types visible, MMIO runs were
+39.0 and 49.7 fps (client medians 14.54 and 13.59 ms, input-to-present medians
+26.59 and 14.07 ms). Code at 0x03401000 measured 35.8 fps while decompiling
+and 37.0 fps after the decompiler displayed its result (client median 15.08 ms,
+input-to-present 31.24 ms). Saved-analysis replay remained active. These results
+do not reproduce the earlier 58 fps code run and must not be reported as an
+improvement. The program snapshot also continues growing between samples.
+One separate debugger sample landed in the event loop, not a hot path.
+The source project hash was checked again and is unchanged.
+
+Next investigation: `refresh_decoding` runs from every panel render and reparses
+classifications, seeds and created functions before reconciling the scheduler.
+That path still scans project knowledge and needs revision-keyed background
+preparation. Attribute the observed code-view slowdown with controlled reruns;
+neither successful builds nor the earlier peak establishes current responsiveness.
+
+Scheduler-input preparation (`decode/inputs.rs`, `decode_ui/inputs.rs`) now
+parses classifications, seeds and created functions and computes seed-reset and
+signature-matching flags on a worker. The hub keeps one preparation per image
+and caches both successful and invalid results by the baseline and knowledge
+allocations. Unchanged renders compare identities; they do not scan knowledge.
+A worker publishes only into the request that started it and only if its input
+allocations remain current. Replaced and rejected inputs retire off-thread.
+Tests cover equal-revision reopened snapshots, seed additions and undo.
+
+Batch startup reads the same prepared inputs. Acceptance now requires that exact
+input snapshot; even an annotation edit rejects an in-flight batch, which is
+stricter than comparing classification ranges alone. Rejected work returns to the
+scheduler. Reconciliation runs once per prepared input, rather than every frame.
+Not yet: that one-time range reconciliation still runs on the UI thread, and a
+preparation already running completes after its image closes. More forced-order
+and live scheduler tests remain.
+
+The following release rerun, `target/ui/boot-inputs/`, isolates this change
+against the preceding `boot-latest` run. Same benchmark checkout/build target,
+warm cache, engine, BOOT hash, 1400×900, 12 GiB cap and 8,000-unit smooth scroll
+over four seconds. All 5,564 types were loaded and the decompiler had finished
+before code scrolling; saved-analysis replay remained active.
+Code: 59.4 fps, client median 6.90 ms, p99 frame interval 17.67 ms,
+input-to-present median 19.43 ms. MMIO: 59.8 fps, client median 7.85 ms,
+p99 frame interval 16.67 ms, input-to-present median 18.21 ms.
+The immediately preceding runs were 37 fps code (15.08 ms client) and 39–50 fps
+MMIO (13.59–14.54 ms client). This supports repeated render-time knowledge scans
+as a major remaining cost; it does not establish responsiveness for every input.
+The source project hash remains unchanged.
+
+Broader release check: `/usr/bin/dockerd`, 112,789,944 bytes, SHA-256
+`ae2941b9d2d2d28e7be5c7574d6ec4ddc83f9df541326229f363a6f1b16f5bfc`.
+`target/release/kirin` (generic main-based branch), engine 1.1011-kirin.15,
+analysis version 26, isolated copy of a matching warm cache, fakeland 1400×900,
+12 GiB virtual-address-space cap. Initial analysis reported 109,047 functions.
+An 8,000-unit smooth scroll over four seconds during background decoding measured
+37.25 fps, client median 11.79 ms, p99 frame interval 72 ms, and a maximum
+833.33 ms frame (client max 817.07 ms). This contradicts broad responsiveness;
+BOOT's near-60 fps result does not cover the larger inventory.
+
+The run then aborted on a 1,015,905,680-byte allocation. A second run under the
+same cap, with GDB breaking on Rust's allocation-error handler, located it in
+`RawVec<(u64, Span)>::grow_one → Listing::push → Program::listing →
+ProgramView::new → BackgroundAnalysis::run_batch` on Worker-4. The GUI thread
+was in its event loop at that breakpoint. Evidence:
+`target/ui/dockerd-current/code-stats.txt`,
+`target/ui/dockerd-trace/allocation-stack.txt`. Resident memory had reached
+about 3.7 GB and virtual memory about 12.2 GB in the traced run. This is an
+allocation failure under the imposed virtual-memory cap, not proof of normal
+desktop resident-memory exhaustion.
+
+Next: compact decoded instruction storage in the listing. It currently creates
+a full `Span::Single(Row::Instruction)` for each instruction. Visible-row
+virtualization alone does not bound this backing index or its snapshot copies.
+The long GUI stall remains untraced; do not attribute it solely to the allocation
+failure, which occurred on a worker. Both capped app runs terminated with SIGABRT;
+their isolated working copies were retained.
+
+Validation after scheduler-input caching: 396 workspace tests passed, 49 ignored; formatting, warnings-denied
+workspace Clippy, debug build and both release builds passed.
+
 ## Menus and command consistency
 
 The stock GPUI Kit menubar already supplies hover switching. Its visual treatment

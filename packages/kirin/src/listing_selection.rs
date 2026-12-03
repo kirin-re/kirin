@@ -12,11 +12,33 @@ use std::{
     rc::Rc,
 };
 
+#[derive(Clone, Copy, Default)]
+struct ScrollPosition {
+    offset: Point<Pixels>,
+    row_origin: u64,
+}
+
+fn translated_bounds(
+    mut bounds: Bounds<Pixels>,
+    previous: ScrollPosition,
+    current: ScrollPosition,
+    viewport_delta: Point<Pixels>,
+    row_height: f32,
+) -> Bounds<Pixels> {
+    // Subtract integer origins before converting to pixels. Keep the original
+    // geometry so a far jump and return cannot accumulate rounding error.
+    let rows = i128::from(previous.row_origin) - i128::from(current.row_origin);
+    let y = rows as f64 * f64::from(row_height) + f64::from(f32::from(current.offset.y))
+        - f64::from(f32::from(previous.offset.y));
+    bounds.origin += point(current.offset.x - previous.offset.x, px(y as f32)) + viewport_delta;
+    bounds
+}
+
 struct Run {
     text: String,
     handle: TextSelectionHandle,
     bounds: Option<Bounds<Pixels>>,
-    offset: Point<Pixels>,
+    offset: ScrollPosition,
     origin: Point<Pixels>,
     copied: Rc<RefCell<String>>,
     /// Repaints the window when this run's selection changes. It must live
@@ -139,17 +161,18 @@ impl ListingSelection {
         order: u64,
         text: String,
         styles: Vec<(std::ops::Range<usize>, HighlightStyle)>,
-        scroll: UniformListScrollHandle,
+        scroll: (UniformListScrollHandle, u64),
         links: Option<Links>,
         cx: &mut App,
     ) -> impl IntoElement + use<> {
+        let (scroll, row_origin) = scroll;
         let handle = {
             let mut state = self.0.borrow_mut();
             let run = state.runs.entry(order).or_insert_with(|| Run {
                 text: text.clone(),
                 handle: TextSelectionHandle::new(text.clone(), cx),
                 bounds: None,
-                offset: Point::default(),
+                offset: ScrollPosition::default(),
                 origin: Point::default(),
                 copied: Default::default(),
                 refresh: None,
@@ -211,7 +234,10 @@ impl ListingSelection {
                         let origin = state.origin;
                         if let Some(run) = state.runs.get_mut(&order) {
                             run.bounds = Some(bounds);
-                            run.offset = scroll.0.borrow().base_handle.offset();
+                            run.offset = ScrollPosition {
+                                offset: scroll.0.borrow().base_handle.offset(),
+                                row_origin,
+                            };
                             run.origin = origin;
                         }
                     },
@@ -224,18 +250,32 @@ impl ListingSelection {
     /// Register before the list: visible runs then replace these registrations with
     /// their normal text hitboxes. Selected offscreen runs keep their identity and
     /// cached copy projection, but no offscreen row elements need to survive.
-    pub fn retain(&self, scroll: UniformListScrollHandle) -> impl IntoElement + use<> {
+    pub fn retain(
+        &self,
+        scroll: UniformListScrollHandle,
+        row_origin: u64,
+        row_height: f32,
+    ) -> impl IntoElement + use<> {
         let state = self.0.clone();
         canvas(
             move |bounds, window, cx| {
                 let mut state = state.borrow_mut();
                 state.origin = bounds.origin;
-                let offset = scroll.0.borrow().base_handle.offset();
+                let offset = ScrollPosition {
+                    offset: scroll.0.borrow().base_handle.offset(),
+                    row_origin,
+                };
                 state.runs.retain(|_, run| {
                     run.handle.snapshot(cx).is_some()
-                        || run.bounds.is_none_or(|mut rect| {
-                            rect.origin += offset - run.offset + bounds.origin - run.origin;
-                            rect.intersects(&bounds)
+                        || run.bounds.is_none_or(|rect| {
+                            translated_bounds(
+                                rect,
+                                run.offset,
+                                offset,
+                                bounds.origin - run.origin,
+                                row_height,
+                            )
+                            .intersects(&bounds)
                         })
                 });
                 state.owners = state
@@ -244,10 +284,16 @@ impl ListingSelection {
                     .map(|run| run.handle.entity_id())
                     .collect();
                 for (order, run) in &state.runs {
-                    let Some(mut text_bounds) = run.bounds else {
+                    let Some(text_bounds) = run.bounds else {
                         continue;
                     };
-                    text_bounds.origin += offset - run.offset + bounds.origin - run.origin;
+                    let text_bounds = translated_bounds(
+                        text_bounds,
+                        run.offset,
+                        offset,
+                        bounds.origin - run.origin,
+                        row_height,
+                    );
                     let hitbox = window.insert_hitbox(text_bounds, HitboxBehavior::Normal);
                     let registration = TextSelectionRegistration::new(hitbox, text_bounds)
                         .with_document_order(*order)
@@ -509,6 +555,43 @@ impl Element for SelectionText {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[core::prelude::v1::test]
+    fn selected_bounds_survive_far_jumps_and_return_without_rounding_drift() {
+        let bounds = Bounds::new(point(px(500.), px(300.5)), size(px(100.), px(24.)));
+        let original = ScrollPosition {
+            offset: point(px(-20.), px(-96_001.25)),
+            row_origin: u64::MAX - 100_000,
+        };
+        for row_origin in [0, 146_362_316, original.row_origin - 8192] {
+            let away = ScrollPosition {
+                offset: Point::default(),
+                row_origin,
+            };
+            let moved = translated_bounds(bounds, original, away, Point::default(), 24.);
+            assert!(moved.top() > px(100_000.));
+            assert_eq!(
+                translated_bounds(bounds, original, original, Point::default(), 24.),
+                bounds
+            );
+        }
+        let rebased = ScrollPosition {
+            row_origin: original.row_origin + 3000,
+            offset: original.offset + point(px(0.), px(72_000.)),
+        };
+        assert_eq!(
+            translated_bounds(bounds, original, rebased, Point::default(), 24.),
+            bounds
+        );
+        let scrolled = ScrollPosition {
+            offset: rebased.offset - point(px(0.), px(1.)),
+            ..rebased
+        };
+        assert_eq!(
+            translated_bounds(bounds, original, scrolled, Point::default(), 24.).top(),
+            px(299.5)
+        );
+    }
+
     #[core::prelude::v1::test]
     fn tokens_are_whole_words() {
         let line = "MOV        RAX,qword ptr [RAX + 0x10]";

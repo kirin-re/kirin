@@ -40,6 +40,41 @@ struct Queue {
     paused: bool,
     stopped: bool,
 }
+/// Built off-lock: checking coverage can walk millions of instructions.
+struct InitialQueue {
+    all: BTreeSet<u64>,
+    eligible: BTreeSet<u64>,
+    excluded: BTreeSet<u64>,
+    attempted: BTreeSet<u64>,
+}
+impl InitialQueue {
+    fn new(program: &Program, ranges: &[ClassifiedRange]) -> Self {
+        let all: BTreeSet<_> = program
+            .functions
+            .iter()
+            .filter(|function| !super::function_complete(program, function))
+            .map(|function| function.start)
+            .chain(
+                program
+                    .seeds
+                    .keys()
+                    .copied()
+                    .filter(|seed| super::undecoded_seed(program, *seed)),
+            )
+            .collect();
+        let (excluded, eligible): (BTreeSet<_>, BTreeSet<_>) = all
+            .iter()
+            .copied()
+            .partition(|address| super::start_excluded(*address, ranges));
+        Self {
+            all,
+            eligible,
+            attempted: excluded.clone(),
+            excluded,
+        }
+    }
+}
+
 #[derive(Clone, Default)]
 pub struct BackgroundAnalysis {
     queue: Arc<Mutex<Queue>>,
@@ -155,6 +190,18 @@ impl BackgroundAnalysis {
         }
         q.unmatched = unmatched;
     }
+    /// Keep the last published snapshot and retry the unpublished batch after resume.
+    fn pause_for_allocation(&self, completed: &[u64], current: &[u64]) {
+        let mut q = self.queue.lock().unwrap();
+        for address in completed.iter().chain(current) {
+            q.attempted.remove(address);
+            q.failed.remove(address);
+            q.in_flight.remove(address);
+            q.pending.insert(*address);
+        }
+        q.paused = true;
+        q.budget_pause = true;
+    }
     pub fn stop(&self) {
         self.queue.lock().unwrap().stopped = true;
     }
@@ -174,17 +221,27 @@ impl BackgroundAnalysis {
         ranges: &[crate::knowledge::ClassifiedRange],
         count: usize,
     ) -> Vec<std::ops::Range<u64>> {
-        let q = self.queue.lock().unwrap();
-        if q.paused || q.stopped {
-            return vec![];
-        }
-        let priority = q
-            .priority
-            .filter(|p| q.pending.contains(p) && q.priority_streak < 8);
+        // Prefetch is advisory. Bound the lookahead and release the queue
+        // before checking instruction coverage or planning decode windows.
+        let candidates: Vec<_> = {
+            let q = self.queue.lock().unwrap();
+            if q.paused || q.stopped {
+                return vec![];
+            }
+            let priority = q
+                .priority
+                .filter(|p| q.pending.contains(p) && q.priority_streak < 8);
+            priority
+                .into_iter()
+                .chain(q.pending.iter().copied())
+                .take(count.saturating_mul(16))
+                .map(|address| (address, q.recrawl.contains(&address)))
+                .collect()
+        };
         let mut claimed = std::collections::BTreeSet::new();
         let mut crawled = std::collections::BTreeSet::new();
         let mut jobs = Vec::new();
-        for function in priority.into_iter().chain(q.pending.iter().copied()) {
+        for (function, recrawl) in candidates {
             if jobs.len() >= count {
                 break;
             }
@@ -198,8 +255,7 @@ impl BackgroundAnalysis {
             let skipped = if seed {
                 super::start_excluded(function, ranges) || !super::undecoded_seed(program, function)
             } else {
-                !q.recrawl.contains(&function)
-                    && automatic_target(program, function, ranges).is_err()
+                !recrawl && automatic_target(program, function, ranges).is_err()
             };
             if skipped {
                 continue;
@@ -209,13 +265,37 @@ impl BackgroundAnalysis {
                 ranges,
                 function,
                 seed,
-                |start| q.pending.contains(&start) && claimed.insert(start),
-                |end| !q.crawled.contains(&end) && crawled.insert(end),
+                |start| {
+                    self.queue.lock().unwrap().pending.contains(&start) && claimed.insert(start)
+                },
+                |end| !self.queue.lock().unwrap().crawled.contains(&end) && crawled.insert(end),
             );
             jobs.push(job);
         }
         jobs
     }
+    fn install_initial(&self, initial: InitialQueue, ranges: &[ClassifiedRange]) {
+        let mut q = self.queue.lock().unwrap();
+        if q.initialized {
+            return;
+        }
+        q.total = initial.all.len();
+        // An annotation edit may arrive while coverage is being checked.
+        // Never publish exclusions computed for the superseded ranges.
+        let mut pending = if q.ranges == ranges {
+            q.excluded = initial.excluded;
+            q.attempted = initial.attempted;
+            initial.eligible
+        } else {
+            initial.all
+        };
+        for address in std::mem::take(&mut q.pending) {
+            pending.insert(address);
+        }
+        q.pending = pending;
+        q.initialized = true;
+    }
+
     /// The next job, and whether it is the prioritized one.
     fn take(&self) -> Option<(u64, bool)> {
         let mut q = self.queue.lock().unwrap();
@@ -250,46 +330,8 @@ impl BackgroundAnalysis {
         created: &std::collections::BTreeSet<u64>,
     ) -> Result<Batch, String> {
         self.reconcile_assertions(ranges);
-        {
-            let mut q = self.queue.lock().unwrap();
-            if !q.initialized {
-                q.pending = baseline
-                    .functions
-                    .iter()
-                    .filter(|f| !super::function_complete(baseline, f))
-                    .map(|f| f.start)
-                    .chain(
-                        baseline
-                            .seeds
-                            .keys()
-                            .copied()
-                            .filter(|seed| super::undecoded_seed(baseline, *seed)),
-                    )
-                    .collect();
-                q.total = q.pending.len();
-                let excluded = baseline
-                    .functions
-                    .iter()
-                    // `pending` holds the incomplete ones, so only a start
-                    // declared not code excludes one (`automatic_target`,
-                    // without looking each function up again).
-                    .filter(|f| {
-                        q.pending.contains(&f.start) && super::start_excluded(f.start, ranges)
-                    })
-                    .map(|f| f.start)
-                    .chain(baseline.seeds.keys().copied().filter(|seed| {
-                        q.pending.contains(seed)
-                            && !q.excluded.contains(seed)
-                            && super::start_excluded(*seed, ranges)
-                    }))
-                    .collect::<Vec<_>>();
-                for address in excluded {
-                    q.pending.remove(&address);
-                    q.attempted.insert(address);
-                    q.excluded.insert(address);
-                }
-                q.initialized = true;
-            }
+        if !self.queue.lock().unwrap().initialized {
+            self.install_initial(InitialQueue::new(baseline, ranges), ranges);
         }
         let batch_started = Instant::now();
         let mut program = baseline.clone();
@@ -324,26 +366,25 @@ impl BackgroundAnalysis {
             }
             q.unseeded = false;
         }
+        let memory = kirin_kuna::memory_now();
         {
             let mut q = self.queue.lock().unwrap();
-            if !q.pending.is_empty() && !q.paused {
-                let memory = kirin_kuna::memory_now();
-                if over_allowance(allowance(), memory, q.resumed) {
-                    q.paused = true;
-                    q.budget_pause = true;
-                    let gib = |bytes: Option<u64>| {
-                        bytes.map_or("?".into(), |bytes| {
-                            format!("{:.1}", bytes as f64 / (1u64 << 30) as f64)
-                        })
-                    };
-                    notes.push(format!(
-                        "Automatic analysis paused to keep memory free: Kirin holds {} GiB and \
+            if !q.pending.is_empty() && !q.paused && over_allowance(allowance(), memory, q.resumed)
+            {
+                q.paused = true;
+                q.budget_pause = true;
+                let gib = |bytes: Option<u64>| {
+                    bytes.map_or("?".into(), |bytes| {
+                        format!("{:.1}", bytes as f64 / (1u64 << 30) as f64)
+                    })
+                };
+                notes.push(format!(
+                    "Automatic analysis paused to keep memory free: Kirin holds {} GiB and \
                          {} GiB of memory is available. Resume from the status bar to go on, \
                          or change Analysis memory in Preferences → Analysis.",
-                        gib(memory.resident),
-                        gib(memory.available)
-                    ));
-                }
+                    gib(memory.resident),
+                    gib(memory.available)
+                ));
             }
         }
         let mut session = self.session.lock().unwrap();
@@ -459,6 +500,12 @@ impl BackgroundAnalysis {
             } else {
                 session.decode_functions(&mut program, function..end, &self.cancel)
             };
+            if let Err(kirin_kuna::Error::Io(error)) = &result
+                && error.kind() == std::io::ErrorKind::OutOfMemory
+            {
+                self.pause_for_allocation(&attempted, &group);
+                return Err(format!("Automatic analysis paused: {error}"));
+            }
             let successful = result.is_ok();
             // A crawl that ran out of budget leaves the rest of its gap: the
             // function before the stop is decoded again, crawling on from
@@ -569,9 +616,10 @@ impl BackgroundAnalysis {
             // Once known functions are decoded and their extents settled, code
             // pointers in data name functions no call reaches.
             if finished && let Some(session) = session.as_ref() {
+                let candidates = super::pointer_seeds(&program);
                 let seeds: Vec<_> = {
                     let mut q = self.queue.lock().unwrap();
-                    super::pointer_seeds(&program)
+                    candidates
                         .into_iter()
                         .filter(|seed| q.seeded.insert(*seed))
                         .collect()
@@ -635,8 +683,12 @@ pub fn checkpoint(
 ) -> Result<(), String> {
     let entry = crate::open::cached_entry(&program.image)
         .unwrap_or_else(|| program.functions.first().map_or(0, |f| f.start));
+    // This checkpoint already owns a snapshot; remove backing here so the
+    // cache writer can serialize it without cloning the inventory again.
+    let mut program = program.clone();
+    program.memory.clear();
     crate::open::save_cache(&crate::open::OpenedProgram {
-        program: program.clone(),
+        program,
         source,
         entry,
         engine_version: kirin_kuna::TESTED_VERSION.into(),
@@ -769,6 +821,88 @@ fn over_allowance(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn initial_queue_preserves_navigation_and_pause_during_preparation() {
+        let analysis = BackgroundAnalysis::default();
+        let mut program = kirin_domain::program::sample();
+        program.instructions.clear();
+        let initial = InitialQueue::new(&program, &[]);
+        let priority = *initial.all.last().unwrap();
+        analysis.retry(priority);
+        analysis.toggle_pause();
+        analysis.install_initial(initial, &[]);
+        assert!(analysis.take().is_none());
+        analysis.toggle_pause();
+        assert_eq!(analysis.take(), Some((priority, true)));
+    }
+
+    #[test]
+    fn initial_queue_does_not_install_superseded_exclusions() {
+        let analysis = BackgroundAnalysis::default();
+        let mut program = kirin_domain::program::sample();
+        program.instructions.clear();
+        let ranges = [ClassifiedRange {
+            range: 0..u64::MAX,
+            classification: crate::knowledge::Classification::Undefined,
+        }];
+        analysis.reconcile_assertions(&ranges);
+        let initial = InitialQueue::new(&program, &ranges);
+        assert!(!initial.excluded.is_empty());
+        let first = *initial.all.first().unwrap();
+        analysis.reconcile_assertions(&[]);
+        analysis.install_initial(initial, &ranges);
+        assert_eq!(analysis.progress().completed, 0);
+        assert_eq!(analysis.take(), Some((first, false)));
+    }
+
+    #[test]
+    fn prefetch_does_not_consume_jobs_and_obeys_pause() {
+        let analysis = BackgroundAnalysis::default();
+        let mut program = kirin_domain::program::sample();
+        program.instructions.clear();
+        analysis.install_initial(InitialQueue::new(&program, &[]), &[]);
+        let priority = *analysis.queue.lock().unwrap().pending.last().unwrap();
+        analysis.prioritize(Some(priority));
+        let jobs = analysis.upcoming(&program, &[], 1);
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].start, priority);
+        assert_eq!(analysis.progress().completed, 0);
+        analysis.toggle_pause();
+        assert!(analysis.upcoming(&program, &[], 32).is_empty());
+        analysis.toggle_pause();
+        assert_eq!(analysis.take(), Some((priority, true)));
+    }
+
+    #[test]
+    fn allocation_pause_requeues_the_unpublished_batch_without_failed_functions() {
+        let analysis = BackgroundAnalysis::default();
+        {
+            let mut queue = analysis.queue.lock().unwrap();
+            queue.initialized = true;
+            queue.total = 3;
+            queue.pending.insert(30);
+            queue.attempted.extend([10, 20]);
+            queue.failed.insert(10);
+            queue.in_flight.insert(20);
+        }
+        analysis.pause_for_allocation(&[10], &[20]);
+        let progress = analysis.progress();
+        assert!(progress.paused && progress.budget_paused);
+        assert!(!progress.stopped);
+        assert_eq!(progress.completed, 0);
+        assert_eq!(progress.failed, 0);
+        assert!(!analysis.idle());
+        assert!(analysis.take().is_none());
+        {
+            let queue = analysis.queue.lock().unwrap();
+            assert_eq!(queue.pending, BTreeSet::from([10, 20, 30]));
+            assert!(queue.in_flight.is_empty());
+        }
+        analysis.toggle_pause();
+        assert!(!analysis.progress().paused);
+        assert_eq!(analysis.take(), Some((10, false)));
+    }
+
     #[test]
     fn memory_allowance_pauses_before_the_machine_runs_short() {
         const GIB: u64 = 1 << 30;

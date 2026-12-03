@@ -370,6 +370,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if crate::project_cleanup::quitting(cx) {
+            return;
+        }
         if matches!(
             id,
             "kirin.quit" | "kirin.reset-layout" | "kirin.restore-layout"

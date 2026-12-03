@@ -249,10 +249,13 @@ pub fn apply(targets: Vec<Target>, choice: Choice, cx: &mut App) {
             program.analysis = Some(options);
             program.revision += 1;
             // A reopened project finds the cache with the options it records.
-            let _ =
-                kirin_application::decode::background::checkpoint(&program, source, notes.clone());
+            let _ = kirin_application::decode::background::checkpoint(
+                &program,
+                source,
+                notes.as_ref().clone(),
+            );
             kirin_application::program_view::ProgramView::new(program)
-                .map(|view| (view, notes))
+                .map(|view| (view, notes.as_ref().clone()))
                 .map_err(str::to_owned)
         });
         let (image, choice) = (target.image.clone(), choice.clone());

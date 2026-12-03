@@ -3781,6 +3781,7 @@ dependencies = [
  "log",
  "lsp-types",
  "mimalloc",
+ "ropey",
  "serde",
  "serde_json",
 ]

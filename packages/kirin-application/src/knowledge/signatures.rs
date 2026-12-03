@@ -13,6 +13,25 @@ use serde::{Deserialize, Serialize};
 const LOCAL_PREFIX: &str = "annotation.local-type.";
 const SIGNATURE: &str = "annotation.signature";
 
+/// Cancellable preparation of saved prototypes for listing headings.
+#[derive(Clone, Default)]
+pub struct DeclarationRequest {
+    cancellation: kirin_kuna::Cancellation,
+}
+impl DeclarationRequest {
+    pub fn cancel(&self) {
+        self.cancellation.cancel();
+    }
+    /// Run on a worker. `None` means the request was cancelled.
+    pub fn run(
+        &self,
+        knowledge: &Knowledge,
+        program: &Program,
+    ) -> Option<std::collections::BTreeMap<u64, String>> {
+        knowledge.signature_declarations(program, &self.cancellation)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LocalType {
     version: u32,
@@ -35,6 +54,38 @@ pub struct DeclarationParts<'a> {
 }
 
 impl Knowledge {
+    /// Saved prototypes spelled for listing headings. Run on a worker: types
+    /// and signatures may be large. `None` means the request was cancelled.
+    fn signature_declarations(
+        &self,
+        program: &Program,
+        cancellation: &kirin_kuna::Cancellation,
+    ) -> Option<std::collections::BTreeMap<u64, String>> {
+        if cancellation.is_cancelled() {
+            return None;
+        }
+        let types = self.types(program);
+        let mut declarations = std::collections::BTreeMap::new();
+        for (start, signature) in self.signatures(program) {
+            if cancellation.is_cancelled() {
+                return None;
+            }
+            let name = program
+                .functions
+                .starting_at(start)
+                .map_or_else(|| format!("sub_{start:x}"), |f| f.name.clone());
+            declarations.insert(
+                start,
+                types.declare(
+                    &TypeExpr::Function(Box::new(signature)),
+                    &name,
+                    kirin_domain::types::Spelling::C,
+                ),
+            );
+        }
+        (!cancellation.is_cancelled()).then_some(declarations)
+    }
+
     /// The saved signature of the function at `function`.
     pub fn signature(&self, function: &Location) -> Option<Signature> {
         let key = AssertionKey {
@@ -368,4 +419,38 @@ pub fn named_types(ty: &TypeExpr) -> Vec<kirin_domain::types::TypeId> {
     let mut ids = Vec::new();
     collect(ty, &mut ids);
     ids
+}
+
+#[cfg(test)]
+mod declaration_tests {
+    use super::*;
+
+    #[test]
+    fn declarations_follow_saved_signatures_and_cancellation() {
+        let program = kirin_domain::program::sample();
+        let path = std::env::temp_dir().join(format!(
+            "kirin-declarations-{}.kirin",
+            crate::scratch::unique()
+        ));
+        let knowledge = Knowledge::load_at(&program, None, path.clone()).unwrap();
+        let signature = Signature {
+            ret: TypeExpr::Void,
+            params: vec![],
+            variadic: false,
+        };
+        let saved = knowledge
+            .edit_signature(knowledge.revision(), &program, 0x1000, Some(&signature))
+            .unwrap();
+        let request = DeclarationRequest::default();
+        let declarations = request.run(&saved, &program).unwrap();
+        assert_eq!(declarations.len(), 1);
+        assert_eq!(declarations[&0x1000], "void main(void)");
+        let cleared = saved
+            .edit_signature(saved.revision(), &program, 0x1000, None)
+            .unwrap();
+        assert!(request.run(&cleared, &program).unwrap().is_empty());
+        request.cancel();
+        assert!(request.run(&saved, &program).is_none());
+        let _ = std::fs::remove_file(path);
+    }
 }

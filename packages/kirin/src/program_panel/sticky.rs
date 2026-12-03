@@ -14,12 +14,14 @@ pub(super) struct Heading {
     pub program: Arc<Program>,
     pub listing: Arc<Listing>,
     pub render: RenderRow,
+    pub scroll: UniformListScrollHandle,
+    pub origin: u64,
 }
 
 impl UniformListDecoration for Heading {
     fn compute(
         &self,
-        _visible: Range<usize>,
+        visible: Range<usize>,
         bounds: Bounds<Pixels>,
         scroll_offset: Point<Pixels>,
         item_height: Pixels,
@@ -31,10 +33,13 @@ impl UniformListDecoration for Heading {
         // where the list places row 0 (horizontal scroll included).
         let height = f64::from(f32::from(item_height));
         let scroll_top = -f64::from(f32::from(scroll_offset.y));
-        let pinned = (scroll_top > 0. && height > 0.)
+        let pinned = ((self.origin > 0 || scroll_top > 0.) && height > 0.)
             .then(|| {
-                let top = (scroll_top / height).floor() as u64;
-                kirin_application::sticky::heading(&self.program, &self.listing, top)
+                kirin_application::sticky::heading(
+                    &self.program,
+                    &self.listing,
+                    self.origin + visible.start as u64,
+                )
             })
             .flatten();
         let Some((heading, end)) = pinned else {
@@ -42,27 +47,81 @@ impl UniformListDecoration for Heading {
         };
         // Pinned to the viewport top, pushed up as the section's last row
         // scrolls past it, like CSS `position: sticky`.
-        let y = scroll_top + (end as f64 * height - scroll_top - height).min(0.);
+        let push =
+            ((i128::from(end) - i128::from(self.origin)) as f64 * height - scroll_top - height)
+                .min(0.);
         let width = bounds.size.width + scroll_offset.x.abs();
-        div()
-            .child(
-                div()
-                    .id("sticky-function-heading")
-                    .absolute()
-                    .top(px(y as f32))
-                    .left_0()
-                    .w(width)
-                    .h(item_height)
-                    // Clicks belong to the heading, not the row beneath it;
-                    // the wheel still scrolls the list.
-                    .block_mouse_except_scroll()
-                    .child((self.render)(
-                        heading as usize,
-                        &Default::default(),
-                        true,
-                        cx,
-                    )),
-            )
-            .into_any_element()
+        // Lay out at a small offset from the viewport. Adding a multi-million
+        // pixel top in Taffy and subtracting the scroll loses pixel precision.
+        let viewport = self.scroll.0.borrow().base_handle.bounds();
+        Pinned {
+            origin: point(
+                viewport.origin.x + scroll_offset.x,
+                viewport.origin.y + px(push as f32),
+            ),
+            child: div()
+                .id("sticky-function-heading")
+                .w(width)
+                .h(item_height)
+                // Clicks belong to the heading, not the row beneath it;
+                // the wheel still scrolls the list.
+                .block_mouse_except_scroll()
+                .child((self.render)(
+                    heading as usize,
+                    &Default::default(),
+                    true,
+                    cx,
+                ))
+                .into_any_element(),
+        }
+        .into_any_element()
+    }
+}
+
+struct Pinned {
+    origin: Point<Pixels>,
+    child: AnyElement,
+}
+
+impl Element for Pinned {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        (self.child.request_layout(window, cx), ())
+    }
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.prepaint_at(self.origin, window, cx);
+    }
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.paint(window, cx);
     }
 }

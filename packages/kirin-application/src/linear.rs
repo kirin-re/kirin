@@ -1,4 +1,6 @@
 //! Estimates linear listing row counts and text extents without materializing sparse ranges.
+pub mod scroll;
+
 use crate::knowledge::{Knowledge, Property, annotation_preview};
 use kirin_domain::program::{Listing, ListingKind, Program};
 
@@ -6,6 +8,7 @@ use kirin_domain::program::{Listing, ListingKind, Program};
 pub struct WidthHint {
     pub text_columns: usize,
     pub raw_rows: bool,
+    pub wide_addresses: bool,
 }
 pub(crate) fn columns(text: &str) -> usize {
     // Reserve two cells for non-ASCII glyphs, including wide CJK/emoji labels.
@@ -13,23 +16,65 @@ pub(crate) fn columns(text: &str) -> usize {
         .map(|ch| if ch.is_ascii() { 1 } else { 2 })
         .sum()
 }
+/// Cancellable listing-width estimation. Run on a worker.
+#[derive(Clone, Default)]
+pub struct WidthRequest {
+    cancellation: kirin_kuna::Cancellation,
+}
+impl WidthRequest {
+    pub fn cancel(&self) {
+        self.cancellation.cancel();
+    }
+    pub fn run(
+        &self,
+        program: &Program,
+        listing: &Listing,
+        knowledge: Option<&Knowledge>,
+        comments: bool,
+    ) -> Option<WidthHint> {
+        let hint = estimate_width(program, listing, knowledge, comments, &self.cancellation);
+        (!self.cancellation.is_cancelled()).then_some(hint)
+    }
+}
 pub fn width_hint(
     program: &Program,
     listing: &Listing,
     knowledge: Option<&Knowledge>,
     comments: bool,
 ) -> WidthHint {
+    WidthRequest::default()
+        .run(program, listing, knowledge, comments)
+        .unwrap()
+}
+
+fn estimate_width(
+    program: &Program,
+    listing: &Listing,
+    knowledge: Option<&Knowledge>,
+    comments: bool,
+    cancellation: &kirin_kuna::Cancellation,
+) -> WidthHint {
     let mut symbol = program
         .functions
         .iter()
+        .take_while(|_| !cancellation.is_cancelled())
         .map(|f| columns(&f.name))
-        .chain(program.data.iter().map(|d| columns(&d.label)))
+        .chain(
+            program
+                .data
+                .iter()
+                .take_while(|_| !cancellation.is_cancelled())
+                .map(|d| columns(&d.label)),
+        )
         .max()
         .unwrap_or(0);
     let mut user_label = 0;
     let mut comment = 0;
     if let Some(knowledge) = knowledge {
-        for (_, property, text) in knowledge.annotations(program) {
+        for (_, property, text) in knowledge
+            .annotations(program)
+            .take_while(|_| !cancellation.is_cancelled())
+        {
             match property {
                 Property::Name => {
                     user_label = user_label.max(columns(text) + 2);
@@ -45,6 +90,7 @@ pub fn width_hint(
     let code = program
         .instructions
         .iter()
+        .take_while(|_| !cancellation.is_cancelled())
         .map(|i| {
             let operand = columns(&i.operands);
             i.mnemonic.chars().count().max(10)
@@ -60,6 +106,7 @@ pub fn width_hint(
     let data = program
         .data
         .iter()
+        .take_while(|_| !cancellation.is_cancelled())
         .map(|d| {
             symbol
                 + 2
@@ -78,6 +125,7 @@ pub fn width_hint(
     let references = program
         .instructions
         .iter()
+        .take_while(|_| !cancellation.is_cancelled())
         .map(|i| usize::from(i.target.is_some()) + i.memory_references.len())
         .sum::<usize>();
     let xrefs = if references > 0 {
@@ -86,9 +134,15 @@ pub fn width_hint(
         0
     };
     WidthHint {
+        wide_addresses: program
+            .regions
+            .iter()
+            .take_while(|_| !cancellation.is_cancelled())
+            .any(|r| r.end().unwrap_or(r.start) > u32::MAX as u64),
         text_columns: code.max(data).max(symbol + 1) + user_label + comment + xrefs + 6,
         raw_rows: listing
             .runs()
+            .take_while(|_| !cancellation.is_cancelled())
             .any(|(_, _, kind)| matches!(kind, ListingKind::Undefined | ListingKind::Unmapped)),
     }
 }
@@ -276,6 +330,28 @@ pub fn selection_parts(
 #[cfg(test)]
 mod tests {
     use super::{columns, width_hint};
+    #[test]
+    fn cancelled_width_requests_publish_no_partial_estimate() {
+        let program = kirin_domain::program::sample();
+        let listing = program.listing().unwrap();
+        let expected = width_hint(&program, &listing, None, true);
+        let request = super::WidthRequest::default();
+        let actual = request.run(&program, &listing, None, true).unwrap();
+        assert_eq!(actual.text_columns, expected.text_columns);
+        assert_eq!(actual.raw_rows, expected.raw_rows);
+        assert!(!actual.wide_addresses);
+        let mut high = program.clone();
+        high.regions[0].start = u32::MAX as u64;
+        assert!(
+            request
+                .run(&high, &listing, None, true)
+                .unwrap()
+                .wide_addresses
+        );
+        request.clone().cancel();
+        assert!(request.run(&program, &listing, None, true).is_none());
+    }
+
     #[test]
     fn function_comments_stay_on_headings_and_copy_with_the_function() {
         use super::*;

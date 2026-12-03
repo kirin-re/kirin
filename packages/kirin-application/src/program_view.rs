@@ -25,14 +25,16 @@ type Walk = (Jump, u64, Option<u64>);
 #[derive(Clone)]
 pub struct ProgramView {
     pub program: Arc<Program>,
+    /// Address-column geometry prepared with the immutable snapshot.
+    pub address_digits: usize,
     pub references: Arc<crate::references::Index>,
     pub listing: Arc<Listing>,
     pub overview: Arc<crate::minimap::Overview>,
     pub navigation: Navigation,
     /// Starts of the padding runs the user expanded; view state only.
-    pub expanded_padding: std::collections::BTreeSet<u64>,
+    pub expanded_padding: Arc<std::collections::BTreeSet<u64>>,
     /// Starts of the arrays the user collapsed; view state only.
-    pub collapsed_arrays: std::collections::BTreeSet<u64>,
+    pub collapsed_arrays: Arc<std::collections::BTreeSet<u64>>,
     /// Destinations of jumps that walk a run of code, by jump and address.
     /// Menus ask for them each time they draw, and a large program's run
     /// can hold most of its instructions. Shared with clones, which hold
@@ -44,6 +46,8 @@ const PARALLEL_SNAPSHOT: usize = 50_000;
 
 impl ProgramView {
     pub fn new(program: Program) -> Result<Self, &'static str> {
+        program.functions.prepare_index();
+        program.instructions.prepare_coverage();
         // The references index reads only the program: on a large one it
         // builds beside the listing.
         let (listing, references) = std::thread::scope(|scope| {
@@ -64,7 +68,17 @@ impl ProgramView {
             .address();
         let navigation = Navigation::new(program.location(first));
         let overview = Arc::new(crate::minimap::Overview::new(&listing, &program.regions));
+        let address_digits = if program
+            .regions
+            .iter()
+            .any(|region| region.end().unwrap_or(region.start) > u32::MAX as u64)
+        {
+            16
+        } else {
+            8
+        };
         Ok(Self {
+            address_digits,
             references,
             overview,
             program: Arc::new(program),
@@ -85,9 +99,9 @@ impl ProgramView {
             return false;
         }
         if expand {
-            self.collapsed_arrays.remove(&range.start);
+            Arc::make_mut(&mut self.collapsed_arrays).remove(&range.start);
         } else {
-            self.collapsed_arrays.insert(range.start);
+            Arc::make_mut(&mut self.collapsed_arrays).insert(range.start);
         }
         self.overview = Arc::new(crate::minimap::Overview::new(
             &self.listing,
@@ -105,15 +119,47 @@ impl ProgramView {
             return false;
         }
         if expand {
-            self.expanded_padding.insert(range.start);
+            Arc::make_mut(&mut self.expanded_padding).insert(range.start);
         } else {
-            self.expanded_padding.remove(&range.start);
+            Arc::make_mut(&mut self.expanded_padding).remove(&range.start);
         }
         self.overview = Arc::new(crate::minimap::Overview::new(
             &self.listing,
             &self.program.regions,
         ));
         true
+    }
+    /// Apply coalesced expansion choices on a worker, rebuilding offsets and
+    /// the overview once. The boolean key is true for arrays, false for padding.
+    pub fn set_expansions(&mut self, choices: &std::collections::BTreeMap<(bool, u64), bool>) {
+        for (&(array, address), &expand) in choices {
+            let item = if array {
+                self.listing.array_at(address)
+            } else {
+                self.listing.padding_at(address)
+            };
+            let Some((range, _)) = item.filter(|(range, _)| range.start == address) else {
+                continue;
+            };
+            let choices = if array {
+                Arc::make_mut(&mut self.collapsed_arrays)
+            } else {
+                Arc::make_mut(&mut self.expanded_padding)
+            };
+            if expand != array {
+                choices.insert(range.start);
+            } else {
+                choices.remove(&range.start);
+            }
+        }
+        if Arc::make_mut(&mut self.listing)
+            .restore_expansion(&self.expanded_padding, &self.collapsed_arrays)
+        {
+            self.overview = Arc::new(crate::minimap::Overview::new(
+                &self.listing,
+                &self.program.regions,
+            ));
+        }
     }
     /// Carry expanded padding and collapsed arrays over from the view this
     /// one replaces; items that no longer exist are dropped.
@@ -122,16 +168,31 @@ impl ProgramView {
             return;
         }
         let listing = Arc::make_mut(&mut self.listing);
-        for start in &previous.expanded_padding {
-            if listing.set_padding_expanded(*start, true) {
-                self.expanded_padding.insert(*start);
-            }
-        }
-        for start in &previous.collapsed_arrays {
-            if listing.set_array_expanded(*start, false) {
-                self.collapsed_arrays.insert(*start);
-            }
-        }
+        listing.restore_expansion(&previous.expanded_padding, &previous.collapsed_arrays);
+        self.expanded_padding = Arc::new(
+            previous
+                .expanded_padding
+                .iter()
+                .copied()
+                .filter(|start| {
+                    listing
+                        .padding_at(*start)
+                        .is_some_and(|(range, expanded)| range.start == *start && expanded)
+                })
+                .collect(),
+        );
+        self.collapsed_arrays = Arc::new(
+            previous
+                .collapsed_arrays
+                .iter()
+                .copied()
+                .filter(|start| {
+                    listing
+                        .array_at(*start)
+                        .is_some_and(|(range, expanded)| range.start == *start && !expanded)
+                })
+                .collect(),
+        );
         self.overview = Arc::new(crate::minimap::Overview::new(
             &self.listing,
             &self.program.regions,
@@ -367,6 +428,70 @@ impl ProgramView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn expansion_restore_preserves_choices_and_drops_reclassified_items() {
+        use kirin_domain::{
+            data::{DataType, Scalar},
+            program::{DefinedData, MemoryBlock},
+        };
+        let mut program = kirin_domain::program::sample();
+        program.instructions.clear();
+        program.functions.clear();
+        program.data.clear();
+        program.memory = vec![MemoryBlock {
+            start: 0x1000,
+            length: 0x80,
+            file_offset: 0,
+            source: None,
+            bytes: vec![0; 0x80].into(),
+        }];
+        program.data.push(DefinedData {
+            address: 0x1040,
+            bytes: vec![7; 32],
+            label: "table".into(),
+            display: String::new(),
+            kind: DataType::Array {
+                element: Scalar::Unsigned(1),
+                count: 32,
+            },
+        });
+        let mut previous = ProgramView::new(program.clone()).unwrap();
+        assert!(previous.set_padding_expanded(0x1000, true));
+        assert!(previous.set_array_expanded(0x1040, false));
+        let untouched = ProgramView::new(program.clone()).unwrap();
+        let mut batch = untouched.clone();
+        batch.set_expansions(
+            &[
+                ((false, 0x1000), true),
+                ((true, 0x1040), false),
+                ((true, u64::MAX), false),
+            ]
+            .into_iter()
+            .collect(),
+        );
+        assert_eq!(batch.listing.len(), previous.listing.len());
+        assert_eq!(batch.expanded_padding, previous.expanded_padding);
+        assert_eq!(batch.collapsed_arrays, previous.collapsed_arrays);
+        assert!(untouched.expanded_padding.is_empty());
+        assert!(untouched.collapsed_arrays.is_empty());
+        assert!(!untouched.listing.padding_at(0x1000).unwrap().1);
+        assert!(untouched.listing.array_at(0x1040).unwrap().1);
+        let mut replacement = ProgramView::new(program.clone()).unwrap();
+        replacement.keep_padding(&previous);
+        assert_eq!(replacement.expanded_padding, previous.expanded_padding);
+        assert_eq!(replacement.collapsed_arrays, previous.collapsed_arrays);
+        assert_eq!(replacement.listing.len(), previous.listing.len());
+        // Reapplying to an already-shaped listing must retain the choices.
+        replacement.keep_padding(&previous);
+        assert_eq!(replacement.expanded_padding, previous.expanded_padding);
+        assert_eq!(replacement.collapsed_arrays, previous.collapsed_arrays);
+        program.data.clear();
+        program.memory.clear();
+        let mut reclassified = ProgramView::new(program).unwrap();
+        reclassified.keep_padding(&previous);
+        assert!(reclassified.expanded_padding.is_empty());
+        assert!(reclassified.collapsed_arrays.is_empty());
+    }
     #[test]
     fn disjoint_selection_roundtrips_and_rejects_invalid_ranges_atomically() {
         let mut view = ProgramView::new(kirin_domain::program::sample()).unwrap();

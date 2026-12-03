@@ -15,6 +15,7 @@ use kirin_application::keybindings::COMMAND_KEY;
 use kirin_application::{context::BoundContext, decompile::DecompileRequest, navigation::Binding};
 use kirin_domain::decompiler::DecompilerOutput;
 mod editing;
+mod editor_document;
 mod identifier_menu;
 mod output_language;
 mod reference_navigation;
@@ -79,6 +80,7 @@ pub struct DecompilerPanel {
     /// width, so the prediction drifts; the next layout corrects it.
     zoom_anchor_x: Option<(Pixels, f32)>,
     semantic_spans: Vec<semantic_style::Span>,
+    accepted_document: editor_document::Accepted,
     reference_navigation: reference_navigation::State,
     fields: Vec<kirin_application::decompile::fields::LocalField>,
     edit_state: Option<editing::EditState>,
@@ -88,6 +90,9 @@ pub struct DecompilerPanel {
     state: BoundContext,
     editor: Entity<EditorState>,
     decorations: TextDecorationCollection,
+    semantic_decorations: TextDecorationCollection,
+    semantic_cache: semantic_style::Cache,
+    last_decorations: Option<Vec<TextDecoration>>,
     result: Option<DecompilerOutput>,
     baseline: Option<DecompilerOutput>,
     annotation_revision: Option<u64>,
@@ -98,6 +103,8 @@ pub struct DecompilerPanel {
     generation: u64,
     valid: bool,
     status: Option<Status>,
+    /// Whether the selected bytes were undefined, by location and revisions.
+    unclassified: Option<(kirin_domain::Location, u64, u64, bool)>,
     warnings_open: bool,
     synced_selection: Option<(u64, kirin_domain::Selection, Option<u64>)>,
     last_text_selection: std::ops::Range<usize>,
@@ -111,6 +118,15 @@ pub struct DecompilerPanel {
     preview: Option<std::ops::Range<u64>>,
 }
 impl DecompilerPanel {
+    fn remember_editor_text(&mut self, cx: &App) {
+        self.accepted_document.record(self.editor.read(cx).text());
+    }
+
+    fn invalidate_decorations(&mut self) {
+        self.semantic_cache.invalidate();
+        self.last_decorations = None;
+    }
+
     pub fn tab_label(&self) -> String {
         match &self.result {
             Some(result) => format!("Decompiler: {}", result.name),
@@ -130,7 +146,8 @@ impl DecompilerPanel {
             window,
             |this, editor, event: &gpui_kit::component::input::InputEvent, window, cx| {
                 if matches!(event, gpui_kit::component::input::InputEvent::Change) {
-                    let text = editor.read(cx).value().to_string();
+                    this.invalidate_decorations();
+                    let text = editor.read(cx).text().to_string();
                     let selection = editor.read(cx).selected_range();
                     let within_draft = this.edit_state.as_ref().is_none_or(|edit| {
                         edit.draft.contains_proposed_selection(&text, selection)
@@ -158,19 +175,12 @@ impl DecompilerPanel {
                             editor.set_scroll_offset(offset, cx);
                         });
                     }
+                    this.remember_editor_text(cx);
                 }
             },
         );
         let selections = cx.observe_in(editor, window, |this, editor, window, cx| {
-            let expected = this
-                .edit_state
-                .as_ref()
-                .map(|edit| edit.draft.document())
-                .or_else(|| this.result.as_ref().map(|result| result.code.clone()));
-            if expected
-                .as_deref()
-                .is_some_and(|expected| editor.read(cx).value() != expected)
-            {
+            if !this.accepted_document.matches(editor.read(cx).text()) {
                 return;
             }
             let text_selection = editor.read(cx).selected_range();
@@ -255,7 +265,12 @@ impl DecompilerPanel {
             editor
         });
         let editor_watch = Self::watch_editor(&editor, window, cx);
+        // The toolkit gives the first collection precedence: hover and
+        // selection overrides must win over semantic colors.
         let decorations = editor.update(cx, |state, cx| {
+            state.create_decorations_collection(vec![], cx)
+        });
+        let semantic_decorations = editor.update(cx, |state, cx| {
             state.create_decorations_collection(vec![], cx)
         });
         Self {
@@ -264,6 +279,7 @@ impl DecompilerPanel {
             zoom_scroll: None,
             zoom_anchor_x: None,
             semantic_spans: vec![],
+            accepted_document: Default::default(),
             reference_navigation: reference_navigation::State::default(),
             suggested: Default::default(),
             zoom: 1.,
@@ -280,6 +296,9 @@ impl DecompilerPanel {
             },
             editor,
             decorations,
+            semantic_decorations,
+            semantic_cache: Default::default(),
+            last_decorations: None,
             result: None,
             baseline: None,
             annotation_revision: None,
@@ -292,6 +311,7 @@ impl DecompilerPanel {
             synced_selection: None,
             last_text_selection: 0..0,
             status: Some(Status::NoFunction),
+            unclassified: None,
         }
     }
     pub fn restore(value: &serde_json::Value, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -469,9 +489,31 @@ impl DecompilerPanel {
         });
         // Without a function, what the selection is decides the message,
         // which changes as analysis decodes it.
-        let empty = key
-            .is_none()
-            .then(|| empty_status(context.as_ref(), knowledge.as_ref(), cx));
+        let empty = key.is_none().then(|| {
+            let unclassified = context
+                .as_ref()
+                .zip(knowledge.as_ref())
+                .is_some_and(|(c, k)| {
+                    let location = c.program.location(c.address());
+                    let revision = c.program.revision;
+                    if let Some((old_location, old_revision, old_knowledge, value)) =
+                        &self.unclassified
+                        && *old_location == location
+                        && *old_revision == revision
+                        && *old_knowledge == k.revision()
+                    {
+                        return *value;
+                    }
+                    let value = kirin_application::decompile::manually_unclassified(
+                        &c.program,
+                        k,
+                        c.address(),
+                    );
+                    self.unclassified = Some((location, revision, k.revision(), value));
+                    value
+                });
+            empty_status(context.as_ref(), unclassified, cx)
+        });
         if self.key == key
             && self.annotation_revision == annotation_revision
             && !retry
@@ -526,9 +568,11 @@ impl DecompilerPanel {
             panel_hub::activity(self.id, None, cx);
             self.result = None;
             self.semantic_spans.clear();
+            self.invalidate_decorations();
             self.baseline = None;
             self.editor
                 .update(cx, |editor, cx| editor.set_value("", window, cx));
+            self.remember_editor_text(cx);
             self.status = empty;
             return;
         };
@@ -560,7 +604,7 @@ impl DecompilerPanel {
         self.pending = Some(request.clone());
         let generation = self.generation;
         let work = cx.background_executor().spawn(async move {
-            match preview {
+            let result = match preview {
                 Some(run) => {
                     request.run_preview(&source, &context.program, run, knowledge.as_deref())
                 }
@@ -570,7 +614,11 @@ impl DecompilerPanel {
                     function,
                     knowledge.as_deref(),
                 ),
-            }
+            };
+            result.map(|output| {
+                let spans = semantic_style::spans(&output.display, Some(&context.program));
+                (output, spans)
+            })
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = work.await;
@@ -581,7 +629,7 @@ impl DecompilerPanel {
                 this.pending = None;
                 panel_hub::activity(this.id, None, cx);
                 match result {
-                    Ok(mut result) => {
+                    Ok((mut result, spans)) => {
                         // The program may have moved on while this ran, with
                         // the same inputs; the key holds its revision.
                         if let Some((_, revision, _)) = &this.key {
@@ -624,13 +672,9 @@ impl DecompilerPanel {
                                 editor.set_scroll_offset(offset, cx);
                             }
                         });
-                        this.semantic_spans = semantic_style::spans(
-                            &result,
-                            this.state
-                                .retained
-                                .as_ref()
-                                .map(|context| context.program.as_ref()),
-                        );
+                        this.remember_editor_text(cx);
+                        this.semantic_spans = spans;
+                        this.invalidate_decorations();
                         // A preview's prototype heads no function.
                         if this.preview.is_none() {
                             publish_signature(&result, cx);
@@ -849,8 +893,13 @@ impl Render for DecompilerPanel {
             background_color: Some(cx.theme().selection),
             ..Default::default()
         };
-        let mut decorations =
-            semantic_style::decorations(&self.semantic_spans, self.edit_state.as_ref(), cx);
+        if let Some(decorations) =
+            self.semantic_cache
+                .update(&self.semantic_spans, self.edit_state.as_ref(), cx)
+        {
+            self.semantic_decorations.set(decorations, cx);
+        }
+        let mut decorations = Vec::new();
         decorations.extend(ranges.into_iter().map(|r| TextDecoration::new(r, style)));
         if let Some(edit) = &self.edit_state {
             for range in &edit.occurrences {
@@ -896,7 +945,10 @@ impl Render for DecompilerPanel {
                 },
             ));
         }
-        self.decorations.set(decorations, cx);
+        if self.last_decorations.as_ref() != Some(&decorations) {
+            self.decorations.set(decorations.clone(), cx);
+            self.last_decorations = Some(decorations);
+        }
         let source_available = self.state.retained.as_ref().is_some_and(|context| {
             panel_hub::hub(cx)
                 .read(cx)
@@ -1508,14 +1560,11 @@ impl Render for DecompilerPanel {
 /// Why there is nothing to decompile at the selection.
 fn empty_status(
     context: Option<&kirin_application::context::ProgramContext>,
-    knowledge: Option<&std::sync::Arc<kirin_application::knowledge::Knowledge>>,
+    unclassified: bool,
     cx: &App,
 ) -> Status {
     // Bytes the user undefined are not code, even where a function began
     // before; say so rather than "no function".
-    let unclassified = context.zip(knowledge).is_some_and(|(c, k)| {
-        kirin_application::decompile::manually_unclassified(&c.program, k, c.address())
-    });
     // Code disassembled outside every function: only a function is
     // decompiled.
     let code = context.is_some_and(|c| {

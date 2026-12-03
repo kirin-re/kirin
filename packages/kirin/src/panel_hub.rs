@@ -14,7 +14,13 @@ pub struct PanelHub {
     pub selection_owners: BTreeMap<PanelId, PanelId>,
     pub activity: BTreeMap<u64, String>,
     pub classifications: BTreeMap<String, crate::classification_ui::State>,
-    pub expanded: BTreeMap<String, (kirin_application::program_view::ProgramView, Vec<String>)>,
+    pub expanded: BTreeMap<
+        String,
+        (
+            kirin_application::program_view::ProgramView,
+            std::sync::Arc<Vec<String>>,
+        ),
+    >,
     pub decoding: std::collections::BTreeSet<String>,
     pub analysis: BTreeMap<String, crate::decode_ui::State>,
     pub knowledge: crate::knowledge_ui::Projects,

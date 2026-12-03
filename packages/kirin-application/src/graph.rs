@@ -1,6 +1,9 @@
 //! Control-flow graph layout and node/edge geometry.
 use kirin_domain::program::{Function, Program};
 use std::collections::BTreeMap;
+mod addresses;
+pub mod overview;
+mod spatial;
 
 pub const BLOCK_HEADER_HEIGHT: f32 = 36.;
 pub const INSTRUCTION_HEIGHT: f32 = 24.;
@@ -28,6 +31,28 @@ pub struct InstructionLine {
     pub assembly: crate::assembly::Line,
 }
 impl Node {
+    /// Rows intersecting a vertical viewport in block-local layout coordinates.
+    /// A label belongs to the following instruction and must remain visible
+    /// even when that instruction lies just below the viewport.
+    pub fn visible_lines(&self, top: f32, bottom: f32) -> &[InstructionLine] {
+        if top >= bottom {
+            return &[];
+        }
+        let first = self
+            .lines
+            .partition_point(|line| line.offset + INSTRUCTION_HEIGHT <= top);
+        let end = self.lines.partition_point(|line| {
+            line.offset
+                - if line.label.is_some() {
+                    INSTRUCTION_HEIGHT
+                } else {
+                    0.
+                }
+                < bottom
+        });
+        &self.lines[first..end.max(first)]
+    }
+
     pub fn center(&self) -> [f32; 2] {
         [
             self.origin[0] + self.size[0] / 2.,
@@ -47,6 +72,11 @@ pub struct Graph {
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
     pub size: [f32; 2],
+    pub overview: Vec<overview::Rect>,
+    pub address_digits: usize,
+    addresses: addresses::Addresses,
+    node_index: spatial::Index,
+    edge_index: spatial::Index,
 }
 impl Graph {
     pub fn layout(program: &Program, function: &Function) -> Self {
@@ -180,12 +210,60 @@ impl Graph {
             })
             .collect();
         let (edges, size) = place(function, &indices, &mut nodes);
-        Self { nodes, edges, size }
+        let node_index = spatial::Index::new(
+            nodes
+                .iter()
+                .enumerate()
+                .map(|(id, node)| {
+                    (
+                        id,
+                        spatial::Rect(
+                            node.origin,
+                            [node.origin[0] + node.size[0], node.origin[1] + node.size[1]],
+                        ),
+                    )
+                })
+                .collect(),
+        );
+        let edge_index = spatial::Index::new(
+            edges
+                .iter()
+                .enumerate()
+                .filter_map(|(id, edge)| {
+                    let first = *edge.points.first()?;
+                    let mut low = first;
+                    let mut high = first;
+                    for point in &edge.points {
+                        for axis in 0..2 {
+                            low[axis] = low[axis].min(point[axis]);
+                            high[axis] = high[axis].max(point[axis]);
+                        }
+                    }
+                    Some((id, spatial::Rect(low, high)))
+                })
+                .collect(),
+        );
+        let overview = overview::build(&nodes, size);
+        let addresses = addresses::Addresses::new(nodes.iter().map(|node| (node.start, node.end)));
+        Self {
+            nodes,
+            edges,
+            size,
+            overview,
+            address_digits,
+            addresses,
+            node_index,
+            edge_index,
+        }
+    }
+    pub fn visible_nodes(&self, low: [f32; 2], high: [f32; 2]) -> Vec<usize> {
+        self.node_index.intersecting(spatial::Rect(low, high))
+    }
+    pub fn visible_edges(&self, low: [f32; 2], high: [f32; 2]) -> Vec<usize> {
+        self.edge_index.intersecting(spatial::Rect(low, high))
     }
     pub fn node_at(&self, address: u64) -> Option<&Node> {
-        self.nodes
-            .iter()
-            .find(|n| n.start <= address && address < n.end)
+        self.addresses.at(address).map(|index| &self.nodes[index])
     }
     pub fn fit(&self, viewport: [f32; 2]) -> ([f32; 2], f32) {
         self.fit_within(viewport, [0., 0., viewport[0], viewport[1]])
@@ -345,6 +423,72 @@ fn stacked(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn viewport_rows_keep_partial_instructions_and_labels() {
+        let mut node = Node {
+            start: 0,
+            end: 3,
+            origin: [0.; 2],
+            size: [300., 156.],
+            lines: [36., 84., 108.]
+                .into_iter()
+                .enumerate()
+                .map(|(index, offset)| InstructionLine {
+                    index,
+                    offset,
+                    label: (index == 1).then(|| "label".into()),
+                    assembly: crate::assembly::Line {
+                        text: String::new(),
+                        tokens: vec![],
+                    },
+                })
+                .collect(),
+            function_comment: None,
+        };
+        let indices = |top, bottom| {
+            node.visible_lines(top, bottom)
+                .iter()
+                .map(|l| l.index)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(indices(59., 61.), [0, 1]);
+        assert_eq!(indices(60., 84.), [1]);
+        assert_eq!(indices(107., 109.), [1, 2]);
+        assert!(indices(-100., 36.).is_empty());
+        assert!(indices(132., 200.).is_empty());
+        assert!(indices(100., 100.).is_empty());
+        node.lines.clear();
+        assert!(node.visible_lines(0., 100.).is_empty());
+    }
+
+    #[test]
+    fn very_large_block_materializes_only_viewport_rows() {
+        let node = Node {
+            start: 0,
+            end: 100_000,
+            origin: [0.; 2],
+            size: [300., 2_400_036.],
+            lines: (0..100_000)
+                .map(|index| InstructionLine {
+                    index,
+                    offset: BLOCK_HEADER_HEIGHT + index as f32 * INSTRUCTION_HEIGHT,
+                    label: None,
+                    assembly: crate::assembly::Line {
+                        text: String::new(),
+                        tokens: vec![],
+                    },
+                })
+                .collect(),
+            function_comment: None,
+        };
+        for index in [0, 50_000, 99_900] {
+            let top = node.lines[index].offset;
+            let rows = node.visible_lines(top, top + 600.);
+            assert_eq!(rows.len(), 25);
+            assert_eq!(rows[0].index, index);
+        }
+    }
 
     #[test]
     fn fit_within_centres_the_graph_in_the_area() {

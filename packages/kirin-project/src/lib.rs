@@ -72,6 +72,9 @@ pub struct Project {
     pub images: Vec<ImageIdentity>,
     #[serde(default)]
     pub sources: Vec<SourceFile>,
+    // Store::snapshot orders these by key. Deserialization keeps the same
+    // invariant so rendering can look up annotations without scanning a project.
+    #[serde(deserialize_with = "read_assertions")]
     assertions: Vec<(AssertionKey, Assertion)>,
     undo: Vec<Transaction>,
     redo: Vec<Transaction>,
@@ -97,9 +100,9 @@ impl Project {
     }
     pub fn assertion(&self, key: &AssertionKey) -> Option<&Assertion> {
         self.assertions
-            .iter()
-            .find(|(k, _)| k == key)
-            .map(|(_, v)| v)
+            .binary_search_by(|(candidate, _)| candidate.cmp(key))
+            .ok()
+            .map(|index| &self.assertions[index].1)
     }
     pub fn undo_label(&self) -> Option<&str> {
         self.undo.last().map(|t| t.label.as_str())
@@ -107,6 +110,17 @@ impl Project {
     pub fn redo_label(&self) -> Option<&str> {
         self.redo.last().map(|t| t.label.as_str())
     }
+}
+
+fn read_assertions<'de, D>(
+    deserializer: D,
+) -> std::result::Result<Vec<(AssertionKey, Assertion)>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let mut assertions = Vec::<(AssertionKey, Assertion)>::deserialize(deserializer)?;
+    assertions.sort_by(|(a, _), (b, _)| a.cmp(b));
+    Ok(assertions)
 }
 
 #[cfg(test)]

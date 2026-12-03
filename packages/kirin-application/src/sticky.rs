@@ -25,22 +25,87 @@ pub fn heading(program: &Program, listing: &Listing, top: u64) -> Option<(u64, u
     }
     // The first row starting at or after the section's end. A row that
     // straddles the end still belongs to the section.
-    let mut end = match listing.row_for_address(section_end) {
-        Some(row) if listing.row(row)?.address() >= section_end => row,
-        Some(row) => row + 1,
-        None => listing.len(),
-    };
-    // Headings (a run's, or the next function's) sit above their address's
-    // first row and already belong to what follows.
-    while end > heading + 1 && listing.row(end - 1)?.address() >= section_end {
-        end -= 1;
+    // An end in an unmapped gap has no row_for_address. Search by address
+    // instead of walking back from the bottom of a potentially enormous list.
+    // This also includes the next section's headings at the boundary.
+    let mut end = listing.len();
+    let mut first = heading + 1;
+    while first < end {
+        let middle = first + (end - first) / 2;
+        if listing.row(middle)?.address() < section_end {
+            first = middle + 1;
+        } else {
+            end = middle;
+        }
     }
     (top < end).then_some((heading, end.max(heading + 1)))
+}
+
+/// Preserve a saved top row, except when the final row would be wholly
+/// covered by its sticky heading with no content beneath it.
+pub fn restored_top(program: &Program, listing: &Listing, row: u64) -> u64 {
+    let covered_last = row.checked_add(1) == Some(listing.len())
+        && heading(program, listing, row).is_some_and(|(heading, _)| heading < row);
+    row.saturating_sub(u64::from(covered_last))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restoring_a_final_collapsed_row_leaves_it_below_its_heading() {
+        use kirin_domain::program::{MemoryBlock, Region};
+        let mut program = kirin_domain::program::sample();
+        program.functions.clear();
+        program.instructions.clear();
+        program.data.clear();
+        program.regions = vec![Region {
+            name: "padding".into(),
+            start: 0x200_0000_0000,
+            length: 1 << 20,
+            readable: true,
+            writable: false,
+            executable: false,
+        }];
+        program.memory = vec![MemoryBlock {
+            start: program.regions[0].start,
+            length: 1 << 20,
+            file_offset: 0,
+            source: None,
+            bytes: Default::default(),
+        }];
+        let listing = program.listing().unwrap();
+        let last = listing.len() - 1;
+        assert!(heading(&program, &listing, last).is_some());
+        assert_eq!(restored_top(&program, &listing, last), last - 1);
+        assert_eq!(restored_top(&program, &listing, 0), 0);
+        assert_eq!(restored_top(&program, &listing, last - 1), last - 1);
+    }
+
+    #[test]
+    fn section_ending_in_a_hole_does_not_walk_the_rest_of_the_listing() {
+        use kirin_domain::program::Region;
+        let mut program = kirin_domain::program::sample();
+        program.functions.clear();
+        program.instructions.clear();
+        program.data.clear();
+        program.memory.clear();
+        let region = |start, length| Region {
+            name: "unknown".into(),
+            start,
+            length,
+            readable: true,
+            writable: false,
+            executable: false,
+        };
+        program.regions = vec![region(0x1000, 0x80), region(0x2000, 1 << 40)];
+        let listing = program.listing().unwrap();
+        assert!(listing.row_for_address(0x1080).is_none());
+        let started = std::time::Instant::now();
+        assert_eq!(heading(&program, &listing, 3), Some((1, 10)));
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    }
 
     #[test]
     fn pins_inside_the_function_and_releases_after_it() {
