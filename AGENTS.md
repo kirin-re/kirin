@@ -1041,7 +1041,14 @@ ARM and Thumb stay distinguishable.
   so they work from a window without a workspace, such as Preferences.
 - The menubar (`menus.rs`, `Workspace::menus`): Linux and Windows draw it
   in the title bar with the kit's `AppMenuBar`, and a command that cannot
-  run says why in a toast. macOS draws it natively (`menus::NATIVE`; the
+  run says why in a toast. When the title bar has no room for it
+  (`menubar_style::Fit`: the menus' width, measured from a hidden copy,
+  against the room left beside the wordmark), it collapses into one ☰
+  button before the wordmark holding each menu as a submenu
+  (`menubar_style::overflow`); first, so a submenu has room even at the
+  minimum width. The menubar's container has no minimum width (`w_0`):
+  the kit's title bar never shrinks below its content, which once pushed
+  the window buttons out of a narrow window. macOS draws it natively (`menus::NATIVE`; the
   title bar has none): the active window, a detached one included,
   publishes its menus with `cx.set_menus` when they change or it becomes
   active (`menus::publish`), adding the application menu (About,

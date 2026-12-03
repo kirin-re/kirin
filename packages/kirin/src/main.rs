@@ -152,6 +152,8 @@ struct Workspace {
     /// The window title last set: the active program's project.
     window_title: String,
     menu_bar: Entity<AppMenuBar>,
+    /// Whether the menus fit in the title bar (`menubar_style`).
+    menu_fit: Rc<menubar_style::Fit>,
     menu_signature: Vec<(String, bool, bool)>,
     focus: FocusHandle,
     palette: Option<commands::Palette>,
@@ -228,6 +230,7 @@ impl Workspace {
         let bounds = window.bounds().size;
         let mut this = Self {
             menu_bar,
+            menu_fit: Rc::default(),
             menu_signature: Vec::new(),
             focus: cx.focus_handle(),
             palette: None,
@@ -708,9 +711,10 @@ impl Render for Workspace {
         menus::publish(&menus, &signature, window, cx);
         if !menus::NATIVE && signature != self.menu_signature {
             self.menu_signature = signature;
-            gpui_kit::component::GlobalState::global_mut(cx).set_app_menus(menus);
+            gpui_kit::component::GlobalState::global_mut(cx).set_app_menus(menus.clone());
             self.menu_bar.update(cx, |bar, cx| bar.reload(cx));
         }
+        let menu_collapsed = !menus::NATIVE && self.menu_fit.collapsed();
         let listens = self.listens(cx);
         let workspace = cx.entity().downgrade();
         let run: command_actions::Run = Rc::new(move |id, window, cx| {
@@ -765,6 +769,11 @@ impl Render for Workspace {
                                 window.is_fullscreen() && !cfg!(target_os = "macos"),
                                 |bar| bar.ml(-(window.rem_size() * 0.75)),
                             )
+                            // Too narrow for the menus: one button holding
+                            // them, first (`menubar_style::overflow`).
+                            .when(menu_collapsed, |bar| {
+                                bar.child(menubar_style::overflow(&menus))
+                            })
                             .child(
                                 div()
                                     .flex_shrink_0()
@@ -780,14 +789,19 @@ impl Render for Workspace {
                                     ),
                             )
                             // macOS draws the menubar itself (`menus`).
+                            // No minimum width of its own: the kit's title
+                            // bar never shrinks below its content, so the
+                            // menus' width would push the window buttons out
+                            // of the window instead of collapsing them.
                             .when(!menus::NATIVE, |bar| {
-                                bar.child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .h_full()
-                                        .child(menubar_style::render(self.menu_bar.clone())),
-                                )
+                                bar.child(div().flex_1().w_0().min_w_0().h_full().child(
+                                    menubar_style::render(
+                                        self.menu_bar.clone(),
+                                        &menus,
+                                        &self.menu_fit,
+                                        menu_collapsed,
+                                    ),
+                                ))
                             }),
                     ),
             )
