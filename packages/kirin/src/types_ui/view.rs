@@ -1,6 +1,7 @@
 //! Rendering: the type list, the selected type's header, its layout or C
 //! body, and the window frame.
 use super::*;
+use kirin_application::keybindings::COMMAND_KEY;
 
 impl TypesWindow {
     fn sidebar(&self, types: &[(TypeId, TypeDef)], ready: bool, cx: &mut Context<Self>) -> Div {
@@ -488,7 +489,7 @@ impl TypesWindow {
                             .small()
                             .primary()
                             .label("Apply")
-                            .tooltip("Apply (Ctrl+S)")
+                            .tooltip(format!("Apply ({COMMAND_KEY}S)"))
                             .disabled(!ready || !changed)
                             .on_click(cx.listener(|this, _, window, cx| this.apply_c(window, cx))),
                     ),

@@ -8,6 +8,7 @@ mod assembly_style;
 mod assets;
 mod classification_form;
 mod classification_ui;
+mod command_actions;
 mod commands;
 mod companion_panel;
 mod decode_ui;
@@ -29,6 +30,7 @@ mod linear_minimap;
 mod listing_selection;
 mod memory_ui;
 mod menubar_style;
+mod menus;
 mod panel_hub;
 mod panel_movement;
 mod panel_state;
@@ -75,18 +77,6 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kirin_application::open::{OpenRequest, PreparedProgram};
 use std::{path::PathBuf, rc::Rc};
-actions!(
-    kirin,
-    [
-        ImportBinary,
-        OpenProject,
-        CancelAnalysis,
-        RunCommand,
-        FindProgram,
-        OpenPreferences,
-        QuitKirin
-    ]
-);
 
 struct WorkingPanel {
     id: u64,
@@ -202,6 +192,11 @@ impl Workspace {
             cx.notify();
         })
         .detach();
+        // The active window's menus go to the macOS menubar (`menus::publish`).
+        if menus::NATIVE {
+            cx.observe_window_activation(window, |_, _, cx| cx.notify())
+                .detach();
+        }
         let (dock, skin) = dock_skin::dock_area(window, cx);
         let recent = workspaces::recent(cx);
         let welcome = cx.new(|cx| {
@@ -216,9 +211,22 @@ impl Workspace {
                 .update(cx, |welcome, cx| welcome.set_recent(&files, cx));
         })
         .detach();
+        let menu_bar = AppMenuBar::new(cx);
+        // A menu finds an item's key along dispatch paths of the frame drawn
+        // before; the hints (`keybindings::MENU_CONTEXT`) are on the menu's
+        // own, which exists only once it has drawn. So when the bar opens or
+        // switches a menu, draw once more after the frame that first shows
+        // it (the next frame's callbacks run before that one), or its keys
+        // show only after a hover.
+        cx.observe_in(&menu_bar, window, |_, _, window, _| {
+            window.on_next_frame(|window, _| {
+                window.on_next_frame(|window, _| window.refresh());
+            });
+        })
+        .detach();
         let bounds = window.bounds().size;
         let mut this = Self {
-            menu_bar: AppMenuBar::new(cx),
+            menu_bar,
             menu_signature: Vec::new(),
             focus: cx.focus_handle(),
             palette: None,
@@ -357,7 +365,7 @@ impl Workspace {
         window.focus(&this.focus, cx);
         this
     }
-    fn choose_file(&mut self, _: &ImportBinary, window: &mut Window, cx: &mut Context<Self>) {
+    fn choose_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let selection = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
@@ -387,7 +395,7 @@ impl Workspace {
         })
         .detach();
     }
-    fn cancel_analysis(&mut self, _: &CancelAnalysis, _: &mut Window, cx: &mut Context<Self>) {
+    fn cancel_analysis(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         if self.pending.is_none() {
             // No import pending: the current program's analysis.
             if let Some(image) = self.active_image(cx) {
@@ -694,36 +702,19 @@ impl Render for Workspace {
         self.showing_welcome = showing_welcome;
         self.adapt_docks(window, cx);
         self.fullscreen = window.is_fullscreen();
-        let menus: Vec<_> = kirin_application::commands::MENUS
-            .iter()
-            .map(|menu| self.command_menu(menu.title, menu.commands, cx))
-            .collect();
-        // Labels, availability and checks, submenus included: a change
-        // reloads the bar.
-        fn signature(items: &[OwnedMenuItem], out: &mut Vec<(String, bool, bool)>) {
-            for item in items {
-                match item {
-                    OwnedMenuItem::Action {
-                        name,
-                        disabled,
-                        checked,
-                        ..
-                    } => out.push((name.clone(), *disabled, *checked)),
-                    OwnedMenuItem::Submenu(menu) => signature(&menu.items, out),
-                    _ => {}
-                }
-            }
-        }
-        let mut signature_now = Vec::new();
-        for menu in &menus {
-            signature(&menu.items, &mut signature_now);
-        }
-        let signature = signature_now;
-        if signature != self.menu_signature {
+        let menus = self.menus(cx);
+        let signature = menus::signature(&menus);
+        menus::publish(&menus, &signature, window, cx);
+        if !menus::NATIVE && signature != self.menu_signature {
             self.menu_signature = signature;
             gpui_kit::component::GlobalState::global_mut(cx).set_app_menus(menus);
             self.menu_bar.update(cx, |bar, cx| bar.reload(cx));
         }
+        let listens = self.listens(cx);
+        let workspace = cx.entity().downgrade();
+        let run: command_actions::Run = Rc::new(move |id, window, cx| {
+            let _ = workspace.update(cx, |this, cx| this.execute_command(id, window, cx));
+        });
         detached::drag_out(div())
             .track_focus(&self.focus)
             .key_context("Workspace")
@@ -733,23 +724,7 @@ impl Render for Workspace {
                 this.drop_files(paths, window, cx)
             }))
             .on_modifiers_changed(|_, window, _| window.refresh())
-            .on_action(
-                cx.listener(|this, action: &commands::InvokeCommand, window, cx| {
-                    if !action.hint {
-                        this.execute_command(&action.id, window, cx)
-                    }
-                }),
-            )
-            .on_action(cx.listener(|_, _: &OpenPreferences, _, cx| preferences_ui::open(cx)))
-            .on_action(cx.listener(|this, _: &QuitKirin, window, cx| {
-                this.execute_command("kirin.quit", window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ImportBinary, window, cx| {
-                this.execute_command("kirin.import", window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &OpenProject, window, cx| {
-                this.execute_command("kirin.open-project", window, cx)
-            }))
+            .map(|root| command_actions::listen(root, listens, run))
             .on_action(
                 cx.listener(|this, action: &welcome_panel::OpenRecent, window, cx| {
                     this.open_project(action.path.clone(), window, cx);
@@ -757,15 +732,6 @@ impl Render for Workspace {
             )
             .on_action(cx.listener(|_, _: &welcome_panel::ClearRecent, _, cx| {
                 workspaces::update_recent(cx, |recent| recent.clear());
-            }))
-            .on_action(cx.listener(|this, _: &CancelAnalysis, window, cx| {
-                this.execute_command("kirin.cancel-analysis", window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &RunCommand, window, cx| {
-                this.execute_command("kirin.commands", window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &FindProgram, window, cx| {
-                this.execute_command("kirin.find", window, cx)
             }))
             .size_full()
             .flex()
@@ -812,13 +778,16 @@ impl Render for Workspace {
                                             .map(|letter| div().child(letter)),
                                     ),
                             )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .h_full()
-                                    .child(menubar_style::render(self.menu_bar.clone())),
-                            ),
+                            // macOS draws the menubar itself (`menus`).
+                            .when(!menus::NATIVE, |bar| {
+                                bar.child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .h_full()
+                                        .child(menubar_style::render(self.menu_bar.clone())),
+                                )
+                            }),
                     ),
             )
             .child(self.banners(cx))
@@ -1016,6 +985,8 @@ fn main() {
             dialog_window::init(cx);
             // Last: command shortcuts replace any earlier command bindings.
             keybindings::init(cx);
+            menus::init(cx);
+            command_actions::listen_app(cx, Rc::new(workspaces::run_app_command));
             panel_hub::init(cx);
             register_panel(cx, "kirin.welcome", |build, _, cx| {
                 if let Some(panel) = layout::reuse_panel(build.state(), cx) {

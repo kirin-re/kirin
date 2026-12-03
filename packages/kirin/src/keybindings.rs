@@ -1,7 +1,6 @@
 //! Command shortcuts in GPUI's keymap, rebuilt from
 //! `kirin_application::keybindings` whenever the user changes one. Only
 //! command bindings are replaced; the kit's and the panels' own keys stay.
-use crate::commands::InvokeCommand;
 use gpui_kit::*;
 use kirin_application::keybindings::{self as model, Keybindings, Scope};
 use std::rc::Rc;
@@ -76,39 +75,50 @@ pub fn keystroke(key: &str, cx: &App) -> Option<Keystroke> {
 
 /// The action a command runs, the same for keys, menus and the palette.
 pub fn command_action(id: &str) -> Box<dyn Action> {
-    match id {
-        "kirin.import" => Box::new(crate::ImportBinary),
-        "kirin.open-project" => Box::new(crate::OpenProject),
-        "kirin.find" => Box::new(crate::FindProgram),
-        "kirin.commands" => Box::new(crate::RunCommand),
-        "kirin.quit" => Box::new(crate::QuitKirin),
-        "kirin.preferences" => Box::new(crate::OpenPreferences),
-        _ => Box::new(InvokeCommand::new(id)),
-    }
+    crate::command_actions::action(id).unwrap_or_else(|| {
+        log::warn!(target: "kirin::ui", "No action for command {id}");
+        Box::new(NoAction)
+    })
 }
 
-/// The action a command's menubar hint is bound to: the command itself,
-/// inert for `InvokeCommand`, whose keys include plain letters. The others
-/// all take a modifier and act anywhere, so pressed in a menu they run.
+/// The inert action a command's menubar hint is bound to.
 fn hint_action(id: &str) -> Box<dyn Action> {
-    match command_action(id).as_any().downcast_ref::<InvokeCommand>() {
-        Some(command) => Box::new(InvokeCommand {
-            hint: true,
-            ..command.clone()
-        }),
-        None => command_action(id),
-    }
+    crate::command_actions::hint(id).unwrap_or_else(|| Box::new(NoAction))
 }
 
 fn managed(action: &dyn Action) -> bool {
-    let any = action.as_any();
-    any.is::<InvokeCommand>()
-        || any.is::<crate::ImportBinary>()
-        || any.is::<crate::OpenProject>()
-        || any.is::<crate::FindProgram>()
-        || any.is::<crate::RunCommand>()
-        || any.is::<crate::QuitKirin>()
-        || any.is::<crate::OpenPreferences>()
+    crate::command_actions::id(action).is_some()
+}
+
+/// A fixed panel key, such as `secondary-c` for copy: `secondary` is the
+/// platform's command key (Cmd on macOS, Ctrl elsewhere), which
+/// `KeyBinding::new` cannot read.
+pub fn fixed<A: Action>(key: &str, action: A, context: Option<&str>, cx: &App) -> KeyBinding {
+    let predicate =
+        context.map(|context| Rc::new(KeyBindingContextPredicate::parse(context).unwrap()));
+    KeyBinding::load(key, Box::new(action), predicate, false, None, cx)
+        .unwrap_or_else(|error| panic!("fixed key {key}: {error}"))
+}
+
+/// The platform's command key alone, as for following a target by clicking:
+/// Cmd on macOS, where Ctrl+click is a right click, Ctrl elsewhere.
+pub fn command_only(modifiers: Modifiers) -> bool {
+    !modifiers.alt
+        && !modifiers.shift
+        && if cfg!(target_os = "macos") {
+            modifiers.platform && !modifiers.control
+        } else {
+            modifiers.control && !modifiers.platform
+        }
+}
+
+/// The platform's command key held, as for zooming with the wheel.
+pub fn command_held(modifiers: &Modifiers) -> bool {
+    if cfg!(target_os = "macos") {
+        modifiers.platform
+    } else {
+        modifiers.control
+    }
 }
 
 /// The menubar's key context. Its menus look a command's key up from the
@@ -193,7 +203,9 @@ fn install(cx: &mut App) {
                 continue;
             }
         }
-        if binding.scope != Scope::Global
+        // The in-window menubar's key hints; macOS has none.
+        if !crate::menus::NATIVE
+            && binding.scope != Scope::Global
             && let Ok(hint) = KeyBinding::load(
                 &binding.key,
                 hint_action(&binding.command),

@@ -283,8 +283,9 @@ pub struct Links {
     pub hover: Option<HoverReference>,
 }
 
+/// The platform's command key alone (Cmd on macOS, Ctrl elsewhere).
 fn control_only(modifiers: Modifiers) -> bool {
-    modifiers.control && !modifiers.alt && !modifiers.shift && !modifiers.platform
+    crate::keybindings::command_only(modifiers)
 }
 
 struct SelectionText {

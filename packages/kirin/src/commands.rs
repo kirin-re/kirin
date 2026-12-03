@@ -35,31 +35,6 @@ enum Destination {
     /// A Go to expression, resolved while typing; it needs no search.
     Jump(kirin_domain::Location),
 }
-#[derive(Action, Clone, serde::Deserialize)]
-#[action(namespace = kirin, no_json)]
-pub(super) struct InvokeCommand {
-    pub id: String,
-    /// A copy of the command's key bound only inside the menubar's menus,
-    /// so they show the key wherever focus is (`keybindings::install`).
-    /// Pressed there, it does nothing.
-    #[serde(skip)]
-    pub hint: bool,
-}
-impl InvokeCommand {
-    pub(crate) fn new(id: impl Into<String>) -> Self {
-        Self {
-            id: id.into(),
-            hint: false,
-        }
-    }
-}
-/// Equal by command alone, so a menu item finds its key through the hint.
-impl PartialEq for InvokeCommand {
-    fn eq(&self, other: &Self) -> bool {
-        self.id == other.id
-    }
-}
-
 fn navigation_jump(id: &str) -> Option<kirin_application::program_view::Jump> {
     use kirin_application::program_view::Jump;
     match id {
@@ -112,7 +87,7 @@ impl Workspace {
     pub(super) fn command_menu(
         &self,
         title: &'static str,
-        ids: &'static [&'static str],
+        ids: &[&'static str],
         cx: &App,
     ) -> OwnedMenu {
         OwnedMenu {
@@ -151,6 +126,27 @@ impl Workspace {
                     })
                 })
                 .collect(),
+        }
+    }
+    /// Which commands the window listens for (`command_actions::listen`):
+    /// on macOS only those that can run now, so the system menus grey out
+    /// the rest; elsewhere all of them, so a key whose command cannot run
+    /// says why.
+    pub(crate) fn listens(&self, cx: &App) -> impl Fn(&str) -> bool + 'static {
+        let available: Option<std::collections::HashSet<&'static str>> =
+            crate::menus::NATIVE.then(|| {
+                crate::command_actions::IDS
+                    .iter()
+                    .copied()
+                    .filter(|id| {
+                        self.command_applies(id, cx) && self.command_reason(id, cx).is_none()
+                    })
+                    .collect()
+            });
+        move |id| {
+            available
+                .as_ref()
+                .is_none_or(|available| available.contains(id))
         }
     }
     /// Whether the active program view shows a graph.
@@ -621,7 +617,7 @@ impl Workspace {
                     });
                 }
             }
-            "kirin.import" => self.choose_file(&ImportBinary, window, cx),
+            "kirin.import" => self.choose_file(window, cx),
             "kirin.open-project" => self.choose_project(window, cx),
             "kirin.export-flirt" => {
                 self.export_signatures(kirin_domain::analysis::SignatureKind::Flirt, window, cx)
@@ -646,7 +642,7 @@ impl Workspace {
                     self.close_window(window, cx);
                 }
             }
-            "kirin.cancel-analysis" => self.cancel_analysis(&CancelAnalysis, window, cx),
+            "kirin.cancel-analysis" => self.cancel_analysis(window, cx),
             "kirin.analyze" => {
                 let hub = panel_hub::hub(cx).read(cx);
                 let view = hub

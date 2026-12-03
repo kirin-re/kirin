@@ -12,6 +12,7 @@ use gpui_kit::{
     *,
 };
 use kirin_application::graph::{BLOCK_HEADER_HEIGHT, Graph, INSTRUCTION_HEIGHT};
+use kirin_application::keybindings::COMMAND_KEY;
 use std::sync::Arc;
 
 #[derive(Clone, Copy)]
@@ -354,7 +355,7 @@ impl ProgramPanel {
             .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
                 let delta = event.delta.pixel_delta(px(24.));
                 let viewport = &mut this.view.navigation.current.viewport;
-                if event.modifiers.control {
+                if crate::keybindings::command_held(&event.modifiers) {
                     this.zoom_graph_at((f32::from(delta.y) * 0.002).exp(), event.position, cx);
                     cx.stop_propagation();
                     return;
@@ -877,7 +878,7 @@ impl ProgramPanel {
                             .ghost()
                             .icon(IconName::ZoomOut)
                             .accessibility_label("Zoom out")
-                            .tooltip("Zoom out (Ctrl+-)")
+                            .tooltip(format!("Zoom out ({COMMAND_KEY}-)"))
                             .disabled(scale <= 0.15)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.view.navigation.current.viewport.graph_scale =
@@ -888,7 +889,7 @@ impl ProgramPanel {
                     )
                     .content(div().font_family(cx.theme().mono_font_family.clone()).child(format!("{:.0}%", scale * 100.)))
                     .child(Button::new("zoom-in").xsmall().ghost().icon(IconName::ZoomIn)
-                        .accessibility_label("Zoom in").tooltip("Zoom in (Ctrl++)").disabled(scale >= 3.).on_click(
+                        .accessibility_label("Zoom in").tooltip(format!("Zoom in ({COMMAND_KEY}+)")).disabled(scale >= 3.).on_click(
                         cx.listener(|this, _, _, cx| {
                             this.view.navigation.current.viewport.graph_scale =
                                 (this.view.navigation.current.viewport.graph_scale * 1.2).min(3.);
@@ -901,7 +902,7 @@ impl ProgramPanel {
                         .on_click(cx.listener(|this, _, _, cx| { this.graph_overview.visible = !this.graph_overview.visible; cx.notify(); })))
                     .child(Button::new("graph-help").xsmall().ghost().icon(IconName::Info)
                         .accessibility_label("Graph navigation help")
-                        .tooltip("Scroll or middle-drag to pan, Ctrl+scroll to zoom. T and F mark taken and fall-through edges"))),
+                        .tooltip(format!("Scroll or middle-drag to pan, {COMMAND_KEY}scroll to zoom. T and F mark taken and fall-through edges")))),
             )
             .child(div().flex_1().min_h_0().child(surface))
             .into_any_element()

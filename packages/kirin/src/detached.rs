@@ -788,6 +788,11 @@ impl Host {
             cx.notify();
         })
         .detach();
+        // While active, it gives the macOS menubar its main window's menus.
+        if crate::menus::NATIVE {
+            cx.observe_window_activation(window, |_, _, cx| cx.notify())
+                .detach();
+        }
         let (dock, skin) = crate::dock_skin::dock_area(window, cx);
         if let Some(state) = state
             && let Err(error) = dock.update(cx, |dock, cx| dock.load(state.dock, window, cx))
@@ -946,39 +951,31 @@ impl Render for Host {
             }
             workspace.update(cx, |workspace, cx| workspace.render_palette(window, cx))
         });
+        // Commands run in the main window's workspace: it says which can
+        // run, and while this window is active its menus are the system's.
+        let (listens, menus): (crate::command_actions::Listens, _) = match self.workspace.upgrade()
+        {
+            Some(workspace) => {
+                let workspace = workspace.read(cx);
+                let menus = crate::menus::NATIVE.then(|| workspace.menus(cx));
+                (Box::new(workspace.listens(cx)), menus)
+            }
+            None => (Box::new(|_| false), None),
+        };
+        if let Some(menus) = menus {
+            let signature = crate::menus::signature(&menus);
+            crate::menus::publish(&menus, &signature, window, cx);
+        }
+        let host = cx.entity().downgrade();
+        let run: crate::command_actions::Run = Rc::new(move |id, window, cx| {
+            let _ = host.update(cx, |this, cx| this.run(id, window, cx));
+        });
         let radii = gpui_kit::component::window_corner_radii(window, cx);
         drag_out(div())
             .track_focus(&self.focus)
             .key_context("Workspace")
             .relative()
-            .on_action(cx.listener(
-                |this, action: &crate::commands::InvokeCommand, window, cx| {
-                    if !action.hint {
-                        this.run(&action.id, window, cx)
-                    }
-                },
-            ))
-            .on_action(cx.listener(|this, _: &crate::OpenPreferences, window, cx| {
-                this.run("kirin.preferences", window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &crate::QuitKirin, window, cx| {
-                this.run("kirin.quit", window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &crate::ImportBinary, window, cx| {
-                this.run("kirin.import", window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &crate::OpenProject, window, cx| {
-                this.run("kirin.open-project", window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &crate::CancelAnalysis, window, cx| {
-                this.run("kirin.cancel-analysis", window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &crate::RunCommand, window, cx| {
-                this.run("kirin.commands", window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &crate::FindProgram, window, cx| {
-                this.run("kirin.find", window, cx)
-            }))
+            .map(|root| crate::command_actions::listen(root, listens, run))
             .size_full()
             .flex()
             .flex_col()

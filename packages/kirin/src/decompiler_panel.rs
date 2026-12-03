@@ -11,6 +11,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use kirin_application::keybindings::COMMAND_KEY;
 use kirin_application::{context::BoundContext, decompile::DecompileRequest, navigation::Binding};
 use kirin_domain::decompiler::DecompilerOutput;
 mod editing;
@@ -25,17 +26,20 @@ mod type_completion;
 actions!(decompiler, [ZoomIn, ZoomOut, ResetZoom]);
 
 pub(super) fn init(cx: &mut App) {
-    cx.bind_keys([
-        KeyBinding::new(
-            "ctrl-shift-z",
+    use crate::keybindings::fixed;
+    let keys = [
+        fixed(
+            "secondary-shift-z",
             gpui_kit::component::input::Redo,
             Some("Decompiler"),
+            cx,
         ),
-        KeyBinding::new("ctrl-+", ZoomIn, Some("Decompiler")),
-        KeyBinding::new("ctrl-=", ZoomIn, Some("Decompiler")),
-        KeyBinding::new("ctrl--", ZoomOut, Some("Decompiler")),
-        KeyBinding::new("ctrl-0", ResetZoom, Some("Decompiler")),
-    ]);
+        fixed("secondary-+", ZoomIn, Some("Decompiler"), cx),
+        fixed("secondary-=", ZoomIn, Some("Decompiler"), cx),
+        fixed("secondary--", ZoomOut, Some("Decompiler"), cx),
+        fixed("secondary-0", ResetZoom, Some("Decompiler"), cx),
+    ];
+    cx.bind_keys(keys);
 }
 
 /// Decompiler zoom bounds, as a factor of the theme's code size.
@@ -1194,9 +1198,9 @@ impl Render for DecompilerPanel {
                             .selected(self.editor.read(cx).search_session().open)
                             .accessibility_label("Find in decompiled text")
                             .tooltip(if self.editor.read(cx).search_session().open {
-                                "Close search (Esc)"
+                                "Close search (Esc)".to_owned()
                             } else {
-                                "Find (Ctrl+F)"
+                                format!("Find ({COMMAND_KEY}F)")
                             })
                             .disabled(self.result.is_none())
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -1302,7 +1306,7 @@ impl Render for DecompilerPanel {
                                 let pinch_view = zoom_view.clone();
                                 window.on_mouse_event(move |event: &ScrollEvent, phase, _, cx| {
                                     if phase != DispatchPhase::Capture
-                                        || !event.modifiers.control
+                                        || !crate::keybindings::command_held(&event.modifiers)
                                         || !bounds.contains(&event.position)
                                     {
                                         return;

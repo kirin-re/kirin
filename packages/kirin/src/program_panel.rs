@@ -90,39 +90,31 @@ pub fn init(cx: &mut App) {
             ),
         ]);
     }
-    cx.bind_keys([
-        KeyBinding::new(
-            "ctrl-+",
-            ZoomIn,
-            Some("Program && !ProgramControls && !Input"),
+    let view = "Program && !ProgramControls && !Input";
+    let keys = [
+        crate::keybindings::fixed("secondary-+", ZoomIn, Some(view), cx),
+        crate::keybindings::fixed("secondary-=", ZoomIn, Some(view), cx),
+        crate::keybindings::fixed("secondary--", ZoomOut, Some(view), cx),
+        crate::keybindings::fixed("secondary-0", ResetZoom, Some(view), cx),
+        crate::keybindings::fixed(
+            "secondary-c",
+            CopySelection,
+            Some("Program && !ProgramControls"),
+            cx,
         ),
-        KeyBinding::new(
-            "ctrl-=",
-            ZoomIn,
-            Some("Program && !ProgramControls && !Input"),
-        ),
-        KeyBinding::new(
-            "ctrl--",
-            ZoomOut,
-            Some("Program && !ProgramControls && !Input"),
-        ),
-        KeyBinding::new(
-            "ctrl-0",
-            ResetZoom,
-            Some("Program && !ProgramControls && !Input"),
-        ),
-        KeyBinding::new("ctrl-c", CopySelection, Some("Program && !ProgramControls")),
-        KeyBinding::new(
-            "escape",
-            Escape,
-            Some("Program && !ProgramControls && !Input"),
-        ),
-        KeyBinding::new(
-            "ctrl-enter",
+        crate::keybindings::fixed(
+            "secondary-enter",
             FollowEdge,
             Some("Program && !ProgramControls"),
+            cx,
         ),
-    ]);
+    ];
+    cx.bind_keys(keys);
+    cx.bind_keys([KeyBinding::new(
+        "escape",
+        Escape,
+        Some("Program && !ProgramControls && !Input"),
+    )]);
 }
 
 pub struct ProgramPanel {
@@ -161,6 +153,9 @@ pub struct ProgramPanel {
     pub(super) linear_width_key: Option<(u64, Option<u64>, bool)>,
     pub(super) linear_width_task: Option<Task<()>>,
     pub(super) focus: FocusHandle,
+    /// Makes the view its window's active program whenever it takes focus,
+    /// so keys pressed in it act on it.
+    focus_in: Option<Subscription>,
     pub(super) graph: Option<std::sync::Arc<kirin_application::graph::Graph>>,
     pub(super) graph_key: Option<(u64, u64, Option<u64>)>,
     pub(super) graph_fit_pending: bool,
@@ -221,6 +216,7 @@ impl ProgramPanel {
             saved_signatures: None,
             selection_anchor: None,
             row_drag: None,
+            focus_in: None,
             graph_row_drag: None,
             pinch: Default::default(),
             row_drag_task: None,
@@ -982,6 +978,9 @@ impl BasePanel for ProgramPanel {
     ) {
         self.window = Some(crate::workspaces::id(window));
         self.publish(false, cx);
+        self.focus_in = Some(cx.on_focus_in(&self.focus.clone(), window, |this, _, cx| {
+            this.publish(true, cx)
+        }));
     }
     fn set_active(&mut self, active: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.window = Some(crate::workspaces::id(window));
@@ -1254,7 +1253,7 @@ impl Render for ProgramPanel {
                             .tooltip(|window, cx| {
                                 Tooltip::new("Show the linear listing")
                                     .action(
-                                        &crate::commands::InvokeCommand::new("kirin.toggle-graph"),
+                                        &*crate::keybindings::command_action("kirin.toggle-graph"),
                                         None,
                                     )
                                     .build(window, cx)
@@ -1273,7 +1272,7 @@ impl Render for ProgramPanel {
                                 });
                                 if function_available {
                                     tooltip.action(
-                                        &crate::commands::InvokeCommand::new("kirin.toggle-graph"),
+                                        &*crate::keybindings::command_action("kirin.toggle-graph"),
                                         None,
                                     )
                                 } else {
@@ -2131,7 +2130,9 @@ impl Render for ProgramPanel {
                                     window.on_mouse_event(
                                         move |event: &ScrollEvent, phase, _, cx| {
                                             if phase != DispatchPhase::Capture
-                                                || !event.modifiers.control
+                                                || !crate::keybindings::command_held(
+                                                    &event.modifiers,
+                                                )
                                                 || !bounds.contains(&event.position)
                                             {
                                                 return;
@@ -2306,12 +2307,6 @@ impl Render for ProgramPanel {
                 } else if this.view.navigation.current.selection.is_range() {
                     crate::alerts::toast(window, crate::alerts::Tone::Warning, "Selection is too large to copy. Select at most 4,096 listing rows and 1 MiB of text.", cx);
                 }
-            }))
-            .on_action(cx.listener(|this, _: &crate::commands::InvokeCommand, _, cx| {
-                // Keyboard commands originate here; menus/palette share the same
-                // workspace executor. Preserve the focused program as their target.
-                this.publish(true, cx);
-                cx.propagate();
             }))
             .on_action(cx.listener(|this, action: &MoveCursor, window, cx| {
                 this.move_cursor(action, window.modifiers().shift, cx)

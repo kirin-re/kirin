@@ -172,7 +172,7 @@ pub fn build(
             .separator();
     }
     // Where the item leads. Each carries its command, so its key shows.
-    let command = |id: &str| Box::new(crate::commands::InvokeCommand::new(id));
+    let command = |id: &str| crate::keybindings::command_action(id);
     let mapped = |target: u64| program.regions.iter().any(|region| region.contains(target));
     let mut leads = false;
     if targets.len() > 1 {
@@ -286,7 +286,7 @@ pub fn build(
             } else {
                 format!("{label} (annotations unavailable)")
             })
-            .action(Box::new(crate::commands::InvokeCommand::new(command)))
+            .action(crate::keybindings::command_action(command))
             .disabled(!ready)
             .on_click(move |_, window, cx| {
                 knowledge_ui::open_editor(context.clone(), property, window, cx)
@@ -296,7 +296,7 @@ pub fn build(
     let source = view
         .upgrade()
         .and_then(|view| view.read(cx).source().cloned());
-    let command = |id: &str| Box::new(crate::commands::InvokeCommand::new(id));
+    let command = |id: &str| crate::keybindings::command_action(id);
     let suffix = if ready {
         ""
     } else {
@@ -426,7 +426,7 @@ pub fn build(
                 let context = define_context.clone();
                 let mut item = PopupMenuItem::new(label);
                 if let Some(command) = command {
-                    item = item.action(Box::new(crate::commands::InvokeCommand::new(command)));
+                    item = item.action(crate::keybindings::command_action(command));
                 }
                 menu = menu.item(item.disabled(!ready).on_click(move |_, window, cx| {
                     crate::classification_form::define(context.clone(), kind, window, cx);
@@ -437,9 +437,7 @@ pub fn build(
             menu.separator()
                 .item(
                     PopupMenuItem::new("Array…")
-                        .action(Box::new(crate::commands::InvokeCommand::new(
-                            "kirin.define-array",
-                        )))
+                        .action(crate::keybindings::command_action("kirin.define-array"))
                         .disabled(!ready)
                         .on_click(move |_, window, cx| {
                             let context = array_context.clone();
@@ -458,9 +456,7 @@ pub fn build(
                 )
                 .item(
                     PopupMenuItem::new("Change type…")
-                        .action(Box::new(crate::commands::InvokeCommand::new(
-                            "kirin.define-data",
-                        )))
+                        .action(crate::keybindings::command_action("kirin.define-data"))
                         .disabled(!ready)
                         .on_click(move |_, window, cx| {
                             crate::classification_form::open_type(
@@ -522,7 +518,7 @@ fn function_menu(
             } else {
                 " (annotations unavailable)"
             };
-            let command = |id: &str| Box::new(crate::commands::InvokeCommand::new(id));
+            let command = |id: &str| crate::keybindings::command_action(id);
             if let (Some(function_context), Some(start)) =
                 (function_context.clone(), function_start)
             {
@@ -653,7 +649,7 @@ fn seed_modes(
         let context = context.clone();
         menu = menu.item(
             PopupMenuItem::new(label)
-                .action(Box::new(crate::commands::InvokeCommand::new(command)))
+                .action(crate::keybindings::command_action(command))
                 .disabled(disabled)
                 .on_click(move |_, window, cx| {
                     let image = context.program.image.clone();

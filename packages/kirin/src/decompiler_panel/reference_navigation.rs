@@ -20,8 +20,9 @@ pub(super) struct State {
     pub hovered: Option<Reference>,
 }
 
+/// The platform's command key alone (Cmd on macOS, Ctrl elsewhere).
 fn control_only(modifiers: Modifiers) -> bool {
-    modifiers.control && !modifiers.alt && !modifiers.shift && !modifiers.platform
+    crate::keybindings::command_only(modifiers)
 }
 
 impl DecompilerPanel {

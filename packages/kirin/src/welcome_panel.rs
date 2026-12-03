@@ -314,7 +314,7 @@ impl Render for WelcomePanel {
                     cx,
                 )
                 .on_click(|_, window, cx| {
-                    window.dispatch_action(Box::new(crate::ImportBinary), cx)
+                    window.dispatch_action(crate::keybindings::command_action("kirin.import"), cx)
                 }),
             )
             .child(
@@ -326,7 +326,12 @@ impl Render for WelcomePanel {
                     crate::keybindings::first_text("kirin.open-project", cx),
                     cx,
                 )
-                .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::OpenProject), cx)),
+                .on_click(|_, window, cx| {
+                    window.dispatch_action(
+                        crate::keybindings::command_action("kirin.open-project"),
+                        cx,
+                    )
+                }),
             );
         let header = div()
             .flex()
@@ -370,7 +375,10 @@ impl Render for WelcomePanel {
                         },
                     )
                     .on_click(|_, window, cx| {
-                        window.dispatch_action(Box::new(crate::OpenPreferences), cx)
+                        window.dispatch_action(
+                            crate::keybindings::command_action("kirin.preferences"),
+                            cx,
+                        )
                     }),
             );
         div()

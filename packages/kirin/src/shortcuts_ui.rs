@@ -352,8 +352,8 @@ impl Render for Editor {
                     .children(rows),
             );
         }
-        let fixed: Vec<_> = commands::LISTING_KEYS
-            .iter()
+        let fixed: Vec<_> = commands::listing_keys()
+            .into_iter()
             .filter(|(keys, what)| {
                 query.is_empty()
                     || keys.to_lowercase().contains(&query)
@@ -386,9 +386,9 @@ impl Render for Editor {
                                 .font_family(cx.theme().mono_font_family.clone())
                                 .text_xs()
                                 .text_color(theme.muted_foreground)
-                                .child(*keys),
+                                .child(keys),
                         )
-                        .child(div().flex_1().min_w_0().child(*what)),
+                        .child(div().flex_1().min_w_0().child(what)),
                 );
             }
             body = body.child(section);

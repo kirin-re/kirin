@@ -4,9 +4,11 @@
 //! `preferences.json`; a command absent from it keeps its defaults.
 //!
 //! Keys use GPUI's keystroke syntax (`ctrl-shift-p`, `alt-left`, `*`),
-//! normalized so the same key always has one spelling. Keys of the program
+//! normalized so the same key always has one spelling. `secondary` is the
+//! platform's command key: Cmd on macOS, Ctrl elsewhere. Defaults use it
+//! where macOS has Cmd; normalizing spells it as that key. Keys of the program
 //! listing that are not commands (cursor motion, zoom, copy) stay fixed and
-//! are listed in [`crate::commands::LISTING_KEYS`].
+//! are listed in [`crate::commands::listing_keys`].
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::PathBuf};
 
@@ -23,22 +25,22 @@ pub enum Scope {
 
 /// Built-in bindings: command, key, scope. A command may have several.
 pub const DEFAULTS: &[(&str, &str, Scope)] = &[
-    ("kirin.new-window", "ctrl-shift-n", Scope::Global),
-    ("kirin.close-window", "ctrl-shift-w", Scope::Global),
-    ("kirin.open-project", "ctrl-o", Scope::Global),
-    ("kirin.import", "ctrl-i", Scope::Global),
-    ("kirin.save", "ctrl-s", Scope::Global),
-    ("kirin.save-as", "ctrl-shift-s", Scope::Global),
-    ("kirin.preferences", "ctrl-,", Scope::Global),
-    ("kirin.quit", "ctrl-q", Scope::Global),
-    ("kirin.commands", "ctrl-shift-p", Scope::Global),
+    ("kirin.new-window", "secondary-shift-n", Scope::Global),
+    ("kirin.close-window", "secondary-shift-w", Scope::Global),
+    ("kirin.open-project", "secondary-o", Scope::Global),
+    ("kirin.import", "secondary-i", Scope::Global),
+    ("kirin.save", "secondary-s", Scope::Global),
+    ("kirin.save-as", "secondary-shift-s", Scope::Global),
+    ("kirin.preferences", "secondary-,", Scope::Global),
+    ("kirin.quit", "secondary-q", Scope::Global),
+    ("kirin.commands", "secondary-shift-p", Scope::Global),
     ("kirin.toggle-fullscreen", "f11", Scope::Global),
-    ("kirin.find", "ctrl-p", Scope::Global),
+    ("kirin.find", "secondary-p", Scope::Global),
     ("kirin.next-tab", "ctrl-tab", Scope::Global),
     ("kirin.next-tab", "ctrl-pagedown", Scope::Global),
     ("kirin.previous-tab", "ctrl-shift-tab", Scope::Global),
     ("kirin.previous-tab", "ctrl-pageup", Scope::Global),
-    ("kirin.close-tab", "ctrl-w", Scope::Workspace),
+    ("kirin.close-tab", "secondary-w", Scope::Workspace),
     ("kirin.tab-1", "alt-1", Scope::Global),
     ("kirin.tab-2", "alt-2", Scope::Global),
     ("kirin.tab-3", "alt-3", Scope::Global),
@@ -49,9 +51,13 @@ pub const DEFAULTS: &[(&str, &str, Scope)] = &[
     ("kirin.tab-8", "alt-8", Scope::Global),
     ("kirin.tab-9", "alt-9", Scope::Global),
     ("kirin.find", "g", Scope::Program),
-    ("kirin.undo-knowledge", "ctrl-z", Scope::Workspace),
-    ("kirin.redo-knowledge", "ctrl-shift-z", Scope::Workspace),
-    ("kirin.redo-knowledge", "ctrl-y", Scope::Workspace),
+    ("kirin.undo-knowledge", "secondary-z", Scope::Workspace),
+    (
+        "kirin.redo-knowledge",
+        "secondary-shift-z",
+        Scope::Workspace,
+    ),
+    ("kirin.redo-knowledge", "secondary-y", Scope::Workspace),
     ("kirin.references", "x", Scope::Program),
     ("kirin.strings", "shift-f12", Scope::Workspace),
     ("kirin.disassemble", "c", Scope::Program),
@@ -66,12 +72,16 @@ pub const DEFAULTS: &[(&str, &str, Scope)] = &[
     ("kirin.define-data", "y", Scope::Program),
     ("kirin.create-function", "p", Scope::Program),
     ("kirin.edit-function", "alt-p", Scope::Program),
-    ("kirin.next-unclassified", "ctrl-u", Scope::Program),
-    ("kirin.next-data", "ctrl-alt-d", Scope::Program),
-    ("kirin.next-code", "ctrl-alt-c", Scope::Program),
+    ("kirin.next-unclassified", "secondary-u", Scope::Program),
+    ("kirin.next-data", "secondary-alt-d", Scope::Program),
+    ("kirin.next-code", "secondary-alt-c", Scope::Program),
     ("kirin.function-start", "alt-home", Scope::Program),
-    ("kirin.next-function", "ctrl-alt-down", Scope::Program),
-    ("kirin.previous-function", "ctrl-alt-up", Scope::Program),
+    ("kirin.next-function", "secondary-alt-down", Scope::Program),
+    (
+        "kirin.previous-function",
+        "secondary-alt-up",
+        Scope::Program,
+    ),
     ("kirin.back", "alt-left", Scope::Program),
     ("kirin.forward", "alt-right", Scope::Program),
     ("kirin.follow-target", "enter", Scope::Program),
@@ -244,11 +254,12 @@ impl Keybindings {
     }
 }
 
+/// The command's built-in keys, normalized (`secondary` as this platform's key).
 fn defaults(command: &str) -> Vec<String> {
     DEFAULTS
         .iter()
         .filter(|(id, ..)| *id == command)
-        .map(|(_, key, _)| (*key).to_owned())
+        .filter_map(|(_, key, _)| normalize(key))
         .collect()
 }
 
@@ -276,6 +287,21 @@ pub fn scope(command: &str, key: &str) -> Scope {
 
 const MODIFIERS: [&str; 5] = ["ctrl", "alt", "shift", "super", "fn"];
 
+/// The platform's command key as text, before a key: `Ctrl+` or `⌘`, so
+/// `format!("{COMMAND_KEY}S")` reads as `display("secondary-s")` would.
+pub const COMMAND_KEY: &str = if cfg!(target_os = "macos") {
+    "⌘"
+} else {
+    "Ctrl+"
+};
+
+/// The modifier `secondary` stands for on this platform.
+const SECONDARY: &str = if cfg!(target_os = "macos") {
+    "super"
+} else {
+    "ctrl"
+};
+
 /// `ctrl-shift-p` as modifiers and key; `ctrl--` is Ctrl and minus.
 fn parse(key: &str) -> Option<(Vec<&'static str>, String)> {
     let key = key.trim();
@@ -294,6 +320,7 @@ fn parse(key: &str) -> Option<(Vec<&'static str>, String)> {
             "alt" | "option" => "alt",
             "shift" => "shift",
             "super" | "cmd" | "win" | "platform" => "super",
+            "secondary" => SECONDARY,
             "fn" | "function" => "fn",
             _ => return None,
         };
@@ -322,11 +349,46 @@ pub fn normalize(key: &str) -> Option<String> {
     Some(out)
 }
 
-/// `ctrl-shift-p` as `Ctrl+Shift+P`, for text.
+/// `ctrl-shift-p` as `Ctrl+Shift+P`, for text; on macOS as its menus
+/// write it, `⌃⇧P`.
 pub fn display(key: &str) -> String {
+    display_for(key, cfg!(target_os = "macos"))
+}
+
+fn display_for(key: &str, mac: bool) -> String {
     let Some((modifiers, key)) = parse(key) else {
         return key.to_owned();
     };
+    if mac {
+        // Apple's order: Control, Option, Shift, Command.
+        let mut out = String::new();
+        for (modifier, symbol) in [("ctrl", "⌃"), ("alt", "⌥"), ("shift", "⇧"), ("super", "⌘")]
+        {
+            if modifiers.contains(&modifier) {
+                out.push_str(symbol);
+            }
+        }
+        if modifiers.contains(&"fn") {
+            out.insert_str(0, "fn ");
+        }
+        out.push_str(&match key.as_str() {
+            "left" => "←".to_owned(),
+            "right" => "→".to_owned(),
+            "up" => "↑".to_owned(),
+            "down" => "↓".to_owned(),
+            "enter" => "↩".to_owned(),
+            "tab" => "⇥".to_owned(),
+            "escape" => "⎋".to_owned(),
+            "backspace" => "⌫".to_owned(),
+            "pageup" => "⇞".to_owned(),
+            "pagedown" => "⇟".to_owned(),
+            "home" => "↖".to_owned(),
+            "end" => "↘".to_owned(),
+            "space" => "Space".to_owned(),
+            other => named(other),
+        });
+        return out;
+    }
     let mut parts: Vec<String> = modifiers
         .iter()
         .map(|m| {
@@ -340,7 +402,13 @@ pub fn display(key: &str) -> String {
             .to_owned()
         })
         .collect();
-    let named = match key.as_str() {
+    parts.push(named(&key));
+    parts.join("+")
+}
+
+/// A key without its modifiers, for text: `PageUp`, `P`, `F5`.
+fn named(key: &str) -> String {
+    match key {
         "pageup" => "PageUp".to_owned(),
         "pagedown" => "PageDown".to_owned(),
         "backspace" => "Backspace".to_owned(),
@@ -353,9 +421,21 @@ pub fn display(key: &str) -> String {
                 .map(|first| first.to_uppercase().chain(chars).collect())
                 .unwrap_or_default()
         }
-    };
-    parts.push(named);
-    parts.join("+")
+    }
+}
+
+/// Whether `key` takes Ctrl, Alt or the command key, or is a function key:
+/// one a text field does not type. macOS lets a menu take a key before the
+/// text field does, so its menus show only these.
+pub fn takes_modifier(key: &str) -> bool {
+    parse(key).is_some_and(|(modifiers, key)| {
+        modifiers
+            .iter()
+            .any(|m| matches!(*m, "ctrl" | "alt" | "super"))
+            || (key.len() > 1
+                && key.starts_with('f')
+                && key[1..].bytes().all(|b| b.is_ascii_digit()))
+    })
 }
 
 pub fn path() -> PathBuf {
@@ -393,9 +473,35 @@ mod tests {
     fn defaults_are_normalized_and_name_registered_commands() {
         let registry = crate::commands::builtins();
         for (command, key, _) in DEFAULTS {
-            assert_eq!(normalize(key).as_deref(), Some(*key), "{key}");
+            // Spelled as normalized, but for `secondary`, which becomes
+            // this platform's key.
+            let platform = key.replace("secondary-", &format!("{SECONDARY}-"));
+            assert!(normalize(key).is_some(), "{key}");
+            assert_eq!(normalize(key), normalize(&platform), "{key}");
+            if !key.contains("secondary") {
+                assert_eq!(normalize(key).as_deref(), Some(*key), "{key}");
+            }
             assert!(registry.commands.contains_key(*command), "{command}");
         }
+    }
+
+    #[test]
+    fn secondary_is_the_platform_command_key() {
+        assert_eq!(
+            normalize("secondary-shift-p").as_deref(),
+            Some(&*format!("{SECONDARY}-shift-p"))
+        );
+        assert_eq!(
+            Keybindings::default().keys("kirin.open-project"),
+            [format!("{SECONDARY}-o")]
+        );
+        assert!(Keybindings::default().is_default("kirin.open-project"));
+        assert_eq!(scope("kirin.types", "secondary-t"), Scope::Workspace);
+        assert_eq!(display_for("super-shift-p", true), "⇧⌘P");
+        assert_eq!(display_for("ctrl-alt-down", true), "⌃⌥↓");
+        assert_eq!(display_for("f5", true), "F5");
+        assert!(takes_modifier("ctrl-o") && takes_modifier("alt-left") && takes_modifier("f5"));
+        assert!(!takes_modifier("n") && !takes_modifier("shift-d") && !takes_modifier("enter"));
     }
 
     #[test]
@@ -404,10 +510,10 @@ mod tests {
         assert_eq!(normalize("cmd-k").as_deref(), Some("super-k"));
         assert_eq!(normalize("ctrl--").as_deref(), Some("ctrl--"));
         assert_eq!(normalize("hyper-x"), None);
-        assert_eq!(display("ctrl-shift-p"), "Ctrl+Shift+P");
-        assert_eq!(display("alt-pageup"), "Alt+PageUp");
-        assert_eq!(display(";"), ";");
-        assert_eq!(display("ctrl--"), "Ctrl+-");
+        assert_eq!(display_for("ctrl-shift-p", false), "Ctrl+Shift+P");
+        assert_eq!(display_for("alt-pageup", false), "Alt+PageUp");
+        assert_eq!(display_for(";", false), ";");
+        assert_eq!(display_for("ctrl--", false), "Ctrl+-");
     }
 
     #[test]
@@ -430,17 +536,18 @@ mod tests {
     #[test]
     fn go_to_overrides_move_to_find() {
         let mut bindings = Keybindings::default();
-        assert_eq!(bindings.keys("kirin.find"), ["ctrl-p", "g"]);
+        let find = format!("{SECONDARY}-p");
+        assert_eq!(bindings.keys("kirin.find"), [find.clone(), "g".into()]);
         bindings
             .overrides
             .insert("kirin.goto".into(), vec!["ctrl-g".into()]);
         bindings.migrate();
-        assert_eq!(bindings.keys("kirin.find"), ["ctrl-p", "ctrl-g"]);
+        assert_eq!(bindings.keys("kirin.find"), [find.clone(), "ctrl-g".into()]);
         // A removed Go to key removes `g` from Find.
         let mut bindings = Keybindings::default();
         bindings.overrides.insert("kirin.goto".into(), vec![]);
         bindings.migrate();
-        assert_eq!(bindings.keys("kirin.find"), ["ctrl-p"]);
+        assert_eq!(bindings.keys("kirin.find"), [find]);
         // Explorer's overrides follow its rename to Inventory.
         let mut bindings = Keybindings::default();
         bindings

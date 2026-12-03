@@ -37,9 +37,10 @@ struct Windows(BTreeMap<String, (AnyWindowHandle, WeakEntity<TypesWindow>)>);
 impl Global for Windows {}
 pub fn init(cx: &mut App) {
     cx.set_global(Windows::default());
+    let apply = crate::keybindings::fixed("secondary-s", ApplyCode, Some("TypesCode"), cx);
     cx.bind_keys([
         KeyBinding::new("escape", CloseTypes, Some("TypesWindow")),
-        KeyBinding::new("ctrl-s", ApplyCode, Some("TypesCode")),
+        apply,
     ]);
 }
 

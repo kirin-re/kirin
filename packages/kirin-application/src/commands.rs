@@ -143,31 +143,38 @@ pub const MENUS: &[Menu] = &[
 ];
 
 /// Keys of the program listing that are not commands, for the shortcut sheet.
-/// The program panel binds them; keep the two in step.
-pub const LISTING_KEYS: &[(&str, &str)] = &[
-    (
-        "← → ↑ ↓",
-        "Move the cursor: by byte in unclassified rows, by item elsewhere",
-    ),
-    ("Home / End", "Start or end of the row"),
-    ("Ctrl+Home / Ctrl+End", "Start or end of the memory region"),
-    ("PageUp / PageDown", "Move a screen"),
-    ("Shift + any of these", "Extend the selection"),
-    ("Escape", "Clear the selection; with none, go back"),
-    ("Ctrl+C", "Copy the selection"),
-    (
-        "Ctrl+= / Ctrl+- / Ctrl+0, Ctrl+wheel",
-        "Zoom in, out, or back to 100%, keeping the cursor row (or the row under the pointer) in place",
-    ),
-    (
-        "Double-click or Ctrl+click a target",
-        "Follow an operand or stored pointer",
-    ),
-    (
-        "Right or double-click",
-        "Expand collapsed padding; Right also expands a collapsed array",
-    ),
-];
+/// The program panel binds them; keep the two in step. The command key is
+/// the platform's (`secondary`), Ctrl+Home and Ctrl+End are Ctrl everywhere.
+pub fn listing_keys() -> Vec<(String, &'static str)> {
+    let command = crate::keybindings::COMMAND_KEY;
+    vec![
+        (
+            "← → ↑ ↓".into(),
+            "Move the cursor: by byte in unclassified rows, by item elsewhere",
+        ),
+        ("Home / End".into(), "Start or end of the row"),
+        (
+            "Ctrl+Home / Ctrl+End".into(),
+            "Start or end of the memory region",
+        ),
+        ("PageUp / PageDown".into(), "Move a screen"),
+        ("Shift + any of these".into(), "Extend the selection"),
+        ("Escape".into(), "Clear the selection; with none, go back"),
+        (format!("{command}C"), "Copy the selection"),
+        (
+            format!("{command}= / {command}- / {command}0, {command}wheel"),
+            "Zoom in, out, or back to 100%, keeping the cursor row (or the row under the pointer) in place",
+        ),
+        (
+            format!("Double-click or {command}click a target"),
+            "Follow an operand or stored pointer",
+        ),
+        (
+            "Right or double-click".into(),
+            "Expand collapsed padding; Right also expands a collapsed array",
+        ),
+    ]
+}
 
 pub fn builtins() -> Registry {
     let mut registry = Registry::default();

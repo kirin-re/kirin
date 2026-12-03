@@ -241,7 +241,7 @@ edge, byte cells stop extending under the pointer and the scroll tick extends in
 (`Kuna::reachable_code`); with a range, it decodes linearly as before. Define data
 over code asks for confirmation. Menus, the palette and tooltips show keys, and
 Help → Keyboard shortcuts is generated from the command registry plus
-`commands::LISTING_KEYS`.
+`commands::listing_keys`.
 
 **Phase 3.** Create function (P), Edit function… (Alt+P: start, end with a
 "fit to reachable code" helper, does not return, ARM/Thumb on raw ARM) and Delete

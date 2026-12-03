@@ -290,6 +290,29 @@ pub fn all(cx: &App) -> Vec<(AnyWindowHandle, Entity<Workspace>)> {
         .unwrap_or_default()
 }
 
+/// Run an app-wide command (`command_actions::APPLICATION`) pressed or
+/// chosen where no workspace listens, as in Preferences: in the frontmost
+/// main window, else the first opened.
+pub fn run_app_command(id: &'static str, cx: &mut App) {
+    let windows = all(cx);
+    let frontmost = cx.window_stack().and_then(|stack| {
+        stack.into_iter().find_map(|handle| {
+            windows
+                .iter()
+                .find(|(window, _)| *window == handle)
+                .cloned()
+        })
+    });
+    let Some((handle, workspace)) = frontmost.or_else(|| windows.first().cloned()) else {
+        return;
+    };
+    let _ = handle.update(cx, |_, window, cx| {
+        workspace.update(cx, |workspace, cx| {
+            workspace.execute_command(id, window, cx)
+        })
+    });
+}
+
 fn workspace_of(handle: AnyWindowHandle, cx: &App) -> Option<Entity<Workspace>> {
     all(cx)
         .into_iter()

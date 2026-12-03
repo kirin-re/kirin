@@ -1021,8 +1021,39 @@ ARM and Thumb stay distinguishable.
   welcome screen and Help → Keyboard shortcuts (the editor, `shortcuts_ui.rs`)
   read the effective table. Never hard-code a shortcut string or bind a command
   key elsewhere. Panel keys that are not commands (cursor motion, zoom, copy)
-  stay fixed and are listed in `commands::LISTING_KEYS`. A key without
+  stay fixed and are listed in `commands::listing_keys`. A key without
   Ctrl/Alt/Super that types a character applies only in program views.
+  Keys say `secondary` for the platform's command key (Cmd on macOS, Ctrl
+  elsewhere; `keybindings::display` spells it ⌘ there); only Ctrl+Tab and
+  Ctrl+PgUp/PgDn stay Ctrl everywhere. Fixed panel keys use it too, bound
+  with `desktop/keybindings::fixed` (`KeyBinding::new` cannot read it), and
+  click-to-follow and wheel zoom check `command_only`/`command_held`.
+  Tooltips naming such a key use `COMMAND_KEY`.
+- Every command has its own action type (`command_actions.rs`, one table:
+  type and ID), so a menu or key dispatches it and GPUI can ask whether a
+  window listens for it. Each type carries `hint` (the menubar's inert key
+  hint) and `keyless` (a native menu item showing no key); equality
+  compares only `keyless`, so a menu item finds its key through the hint.
+  `command_actions::listen` adds a window's listeners: the workspace's
+  and each detached window's, all run through `execute_command`. App-wide
+  commands (`APPLICATION`: new window, open, import, preferences, quit…)
+  also have global listeners (`listen_app`, `workspaces::run_app_command`),
+  so they work from a window without a workspace, such as Preferences.
+- The menubar (`menus.rs`, `Workspace::menus`): Linux and Windows draw it
+  in the title bar with the kit's `AppMenuBar`, and a command that cannot
+  run says why in a toast. macOS draws it natively (`menus::NATIVE`; the
+  title bar has none): the active window, a detached one included,
+  publishes its menus with `cx.set_menus` when they change or it becomes
+  active (`menus::publish`), adding the application menu (About,
+  Preferences, Services, Hide, Show All, Quit Kirin, taken out of Help,
+  Edit and File) and a Window menu (Minimize, Zoom). macOS greys an item
+  whose action no window listens for, so there a window listens only for
+  the commands that can run now (`Workspace::listens`) and keys for the
+  rest do nothing. Items whose key a text field would type (no
+  Ctrl/Alt/Cmd, not an F-key: `takes_modifier`) use the `keyless` action,
+  since macOS lets a menu take a key before a text field. There are no
+  key hints on macOS. Unverified on a Mac: this was built and checked on
+  Linux only.
 - Manual classifications inside a function do not stop background decoding
   of it; composition clears and re-applies them over the derived result.
   Only a function whose start is manually non-code is skipped
@@ -1358,7 +1389,7 @@ ARM and Thumb stay distinguishable.
   Create function, Undefine and Restore automatic analysis only when they
   apply, Define data ▸), then Function ▸ (Edit function…, Edit
   signature…, Edit function comment…, Retry function decoding, Delete
-  function). Items that are commands carry `InvokeCommand`, so their keys
+  function). Items that are commands carry their command action (`keybindings::command_action`), so their keys
   show; their click handlers still act on the clicked address. The
   decompiler's menu likewise: Rename, Change type of…, structure from
   uses, Split, Display as, Force field only on tokens they concern, then Go
@@ -1381,7 +1412,7 @@ ARM and Thumb stay distinguishable.
   menu item's key up from the element focused when the menu opened, then
   from the menu's own path, so every command key is also bound in the
   menubar's context (`keybindings::MENU_CONTEXT`) as an inert hint
-  (`InvokeCommand::hint`, ignored by the workspace; equality ignores it):
+  (`command_actions::hint`, ignored by every listener; equality ignores it):
   the menubar shows every key wherever focus is. A pointer click on a
   program toolbar control hands focus back to the view
   (`ProgramPanel::refocus_after_click`), so the view's keys keep working. Keep every menu at 20 entries or
