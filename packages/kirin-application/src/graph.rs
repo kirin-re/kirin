@@ -19,6 +19,8 @@ pub struct Node {
     pub end: u64,
     pub origin: [f32; 2],
     pub size: [f32; 2],
+    /// The heading: the block's name and address.
+    pub title: String,
     pub lines: Vec<InstructionLine>,
     pub function_comment: Option<String>,
 }
@@ -29,6 +31,18 @@ pub struct InstructionLine {
     pub offset: f32,
     pub label: Option<String>,
     pub assembly: crate::assembly::Line,
+    /// Byte ranges of `assembly` that name an address, and that address.
+    pub links: Vec<(std::ops::Range<usize>, u64)>,
+}
+
+/// The part of a block under a point.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hit {
+    Header,
+    /// The function comment below the entry block's heading.
+    Comment,
+    /// An instruction row, or the label above it: an index into `lines`.
+    Line(usize),
 }
 impl Node {
     /// Rows intersecting a vertical viewport in block-local layout coordinates.
@@ -51,6 +65,23 @@ impl Node {
                 < bottom
         });
         &self.lines[first..end.max(first)]
+    }
+
+    /// What lies `y` below the block's top edge.
+    pub fn hit(&self, y: f32) -> Option<Hit> {
+        if !(0. ..self.size[1]).contains(&y) {
+            return None;
+        }
+        if y < BLOCK_HEADER_HEIGHT {
+            return Some(Hit::Header);
+        }
+        if self.function_comment.is_some() && y < BLOCK_HEADER_HEIGHT + INSTRUCTION_HEIGHT {
+            return Some(Hit::Comment);
+        }
+        let index = self
+            .lines
+            .partition_point(|line| line.offset + INSTRUCTION_HEIGHT <= y);
+        (index < self.lines.len()).then_some(Hit::Line(index))
     }
 
     pub fn center(&self) -> [f32; 2] {
@@ -169,14 +200,22 @@ impl Graph {
                                 .tokens
                                 .push((start..assembly.text.len(), crate::assembly::Kind::Comment));
                         }
+                        let links = crate::symbols::reference_ranges(
+                            program,
+                            knowledge,
+                            instruction,
+                            &assembly,
+                        );
                         InstructionLine {
                             index,
                             offset,
                             label,
                             assembly,
+                            links,
                         }
                     })
                     .collect();
+                let name = crate::symbols::name(program, knowledge, block.start);
                 let width = lines
                     .iter()
                     .map(|line| {
@@ -186,10 +225,7 @@ impl Graph {
                                 .map_or(0, |label| label.chars().count() + 1),
                         )
                     })
-                    .chain(
-                        crate::symbols::name(program, knowledge, block.start)
-                            .map(|name| name.chars().count() + address_digits + 6),
-                    )
+                    .chain(name.map(|name| name.chars().count() + address_digits + 6))
                     .chain(
                         function_comment
                             .as_ref()
@@ -199,11 +235,16 @@ impl Graph {
                     .unwrap_or(30) as f32
                     * 8.5
                     + 24.;
+                let title = name.map_or_else(
+                    || format!("Block 0x{:x}", block.start),
+                    |name| format!("{name} · 0x{:x}", block.start),
+                );
                 Node {
                     start: block.start,
                     end: block.end,
                     origin: [0.; 2],
                     size: [width.max(280.), height],
+                    title,
                     lines,
                     function_comment,
                 }
@@ -261,6 +302,21 @@ impl Graph {
     }
     pub fn visible_edges(&self, low: [f32; 2], high: [f32; 2]) -> Vec<usize> {
         self.edge_index.intersecting(spatial::Rect(low, high))
+    }
+    /// The block under `point` (layout coordinates), by index, and the part
+    /// of it there.
+    pub fn hit(&self, point: [f32; 2]) -> Option<(usize, Hit)> {
+        self.node_index
+            .intersecting(spatial::Rect(point, point))
+            .into_iter()
+            .rev()
+            .find_map(|index| {
+                let node = &self.nodes[index];
+                (node.origin[0] <= point[0] && point[0] < node.origin[0] + node.size[0])
+                    .then(|| node.hit(point[1] - node.origin[1]))
+                    .flatten()
+                    .map(|hit| (index, hit))
+            })
     }
     pub fn node_at(&self, address: u64) -> Option<&Node> {
         self.addresses.at(address).map(|index| &self.nodes[index])
@@ -431,6 +487,7 @@ mod tests {
             end: 3,
             origin: [0.; 2],
             size: [300., 156.],
+            title: String::new(),
             lines: [36., 84., 108.]
                 .into_iter()
                 .enumerate()
@@ -442,6 +499,7 @@ mod tests {
                         text: String::new(),
                         tokens: vec![],
                     },
+                    links: vec![],
                 })
                 .collect(),
             function_comment: None,
@@ -458,8 +516,48 @@ mod tests {
         assert!(indices(-100., 36.).is_empty());
         assert!(indices(132., 200.).is_empty());
         assert!(indices(100., 100.).is_empty());
+        // The label row above line 1 belongs to it.
+        let hits = [-1., 0., 35., 36., 60., 83., 84., 131., 140., 156.].map(|y| node.hit(y));
+        assert_eq!(
+            hits,
+            [
+                None,
+                Some(Hit::Header),
+                Some(Hit::Header),
+                Some(Hit::Line(0)),
+                Some(Hit::Line(1)),
+                Some(Hit::Line(1)),
+                Some(Hit::Line(1)),
+                Some(Hit::Line(2)),
+                None,
+                None,
+            ]
+        );
+        node.function_comment = Some("; note".into());
+        assert_eq!(node.hit(40.), Some(Hit::Comment));
         node.lines.clear();
         assert!(node.visible_lines(0., 100.).is_empty());
+        assert_eq!(node.hit(100.), None);
+    }
+
+    #[test]
+    fn hits_find_the_block_and_row_under_a_point() {
+        let program = kirin_domain::program::sample();
+        let graph = Graph::layout(&program, &program.functions[0]);
+        for (index, node) in graph.nodes.iter().enumerate() {
+            let x = node.origin[0] + 1.;
+            assert_eq!(
+                graph.hit([x, node.origin[1] + 1.]),
+                Some((index, Hit::Header))
+            );
+            let line = &node.lines[0];
+            assert_eq!(
+                graph.hit([x, node.origin[1] + line.offset + 1.]),
+                Some((index, Hit::Line(0)))
+            );
+            assert_eq!(graph.hit([node.origin[0] - 1., node.origin[1] + 1.]), None);
+        }
+        assert_eq!(graph.hit([-10., -10.]), None);
     }
 
     #[test]
@@ -469,6 +567,7 @@ mod tests {
             end: 100_000,
             origin: [0.; 2],
             size: [300., 2_400_036.],
+            title: String::new(),
             lines: (0..100_000)
                 .map(|index| InstructionLine {
                     index,
@@ -478,6 +577,7 @@ mod tests {
                         text: String::new(),
                         tokens: vec![],
                     },
+                    links: vec![],
                 })
                 .collect(),
             function_comment: None,

@@ -2061,3 +2061,57 @@ important actions reachable from one place only. Changes:
 Verified in fakeland with `target/debug/kirin` (Rust 1.100.1) on the small
 C sample: each menu by token and row kind, the menubar, Space and Tab
 (`target/ui/menu-audit2/`).
+
+## Graph rendering on large functions (2026-12-03)
+
+Panning a large graph cost 8-10 ms of client time per frame (p99 13-16 ms,
+dips to 30 fps) with little on screen. Four causes, each measured:
+
+- **Every pan step redrew the window.** `graph_changed` notified the panel
+  hub so the session would save; the hub's observers (every panel, the
+  workspace and its menus) then re-rendered and lost their cached frames.
+  The camera now saves through `workspaces::save_session` and notifies only
+  its own view.
+- **Edges were paths.** Each routed edge was tessellated as a stroked path
+  every frame: 4.5 ms of an 8 ms frame on `sqlite3VdbeExec` at 15%.
+  Triskel's segments are axis-aligned, so they are quads now
+  (`paint_edges`), in colours blended over the background so corners and
+  shared lanes do not darken; arrowheads are one path per colour.
+- **Unreadable text cost as much as readable text.** Below 40% zoom
+  (`DETAIL_SCALE`, text under 6 pixels) blocks are painted on the canvas:
+  outline, heading, selection, and a bar per word of each row in its token
+  colour. Clicks, drags and the context menu hit-test the layout
+  (`Graph::hit`) instead of per-row listeners, at every zoom; the heading
+  still has no menu.
+- **Rows held state forever.** The graph's text selection kept a run (an
+  entity) for every row ever drawn in the function; `retain_drawn` keeps
+  those on screen and any holding the selection. `linked_text` registers
+  its copy callback once per run, not per frame. Block titles and link
+  ranges are computed by the layout, off the GUI thread.
+
+Release build with frame pointers, fakeland 1400×900 at 60 Hz, client time
+p50 / p99, each a 4 s pan out and back, HEAD (a4431b8) against this change
+on the same machine:
+
+| View | HEAD | Now |
+|---|---|---|
+| `wide` (3 switches × 120 cases, 367 blocks), fit 15% | 9.7 / 16.5 ms, 55 fps | 5.2 / 7.2 ms, 60 fps |
+| `wide`, 64% | 8.2 / 12.1 ms | 6.9 / 10.9 ms |
+| `wide`, 111% | 7.0 / 9.7 ms | 5.8 / 7.8 ms |
+| `sqlite3VdbeExec` (`/usr/bin/sqlite3`, Fedora 3.53.4, 42 KiB), fit 15% | 9.3 / 13.5 ms, dips to 30 fps | 4.0 / 8.0 ms, 60 fps |
+
+A frame of this window with nothing in the graph costs 3.3-3.8 ms; the
+rest at readable zoom is GPUI's layout and paint of about five elements
+per row (perf: `Div::prepaint`, `BoundsTree::insert`, memmove in
+`Window::draw`), not Kirin code. Plain `StyledText` instead of selectable
+text measured the same. Checked by hand in both modes: click, Shift and
+drag selection within a block, heading selects the block, right-click
+menus on rows and none on headings. Fixtures, scripts (`bench.sh`,
+`sqfit.sh`, `z45.sh`) and screenshots: `target/ui/graph-perf/`
+(`wide` SHA256 `250e1729e0df…`, `sqlite3` `d1f24150af0f…`). Workspace
+tests: 428 passed, 49 ignored; formatting and Clippy with warnings denied.
+
+Seen on the way, not changed: decompiling a 12,500-instruction function
+held a foreground engine slot for minutes, so background decoding waited
+and the function had no blocks (no graph); closing the Decompiler did not
+stop the forked child.

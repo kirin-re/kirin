@@ -1,5 +1,5 @@
 //! GPUI rendering and mouse/keyboard handling for the control-flow graph.
-use crate::{panel_hub, program_panel::ProgramPanel};
+use crate::program_panel::ProgramPanel;
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
@@ -11,7 +11,7 @@ use gpui_kit::{
     },
     *,
 };
-use kirin_application::graph::{BLOCK_HEADER_HEIGHT, Graph, INSTRUCTION_HEIGHT};
+use kirin_application::graph::{BLOCK_HEADER_HEIGHT, Graph, Hit, INSTRUCTION_HEIGHT};
 use kirin_application::keybindings::COMMAND_KEY;
 use std::sync::Arc;
 
@@ -76,6 +76,12 @@ const OVERVIEW_SIZE: [f32; 2] = [
     kirin_application::graph::overview::HEIGHT as f32 + 16. + OVERVIEW_HEADER,
 ];
 const OVERVIEW_HEADER: f32 = 24.;
+/// Below this zoom (text under 6 pixels) blocks are drawn as outlines, with
+/// their text as bars, rather than as text: unreadable text costs as much to
+/// build, lay out and shape as readable text.
+const DETAIL_SCALE: f32 = 0.4;
+/// The layout's width of one character of monospace text at 14 pixels.
+const CHARACTER_WIDTH: f32 = 8.5;
 
 impl ProgramPanel {
     /// Where the overview's top left corner sits in a surface of `dimensions`.
@@ -134,6 +140,123 @@ impl ProgramPanel {
             (f32::from(local.y) / map_scale).clamp(0., graph.size[1]),
         ];
         self.graph_changed(cx);
+    }
+
+    /// The graph point shown at the surface's centre, and the zoom.
+    fn graph_camera(&self) -> ([f32; 2], f32) {
+        let viewport = &self.view.navigation.current.viewport;
+        let scale = if viewport.graph_scale.is_finite() {
+            viewport.graph_scale.clamp(0.15, 3.)
+        } else {
+            1.
+        };
+        (viewport.graph_center, scale)
+    }
+
+    /// The block (by index) and part of it under a window position, unless
+    /// the overview covers it.
+    fn graph_hit(&self, position: Point<Pixels>) -> Option<(usize, Hit)> {
+        let graph = self.graph.as_ref()?;
+        if self.graph_overview.visible && self.graph_overview_frame().contains(&position) {
+            return None;
+        }
+        let (center, scale) = self.graph_camera();
+        let local = position - self.graph_bounds.center();
+        graph.hit([
+            f32::from(local.x) / scale + center[0],
+            f32::from(local.y) / scale + center[1],
+        ])
+    }
+
+    /// The overview's bounds in the window, header included.
+    fn graph_overview_frame(&self) -> Bounds<Pixels> {
+        let dimensions = [
+            f32::from(self.graph_bounds.size.width),
+            f32::from(self.graph_bounds.size.height),
+        ];
+        let [x, y] = self.overview_position(dimensions);
+        Bounds::new(
+            self.graph_bounds.origin + point(px(x), px(y)),
+            size(px(OVERVIEW_SIZE[0]), px(OVERVIEW_SIZE[1])),
+        )
+    }
+
+    /// The address a row of the graph stands for: its instruction, or the
+    /// function's start for the function comment.
+    fn graph_row_address(&self, node: usize, hit: Hit) -> Option<u64> {
+        let node = &self.graph.as_ref()?.nodes[node];
+        match hit {
+            Hit::Header => None,
+            Hit::Comment => Some(node.start),
+            Hit::Line(line) => Some(self.view.program.instructions[node.lines[line].index].address),
+        }
+    }
+
+    /// A left press on the graph: a heading selects its block, a row (or
+    /// the label above it) its instruction, extending with Shift.
+    fn graph_pressed(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((node, hit)) = self.graph_hit(event.position) else {
+            return;
+        };
+        window.focus(&self.focus, cx);
+        if hit == Hit::Header {
+            if let Some(start) = self.graph.as_ref().map(|graph| graph.nodes[node].start) {
+                self.select_block(start, cx);
+            }
+            return;
+        }
+        let Some(address) = self
+            .graph_row_address(node, hit)
+            .filter(|_| hit != Hit::Comment)
+        else {
+            return;
+        };
+        self.graph_row_drag = Some(event.position);
+        if event.modifiers.shift {
+            self.extend_selection(address, cx);
+        } else {
+            self.select_address(address, cx);
+        }
+    }
+
+    /// Dragging over rows selects them, as in the linear listing. Only
+    /// within the block: an address range reaching another block would also
+    /// select every block laid out between them.
+    fn graph_row_dragged(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        if !self
+            .graph_row_drag
+            .is_some_and(|start| (event.position.y - start.y).abs() > px(3.))
+        {
+            return;
+        }
+        let Some((node, hit @ Hit::Line(_))) = self.graph_hit(event.position) else {
+            return;
+        };
+        let Some(address) = self.graph_row_address(node, hit) else {
+            return;
+        };
+        let Some(block) = self
+            .graph
+            .as_ref()
+            .map(|graph| graph.nodes[node].start..graph.nodes[node].end)
+        else {
+            return;
+        };
+        let anchor = self
+            .selection_anchor
+            .map_or(self.view.selected_address(), |(anchor, _)| anchor);
+        if block.contains(&anchor)
+            && self
+                .selection_anchor
+                .is_none_or(|(_, head)| head != address)
+        {
+            self.extend_selection(address, cx);
+        }
     }
 
     pub(super) fn ensure_graph(&mut self, cx: &mut Context<Self>) -> Option<Arc<Graph>> {
@@ -242,8 +365,12 @@ impl ProgramPanel {
             f32::from(anchor.y) * (1. / previous_scale - 1. / viewport.graph_scale);
         self.graph_changed(cx);
     }
+    /// The camera moved: redraw this view and save it with the session.
+    /// Nothing else shows the camera, so the hub is not notified: that
+    /// would redraw every panel and the workspace's menus at every step of
+    /// a pan or zoom.
     pub(super) fn graph_changed(&mut self, cx: &mut Context<Self>) {
-        panel_hub::notify_session(cx);
+        crate::workspaces::save_session(cx);
         cx.notify();
     }
     pub(super) fn render_graph(
@@ -270,13 +397,8 @@ impl ProgramPanel {
         }
         self.view.navigation.current.viewport.graph_function =
             self.graph_key.as_ref().map(|key| key.start);
-        let viewport = &self.view.navigation.current.viewport;
-        let center = viewport.graph_center;
-        let scale = if viewport.graph_scale.is_finite() {
-            viewport.graph_scale.clamp(0.15, 3.)
-        } else {
-            1.
-        };
+        let (center, scale) = self.graph_camera();
+        let detailed = scale >= DETAIL_SCALE;
         let dimensions = [
             f32::from(self.graph_bounds.size.width),
             f32::from(self.graph_bounds.size.height),
@@ -304,9 +426,292 @@ impl ProgramPanel {
         let muted = cx.theme().muted_foreground;
         let positive = cx.theme().success;
         let negative = cx.theme().danger;
+        let backdrop = cx.theme().background;
         let selected_node = graph.node_at(self.view.selected_address());
         let selected_block = selected_node.map(|node| node.start);
         let overview_position = self.overview_position(dimensions);
+        // Below DETAIL_SCALE, blocks are painted on the canvas (`sketch`);
+        // above it they are elements (`blocks`).
+        let mut blocks = Vec::new();
+        let mut sketch = Vec::new();
+        let mut drawn = std::collections::HashSet::new();
+        let theme = cx.theme();
+        let palette = Palette {
+            text: theme.foreground.opacity(0.5),
+            address: muted.opacity(0.4),
+            selected_address: theme.primary.opacity(0.8),
+            label: crate::assembly_style::style(kirin_application::assembly::Kind::Symbol, cx)
+                .and_then(|style| style.color)
+                .unwrap_or(theme.foreground)
+                .opacity(0.5),
+            comment: crate::assembly_style::style(kirin_application::assembly::Kind::Comment, cx)
+                .and_then(|style| style.color)
+                .unwrap_or(muted)
+                .opacity(0.5),
+            kinds: KINDS.map(|kind| {
+                crate::assembly_style::style(kind, cx)
+                    .and_then(|style| style.color)
+                    .map(|color| color.opacity(0.5))
+            }),
+        };
+        for index in visible_nodes {
+            let node = &graph.nodes[index];
+            let p = project(node.origin);
+            if p[0] > dimensions[0]
+                || p[1] > dimensions[1]
+                || p[0] + node.size[0] * scale < 0.
+                || p[1] + node.size[1] * scale < 0.
+            {
+                continue;
+            }
+            let (left, top) = (snap(p[0]), snap(p[1]));
+            let right = snap(p[0] + node.size[0] * scale);
+            let bottom = snap(p[1] + node.size[1] * scale);
+            // A row from layout y0 to y1, relative to the block's top edge.
+            let slot = move |y0: f32, y1: f32| {
+                let (a, b) = (snap(p[1] + y0 * scale), snap(p[1] + y1 * scale));
+                (a - top, b - a)
+            };
+            let block_border = if selected_block == Some(node.start) {
+                cx.theme().primary.opacity(0.65)
+            } else {
+                border
+            };
+            // Include two screen pixels for device rounding at the boundary.
+            let lines =
+                node.visible_lines((-p[1] - 2.) / scale, (dimensions[1] - p[1] + 2.) / scale);
+            let selected = |instruction: &kirin_domain::program::Instruction| {
+                self.view.selection_contains(instruction.address)
+                    || self
+                        .view
+                        .selected_address()
+                        .checked_sub(instruction.address)
+                        .is_some_and(|offset| offset < instruction.bytes.len() as u64)
+            };
+            if !detailed {
+                let frame =
+                    Bounds::from_corners(point(px(left), px(top)), point(px(right), px(bottom)));
+                let row = |(y, height): (f32, f32)| {
+                    Bounds::new(
+                        point(px(left), px(top + y)),
+                        size(px(right - left), px(height)),
+                    )
+                };
+                // A bar where text of `columns` characters starting at
+                // `column` would be, in a row.
+                let bar = |row: Bounds<Pixels>, column: f32, columns: f32| {
+                    let height = (f32::from(row.size.height) * 0.3).max(1.);
+                    Bounds::new(
+                        point(
+                            px(left + (8. + column * CHARACTER_WIDTH) * scale),
+                            row.origin.y + (row.size.height - px(height)) / 2.,
+                        ),
+                        size(px((columns * CHARACTER_WIDTH * scale).max(1.)), px(height)),
+                    )
+                };
+                sketch.push(Mark::Fill(frame, cx.theme().background));
+                let header = row(slot(0., BLOCK_HEADER_HEIGHT));
+                sketch.push(Mark::Fill(header, cx.theme().muted.opacity(0.5)));
+                // The heading is 12 pixels against the rows' 14.
+                sketch.push(Mark::Fill(
+                    bar(header, 0., node.title.chars().count() as f32 * 12. / 14.),
+                    muted.opacity(0.35),
+                ));
+                if let Some(comment) = &node.function_comment {
+                    let row = row(slot(
+                        BLOCK_HEADER_HEIGHT,
+                        BLOCK_HEADER_HEIGHT + INSTRUCTION_HEIGHT,
+                    ));
+                    sketch.push(Mark::Fill(
+                        bar(row, 0., comment.chars().count() as f32),
+                        palette.comment,
+                    ));
+                }
+                let text_column = address_digits as f32 + 12. / CHARACTER_WIDTH;
+                for line in lines {
+                    let instruction = &self.view.program.instructions[line.index];
+                    if let Some(label) = &line.label {
+                        let row = row(slot(line.offset - INSTRUCTION_HEIGHT, line.offset));
+                        sketch.push(Mark::Fill(
+                            bar(row, 0., label.chars().count() as f32 + 1.),
+                            palette.label,
+                        ));
+                    }
+                    let row = row(slot(line.offset, line.offset + INSTRUCTION_HEIGHT));
+                    let selected = selected(instruction);
+                    if selected {
+                        sketch.push(Mark::Fill(row, selection));
+                    }
+                    sketch.push(Mark::Fill(
+                        bar(row, 0., address_digits as f32),
+                        if selected {
+                            palette.selected_address
+                        } else {
+                            palette.address
+                        },
+                    ));
+                    for (columns, kind) in words(&line.assembly) {
+                        let color = kind
+                            .and_then(|kind| palette.kinds[kind as usize])
+                            .unwrap_or(palette.text);
+                        sketch.push(Mark::Fill(
+                            bar(
+                                row,
+                                text_column + columns.start as f32,
+                                columns.len() as f32,
+                            ),
+                            color,
+                        ));
+                    }
+                }
+                sketch.push(Mark::Line(
+                    Bounds::new(
+                        point(px(left), header.bottom() - px(1. / device)),
+                        size(px(right - left), px(1. / device)),
+                    ),
+                    border,
+                ));
+                sketch.push(Mark::Border(frame, block_border));
+                continue;
+            }
+            let mut body = div()
+                .absolute()
+                .left(px(left))
+                .top(px(top))
+                .w(px(right - left))
+                .h(px(bottom - top))
+                .overflow_hidden()
+                .rounded_sm()
+                .bg(cx.theme().background)
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_size(px(14. * scale))
+                .child(
+                    at(div(), slot(0., BLOCK_HEADER_HEIGHT))
+                        .px(px(8. * scale))
+                        .flex()
+                        .items_center()
+                        .bg(cx.theme().muted.opacity(0.5))
+                        .border_b_1()
+                        .border_color(border)
+                        .text_size(px(12. * scale))
+                        .text_color(cx.theme().muted_foreground)
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .child(node.title.clone()),
+                );
+            if let Some(comment) = &node.function_comment {
+                body = body.child(
+                    at(
+                        div(),
+                        slot(
+                            BLOCK_HEADER_HEIGHT,
+                            BLOCK_HEADER_HEIGHT + INSTRUCTION_HEIGHT,
+                        ),
+                    )
+                    .px(px(8. * scale))
+                    .text_color(cx.theme().muted_foreground)
+                    .child(comment.clone()),
+                );
+            }
+            for line in lines {
+                let instruction = &self.view.program.instructions[line.index];
+                let address = instruction.address;
+                if let Some(label) = &line.label {
+                    body = body.child(
+                        at(div(), slot(line.offset - INSTRUCTION_HEIGHT, line.offset))
+                            .px(px(8. * scale))
+                            .child(crate::assembly_style::render(
+                                kirin_application::assembly::label(label),
+                                cx,
+                            )),
+                    );
+                }
+                let selected = selected(instruction);
+                drawn.insert(address);
+                body = body.child(
+                    at(div(), slot(line.offset, line.offset + INSTRUCTION_HEIGHT))
+                        .font_family(cx.theme().font_family.clone())
+                        .px(px(8. * scale))
+                        .when(selected, |row| row.bg(selection))
+                        .flex()
+                        .gap(px(12. * scale))
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                // As in the listing: a selected row's address
+                                // takes the accent.
+                                .text_color(if selected {
+                                    cx.theme().primary
+                                } else {
+                                    cx.theme().muted_foreground.opacity(0.65)
+                                })
+                                .font_family(cx.theme().mono_font_family.clone())
+                                .child(format!("{address:0address_digits$x}"))
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                                        if event.click_count == 2 {
+                                            this.follow_at(address, window, cx);
+                                            cx.stop_propagation();
+                                        }
+                                    }),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .font_family(cx.theme().mono_font_family.clone())
+                                .child(self.graph_selection.linked_text(
+                                    address,
+                                    line.assembly.text.clone(),
+                                    crate::assembly_style::highlights(&line.assembly, cx),
+                                    (self.scroll.local.clone(), 0),
+                                    (!line.links.is_empty()).then(|| {
+                                        let view = cx.entity().downgrade();
+                                        let hover_view = view.clone();
+                                        crate::listing_selection::Links {
+                                            hover: Some(std::rc::Rc::new(
+                                                move |target, rect: Bounds<Pixels>, window, cx| {
+                                                    let _ = hover_view.update(cx, |panel, cx| {
+                                                        panel.hover(
+                                                            Some((
+                                                                target,
+                                                                crate::program_panel::hover::Kind::Target,
+                                                                Some(rect),
+                                                                point(rect.left(), rect.bottom()),
+                                                            )),
+                                                            window,
+                                                            cx,
+                                                        )
+                                                    });
+                                                },
+                                            )),
+                                            ranges: line.links.clone(),
+                                            follow: std::rc::Rc::new(move |target, window, cx| {
+                                                let _ = view.update(cx, |panel, cx| {
+                                                    window.focus(&panel.focus, cx);
+                                                    panel.navigate(target, cx);
+                                                });
+                                            }),
+                                        }
+                                    }),
+                                    cx,
+                                )),
+                        ),
+                );
+            }
+            // The border overlays the rows instead of taking layout space,
+            // which the layout's block heights do not include.
+            body = body.child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded_sm()
+                    .border_1()
+                    .border_color(block_border),
+            );
+            blocks.push(body);
+        }
+        self.graph_selection.retain_drawn(&drawn, cx);
         let weak = cx.entity().downgrade();
         let drawing = graph.clone();
         let mut surface = div()
@@ -343,35 +748,41 @@ impl ProgramPanel {
                         });
                     },
                     move |bounds, _, window, _| {
-                        for index in &painted_edges {
-                            let edge = &drawing.edges[*index];
-                            let active = selected_block == Some(edge.source)
-                                || selected_block == Some(edge.destination);
-                            let color = match edge.label.as_str() {
-                                "true" => positive.opacity(if active { 0.8 } else { 0.45 }),
-                                "false" => negative.opacity(if active { 0.8 } else { 0.45 }),
-                                _ => muted.opacity(if active { 0.65 } else { 0.32 }),
-                            };
-                            let mut path = PathBuilder::stroke(px(if active { 2. } else { 1. }));
-                            for (i, p) in edge.points.iter().enumerate() {
-                                let p = project(*p);
-                                let p = bounds.origin + point(px(p[0]), px(p[1]));
-                                if i == 0 {
-                                    path.move_to(p);
-                                } else {
-                                    path.line_to(p);
+                        paint_edges(
+                            &drawing,
+                            &painted_edges,
+                            &|edge: &kirin_application::graph::Edge| {
+                                let active = selected_block == Some(edge.source)
+                                    || selected_block == Some(edge.destination);
+                                let color = match edge.label.as_str() {
+                                    "true" => positive.opacity(if active { 0.8 } else { 0.45 }),
+                                    "false" => negative.opacity(if active { 0.8 } else { 0.45 }),
+                                    _ => muted.opacity(if active { 0.65 } else { 0.32 }),
+                                };
+                                // Opaque, so segments meeting at a corner or
+                                // sharing a lane do not darken where they overlap.
+                                (backdrop.blend(color), if active { 2. } else { 1. })
+                            },
+                            |p| {
+                                let p = project(p);
+                                bounds.origin + point(px(p[0]), px(p[1]))
+                            },
+                            (5. * scale).clamp(1.5, 5.),
+                            device,
+                            window,
+                        );
+                        for mark in &sketch {
+                            match *mark {
+                                Mark::Fill(rect, color) => window.paint_quad(
+                                    fill(rect + bounds.origin, color).corner_radii(px(2.)),
+                                ),
+                                Mark::Line(rect, color) => {
+                                    window.paint_quad(fill(rect + bounds.origin, color))
                                 }
-                            }
-                            if let Some(end) = edge.points.last() {
-                                let end = project(*end);
-                                let tip = bounds.origin + point(px(end[0]), px(end[1]));
-                                let arrow = (5. * scale).clamp(1.5, 5.);
-                                path.move_to(tip + point(px(-arrow), px(-arrow * 1.6)));
-                                path.line_to(tip);
-                                path.line_to(tip + point(px(arrow), px(-arrow * 1.6)));
-                            }
-                            if let Ok(path) = path.build() {
-                                window.paint_path(path, color);
+                                Mark::Border(rect, color) => window.paint_quad(
+                                    outline(rect + bounds.origin, color, BorderStyle::Solid)
+                                        .corner_radii(px(2.)),
+                                ),
                             }
                         }
                     },
@@ -410,6 +821,12 @@ impl ProgramPanel {
                 MouseButton::Middle,
                 cx.listener(|this, _, _, _| this.graph_drag = None),
             )
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    this.graph_pressed(event, window, cx)
+                }),
+            )
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _, _, _| {
@@ -433,9 +850,11 @@ impl ProgramPanel {
                         this.navigate_graph_overview(event.position, cx);
                         return;
                     }
+                    this.graph_row_dragged(event, cx);
                 } else {
                     this.graph_overview.drag = None;
                     this.graph_overview.navigating = false;
+                    this.graph_row_drag = None;
                 }
                 if event.pressed_button != Some(MouseButton::Middle) {
                     this.graph_drag = None;
@@ -448,265 +867,23 @@ impl ProgramPanel {
                     viewport.graph_center[1] -= f32::from(delta.y) / viewport.graph_scale;
                     this.graph_changed(cx);
                 }
-            }));
-        let knowledge = crate::knowledge_ui::snapshot(&self.view.program.image, cx);
-        for index in visible_nodes {
-            let node = &graph.nodes[index];
-            let p = project(node.origin);
-            if p[0] > dimensions[0]
-                || p[1] > dimensions[1]
-                || p[0] + node.size[0] * scale < 0.
-                || p[1] + node.size[1] * scale < 0.
-            {
-                continue;
-            }
-            let block_start = node.start;
-            let block = node.start..node.end;
-            let (left, top) = (snap(p[0]), snap(p[1]));
-            let right = snap(p[0] + node.size[0] * scale);
-            let bottom = snap(p[1] + node.size[1] * scale);
-            // A row from layout y0 to y1, relative to the block's top edge.
-            let slot = move |y0: f32, y1: f32| {
-                let (a, b) = (snap(p[1] + y0 * scale), snap(p[1] + y1 * scale));
-                (a - top, b - a)
-            };
-            let block_border = if selected_block == Some(node.start) {
-                cx.theme().primary.opacity(0.65)
-            } else {
-                border
-            };
-            let mut body = div()
-                .absolute()
-                .left(px(left))
-                .top(px(top))
-                .w(px(right - left))
-                .h(px(bottom - top))
-                .overflow_hidden()
-                .rounded_sm()
-                .bg(cx.theme().background)
-                .font_family(cx.theme().mono_font_family.clone())
-                .text_size(px(14. * scale))
-                .child(
-                    at(
-                        div().id(("graph-block-header", block_start)),
-                        slot(0., BLOCK_HEADER_HEIGHT),
-                    )
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, window, cx| {
-                            window.focus(&this.focus, cx);
-                            this.select_block(block_start, cx);
-                            cx.stop_propagation();
-                        }),
-                    )
-                    .px(px(8. * scale))
-                    .flex()
-                    .items_center()
-                    .bg(cx.theme().muted.opacity(0.5))
-                    .border_b_1()
-                    .border_color(border)
-                    .text_size(px(12. * scale))
-                    .text_color(cx.theme().muted_foreground)
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .child(
-                        kirin_application::symbols::name(
-                            &self.view.program,
-                            knowledge.as_deref(),
-                            node.start,
-                        )
-                        .map(|name| format!("{name} · 0x{:x}", node.start))
-                        .unwrap_or_else(|| format!("Block 0x{:x}", node.start)),
-                    ),
-                );
-            if let Some(comment) = &node.function_comment {
-                let address = node.start;
+            }))
+            .children(blocks)
+            .context_menu({
+                // One menu for every row, found where the pointer is when it
+                // opens; headings, edges and empty space have none.
                 let view = cx.entity().downgrade();
-                body = body.child(
-                    at(
-                        div().id(("graph-function-comment", address)),
-                        slot(
-                            BLOCK_HEADER_HEIGHT,
-                            BLOCK_HEADER_HEIGHT + INSTRUCTION_HEIGHT,
-                        ),
-                    )
-                    .px(px(8. * scale))
-                    .text_color(cx.theme().muted_foreground)
-                    .child(comment.clone())
-                    .context_menu(move |menu, window, cx| {
-                        crate::program_menu::build(&view, address, menu, window, cx)
-                    }),
-                );
-            }
-            // Include two screen pixels for device rounding at the boundary.
-            for line in
-                node.visible_lines((-p[1] - 2.) / scale, (dimensions[1] - p[1] + 2.) / scale)
-            {
-                let index = line.index;
-                let instruction = &self.view.program.instructions[index];
-                let address = instruction.address;
-                let menu_view = cx.entity().downgrade();
-                if let Some(label) = &line.label {
-                    let label_view = menu_view.clone();
-                    body = body.child(
-                        at(
-                            div().id(("graph-label", address)),
-                            slot(line.offset - INSTRUCTION_HEIGHT, line.offset),
-                        )
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, _, window, cx| {
-                                window.focus(&this.focus, cx);
-                                this.select_address(address, cx);
-                            }),
-                        )
-                        .context_menu(move |menu, window, cx| {
-                            crate::program_menu::build(&label_view, address, menu, window, cx)
-                        })
-                        .px(px(8. * scale))
-                        .child(crate::assembly_style::render(
-                            kirin_application::assembly::label(label),
-                            cx,
-                        )),
-                    );
+                move |menu, window, cx| {
+                    let Some(address) = view.upgrade().and_then(|panel| {
+                        let panel = panel.read(cx);
+                        let (node, hit) = panel.graph_hit(window.mouse_position())?;
+                        panel.graph_row_address(node, hit)
+                    }) else {
+                        return menu;
+                    };
+                    crate::program_menu::build(&view, address, menu, window, cx)
                 }
-                let drag_block = block.clone();
-                let selected = self.view.selection_contains(address)
-                    || self
-                        .view
-                        .selected_address()
-                        .checked_sub(address)
-                        .is_some_and(|offset| offset < instruction.bytes.len() as u64);
-                body = body.child(
-                    at(
-                        div().id(("graph-instruction", address)),
-                        slot(line.offset, line.offset + INSTRUCTION_HEIGHT),
-                    )
-                    .font_family(cx.theme().font_family.clone())
-                    .px(px(8. * scale))
-                    .when(selected, |row| row.bg(selection))
-                    .flex()
-                    .gap(px(12. * scale))
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            // As in the listing: a selected row's address
-                            // takes the accent.
-                            .text_color(if selected {
-                                cx.theme().primary
-                            } else {
-                                cx.theme().muted_foreground.opacity(0.65)
-                            })
-                            .font_family(cx.theme().mono_font_family.clone())
-                            .child(format!("{address:0address_digits$x}"))
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                                    if event.click_count == 2 {
-                                        this.follow_at(address, window, cx);
-                                        cx.stop_propagation();
-                                    }
-                                }),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .font_family(cx.theme().mono_font_family.clone())
-                            .child(self.graph_selection.linked_text(
-                                address,
-                                line.assembly.text.clone(),
-                                crate::assembly_style::highlights(&line.assembly, cx),
-                                (self.scroll.local.clone(), 0),
-                                {
-                                    let ranges = kirin_application::symbols::reference_ranges(
-                                        &self.view.program,
-                                        knowledge.as_deref(),
-                                        instruction,
-                                        &line.assembly,
-                                    );
-                                    let view = cx.entity().downgrade();
-                                    let hover_view = view.clone();
-                                    (!ranges.is_empty()).then(|| crate::listing_selection::Links {
-                                        hover: Some(std::rc::Rc::new(
-                                            move |target, rect: Bounds<Pixels>, window, cx| {
-                                                let _ = hover_view.update(cx, |panel, cx| {
-                                                    panel.hover(
-                                                    Some((
-                                                        target,
-                                                        crate::program_panel::hover::Kind::Target,
-                                                        Some(rect),
-                                                        point(rect.left(), rect.bottom()),
-                                                    )),
-                                                    window,
-                                                    cx,
-                                                )
-                                                });
-                                            },
-                                        )),
-                                        ranges,
-                                        follow: std::rc::Rc::new(move |target, window, cx| {
-                                            let _ = view.update(cx, |panel, cx| {
-                                                window.focus(&panel.focus, cx);
-                                                panel.navigate(target, cx);
-                                            });
-                                        }),
-                                    })
-                                },
-                                cx,
-                            )),
-                    )
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                            window.focus(&this.focus, cx);
-                            this.graph_row_drag = Some(event.position);
-                            if event.modifiers.shift {
-                                this.extend_selection(address, cx);
-                            } else {
-                                this.select_address(address, cx);
-                            }
-                        }),
-                    )
-                    // Dragging over rows selects them, as in the linear
-                    // listing. Only within the block: an address range
-                    // reaching another block would also select every
-                    // block laid out between them.
-                    .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
-                        if event.pressed_button != Some(MouseButton::Left) {
-                            this.graph_row_drag = None;
-                            return;
-                        }
-                        let anchor = this
-                            .selection_anchor
-                            .map_or(this.view.selected_address(), |(anchor, _)| anchor);
-                        if this
-                            .graph_row_drag
-                            .is_some_and(|start| (event.position.y - start.y).abs() > px(3.))
-                            && drag_block.contains(&anchor)
-                            && this
-                                .selection_anchor
-                                .is_none_or(|(_, head)| head != address)
-                        {
-                            this.extend_selection(address, cx);
-                        }
-                    }))
-                    .context_menu(move |menu, window, cx| {
-                        crate::program_menu::build(&menu_view, address, menu, window, cx)
-                    }),
-                );
-            }
-            // The border overlays the rows instead of taking layout space,
-            // which the layout's block heights do not include.
-            body = body.child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .rounded_sm()
-                    .border_1()
-                    .border_color(block_border),
-            );
-            surface = surface.child(body);
-        }
+            });
         for index in visible_edges {
             let edge = &graph.edges[index];
             // At overview scales labels become larger than the blocks themselves.
@@ -937,6 +1114,143 @@ impl ProgramPanel {
     }
 }
 
+/// Paints the routes of `edges`: axis-aligned segments as quads, which cost
+/// far less than tessellating every route as a path each frame (half of a
+/// frame on a large function zoomed out), and the arrowheads as one path per
+/// colour. `style` gives an edge's opaque colour and width; `place` maps a
+/// layout point into the window.
+fn paint_edges(
+    graph: &Graph,
+    edges: &[usize],
+    style: &dyn Fn(&kirin_application::graph::Edge) -> (Hsla, f32),
+    place: impl Fn([f32; 2]) -> Point<Pixels>,
+    arrow: f32,
+    device: f32,
+    window: &mut Window,
+) {
+    // Whole device pixels, so a one-pixel line stays one pixel wide.
+    let snap = |v: Pixels| px((f32::from(v) * device).round() / device);
+    let mut heads: Vec<(Hsla, f32, PathBuilder)> = Vec::new();
+    for edge in edges.iter().map(|index| &graph.edges[*index]) {
+        let (color, width) = style(edge);
+        let half = px(width / 2.);
+        let points: Vec<_> = edge.points.iter().map(|p| place(*p)).collect();
+        for pair in points.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            let rect = if (a.x - b.x).abs() < px(0.01) {
+                let x = snap(a.x - half);
+                Bounds::from_corners(
+                    point(x, snap(a.y.min(b.y) - half)),
+                    point(x + px(width), snap(a.y.max(b.y) + half)),
+                )
+            } else if (a.y - b.y).abs() < px(0.01) {
+                let y = snap(a.y - half);
+                Bounds::from_corners(
+                    point(snap(a.x.min(b.x) - half), y),
+                    point(snap(a.x.max(b.x) + half), y + px(width)),
+                )
+            } else {
+                // Only the stacked fallback draws slanted lines.
+                let mut path = PathBuilder::stroke(px(width));
+                path.move_to(a);
+                path.line_to(b);
+                if let Ok(path) = path.build() {
+                    window.paint_path(path, color);
+                }
+                continue;
+            };
+            window.paint_quad(fill(rect, color));
+        }
+        if let Some(&tip) = points.last() {
+            let index = heads
+                .iter()
+                .position(|(c, w, _)| *c == color && *w == width)
+                .unwrap_or_else(|| {
+                    heads.push((color, width, PathBuilder::stroke(px(width))));
+                    heads.len() - 1
+                });
+            let path = &mut heads[index].2;
+            path.move_to(tip + point(px(-arrow), px(-arrow * 1.6)));
+            path.line_to(tip);
+            path.line_to(tip + point(px(arrow), px(-arrow * 1.6)));
+        }
+    }
+    for (color, _, path) in heads {
+        if let Ok(path) = path.build() {
+            window.paint_path(path, color);
+        }
+    }
+}
+
+/// What a block drawn without text paints, relative to the surface.
+enum Mark {
+    /// A filled rectangle with the blocks' rounding.
+    Fill(Bounds<Pixels>, Hsla),
+    /// A filled rectangle with square ends: a rule.
+    Line(Bounds<Pixels>, Hsla),
+    /// A block's outline.
+    Border(Bounds<Pixels>, Hsla),
+}
+
+/// Colours of the bars standing for text below `DETAIL_SCALE`.
+struct Palette {
+    text: Hsla,
+    address: Hsla,
+    selected_address: Hsla,
+    label: Hsla,
+    comment: Hsla,
+    /// By `Kind as usize`.
+    kinds: [Option<Hsla>; KINDS.len()],
+}
+const KINDS: [kirin_application::assembly::Kind; 9] = {
+    use kirin_application::assembly::Kind::*;
+    [
+        Mnemonic,
+        Register,
+        Number,
+        String,
+        Symbol,
+        Punctuation,
+        Keyword,
+        Comment,
+        Address,
+    ]
+};
+
+/// The words of a line (runs of characters other than spaces), by column,
+/// with the kind of token each starts in.
+fn words(
+    line: &kirin_application::assembly::Line,
+) -> impl Iterator<
+    Item = (
+        std::ops::Range<usize>,
+        Option<kirin_application::assembly::Kind>,
+    ),
+> + '_ {
+    let mut tokens = line.tokens.iter().peekable();
+    let mut characters = line.text.char_indices().enumerate().peekable();
+    std::iter::from_fn(move || {
+        while characters
+            .next_if(|(_, (_, c))| c.is_whitespace())
+            .is_some()
+        {}
+        let (start, (byte, _)) = characters.next()?;
+        let mut end = start + 1;
+        while characters
+            .next_if(|(_, (_, c))| !c.is_whitespace())
+            .is_some()
+        {
+            end += 1;
+        }
+        while tokens.next_if(|(range, _)| range.end <= byte).is_some() {}
+        let kind = tokens
+            .peek()
+            .filter(|(range, _)| range.start <= byte)
+            .map(|(_, kind)| *kind);
+        Some((start..end, kind))
+    })
+}
+
 /// Round a logical coordinate to whole device pixels, halves toward zero, as
 /// GPUI snaps explicit lengths.
 fn snap_to_device(value: f32, device: f32) -> f32 {
@@ -969,6 +1283,38 @@ mod tests {
         drop(first);
         assert!(anchor.upgrade().is_none());
         assert!(anchor.ptr_eq(&key.program));
+    }
+
+    #[core::prelude::v1::test]
+    fn words_carry_the_kind_of_token_they_start_in() {
+        use kirin_application::assembly::{Kind, Line};
+        let line = Line {
+            text: "mov  eax, [rbx+0x8]  ; é note".into(),
+            tokens: vec![
+                (0..3, Kind::Mnemonic),
+                (5..8, Kind::Register),
+                (10..11, Kind::Punctuation),
+                (21..34, Kind::Comment),
+            ],
+        };
+        let words: Vec<_> = super::words(&line).collect();
+        assert_eq!(
+            words,
+            [
+                (0..3, Some(Kind::Mnemonic)),
+                (5..9, Some(Kind::Register)),
+                (10..19, Some(Kind::Punctuation)),
+                (21..22, Some(Kind::Comment)),
+                // Columns count characters, not bytes.
+                (23..24, Some(Kind::Comment)),
+                (25..29, Some(Kind::Comment)),
+            ]
+        );
+        let blank = Line {
+            text: "   ".into(),
+            tokens: vec![],
+        };
+        assert_eq!(super::words(&blank).count(), 0);
     }
 
     #[core::prelude::v1::test]

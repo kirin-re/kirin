@@ -168,44 +168,53 @@ impl ListingSelection {
         let (scroll, row_origin) = scroll;
         let handle = {
             let mut state = self.0.borrow_mut();
-            let run = state.runs.entry(order).or_insert_with(|| Run {
-                text: text.clone(),
-                handle: TextSelectionHandle::new(text.clone(), cx),
-                bounds: None,
-                offset: ScrollPosition::default(),
-                origin: Point::default(),
-                copied: Default::default(),
-                refresh: None,
+            let mut created = false;
+            let run = state.runs.entry(order).or_insert_with(|| {
+                created = true;
+                Run {
+                    text: text.clone(),
+                    handle: TextSelectionHandle::new(text.clone(), cx),
+                    bounds: None,
+                    offset: ScrollPosition::default(),
+                    origin: Point::default(),
+                    copied: Default::default(),
+                    refresh: None,
+                }
             });
             if run.text != text {
                 run.text = text.clone();
                 run.handle = TextSelectionHandle::new(text.clone(), cx);
                 run.refresh = None;
+                created = true;
             }
             let copied = run.copied.clone();
             let owner = Rc::downgrade(&self.0);
-            run.handle.copy_with(
-                move |cx| {
-                    let Some(owner) = owner.upgrade() else {
-                        return String::new();
-                    };
-                    let owner = owner.borrow();
-                    if !owns_selection(&owner, order, cx) {
-                        return String::new();
-                    }
-                    let run = &owner.runs[&order];
-                    if run
-                        .handle
-                        .snapshot(cx)
-                        .is_some_and(|s| s.coverage() == TextSelectionCoverage::Full)
-                    {
-                        run.text.clone()
-                    } else {
-                        copied.borrow().clone()
-                    }
-                },
-                cx,
-            );
+            // The callback depends only on the run, so a new handle gets it
+            // once rather than every row on every frame.
+            if created {
+                run.handle.copy_with(
+                    move |cx| {
+                        let Some(owner) = owner.upgrade() else {
+                            return String::new();
+                        };
+                        let owner = owner.borrow();
+                        if !owns_selection(&owner, order, cx) {
+                            return String::new();
+                        }
+                        let run = &owner.runs[&order];
+                        if run
+                            .handle
+                            .snapshot(cx)
+                            .is_some_and(|s| s.coverage() == TextSelectionCoverage::Full)
+                        {
+                            run.text.clone()
+                        } else {
+                            copied.borrow().clone()
+                        }
+                    },
+                    cx,
+                );
+            }
             (run.handle.clone(), run.copied.clone())
         };
         let (handle, copied) = handle;
@@ -247,6 +256,27 @@ impl ListingSelection {
                 .size_full(),
             )
     }
+    /// Forget runs not drawn this frame (`drawn`) unless they hold the
+    /// selection, so a view that draws rows at arbitrary positions, rather
+    /// than through a scrolled list that `retain` follows, keeps only what
+    /// is on screen.
+    pub fn retain_drawn(&self, drawn: &HashSet<u64>, cx: &App) {
+        let mut state = self.0.borrow_mut();
+        if state.runs.len() == drawn.len()
+            && drawn.iter().all(|order| state.runs.contains_key(order))
+        {
+            return;
+        }
+        state
+            .runs
+            .retain(|order, run| drawn.contains(order) || run.handle.snapshot(cx).is_some());
+        state.owners = state
+            .runs
+            .values()
+            .map(|run| run.handle.entity_id())
+            .collect();
+    }
+
     /// Register before the list: visible runs then replace these registrations with
     /// their normal text hitboxes. Selected offscreen runs keep their identity and
     /// cached copy projection, but no offscreen row elements need to survive.
