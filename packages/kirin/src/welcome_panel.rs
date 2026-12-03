@@ -5,6 +5,7 @@ use gpui_kit::{
         button::{Button, ButtonVariants},
         dock::{BasePanel, Panel, PanelEvent, PanelInfo, PanelState},
         kbd::Kbd,
+        menu::{ContextMenuExt, PopupMenu, PopupMenuItem},
     },
     *,
 };
@@ -148,39 +149,56 @@ impl Render for WelcomePanel {
                     .cloned()
                     .unwrap_or((filename, directory));
                 recent = recent.child(
-                    Button::new(("recent-file", index))
-                        .ghost()
-                        .w_full()
-                        .h(px(56.))
-                        .justify_start()
-                        .tooltip(path.to_string_lossy().into_owned())
-                        .accessibility_label(format!("Open {}", path.display()))
+                    div()
+                        .id(("recent-row", index))
+                        .context_menu({
+                            let path = path.clone();
+                            move |menu, _, _| recent_menu(menu, &path)
+                        })
                         .child(
-                            Icon::new(IconName::File)
-                                .small()
-                                .text_color(cx.theme().muted_foreground),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .items_start()
-                                .min_w_0()
-                                .flex_1()
-                                .gap_1()
-                                .child(div().w_full().text_sm().text_ellipsis().child(filename))
+                            Button::new(("recent-file", index))
+                                .ghost()
+                                .w_full()
+                                .h(px(56.))
+                                .justify_start()
+                                .tooltip(path.to_string_lossy().into_owned())
+                                .accessibility_label(format!("Open {}", path.display()))
+                                .child(
+                                    Icon::new(IconName::File)
+                                        .small()
+                                        .text_color(cx.theme().muted_foreground),
+                                )
                                 .child(
                                     div()
-                                        .w_full()
-                                        .text_xs()
-                                        .text_color(cx.theme().muted_foreground)
-                                        .text_ellipsis()
-                                        .child(directory),
-                                ),
-                        )
-                        .on_click(move |_, window, cx| {
-                            window.dispatch_action(Box::new(OpenRecent { path: path.clone() }), cx)
-                        }),
+                                        .flex()
+                                        .flex_col()
+                                        .items_start()
+                                        .min_w_0()
+                                        .flex_1()
+                                        .gap_1()
+                                        .child(
+                                            div()
+                                                .w_full()
+                                                .text_sm()
+                                                .text_ellipsis()
+                                                .child(filename),
+                                        )
+                                        .child(
+                                            div()
+                                                .w_full()
+                                                .text_xs()
+                                                .text_color(cx.theme().muted_foreground)
+                                                .text_ellipsis()
+                                                .child(directory),
+                                        ),
+                                )
+                                .on_click(move |_, window, cx| {
+                                    window.dispatch_action(
+                                        Box::new(OpenRecent { path: path.clone() }),
+                                        cx,
+                                    )
+                                }),
+                        ),
                 );
             }
         }
@@ -420,4 +438,47 @@ impl Render for WelcomePanel {
             .child(self.sky.render(cx))
             .child(content)
     }
+}
+
+/// What the file manager is called where Kirin runs.
+const SHOW_IN_FOLDER: &str = if cfg!(target_os = "macos") {
+    "Show in Finder"
+} else if cfg!(target_os = "windows") {
+    "Show in File Explorer"
+} else {
+    "Show in file manager"
+};
+
+/// A recent project's context menu.
+fn recent_menu(menu: PopupMenu, path: &std::path::Path) -> PopupMenu {
+    let open = path.to_path_buf();
+    let new_window = path.to_path_buf();
+    let show = path.to_path_buf();
+    let copy = path.to_path_buf();
+    let remove = path.to_path_buf();
+    menu.item(PopupMenuItem::new("Open").on_click(move |_, window, cx| {
+        window.dispatch_action(Box::new(OpenRecent { path: open.clone() }), cx)
+    }))
+    .item(
+        PopupMenuItem::new("Open in new window").on_click(move |_, _, cx| {
+            let path = new_window.clone();
+            crate::workspaces::open_then(cx, move |workspace, window, cx| {
+                workspace.open_project(path, window, cx)
+            });
+        }),
+    )
+    .separator()
+    .item(PopupMenuItem::new(SHOW_IN_FOLDER).on_click(move |_, _, cx| cx.reveal_path(&show)))
+    .item(PopupMenuItem::new("Copy path").on_click(move |_, _, cx| {
+        cx.write_to_clipboard(ClipboardItem::new_string(
+            copy.to_string_lossy().into_owned(),
+        ))
+    }))
+    .separator()
+    .item(
+        PopupMenuItem::new("Remove from recent projects").on_click(move |_, _, cx| {
+            let path = remove.clone();
+            crate::workspaces::update_recent(cx, move |recent| recent.remove(&path));
+        }),
+    )
 }

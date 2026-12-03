@@ -302,6 +302,11 @@ impl Workspace {
                 {
                     Some("Open a program first")
                 }
+                // The welcome screen stands in for the dock: there is no
+                // layout to change until a program is open.
+                "layout" | "movable-panel" | "previous-layout" if !self.has_views(cx) => {
+                    Some("Open a program first")
+                }
                 "movable-panel" if self.movable_panel_count(cx) == 0 => Some("Open a panel first"),
                 "analysis"
                     if self.pending.is_none()

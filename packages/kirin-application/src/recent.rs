@@ -62,6 +62,11 @@ impl RecentFiles {
         self.files.truncate(LIMIT);
         self.labels.retain(|path, _| self.files.contains(path));
     }
+    /// Forgets `path`; the file itself is kept.
+    pub fn remove(&mut self, path: &Path) {
+        self.files.retain(|file| file != path);
+        self.labels.remove(path);
+    }
     pub fn clear(&mut self) {
         self.files.clear();
         self.labels.clear();
@@ -71,6 +76,28 @@ impl RecentFiles {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn removing_forgets_one_file_and_its_label() {
+        let mut recent = RecentFiles::default();
+        for name in ["a", "b", "c"] {
+            recent.opened(PathBuf::from(format!("/projects/{name}.kirin")));
+        }
+        let b = PathBuf::from("/projects/b.kirin");
+        recent.set_label(b.clone(), "B".into(), "two programs".into());
+        recent.remove(&b);
+        assert_eq!(
+            recent.files(),
+            [
+                PathBuf::from("/projects/c.kirin"),
+                PathBuf::from("/projects/a.kirin")
+            ]
+        );
+        assert!(recent.label(&b).is_none());
+        // Opening it again puts it back first.
+        recent.opened(b.clone());
+        assert_eq!(recent.files()[0], b);
+    }
+
     #[test]
     fn recency_is_bounded_deduplicated_and_survives_reopen() {
         let mut recent = RecentFiles::default();
