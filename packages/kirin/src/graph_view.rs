@@ -76,10 +76,10 @@ const OVERVIEW_SIZE: [f32; 2] = [
     kirin_application::graph::overview::HEIGHT as f32 + 16. + OVERVIEW_HEADER,
 ];
 const OVERVIEW_HEADER: f32 = 24.;
-/// Below this zoom (text under 6 pixels) blocks are drawn as outlines, with
+/// Below this zoom (text under about 4 pixels) blocks are drawn as outlines, with
 /// their text as bars, rather than as text: unreadable text costs as much to
 /// build, lay out and shape as readable text.
-const DETAIL_SCALE: f32 = 0.4;
+const DETAIL_SCALE: f32 = 0.3;
 /// The layout's width of one character of monospace text at 14 pixels.
 const CHARACTER_WIDTH: f32 = 8.5;
 

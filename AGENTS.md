@@ -1077,7 +1077,7 @@ ARM and Thumb stay distinguishable.
   whole-function path.
 - Graph view (`graph_view.rs`): camera changes call `graph_changed`, which
   saves the session without notifying the panel hub (that redrew every
-  panel per pan step). Below `DETAIL_SCALE` (40%) blocks are painted on the
+  panel per pan step). Below `DETAIL_SCALE` (30%) blocks are painted on the
   canvas, text as word bars; edges are quads, not paths. Clicks, drags and
   the row context menu hit-test the layout (`Graph::hit`) on the surface,
   so rows carry no listeners of their own.
