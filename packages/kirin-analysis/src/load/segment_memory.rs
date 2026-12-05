@@ -1,6 +1,8 @@
-//! Maps segments and their sections (ELF `PT_LOAD` segments and allocated
-//! sections; Mach-O segments and sections) into virtual memory, keeping
-//! conflicting section views as overlays.
+//! Maps segments and their sections into virtual memory.
+//!
+//! For ELF this covers `PT_LOAD` segments and allocated sections, and for Mach-O its
+//! segments and sections. Section views that conflict with the primary mapping are kept as
+//! overlays.
 use crate::{Error, Result};
 use kirin_core::bytes::Bytes;
 use kirin_core::program::{MemoryBlock, MemoryOverlay, Region};
@@ -22,9 +24,10 @@ struct Mapping {
     file_size: u64,
     permissions: Permissions,
     segment: bool,
-    /// A section whose own permissions narrow its segment's (Mach-O:
-    /// `__cstring` is not executable inside an executable `__TEXT`). ELF
-    /// sections take their segment's.
+    /// If true, the section permissions narrow the permissions of its segment.
+    ///
+    /// This holds for Mach-O, where `__cstring` is not executable inside an executable
+    /// `__TEXT`. ELF sections take the permissions of their segment.
     narrows: bool,
 }
 impl Mapping {
@@ -45,6 +48,9 @@ fn invalid(message: impl Into<String>) -> Error {
     Error::Unsupported(message.into())
 }
 
+/// Maps the `PT_LOAD` segments and allocated sections of an ELF image.
+///
+/// Returns the primary regions and memory, and an overlay for each conflicting view.
 pub(crate) fn elf(
     object: &object::File<'_>,
     bytes: &Bytes,
@@ -118,9 +124,10 @@ pub(crate) fn elf(
     resolve_mappings(&mappings, bytes, "elf")
 }
 
-/// A Mach-O image's segments, split at their sections. Sections are
-/// executable only when they hold instructions, as Ghidra's loader reads
-/// them, so strings and constants in `__TEXT` are data.
+/// Maps the segments of a Mach-O image, split at their sections.
+///
+/// Sections are executable only when they hold instructions, so strings and constants in
+/// `__TEXT` are data.
 pub(crate) fn macho(
     object: &object::File<'_>,
     bytes: &Bytes,
@@ -208,8 +215,8 @@ fn resolve_mappings(
     bytes: &Bytes,
     format: &str,
 ) -> Result<(Vec<Region>, Vec<MemoryBlock>, Vec<MemoryOverlay>)> {
-    // Start/end and initialized-tail boundaries form a sweep. Work scales with
-    // descriptors and overlaps, never with virtual address-space size.
+    // Mapping starts, ends and initialized-tail boundaries form a sweep. Work scales with the
+    // number of descriptors and overlaps, never with the size of the address space.
     let mut events: BTreeMap<u64, Vec<(usize, bool)>> = BTreeMap::new();
     for (index, mapping) in mappings.iter().enumerate() {
         if mapping.end <= mapping.start || mapping.file_size > mapping.end - mapping.start {
@@ -254,8 +261,8 @@ fn resolve_mappings(
             break;
         };
         let Some(&backing) = segments.last() else {
-            // SHF_ALLOC alone does not make bytes part of the runtime image.
-            // Preserve section-only descriptions in explicit alternative spaces.
+            // `SHF_ALLOC` alone does not make bytes part of the runtime image, so ranges
+            // described only by sections go to alternative address spaces.
             let mut seen = BTreeSet::new();
             for &index in sections.iter().rev() {
                 let mapping = &mappings[index];
@@ -283,8 +290,8 @@ fn resolve_mappings(
         };
         let backing_map = &mappings[backing];
         let file_at = backing_map.file_at(start);
-        // Section names win only for the same mapping. An alternative mapping
-        // cannot replace bytes used by the loader/Kuna in the primary space.
+        // A section name wins only when the section maps the same file bytes. An alternative
+        // mapping cannot replace bytes that the loader and the engine use in the primary space.
         let owner = sections
             .iter()
             .rev()
@@ -346,7 +353,7 @@ fn resolve_mappings(
         .collect();
     Ok((regions, memory, overlays))
 }
-/// `segment`'s permissions, narrowed by `owner`'s when it narrows them.
+// Returns the permissions of `segment`, narrowed by those of `owner` when `owner` narrows.
 fn narrowed(segment: Permissions, owner: &Mapping) -> Permissions {
     if !owner.narrows {
         return segment;

@@ -11,34 +11,47 @@ use std::collections::BTreeMap;
 mod store;
 pub use store::{Error, Result, Store};
 
+/// Current project database schema version (`user_version` pragma).
 pub const PROJECT_VERSION: u32 = 2;
+
+/// Provenance of a project assertion.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Origin {
     User,
     Extension(String),
     Imported(String),
 }
+
+/// User or extension fact recorded at a location and property key.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Assertion {
     pub value: String,
     pub origin: Origin,
 }
+
+/// Composite key identifying an assertion in a project.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct AssertionKey {
     pub location: Location,
     pub property: String,
 }
+
+/// Single assertion mutation within a [`Transaction`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Change {
     pub key: AssertionKey,
     pub before: Option<Assertion>,
     pub after: Option<Assertion>,
 }
+
+/// Atomic undoable group of assertion changes.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Transaction {
     pub label: String,
     pub changes: Vec<Change>,
 }
+
+/// Identity and loader metadata for a binary image stored in a project.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ImageIdentity {
     pub id: String,
@@ -51,6 +64,7 @@ pub struct ImageIdentity {
     #[serde(default)]
     pub primary_source: Option<String>,
 }
+
 /// Metadata for an embedded source file (`id` is `sha256:<hex>` of its contents).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SourceFile {
@@ -60,11 +74,15 @@ pub struct SourceFile {
     pub original_path: String,
     pub size: u64,
 }
+
+/// Versioned JSON payload stored for an extension namespace.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ExtensionData {
     pub schema: u32,
     pub value: serde_json::Value,
 }
+
+/// In-memory snapshot of a project database materialized from a [`Store`].
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Project {
     pub schema: u32,
@@ -95,18 +113,22 @@ impl Default for Project {
     }
 }
 impl Project {
+    /// Iterates over all assertions in sorted key order.
     pub fn assertions(&self) -> impl Iterator<Item = (&AssertionKey, &Assertion)> {
         self.assertions.iter().map(|(key, value)| (key, value))
     }
+    /// Looks up an assertion by exact `key` using binary search.
     pub fn assertion(&self, key: &AssertionKey) -> Option<&Assertion> {
         self.assertions
             .binary_search_by(|(candidate, _)| candidate.cmp(key))
             .ok()
             .map(|index| &self.assertions[index].1)
     }
+    /// Returns the label of the next transaction that would be undone.
     pub fn undo_label(&self) -> Option<&str> {
         self.undo.last().map(|t| t.label.as_str())
     }
+    /// Returns the label of the next transaction that would be redone.
     pub fn redo_label(&self) -> Option<&str> {
         self.redo.last().map(|t| t.label.as_str())
     }

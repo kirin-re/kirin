@@ -1,6 +1,8 @@
-//! Change a local's type, edit a function's signature and override one
-//! call's signature: small forms over the decompiler, saved as project knowledge the
-//! next decompile applies.
+//! Provides the forms that change the type of a local, edit a function signature and override
+//! the signature of a single call.
+//!
+//! The forms open over the decompiler. Each edit is saved as project knowledge, which the next
+//! decompile applies.
 use crate::{panel_hub, project::knowledge};
 use gpui_kit::{
     component::{
@@ -28,7 +30,7 @@ enum Target {
     Signature {
         function: u64,
     },
-    /// One call of `function`, at `address`.
+    /// Single call of `function` at `address`.
     Call {
         function: u64,
         address: u64,
@@ -43,11 +45,12 @@ struct Form {
     busy: bool,
     error: Option<String>,
     saved: bool,
-    /// The project's types, which the text is checked and completed against.
+    /// Completion list over the project types, which the text is checked and completed
+    /// against.
     types: Entity<ListState<crate::widgets::type_completion::TypeList>>,
 }
 
-/// Retype the local the decompiler printed as `selector`.
+/// Opens the form that changes the type of the local the decompiler printed as `selector`.
 pub fn retype(
     context: ProgramContext,
     baseline: DecompilerOutput,
@@ -85,8 +88,9 @@ pub fn retype(
     );
 }
 
-/// Edit the signature of the function at `function`; `current` is the
-/// prototype the decompiler printed.
+/// Opens the form that edits the signature of the function at `function`.
+///
+/// `current` is the prototype that the decompiler printed. A saved signature takes precedence.
 pub fn edit_signature(
     context: ProgramContext,
     function: u64,
@@ -121,10 +125,11 @@ pub fn edit_signature(
     );
 }
 
-/// Edit the signature of the function starting at `function`, from outside
-/// its decompile: the listing, the Inventory, a call in another function.
-/// The form starts from the prototype last decompiled this session, else
-/// `fallback` (a call's prototype).
+/// Opens the signature form for the function starting at `function` from outside its decompile.
+///
+/// Callers include the listing, the Inventory and a call in another function. The form starts
+/// from the prototype last decompiled this session, or otherwise from `fallback`, such as the
+/// prototype of a call.
 pub fn edit_function(
     context: ProgramContext,
     function: u64,
@@ -144,8 +149,9 @@ pub fn edit_function(
     edit_signature(context, function, name, current, window, cx);
 }
 
-/// Override the signature of one call of the function at `function`: the
-/// prototype the decompiler reads that call with.
+/// Opens the form that overrides the signature of a single call in the function at `function`.
+///
+/// The override is the prototype that the decompiler uses for that call.
 pub fn override_call_signature(
     context: ProgramContext,
     function: u64,
@@ -156,7 +162,7 @@ pub fn override_call_signature(
     let Some(document) = knowledge::snapshot(&context.program.image, cx) else {
         return;
     };
-    // The name the decompiler gives the call (its callee's), kept in the text.
+    // Keep the callee name that the decompiler gives the call in the text.
     let name = call
         .prototype
         .split('(')
@@ -373,7 +379,7 @@ impl Form {
     }
 }
 
-/// A prototype such as `long walk(struct Node *list)`; the name is ignored.
+// Parses a prototype such as `long walk(struct Node *list)`. The name is ignored.
 fn parse_signature(
     text: &str,
     types: &kirin_core::types::TypeTable,

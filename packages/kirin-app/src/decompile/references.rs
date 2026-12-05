@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub use kirin_core::decompiler::identifiers::{Reference, Target};
 
+/// Returns the native references in `result`.
 pub fn resolve(
     result: &DecompilerOutput,
     program: &Program,

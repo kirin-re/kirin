@@ -27,6 +27,7 @@ pub(super) struct Index {
     branches: Vec<Branch>,
 }
 impl Index {
+    /// Builds an index over `items`, each of which pairs an index with its bounds.
     pub fn new(mut items: Vec<(usize, Rect)>) -> Self {
         let mut index = Self::default();
         if !items.is_empty() {
@@ -58,6 +59,7 @@ impl Index {
         }
         position
     }
+    /// Returns the indices of items that intersect `bounds`, in their original order.
     pub fn intersecting(&self, bounds: Rect) -> Vec<usize> {
         let mut found = Vec::new();
         if !self.branches.is_empty() {

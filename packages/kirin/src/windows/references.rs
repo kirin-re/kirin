@@ -1,6 +1,8 @@
-//! The references table: one component for the floating References window and
-//! the Context panel's References tab. Nonmodal windows are source-bound and
-//! survive navigation in their program view.
+//! Provides the references table for the floating References window and the References tab
+//! of the Context panel.
+//!
+//! Each nonmodal References window is bound to its source program view and survives
+//! navigation in that view.
 use crate::{panel_hub, panels::program::ProgramPanel, project::knowledge};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
@@ -24,6 +26,7 @@ actions!(references_window, [CloseReferences]);
 #[derive(Default)]
 struct Windows(BTreeMap<(u64, bool), (AnyWindowHandle, WeakEntity<References>)>);
 impl Global for Windows {}
+/// Installs the open-window state and its close key.
 pub fn init(cx: &mut App) {
     cx.set_global(Windows::default());
     cx.bind_keys([KeyBinding::new(
@@ -32,6 +35,9 @@ pub fn init(cx: &mut App) {
         Some("ReferencesWindow"),
     )]);
 }
+/// Opens or retargets the References window of `view`.
+///
+/// `targets_only` restricts the table to the references of the selected targets.
 pub fn open(
     context: ProgramContext,
     view: WeakEntity<ProgramPanel>,
@@ -83,9 +89,9 @@ pub fn open(
     }
 }
 struct Rows {
-    /// The program the rows describe, for row context menus.
+    /// Program that the rows describe, used by row context menus.
     context: Option<ProgramContext>,
-    /// Narrow columns for docked panels.
+    /// If true, the table uses narrow columns for docked panels.
     compact: bool,
     architecture: String,
     rows: Vec<Row>,
@@ -268,7 +274,7 @@ impl TableDelegate for Rows {
         let data = &self.rows[self.visible[row]];
         let theme = cx.theme();
         let syntax = |name: &str| theme.highlight_theme.style(name).and_then(|s| s.color);
-        // Access kinds share the memory-region permission colours.
+        // Access kinds share the colors of the memory region permissions.
         let color = match col {
             0 => Some(theme.muted_foreground),
             1 => match data.reference {
@@ -307,24 +313,29 @@ impl TableDelegate for Rows {
         }
     }
 }
-/// A row was chosen: navigate to its mapped address.
+
+/// Event emitted when a row is chosen, carrying the mapped address to navigate to.
 pub struct Activate(pub u64);
 
-/// The filterable, sortable references table for one address.
+/// Filterable, sortable table of the references at a single address.
 pub struct ReferenceTable {
     context: Option<ProgramContext>,
     address: u64,
     targets_only: bool,
     revision: u64,
     compact: bool,
-    /// Navigate as rows are selected. Without it, rows navigate on double-click
-    /// or Enter, so a view that follows the selection keeps the list in place.
+    /// If true, selecting a row navigates to it.
+    ///
+    /// Otherwise rows navigate on double-click or Enter, so a view that follows the selection
+    /// keeps the list in place.
     navigate_on_select: bool,
     query: Entity<InputState>,
     table: Entity<TableState<Rows>>,
 }
 impl EventEmitter<Activate> for ReferenceTable {}
 impl ReferenceTable {
+    /// Creates an empty references table.
+    ///
     /// A `compact` table has narrow columns and navigates on double-click or Enter.
     pub fn new(
         targets_only: bool,
@@ -402,14 +413,18 @@ impl ReferenceTable {
             cx.emit(Activate(row.address));
         }
     }
+    /// Returns the address of the selected reference.
     pub fn address(&self) -> u64 {
         self.address
     }
+    /// Returns the focus handle of the table.
     pub fn focus_handle(&self, cx: &App) -> FocusHandle {
         self.table.focus_handle(cx)
     }
-    /// Shows references at `address`, rebuilding only when the program, its
-    /// knowledge revision or the address changed. Sorting and the filter persist.
+    /// Shows the references at `address`.
+    ///
+    /// The rows are rebuilt only when the program, its references, its knowledge revision or
+    /// the address changed. Sorting and the filter persist.
     pub fn show(&mut self, context: ProgramContext, address: u64, cx: &mut Context<Self>) {
         let revision = knowledge::snapshot(&context.program.image, cx)
             .as_ref()
@@ -459,7 +474,7 @@ impl ReferenceTable {
         });
         cx.notify();
     }
-    /// Address, filter and any owner controls in one row.
+    /// Returns a toolbar row with the address, the filter and any `trailing` owner controls.
     pub fn toolbar(&self, trailing: Option<AnyElement>, cx: &App) -> Div {
         div()
             .flex()
@@ -482,7 +497,7 @@ impl ReferenceTable {
             .children(trailing)
             .text_color(cx.theme().foreground)
     }
-    /// Table and count footer; `note` is appended to the count.
+    /// Returns the table with a count footer, with `note` appended to the count.
     pub fn body(&self, note: &str, cx: &App) -> Div {
         let rows = self.table.read(cx).delegate();
         let (incoming, total) = (
@@ -601,7 +616,7 @@ impl References {
             focus,
         }
     }
-    /// Shows `context`'s selection, as when the window is reopened.
+    // Shows the selection of `context`, such as when the window is reopened.
     fn retarget(&mut self, context: ProgramContext, cx: &mut Context<Self>) {
         let address = context.address();
         self.last_seen = address;

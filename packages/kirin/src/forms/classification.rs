@@ -1,6 +1,7 @@
-//! Classification edits act on the program view's selection: the selected
-//! ranges, or the item under the cursor when nothing is selected. Each edit
-//! captures its originating program and project revision, and can be undone.
+//! Applies classification edits to the selection of a program view.
+//!
+//! An edit covers the selected ranges, or the item under the cursor when nothing is selected.
+//! Each edit captures the program and project revision it started from, and can be undone.
 use crate::{panel_hub, project::knowledge};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
@@ -20,9 +21,14 @@ use kirin_app::{
 use kirin_core::{data::DataType, program::Program};
 use std::{ops::Range, sync::Arc};
 
-/// The ranges an edit applies to: the selection, or the item at the cursor.
-/// Data placed at a cursor takes its type's own size (strings run to their
-/// terminator).
+/// Returns the ranges that an edit applies to.
+///
+/// These are the selected ranges, or the item at the cursor when nothing is selected. Data
+/// placed at a cursor takes the size of its type, and strings extend to their terminator.
+///
+/// # Errors
+///
+/// Returns an error if data of the requested type cannot be placed at the cursor.
 pub fn target_ranges(
     context: &ProgramContext,
     kind: Option<Classification>,
@@ -43,8 +49,9 @@ pub fn target_ranges(
     }
 }
 
-/// Whether any of `ranges` overlaps a manual classification, so restoring the
-/// automatic interpretation would change something.
+/// Returns `true` if any of `ranges` overlaps a manual classification.
+///
+/// Only then would restoring automatic analysis change something.
 pub fn has_override(context: &ProgramContext, ranges: &[Range<u64>], cx: &App) -> bool {
     knowledge::snapshot(&context.program.image, cx)
         .and_then(|document| document.classifications(&context.program).ok())
@@ -57,11 +64,11 @@ pub fn has_override(context: &ProgramContext, ranges: &[Range<u64>], cx: &App) -
         })
 }
 
-/// Applies `kind` (or, with `None`, restores automatic analysis) to the
-/// selection immediately. Problems are reported as toasts; success is visible
-/// in the listing and can be undone. Disassembling at an unclassified cursor
-/// decodes the code reachable from it; defining data over instructions asks
-/// first.
+/// Applies `kind` to the selection immediately, or restores automatic analysis for `None`.
+///
+/// - Problems are reported as toasts. A successful edit shows in the listing and can be undone.
+/// - Disassembling at an unclassified cursor decodes the code reachable from it.
+/// - Defining data over instructions asks for confirmation first.
 pub fn apply_to_selection(
     context: ProgramContext,
     kind: Option<Classification>,
@@ -81,9 +88,9 @@ pub fn apply_to_selection(
         return;
     };
     let address = context.address();
-    // Disassembling at a cursor on unclassified bytes follows the flow from
-    // there, and automatic analysis grows from it: a seed. A selection is
-    // disassembled linearly, as selected.
+    // Disassembling at a cursor on unclassified bytes adds a seed. Decoding follows the flow
+    // from there, and automatic analysis grows from it. A selection is disassembled linearly,
+    // exactly as selected.
     if kind == Some(Classification::Code)
         && !context.selection.is_range()
         && kirin_app::program_view::cursor::item_at(&context.program, address).is_none()
@@ -193,9 +200,11 @@ impl Edit {
     }
 }
 
-/// Starts automatic analysis at the cursor, in `isa` when the user chose
-/// one (ARM images). Analysis follows the flow from there, adds functions
-/// at its calls and crawls on, as from an entry point.
+/// Starts automatic analysis at the cursor.
+///
+/// `isa` is the instruction set the user chose on ARM images, if any. Analysis treats the
+/// cursor like an entry point. It follows the flow, adds functions at calls and continues
+/// from them.
 pub fn seed(
     context: ProgramContext,
     document: Arc<Knowledge>,
@@ -257,8 +266,8 @@ fn apply(
     document.classify_ranges(document.revision(), program, ranges, kind)
 }
 
-/// "Define data → Other type…": the one classification that needs input. It
-/// asks only for the type; the selection supplies the bytes.
+// Form behind "Change type…", the only classification that needs input.
+// It asks only for the type, because the selection supplies the bytes.
 struct TypeForm {
     context: ProgramContext,
     document: Arc<Knowledge>,
@@ -267,7 +276,8 @@ struct TypeForm {
     busy: bool,
     error: Option<String>,
 }
-/// Opens the type form, filled with `initial` or the type at the cursor.
+
+/// Opens the Change type form, filled with `initial` or the type at the cursor.
 pub fn open_type(
     context: ProgramContext,
     initial: Option<String>,
@@ -330,7 +340,7 @@ pub fn open_type(
                         InputEvent::PressEnter { .. } => {
                             form.update(cx, |form, cx| form.submit(window, cx))
                         }
-                        // The preview follows the text.
+                        // Rerender so the preview follows the text.
                         InputEvent::Change => form.update(cx, |_, cx| cx.notify()),
                         _ => {}
                     })
@@ -345,8 +355,7 @@ pub fn open_type(
     );
 }
 
-/// The project's types as they stand, including ones added since the
-/// program was composed.
+// Returns the current project types, including types added since the program was composed.
 fn current_types(image: &str, program: &Program, cx: &App) -> kirin_core::types::TypeTable {
     knowledge::snapshot(image, cx)
         .map(|d| d.types(program))
@@ -415,7 +424,7 @@ impl TypeForm {
     }
 }
 impl TypeForm {
-    /// The selection's length when it is one range a structure could cover.
+    // Returns the selection length if the selection is a single range a structure could cover.
     fn structure_length(&self) -> Option<u64> {
         match self.context.selection.byte_ranges() {
             Some(ranges) if ranges.len() == 1 && ranges[0].end > ranges[0].start + 1 => {
@@ -424,7 +433,8 @@ impl TypeForm {
             _ => None,
         }
     }
-    /// Create `NewStructN` covering the selection, apply it, and open it.
+    // Creates a structure named after the selection start, such as `struct_1000`, that covers
+    // the selection. Then applies it and opens it in the Types window.
     fn new_structure(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (Some(length), Some(ranges)) = (
             self.structure_length(),
@@ -490,7 +500,7 @@ impl TypeForm {
     }
 }
 impl TypeForm {
-    /// What applying the typed text would define, while it parses.
+    // Describes what applying the typed text would define, or the parse error.
     fn preview(&self, cx: &App) -> Option<String> {
         let text = self.data_type.read(cx).value().trim().to_owned();
         if text.is_empty() {

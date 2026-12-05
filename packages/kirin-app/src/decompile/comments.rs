@@ -1,6 +1,11 @@
-//! Comments attached to a function independently of its instruction mappings.
+//! Inserts saved function and local comments into decompiler output.
+//!
+//! These comments attach to the function or to its locals rather than to instruction
+//! mappings, so they are placed by Kirin instead of the engine.
 use kirin_core::decompiler::{CommentKind, CommentSpan, DecompilerOutput};
 
+// Inserts saved local comments after the declarations of their locals in `result`.
+// Locals are matched through `baseline`. A comment that cannot be placed becomes a warning.
 pub(super) fn apply_locals(
     result: &mut DecompilerOutput,
     baseline: &DecompilerOutput,
@@ -106,6 +111,8 @@ pub(super) fn apply_locals(
     Ok(())
 }
 
+// Moves `line` references in located warnings (`… · line N · …`) past an insertion of
+// `lines` lines after line `after`.
 fn shift_warnings(result: &mut DecompilerOutput, after: usize, lines: usize) {
     for warning in &mut result.warnings {
         if let Some((prefix, rest)) = warning.rsplit_once(" · line ") {
@@ -119,6 +126,7 @@ fn shift_warnings(result: &mut DecompilerOutput, after: usize, lines: usize) {
     }
 }
 
+// Inserts `text` as a block comment above the function, unless it is blank.
 pub(super) fn prepend_function(result: &mut DecompilerOutput, text: &str) {
     if text.trim().is_empty() {
         return;
@@ -137,8 +145,8 @@ pub(super) fn prepend_function(result: &mut DecompilerOutput, text: &str) {
     for comment in &mut result.comments {
         comment.range = comment.range.start + header.len()..comment.range.end + header.len();
     }
-    // Kuna's adapter formats located warnings with this suffix. Preserve their
-    // addresses and messages while translating the displayed line references.
+    // The Kuna adapter formats located warnings with a `· line N` suffix. Their addresses
+    // and messages stay, while the displayed line references move.
     shift_warnings(result, 0, lines);
     result.identifiers.replace(0..0, header.len());
     result.shift_tokens(0..0, header.len());

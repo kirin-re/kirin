@@ -1,6 +1,7 @@
-//! The branch-arrow gutter left of the addresses. Each visible row paints its
-//! own piece of every arrow crossing it, so the gutter stays virtualized with
-//! the listing; arrows whose far end is off screen simply run off its edge.
+//! Branch-arrow gutter to the left of the listing addresses.
+//!
+//! Each visible row paints its own piece of every arrow crossing it, so the gutter stays
+//! virtualized with the listing. Arrows whose far end is off screen run off the gutter edge.
 use super::ProgramPanel;
 use gpui_kit::{component::ActiveTheme, prelude::FluentBuilder, *};
 use kirin_app::program_view::branch_arrows::{self, Arrow, Segment};
@@ -9,23 +10,25 @@ use std::{ops::Range, rc::Rc};
 
 pub(super) const LANES: usize = 6;
 const LANE: f32 = 11.;
-/// Below this listing width (in window pixels, whatever the zoom) the
-/// gutter is hidden.
+
+/// Listing width below which the gutter is hidden.
+///
+/// The width is in window pixels and does not scale with the listing zoom.
 pub(super) const MIN_LISTING_WIDTH: f32 = 420.;
 
 pub(super) fn width(scale: f32) -> Pixels {
     px((LANES as f32 * LANE + 18.) * scale)
 }
 
-/// The arrows crossing the rows `range` of `listing`.
+/// Returns the arrows that cross the rows `range` of `listing`.
 pub(super) fn visible(
     index: &kirin_app::program_view::branch_arrows::Index,
     listing: &Listing,
     range: &Range<usize>,
     cursor: u64,
 ) -> Vec<Arrow> {
-    // Expanded data can overlap its child rows. The last row alone does not
-    // bound all visible bytes, and would let compaction hide a parent's endpoint.
+    // Expanded data can overlap its child rows. The last row alone does not bound all
+    // visible bytes, and using it would let compaction hide the endpoint of a parent row.
     let bounds = range
         .clone()
         .filter_map(|index| listing.row(index as u64))
@@ -64,7 +67,7 @@ impl Colors {
     }
 }
 
-/// The gutter cell for one row.
+/// Returns the gutter cell for a single row.
 pub(super) fn cell(
     arrows: &Rc<Vec<Arrow>>,
     row: &Row,
@@ -74,9 +77,9 @@ pub(super) fn cell(
     view: WeakEntity<ProgramPanel>,
     cx: &App,
 ) -> AnyElement {
-    // Headings share their first row's address but sit above it, so an
-    // arrow reaching that address passes through them; it must not end there
-    // too (a region whose first byte starts a function would get two).
+    // Headings share the address of the first row below them, so an arrow reaching that
+    // address passes through the heading. The arrow must not also end at the heading.
+    // Otherwise a region whose first byte starts a function would show two arrowheads.
     let heading = matches!(
         row,
         Row::Function { .. } | Row::Region { .. } | Row::Gap { .. }
@@ -89,9 +92,8 @@ pub(super) fn cell(
             continue;
         };
         let active = arrow.branch.from == cursor || arrow.branch.to == cursor;
-        // Branches past the last lane share it, so in a large function many
-        // pass through a row on the same line (about three for each one
-        // drawn, in dockerd's protobuf decoders). Paint each line once.
+        // Branches beyond the last lane share it, so in a large function many branches
+        // pass through a row on the same line. Paint each line once.
         let same_line = |(other, other_segment, other_active): &(Arrow, Segment, bool)| {
             matches!(other_segment, Segment::Through)
                 && other.lane == arrow.lane
@@ -109,7 +111,7 @@ pub(super) fn cell(
         backward: cx.theme().info.opacity(0.75),
         active: cx.theme().primary,
     };
-    // Clicking a branch's row follows it; clicking a target goes to the branch.
+    // Clicking the source row of a branch follows it. Clicking a target row goes to the branch.
     let follow = segments
         .iter()
         .find_map(|(arrow, segment, _)| match segment {
@@ -123,8 +125,8 @@ pub(super) fn cell(
             _ => None,
         });
     let target = follow.or(back);
-    // The highlighted arrow's ends mark the gutter border in its colour, so
-    // the rows it joins stand out.
+    // The ends of the highlighted arrow mark the gutter border in the arrow colour, so the
+    // rows it joins stand out.
     let endpoint = segments
         .iter()
         .find(|(_, segment, active)| *active && !matches!(segment, Segment::Through))
@@ -162,9 +164,11 @@ pub(super) fn cell(
         .into_any_element()
 }
 
-/// Paints with pixel-snapped quads rather than stroked paths: lines stay
-/// crisp and identical row to row, and dashes take their phase from the
-/// position in the whole listing (`row_top`), so they run on across rows.
+/// Paints the arrow segments of a single gutter cell.
+///
+/// Segments are drawn with pixel-snapped quads rather than stroked paths, so lines stay crisp
+/// and identical from row to row. Dashes take their phase from the position in the whole
+/// listing (`row_top`), so they continue across rows.
 fn paint(
     segments: &[(Arrow, Segment, bool)],
     bounds: Bounds<Pixels>,
@@ -203,7 +207,7 @@ fn paint(
             if !arrow.branch.conditional {
                 return quad(window, x, from, width, to - from, color);
             }
-            // Dashes on the listing's own grid, continuous across rows.
+            // Align dashes to the listing grid so they continue across rows.
             let period = dash + gap;
             let base = row_top - top;
             let mut y = from - (from + base).rem_euclid(period);

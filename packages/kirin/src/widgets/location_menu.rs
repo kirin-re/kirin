@@ -1,15 +1,19 @@
-//! Context menu actions for a right-clicked Inventory or Context entry.
+//! Builds the context menu for a right-clicked Inventory or Context entry.
 use gpui_kit::{
     component::menu::{PopupMenu, PopupMenuItem},
     *,
 };
 use kirin_app::{context::ProgramContext, knowledge::Property};
 
-/// A panel-provided action, such as renaming in place.
+/// Action supplied by the panel that owns the row, such as renaming in place.
 pub type InlineRename = std::rc::Rc<dyn Fn(&mut Window, &mut App)>;
 
-/// `edit_region` marks a memory region row: it replaces naming, comment and
-/// reference items, which describe code and data, with editing the region.
+/// Appends the items for the entry at `address` to `menu`.
+///
+/// - `whole_function` makes "Show in program view" select the whole function.
+/// - `rename` replaces the "Rename…" form item with an inline rename.
+/// - `edit_region` marks a memory region row. Its "Edit region…" item replaces the
+///   reference, naming, comment and function items, which describe code and data.
 pub fn build(
     mut context: ProgramContext,
     address: u64,
@@ -116,7 +120,7 @@ pub fn build(
             },
         ));
     }
-    // A function's or data item's own edits, as in the listing.
+    // Edits for the function or data item that starts here, matching the listing menu.
     let file = source
         .as_ref()
         .and_then(|view| view.upgrade())

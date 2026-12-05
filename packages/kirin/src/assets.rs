@@ -1,4 +1,4 @@
-//! Default toolkit assets plus the icons used by Kirin's toolbars.
+//! Serves the default GPUI Kit assets plus the extra icons used by Kirin toolbars.
 use gpui_kit::{AssetSource, Result, SharedString};
 
 gpui_kit::assets::icon_assets!(
@@ -23,6 +23,7 @@ gpui_kit::assets::icon_assets!(
     ]
 );
 
+/// Asset source that serves Kirin's toolbar icons and the GPUI Kit assets.
 pub struct Assets;
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<std::borrow::Cow<'static, [u8]>>> {

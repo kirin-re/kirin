@@ -1,6 +1,7 @@
-//! The content of a sidebar list row, shared by Inventory and the Types
-//! window: an optional coloured icon, an optional muted kind column, the
-//! name, and a muted trailing value (an address or a size).
+//! Lays out a sidebar list row for the Inventory and the Types window.
+//!
+//! A row has an optional colored icon, an optional muted kind column, the name, and a muted
+//! trailing value such as an address or a size.
 use gpui_kit::{
     component::{ActiveTheme, Icon, Sizable},
     prelude::FluentBuilder,
@@ -10,6 +11,9 @@ use gpui_kit::{
 /// Width of the kind column (`struct`, `union`, `enum`).
 pub const KIND_WIDTH: f32 = 48.;
 
+/// Returns the content of a sidebar row.
+///
+/// If `mono_name` is true, the name uses the monospace font.
 pub fn content(
     icon: Option<(gpui_kit::assets::IconName, Hsla)>,
     kind: Option<SharedString>,
@@ -53,8 +57,8 @@ pub fn content(
         .child(
             div()
                 .flex_shrink_0()
-                // A long trailing value (an import's library) truncates
-                // before it crowds out the name.
+                // A long trailing value, such as the library of an import, truncates before it
+                // crowds out the name.
                 .max_w(relative(0.45))
                 .text_ellipsis()
                 .font_family(cx.theme().mono_font_family.clone())

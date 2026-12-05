@@ -1,8 +1,9 @@
-//! Call signatures: the prototype one call is decompiled with (Ghidra's
-//! "Override Signature", Binary Ninja's "Override Call Type"), for an indirect
-//! call or a variadic one whose arguments differ from call to call. Kept
-//! per function, by the call instruction, and sent as `callproto`
-//! directives with every annotated decompile of the function.
+//! Stores call signature overrides, the prototype used to decompile a single call.
+//!
+//! Ghidra calls this Override Signature and Binary Ninja calls it Override Call Type.
+//! It serves indirect calls and variadic calls whose arguments differ from call to call.
+//! Overrides are kept per function, keyed by the call instruction, and are sent as
+//! `callproto` directives with every annotated decompile of the function.
 use super::*;
 use kirin_core::types::Signature;
 use serde::{Deserialize, Serialize};
@@ -16,7 +17,7 @@ struct Record {
 }
 
 impl Knowledge {
-    /// The call signatures of the function at `function`, by call instruction.
+    /// Returns the call signature overrides in `function`, keyed by call instruction address.
     pub fn call_signatures(&self, function: &Location) -> Vec<(u64, Signature)> {
         let mut types: Vec<(u64, Signature)> = self
             .project
@@ -32,7 +33,7 @@ impl Knowledge {
         types
     }
 
-    /// The call signature of the call at `address` in the function at `function`.
+    /// Returns the call signature override of the call at `address` in `function`.
     pub fn call_signature(&self, function: &Location, address: u64) -> Option<Signature> {
         self.call_signatures(function)
             .into_iter()
@@ -40,8 +41,15 @@ impl Knowledge {
             .map(|(_, signature)| signature)
     }
 
-    /// Decompile the call at `address` in the function at `function` with
-    /// `signature`, or with `None` as the decompiler reads it. One undo step.
+    /// Sets the signature used to decompile the call at `address` in `function`.
+    ///
+    /// With `None`, the override is removed and the decompiler infers the call again. The
+    /// edit is a single undo step.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message if no function starts at `function`, the revision is stale, or
+    /// the commit fails.
     pub fn edit_call_signature(
         &self,
         expected_revision: u64,

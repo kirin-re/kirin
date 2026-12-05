@@ -1,6 +1,9 @@
-//! Preserves caret/selection position on an identifier after decompiler text refreshes.
+//! Preserves the caret or selection inside an identifier when the decompiler text refreshes.
 use std::ops::Range;
 
+/// Selection endpoint inside an identifier, counted in characters from its start.
+///
+/// `End` stays at the end of the identifier even when the name changes length.
 #[derive(Clone, Copy)]
 enum Boundary {
     Character(usize),
@@ -14,6 +17,11 @@ pub(super) struct Selection {
 }
 
 impl Selection {
+    /// Captures `selection` relative to the identifier `name` that spans `field`.
+    ///
+    /// # Returns
+    ///
+    /// Returns `None` if the selection leaves the field or splits a character.
     pub fn capture(
         name: &str,
         field: Range<usize>,
@@ -41,6 +49,9 @@ impl Selection {
         })
     }
 
+    /// Returns the byte range of the captured selection in the identifier at `field`.
+    ///
+    /// Character offsets past the end of a shortened name clamp to its end.
     pub fn restore(&self, document: &str, field: Range<usize>) -> Option<Range<usize>> {
         let name = document.get(field.clone())?;
         let position = |boundary| {

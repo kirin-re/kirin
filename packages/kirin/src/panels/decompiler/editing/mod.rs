@@ -1,3 +1,7 @@
+//! Edits names, comments and declarations directly in the decompiler text.
+//!
+//! Typing in an editable field opens a draft. Committing the draft saves it to the
+//! project and decompiles the function again.
 use super::*;
 mod caret;
 use kirin_app::{
@@ -10,8 +14,10 @@ use kirin_app::{
 };
 use std::{path::PathBuf, sync::Arc};
 
+/// Open draft in the decompiler text and the snapshot it was started from.
 pub(super) struct EditState {
     pub draft: Draft,
+    /// Other ranges in the shown code that name the same item as the draft.
     pub occurrences: Vec<std::ops::Range<usize>>,
     target: EditTarget,
     baseline: DecompilerOutput,
@@ -26,9 +32,10 @@ struct LocalCommentTarget {
     selector: String,
 }
 
+/// Project item that a committed draft changes.
 #[derive(Clone)]
 enum EditTarget {
-    /// A prototype or local declaration, edited as text.
+    /// Prototype or local declaration, edited as text.
     Declaration {
         region: Region,
         display: Box<DecompilerOutput>,
@@ -41,19 +48,22 @@ enum EditTarget {
         variable: kirin_core::decompiler::Variable,
         selector: String,
     },
-    /// A field of a user structure, named by a member expression.
+    /// Field of a user structure, named by a member expression.
     Member {
         owner: kirin_core::types::TypeId,
         index: usize,
-        /// The type's name when the draft began, for the draft's title.
+        /// Name of the owning type when the draft began, shown in the draft title.
         owner_name: String,
         display: Box<DecompilerOutput>,
     },
     Comment {
         address: u64,
+        /// If true, the draft adds a comment that did not exist yet.
         introduced: bool,
+        /// If true, the draft range includes the comment delimiters around the text.
         delimited: bool,
         local: Option<LocalCommentTarget>,
+        /// If true, the comment is the function comment.
         function: bool,
     },
 }
@@ -61,14 +71,16 @@ impl EditState {
     pub(super) fn is_comment(&self) -> bool {
         matches!(self.target, EditTarget::Comment { .. })
     }
-    /// For a structure member's draft, the name of the type declaring it.
+    /// Returns the name of the type that declares the drafted structure member.
     pub(super) fn member_owner(&self) -> Option<String> {
         match &self.target {
             EditTarget::Member { owner_name, .. } => Some(owner_name.clone()),
             _ => None,
         }
     }
-    /// For a declaration draft, whether it is the prototype.
+    /// Returns whether a declaration draft edits the prototype.
+    ///
+    /// Returns `None` if the draft is not a declaration.
     pub(super) fn declaration(&self) -> Option<bool> {
         match &self.target {
             EditTarget::Declaration { region, .. } => Some(region.prototype),
@@ -78,6 +90,10 @@ impl EditState {
 }
 
 impl DecompilerPanel {
+    /// Returns `true` if a delete key press must be blocked to keep the draft intact.
+    ///
+    /// Deletion is blocked while saving, when the selection leaves the draft, or when
+    /// an empty selection would delete across the draft boundary.
     pub(super) fn guard_draft_deletion(
         &self,
         backward: bool,
@@ -103,6 +119,7 @@ impl DecompilerPanel {
                 })
     }
 
+    /// Undoes or redoes the open draft, or otherwise the last project change.
     pub(super) fn edit_history(&mut self, redo: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.edit_state.is_some() {
             self.replay_edit(redo, window, cx);
@@ -161,6 +178,7 @@ impl DecompilerPanel {
         cx.notify();
     }
 
+    /// Opens a comment draft at the cursor, inserting `// ` when no comment exists there.
     pub(super) fn begin_comment(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.edit_state.is_some() || self.saving || self.preview.is_some() {
             return;
@@ -198,6 +216,11 @@ impl DecompilerPanel {
         self.remember_editor_text(cx);
     }
 
+    /// Accepts `text` as an edit of the shown code and returns `true` on success.
+    ///
+    /// With an open draft, the edit must stay inside the draft. Otherwise the edit must
+    /// fall inside an editable field around the last selection, and a draft is opened
+    /// for that field.
     pub(super) fn accept_edit(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
         if self.saving {
             return false;
@@ -254,7 +277,7 @@ impl DecompilerPanel {
         let symbol = symbol_fields
             .iter()
             .find(|field| field.range.start <= selected.start && selected.end <= field.range.end);
-        // `list->next`: the member name, when a user structure declares it.
+        // A member name such as `next` in `list->next`, if a user structure declares it.
         let types = knowledge.types(&context.program);
         let members =
             if comment.is_none() && local.is_none() && function.is_none() && symbol.is_none() {
@@ -269,8 +292,8 @@ impl DecompilerPanel {
             kirin_app::decompile::fields::starts_function_comment(result, selected.clone(), text);
         let new_local =
             kirin_app::decompile::fields::starts_local_comment(result, selected.clone(), text);
-        // A declaration region takes typing anywhere in it, unless the
-        // typing starts a comment.
+        // A declaration region accepts typing anywhere inside it, unless the typing
+        // starts a comment.
         let regions = if comment.is_none() {
             kirin_app::decompile::declarations::regions(result)
         } else {
@@ -331,8 +354,9 @@ impl DecompilerPanel {
             return false;
         };
         let target = if let Some(comment) = comment {
-            // Escaped delimiter text remains editable through the program comment
-            // editor until a raw-text overlay can preserve its original spelling.
+            // A comment is editable here only if the shown text matches the saved text.
+            // Text with escaped delimiters differs, and the draft would lose its original
+            // spelling, so it stays editable through the program comment editor.
             let local_comment =
                 if let kirin_core::decompiler::CommentKind::Local { selector } = &comment.kind {
                     let Ok(records) = knowledge.local_comments(&baseline.function) else {
@@ -454,7 +478,7 @@ impl DecompilerPanel {
             };
             EditTarget::Local { variable, selector }
         };
-        // Other uses of a declaration's variables.
+        // Uses of the declared variables outside the declaration region.
         let region_occurrences = region.as_ref().map(|region| {
             self.fields
                 .iter()
@@ -552,6 +576,10 @@ impl DecompilerPanel {
         cx.notify();
     }
 
+    /// Saves the open draft and shows the decompiled result.
+    ///
+    /// An unchanged draft is closed without saving. After saving, the caret returns to
+    /// the edited name or comment in the new output.
     pub(super) fn commit_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.saving {
             return;

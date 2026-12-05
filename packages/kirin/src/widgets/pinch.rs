@@ -1,20 +1,22 @@
-//! Touchpad pinch-to-zoom, shared by every zoomable view.
+//! Converts touchpad pinch gestures into zoom factors for every zoomable view.
 //!
-//! GPUI reports each update's `delta` as the change in the gesture's absolute
-//! scale (`new - previous`, starting from 1), not as a ratio, so multiplying
-//! the zoom by `1 + delta` would overshoot over a long pinch. This tracks the
-//! gesture's scale and yields the ratio for each event instead, so a pinch
-//! to twice the size zooms by exactly 2.
+//! GPUI reports the `delta` of each update as the change in the absolute gesture scale
+//! (`new - previous`, starting from 1), not as a ratio. Multiplying the zoom by `1 + delta`
+//! would therefore overshoot over a long pinch. [`Pinch`] tracks the gesture scale and yields
+//! the ratio for each event instead, so a pinch to twice the size zooms by exactly 2.
 use gpui_kit::*;
 
+/// Tracks the scale of the pinch gesture in progress.
 #[derive(Default)]
 pub struct Pinch {
-    /// The gesture's scale so far, while one is in progress.
+    /// Scale of the current gesture so far, or `None` when no gesture is in progress.
     scale: Option<f32>,
 }
 
 impl Pinch {
-    /// The factor to multiply the zoom by for `event`, if it changes it.
+    /// Returns the factor to multiply the zoom by for `event`.
+    ///
+    /// Returns `None` if the event does not change the zoom.
     pub fn factor(&mut self, event: &PinchEvent) -> Option<f32> {
         self.step(event.phase, event.delta)
     }
@@ -36,7 +38,7 @@ impl Pinch {
                 self.scale = None;
                 None
             }
-            // The system took the gesture: undo what it did.
+            // The system took over the gesture, so undo the zoom it applied so far.
             TouchPhase::Cancelled => {
                 let scale = self.scale.take()?;
                 (scale != 1.).then_some(1. / scale)

@@ -45,15 +45,15 @@ pub enum Resolved {
 /// An address an instruction formed from propagated values.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Formed {
-    /// Read at this address, this many bytes.
+    /// Bytes read at this address.
     Read(u64, u64),
-    /// Written at this address, this many bytes.
+    /// Bytes written at this address.
     Write(u64, u64),
     /// Computed into a register (`add x1, x1, #0x9c3` after an `adrp`).
     Address(u64),
 }
 
-/// `loads` as sorted runs, joining only those that touch or overlap.
+/// Returns `loads` as sorted runs, joining only those that touch or overlap.
 fn runs(mut loads: Vec<Range<u64>>) -> Vec<Range<u64>> {
     loads.sort_unstable_by_key(|r| r.start);
     let mut runs: Vec<Range<u64>> = Vec::new();
@@ -66,10 +66,12 @@ fn runs(mut loads: Vec<Range<u64>>) -> Vec<Range<u64>> {
     runs
 }
 
-/// The most entries a table is read for.
+/// Maximum number of entries that a table is read for.
 const MAX_ENTRIES: u64 = 1024;
+
 /// Expressions grow per op; past this many nodes a value is opaque.
 const MAX_NODES: u32 = 96;
+
 /// Bounding conditions remembered within a run.
 const MAX_CONDITIONS: usize = 8;
 
@@ -304,7 +306,7 @@ fn evaluate(
     }
 }
 
-/// Subexpressions a condition compares, the candidates for a bounded index.
+/// Collects the subexpressions a condition compares as candidates for a bounded index.
 fn compared(expr: &Rc<Expr>, out: &mut Vec<Rc<Expr>>) {
     if let Expr::Op { code, args, .. } = &**expr {
         if code.compares() {
@@ -333,8 +335,10 @@ fn compared(expr: &Rc<Expr>, out: &mut Vec<Rc<Expr>>) {
     }
 }
 
-/// How many index values fall through a branch on `condition` (taken when
-/// nonzero): `n` when exactly `0..n` do. None when the condition depends on
+/// Returns how many index values fall through a branch on `condition`, which is taken
+/// when nonzero.
+///
+/// Returns `n` when exactly `0..n` values do, or `None` when the condition depends on
 /// anything else or does not bound the index from above.
 fn bound(condition: &Rc<Expr>, index: &Rc<Expr>, memory: Memory) -> Option<u64> {
     let mut loads = Vec::new();
@@ -374,6 +378,7 @@ fn bound(condition: &Rc<Expr>, index: &Rc<Expr>, memory: Memory) -> Option<u64> 
     Some(count)
 }
 
+/// Symbolic propagation state for one straight-line run.
 pub struct Propagator {
     big_endian: bool,
     /// Register values, keyed by (offset, size).
@@ -383,13 +388,14 @@ pub struct Propagator {
     /// Where the previous instruction ended, to notice gaps.
     next: Option<u64>,
     symbols: u32,
-    /// What the last instruction stepped formed.
+    /// Values formed by the last stepped instruction.
     formed: Vec<Formed>,
     /// Known register values the instruction being stepped read.
     read_constants: Vec<u64>,
 }
 
 impl Propagator {
+    /// Creates a propagator for an image of the given endianness.
     pub fn new(big_endian: bool) -> Self {
         Self {
             big_endian,
@@ -402,9 +408,11 @@ impl Propagator {
         }
     }
 
-    /// The addresses the last instruction stepped formed from values
-    /// propagated into it. A constant it holds itself (an `adrp` page, an
-    /// immediate) is not one.
+    /// Returns the addresses that the last stepped instruction formed from values
+    /// propagated into it.
+    ///
+    /// A constant the instruction holds itself, such as an `adrp` page or an immediate,
+    /// is not one.
     pub fn formed(&self) -> &[Formed] {
         &self.formed
     }
@@ -526,8 +534,8 @@ impl Propagator {
         }
     }
 
-    /// The targets of a computed jump to `target`, an expression of an
-    /// index a remembered condition bounds.
+    /// Returns the targets of a computed jump to `target`, an expression of an index
+    /// that a remembered condition bounds.
     fn table(&self, target: &Rc<Expr>, memory: Memory) -> Option<Resolved> {
         for condition in self.conditions.iter().rev() {
             let mut candidates = Vec::new();
@@ -549,8 +557,9 @@ impl Propagator {
         None
     }
 
-    /// Learns from `instruction` and resolves its computed call or jump,
-    /// if any. Call in listing order; `memory` reads table entries.
+    /// Learns from `instruction` and resolves its computed call or jump, if any.
+    ///
+    /// Steps must be made in listing order. `memory` reads table entries.
     pub fn step(&mut self, instruction: &Instruction, memory: Memory) -> Option<Resolved> {
         if self.next != Some(instruction.address) {
             self.reset();

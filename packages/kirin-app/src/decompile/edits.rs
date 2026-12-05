@@ -1,5 +1,8 @@
-//! Edits made in the decompiler: each saves to the project in one undo
-//! step and decompiles again, in the language of the result being edited.
+//! Applies edits made in the decompiler.
+//!
+//! Each edit saves to the project in one undo step and decompiles again, in the language
+//! of the result being edited. Every edit method returns the saved knowledge and the
+//! decompilation rendered with it.
 use super::{
     Decompilation, DecompileRequest,
     annotations::{display_types, prepare_annotations},
@@ -11,80 +14,101 @@ use super::{
 use kirin_core::{decompiler::DecompilerOutput, program::Program};
 use std::path::Path;
 
+/// Declaration edited as text in the decompiler (see [`declarations`]).
 pub struct DeclarationEdit<'a> {
-    /// The unannotated result the declaration's variables come from.
+    /// Unannotated result that the variables of the declaration come from.
     pub baseline: &'a DecompilerOutput,
-    /// The result the region and its text were taken from.
+    /// Result that the region and its text were taken from.
     pub display: &'a DecompilerOutput,
     pub region: &'a declarations::Region,
-    /// The region's edited text.
     pub text: &'a str,
 }
 
+/// Rename of a local variable in the decompiler.
 pub struct LocalRename<'a> {
     pub baseline: &'a DecompilerOutput,
+    /// Variable of `baseline` being renamed.
     pub variable: &'a kirin_core::decompiler::Variable,
+    /// Name of the local as printed in `baseline`.
     pub selector: &'a str,
+    /// New name, or an empty string to remove the saved name.
     pub name: &'a str,
 }
 
-/// A value of a merged variable to split out (see [`DecompileRequest::split_local`]).
+/// Value of a merged variable to split out (see [`DecompileRequest::split_local`]).
 pub struct LocalSplit<'a> {
-    /// The baseline the panel shows; its function is the one split.
+    /// Baseline shown in the panel, whose function is split.
     pub baseline: &'a DecompilerOutput,
     pub split: kirin_core::decompiler::Split,
-    /// The instruction of the token split, which the new variable holds.
+    /// Address of the instruction of the split token, which the new variable holds.
     pub at: u64,
 }
 
-/// How a constant prints, or `None` as the decompiler chooses (see
-/// [`DecompileRequest::display_constant`]).
+/// Display format for a constant (see [`DecompileRequest::display_constant`]).
 pub struct ConstantDisplayEdit<'a> {
-    /// The baseline the panel shows; its function is the one edited.
+    /// Baseline shown in the panel, whose function is edited.
     pub baseline: &'a DecompilerOutput,
     pub constant: kirin_core::decompiler::Constant,
+    /// Requested format, or `None` to let the decompiler choose.
     pub display: Option<kirin_core::decompiler::DisplayAs>,
 }
 
-/// A union field to force where code reads the union, or `None` to let the
-/// decompiler choose (see [`DecompileRequest::force_union_field`]).
+/// Union field to force where code reads the union (see [`DecompileRequest::force_union_field`]).
 pub struct UnionFieldEdit<'a> {
-    /// The baseline the panel shows; its function is the one edited.
+    /// Baseline shown in the panel, whose function is edited.
     pub baseline: &'a DecompilerOutput,
+    /// Place where the code reads the union.
     pub edge: &'a kirin_core::decompiler::UnionEdge,
+    /// Index of the field to force, or `None` to let the decompiler choose.
     pub field: Option<usize>,
 }
 
+/// Comment on a local variable declaration.
 pub struct LocalCommentEdit<'a> {
     pub baseline: &'a DecompilerOutput,
+    /// Variable of `baseline` being commented.
     pub variable: &'a kirin_core::decompiler::Variable,
+    /// Name of the local as printed in `baseline`.
     pub selector: &'a str,
+    /// New comment, or blank text to remove the comment.
     pub text: &'a str,
 }
 
+/// Rename of a symbol referenced in decompiled code.
 pub struct SymbolRename<'a> {
     pub baseline: &'a DecompilerOutput,
+    /// Address of the renamed symbol.
     pub address: u64,
     pub name: &'a str,
 }
 
-/// A structure member renamed where the decompiler reads it.
+/// Rename of a structure member where the decompiled code reads it.
 pub struct MemberRename<'a> {
     pub baseline: &'a DecompilerOutput,
-    /// The result as shown, kept should the engine fail after the save.
+    /// Result as shown, kept if the engine fails after the save.
     pub display: &'a DecompilerOutput,
+    /// Structure or union that declares the member.
     pub owner: kirin_core::types::TypeId,
+    /// Position of the member among the fields of `owner`.
     pub index: usize,
     pub name: &'a str,
 }
 
+/// Comment at an instruction address mapped in decompiled code.
 pub struct CommentEdit<'a> {
     pub baseline: &'a DecompilerOutput,
     pub address: u64,
+    /// New comment, or blank text to remove the comment.
     pub text: &'a str,
 }
 
 impl DecompileRequest {
+    /// Saves a comment on a local variable and renders the function with it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the local changed or cannot be resolved in the result, if
+    /// the engine fails, or if the request is cancelled. Nothing is saved on error.
     pub fn edit_local_comment(
         &self,
         source: &Path,
@@ -169,6 +193,12 @@ impl DecompileRequest {
         Ok((saved, Decompilation { baseline, display }))
     }
 
+    /// Renames a symbol referenced by the function and renders the result before saving.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the result is stale, the name is invalid or collides, the
+    /// engine fails, or the request is cancelled. Nothing is saved on error.
     pub fn rename_symbol(
         &self,
         source: &Path,
@@ -211,6 +241,12 @@ impl DecompileRequest {
         Ok((saved, output))
     }
 
+    /// Saves the comment shown above the function and renders the function with it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the result is stale, the text is invalid, the engine fails, or
+    /// the request is cancelled. Nothing is saved on error.
     pub fn edit_function_comment(
         &self,
         source: &Path,
@@ -251,7 +287,14 @@ impl DecompileRequest {
         )?;
         Ok((saved, output))
     }
+    /// Renames the function and renders the result before saving.
+    ///
     /// A function label is a project presentation override, not a type assertion.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the result is stale, the name is invalid or collides, the
+    /// engine fails, or the request is cancelled. Nothing is saved on error.
     pub fn rename_function(
         &self,
         source: &Path,
@@ -306,6 +349,12 @@ impl DecompileRequest {
         Ok((saved, output))
     }
 
+    /// Saves a comment at a mapped instruction and renders the function with it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the address is not mapped in the current result, the engine
+    /// fails, or the request is cancelled. Nothing is saved on error.
     pub fn edit_comment(
         &self,
         source: &Path,
@@ -373,9 +422,15 @@ impl DecompileRequest {
             },
         ))
     }
-    /// Rename a field of a user structure from a member expression, then
-    /// render the function with it. The type changes, so every item and
-    /// function using it follows.
+    /// Renames a field of a user structure from a member expression and saves the type.
+    ///
+    /// The type itself changes, so every item and function using it follows. If the engine
+    /// fails after the save, the edit stands and the previous result is returned.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the result is stale, the name is invalid, the type is gone or
+    /// not a record, or the request is cancelled before saving.
     pub fn rename_member(
         &self,
         source: &Path,
@@ -427,11 +482,16 @@ impl DecompileRequest {
             });
         Ok((saved, output))
     }
-    /// Split a value out of its merged variable, as Ghidra's "Split Out As
-    /// New Variable": the value and the values that must stay with it become
-    /// a variable of their own. Refused, saving nothing, when the engine
-    /// cannot split it there. The function's local names, types and comments
-    /// follow their variables into the split result (one undo step).
+    /// Splits a value out of its merged variable, like Ghidra's "Split Out As New Variable".
+    ///
+    /// The value, and the values that must stay with it, become a variable of their own.
+    /// Saved local names, types and comments follow their variables into the split result
+    /// in a single undo step.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error, saving nothing, if the engine cannot split the variable there,
+    /// the engine fails, or the request is cancelled.
     pub fn split_local(
         &self,
         source: &Path,
@@ -463,10 +523,15 @@ impl DecompileRequest {
         let output = self.run_with_knowledge(source, program, function, Some(&saved))?;
         Ok((saved, output))
     }
-    /// Force a union field where code reads the union, as Ghidra's "Force
-    /// Union Field", or let the decompiler choose again. Refused, saving
-    /// nothing, when the engine cannot read the union through that field
-    /// there.
+    /// Forces a union field where code reads the union, like Ghidra's "Force Union Field".
+    ///
+    /// A `None` field lets the decompiler choose again.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error, saving nothing, if the field does not exist, the engine cannot
+    /// read the union through that field there, the engine fails, or the request is
+    /// cancelled.
     pub fn force_union_field(
         &self,
         source: &Path,
@@ -513,9 +578,15 @@ impl DecompileRequest {
         let output = self.run_with_knowledge(source, program, function, Some(&saved))?;
         Ok((saved, output))
     }
-    /// Print a constant as the user asks (Binary Ninja's "Display As"), or
-    /// as the decompiler chooses. Refused, saving nothing, when the engine
-    /// cannot print it so, or an enumeration names no member for its value.
+    /// Sets how a constant prints, like Binary Ninja's "Display As".
+    ///
+    /// A `None` format lets the decompiler choose again.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error, saving nothing, if an enumeration names no member for the value,
+    /// the engine cannot print the constant that way, the engine fails, or the request is
+    /// cancelled.
     pub fn display_constant(
         &self,
         source: &Path,
@@ -560,8 +631,14 @@ impl DecompileRequest {
         let output = self.run_with_knowledge(source, program, function, Some(&saved))?;
         Ok((saved, output))
     }
-    /// Resolve and render a local label before committing knowledge. Names never
-    /// change the engine's variable inventory or naming policy.
+    /// Renames a local variable, rendering the result before saving.
+    ///
+    /// Names never change the variable inventory or the naming policy of the engine.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error, saving nothing, if the name is invalid or already used, the
+    /// engine fails, or the request is cancelled.
     pub fn rename_local(
         &self,
         source: &Path,
@@ -620,9 +697,16 @@ impl DecompileRequest {
         )?;
         Ok((saved, output))
     }
-    /// Save a declaration edited as text (see [`declarations`]): its type,
-    /// names, or the function's prototype, as one undoable change, then
-    /// render the result with it.
+    /// Saves a declaration edited as text (see [`declarations`]) as a single undo step.
+    ///
+    /// The edit may change a local type, local names, or the function prototype and name.
+    /// If the engine fails after the save, the edit stands and the previous result is
+    /// returned.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error, saving nothing, if the result is stale, the text does not parse,
+    /// a name is invalid or collides, or the request is cancelled.
     pub fn edit_declaration(
         &self,
         source: &Path,
@@ -684,8 +768,8 @@ impl DecompileRequest {
             return Err("Edit cancelled".into());
         }
         let saved = knowledge.edit_declaration(knowledge.revision(), program, baseline, &parts)?;
-        // Saved: render with it. Should the engine fail now, the edit stands
-        // and the panel shows the result it already had.
+        // The edit is saved. If the engine fails now, the edit stands and the panel keeps
+        // the result it already had.
         let output = self
             .run_with_knowledge(source, program, function, Some(&saved))
             .unwrap_or_else(|_| Decompilation {

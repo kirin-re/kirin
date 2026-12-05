@@ -1,7 +1,8 @@
-//! Analysis seeds: addresses the user disassembled at, which automatic
-//! analysis grows from as it does from an entry point. The seed is the
-//! user's fact; the code, functions and calls found from it are derived and
-//! rebuilt with the analysis.
+//! Stores analysis seeds, the addresses where the user started disassembly.
+//!
+//! Automatic analysis grows from a seed in the same way it grows from an entry point.
+//! The seed is user knowledge, while the code, functions and calls found from it are
+//! derived and rebuilt with the analysis.
 use super::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -10,13 +11,17 @@ const KIND: &str = "analysis.seed";
 
 #[derive(Default, Serialize, Deserialize)]
 struct Seed {
-    /// "arm" or "thumb" when the user chose; absent, analysis decides.
+    // "arm" or "thumb" if the user chose an instruction set, otherwise analysis decides.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     isa: Option<String>,
 }
 
 impl Knowledge {
-    /// This program's seeds: address and chosen instruction set.
+    /// Returns the seeds of `program`, mapping each address to its chosen instruction set.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message if a stored seed cannot be parsed.
     pub fn seeds(&self, program: &Program) -> Result<BTreeMap<u64, Option<String>>, String> {
         let mut seeds = BTreeMap::new();
         for (key, assertion) in self.project.assertions() {
@@ -33,7 +38,14 @@ impl Knowledge {
         Ok(seeds)
     }
 
-    /// Starts automatic analysis at `address`, as one undoable step.
+    /// Adds a seed at `address` so that automatic analysis starts there, as one undo step.
+    ///
+    /// `isa` may be `arm` or `thumb` to choose the instruction set.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message if the revision is stale, `address` is not in executable memory,
+    /// `isa` is unknown, the same seed already exists, or the commit fails.
     pub fn add_seed(
         &self,
         expected_revision: u64,

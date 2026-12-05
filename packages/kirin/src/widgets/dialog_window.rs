@@ -1,10 +1,10 @@
-//! Forms in their own small windows instead of modals over the workspace, so
-//! the program stays visible and usable beside them.
+//! Opens forms in small windows of their own, so the program stays visible and usable.
 //!
-//! A frame gives every form the same chrome: a title bar to drag, a close
-//! button, Escape to close, and an optional footer. While the form reports
-//! itself busy (saving), it cannot be closed, so a save always finishes in a
-//! live window. One window per key: opening the same form again raises it.
+//! A frame gives every form the same chrome: a title bar to drag, a close button, Escape to
+//! close, and an optional footer. While the form reports itself busy, such as during a save,
+//! the window cannot be closed, so a save always finishes in a live window.
+//!
+//! Each key has at most one window. Opening the same form again raises the existing window.
 use gpui_kit::{
     component::{
         ActiveTheme, Disableable, IconName, Sizable, TitleBar,
@@ -20,6 +20,7 @@ actions!(dialog_window, [CloseDialogWindow]);
 struct Open(BTreeMap<String, AnyWindowHandle>);
 impl Global for Open {}
 
+/// Installs the window registry and the close key.
 pub fn init(cx: &mut App) {
     cx.set_global(Open::default());
     cx.bind_keys([KeyBinding::new(
@@ -32,16 +33,17 @@ pub fn init(cx: &mut App) {
 type Footer = Box<dyn Fn(&mut Window, &mut App) -> AnyElement>;
 type Busy = Box<dyn Fn(&App) -> bool>;
 
-/// What a form puts in its window.
+/// Content that a form puts in its window.
 pub struct Content {
     view: AnyView,
-    /// Buttons along the bottom, rebuilt each frame.
+    /// Builds the buttons along the bottom on each frame.
     footer: Option<Footer>,
-    /// True while the window must stay open (a save in flight).
+    /// Returns `true` while the window must stay open, such as during a save.
     busy: Option<Busy>,
 }
 
 impl Content {
+    /// Creates the content around `view`.
     pub fn new(view: impl Into<AnyView>) -> Self {
         Self {
             view: view.into(),
@@ -49,6 +51,7 @@ impl Content {
             busy: None,
         }
     }
+    /// Sets the element drawn below the view.
     pub fn footer(
         mut self,
         footer: impl Fn(&mut Window, &mut App) -> AnyElement + 'static,
@@ -56,15 +59,19 @@ impl Content {
         self.footer = Some(Box::new(footer));
         self
     }
+    /// Sets why the form is busy, which disables its close controls.
     pub fn busy(mut self, busy: impl Fn(&App) -> bool + 'static) -> Self {
         self.busy = Some(Box::new(busy));
         self
     }
 }
 
-/// Open a form window titled `title`, about `size`, centred over `parent`.
-/// `key` names the form: an open window with the same key is raised instead.
-/// `build` makes the form and focuses its first field.
+/// Opens a form window titled `title` with the given `size`, placed over `parent`.
+///
+/// - `key` identifies the form. If a window with the same key is open, it is raised instead.
+/// - `build` creates the form and focuses its first field.
+///
+/// The window is centered horizontally and placed a third of the way down `parent`.
 pub fn open(
     key: impl Into<String>,
     title: impl Into<SharedString>,
@@ -87,9 +94,8 @@ pub fn open(
         over.origin.x + (over.size.width - size.width) / 2.,
         over.origin.y + (over.size.height - size.height) / 3.,
     );
-    // Opened once the current update ends: the window renders its first
-    // frame at once, and the caller (often a panel) may still be updating
-    // what the form reads.
+    // Open the window once the current update ends. The window renders its first frame
+    // immediately, and the caller, often a panel, may still be updating what the form reads.
     cx.defer(move |cx| {
         let result = gpui_kit::open_window(
             WindowOptions {

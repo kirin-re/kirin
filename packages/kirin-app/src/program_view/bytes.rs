@@ -1,13 +1,19 @@
 //! Byte presentation shared by listings and raw-memory views.
 use kirin_core::program::Program;
 
+/// Hex and ASCII text for a row of up to 16 bytes.
 pub struct ByteRow {
+    /// Space-separated hex bytes, with `??` for unknown contents.
     pub hex: String,
+    /// Printable ASCII, with `.` for nonprinting bytes and `?` for unknown contents.
     pub ascii: String,
+    /// Number of bytes with unknown contents.
     pub unavailable: usize,
 }
 
-/// Format one bounded row. Unknown contents are distinct from zero and nonprinting bytes.
+/// Formats up to 16 bytes from `address` as a byte row.
+///
+/// Unknown contents stay distinct from zero and nonprinting bytes.
 pub fn row(program: &Program, address: u64, length: u64) -> ByteRow {
     let mut result = ByteRow {
         hex: String::new(),

@@ -1,4 +1,4 @@
-//! Immutable scheduler inputs prepared away from rendering.
+//! Background decoding inputs derived from project knowledge, prepared on a worker.
 use crate::knowledge::{ClassifiedRange, Knowledge};
 use kirin_core::program::Program;
 use std::{
@@ -6,24 +6,37 @@ use std::{
     sync::Arc,
 };
 
+/// Knowledge facts that background decoding needs for a single baseline.
 pub struct Inputs {
+    /// Address ranges the user classified.
     pub ranges: Vec<ClassifiedRange>,
+    /// Seeds of the project, with the instruction set chosen for each one.
     pub seeds: BTreeMap<u64, Option<String>>,
+    /// Starts of user-created functions.
     pub created: BTreeSet<u64>,
+    /// If true, the baseline grew from a seed the project removed or changed, so the
+    /// baseline must be rebuilt.
     pub reset: bool,
+    /// If true, the project has seeds that the baseline has not grown from yet.
     pub unseeded: bool,
+    /// If true, some functions still need signature matching.
     pub unmatched: bool,
 }
 
-/// Retains both input allocations so equal revision numbers from a reopened
-/// project cannot match an earlier preparation.
+/// Inputs prepared for a specific baseline and knowledge document.
+///
+/// Retains both input allocations, so equal revision numbers from a reopened project
+/// cannot match an earlier preparation.
 pub struct Prepared {
     pub baseline: Arc<Program>,
     document: Arc<Knowledge>,
+    /// Derived inputs, or the error from reading knowledge.
     pub result: Result<Inputs, String>,
 }
 impl Prepared {
-    /// Parse knowledge and scan the baseline on a worker.
+    /// Derives the inputs from `document` and `baseline`.
+    ///
+    /// Parses knowledge and scans the baseline, so call it on a worker.
     pub fn new(baseline: Arc<Program>, document: Arc<Knowledge>) -> Self {
         let result = (|| {
             let ranges = document.classifications(&baseline)?;
@@ -47,6 +60,7 @@ impl Prepared {
             result,
         }
     }
+    /// Returns `true` if this preparation was made from exactly these allocations.
     pub fn matches(&self, baseline: &Arc<Program>, document: &Arc<Knowledge>) -> bool {
         Arc::ptr_eq(&self.baseline, baseline) && Arc::ptr_eq(&self.document, document)
     }

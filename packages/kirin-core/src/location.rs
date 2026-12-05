@@ -1,19 +1,23 @@
+//! Addresses qualified by program image, and selections built from them.
 use serde::{Deserialize, Serialize};
 
+/// Address within a specific program image and address space.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Location {
+    /// Content identity of the program image, such as `sha256:<hex>`.
     pub image: String,
     pub address_space: String,
     pub virtual_address: u64,
 }
 
+/// Cursor or byte-range selection anchored to a [`Location`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Selection {
+    /// Cursor on the item at a single address.
     Object(Location),
-    Range {
-        start: Location,
-        length: u64,
-    },
+    /// One contiguous byte range of `length` bytes from `start`.
+    Range { start: Location, length: u64 },
+    /// Sorted, non-overlapping byte ranges, where `start` is at the first range.
     Ranges {
         start: Location,
         ranges: Vec<std::ops::Range<u64>>,
@@ -21,16 +25,24 @@ pub enum Selection {
 }
 
 impl Selection {
+    /// Returns the starting [`Location`] of this selection.
     pub fn location(&self) -> &Location {
         match self {
             Self::Object(location) => location,
             Self::Range { start, .. } | Self::Ranges { start, .. } => start,
         }
     }
+    /// Returns `true` if the selection covers byte ranges rather than a single object.
     pub fn is_range(&self) -> bool {
         !matches!(self, Self::Object(_))
     }
-    /// Canonical half-open ranges, without filling the gaps between them.
+    /// Builds a selection from half-open byte ranges without filling the gaps between them.
+    ///
+    /// Sorts and merges overlapping or adjacent ranges, and moves `start` to the first range.
+    ///
+    /// # Returns
+    ///
+    /// Returns `None` if `ranges` is empty or contains an empty range.
     pub fn from_ranges(mut start: Location, mut ranges: Vec<std::ops::Range<u64>>) -> Option<Self> {
         if ranges.is_empty() || ranges.iter().any(|range| range.is_empty()) {
             return None;
@@ -59,6 +71,12 @@ impl Selection {
             })
         }
     }
+    /// Returns the selected byte ranges.
+    ///
+    /// # Returns
+    ///
+    /// Returns `None` for an `Object` selection, and for a range selection that is empty,
+    /// overflows, or is not sorted and disjoint.
     pub fn byte_ranges(&self) -> Option<Vec<std::ops::Range<u64>>> {
         match self {
             Self::Object(_) => None,
@@ -77,11 +95,13 @@ impl Selection {
             _ => None,
         }
     }
+    /// Returns the total number of selected bytes, or `None` where `byte_ranges` returns `None`.
     pub fn byte_len(&self) -> Option<u64> {
         self.byte_ranges()?.iter().try_fold(0u64, |length, range| {
             length.checked_add(range.end - range.start)
         })
     }
+    /// Returns `true` if `address` falls within this selection.
     pub fn contains(&self, address: u64) -> bool {
         match self {
             Self::Object(location) => location.virtual_address == address,

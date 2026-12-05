@@ -4,6 +4,8 @@ use kirin_core::Location;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use std::{fmt, path::Path, time::Duration};
 const APPLICATION_ID: i64 = 0x4b49524e;
+
+/// Errors returned by [`Store`] operations.
 #[derive(Debug)]
 pub enum Error {
     Sql(rusqlite::Error),
@@ -32,7 +34,11 @@ impl From<std::io::Error> for Error {
         Self::Io(e)
     }
 }
+
+/// Convenience result alias for [`Store`] operations.
 pub type Result<T> = std::result::Result<T, Error>;
+
+/// SQLite-backed persistence handle for a `.kirin` project database.
 pub struct Store {
     connection: Connection,
 }
@@ -94,12 +100,20 @@ impl Store {
         configure(&connection)?;
         Ok(Self { connection })
     }
+    /// Returns the current revision of the project.
     pub fn revision(&self) -> Result<u64> {
         Ok(meta(&self.connection)?.0)
     }
+    /// Returns the assertion stored under `key`, or `None` if it is absent.
     pub fn assertion(&self, key: &AssertionKey) -> Result<Option<Assertion>> {
         assertion(&self.connection, key)
     }
+    /// Applies `transaction` at `expected` revision and returns the new revision.
+    ///
+    /// # Errors
+    ///
+    /// Returns a conflict if the revision or an assertion changed, and an invalid-input
+    /// error if the transaction repeats a key.
     pub fn commit(&mut self, expected: u64, transaction: Transaction) -> Result<u64> {
         let tx = self
             .connection
@@ -152,9 +166,21 @@ impl Store {
         tx.commit()?;
         Ok(next)
     }
+    /// Undoes the last transaction and returns the new revision.
+    ///
+    /// # Errors
+    ///
+    /// Returns a conflict if the revision changed, or a message if there is nothing to
+    /// undo.
     pub fn undo(&mut self, expected: u64) -> Result<u64> {
         self.history(expected, false)
     }
+    /// Redoes the last undone transaction and returns the new revision.
+    ///
+    /// # Errors
+    ///
+    /// Returns a conflict if the revision changed, or a message if there is nothing to
+    /// redo.
     pub fn redo(&mut self, expected: u64) -> Result<u64> {
         self.history(expected, true)
     }
@@ -252,12 +278,11 @@ impl Store {
             extensions,
         })
     }
-    /// The embedded files, without their bytes.
+    /// Returns metadata for all embedded source files without reading their bytes.
     pub fn sources(&self) -> Result<Vec<SourceFile>> {
         sources(&self.connection)
     }
-    /// Embeds a file. Adding bytes already present changes nothing; adding
-    /// different bytes under an existing id is refused.
+    /// Embeds a source file if its identity is not already present.
     pub fn add_source(&mut self, expected: u64, source: &SourceFile, bytes: &[u8]) -> Result<u64> {
         let tx = self
             .connection
@@ -272,9 +297,7 @@ impl Store {
         tx.commit()?;
         Ok(next)
     }
-    /// Adds a program to the project in one step: its image, the files it
-    /// reads that the project does not hold yet, and extension payloads
-    /// describing it. Adding an image already present is refused.
+    /// Adds an image, any missing source files it references, and its extension payloads atomically.
     pub fn add_image(
         &mut self,
         expected: u64,
@@ -360,6 +383,12 @@ impl Store {
         }
         result
     }
+    /// Stores the extension `data` under `namespace` and returns the new revision.
+    ///
+    /// # Errors
+    ///
+    /// Returns a conflict if the revision changed, or an invalid-input error if the
+    /// namespace is not qualified.
     pub fn set_extension(
         &mut self,
         expected: u64,
@@ -384,8 +413,7 @@ impl Store {
         Ok(next)
     }
 }
-/// Writes a source through incremental blob I/O, so a large file is not
-/// copied into SQLite's memory whole.
+// Writes source bytes via incremental blob I/O to avoid buffering whole files in SQLite memory.
 fn insert_source(c: &Connection, source: &SourceFile, bytes: &[u8]) -> Result<()> {
     if bytes.len() as u64 != source.size {
         return Err(Error::Invalid(

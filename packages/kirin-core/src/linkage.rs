@@ -1,77 +1,84 @@
 //! Imports and exports recorded in loader metadata.
 //!
-//! This captures only what the binary's headers declare; mapping imports to
-//! PLT stubs or thunks happens later during analysis.
+//! This module captures only what the headers of the binary declare. Mapping imports
+//! to PLT stubs or thunks happens later, during analysis.
 use serde::{Deserialize, Serialize};
 
+/// Imported and exported symbols declared in loader metadata.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Linkage {
-    /// In the order the image lists them.
+    /// Imported symbols in the order listed by the image.
     pub imports: Vec<Import>,
-    /// Sorted by address, then name.
+    /// Exported symbols sorted by address, then name.
     pub exports: Vec<Export>,
-    /// Where linkage could not be read completely.
+    /// Diagnostics recorded when linkage metadata could not be read completely.
     #[serde(default)]
     pub notes: Vec<String>,
 }
 
+/// Symbol imported from an external module or library.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Import {
-    /// The symbol name, or `#N` for a PE import by ordinal.
+    /// Symbol name, or `#N` for a PE import by ordinal.
     pub name: String,
-    /// The module expected to provide it, when the image says.
+    /// Module expected to provide this symbol, if specified by the image.
     #[serde(default)]
     pub library: Option<String>,
     #[serde(default)]
     pub kind: SymbolKind,
-    /// The word the loader fills with its address (a GOT or import address
-    /// table slot), when known.
+    /// Address of the loader-populated slot (GOT or import address table entry), if known.
     #[serde(default)]
     pub slot: Option<u64>,
-    /// The stub code calls it through, when the image says which (Mach-O
-    /// `__stubs`); otherwise a stub is found by the function named after it.
+    /// Address of the stub through which code calls this import, if the image says.
+    ///
+    /// Only some formats record it, such as Mach-O `__stubs`. When `None`, callers find
+    /// the stub as the function named after the import.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stub: Option<u64>,
-    /// Synthetic address assigned by the engine when an external symbol has no
-    /// bytes in the image (e.g. relocatable object imports).
+    /// Synthetic address assigned by the engine when an external symbol has no bytes
+    /// in the image, such as an import of a relocatable object.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<u64>,
-    /// `name` as the engine names functions, when that differs: demangled
-    /// (`kuna demangle`), and without Mach-O's leading `_`.
+    /// Function name as the engine spells it, if that differs from `name`.
+    ///
+    /// The engine name is demangled with `kuna demangle` and drops the leading `_` of
+    /// Mach-O symbols.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub demangled: Option<String>,
 }
 
 impl Import {
-    /// The name to show: as the engine names functions.
+    /// Returns the name to display, which is the engine spelling of function names.
     pub fn display(&self) -> &str {
         self.demangled.as_deref().unwrap_or(&self.name)
     }
 }
 
+/// Symbol exported by the image.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Export {
     pub name: String,
     pub address: u64,
     #[serde(default)]
     pub kind: SymbolKind,
-    /// `name` as the engine names functions, when that differs.
+    /// Function name as the engine spells it, if that differs from `name`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub demangled: Option<String>,
 }
 
 impl Export {
-    /// The name to show: as the engine names functions.
+    /// Returns the name to display, which is the engine spelling of function names.
     pub fn display(&self) -> &str {
         self.demangled.as_deref().unwrap_or(&self.name)
     }
 }
 
+/// Classification of an imported or exported symbol.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SymbolKind {
     Function,
     Data,
-    /// The image does not say.
+    /// The image does not record the kind.
     #[default]
     Unknown,
 }

@@ -1,15 +1,22 @@
-//! Delayed hover previews in the linear listing: an operand's target, or the
-//! references behind an Xrefs count. One card per panel; it appears after a
-//! short rest. Leaving what it describes hides it after a moment, unless the
-//! pointer reaches the card: its rows are syntax-highlighted and navigate on
-//! click, and it closes once the pointer leaves it.
+//! Delayed hover previews in the linear listing.
+//!
+//! A preview shows either the target of an operand or the references behind an Xrefs count.
+//!
+//! - Each panel shows at most one card, after the pointer rests briefly on its source.
+//! - Leaving the source hides the card after a short grace period, unless the pointer
+//!   reaches the card first.
+//! - Card rows are syntax-highlighted and navigate on click.
+//! - Once entered, the card closes when the pointer leaves it.
 use super::ProgramPanel;
 use gpui_kit::component::{ActiveTheme, ElementExt as _};
 use gpui_kit::*;
 use std::{cell::Cell, rc::Rc, time::Duration};
 
 const DELAY: Duration = Duration::from_millis(450);
-/// How long the card outlasts the pointer leaving its source, to reach it.
+
+/// Grace period that keeps the card open after the pointer leaves its source.
+///
+/// The period gives the pointer time to travel from the source to the card.
 const GRACE: Duration = Duration::from_millis(300);
 const LINES: usize = 8;
 
@@ -19,21 +26,23 @@ pub(crate) enum Kind {
     References,
 }
 
-/// What to preview: the address and kind, the hovered link's text bounds (none
-/// for buttons, which report leaving), and where the card goes.
+/// Preview request: the address, the kind, the hovered text bounds, and the card anchor.
+///
+/// The text bounds are `None` for buttons, which report the pointer leaving themselves.
 pub(crate) type Item = (u64, Kind, Option<Bounds<Pixels>>, Point<Pixels>);
 
 pub(crate) struct Hover {
     address: u64,
     kind: Kind,
-    /// The hovered text, for links; the pointer leaving it hides the card.
-    /// Buttons report leaving themselves.
+    /// Bounds of the hovered link text. The pointer leaving these bounds hides the card.
+    ///
+    /// The value is `None` for buttons, which report the pointer leaving themselves.
     area: Option<Bounds<Pixels>>,
     anchor: Point<Pixels>,
     visible: bool,
-    /// The card as last painted.
+    /// Bounds of the card as last painted.
     card: Rc<Cell<Option<Bounds<Pixels>>>>,
-    /// The pointer has entered the card: leaving it closes the card.
+    /// If true, the pointer has entered the card, and leaving the card closes it.
     entered: bool,
     _delay: Task<()>,
     _hide: Option<Task<()>>,
@@ -48,7 +57,7 @@ impl Hover {
 }
 
 impl ProgramPanel {
-    /// Start (or keep) a preview of `address`, or end the current one.
+    /// Starts or keeps a preview of the item, or ends the current preview when `item` is `None`.
     pub(crate) fn hover(
         &mut self,
         item: Option<Item>,
@@ -56,7 +65,7 @@ impl ProgramPanel {
         cx: &mut Context<Self>,
     ) {
         let Some((address, kind, area, anchor)) = item else {
-            // A visible card waits a moment for the pointer to reach it.
+            // A visible card stays open briefly so the pointer can reach it.
             let Some(hover) = &mut self.hover_preview else {
                 return;
             };
@@ -91,7 +100,7 @@ impl ProgramPanel {
             hover._hide = None;
             return;
         }
-        // A card the pointer is in keeps it, whatever lies beneath.
+        // While the pointer is inside the card, items beneath the card do not replace it.
         if self
             .hover_preview
             .as_ref()
@@ -130,15 +139,17 @@ impl ProgramPanel {
         }
     }
 
-    /// Close the card now.
+    /// Closes the card immediately.
     pub(crate) fn dismiss_hover(&mut self, cx: &mut Context<Self>) {
         if self.hover_preview.take().is_some_and(|hover| hover.visible) {
             cx.notify();
         }
     }
 
-    /// Pointer movement: entering the card keeps it; leaving the card, or a
-    /// link's text for the card's source, ends it.
+    /// Updates the preview for pointer movement.
+    ///
+    /// Entering the card keeps it open. Leaving the card, or leaving the link text that is the
+    /// source of the card, ends the preview.
     pub(super) fn hover_moved(
         &mut self,
         position: Point<Pixels>,
@@ -160,7 +171,7 @@ impl ProgramPanel {
         }
     }
 
-    /// A press or scroll at `position`: inside the card it is the card's.
+    /// Dismisses the card on a press or scroll at `position`, unless it lands inside the card.
     fn hover_pressed(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         if !self
             .hover_preview
@@ -171,7 +182,7 @@ impl ProgramPanel {
         }
     }
 
-    /// The visible preview card, drawn above everything at its anchor.
+    /// Returns the visible preview card, drawn above everything else at its anchor.
     pub(super) fn hover_card(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let hover = self.hover_preview.as_ref().filter(|hover| hover.visible)?;
         let program = &self.view.program;
@@ -272,9 +283,11 @@ impl ProgramPanel {
     }
 }
 
-/// Window-level capture listeners that close the preview: the pointer leaving
-/// a link or the card, and any click or scroll outside the card. Capture phase, so rows and the graph
-/// canvas that stop propagation cannot keep a stale card open.
+/// Returns an element that registers window-level listeners that close the preview.
+///
+/// The preview closes when the pointer leaves a link or the card, and on any click or scroll
+/// outside the card. The listeners run in the capture phase, so rows and the graph canvas that
+/// stop propagation cannot keep a stale card open.
 pub(super) fn listeners(view: WeakEntity<ProgramPanel>) -> impl IntoElement {
     canvas(
         |_, _, _| {},

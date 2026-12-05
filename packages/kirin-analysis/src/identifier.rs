@@ -1,7 +1,15 @@
-//! Identifier matching against Kuna's output syntax (paired with native address evidence).
-// Verified against v1.1007 p9_emit/{printc,kuna_rusttypes,kuna_langgo}.rs:
-// https://github.com/Noelo-Lab/kuna/tree/v1.1007/decompiler/crates/kuna-decomp/src/p9_emit
+//! Matches native symbol names against the identifiers Kuna prints in decompiler output.
+//!
+//! Callers pair a match with address evidence, so this module only decides whether a
+//! printed name is the expected spelling of a native name.
 
+// The spelling rules follow the Kuna printers in
+// `decompiler/crates/kuna-decomp/src/p9_emit` (`printc`, `kuna_rusttypes`, `kuna_langgo`).
+
+/// Returns `true` if `printed` is how Kuna spells the native name `native` in `language`.
+///
+/// `current` is the name of the function being decompiled. Go output omits the package
+/// prefix for names in the package of `current`. Unknown languages never match.
 pub fn reference_matches(language: &str, native: &str, current: &str, printed: &str) -> bool {
     match language {
         "c" => native == printed,

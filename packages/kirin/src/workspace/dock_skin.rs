@@ -1,4 +1,7 @@
 //! Customizes dock panel chrome and preserves live panels during layout resets.
+//!
+//! Kirin draws its own tab titles and close buttons, adds headers to tab groups that hold a
+//! single panel, and turns the tab bars of detached windows into their title bars.
 use gpui_kit::{
     component::{
         ActiveTheme, IconName, Sizable,
@@ -10,17 +13,20 @@ use gpui_kit::{
 };
 use std::{cell::RefCell, collections::HashMap, rc::Rc, sync::Arc};
 
-/// A panel's drag and the panel, for its preview.
+/// Panel drag payload paired with the panel that its drag preview shows.
 type TitleDrag = (DragPanel, Arc<dyn BasePanelView>);
 
 thread_local! {
-    /// A panel drag its title starts, handed from the tab bar to the title
-    /// it renders: a detached window's only panel, whose header otherwise
-    /// moves the window.
+    /// Panel drags handed from a tab bar to the tab title it renders, keyed by panel.
+    ///
+    /// Only the sole panel of a detached window gets an entry. Its header moves the window,
+    /// so the title text is the only place that can start a panel drag.
     static TITLE_DRAG: RefCell<HashMap<EntityId, TitleDrag>> = RefCell::default();
 }
 
-/// Shared title typography for standalone headers, dock tabs, and drag previews.
+/// Creates a panel title with shared typography for headers, dock tabs, and drag previews.
+///
+/// A non-empty `detail` follows the name in a muted color, as in "Decompiler: name".
 pub fn panel_title(
     name: impl Into<SharedString>,
     detail: impl Into<SharedString>,
@@ -34,7 +40,7 @@ pub fn panel_title(
         .text_xs()
         .font_family(cx.theme().font_family.clone())
         .font_weight(FontWeight::MEDIUM)
-        // With a detail ("Decompiler: name"), the detail gives way first.
+        // When space runs out, the detail truncates before the name.
         .child(
             div()
                 .min_w_0()
@@ -54,13 +60,15 @@ pub fn panel_title(
         })
 }
 
-/// The widest a tab's title gets; longer names are cut at the end.
+/// Maximum width of a tab title in pixels. Longer titles are truncated at the end.
 const TAB_TITLE_MAX: f32 = 220.;
 
-/// A tab's title, with the tab's close button after it, as in VS Code: the
-/// active tab always shows it, others on hover. Unsaved changes show a dot
-/// in its place, which turns into the close button on hover. A middle click
-/// anywhere on the tab closes it, and `tooltip`, when given, explains it.
+/// Creates a tab title followed by the tab close button, like VS Code tabs.
+///
+/// - The active tab always shows the close button. Other tabs show it on hover.
+/// - If `modified`, a dot takes the place of the close button and turns into it on hover.
+/// - A middle click anywhere on the tab closes it.
+/// - `tooltip`, when given, is shown on hover.
 pub fn tab_title(
     panel: EntityId,
     title: impl IntoElement,
@@ -69,15 +77,15 @@ pub fn tab_title(
     cx: &App,
 ) -> Stateful<Div> {
     let (active, closable) = super::tabs::tab_state(panel, cx);
-    // The panel's handle, which drags it rather than moving a detached
-    // window: the whole tab, or a lone panel's title text (its header,
-    // which the title would fill, moves the window).
+    // The panel handle drags the panel instead of moving a detached window. It is the whole
+    // tab, or only the title text when the panel is alone in its group, because the header
+    // around a lone panel title moves the window.
     let alone = super::tabs::alone(panel, cx);
     let hover: SharedString = format!("tab-{}", panel.as_u64()).into();
     let slot = closable || modified;
-    // Reaches into the tab's padding (12px across, the rest of its height),
-    // so a middle click or hover anywhere on the tab counts. The close slot
-    // sits nearer the end, as the kit's own close button did.
+    // Negative margins reach into the tab padding (12 px horizontally, 8 px vertically), so
+    // a middle click or hover anywhere on the tab counts. The close slot uses less end
+    // padding, matching the position of the GPUI Kit close button.
     div()
         .id(("tab-title", panel))
         .group(hover.clone())
@@ -91,7 +99,7 @@ pub fn tab_title(
         .my(px(-8.))
         .py(px(8.))
         .child(
-            // The text alone, as a single panel's title fills its header.
+            // The text alone, because a lone panel title fills its whole header.
             div()
                 .id(("tab-title-text", panel))
                 .flex()
@@ -135,7 +143,7 @@ pub fn tab_title(
         })
 }
 
-/// The close button's place: the button, an unsaved dot, or both in turn.
+/// Creates the close slot of a tab: the close button, an unsaved dot, or both in turn.
 fn close_slot(
     panel: EntityId,
     hover: SharedString,
@@ -148,7 +156,7 @@ fn close_slot(
         IconName, Sizable,
         button::{Button, ButtonCustomVariant, ButtonVariants},
     };
-    // Shown at rest only on an active tab without unsaved changes, where
+    // The button shows without hover only on an active tab without unsaved changes, where
     // no dot takes its place.
     let at_rest = active && !modified;
     div()
@@ -163,7 +171,7 @@ fn close_slot(
                     .flex()
                     .items_center()
                     .justify_center()
-                    // A closable tab's dot gives way to its button on hover.
+                    // On a closable tab, the dot gives way to the close button on hover.
                     .when(closable, |dot| {
                         dot.group_hover(hover.clone(), |dot| dot.invisible())
                     })
@@ -189,8 +197,8 @@ fn close_slot(
                         Button::new(("close-tab", panel.as_u64()))
                             .icon(IconName::Close)
                             .xsmall()
-                            // As the kit's close button: a stronger hover than
-                            // ghost, which matches the inactive tab bar.
+                            // Matches the GPUI Kit tab close button. Its hover is stronger than
+                            // the ghost variant, which would match the inactive tab bar.
                             .custom(
                                 ButtonCustomVariant::new(cx)
                                     .foreground(cx.theme().secondary_foreground)
@@ -208,9 +216,14 @@ fn close_slot(
         })
 }
 
-/// Closes a panel that its group will not, being the last of its dock
-/// region: the region goes (the center becomes empty tabs). True when the
-/// panel was closed, or may not be; false when its group should close it.
+/// Closes a panel that is the last one in its dock region, which its tab group cannot do.
+///
+/// A side region is removed, and the center region becomes an empty tab group.
+///
+/// # Returns
+///
+/// Returns `true` if the panel was closed or may not be closed at all. Returns `false` if
+/// the panel is not alone in its region, so its tab group should close it.
 pub fn close_sole_panel(
     area: &mut DockArea,
     id: PanelId,
@@ -223,7 +236,7 @@ pub fn close_sole_panel(
     if area.is_zoomed() {
         area.set_zoomed_out(window, cx);
     }
-    // Only replace a region when this is still its sole panel.
+    // Replaces a region only while this is still its sole panel.
     let placement = [
         DockPlacement::Center,
         DockPlacement::Left,
@@ -243,6 +256,7 @@ pub fn close_sole_panel(
     true
 }
 
+/// Creates a Kirin dock area and returns it with the stock skin that its renderer wraps.
 pub fn dock_area(window: &mut Window, cx: &mut App) -> (Entity<DockArea>, Rc<DockSkin>) {
     let mut skin = None;
     let area = cx.new(|cx| {
@@ -252,11 +266,15 @@ pub fn dock_area(window: &mut Window, cx: &mut App) -> (Entity<DockArea>, Rc<Doc
             .with_renderer(Rc::new(RecoverySkin(stock, cx.weak_entity())))
     });
     let skin = skin.expect("skin constructed with dock");
-    // Tabs draw their own close button (`tab_title`).
+    // Tabs draw their own close button, see `tab_title`.
     skin.set_close_button_visible(false, cx);
     (area, skin)
 }
 
+/// Dock renderer that delegates to the stock skin but restores panels that it cannot rebuild.
+///
+/// When a saved layout names a panel, the live panel is reused if possible, and an
+/// unavailable placeholder stands in otherwise.
 struct RecoverySkin(Rc<DockSkin>, WeakEntity<DockArea>);
 impl DockAreaRenderer for RecoverySkin {
     fn frame(&self, window: &mut Window, cx: &mut App) -> Stateful<Div> {
@@ -314,14 +332,17 @@ impl DockAreaRenderer for RecoverySkin {
     }
 }
 
-// Keep stock docking chrome and drop targets, adding affordances to single-panel headers.
+/// Tab group renderer that keeps the stock chrome and drop targets and extends the headers.
+///
+/// It adds a drag handle and close button to groups with a single panel, and window
+/// controls to the tab bars of detached windows.
 struct PanelHeaders {
     stock: Rc<dyn TabGroupRenderer>,
     area: WeakEntity<DockArea>,
 }
 impl TabGroupRenderer for PanelHeaders {
     fn frame(&self, group: &TabGroupContext, window: &mut Window, cx: &mut App) -> Stateful<Div> {
-        // Where a tab dragged from another window lands.
+        // Records the bounds where a tab dragged from another window lands.
         self.stock
             .frame(group, window, cx)
             .child(super::detached::record_group(group.node(), window))
@@ -340,8 +361,8 @@ impl TabGroupRenderer for PanelHeaders {
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
-        // A detached window has no title bar: its tab bars move it, and
-        // the top corners' hold its window buttons.
+        // A detached window has no title bar. Its tab bars move the window, and the groups in
+        // the top corners hold its window buttons.
         let detached = super::detached::host(super::workspaces::own_id(window), cx).is_some();
         let bar = self.tab_bar(group, detached, window, cx);
         if !detached {
@@ -398,7 +419,7 @@ impl TabGroupRenderer for PanelHeaders {
     }
 }
 impl PanelHeaders {
-    /// Whether this dock holds one panel.
+    /// Returns `true` if this dock holds exactly one panel.
     fn sole(&self, cx: &App) -> bool {
         self.area
             .upgrade()
@@ -414,8 +435,8 @@ impl PanelHeaders {
     ) -> AnyElement {
         super::tabs::record(group, cx);
         super::tabs::stash_search(group, window, cx);
-        // A detached window's only panel: its title drags the panel, so it
-        // can dock elsewhere; the rest of the header moves the window.
+        // For the only panel of a detached window, the title drags the panel so it can dock
+        // elsewhere, and the rest of the header moves the window.
         let sole = (detached && self.sole(cx) && !group.is_locked())
             .then(|| {
                 let (index, panel) = group
@@ -430,7 +451,7 @@ impl PanelHeaders {
             })
             .flatten();
         let bar = self.stock.render_tab_bar(group, window, cx);
-        // One its title did not take is not left for a later frame.
+        // Drops a drag that the title did not take, so it is not used in a later frame.
         if let Some(id) = sole {
             TITLE_DRAG.with_borrow_mut(|drags| drags.remove(&id));
         }
@@ -452,8 +473,8 @@ impl PanelHeaders {
         }
         let movable = !group.is_locked();
         let id = panel.panel_id(cx);
-        // In a detached window the header's empty space moves the window
-        // instead; the tab itself still drags the panel.
+        // In a detached window, the empty header space moves the window instead. The tab
+        // itself still drags the panel.
         let drag = (movable && !group.is_draggable() && !detached)
             .then(|| group.drag_panel(*index, cx))
             .flatten();
@@ -491,8 +512,8 @@ impl PanelHeaders {
                             })
                     }),
             )
-            // A detached window's only panel closes with its window, whose
-            // close button returns it; one beside it would close the panel.
+            // The only panel of a detached window closes with the window close button, so a
+            // second close button beside it would be redundant.
             .when(
                 panel.closable(cx) && !(detached && self.sole(cx)),
                 |header| {
@@ -514,7 +535,7 @@ impl PanelHeaders {
                                         group.close(id, window, cx);
                                     }
                                 };
-                                // A project's last view asks about its unsaved
+                                // Closing the last view of a project asks about its unsaved
                                 // changes first.
                                 match super::workspaces::by_id(super::workspaces::id(window), cx) {
                                     Some((_, workspace)) => workspace.update(cx, |this, cx| {
@@ -540,7 +561,7 @@ impl Render for PanelPreview {
         let title = PanelHandle::of(&self.0)
             .map(|panel| panel.title(window, cx))
             .unwrap_or_else(|| SharedString::from(self.0.panel_name(cx)).into_any_element());
-        // Drag previews render outside the workspace's inherited text styles.
+        // Drag previews render outside the workspace, so they do not inherit its text styles.
         div()
             .flex()
             .items_center()

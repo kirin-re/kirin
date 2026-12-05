@@ -1,7 +1,8 @@
-//! Stable statusbar slots for ambient state: background analysis on the left,
-//! running tasks (with a spinner) on the right. The task slot is blank when
-//! nothing runs. Errors and confirmations never appear here; they are banners or
-//! toasts (see `alerts`).
+//! Renders the status bar slots for ambient state.
+//!
+//! Background analysis shows on the left, and running tasks show with a spinner on the
+//! right. The task slot is blank when nothing runs. Errors and confirmations never appear
+//! here, because they are banners or toasts (see `alerts`).
 use crate::panel_hub;
 use gpui_kit::{
     component::{
@@ -16,14 +17,15 @@ use gpui_kit::{
 };
 use kirin_app::analysis::decode::background::BackgroundAnalysis;
 
+/// Renders the background analysis and running task slots of the status bar.
 pub fn render(
     analysis: Option<BackgroundAnalysis>,
     activity: Option<String>,
     viewport_width: f32,
     cx: &App,
 ) -> impl IntoElement {
-    // Slots size to their content. Running analysis keeps a minimum width so
-    // changing counts do not jitter; the bar's right edge never moves.
+    // Slots size to their content. Running analysis keeps a minimum width, so changing
+    // counts do not make it jitter, and the right edge of the bar never moves.
     let running_width = (viewport_width * 0.18).clamp(150., 220.);
     let progress_width = if viewport_width >= 1000. { 48. } else { 0. };
     let progress = analysis.as_ref().map(BackgroundAnalysis::progress);

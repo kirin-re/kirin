@@ -1,3 +1,7 @@
+//! Dock panel that shows the decompiled code for the selected function.
+//!
+//! The panel follows the selection in a program view, decompiles in the background,
+//! and lets the user rename, retype and comment directly in the code.
 use crate::panel_hub;
 use crate::widgets::panel_state::{self, Tone};
 use gpui_kit::component::{
@@ -43,13 +47,15 @@ pub(crate) fn init(cx: &mut App) {
     cx.bind_keys(keys);
 }
 
-/// Decompiler zoom bounds, as a factor of the theme's code size.
-/// The kit editor's line height relative to its text size
-/// (`gpui_component::input::editor::EDITOR_LINE_HEIGHT`, private).
+/// Line height of the GPUI Kit editor relative to its text size.
+///
+/// Mirrors `gpui_component::input::editor::EDITOR_LINE_HEIGHT`, which is private.
 const EDITOR_LINE_HEIGHT: f32 = 1.5;
+
+/// Decompiler zoom bounds, as a factor of the theme code size.
 const ZOOM: std::ops::RangeInclusive<f32> = 0.6..=3.0;
 
-/// Give the listing's function heading this result's prototype.
+/// Publishes the prototype of `result` as the function heading shown in the listing.
 fn publish_signature(result: &DecompilerOutput, cx: &mut App) {
     let Some(signature) = kirin_app::decompile::signature(&result.code) else {
         return;
@@ -66,18 +72,21 @@ fn publish_signature(result: &DecompilerOutput, cx: &mut App) {
     });
 }
 
+/// Panel showing the decompiled form of the active function.
 pub struct DecompilerPanel {
-    /// The editor's subscriptions, for the window showing the panel.
+    /// Editor subscriptions for the window that shows the panel.
     editor_watch: Vec<Subscription>,
-    /// The touchpad pinch in progress.
     pinch: crate::widgets::pinch::Pinch,
-    /// The editor scroll a zoom asked for, until the editor lays it out:
-    /// several wheel events can arrive before then, and the editor still
-    /// reports its previous offset.
+    /// Editor scroll requested by a zoom that the editor has not laid out yet.
+    ///
+    /// Several wheel events can arrive before the next layout, and until then the
+    /// editor still reports its previous offset.
     zoom_scroll: Option<Point<Pixels>>,
-    /// The pointer's window x during a zoom and the code column under it, in
-    /// text sizes from the start of the text. Part of the gutter has a fixed
-    /// width, so the prediction drifts; the next layout corrects it.
+    /// Pointer x in the window during a zoom, and the code column under it.
+    ///
+    /// The column is measured in text sizes from the start of the text. Part of the
+    /// gutter has a fixed width, so the predicted scroll drifts, and the next layout
+    /// corrects it.
     zoom_anchor_x: Option<(Pixels, f32)>,
     semantic_spans: Vec<semantic_style::Span>,
     accepted_document: editor_document::Accepted,
@@ -97,24 +106,27 @@ pub struct DecompilerPanel {
     baseline: Option<DecompilerOutput>,
     annotation_revision: Option<u64>,
     key: Option<(String, u64, u64)>,
-    /// What the shown (or pending) decompilation read from its program.
+    /// Program inputs read by the shown or pending decompilation.
     inputs: Option<kirin_app::decompile::Inputs>,
     pending: Option<DecompileRequest>,
     generation: u64,
     valid: bool,
     status: Option<Status>,
-    /// Whether the selected bytes were undefined, by location and revisions.
+    /// Cached answer to whether the selected bytes are marked unclassified.
+    ///
+    /// Keyed by location, program revision and knowledge revision.
     unclassified: Option<(kirin_core::Location, u64, u64, bool)>,
     warnings_open: bool,
     synced_selection: Option<(u64, kirin_core::Selection, Option<u64>)>,
     last_text_selection: std::ops::Range<usize>,
     suggested: suggested_types::Cache,
-    /// Code size as a factor of the theme's; saved with the layout.
+    /// Code size as a factor of the theme code size, saved with the layout.
     zoom: f32,
-    /// What type-name completion in declaration drafts reads.
+    /// Scope read by type-name completion in declaration drafts.
     type_scope: type_completion::Shared,
-    /// The code outside every function shown read-only, when the result
-    /// is a preview (`decompile::preview`) rather than a function's.
+    /// Address range of code outside every function, shown read-only as a preview.
+    ///
+    /// Set when the result comes from `decompile::preview` instead of a function.
     preview: Option<std::ops::Range<u64>>,
 }
 impl DecompilerPanel {
@@ -127,15 +139,17 @@ impl DecompilerPanel {
         self.last_decorations = None;
     }
 
+    /// Returns the tab title, naming the shown function when there is one.
     pub fn tab_label(&self) -> String {
         match &self.result {
             Some(result) => format!("Decompiler: {}", result.name),
             None => "Decompiler".into(),
         }
     }
-    /// Watches the editor's edits and selection, in `window`: again
-    /// whenever the panel moves to another window (`on_added_to`), since
-    /// these read the window's focus.
+    /// Subscribes to edits and selection changes of the editor in `window`.
+    ///
+    /// The handlers read the focus of the window, so `on_added_to` subscribes again
+    /// whenever the panel moves to another window.
     fn watch_editor(
         editor: &Entity<EditorState>,
         window: &mut Window,
@@ -204,7 +218,8 @@ impl DecompilerPanel {
             {
                 let hub = panel_hub::hub(cx);
                 let hub = hub.read(cx);
-                // Resolve again: a source may have changed since the last render.
+                // Resolve the context again, because a source may have changed since
+                // the last render.
                 this.state.refresh(
                     &hub.sources,
                     &hub.contexts,
@@ -241,6 +256,7 @@ impl DecompilerPanel {
         });
         vec![changes, selections]
     }
+    /// Creates the panel with `binding` to the active program.
     pub fn new(binding: Binding, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe(&panel_hub::hub(cx), |_, _, cx| cx.notify())
             .detach();
@@ -268,8 +284,8 @@ impl DecompilerPanel {
             editor
         });
         let editor_watch = Self::watch_editor(&editor, window, cx);
-        // The toolkit gives the first collection precedence: hover and
-        // selection overrides must win over semantic colors.
+        // GPUI Kit gives the first decoration collection precedence, so hover and
+        // selection styles are created first to win over semantic colors.
         let decorations = editor.update(cx, |state, cx| {
             state.create_decorations_collection(vec![], cx)
         });
@@ -317,6 +333,7 @@ impl DecompilerPanel {
             unclassified: None,
         }
     }
+    /// Rebuilds a saved panel from its session state.
     pub fn restore(value: &serde_json::Value, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let binding =
             serde_json::from_value(value["binding"].clone()).unwrap_or(Binding::FollowActive);
@@ -330,20 +347,22 @@ impl DecompilerPanel {
     fn text_size(&self, zoom: f32, cx: &App) -> f32 {
         f32::from(cx.theme().mono_font_size) * zoom
     }
-    /// The editor's line height at `zoom`: the kit rounds 1.5 × text size.
+    /// Returns the editor line height at `zoom`.
+    ///
+    /// GPUI Kit rounds 1.5 × text size to whole pixels.
     fn line_height(zoom: f32, cx: &App) -> f32 {
         (EDITOR_LINE_HEIGHT * f32::from(cx.theme().mono_font_size) * zoom).round()
     }
-    /// The window x where the text's first column is laid out (after the
-    /// gutter, with the horizontal scroll), from the editor's last layout.
+    /// Returns the window x of the first text column in the last editor layout.
+    ///
+    /// The position is after the gutter and includes the horizontal scroll.
     fn text_left(&self, cx: &App) -> Option<Pixels> {
         let editor = self.editor.read(cx);
         let line = editor.visible_row_range()?.start;
         let start = gpui_kit::component::input::RopeExt::line_start_offset(editor.text(), line);
         editor.range_to_bounds(&(start..start)).map(|b| b.left())
     }
-    /// After the editor has laid out a zoom, move the column that was under
-    /// the pointer back under it.
+    /// Moves the column that was under the pointer back under it after a zoom layout.
     fn correct_zoom_anchor(&mut self, cx: &mut Context<Self>) {
         let Some((anchor, column)) = self.zoom_anchor_x else {
             return;
@@ -364,19 +383,21 @@ impl DecompilerPanel {
             }
         }
     }
-    /// The horizontal scroll that puts `column` (in text sizes from the
-    /// first column) at window x `anchor` at the current zoom, from the
-    /// editor's last layout. The gutter does not scroll, so moving the
-    /// first column by some distance moves the scroll by the same distance.
+    /// Returns the horizontal scroll that puts `column` at window x `anchor`.
+    ///
+    /// `column` is measured in text sizes from the first column, at the current zoom.
+    /// The gutter does not scroll, so moving the first column by some distance moves
+    /// the scroll by the same distance in the last editor layout.
     fn anchored_scroll_x(&self, anchor: Pixels, column: f32, cx: &App) -> Option<Pixels> {
         let left = self.text_left(cx)?;
         let want = anchor - px(column * self.text_size(self.zoom, cx));
         Some(self.editor.read(cx).scroll_offset().x + (want - left))
     }
-    /// Scale the code by `factor`, or back to 100% for `None`, keeping the
-    /// code under the window point `anchor` (default the editor's top left)
-    /// still. Line height and gutter scale with the font, so the content
-    /// scales by exactly the zoom ratio.
+    /// Scales the code by `factor`, or resets it to 100% for `None`.
+    ///
+    /// The code under the window point `anchor` stays still. Without an anchor, the
+    /// top left of the editor stays still. Line height and gutter scale with the
+    /// font, so the content scales by the zoom ratio.
     fn zoom_by(
         &mut self,
         factor: Option<f32>,
@@ -387,8 +408,8 @@ impl DecompilerPanel {
             (self.zoom * factor).clamp(*ZOOM.start(), *ZOOM.end())
         });
         if zoom != self.zoom {
-            // Keep the column under the pointer for the correction; measure
-            // it only from a layout at the current zoom.
+            // Keep the column under the pointer for the later correction. Measure it
+            // only from a layout at the current zoom.
             match anchor {
                 Some(anchor)
                     if self.zoom_scroll.is_none()
@@ -407,8 +428,8 @@ impl DecompilerPanel {
                 None => self.zoom_anchor_x = None,
             }
             let ratio = zoom / self.zoom;
-            // Lines are whole pixels: the kit editor's line height is
-            // round(1.5 × text size), so rows scale by their own ratio.
+            // The GPUI Kit editor rounds its line height, round(1.5 × text size), to
+            // whole pixels, so rows scale by their own ratio.
             let line = |zoom: f32| Self::line_height(zoom, cx);
             let laid_out = self.editor.read(cx).line_height();
             let ratio_y = if self.zoom_scroll.is_some()
@@ -439,8 +460,8 @@ impl DecompilerPanel {
                 target
             });
             self.zoom = zoom;
-            // Horizontally, place the anchored column from the last layout
-            // (the gutter's growth is corrected after the next one).
+            // Place the anchored column horizontally from the last layout. The growth
+            // of the gutter is corrected after the next layout.
             let target = match self.zoom_anchor_x {
                 Some((anchor, column)) => self
                     .anchored_scroll_x(anchor, column, cx)
@@ -484,7 +505,7 @@ impl DecompilerPanel {
             )
             .map(|entry| (c.program.image.clone(), c.program.revision, entry))
         });
-        // Code outside every function is previewed from where it starts.
+        // Code outside every function is previewed from its start.
         let preview = context.as_ref().filter(|_| key.is_none()).and_then(|c| {
             kirin_app::decompile::preview(&c.program, knowledge.as_deref(), c.address())
         });
@@ -493,8 +514,8 @@ impl DecompilerPanel {
             let run = preview.as_ref()?;
             Some((c.program.image.clone(), c.program.revision, run.start))
         });
-        // Without a function, what the selection is decides the message,
-        // which changes as analysis decodes it.
+        // Without a function, the message depends on what the selection is, and it
+        // changes as analysis decodes the bytes.
         let empty = key.is_none().then(|| {
             let unclassified = context
                 .as_ref()
@@ -533,9 +554,9 @@ impl DecompilerPanel {
                     Some(run) => Some(kirin_app::decompile::preview_inputs(&c.program, run)),
                     None => kirin_app::decompile::inputs(&c.program, *entry),
                 });
-        // Only the revision moved, as background analysis does elsewhere in
-        // the program: keep the result (or the pending one) and carry it to
-        // the new revision, so it stays current and its references followable.
+        // When only the program revision changed, such as from background analysis
+        // elsewhere in the program, keep the shown or pending result. Rebasing it to
+        // the new revision keeps it current and its references followable.
         if !retry
             && self.annotation_revision == annotation_revision
             && inputs.is_some()
@@ -631,8 +652,8 @@ impl DecompilerPanel {
                 panel_hub::activity(this.id, None, cx);
                 match result {
                     Ok((mut result, spans)) => {
-                        // The program may have moved on while this ran, with
-                        // the same inputs; the key holds its revision.
+                        // The program revision may have advanced while this ran with the
+                        // same inputs. The key holds the latest revision.
                         if let Some((_, revision, _)) = &this.key {
                             kirin_app::decompile::rebase(&mut result.baseline, *revision);
                             kirin_app::decompile::rebase(&mut result.display, *revision);
@@ -676,7 +697,7 @@ impl DecompilerPanel {
                         this.remember_editor_text(cx);
                         this.semantic_spans = spans;
                         this.invalidate_decorations();
-                        // A preview's prototype heads no function.
+                        // A preview has no function, so its prototype is not published.
                         if this.preview.is_none() {
                             publish_signature(&result, cx);
                         }
@@ -708,7 +729,9 @@ impl DecompilerPanel {
         let function = context.program.function_at(*address)?;
         Some(function.name.clone())
     }
-    /// The text may be edited: a current function's, not a preview's.
+    /// Returns `true` if the text may be edited.
+    ///
+    /// Only the current result for a function is editable, not a preview.
     fn editable(&self) -> bool {
         self.is_current() && self.preview.is_none()
     }
@@ -743,7 +766,7 @@ impl BasePanel for DecompilerPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // A move to another window: watch the editor there.
+        // The panel may have moved to another window, so watch the editor there.
         self.editor_watch = Self::watch_editor(&self.editor, window, cx);
     }
     fn closable(&self, _: &App) -> bool {
@@ -815,14 +838,14 @@ impl Panel for DecompilerPanel {
 impl Render for DecompilerPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.correct_zoom_anchor(cx);
-        // The editor lays out (and applies) any zoom scroll in this frame;
-        // the correction needs one more render after that.
+        // The editor lays out and applies any zoom scroll in this frame, and the
+        // anchor correction needs one more render after that.
         self.zoom_scroll = None;
         if self.zoom_anchor_x.is_some() {
             window.request_animation_frame();
         }
-        // Type names are offered only in a declaration draft, or in a
-        // declaration a keystroke is about to start one in.
+        // Type names are offered only in a declaration draft, or in a declaration
+        // where a keystroke is about to start a draft.
         self.type_scope.borrow_mut().draft(
             self.edit_state
                 .as_ref()
@@ -878,8 +901,8 @@ impl Render for DecompilerPanel {
         let ranges = if editor_owns_selection {
             let editor = self.editor.read(cx);
             let selected = editor.selected_range();
-            // The toolkit hides native selection when focus leaves the editor/window.
-            // Retain it as a decoration then, but never paint both highlights together.
+            // GPUI Kit hides the native selection when focus leaves the editor or window.
+            // Keep it visible as a decoration then, but never paint both highlights.
             if !selected.is_empty()
                 && (!window.is_window_active() || !editor.has_selection_focus(window, cx))
             {
@@ -1352,7 +1375,8 @@ impl Render for DecompilerPanel {
                         this.follow_reference(event, window, cx);
                     }))
                     .child({
-                        // Ctrl+wheel zooms; capture phase, before the editor scrolls.
+                        // Ctrl+wheel zooms. The handler runs in the capture phase, before
+                        // the editor scrolls.
                         let zoom_view = cx.entity().downgrade();
                         canvas(
                             |_, _, _| {},
@@ -1559,16 +1583,15 @@ impl Render for DecompilerPanel {
     }
 }
 
-/// Why there is nothing to decompile at the selection.
+/// Returns the status explaining why there is nothing to decompile at the selection.
 fn empty_status(
     context: Option<&kirin_app::context::ProgramContext>,
     unclassified: bool,
     cx: &App,
 ) -> Status {
-    // Bytes the user undefined are not code, even where a function began
-    // before; say so rather than "no function".
-    // Code disassembled outside every function: only a function is
-    // decompiled.
+    // Bytes the user marked unclassified are not code, even inside a function, so
+    // the status says so instead of "no function". Disassembled code outside every
+    // function gets its own status, because only functions are decompiled.
     let code = context.is_some_and(|c| {
         let program = &c.program;
         let address = c.address();
@@ -1588,15 +1611,17 @@ fn empty_status(
     }
 }
 
-/// Why the decompiler has no current text.
+/// Reason that the decompiler has no current text.
 #[derive(Clone, PartialEq)]
 enum Status {
     NoFunction,
-    /// The selection is in bytes the user marked unclassified; the
-    /// disassemble shortcut, if bound.
+    /// Selection is in bytes the user marked unclassified.
+    ///
+    /// Holds the disassemble shortcut, if bound.
     Unclassified(Option<String>),
-    /// The selection is code that belongs to no function; the create
-    /// function shortcut, if bound.
+    /// Selection is code that belongs to no function.
+    ///
+    /// Holds the create function shortcut, if bound.
     OutsideFunction(Option<String>),
     SourceUnavailable,
     Failed(String),

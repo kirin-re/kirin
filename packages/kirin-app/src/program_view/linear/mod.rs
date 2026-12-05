@@ -1,30 +1,44 @@
-//! Estimates linear listing row counts and text extents without materializing sparse ranges.
+//! Row text and width estimates for the linear listing.
+//!
+//! Width estimates read program items and listing runs rather than rows, so sparse
+//! ranges are never materialized.
 pub mod scroll;
 
 use crate::knowledge::{Knowledge, Property, annotation_preview};
 use kirin_core::program::{Listing, ListingKind, Program};
 
+/// Estimated layout extents of a listing.
 #[derive(Clone, Copy, Default)]
 pub struct WidthHint {
+    /// Estimated width of the widest row text, in character cells.
     pub text_columns: usize,
+    /// If true, the listing has unclassified or unmapped rows that show raw bytes.
     pub raw_rows: bool,
+    /// If true, some region ends above 4 GiB, so addresses need 16 hex digits.
     pub wide_addresses: bool,
 }
+
+/// Returns the number of character cells `text` occupies.
 pub(crate) fn columns(text: &str) -> usize {
-    // Reserve two cells for non-ASCII glyphs, including wide CJK/emoji labels.
+    // Reserve two cells for non-ASCII glyphs, including wide CJK and emoji labels.
     text.chars()
         .map(|ch| if ch.is_ascii() { 1 } else { 2 })
         .sum()
 }
-/// Cancellable listing-width estimation. Run on a worker.
+
+/// Cancellable listing-width estimation, meant to run on a worker.
 #[derive(Clone, Default)]
 pub struct WidthRequest {
     cancellation: kirin_analysis::Cancellation,
 }
 impl WidthRequest {
+    /// Cancels the estimate.
     pub fn cancel(&self) {
         self.cancellation.cancel();
     }
+    /// Estimates the width of `listing`, including comment widths if `comments` is true.
+    ///
+    /// Returns `None` if the request was cancelled, so no partial estimate is published.
     pub fn run(
         &self,
         program: &Program,
@@ -36,6 +50,8 @@ impl WidthRequest {
         (!self.cancellation.is_cancelled()).then_some(hint)
     }
 }
+
+/// Estimates the width of `listing` without cancellation.
 pub fn width_hint(
     program: &Program,
     listing: &Listing,
@@ -147,7 +163,7 @@ fn estimate_width(
     }
 }
 
-/// Widest text of one array row, without rendering every element.
+/// Returns the widest text of a single array row, without rendering every element.
 fn array_row_columns(
     element: kirin_core::data::Scalar,
     layout: kirin_core::data::DataLayout,
@@ -163,7 +179,9 @@ fn array_row_columns(
     6 + per_row * (value + 2)
 }
 
-/// Data row text. A pointer into mapped memory also names its destination.
+/// Returns the text of a data row.
+///
+/// A pointer into mapped memory also names its destination.
 pub fn data_text(
     program: &Program,
     knowledge: Option<&Knowledge>,
@@ -180,7 +198,10 @@ pub fn data_text(
     }
 }
 
-/// Function headings and their entry instructions have distinct comment anchors.
+/// Returns the comment shown on `row`.
+///
+/// Function headings show the function comment, and their entry instructions show the
+/// address comment. A field row shows the comment from its type.
 pub fn row_comment<'a>(
     program: &Program,
     row: &'a kirin_core::program::Row,
@@ -198,8 +219,10 @@ pub fn row_comment<'a>(
     knowledge?.value(&program.location(row.address()), property)
 }
 
-/// A composite field row without indentation: `path: type value`, a pointer's
-/// destination after it, and only the type and bytes for a gap.
+/// Returns the text of a composite field row without indentation.
+///
+/// The text is `path: type value`, followed by the destination of a pointer. A gap shows
+/// only its type and bytes.
 pub fn field_text(
     program: &Program,
     knowledge: Option<&Knowledge>,
@@ -228,7 +251,7 @@ pub fn field_text(
     }
 }
 
-/// A byte count for headings: bytes below 1 KiB, else KiB or MiB.
+/// Formats a byte count for headings in bytes below 1 KiB, and otherwise in KiB or MiB.
 pub fn size_text(bytes: u64) -> String {
     match bytes {
         0..1024 => format!("{bytes} bytes"),
@@ -236,21 +259,24 @@ pub fn size_text(bytes: u64) -> String {
         _ => format!("{:.1} MiB", bytes as f64 / 1_048_576.),
     }
 }
-/// The heading of a memory region.
+
+/// Returns the heading text of a memory region.
 pub fn region_text(name: &str, permissions: &str, start: u64, end: u64) -> String {
     format!(
         "REGION {name}  {permissions}  0x{start:x}–0x{end:x} · {}",
         size_text(end - start)
     )
 }
-/// The heading of an unclassified run.
+
+/// Returns the heading text of an unclassified run.
 pub fn gap_text(start: u64, end: u64) -> String {
     format!(
         "UNCLASSIFIED 0x{start:x}–0x{end:x} · {}",
         size_text(end - start)
     )
 }
-/// A collapsed padding row.
+
+/// Returns the text of a collapsed padding row.
 pub fn padding_text(start: u64, end: u64, fill: &kirin_core::program::Fill) -> String {
     use kirin_core::program::Fill;
     match fill {
@@ -261,8 +287,10 @@ pub fn padding_text(start: u64, end: u64, fill: &kirin_core::program::Fill) -> S
     }
 }
 
-/// Selectable text runs in document order: inline label, body, and comment.
-/// Shared with virtualized character copying so unpainted rows remain copyable.
+/// Returns the selectable text runs of `row` in document order: label, body, and comment.
+///
+/// Virtualized character copying uses the same runs, so rows that are not painted
+/// remain copyable.
 pub fn selection_parts(
     program: &Program,
     row: &kirin_core::program::Row,
@@ -306,7 +334,7 @@ pub fn selection_parts(
             )
             .text
         }
-        // Its bytes are cells of their own; the text is only a warning.
+        // The bytes are separate cells, so the text is only a warning.
         Row::Undefined { start, end } => {
             let bytes = crate::program_view::bytes::row(program, *start, end - start);
             if bytes.unavailable == 0 {
@@ -316,7 +344,7 @@ pub fn selection_parts(
             }
         }
         Row::Unmapped { start, end } => format!("Unmapped to 0x{end:x} ({} bytes)", end - start),
-        // Rendered in the byte column, level with the hex around them.
+        // These rows are rendered in the byte column, level with the hex around them.
         Row::Gap { .. } | Row::Padding { .. } | Row::Region { .. } => String::new(),
         Row::Field { .. } => field_text(program, knowledge, row),
     };

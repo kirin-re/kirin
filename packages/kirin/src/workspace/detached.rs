@@ -1,12 +1,14 @@
-//! Detached windows: secondary windows holding panels moved out of a main
-//! window (Detach panel, or a tab dragged out of its window), as VS Code's
-//! auxiliary windows hold
-//! editors. A detached window belongs to one main window. Its panels count
-//! as that window's (`workspaces::id` answers the main window's id, so a
-//! detached decompiler follows the program view in the main window), its
-//! commands run through that window's workspace, and closing it closes
-//! its panels. It has its own dock, so panels tab and split in it as
-//! anywhere else. The session saves it with its main window.
+//! Detached windows: secondary windows that hold panels moved out of a main window.
+//!
+//! A panel gets here through Detach panel or by dragging its tab out of its window, like the
+//! auxiliary editor windows of VS Code. Each detached window belongs to one main window:
+//!
+//! - Its panels count as panels of the main window. `workspaces::id` returns the main window
+//!   id, so a detached decompiler follows the program view in the main window.
+//! - Its commands run through the workspace of the main window.
+//! - Closing it closes its panels, and the session saves it with its main window.
+//!
+//! It has its own dock, so panels tab and split in it like in any other window.
 use crate::{
     panels::companion::{Companion, CompanionPanel},
     workspace::{Workspace, workspaces},
@@ -40,34 +42,40 @@ const PLACEMENTS: [DockPlacement; 4] = [
 ];
 
 thread_local! {
-    /// Where the left button went down on a detached window's tab bar,
-    /// until it moves the window or is released.
+    /// Position of a left press on a detached tab bar, until it moves the window or is released.
     static PRESS: Cell<Option<Point<Pixels>>> = const { Cell::new(None) };
-    /// Where the last press on a panel's handle was, for the title area it
-    /// bubbles to (a press in a main window has none, so it is matched).
+    /// Position of the last press on a panel handle, read by the title area it bubbles to.
+    ///
+    /// A main window has no title area, so its handle presses are never consumed. The title
+    /// area therefore compares positions instead of trusting a stale value.
     static ON_HANDLE: Cell<Option<Point<Pixels>>> = const { Cell::new(None) };
-    /// Set while a panel is taken out of one dock for another, so it does
-    /// not act as closed (a program view would close its source).
+    /// If true, a panel is being moved between docks rather than closed.
+    ///
+    /// Panels check this on removal, because a closing program view would close its source.
     static MOVING: Cell<bool> = const { Cell::new(false) };
-    /// The panel a tab drag carries and where the pointer last moved in
-    /// the drag's window, while it moves.
+    /// Panel carried by the current tab drag and the last pointer position in its window.
     static DRAGGING: Cell<Option<(PanelId, Point<Pixels>)>> = const { Cell::new(None) };
-    /// Each tab group's bounds as last painted, by window (its own id) and
-    /// node: where a panel dropped from another window lands.
+    /// Last painted bounds of each tab group, keyed by own window id and node.
+    ///
+    /// A panel dropped from another window lands in the group under the pointer.
     static GROUPS: RefCell<HashMap<(u64, NodeId), Bounds<Pixels>>> = RefCell::default();
 }
 
-/// The width macOS's window buttons take at the top left, as the kit's
-/// title bar leaves them (at 9 px, three 14 px buttons 6 px apart).
+/// Width reserved for the macOS traffic lights at the top left of a window.
+///
+/// Matches the space the GPUI Kit `TitleBar` leaves: three 14 px buttons, 6 px apart,
+/// starting at 9 px.
 const TRAFFIC_LIGHTS: Pixels = px(72.);
 
-/// The window buttons beside a detached window's tab bars, in the order
-/// and on the side the desktop asks for, those the window manager offers:
-/// none when it draws its own decorations. Beside `tabs` they continue the
-/// tab strip's background and bottom border.
+/// Returns the window buttons for one side (`left`) of a detached window's tab bars.
+///
+/// The buttons follow the order and side that the desktop asks for, limited to those the
+/// window manager supports. Returns `None` when the window manager draws its own
+/// decorations or that side has no buttons. With `tabs`, the buttons continue the background
+/// and bottom border of the tab strip.
 pub fn window_buttons(left: bool, tabs: bool, window: &Window, cx: &App) -> Option<AnyElement> {
-    // macOS draws its own buttons (the traffic lights) over the top left
-    // corner, where the left group leaves room for them; none in fullscreen.
+    // macOS draws the traffic lights itself over the top left corner. The left group only
+    // leaves room for them, and fullscreen windows have none.
     if cfg!(target_os = "macos") {
         if !left || window.is_fullscreen() {
             return None;
@@ -145,7 +153,7 @@ pub fn window_buttons(left: bool, tabs: bool, window: &Window, cx: &App) -> Opti
                 .text_color(theme.foreground)
                 .hover(move |style| style.bg(hover_bg).text_color(hover_fg))
                 .active(move |style| style.bg(active_bg).text_color(hover_fg))
-                // Not a press on the title area: it would move the window.
+                // Keeps the press from reaching the title area, which would move the window.
                 .on_mouse_down(MouseButton::Left, |_, window, cx| {
                     window.prevent_default();
                     cx.stop_propagation();
@@ -177,9 +185,10 @@ pub fn window_buttons(left: bool, tabs: bool, window: &Window, cx: &App) -> Opti
     )
 }
 
-/// The tab groups of `dock`, a detached window's, beside which its window
-/// buttons sit: the top right one and the top left one. A zoomed group
-/// fills the window, so it holds both; an open side dock holds its side's.
+/// Returns the tab groups of a detached `dock` that sit beside the window buttons.
+///
+/// The pair is `(top right, top left)`. A zoomed group fills the window, so it is both.
+/// An open side dock holds the corner on its own side.
 pub fn corner_groups(dock: &DockArea) -> (Option<NodeId>, Option<NodeId>) {
     if let Some(zoomed) = dock.zoomed_group() {
         return (Some(zoomed), Some(zoomed));
@@ -200,7 +209,7 @@ pub fn corner_groups(dock: &DockArea) -> (Option<NodeId>, Option<NodeId>) {
     )
 }
 
-/// The group at the top right (`right`) or top left of a layout.
+/// Returns the tab group at the top right (`right`) or top left of a layout.
 fn corner(node: &PaneNode, right: bool) -> Option<NodeId> {
     match node.kind() {
         PaneRef::Tabs { panels, .. } => (!panels.is_empty()).then(|| node.id()),
@@ -228,13 +237,15 @@ pub fn record_group(node: NodeId, window: &Window) -> AnyElement {
     .into_any_element()
 }
 
-/// Lets a tab dragged out of the window `root` draws be dropped outside
-/// it: on another window of the same main window (into the tab group
-/// under the pointer, else where its kind goes), or anywhere else into a
-/// new detached window. Wayland keeps a drag's pointer events with the
-/// window it began in, so the release is still this window's, even over a
-/// window above it; the window under the pointer learns it has the
-/// pointer only after.
+/// Lets a tab dragged out of the window drawn by `root` be dropped outside it.
+///
+/// - Over another window of the same main window, the panel goes into the tab group under
+///   the pointer, or otherwise where its kind opens.
+/// - Anywhere else, it opens in a new detached window.
+///
+/// Wayland keeps the pointer events of a drag with the window where the drag began. The
+/// release therefore arrives in this window even when it happens over a window above it,
+/// and the window under the pointer learns that it has the pointer only afterwards.
 pub fn drag_out(root: Div) -> Div {
     root.on_drag_move::<DragPanel>(|event, _, cx| {
         DRAGGING.set(Some((event.drag(cx).panel(), event.event.position)));
@@ -245,8 +256,7 @@ pub fn drag_out(root: Div) -> Div {
     })
 }
 
-/// A left release in a window, `outside` its bounds or not, which may end
-/// a tab drag.
+/// Handles a left release in a window, inside or `outside` its bounds, that may end a tab drag.
 fn released(event: &MouseUpEvent, outside: bool, window: &mut Window, cx: &mut App) {
     if event.button != MouseButton::Left {
         return;
@@ -254,8 +264,7 @@ fn released(event: &MouseUpEvent, outside: bool, window: &mut Window, cx: &mut A
     let Some((panel, last)) = DRAGGING.take() else {
         return;
     };
-    // The release must end this very drag: a stale record is from an
-    // earlier one dropped elsewhere.
+    // A stale record belongs to an earlier drag that was dropped elsewhere.
     if !cx.has_active_drag() || last != event.position {
         return;
     }
@@ -265,10 +274,9 @@ fn released(event: &MouseUpEvent, outside: bool, window: &mut Window, cx: &mut A
     };
     let workspace = workspace.downgrade();
     cx.spawn(async move |cx| {
-        // The window under the pointer learns it has it only after the
-        // release: at once on most compositors, at the next motion on
-        // others (Smithay's). Wait until another window has the pointer or
-        // this one lost it, half a second at most.
+        // The window under the pointer learns that it has the pointer only after the release.
+        // Most compositors report it at once, but Smithay-based ones wait for the next motion.
+        // Wait until another window has the pointer or this one lost it, for at most 500 ms.
         for _ in 0..10 {
             cx.background_executor()
                 .timer(Duration::from_millis(50))
@@ -294,10 +302,11 @@ fn released(event: &MouseUpEvent, outside: bool, window: &mut Window, cx: &mut A
     .detach();
 }
 
-/// Finishes a tab drag released in the window `source` (`outside` its
-/// bounds or not): onto another of its main window's windows if the
-/// pointer is in one now, else, released outside, into a new window. One
-/// released inside and over none of them was the dock's to drop.
+/// Finishes a tab drag released in the window `source`, inside or `outside` its bounds.
+///
+/// - If the pointer is over another window of the same main window, the panel moves there.
+/// - Otherwise, a release outside `source` moves the panel into a new detached window.
+/// - A release inside `source` over no other window was already handled by the dock.
 fn dropped(
     workspace: WeakEntity<Workspace>,
     source: AnyWindowHandle,
@@ -330,8 +339,8 @@ fn dropped(
                 .ok()
                 .flatten()
         });
-    // A detached window's only panel dropped on no window of its own stays:
-    // its window moves by the tab bar.
+    // The only panel of a detached window stays when dropped outside the family, because
+    // dragging that window by its tab bar is a window move.
     if target.is_none() && (!outside || source != main && panels(source_dock.read(cx)).len() == 1) {
         return;
     }
@@ -375,7 +384,7 @@ fn dropped(
     }
 }
 
-/// A main window and its detached windows, with their docks.
+/// Returns a main window and its detached windows, each with its dock.
 fn family(workspace: &Entity<Workspace>, cx: &App) -> Vec<(AnyWindowHandle, Entity<DockArea>)> {
     let workspace = workspace.read(cx);
     let mut family = vec![(workspace.handle, workspace.dock.clone())];
@@ -387,7 +396,9 @@ fn family(workspace: &Entity<Workspace>, cx: &App) -> Vec<(AnyWindowHandle, Enti
     family
 }
 
-/// Whether `panel` may leave its window: the kinds whose menu offers it.
+/// Returns `true` if `panel` may leave its window.
+///
+/// These are the panel kinds whose menu offers Detach panel.
 fn detachable(dock: &Entity<DockArea>, panel: PanelId, cx: &App) -> bool {
     dock.read(cx).panel(panel).is_some_and(|view| {
         let view = view.view();
@@ -402,7 +413,7 @@ fn detachable(dock: &Entity<DockArea>, panel: PanelId, cx: &App) -> bool {
     })
 }
 
-/// The tab group of `dock` under `position` in its window, if any.
+/// Returns the tab group of `dock` under `position` in its window.
 fn group_at(
     dock: &Entity<DockArea>,
     position: Point<Pixels>,
@@ -411,7 +422,7 @@ fn group_at(
 ) -> Option<NodeId> {
     let own = workspaces::own_id(window);
     let dock = dock.read(cx);
-    // A closed dock's groups are not on screen.
+    // Groups in a closed side dock are not on screen.
     let live = |node: NodeId| {
         PLACEMENTS
             .iter()
@@ -422,7 +433,7 @@ fn group_at(
             .any(|tree| tree.find_node(node).is_some())
     };
     GROUPS.with_borrow_mut(|groups| {
-        // Groups since removed or merged are forgotten.
+        // Drops groups that were removed or merged since they were painted.
         groups.retain(|(window, node), _| *window != own || live(*node));
         groups
             .iter()
@@ -431,13 +442,14 @@ fn group_at(
     })
 }
 
-/// A detached window's tab bar, which serves as its title bar: dragging
-/// it moves the window, double-clicking it maximizes, and a right click
-/// opens the window menu. A press on a panel's handle (a tab, or the title
-/// of a panel alone in its group: `handle_pressed`) drags the panel
-/// instead, and buttons prevent the default. The move starts in the
-/// capture phase, ahead of the dock's own drag of a lone panel's header,
-/// which spans all of it.
+/// Wraps a detached tab bar so that it serves as the window title bar.
+///
+/// - Dragging it moves the window.
+/// - Double-clicking it maximizes the window.
+/// - Right-clicking it opens the window menu.
+///
+/// A press on a panel handle (a tab, or the header of a panel alone in its group) drags the
+/// panel instead, see `handle_pressed`. Buttons opt out by preventing the default.
 pub fn title_area(bar: AnyElement) -> AnyElement {
     div()
         .id("detached-title-area")
@@ -459,7 +471,9 @@ pub fn title_area(bar: AnyElement) -> AnyElement {
                             PRESS.set(None);
                             return;
                         }
-                        // GPUI starts a drag past 2 px, after this.
+                        // This runs in the capture phase, ahead of the dock drag of a lone
+                        // panel header, which spans the whole bar. GPUI starts its own drag
+                        // past 2 px, after this handler.
                         if (event.position - start).magnitude() > 2. {
                             PRESS.set(None);
                             cx.stop_propagation();
@@ -489,45 +503,47 @@ pub fn title_area(bar: AnyElement) -> AnyElement {
         .into_any_element()
 }
 
-/// Marks the left press now dispatching as one on a panel's handle, which
-/// drags the panel rather than moving a detached window. Called by the
-/// handle before the title area sees the press.
+/// Marks the left press being dispatched as a press on a panel handle.
+///
+/// Such a press drags the panel instead of moving a detached window. The handle calls this
+/// before the press bubbles to the title area.
 pub fn handle_pressed(event: &MouseDownEvent) {
     ON_HANDLE.set(Some(event.position));
 }
 
-/// Whether the panel being removed is moving to another window, not closing.
+/// Returns `true` if the panel being removed is moving to another dock rather than closing.
 pub fn moving() -> bool {
     MOVING.get()
 }
 
-/// Every open detached window.
+/// Global list of open detached windows.
 #[derive(Default)]
 struct Hosts(Vec<(AnyWindowHandle, WeakEntity<Host>)>);
 impl Global for Hosts {}
 
-/// A detached window's root.
+/// Root view of a detached window.
 pub struct Host {
-    /// The main window it belongs to.
+    /// Window id of the owning main window.
     owner_id: u64,
     workspace: WeakEntity<Workspace>,
     handle: AnyWindowHandle,
     pub(crate) dock: Entity<DockArea>,
     _skin: Rc<DockSkin>,
     focus: FocusHandle,
-    /// The window's size, as last rendered, for the session.
+    /// Window size in pixels as last rendered, saved with the session.
     size: (f32, f32),
     title: String,
-    /// Set once it has begun closing, so it closes once.
+    /// If true, the window has begun closing and must not start closing again.
     closing: bool,
-    /// Redraws for the command palette it shows.
+    /// Observation of the command palette shown in this window, so it redraws on changes.
     palette: Option<(EntityId, Subscription)>,
 }
 
-/// Opens a detached window of `owner`'s holding `panels`, or the panels
-/// of a saved one (`state`). Later, from a task: a window cannot open while
-/// another updates, nor from effects flushed inside a platform callback
-/// (Wayland's state is borrowed there).
+/// Opens a detached window for `owner` that holds `panels` or restores a saved `state`.
+///
+/// The window opens from a task once the current update ends. A window cannot open while
+/// another window updates, nor from effects flushed inside a platform callback, where the
+/// Wayland state is borrowed.
 pub fn open(
     owner: AnyWindowHandle,
     workspace: WeakEntity<Workspace>,
@@ -571,7 +587,7 @@ fn open_now(
         );
         if let Err(error) = result {
             log::warn!(target: "kirin::ui", "Could not open a detached window: {error}");
-            // The panels go back where they came from rather than vanish.
+            // Returns the panels to the main window so they do not vanish.
             if let Some(workspace) = workspace_of(owner, cx) {
                 give(owner, workspace, returned, cx);
             }
@@ -596,7 +612,7 @@ fn give(
     if panels.is_empty() {
         return;
     }
-    // From a task, as `open`: this can follow a window's close callback.
+    // Runs from a task for the same reason as `open`: this can follow a close callback.
     cx.spawn(async move |cx| {
         let _ = cx.update(|cx| {
             owner.update(cx, |_, window, cx| {
@@ -612,7 +628,7 @@ fn give(
     .detach();
 }
 
-/// Takes `panel` out of `dock` without closing it, for another dock.
+/// Takes `panel` out of `dock` without closing it, so another dock can receive it.
 pub fn take(
     dock: &Entity<DockArea>,
     panel: PanelId,
@@ -626,8 +642,9 @@ pub fn take(
     removed.then_some(view)
 }
 
-/// Removes a panel of any of Kirin's kinds: the dock removes panels by
-/// their entity's type.
+/// Removes a panel of any Kirin panel kind from `dock`.
+///
+/// `DockArea::remove_panel` is generic over the panel type, so each kind is tried in turn.
 fn remove(
     dock: &mut DockArea,
     view: AnyView,
@@ -656,7 +673,7 @@ fn remove(
         || by::<crate::panels::placeholder::WorkingPanel>(dock, &view, window, cx)
 }
 
-/// The panels a dock holds, in region order.
+/// Returns the panels in `dock`, ordered center, left, right, then bottom.
 pub fn panels(dock: &DockArea) -> Vec<PanelId> {
     PLACEMENTS
         .iter()
@@ -665,7 +682,7 @@ pub fn panels(dock: &DockArea) -> Vec<PanelId> {
         .collect()
 }
 
-/// The detached window with id `window`, if it is one.
+/// Returns the detached window with id `window`, or `None` if it is not a detached window.
 pub fn host(window: u64, cx: &App) -> Option<(AnyWindowHandle, Entity<Host>)> {
     hosts(cx)
         .into_iter()
@@ -684,7 +701,7 @@ fn hosts(cx: &App) -> Vec<(AnyWindowHandle, Entity<Host>)> {
         .unwrap_or_default()
 }
 
-/// The detached windows of the main window with id `owner`.
+/// Returns the detached windows of the main window with id `owner`.
 pub fn of(owner: u64, cx: &App) -> Vec<(AnyWindowHandle, Entity<Host>)> {
     hosts(cx)
         .into_iter()
@@ -692,7 +709,7 @@ pub fn of(owner: u64, cx: &App) -> Vec<(AnyWindowHandle, Entity<Host>)> {
         .collect()
 }
 
-/// The saved state of `owner`'s detached windows.
+/// Returns the session state of the detached windows of `owner`.
 pub fn snapshot(owner: u64, cx: &App) -> Vec<workspaces::DetachedState> {
     of(owner, cx)
         .into_iter()
@@ -707,8 +724,7 @@ pub fn snapshot(owner: u64, cx: &App) -> Vec<workspaces::DetachedState> {
         .collect()
 }
 
-/// Closes `owner`'s detached windows with their panels, as their main
-/// window closes: what they show closes with it.
+/// Closes the detached windows of `owner` with their panels when the main window closes.
 pub fn close_all(owner: u64, cx: &mut App) {
     for (handle, host) in of(owner, cx) {
         host.update(cx, |host, _| host.closing = true);
@@ -716,9 +732,10 @@ pub fn close_all(owner: u64, cx: &mut App) {
     }
 }
 
-/// Closes the detached `window` with its panels, as closing each would:
-/// a project whose last view it holds asks about unsaved changes first,
-/// and Cancel keeps the rest open. The window closes once empty.
+/// Closes the detached `window` by closing each of its panels like their tabs would.
+///
+/// If the window holds the last view of a project, the user is asked about unsaved changes
+/// first, and Cancel keeps the remaining panels open. The window closes once it is empty.
 pub fn close(window: &mut Window, cx: &mut App) {
     let Some((_, host)) = host(workspaces::own_id(window), cx) else {
         return;
@@ -739,7 +756,7 @@ pub fn close(window: &mut Window, cx: &mut App) {
                 .is_ok()
         })
     });
-    // A program view's unsaved edits are settled first, as on its tab.
+    // Unsaved edits in program views are settled first, like closing their tab does.
     if program && !crate::panel_hub::allow_discarding_views(window, cx) {
         return;
     }
@@ -748,9 +765,10 @@ pub fn close(window: &mut Window, cx: &mut App) {
     });
 }
 
-/// Moves every detached window's panels of `workspace`'s main window into
-/// it and closes those windows, before its layout is reset: a reset
-/// arranges all of the window's panels.
+/// Moves the panels of every detached window of `workspace` into its main window.
+///
+/// Closes the detached windows afterwards. Layout reset calls this first, because a reset
+/// arranges all panels of the window.
 pub fn gather(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
     for (handle, host) in of(workspace.window_id, cx) {
         let dock = host.update(cx, |host, _| {
@@ -782,7 +800,7 @@ impl Host {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        // First: its panels register under the main window as they arrive.
+        // Set before adding panels, so they register under the main window as they arrive.
         let own = workspaces::own_id(window);
         workspaces::set_owner(own, Some(owner_id));
         crate::themes::apply(Some(window), cx);
@@ -791,7 +809,7 @@ impl Host {
             cx.notify();
         })
         .detach();
-        // While active, it gives the macOS menubar its main window's menus.
+        // While active, the window publishes the menus of its main window to the macOS menubar.
         if super::menus::NATIVE {
             cx.observe_window_activation(window, |_, _, cx| cx.notify())
                 .detach();
@@ -837,7 +855,7 @@ impl Host {
                         }
                     }
                 });
-                // A window left without panels has nothing to show.
+                // A window without panels has nothing to show.
                 if self::panels(dock.read(cx)).is_empty() && !this.closing {
                     this.closing = true;
                     window.defer(cx, |window, _| window.remove_window());
@@ -846,15 +864,15 @@ impl Host {
             },
         )
         .detach();
-        // The command palette it shows is the main window's workspace's.
+        // The command palette shown here belongs to the workspace of the main window.
         if let Some(workspace) = workspace.upgrade() {
             cx.observe(&workspace, |_, _, cx| cx.notify()).detach();
         }
         cx.observe(&crate::panel_hub::hub(cx), |_, _, cx| cx.notify())
             .detach();
-        // Closed by the compositor: as by its close button, which may ask
-        // first, so the window closes itself once empty. From a task, as
-        // windows open: a prompt cannot open inside a platform callback.
+        // A close request from the compositor behaves like the close button. It may ask about
+        // unsaved changes, so the window closes itself once empty. It runs from a task,
+        // because a prompt cannot open inside a platform callback.
         window.on_window_should_close(cx, move |window, cx| {
             let handle = window.window_handle();
             cx.spawn(async move |cx| {
@@ -892,7 +910,7 @@ impl Host {
         }
     }
 
-    /// Runs a command for this window, through its main window's workspace.
+    /// Runs a command for this window through the workspace of its main window.
     fn run(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(workspace) = self.workspace.upgrade() {
             workspace.update(cx, |workspace, cx| {
@@ -901,7 +919,7 @@ impl Host {
         }
     }
 
-    /// Names the window after its active panel and project.
+    /// Sets the window title from the most recently active project of the main window.
     fn update_title(&mut self, window: &mut Window, cx: &App) {
         let hub = crate::panel_hub::hub(cx).read(cx);
         let project = hub
@@ -954,8 +972,8 @@ impl Render for Host {
             }
             workspace.update(cx, |workspace, cx| workspace.render_palette(window, cx))
         });
-        // Commands run in the main window's workspace: it says which can
-        // run, and while this window is active its menus are the system's.
+        // Commands run in the workspace of the main window. That workspace decides which
+        // commands can run, and its menus become the system menus while this window is active.
         let (listens, menus): (crate::command_actions::Listens, _) = match self.workspace.upgrade()
         {
             Some(workspace) => {
@@ -988,15 +1006,17 @@ impl Render for Host {
             .rounded_bl(radii.bottom_left)
             .rounded_br(radii.bottom_right)
             .text_color(cx.theme().foreground)
-            // No title bar: its tab bars move the window (`title_area`).
+            // There is no title bar. The tab bars move the window, see `title_area`.
             .child(div().flex_1().min_h_0().child(self.dock.clone()))
             .children(palette)
     }
 }
 
 impl Workspace {
-    /// Takes a panel back from a detached window: a program view into the
-    /// middle, others into the sidebar their kind opens in.
+    /// Takes a panel back from a detached window into this main window.
+    ///
+    /// Program views and the welcome panel go to the center. Other panels go to the sidebar
+    /// where their kind opens.
     pub(super) fn receive(&mut self, panel: Panel, window: &mut Window, cx: &mut Context<Self>) {
         let view = panel.view();
         let placement = if view
@@ -1030,8 +1050,9 @@ impl Workspace {
         window.focus(&panel.focus_handle(cx), cx);
     }
 
-    /// Selects and focuses a program view, in whichever of this window's
-    /// windows holds it; `then` runs on it there first (navigation).
+    /// Selects and focuses a program view in whichever window of this family holds it.
+    ///
+    /// `then` runs on the view first, for example to navigate.
     pub(super) fn show_view(
         &mut self,
         view: Entity<crate::panels::program::ProgramPanel>,
@@ -1063,8 +1084,9 @@ impl Workspace {
         }
     }
 
-    /// The dock holding `panel`: this window's or one of its detached
-    /// windows', with that window.
+    /// Returns the dock that holds `panel` and its window.
+    ///
+    /// The dock is either the main dock or the dock of one of the detached windows.
     pub(super) fn dock_holding(
         &self,
         panel: PanelId,
@@ -1084,8 +1106,7 @@ impl Workspace {
             })
     }
 
-    /// Closes the panels `ids` of a detached window's `dock`, last first,
-    /// each as its tab's close button would.
+    /// Closes the panels `ids` of a detached `dock`, last first, like their tab close buttons.
     fn close_detached(
         &mut self,
         dock: Entity<DockArea>,
@@ -1104,8 +1125,10 @@ impl Workspace {
         });
     }
 
-    /// Detach panel: the focused panel of `window` into a new detached
-    /// window, or back to this main window when `window` is detached.
+    /// Runs Detach panel on the focused panel of `window`.
+    ///
+    /// Moves the panel into a new detached window, or back to the main window when `window`
+    /// is already detached.
     pub(super) fn detach_focused(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match super::tabs::command_panel(window, cx) {
             Some(panel) => self.detach_or_reattach(panel, window, cx),
@@ -1118,8 +1141,9 @@ impl Workspace {
         }
     }
 
-    /// Moves `panel`, in `window`'s own dock, to a new detached window, or
-    /// back to this main window when `window` is a detached one.
+    /// Moves `panel` from the dock of `window` to a new detached window.
+    ///
+    /// When `window` is itself detached, moves the panel back to the main window instead.
     pub(super) fn detach_or_reattach(
         &mut self,
         panel: PanelId,
@@ -1144,8 +1168,7 @@ impl Workspace {
     }
 }
 
-/// Adds Detach panel (Reattach panel in a detached window) to the menu of
-/// the panel `entity`.
+/// Adds Detach panel, or Reattach panel in a detached window, to the menu of panel `entity`.
 pub fn menu_item(
     menu: gpui_kit::component::menu::PopupMenu,
     entity: EntityId,

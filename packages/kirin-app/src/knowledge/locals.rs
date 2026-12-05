@@ -1,34 +1,44 @@
-//! Function-scoped names with evidence from the unannotated decompiler result.
-//! An unresolved record remains durable and is never rebound by spelling alone.
+//! Stores user names for local variables of decompiled functions.
+//!
+//! Each name is bound to its variable by evidence from the unannotated decompiler
+//! output. A record that no longer resolves stays in the project and is never rebound
+//! to a variable by spelling alone.
 use super::*;
 use kirin_core::decompiler::{DecompilerOutput, Variable};
 use serde::{Deserialize, Serialize};
 
 const PREFIX: &str = "annotation.local-name.";
 
+/// Saved user name for a local variable.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LocalName {
     version: u32,
     engine: String,
+    /// Name of the variable in the baseline output, which also forms the record key.
     pub selector: String,
     pub name: String,
+    /// Variable as reported in the baseline, normalized by `evidence`.
     pub evidence: Variable,
 }
 
+/// Saved local names of a function, split by whether they resolve in a baseline.
 #[derive(Default)]
 pub struct ResolvedNames {
+    /// Names that match exactly one variable of the baseline.
     pub names: Vec<LocalName>,
-    /// Retained project records that require explicit reconciliation.
+    /// Saved records that stay in the project but need explicit reconciliation.
     pub unresolved: Vec<LocalName>,
 }
 
+// Returns `true` if `name` is a valid local identifier.
 pub(super) fn identifier(name: &str) -> bool {
     crate::decompile::labels::validate_local_label(name).is_ok()
 }
 
+// Returns the parts of `variable` that identify it across annotated decompiles.
 pub(crate) fn evidence(variable: &Variable) -> Variable {
     let mut variable = variable.clone();
-    // Lines move when comments are inserted; native uses do not.
+    // Lines move when comments are inserted, but native uses do not.
     variable.line_numbers.clear();
     // A retype changes the reported type, not which variable it is.
     variable.ty = None;
@@ -38,6 +48,11 @@ pub(crate) fn evidence(variable: &Variable) -> Variable {
 }
 
 impl Knowledge {
+    /// Returns the local names saved for `function`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message if a saved name cannot be parsed or is invalid.
     pub fn local_names(&self, function: &Location) -> Result<Vec<LocalName>, String> {
         self.project
             .assertions()
@@ -47,7 +62,8 @@ impl Knowledge {
                         key.property.strip_prefix(PREFIX).map(|selector| {
                             let mut record: LocalName = serde_json::from_str(&assertion.value)
                                 .map_err(|_| "Invalid saved local-name annotation".to_owned())?;
-                            // Records saved before evidence ignored the type.
+                            // Normalizes stored evidence so that it compares equal to
+                            // the evidence computed from fresh output.
                             record.evidence = evidence(&record.evidence);
                             if record.version != 1
                                 || record.selector != selector
@@ -64,7 +80,15 @@ impl Knowledge {
             .collect()
     }
 
-    /// Resolve against a fresh, unannotated result, before applying any renames.
+    /// Splits the saved local names of the function into resolved and unresolved records.
+    ///
+    /// `baseline` must be a fresh, unannotated output, before any renames apply. A record
+    /// resolves if it was saved by the current engine version and matches exactly one
+    /// variable.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message if a saved name is invalid.
     pub fn resolve_local_names(
         &self,
         baseline: &DecompilerOutput,
@@ -85,8 +109,16 @@ impl Knowledge {
         Ok(result)
     }
 
-    /// Validate names against the effective names of the other variables before
-    /// asking the engine to regenerate output or committing a project edit.
+    /// Checks that `name` can be given to `variable` without clashing with other locals.
+    ///
+    /// Runs before asking the engine to regenerate output or committing an edit. An empty
+    /// `name` stands for the selector, which is the name the variable falls back to.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message if the selector or name is invalid, the variable is absent or
+    /// ambiguous, the selector does not identify the variable, or the name is already
+    /// used by another local or argument.
     pub fn validate_local_name(
         &self,
         baseline: &DecompilerOutput,
@@ -141,9 +173,17 @@ impl Knowledge {
         Ok(())
     }
 
-    /// Save after resolving the proposed presentation label. `baseline` must be the
-    /// unannotated result used to resolve the edited token; never a renamed result.
-    /// `selector` can differ from inventory spelling (e.g. a0 versus param_1).
+    /// Renames `variable` to `name`, or removes its saved name if `name` is empty.
+    ///
+    /// `baseline` must be the unannotated output used to resolve the edited token, never
+    /// a renamed output. `selector` can differ from the spelling in the variable list, for
+    /// example `a0` instead of `param_1`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::validate_local_name`], and a message if `baseline`
+    /// is stale, a saved name needs reconciliation, the revision is stale, or the commit
+    /// fails.
     pub fn edit_local_name(
         &self,
         expected_revision: u64,
@@ -157,7 +197,8 @@ impl Knowledge {
         self.commit_changes(expected_revision, "Rename local variable".into(), changes)
     }
 
-    /// The change [`Self::edit_local_name`] commits, for composing with others.
+    /// Returns the changes that [`Self::edit_local_name`] commits, so callers can combine
+    /// them with other changes.
     pub(super) fn local_name_change(
         &self,
         program: &Program,
@@ -195,8 +236,8 @@ impl Knowledge {
         if existing.len() > 1 {
             return Err("Multiple saved names identify this variable".into());
         }
-        // Keep the durable record key if a different output-language printer
-        // gives the original variable a different selector spelling.
+        // Keeps the existing record key when a printer for another output language
+        // spells the selector of the same variable differently.
         let selector = existing
             .first()
             .map_or(selector, |record| record.selector.as_str());

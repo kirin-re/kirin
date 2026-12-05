@@ -1,20 +1,22 @@
-//! Resident engines: `kuna serve` keeps one program loaded and answers
-//! decompile and identify requests over a line protocol on its standard
-//! streams.
+//! Manages resident engines that keep a program loaded between requests.
 //!
-//! A decompile through the CLI spends nearly all its time loading the program
-//! (most of a second for a few megabytes of code); a server loads it once, with
-//! the project's types installed as exact layouts, and every request after that
-//! costs only the function. The server runs each request in a forked copy of
-//! the loaded program, so answers are what a fresh `kuna decompile` gives, a
-//! crash or allocation failure takes only that request, and cancelling one
-//! kills only its copy.
+//! `kuna serve` loads one program and answers decompile and identify requests over a line
+//! protocol on its standard streams. A decompile through the CLI spends nearly all its time
+//! loading the program, which takes most of a second for a few megabytes of code. A server
+//! loads the program once, with the project types installed as exact layouts, so every
+//! later request costs only the function.
 //!
-//! Servers are pooled by everything their load depends on (`Key`): engine,
-//! input, load flags and types. A type edit therefore starts a new server and
-//! the old one is evicted. Requests take an engine slot like any other engine
-//! run (`gate::acquire`), so the foreground/background gate still holds, and
-//! a server's resident memory is held to the same cap.
+//! The server runs each request in a forked copy of the loaded program. As a result:
+//!
+//! - Answers match what a fresh `kuna decompile` gives.
+//! - A crash or allocation failure ends only that request.
+//! - Cancelling a request kills only its copy.
+//!
+//! Servers are pooled by everything their load depends on (`Key`): engine, input, load
+//! flags and types. A type edit therefore starts a new server and evicts the old one.
+//! Requests take an engine slot like any other engine run (`gate::acquire`), so the
+//! foreground and background limits still hold, and server resident memory is held to the
+//! same cap.
 
 use super::{gate, memory, process};
 use crate::{Cancellation, Error, Result};
@@ -35,35 +37,40 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// The prefix of the server's answer lines.
+/// Prefix that marks answer lines in server output.
 const MARK: &str = "kirin-serve ";
-/// Servers kept loaded at once; each holds a whole program.
+
+/// Number of decompile servers kept loaded at once, since each holds a whole program.
 const POOL: usize = 2;
-/// A server nobody asked anything for this long is stopped.
+
+/// Idle time after which a server is stopped.
 const IDLE: Duration = Duration::from_secs(600);
-/// The diagnostics kept from a server, for reporting how it failed.
+
+/// Bytes of server diagnostics kept for reporting how a server failed.
 const STDERR_TAIL: usize = 64 * 1024;
 
-/// What a server's loaded program depends on.
+/// Cache key identifying a loaded program configuration on a server.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct Key {
-    /// The program it serves, so closing the program can stop it.
+    /// Identity of the served program, so closing the program can stop its server.
     pub image: String,
     pub executable: PathBuf,
-    /// The input and its load flags (`serve INPUT ...`).
+    /// Input path and load flags passed after `serve`.
     pub args: Vec<OsString>,
     pub types: EngineTypes,
 }
 
-/// An answer line, and the bytes after it that it states the length of
-/// (a decode server's captured output).
 impl Key {
-    /// Whether this is a decode server's key ([`decode`]).
+    // Returns `true` if this key belongs to a decode server (`decode`).
     fn decodes(&self) -> bool {
         self.args.first().is_some_and(|arg| arg == DECODE)
     }
 }
 
+/// Parsed answer line, with the bytes that follow it.
+///
+/// The header states the length of those bytes, which hold the output a decode server
+/// captured from a run.
 type Answer = std::result::Result<(Value, Vec<u8>), String>;
 
 struct Server {
@@ -74,7 +81,7 @@ struct Server {
     next: AtomicU64,
     dead: Arc<AtomicBool>,
     stderr: Arc<Mutex<Vec<u8>>>,
-    /// The types the engine refused at load, `(name, reason)`.
+    /// Types the engine refused at load, as `(name, reason)` pairs.
     refused: Vec<(String, String)>,
     used: Mutex<Instant>,
     limit: Option<u64>,
@@ -91,10 +98,10 @@ impl Drop for Server {
 
 static SERVERS: Mutex<Vec<Arc<Server>>> = Mutex::new(Vec::new());
 
-/// Stops the servers of `images`' programs, as when their project closes.
+/// Stops the servers for the programs in `images`, for example when their project closes.
 pub fn stop_images(images: &[String]) {
-    // Decode servers serve every program (`decode`), so they go too and
-    // start again when next asked.
+    // Decode servers serve every program (`decode`), so they stop as well and start again
+    // when next needed.
     SERVERS
         .lock()
         .unwrap()
@@ -105,26 +112,30 @@ pub fn stop_images(images: &[String]) {
         .retain(|(key, ..)| !images.contains(&key.image));
 }
 
-/// One request's answer: the engine's document, and the types it refused when
-/// the program was loaded.
+/// Answer to one decompile request.
 #[derive(Clone)]
 pub(crate) struct Reply {
+    /// Document the engine returned for the request.
     pub document: Value,
+    /// Types the engine refused when it loaded the program, as `(name, reason)` pairs.
     pub refused: Vec<(String, String)>,
-    /// Whether each of the request's splits separated its value.
+    /// Outcome of each split in the request, `true` if it separated its value.
     pub splits: Vec<bool>,
-    /// Whether each of the request's forced union fields held.
+    /// Outcome of each forced union field in the request, `true` if it held.
     pub facets: Vec<bool>,
 }
 
-/// Recent replies, newest last. A reply depends only on the server's key and
-/// the request (each runs in a fresh copy of the loaded program), so asking
-/// again answers from here: an edit that changes only Kirin's rendering,
-/// such as a local's name, re-reads the results it already had, and a retype
-/// asks the engine only for the result it changes.
+/// Recent replies, newest last.
+///
+/// A reply depends only on the server key and the request, because each request runs in a
+/// fresh copy of the loaded program. Repeated requests are answered from here. An edit that
+/// changes only Kirin rendering, such as renaming a local, re-reads results it already had.
+/// A retype asks the engine only for the result it changes.
 static REPLIES: Mutex<VecDeque<(Key, String, Reply)>> = Mutex::new(VecDeque::new());
-/// How many replies `REPLIES` keeps: a few functions' results, each with
-/// and without the user's annotations.
+
+/// Number of replies kept in `REPLIES`.
+///
+/// This covers results for a few functions, each with and without the user annotations.
 const REPLIES_KEPT: usize = 32;
 
 /// Sends a decompile `request` to the server for `key`, starting one if needed.
@@ -165,7 +176,7 @@ pub(crate) fn decompile(
         splits: outcomes("splits"),
         facets: outcomes("facets"),
     };
-    // An engine error may be the moment's (memory, time), so it is asked again.
+    // An engine error may be transient, such as memory or time, so it is not cached.
     if reply.document.get("error").is_none_or(Value::is_null) {
         let mut replies = REPLIES.lock().unwrap();
         if kept(&replies).is_none() {
@@ -178,9 +189,10 @@ pub(crate) fn decompile(
     Ok(reply)
 }
 
-/// Sends `request` to the server for `key`, starting one if needed, and
-/// returns its answer and the types the server refused at load. A
-/// `background` request waits for a background engine slot.
+/// Sends `request` to the server for `key`, starting a server if needed.
+///
+/// Returns the answer and the types the server refused at load. If `background` is true,
+/// the request waits for a background engine slot.
 pub(crate) fn ask(
     key: &Key,
     request: Value,
@@ -188,7 +200,7 @@ pub(crate) fn ask(
     timeout: Duration,
     background: bool,
 ) -> Result<(Value, Vec<(String, String)>)> {
-    // A server that died (or was stopped) since is replaced once.
+    // A server that died or was stopped since the last request is replaced once.
     for attempt in 0..2 {
         let server = server(key, cancel, timeout, background)?;
         match server.ask(request.clone(), cancel, timeout, background) {
@@ -226,14 +238,14 @@ fn server(
             return Ok(server.clone());
         }
     }
-    // Loading runs outside the pool's lock; two requests for one key may both
-    // load, and the later one is kept.
+    // Loading runs outside the pool lock. Two requests for the same key may both load, and
+    // the later server is kept.
     let server = Arc::new(start(key, cancel, timeout, background)?);
     let mut servers = SERVERS.lock().unwrap();
     servers.retain(|other| other.key != *key);
     servers.push(server.clone());
-    // The least recently used of its kind go first; decode servers are
-    // pooled apart, one per engine.
+    // The least recently used server of the same kind is evicted first. Decode servers are
+    // pooled separately, one per engine.
     let kind = key.decodes();
     let pool = if kind { 1 } else { POOL };
     while servers.iter().filter(|s| s.key.decodes() == kind).count() > pool {
@@ -300,7 +312,7 @@ fn start(key: &Key, cancel: &Cancellation, timeout: Duration, background: bool) 
                     continue;
                 };
                 let header = serde_json::from_slice::<Value>(answer).map_err(|e| e.to_string());
-                // A run's output and diagnostics follow its line, then a newline.
+                // A run's output and diagnostics follow its answer line, then a newline.
                 let length = header.as_ref().ok().map_or(0, |header| {
                     let field = |key| header.get(key).and_then(Value::as_u64).unwrap_or(0);
                     field("stdout") + field("stderr")
@@ -327,7 +339,7 @@ fn start(key: &Key, cancel: &Cancellation, timeout: Duration, background: bool) 
                 }
             }
             dead.store(true, Ordering::Relaxed);
-            // Whoever still waits learns at once.
+            // Dropping the senders wakes every waiting request at once.
             waiting.lock().unwrap().clear();
         });
     }
@@ -344,7 +356,7 @@ fn start(key: &Key, cancel: &Cancellation, timeout: Duration, background: bool) 
         limit,
     };
     if key.decodes() {
-        // Each run's program is loaded when it is first asked for.
+        // A decode server loads each program the first time a run asks for it.
         return Ok(server);
     }
     let answer = server.ask(
@@ -371,8 +383,8 @@ fn start(key: &Key, cancel: &Cancellation, timeout: Duration, background: bool) 
 }
 
 impl Server {
-    /// Sends one request and waits for its answer under an engine slot,
-    /// honouring cancellation, the timeout and the memory cap.
+    // Sends one request and waits for its answer under an engine slot. Cancellation, the
+    // timeout and the memory cap all apply.
     fn ask(
         &self,
         request: Value,
@@ -384,7 +396,7 @@ impl Server {
             .map(|(answer, _)| answer)
     }
 
-    /// [`Server::ask`], with the bytes that follow the answer.
+    // Behaves like `Server::ask` and also returns the bytes that follow the answer.
     fn ask_with_payload(
         &self,
         mut request: Value,
@@ -423,8 +435,8 @@ impl Server {
                         .and_then(Value::as_str)
                         .unwrap_or("the engine failed")
                         .to_owned();
-                    // The request's copy ran out of memory: Rust's message
-                    // reaches the server's diagnostics before it aborts.
+                    // If the copy for this request ran out of memory, the Rust allocation
+                    // message reaches the server diagnostics before the copy aborts.
                     if let Some(limit) = self.limit {
                         let tail = self.stderr.lock().unwrap();
                         if tail.len() > diagnostics
@@ -492,12 +504,14 @@ fn retire_self(server: &Server) {
         .retain(|other| !std::ptr::eq(Arc::as_ptr(other), server));
 }
 
-/// The argument that starts a decode server.
+/// Argument after `serve` that starts a decode server.
 const DECODE: &str = "--decode";
 
-/// Whether `raw-pcode` and `disassemble` runs go to a decode server:
-/// on Unix, where it forks a copy of its loaded program for each run, and
-/// unless `KIRIN_DECODE_SERVER=0` (to compare with separate runs).
+/// Returns `true` if `raw-pcode` and `disassemble` runs go to a decode server.
+///
+/// The decode server is used only on Unix, where it forks a copy of its loaded program for
+/// each run. `KIRIN_DECODE_SERVER=0` turns it off, which helps when comparing against
+/// separate runs. It also stays off for the session after a server could not answer.
 pub(crate) fn decodes() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     !DECODE_FAILED.load(Ordering::Relaxed)
@@ -506,9 +520,11 @@ pub(crate) fn decodes() -> bool {
         })
 }
 
-/// Set when a decode server could not answer a request at all (an engine
-/// without `serve --decode` exits at once): decoding runs separately from
-/// then on, rather than starting a server for every run.
+/// If true, decoding runs as separate processes for the rest of the session.
+///
+/// This is set when a decode server could not answer a request at all, for example an
+/// engine without `serve --decode` that exits at once. It avoids starting a server for
+/// every run.
 static DECODE_FAILED: AtomicBool = AtomicBool::new(false);
 
 /// Stops sending runs to decode servers for this session.
@@ -518,13 +534,17 @@ fn give_up_decoding(why: &str) {
     }
 }
 
-/// A `raw-pcode` or `disassemble` run (`args`, the command first) through
-/// the decode server of `executable`, which keeps the program loaded between
-/// runs: the output a separate run gives, without its process start and
-/// load. `None` when the server could not answer for a reason of its own
-/// (it did not start, stopped, or ran out of memory), so the caller runs
-/// the command separately; time, cancellation and the output limit are
-/// reported as a separate run reports them.
+/// Runs a `raw-pcode` or `disassemble` command (`args`) on a resident decode server.
+///
+/// The server keeps the program loaded between runs, so the output matches a separate run
+/// without its process start and load. `args` starts with the command.
+///
+/// # Returns
+///
+/// Returns `None` if the server itself could not answer because it did not start, stopped,
+/// crashed or ran out of memory. The caller then runs the command as a one-off process.
+/// Timeouts, cancellation and the output limit are returned as errors, the same way a
+/// separate run reports them.
 pub(crate) fn decode(
     executable: &std::path::Path,
     args: &[&std::ffi::OsStr],
@@ -555,7 +575,7 @@ pub(crate) fn decode(
         match server.ask_with_payload(request.clone(), cancel, timeout, background) {
             Err(Error::Engine(error)) if server.dead.load(Ordering::Relaxed) => {
                 retire(&server);
-                // One that stops twice in a row is not going to serve.
+                // A server that stops twice in a row is not going to serve.
                 if attempt == 1 {
                     give_up_decoding(&format!("the decode server stopped ({error})"));
                     return None;
@@ -573,13 +593,13 @@ pub(crate) fn decode(
         Err(Error::Engine(message)) if message == process::TIMED_OUT => {
             return Some(Err(Error::Engine(message)));
         }
-        // An engine that does not know the request.
+        // The engine does not know the `run` request.
         Err(Error::Engine(message)) if message.starts_with("unreadable request") => {
             give_up_decoding(&message);
             return None;
         }
-        // A request that crashed or ran out of memory runs on its own,
-        // where the watchdog and the retry alone under the whole cap apply.
+        // A request that crashed or ran out of memory runs as a separate process, where the
+        // watchdog applies and a background run can retry alone under the whole cap.
         Err(_) => return None,
     };
     let field = |key: &str| header.get(key).and_then(Value::as_u64);

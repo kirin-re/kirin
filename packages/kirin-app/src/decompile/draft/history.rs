@@ -1,16 +1,22 @@
-//! Undo transactions for an annotation field, independent of the UI buffer.
+//! Keeps undo and redo transactions for an annotation field, independent of the UI buffer.
+//!
+//! Consecutive single-character typing within a short pause is grouped into one change.
 use std::{
     collections::VecDeque,
     ops::Range,
     time::{Duration, Instant},
 };
 
+// Single transaction on the field value.
 #[derive(Clone, Debug)]
 struct Change {
     before: String,
     after: String,
+    // Byte range in `before` that the change replaced, selected again on undo.
     selection: Range<usize>,
+    // Byte offset in `after` just past the inserted text, where redo places the caret.
     cursor: usize,
+    // If true, the change typed a single character and can absorb further typing.
     typing: bool,
     at: Instant,
 }
@@ -22,6 +28,7 @@ pub(super) struct History {
 }
 
 impl History {
+    /// Records a change of the field value from `before` to `after` and clears redo.
     pub fn record(&mut self, before: &str, after: &str) {
         self.record_at(before, after, Instant::now());
     }
@@ -68,8 +75,8 @@ impl History {
                 at,
             });
         }
-        // Cancellation retains the original separately. Bound draft history even
-        // when a user repeatedly pastes maximum-size comments.
+        // Cancelling restores the original from `Draft`, so old entries can be dropped.
+        // The bound holds even when a user repeatedly pastes maximum-size comments.
         while self.undo.len() > 128
             || self
                 .undo
@@ -82,6 +89,7 @@ impl History {
         }
     }
 
+    /// Returns the value before the last change and the range to select in it.
     pub fn undo(&mut self) -> Option<(String, Range<usize>)> {
         let mut change = self.undo.pop_back()?;
         change.typing = false;
@@ -90,6 +98,7 @@ impl History {
         Some(result)
     }
 
+    /// Returns the value after the last undone change and the caret position in it.
     pub fn redo(&mut self) -> Option<(String, Range<usize>)> {
         let change = self.redo.pop()?;
         let result = (change.after.clone(), change.cursor..change.cursor);

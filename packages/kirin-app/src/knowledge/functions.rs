@@ -1,5 +1,6 @@
-//! User function edits: created, deleted or corrected functions. They are
-//! assertions at the function's start and are applied over every analysis
+//! Stores user function edits, which create, delete or correct functions.
+//!
+//! Each edit is an assertion at the function start. Edits apply over every analysis
 //! result, so reanalysis never undoes them.
 use super::*;
 use crate::knowledge::Classification;
@@ -8,25 +9,30 @@ use std::{collections::BTreeMap, ops::Range};
 
 const KIND: &str = "analysis.function";
 
-/// What the user asserted about the function starting at an address. Fields
-/// left `None` keep what analysis found.
+/// User assertion about the function that starts at an address.
+///
+/// Fields left `None` keep what analysis found.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FunctionEdit {
-    /// No function starts here, whatever analysis finds. Its code stays.
+    /// If true, no function starts here, whatever analysis finds. The code itself stays.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub deleted: bool,
-    /// Exclusive end of the function's extent.
+    /// Exclusive end address of the function.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub noreturn: Option<bool>,
-    /// "arm" or "thumb" on ARM raw images.
+    /// Instruction set, `arm` or `thumb`, for ARM raw images.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub isa: Option<String>,
 }
 
 impl Knowledge {
-    /// Function edits of this program, by start address.
+    /// Returns the function edits of `program`, keyed by start address.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message if a saved edit cannot be parsed.
     pub fn function_edits(&self, program: &Program) -> Result<BTreeMap<u64, FunctionEdit>, String> {
         let mut edits = BTreeMap::new();
         for (key, assertion) in self.project.assertions() {
@@ -42,8 +48,13 @@ impl Knowledge {
         }
         Ok(edits)
     }
-    /// Starts of the functions the user created where `baseline` has none,
-    /// which background analysis matches against the signature files.
+    /// Returns the start addresses of user-created functions that `baseline` lacks.
+    ///
+    /// Background analysis matches these functions against the signature files.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message if a saved edit cannot be parsed.
     pub fn created_functions(
         &self,
         baseline: &Program,
@@ -58,8 +69,16 @@ impl Knowledge {
             .collect())
     }
 
-    /// Sets (or with `None` removes) the edit at `start`, together with a new
-    /// name and code to classify, as one undoable step.
+    /// Sets the function edit at `start`, or removes it with `None`, as one undo step.
+    ///
+    /// The same step can also rename the function with `name` and classify the ranges in
+    /// `code` as code.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message if the revision is stale, `start` is not mapped, the end is not
+    /// after the start, the instruction set is unknown, the name is invalid, or the commit
+    /// fails.
     pub fn edit_function(
         &self,
         expected_revision: u64,
@@ -120,9 +139,14 @@ impl Knowledge {
     }
 }
 
-/// Applies `edits` to `program.functions`: deleted functions go, edited ones
-/// take the asserted fields, and created ones are added (named `sub_…`).
-/// A changed extent drops blocks that no longer describe it.
+/// Applies `edits` to `program.functions`.
+///
+/// - Deleted functions are removed.
+/// - Edited functions take the asserted fields.
+/// - Created functions are added, named by a loader label, a signature match, or `sub_…`.
+///
+/// A changed end or instruction set clears the blocks of the function, because they no
+/// longer describe it.
 pub fn apply(program: &mut Program, edits: &BTreeMap<u64, FunctionEdit>) {
     if edits.is_empty() {
         return;
@@ -136,16 +160,16 @@ pub fn apply(program: &mut Program, edits: &BTreeMap<u64, FunctionEdit>) {
             Err(index) => {
                 let end = edit.end.unwrap_or_else(|| default_end(program, *start));
                 use kirin_core::program::NameSource;
-                // A loader label there names it, as a symbol names the
-                // functions analysis finds; else a signature match
-                // background analysis made there.
+                // A loader label names the function, just as a symbol names the
+                // functions that analysis finds. Otherwise a signature match from
+                // background analysis names it.
                 let (name, name_source) = program
                     .labels
                     .get(start)
                     .map(|label| (label.clone(), NameSource::Symbol))
                     .or_else(|| {
-                        // Only while its file is still matched: one the
-                        // user turned off names nothing more.
+                        // A match names the function only while its signature file is
+                        // still enabled.
                         let matched = program.library_functions.get(start)?;
                         let file = matched.file.as_ref()?;
                         program
@@ -188,8 +212,10 @@ pub fn apply(program: &mut Program, edits: &BTreeMap<u64, FunctionEdit>) {
     }
 }
 
-/// Where a created function without an asserted end stops: at the end of the
-/// contiguous decoded code from its start, bounded by the next function.
+// Returns the end of a created function without an asserted end.
+//
+// The function ends where the contiguous decoded code from its start ends, but no later
+// than the next function start.
 fn default_end(program: &Program, start: u64) -> u64 {
     let next = program
         .functions

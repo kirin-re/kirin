@@ -1,9 +1,9 @@
-//! Type names offered while a declaration (the prototype or a local's) is
-//! drafted in the decompiler, through the code editor's completion menu.
+//! Offers type names in the code editor completion menu while a declaration is drafted.
 //!
-//! The provider runs inside the editor's own update, so it never reads the
-//! panel: the panel keeps a [`Scope`] current (the declarations of the shown
-//! code, or the draft being edited) and the provider reads only that.
+//! A drafted declaration is either the function prototype or a local variable.
+//! The provider runs inside the update of the editor, so it cannot read the panel.
+//! Instead, the panel keeps a [`Scope`] current with the declarations of the shown
+//! code or the draft being edited, and the provider reads only that.
 use gpui_kit::component::input::{CompletionProvider, Rope, RopeExt};
 use gpui_kit::*;
 use kirin_app::types::complete;
@@ -14,21 +14,23 @@ use lsp_types::{
 };
 use std::{cell::RefCell, ops::Range, rc::Rc, sync::Arc};
 
+/// Declaration regions where type completion applies.
 #[derive(Default)]
 pub(super) struct Scope {
     program: Option<Arc<Program>>,
-    /// Declaration ranges of the shown code, of `length` bytes.
+    /// Declaration ranges in the shown code, which is `length` bytes long.
     regions: Vec<Range<usize>>,
     length: usize,
-    /// While a declaration is drafted: the fixed text before and after it.
+    /// Byte lengths of the fixed text before and after the draft, while one is edited.
     draft: Option<(usize, usize)>,
+    /// If true, a keystroke in a shown declaration may start a new draft.
     may_start: bool,
 }
 
 pub(super) type Shared = Rc<RefCell<Scope>>;
 
 impl Scope {
-    /// The code shown changed.
+    /// Updates the scope for newly shown decompiler output.
     pub(super) fn show(
         &mut self,
         program: Option<Arc<Program>>,
@@ -42,14 +44,15 @@ impl Scope {
         self.length = result.code.len();
     }
 
-    /// The draft being edited (`fixed`), and whether a new one may start
-    /// in one of the shown declarations.
+    /// Sets the draft being edited and whether a new draft may start.
+    ///
+    /// `fixed` holds the byte lengths of the fixed text before and after the draft.
     pub(super) fn draft(&mut self, fixed: Option<(usize, usize)>, may_start: bool) {
         self.draft = fixed;
         self.may_start = may_start;
     }
 
-    /// The declaration holding `offset` in a document of `length` bytes.
+    /// Returns the declaration range holding `offset` in a document of `length` bytes.
     fn region(&self, offset: usize, length: usize) -> Option<Range<usize>> {
         if let Some((prefix, suffix)) = self.draft {
             let end = length.checked_sub(suffix)?;
@@ -58,8 +61,9 @@ impl Scope {
         if !self.may_start {
             return None;
         }
-        // Before a draft begins, only the keystroke starting it has changed
-        // the code, inside the region it starts.
+        // Before a draft begins, the only change to the code is the keystroke
+        // that starts it, so the region containing the keystroke grew by the
+        // length difference.
         let grown = length as isize - self.length as isize;
         self.regions.iter().find_map(|range| {
             let end = (range.end as isize + grown).max(range.start as isize) as usize;

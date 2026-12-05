@@ -1,34 +1,47 @@
-//! Signature files from a program's named functions, the reverse of
-//! [`crate::signatures`]: the program's server (fork requests
-//! `signature-records` and `write-signatures`) fingerprints each function
-//! with the matcher's own code and writes a FLIRT `.sig` or a function-ID
-//! `.fid`, so the file names the same functions in other programs built
-//! from the same code.
+//! Writes signature files from the named functions of a program.
+//!
+//! This is the reverse of [`crate::signatures`]. The decompile server fingerprints each
+//! function with the same code the matcher uses, through the fork requests
+//! `signature-records` and `write-signatures`. It writes a FLIRT `.sig` or a function-ID
+//! `.fid` file, which then names the same functions in other programs built from the same
+//! code.
 use crate::{Cancellation, Error, Kuna, Result};
 use kirin_core::{analysis::SignatureKind, program::Program, types::EngineTypes};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::Path, time::Duration};
 
-/// Fingerprinting reads the whole listing first, as matching does.
+// Fingerprinting builds the whole engine listing first, so it needs the same time budget
+// as matching.
 const TIMEOUT: Duration = Duration::from_secs(900);
 
-/// What an export wrote.
+/// Summary of a signature file written by `Kuna::export_signatures`.
 #[derive(Debug, Default)]
 pub struct Exported {
-    /// Functions in the file.
+    /// Number of functions written to the file.
     pub written: usize,
-    /// Names of functions the file could not hold: too short to fingerprint,
-    /// or (FLIRT) with too few fixed leading bytes.
+    /// Names of functions left out of the file.
+    ///
+    /// A function is left out when it is too short to fingerprint or, for FLIRT, when it
+    /// has too few fixed leading bytes.
     pub skipped: Vec<String>,
-    /// FLIRT names that share their bytes and could not be told apart, so
-    /// were left out.
+    /// Groups of FLIRT names left out because their functions have identical bytes.
     pub collisions: Vec<Vec<String>>,
 }
 
 impl Kuna {
-    /// Writes `functions` (start and name) of `program` to `path` as a
-    /// signature file of `kind`; `library` names a FLIRT file's library.
-    /// `types` selects the program's server (`decompile::engine_types`).
+    /// Writes `functions` of `program` to `path` as a signature file of `kind`.
+    ///
+    /// Each entry of `functions` is a function start and its name. `library` is the library
+    /// name stored in a FLIRT file. `types` selects the decompile server for the program
+    /// (`decompile::engine_types`).
+    ///
+    /// The file is written beside `path` and then moved over it, so a failed export leaves
+    /// an existing file unchanged.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::Unsupported` if `functions` is empty or if no function is long enough
+    /// to fingerprint.
     #[allow(clippy::too_many_arguments)]
     pub fn export_signatures(
         &self,
@@ -48,8 +61,8 @@ impl Kuna {
         }
         self.version(cancel)?;
         crate::source::verify(input, program.source_identity(), cancel)?;
-        // One request for each instruction set the program's servers load
-        // (32-bit ARM with ARM and Thumb functions), written together.
+        // The decompiler loads one server per instruction set, which matters for 32-bit ARM
+        // with both ARM and Thumb functions. Records from every server go into one file.
         let mut by_isa: BTreeMap<Option<String>, Vec<Value>> = BTreeMap::new();
         for (start, name) in functions {
             by_isa
@@ -84,8 +97,8 @@ impl Kuna {
                 "None of the named functions is long enough to fingerprint".into(),
             ));
         }
-        // Written beside the destination and moved over it, so a failed
-        // export leaves an existing file as it was.
+        // Written beside the destination and moved over it, so a failed export leaves an
+        // existing file unchanged.
         let partial = path.with_file_name(format!(
             ".{}.partial",
             path.file_name()

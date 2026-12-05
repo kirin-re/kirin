@@ -3,12 +3,16 @@ use crate::knowledge::{Knowledge, Property};
 use kirin_core::{decompiler::DecompilerOutput, program::Program};
 use std::ops::Range;
 
+/// One external symbol span in decompiled text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Field {
+    /// Byte range of the symbol in the text.
     pub range: Range<usize>,
+    /// Native address that the symbol names.
     pub address: u64,
 }
 
+/// Returns the external symbol spans in a result.
 pub fn fields(result: &DecompilerOutput, program: &Program, knowledge: &Knowledge) -> Vec<Field> {
     super::references::resolve(result, program, Some(knowledge))
         .into_iter()
@@ -181,14 +185,15 @@ pub(super) fn apply(
     }
 }
 
-/// Kirin's label for a function or data the engine printed under a
-/// placeholder (`dat_7ee0`, `sub_402000`), when analysis gave it a real name:
-/// an import's slot reads as `__imp_write` and an object's external or a
-/// function named only by its symbol by that name, as the listing shows
-/// them. Kirin's own placeholders (`sub_…`, `dat_…`, `str_…`) are not names.
-/// A slot is renamed whatever the engine printed: it names a slot after its
-/// import, so a Mach-O stub, which jumps through its slot, read as calling
-/// itself (`__cxa_throw` calling `__cxa_throw`).
+/// Returns Kirin's label for a function or data that the engine printed under a
+/// placeholder (`dat_7ee0`, `sub_402000`), when analysis gave it a real name.
+///
+/// An import's slot reads as `__imp_write`, and an object's external or a function named
+/// only by its symbol reads as that name, as the listing shows them. Kirin's own
+/// placeholders (`sub_…`, `dat_…`, `str_…`) are not names. A slot is renamed whatever the
+/// engine printed because the engine names a slot after its import. Without this, a
+/// Mach-O stub that jumps through its slot read as calling itself (`__cxa_throw` calling
+/// `__cxa_throw`).
 fn derived_label<'a>(
     result: &DecompilerOutput,
     program: &'a Program,
@@ -203,13 +208,13 @@ fn derived_label<'a>(
     analysis_name(program, field.address)
 }
 
-/// The name analysis gave `address`, unless it is a placeholder.
+/// Returns the name that analysis gave `address`, unless it is a placeholder.
 pub(super) fn analysis_name(program: &Program, address: u64) -> Option<&str> {
     crate::symbols::name(program, None, address)
         .filter(|label| !label.is_empty() && !placeholder(label))
 }
 
-/// A generated name: a prefix and the address in hexadecimal.
+/// Returns `true` for a generated name: a prefix and the address in hexadecimal.
 pub(super) fn placeholder(name: &str) -> bool {
     ["dat_", "s_", "str_", "sub_", "fun_", "FUN_", "DAT_"]
         .iter()

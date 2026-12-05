@@ -11,7 +11,7 @@ use std::{
 
 use super::references::Reference;
 
-/// What a token names.
+/// Result of resolving a token.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
     /// One mapped address.
@@ -24,15 +24,19 @@ pub enum Outcome {
     Unknown,
 }
 
+/// One token of decompiled text and what it resolves to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Token {
+    /// Byte range of the token in the decompiled text.
     pub range: Range<usize>,
+    /// Text of the token.
     pub text: String,
+    /// What the token resolves to.
     pub outcome: Outcome,
 }
 
 impl Token {
-    /// Why following the token does nothing, for a toast.
+    /// Returns why following the token does nothing, for a toast.
     pub fn explanation(&self) -> Option<String> {
         let text = &self.text;
         match self.outcome {
@@ -55,7 +59,7 @@ impl Token {
     }
 }
 
-/// Every identifier and integer literal of `result` that `resolved` does not
+/// Returns every identifier and integer literal of `result` that `resolved` does not
 /// already link, other than locals and the function's own name.
 pub fn tokens(
     result: &DecompilerOutput,
@@ -166,7 +170,7 @@ fn mapped(program: &Program, address: u64) -> bool {
         .any(|region| region.contains(address))
 }
 
-/// A declarator's own name: a declaration, not a use.
+/// Returns `true` for a declarator's own name, which is a declaration rather than a use.
 fn declared(node: tree_sitter::Node<'_>) -> bool {
     node.parent().is_some_and(|parent| {
         matches!(
@@ -181,7 +185,7 @@ fn declared(node: tree_sitter::Node<'_>) -> bool {
     })
 }
 
-/// An integer literal's value: `0x401000`, `4096`, `0x10U`, `0x10ULL`.
+/// Parses an integer literal such as `0x401000`, `4096`, `0x10U` or `0x10ULL`.
 fn integer(text: &str) -> Option<u64> {
     let text = text.replace(['_', '\''], "");
     let text = text.trim_end_matches(['u', 'U', 'l', 'L']);
@@ -199,7 +203,7 @@ fn integer(text: &str) -> Option<u64> {
     }
 }
 
-/// Every name a place in the program has, as Inventory lists them.
+/// All names that places in the program have, as Inventory lists them.
 struct Names {
     by_name: BTreeMap<String, BTreeSet<u64>>,
     user: Vec<String>,
@@ -290,7 +294,8 @@ impl Names {
     }
 }
 
-/// The address in a name the engine or Kirin generates for an unnamed place.
+/// Returns the address encoded in a name that the engine or Kirin generates for an
+/// unnamed place.
 fn generated(name: &str) -> Option<u64> {
     let suffix = [
         "dat_", "s_", "sub_", "fun_", "loc_", "label_", "lab_", "ptr_",

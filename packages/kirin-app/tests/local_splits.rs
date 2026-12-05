@@ -17,7 +17,7 @@ impl Drop for Fixture {
     }
 }
 
-/// The names the code declares as locals, in order: the declarations
+/// Returns the names that the code declares as locals, in order: the declarations
 /// between the opening brace and the first blank line.
 fn declared(output: &DecompilerOutput) -> Vec<String> {
     output
@@ -36,7 +36,7 @@ fn declared(output: &DecompilerOutput) -> Vec<String> {
         .collect()
 }
 
-/// Warnings that say a saved record no longer applies.
+/// Returns the warnings that say a saved record no longer applies.
 fn stale(output: &DecompilerOutput) -> Vec<&String> {
     output
         .warnings

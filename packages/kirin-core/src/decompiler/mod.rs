@@ -4,12 +4,16 @@ use crate::Location;
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
 
+/// Decompiled text of one function, with the engine mappings that anchor it to the program.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DecompilerOutput {
+    /// Entry point of the decompiled function.
     pub function: Location,
+    /// Program revision the function was decompiled from.
     pub revision: u64,
     pub name: String,
     pub code: String,
+    /// Output language id, as returned by `OutputLanguage::id`.
     #[serde(default = "default_language")]
     pub language: String,
     pub mappings: Vec<LineMapping>,
@@ -21,27 +25,33 @@ pub struct DecompilerOutput {
     #[serde(default)]
     pub comments: Vec<CommentSpan>,
     pub warnings: Vec<String>,
-    /// Composite, enum and alias types the function's C names, including
-    /// recovered `struct_N` records.
+    /// Composite, enum and alias types that the function names, as C.
+    ///
+    /// Includes records the engine recovered, such as `struct_N`.
     #[serde(default)]
     pub types: Vec<EngineType>,
-    /// Requested type knowledge the engine did not apply.
+    /// Requested type knowledge that the engine declined to apply.
     #[serde(default)]
     pub rejected: Vec<Rejection>,
-    /// What each piece of `code` stands for, as the engine printed it, in
-    /// order. Empty when the engine could not give an exact map; then the
-    /// text is all there is.
+    /// Pieces of `code` in order, each with what it stands for as the engine printed it.
+    ///
+    /// Empty when the engine could not give an exact map. The text is then the only
+    /// information available.
     #[serde(default)]
     pub tokens: Vec<Token>,
+    /// Identifier spans that Kirin resolves from the text. They are never persisted.
     #[serde(skip)]
     pub identifiers: identifiers::Identifiers,
 }
 
 impl DecompilerOutput {
-    /// Keep `tokens` on the text after `range` of `code` is replaced by `len`
-    /// bytes: a token containing `range` stands for the same thing under its
-    /// new spelling, later ones move, overlapping ones go. Call it with the
-    /// old range, before replacing the text.
+    /// Updates token spans for replacing `range` of `code` with `len` bytes.
+    ///
+    /// - A token containing `range` keeps standing for the same thing under its new spelling.
+    /// - Tokens after `range` move by the change in length.
+    /// - Tokens that partly overlap `range` are removed.
+    ///
+    /// Takes the old range, before the text is replaced.
     pub fn shift_tokens(&mut self, range: Range<usize>, len: usize) {
         self.tokens.retain_mut(|token| {
             // Text inserted at a token's edge is beside it, not part of it.
@@ -62,75 +72,84 @@ impl DecompilerOutput {
     }
 }
 
-/// One token of the engine's text: `range` (bytes of `DecompilerOutput::code`)
-/// reads exactly `text`.
+/// Token of the engine output, where `range` of [`DecompilerOutput::code`] reads exactly its text.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Token {
     pub range: Range<usize>,
     pub kind: TokenKind,
-    /// The instruction the token stands for.
+    /// Address of the instruction the token stands for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<u64>,
-    /// A called function's entry, on its name.
+    /// Entry address of the called function, on its name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub callee: Option<u64>,
-    /// Index into `DecompilerOutput::variables`.
+    /// Index into [`DecompilerOutput::variables`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub variable: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub declaration: Option<Declaration>,
-    /// A type token's type; a field token's owning type.
+    /// Type name for a type token, or owning type name for a field token.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ty: Option<String>,
-    /// A field's identity in its owner: the byte offset in a structure, the
-    /// member's position in a union.
+    /// Field identity within its owner type.
+    ///
+    /// Holds the byte offset for a structure field and the member position for a union.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub field: Option<i64>,
-    /// The global data a variable token names.
+    /// Address of the global data object named by a variable token.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub global: Option<u64>,
-    /// On a variable token whose variable merged values that could stand
-    /// apart, the split that separates its value.
+    /// Split that separates the value of this variable token into a variable of its own.
+    ///
+    /// Present only when the variable merged values that could stand apart.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub split: Option<Split>,
-    /// On a field token of a union, the edge whose field can be forced.
+    /// Edge whose field can be forced, on a field token of a union.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub union_edge: Option<UnionEdge>,
-    /// On a token printing an integer constant, the constant.
+    /// Constant printed by this token, on an integer constant.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub constant: Option<Constant>,
-    /// On every token of a call expression, the call.
+    /// Call expression that this token belongs to, recorded on every token of the call.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call: Option<CallSite>,
 }
 
-/// A call the code makes: its instruction and the prototype the decompiler
-/// reads it with, as C (the callee's, an override, or else the call's own
-/// arguments and result).
+/// Call made by the decompiled code.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CallSite {
+    /// Address of the call instruction.
     pub address: u64,
+    /// C prototype the decompiler reads the call with.
+    ///
+    /// This is the callee prototype, an override, or otherwise a prototype built from
+    /// the arguments and result of the call itself.
     pub prototype: String,
 }
 
-/// An integer constant the code prints: the instruction that reads it, its
-/// value and its size in bytes, which name it for "Display As".
+/// Integer constant printed in decompiler output.
+///
+/// The instruction, value and size together identify the constant for "Display As".
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Constant {
+    /// Address of the instruction that reads the constant.
     pub address: u64,
     pub value: u64,
+    /// Size in bytes.
     pub size: u32,
 }
 
 impl Constant {
-    /// Whether `language` has a valid character literal for this constant,
-    /// as the engine prints one: printable ASCII or NUL, tab, line feed or
-    /// carriage return; in Rust only at one byte, where `b'A'` is a `u8`.
+    /// Returns `true` if `language` has a valid character literal for this constant.
+    ///
+    /// Follows the literals the engine prints: printable ASCII, NUL, tab, line feed and
+    /// carriage return. In Rust, only single-byte constants qualify, because `b'A'` is
+    /// a `u8`.
     pub fn has_character(&self, language: OutputLanguage) -> bool {
         let ascii = (0x20..0x7f).contains(&self.value) || matches!(self.value, 0 | 9 | 10 | 13);
         ascii && (language != OutputLanguage::Rust || self.size == 1)
     }
-    /// The `format` directive that prints this constant as `display`.
+    /// Returns the engine `format` directive that prints this constant as `display`.
     pub fn directive(&self, display: &Display) -> String {
         format!(
             "format 0x{:x} {} 0x{:x}",
@@ -141,8 +160,9 @@ impl Constant {
     }
 }
 
-/// How the user asked a constant to print (Binary Ninja's "Display As"):
-/// a format, or an enumeration whose member names spell it.
+/// Display format the user chose for a constant (Binary Ninja's "Display As").
+///
+/// Either a number format, or an enumeration whose member names spell the value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum DisplayAs {
     Hex,
@@ -154,8 +174,12 @@ pub enum DisplayAs {
 }
 
 impl DisplayAs {
-    /// What the engine prints for `constant` in `types`; `None` for an
-    /// enumeration that is gone or names no member for the value.
+    /// Resolves the [`Display`] the engine prints `constant` with.
+    ///
+    /// # Returns
+    ///
+    /// Returns `None` for an enumeration that no longer exists in `types` or that names
+    /// no member for the value.
     pub fn display(&self, types: &crate::types::TypeTable, constant: &Constant) -> Option<Display> {
         Some(match self {
             Self::Hex => Display::Hex,
@@ -170,7 +194,7 @@ impl DisplayAs {
     }
 }
 
-/// How a constant prints, as the engine is told.
+/// Constant display format, in the form sent to the engine.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Display {
     Hex,
@@ -178,58 +202,65 @@ pub enum Display {
     Octal,
     Binary,
     Character,
-    /// An equate's names: `A`, `A|B`, `~A` (see `TypeTable::enum_names`).
+    /// Enumeration member names, such as `A`, `A|B` or `~A`.
+    ///
+    /// See [`crate::types::TypeTable::enum_names`].
     Names(String),
 }
 
 impl Display {
-    /// The `format` directive's word.
+    /// Returns the word that names this format in the engine `format` directive.
     pub fn word(&self) -> String {
         match self {
             Self::Hex => "hex".into(),
             Self::Decimal => "dec".into(),
             Self::Octal => "oct".into(),
             Self::Binary => "bin".into(),
-            // An ASCII literal valid in the output language (`'A'`, `b'A'`).
+            // ASCII literal valid in the output language (`'A'`, `b'A'`).
             Self::Character => "char:ascii".into(),
             Self::Names(names) => format!("equate:{names}"),
         }
     }
 }
 
-/// One value of a merged variable, which a split makes a variable of its
-/// own (Ghidra's "Split Out As New Variable"): the engine's data-flow hash
-/// of the value, the instruction the hash is anchored at, and the value's
-/// size. Every token of the values that must stay together names the same
-/// split.
+/// Value of a merged variable that a split makes a variable of its own.
+///
+/// This is Ghidra's "Split Out As New Variable". Every token of the values that must
+/// stay together names the same split.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Split {
+    /// Address of the instruction the hash is anchored at.
     pub address: u64,
+    /// Engine data-flow hash of the value.
     pub hash: u64,
+    /// Size of the value in bytes.
     pub size: u32,
 }
 
 impl Split {
-    /// How a split the engine did not apply is named among its rejections.
+    /// Returns the text that names this split in a [`Rejection`] when the engine declines it.
     pub fn directive(&self) -> String {
         format!("split at 0x{:x}", self.address)
     }
 }
 
-/// Where code reads a union through one of its fields, which another field
-/// can replace (Ghidra's "Force Union Field"): the engine's data-flow hash of
-/// the op and slot that read it, the instruction the hash is anchored at, the
-/// union, and its fields' names in order.
+/// Place where code reads a union through one field that another field can replace.
+///
+/// Forcing a field here is Ghidra's "Force Union Field".
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct UnionEdge {
+    /// Address of the instruction the hash is anchored at.
     pub address: u64,
+    /// Engine data-flow hash of the operation and slot that read the union.
     pub hash: u64,
+    /// Name of the union type.
     pub union: String,
+    /// Field names of the union, in declaration order.
     pub fields: Vec<String>,
 }
 
 impl UnionEdge {
-    /// This edge read through field `field` (an index into `fields`).
+    /// Returns the selection that reads this edge through `field`, an index into `fields`.
     pub fn force(&self, field: usize) -> UnionField {
         UnionField {
             address: self.address,
@@ -240,27 +271,29 @@ impl UnionEdge {
     }
 }
 
-/// A union field forced at an edge (see [`UnionEdge`]).
+/// Union field forced at a [`UnionEdge`].
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct UnionField {
     pub address: u64,
     pub hash: u64,
+    /// Name of the union type.
     pub union: String,
+    /// Index into the field names of the union.
     pub field: u32,
 }
 
 impl UnionField {
-    /// Whether this forces a field at `edge`.
+    /// Returns `true` if this forces a field at `edge`.
     pub fn at(&self, edge: &UnionEdge) -> bool {
         self.address == edge.address && self.hash == edge.hash
     }
-    /// How a forced field the engine did not apply is named among its
-    /// rejections.
+    /// Returns the text that names this field in a [`Rejection`] when the engine declines it.
     pub fn directive(&self) -> String {
         format!("union field of {} at 0x{:x}", self.union, self.address)
     }
 }
 
+/// Semantic category of a decompiler token.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TokenKind {
@@ -276,7 +309,7 @@ pub enum TokenKind {
     Value,
 }
 
-/// Which declaration a token belongs to.
+/// Kind of declaration a token belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Declaration {
@@ -286,7 +319,8 @@ pub enum Declaration {
     Function,
 }
 
-/// Exact displayed body of a project comment, excluding comment delimiters.
+/// Displayed body of a project comment, excluding the comment delimiters.
+///
 /// The address comes from the applied annotation, never from text matching.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommentSpan {
@@ -296,18 +330,22 @@ pub struct CommentSpan {
     pub kind: CommentKind,
 }
 
+/// Place a project comment is attached to in decompiler output.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CommentKind {
     #[default]
     Statement,
     Function,
+    /// Comment on the declaration of the local with this selector.
     Local {
         selector: String,
     },
 }
 
-/// Engine-reported variable evidence, scoped to one function/result. A printed
-/// name is a selector for this result, not a durable identity across reanalysis.
+/// Variable reported by the engine for a single decompiler result.
+///
+/// The printed name is a selector within this result, not a durable identity across
+/// reanalysis.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Variable {
     pub name: String,
@@ -317,12 +355,12 @@ pub struct Variable {
     pub size: u64,
     pub line_numbers: Vec<usize>,
     pub addresses: Vec<u64>,
-    /// The engine's type for the variable, such as `struct_2 *`.
+    /// Engine type of the variable, such as `struct_2 *`.
     #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
     pub ty: Option<String>,
 }
 
-/// Requested user knowledge for a single explicitly selected function.
+/// User knowledge requested for a single decompiled function.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Annotation {
     RenameLocal {
@@ -333,53 +371,54 @@ pub enum Annotation {
         address: u64,
         text: String,
     },
-    /// A local's type, by the name the output prints it with. An advisory
-    /// one (from debug info) whose local an earlier retype merged away is
-    /// dropped silently rather than reported.
+    /// Type of a local, selected by the name the output prints it with.
+    ///
+    /// An advisory retype comes from debug info. If an earlier retype merged its local
+    /// away, it is dropped silently rather than reported.
     Retype {
         selector: String,
         declaration: String,
         advisory: bool,
     },
-    /// The decompiled function's signature.
+    /// Decompiled function's own signature.
     Prototype {
         declaration: String,
     },
-    /// Another function's signature (one the decompiled function calls).
+    /// Signature of another function that the decompiled function calls.
     PrototypeAt {
         address: u64,
         declaration: String,
     },
-    /// A global's type, as `T name` with the global's name.
+    /// Type of a global, declared as `T name` with the name of the global.
     GlobalType {
         address: u64,
         declaration: String,
     },
-    /// A value split out of its variable.
+    /// Value split out of a merged variable.
     Split(Split),
-    /// A union field forced where code reads the union.
+    /// Union field forced at a union access edge.
     UnionField(UnionField),
-    /// How a constant prints.
+    /// Format an integer constant prints in.
     DisplayAs {
         constant: Constant,
         display: Display,
     },
-    /// The prototype one call of the decompiled function is read with
-    /// (Binary Ninja's "Override Call Type").
+    /// Prototype that a single call is read with (Binary Ninja's "Override Call Type").
     CallSignature {
         address: u64,
         declaration: String,
     },
 }
 impl Annotation {
-    /// Type knowledge the engine may decline without making the result wrong:
-    /// it is reported, and the function decompiles without it.
+    /// Returns `true` if the engine may decline this annotation without making the result wrong.
+    ///
+    /// A declined soft annotation is reported, and the function decompiles without it.
     pub fn soft(&self) -> bool {
         !matches!(self, Self::RenameLocal { .. } | Self::Comment { .. })
     }
 }
 
-/// A type the engine used or recovered for a function, as C.
+/// Type that the engine used or recovered for a function, as C.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EngineType {
     pub name: String,
@@ -390,14 +429,19 @@ pub struct EngineType {
 /// Type knowledge the engine declined, with its reason.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rejection {
+    /// Directive text naming the declined knowledge, such as `Split::directive` returns.
     pub directive: String,
+    /// Reason given by the engine.
     pub detail: String,
 }
 
+/// Instructions that contribute to one line of decompiler output.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct LineMapping {
-    /// One-based source line, as reported by the engine.
+    /// One-based source line reported by the engine.
     pub line: usize,
+    /// Addresses of the instructions contributing to this line.
+    ///
     /// Several instructions can contribute to one line. These are not token mappings.
     pub addresses: Vec<u64>,
 }
@@ -406,9 +450,10 @@ fn default_language() -> String {
     "c".into()
 }
 
-/// The language the decompiler prints a function in. The engine follows
-/// the binary when none is chosen: Rust for an image with Rust in it, C
-/// otherwise (C++ prints as C).
+/// Language the decompiler prints a function in.
+///
+/// When none is chosen, the engine follows the binary. It picks Rust for an image with
+/// Rust code in it and C otherwise. C++ prints as C.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum OutputLanguage {
     C,
@@ -416,8 +461,9 @@ pub enum OutputLanguage {
     Go,
 }
 impl OutputLanguage {
+    /// Every output language, in the order the language picker lists them.
     pub const ALL: [Self; 3] = [Self::C, Self::Rust, Self::Go];
-    /// The engine's name, also stored in projects and reported in results.
+    /// Returns the engine name of this language, also stored in projects and results.
     pub fn id(self) -> &'static str {
         match self {
             Self::C => "c",
@@ -425,6 +471,7 @@ impl OutputLanguage {
             Self::Go => "go",
         }
     }
+    /// Returns the name shown to the user.
     pub fn label(self) -> &'static str {
         match self {
             Self::C => "C",
@@ -432,12 +479,16 @@ impl OutputLanguage {
             Self::Go => "Go",
         }
     }
+    /// Returns the language whose `id` is `id`.
     pub fn parse(id: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|language| language.id() == id)
     }
 }
 
 impl DecompilerOutput {
+    /// Returns `true` if `address` belongs to the decompiled function.
+    ///
+    /// Uses the body ranges reported by the engine, or the line mappings if there are none.
     pub fn contains_address(&self, address: u64) -> bool {
         if self.body.is_empty() {
             self.mappings
@@ -447,6 +498,7 @@ impl DecompilerOutput {
             self.body.iter().any(|range| range.contains(&address))
         }
     }
+    /// Returns the byte range of one-based `line` in `code`, without its line ending.
     pub fn line_range(&self, line: usize) -> Option<Range<usize>> {
         let mut start = 0;
         for (index, text) in self.code.split_inclusive('\n').enumerate() {
@@ -459,6 +511,7 @@ impl DecompilerOutput {
         None
     }
 
+    /// Returns the sorted byte ranges of lines and comments mapped to `address`.
     pub fn mapped_ranges(&self, address: u64) -> Vec<Range<usize>> {
         let mut ranges: Vec<_> = self
             .mappings
@@ -477,7 +530,10 @@ impl DecompilerOutput {
         ranges
     }
 
-    /// Highlight only lines with engine mappings inside the selected address span.
+    /// Returns the byte ranges of lines and comments mapped to addresses in `selection`.
+    ///
+    /// Only engine mappings count. A selection in another image or address space
+    /// matches nothing.
     pub fn ranges_for_selection(&self, selection: &crate::Selection) -> Vec<Range<usize>> {
         let location = selection.location();
         if location.image != self.function.image
@@ -507,7 +563,10 @@ impl DecompilerOutput {
         ranges
     }
 
-    /// Returns all mapped instructions for a text selection, without inventing an exact match.
+    /// Returns every instruction mapped to lines or comments that overlap a text selection.
+    ///
+    /// The result is not narrowed to a guessed exact match. An empty selection touches a
+    /// line or comment when it sits inside it or at one of its edges.
     pub fn addresses_for_selection(&self, selection: Range<usize>) -> Vec<u64> {
         let mut addresses = Vec::new();
         for comment in &self.comments {

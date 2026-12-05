@@ -1,8 +1,9 @@
-//! Turns a file into a `Program`: container loading, flow analysis and
-//! decompilation, through Kuna, Kirin's headless analysis engine.
+//! Turns a file into a `Program` through Kuna, Kirin's headless analysis engine.
 //!
-//! Kuna runs out-of-process for cancellation and crash isolation (not sandboxing);
-//! its CLI and server wire protocols are private to this crate.
+//! The crate covers container loading, flow analysis and decompilation. Kuna runs as a
+//! separate process so that cancellation and crashes stay out of the application. This is
+//! isolation, not sandboxing. The engine command lines and server wire protocols are
+//! private to this crate.
 mod analyze;
 mod decode;
 mod decompile;
@@ -24,15 +25,24 @@ pub use kuna::{
 pub use load::archive;
 use std::fmt;
 
+/// Kuna version that Kirin is built and tested against.
+///
+/// `Kuna::version` rejects any other engine version with `Error::Unsupported`.
 pub const TESTED_VERSION: &str = "1.1011-kirin.15";
+
+/// Error returned by engine runs, loaders and decoders in this crate.
 #[derive(Debug)]
 pub enum Error {
     Io(std::io::Error),
+    /// Engine output or decoded data was malformed.
     Protocol(String),
+    /// The engine ran but reported a failure.
     Engine(String),
+    /// The input, the request or the engine version is not supported.
     Unsupported(String),
-    /// The engine reached its memory cap; `limit` is in bytes.
+    /// The engine reached its memory cap.
     Memory {
+        /// Memory cap in bytes.
         limit: u64,
     },
     Cancelled,
@@ -65,4 +75,6 @@ impl From<serde_json::Error> for Error {
         Self::Protocol(format!("Invalid Kuna response: {error}"))
     }
 }
+
+/// Result type used throughout this crate.
 pub type Result<T> = std::result::Result<T, Error>;

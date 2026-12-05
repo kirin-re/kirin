@@ -1,10 +1,14 @@
-//! At startup: a crash report not yet shown
-//! (`kirin_app::diagnostics`), and projects whose working copies a
-//! Kirin that stopped without closing them left with unsaved changes
-//! (`project::orphans`). One dialog shows both over the first window:
-//! the crash (Copy report, Show report), and each project with Recover,
-//! which opens it with its changes still unsaved, and Discard. Projects
-//! left as they are are offered again at the next start.
+//! Offers crash reports and unsaved work from an earlier session at startup.
+//!
+//! At startup, Kirin looks for two things:
+//!
+//! - A crash report that has not been shown yet (`kirin_app::diagnostics`).
+//! - Working copies with unsaved changes, left behind when Kirin stopped without closing
+//!   their projects (`project::orphans`).
+//!
+//! A single dialog over the first window shows both. The crash section offers Copy report and
+//! Show report. Each project offers Recover, which opens it with its changes still unsaved,
+//! and Discard. Projects the user leaves untouched are offered again at the next start.
 use crate::workspace::workspaces;
 use gpui_kit::{
     component::{
@@ -21,8 +25,9 @@ use kirin_app::{
 };
 use std::time::SystemTime;
 
-/// Looks for a crash report and left working copies off the GUI thread,
-/// then asks about them in the first window.
+/// Looks for crash reports and left-behind working copies on a background thread.
+///
+/// If any are found, asks about them in a dialog over the first window.
 pub fn check(cx: &mut App) {
     let work = cx
         .background_executor()
@@ -50,7 +55,7 @@ pub fn check(cx: &mut App) {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum State {
     Waiting,
-    /// Discard was clicked once; a second click deletes.
+    /// Discard was clicked once, and a second click deletes the working copy.
     Confirming,
     Recovered,
     Discarded,
@@ -63,7 +68,7 @@ struct Row {
 
 struct Startup {
     crash: Option<CrashReport>,
-    /// Further reports since the last start.
+    /// Number of further crash reports since the last start, beyond `crash`.
     more: usize,
     rows: Vec<Row>,
     workspace: Entity<crate::workspace::Workspace>,
@@ -286,7 +291,7 @@ impl Render for Startup {
                 content.child(
                     GroupBox::new()
                         .id("startup-projects")
-                        // The dialog's title says it when nothing crashed.
+                        // Without a crash, the dialog title already names this section.
                         .when(self.crash.is_some(), |group| {
                             group.title(
                                 div()
@@ -306,7 +311,7 @@ impl Render for Startup {
     }
 }
 
-/// How long ago `time` was, as a person would say it.
+// Returns how long ago `time` was in everyday words, such as "2 hours ago".
 fn ago(time: SystemTime) -> String {
     let seconds = SystemTime::now()
         .duration_since(time)

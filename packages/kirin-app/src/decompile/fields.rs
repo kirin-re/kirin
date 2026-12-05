@@ -6,8 +6,10 @@ use tree_sitter::Node;
 
 pub use kirin_core::decompiler::identifiers::LocalField;
 
-/// Map a printed field back to the original engine selector. Renaming can make
-/// Kuna renumber other generated names, so display spelling is not identity.
+/// Maps a printed field back to the original engine selector.
+///
+/// Renaming can make Kuna renumber other generated names, so display spelling is not
+/// identity.
 pub fn original_local(
     baseline: &DecompilerOutput,
     display: &DecompilerOutput,
@@ -55,7 +57,9 @@ pub fn original_local(
     Ok((baseline.variables[index].clone(), original.selector.clone()))
 }
 
-/// Include only the renderer's known delimiters, never adjacent generated code.
+/// Returns the range of a comment including its rendered delimiters.
+///
+/// Only the renderer's known delimiters are included, never adjacent generated code.
 pub fn comment_edit_range(result: &DecompilerOutput, body: Range<usize>) -> Range<usize> {
     let Some(start) = body.start.checked_sub(3) else {
         return body;
@@ -70,8 +74,10 @@ pub fn comment_edit_range(result: &DecompilerOutput, body: Range<usize>) -> Rang
     }
 }
 
-/// Recover the body when editing a rendered block comment. A deleted delimiter
-/// stays deleted in the draft; saving regenerates the presentation delimiters.
+/// Recovers the body when editing a rendered block comment.
+///
+/// A deleted delimiter stays deleted in the draft, and saving regenerates the
+/// presentation delimiters.
 pub fn block_comment_text(value: &str) -> &str {
     let value = value
         .strip_prefix("/* ")
@@ -87,7 +93,8 @@ pub fn block_comment_text(value: &str) -> &str {
         .unwrap_or(value)
 }
 
-/// A declaration's postfix comment is anchored to its uniquely resolved local.
+/// Comment following a declaration, anchored to its uniquely resolved local.
+///
 /// Multiple declarators or following statements on the same line are ambiguous.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LocalCommentField {
@@ -97,6 +104,7 @@ pub struct LocalCommentField {
     pub position: usize,
 }
 
+/// Returns the fields where a local comment can be inserted.
 pub fn local_comment_fields(
     result: &DecompilerOutput,
 ) -> Result<Vec<LocalCommentField>, &'static str> {
@@ -134,7 +142,9 @@ pub fn local_comment_fields(
     Ok(output)
 }
 
-/// Locate the user comment for the caret's statement, or a place to start one.
+/// Returns the range of the user comment for the caret's statement, or a place to start
+/// one.
+///
 /// Existing comment bodies win over the instruction mapping of their printed line.
 pub fn comment_field(result: &DecompilerOutput, cursor: usize) -> Option<Range<usize>> {
     if !result.code.is_char_boundary(cursor) {
@@ -205,9 +215,11 @@ pub fn comment_field(result: &DecompilerOutput, cursor: usize) -> Option<Range<u
     )
 }
 
-/// Trailing comments use their statement's native mapping. Blank lines and
-/// leading indentation use the next mapped statement in the following block.
-/// Closing braces and unmapped statements prevent crossing into another block.
+/// Returns the address where a new comment at `selection` belongs.
+///
+/// Trailing comments use their statement's native mapping. Blank lines and leading
+/// indentation use the next mapped statement in the following block. Closing braces and
+/// unmapped statements prevent crossing into another block.
 pub fn new_comment_address(result: &DecompilerOutput, selection: Range<usize>) -> Option<u64> {
     if !selection.is_empty() || !result.code.is_char_boundary(selection.start) {
         return None;
@@ -268,8 +280,11 @@ pub fn new_comment_address(result: &DecompilerOutput, selection: Range<usize>) -
     None
 }
 
-/// Only an insertion at an eligible statement boundary can start a comment.
-/// Space/Enter open a free-text draft; slash also keeps direct `//` entry working.
+/// Returns the address of a comment that an insertion starts, if the insertion is at an
+/// eligible statement boundary.
+///
+/// Space or Enter opens a free-text draft, and a slash also keeps direct `//` entry
+/// working.
 pub fn starts_comment(
     result: &DecompilerOutput,
     selection: Range<usize>,
@@ -284,6 +299,7 @@ pub fn starts_comment(
     .then_some(address)
 }
 
+/// Returns the local comment field that `proposed` opens at `selection`, if any.
 pub fn starts_local_comment(
     result: &DecompilerOutput,
     selection: Range<usize>,
@@ -306,6 +322,7 @@ pub fn starts_local_comment(
         .find(|field| field.position == selection.start)
 }
 
+/// Returns `true` if `proposed` opens a function comment at the start of the text.
 pub fn starts_function_comment(
     result: &DecompilerOutput,
     selection: Range<usize>,
@@ -320,7 +337,7 @@ pub fn starts_function_comment(
     })
 }
 
-/// A fresh draft can be entered as plain text after Space/Enter or with `//`.
+/// Returns the body of a fresh draft entered after Space/Enter or with `//`.
 pub fn new_comment_text(value: &str) -> &str {
     let value = value.trim_start_matches(char::is_whitespace);
     value
@@ -353,6 +370,7 @@ fn unique(mut indices: impl Iterator<Item = usize>) -> Option<usize> {
     indices.next().is_none().then_some(first)
 }
 
+/// Returns the editable local fields of a result.
 pub fn local_fields(result: &DecompilerOutput) -> Result<Vec<LocalField>, &'static str> {
     local_fields_with_names(result, [])
 }
@@ -450,9 +468,9 @@ pub(super) fn local_fields_with_names<'a>(
             selector: (*spelling).into(),
         })
         .collect();
-    // Duplicate argument names can be left by older saved annotations. Their
-    // declaration positions still identify distinct argument indices, allowing
-    // repair without guessing which argument an ambiguous use refers to.
+    // Saved annotations can name two arguments the same. Their declaration
+    // positions still identify distinct argument indices, so they can be repaired
+    // without guessing which argument an ambiguous use refers to.
     for (spelling, declarations) in &declarations {
         if declarations.len() < 2 {
             continue;

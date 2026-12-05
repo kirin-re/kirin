@@ -1,3 +1,4 @@
+//! Dock panel shown when no program is open, with recent files and import actions.
 mod art;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
@@ -14,13 +15,17 @@ use std::path::PathBuf;
 
 #[derive(Action, Clone, PartialEq, serde::Deserialize)]
 #[action(namespace = kirin, no_json)]
+/// Opens the recent project at `path`.
 pub struct OpenRecent {
+    /// Path of the project to open.
     pub path: PathBuf,
 }
 #[derive(Action, Clone, PartialEq, serde::Deserialize)]
 #[action(namespace = kirin)]
+/// Clears the list of recent projects.
 pub struct ClearRecent;
 
+/// Panel shown when no program is open, with recent projects and import actions.
 pub struct WelcomePanel {
     id: u64,
     focus: FocusHandle,
@@ -28,6 +33,7 @@ pub struct WelcomePanel {
     sky: art::Sky,
 }
 impl WelcomePanel {
+    /// Creates the panel with an optional saved id.
     pub fn new(id: Option<u64>, cx: &mut Context<Self>) -> Self {
         Self {
             id: kirin_app::identity::restore(id),
@@ -36,6 +42,7 @@ impl WelcomePanel {
             sky: art::Sky::new(),
         }
     }
+    /// Replaces the recent projects shown.
     pub fn set_recent(&mut self, recent: &kirin_app::recent::RecentFiles, cx: &mut Context<Self>) {
         self.recent = recent.clone();
         cx.notify();
@@ -246,7 +253,7 @@ impl Render for WelcomePanel {
                     ("kirin.commands", "Run a command"),
                 ]
                 .into_iter()
-                // The user's keys; a command without one is left out.
+                // Shows the effective keybindings. A command without a keybinding is left out.
                 .filter_map(|(command, action)| {
                     Some((crate::keybindings::first_keystroke(command, cx)?, action))
                 })
@@ -361,8 +368,8 @@ impl Render for WelcomePanel {
                     .flex()
                     .flex_col()
                     .gap_2()
-                    // Shrinks so the tagline wraps instead of pushing
-                    // Preferences out of the window.
+                    // Shrinks so the tagline wraps instead of pushing the Preferences button
+                    // out of the window.
                     .flex_1()
                     .min_w_0()
                     .child(
@@ -411,7 +418,7 @@ impl Render for WelcomePanel {
                     .px(if narrow { px(24.) } else { px(56.) })
                     .py(px(56.))
                     .child(
-                        // The sky keeps its moon and planets clear of this.
+                        // The sky keeps its moon and planets clear of this area.
                         div()
                             .relative()
                             .child(self.sky.measure())
@@ -437,7 +444,7 @@ impl Render for WelcomePanel {
     }
 }
 
-/// What the file manager is called where Kirin runs.
+/// Menu label for revealing a file, using the file manager name of the current platform.
 const SHOW_IN_FOLDER: &str = if cfg!(target_os = "macos") {
     "Show in Finder"
 } else if cfg!(target_os = "windows") {
@@ -446,7 +453,7 @@ const SHOW_IN_FOLDER: &str = if cfg!(target_os = "macos") {
     "Show in file manager"
 };
 
-/// A recent project's context menu.
+/// Builds the context menu for a recent project.
 fn recent_menu(menu: PopupMenu, path: &std::path::Path) -> PopupMenu {
     let open = path.to_path_buf();
     let new_window = path.to_path_buf();

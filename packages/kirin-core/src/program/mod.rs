@@ -8,6 +8,7 @@ pub use instructions::Instructions;
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
 
+/// Loader memory region with its permissions.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Region {
     pub name: String,
@@ -23,27 +24,35 @@ fn default_readable() -> bool {
     true
 }
 impl Region {
+    /// Returns the exclusive end address, or `None` if it overflows.
     pub fn end(&self) -> Option<u64> {
         self.start.checked_add(self.length)
     }
+    /// Returns `true` if `address` lies inside the region.
     pub fn contains(&self, address: u64) -> bool {
         address >= self.start && address - self.start < self.length
     }
 }
+
 /// Loaded virtual memory: file-backed bytes followed by an implicit zero-filled tail.
-/// A missing block means unavailable bytes, not zeroes.
+///
+/// Addresses that no block covers are unavailable, not zero.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct MemoryBlock {
     pub start: u64,
+    /// Length of the block in memory, including the zero-filled tail beyond `bytes`.
     pub length: u64,
     pub file_offset: u64,
-    /// Backing file for `file_offset` (`None` for the primary binary, or `sha256:<hex>`).
+    /// Content identity (`sha256:<hex>`) of the file `file_offset` refers to.
+    ///
+    /// `None` means the primary binary.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
     /// Usually a zero-copy window into the mapped source file.
     pub bytes: crate::bytes::Bytes,
 }
 
+/// Kind of access an instruction or data item makes to an address.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ReferenceKind {
@@ -54,19 +63,23 @@ pub enum ReferenceKind {
     ConditionalBranch,
     Read,
     Write,
-    /// An address is formed without dereferencing its contents.
+    /// Forms an address without dereferencing its contents.
     Address,
-    /// Defined data stores the address as a pointer value.
+    /// Stores the address as a pointer value in defined data.
     Pointer,
 }
+
+/// Memory access made by an instruction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemoryReference {
     pub address: u64,
     pub kind: ReferenceKind,
-    /// Bytes accessed; zero when unknown or when only an address is formed.
+    /// Number of bytes accessed, or zero when unknown or when only an address is formed.
     #[serde(default)]
     pub size: u8,
 }
+
+/// Decoded machine instruction.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Instruction {
     pub address: u64,
@@ -74,74 +87,100 @@ pub struct Instruction {
     // Immutable text is shared by cloned snapshots and their listing rows.
     pub mnemonic: std::sync::Arc<str>,
     pub operands: std::sync::Arc<str>,
+    /// Address the instruction refers to, such as a branch or call destination.
     pub target: Option<u64>,
+    /// Kind of reference `target` is.
     #[serde(default)]
     pub reference_kind: ReferenceKind,
     #[serde(default)]
     pub memory_references: crate::encoding::References,
 }
+
+/// Function found by analysis.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Function {
     pub name: String,
     pub start: u64,
+    /// Exclusive end of the function extent.
     pub end: u64,
     pub blocks: Vec<Block>,
-    /// Instruction set where a target has several and analysis, not the
-    /// image, decided it (an ARM raw image's Thumb function: "arm"/"thumb").
-    /// Absent follows the image.
+    /// Instruction set chosen by analysis on a target that has several.
+    ///
+    /// An example is a Thumb function in an ARM raw image (`"arm"` or `"thumb"`).
+    /// `None` follows the image.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub isa: Option<String>,
-    /// Decoded flow never returns (every path ends in a loop, a trap or a
-    /// call that does not return), so a call to it does not fall through.
+    /// If true, decoded flow never returns, so a call to the function does not fall through.
+    ///
+    /// Every path ends in a loop, a trap or a call that does not return.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub noreturn: bool,
-    /// Provenance of `name` (user renames live in project knowledge and override this).
+    /// Origin of `name`.
+    ///
+    /// User renames live in project knowledge and override this name.
     #[serde(default, skip_serializing_if = "NameSource::is_generated")]
     pub name_source: NameSource,
 }
-/// Where a function's name came from.
+
+/// Origin of the name analysis gave a function.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum NameSource {
-    /// Analysis made it up (`sub_401000`, a raw image's `entry`): the
-    /// function has no name of its own.
+    /// Name made up by analysis, such as `sub_401000` or `entry` in a raw image.
+    ///
+    /// The function has no name of its own.
     #[default]
     Generated,
-    /// The program's own symbols: its symbol tables, exports, a loader
-    /// label, or names the engine reads from metadata (Go's function table).
+    /// Name from the symbols of the program.
+    ///
+    /// Covers symbol tables, exports, loader labels, and names the engine reads from
+    /// metadata such as the Go function table.
     Symbol,
-    /// The program's debug information.
+    /// Name from the debug info of the program.
     Debug,
-    /// A signature file matched it (`Program::library_functions`).
+    /// Name from a signature file match, recorded in `Program::library_functions`.
     Library,
 }
 impl NameSource {
+    /// Returns `true` for [`NameSource::Generated`].
     pub fn is_generated(&self) -> bool {
         *self == Self::Generated
     }
 }
+
+/// Basic block of a function, covering `start..end`.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Block {
     pub start: u64,
     pub end: u64,
     pub edges: Vec<Edge>,
 }
+
+/// Control-flow edge from a basic block.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Edge {
+    /// Start of the destination block.
     pub destination: u64,
+    /// Kind of flow, such as `jump`, `true` or `false`.
     pub label: String,
 }
+
+/// Data item defined at an address.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DefinedData {
     pub address: u64,
     pub bytes: Vec<u8>,
     pub label: String,
+    /// Listing text of the value.
     pub display: String,
     #[serde(default)]
     pub kind: DataType,
 }
-/// Alternative loader description. Analysis facts in Program belong only to its
-/// primary address space; overlays preserve inspectable bytes without rebinding them.
+
+/// Alternative loader description of memory in another address space.
+///
+/// Analysis facts in `Program` belong only to its primary address space. Overlays keep
+/// their bytes inspectable without rebinding them.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct MemoryOverlay {
     pub name: String,
@@ -149,23 +188,30 @@ pub struct MemoryOverlay {
     pub regions: Vec<Region>,
     pub memory: Vec<MemoryBlock>,
 }
-/// The member of a static library (`ar` archive) a program was loaded
-/// from. Its bytes are the archive's; its identity is the member's.
+
+/// Member of a static library (`ar` archive) that a program was loaded from.
+///
+/// The bytes of the program are those of the archive. Its identity is that of the member.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ArchiveMember {
-    /// The archive's content identity.
+    /// Content identity of the containing archive.
     pub archive: String,
-    /// The member as the engine selects it: its name, or `name#K` for the
-    /// K-th of several members with one name.
+    /// Member as the engine selects it.
+    ///
+    /// This is the member name, or `name#K` for the K-th of several members with one name.
     pub selector: String,
 }
+
+/// Immutable snapshot of a loaded and analyzed program.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Program {
+    /// Loader configuration of a headerless image, or `None` for a recognized format.
     #[serde(default)]
     pub raw_image: Option<crate::raw_image::RawImage>,
     /// Set for a member of a static library.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub member: Option<ArchiveMember>,
+    /// Content identity of the program, such as `sha256:<hex>`.
     pub image: String,
     pub name: String,
     pub address_space: String,
@@ -173,8 +219,11 @@ pub struct Program {
     /// Pointer width and byte order used to interpret data.
     #[serde(default)]
     pub layout: DataLayout,
+    /// Counter incremented each time analysis changes the snapshot.
     pub revision: u64,
     /// Primary ranges whose backing differs from the original loader mapping.
+    ///
+    /// Disassembly and decompilation are unavailable inside them.
     #[serde(default)]
     pub analysis_exclusions: Vec<Range<u64>>,
     pub regions: Vec<Region>,
@@ -190,50 +239,57 @@ pub struct Program {
     pub functions: Functions,
     pub instructions: Instructions,
     pub data: Vec<DefinedData>,
-    /// User types from project knowledge. Never cached with analysis: the
-    /// project database is their only source.
+    /// User types from project knowledge.
+    ///
+    /// Never cached with analysis, because the project database is their only source.
     #[serde(skip)]
     pub types: std::sync::Arc<crate::types::TypeTable>,
-    /// What the program's debug info says: types beneath the user's
-    /// (`Knowledge::types` composes them), signatures and global types.
-    /// Cached with analysis, rebuilt with it.
+    /// Debug info of the program: types beneath user types, signatures and global types.
+    ///
+    /// `Knowledge::types` composes debug and user types. Cached and rebuilt with analysis.
     #[serde(default)]
     pub debug: std::sync::Arc<crate::types::DebugInfo>,
-    /// The user's analysis seeds this analysis has grown from (address and
-    /// instruction set, as `Knowledge::seeds` lists them). Derived state:
-    /// an analysis whose seeds the project no longer has is rebuilt.
+    /// User analysis seeds this analysis has grown from, as `Knowledge::seeds` lists them.
+    ///
+    /// Each seed is an address and an optional instruction set. This is derived state: an
+    /// analysis whose seeds the project no longer has is rebuilt.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub seeds: std::collections::BTreeMap<u64, Option<String>>,
-    /// Flow roots inside functions besides their starts: where other code
-    /// jumps into a function's unwind extent, as a hot function into its
-    /// compiler-split cold fragment (`name.cold`). The engine makes each
-    /// such target a function; Kirin joins them to the unwind entry's
-    /// function and decodes from here too. Loader-derived, rebuilt with
-    /// analysis.
+    /// Flow roots inside functions besides their starts.
+    ///
+    /// These are places where other code jumps into the unwind extent of a function, as a
+    /// hot function does into its compiler-split cold fragment (`name.cold`). The engine
+    /// makes each such target a function. Kirin joins it to the function of the unwind
+    /// entry and also decodes from it. Loader-derived and rebuilt with analysis.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub inner_entries: std::collections::BTreeSet<u64>,
-    /// The loader's symbol names by address: plain labels (an assembly
-    /// file's untyped ones) besides the names functions and data carry.
+    /// Loader symbol names keyed by address.
+    ///
+    /// Includes plain labels, such as the untyped labels of an assembly file, besides the
+    /// names that functions and data carry.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub labels: std::collections::BTreeMap<u64, String>,
-    /// A relocatable object Kirin laid out and the engine relocated: its
-    /// code holds absolute addresses, as a raw image's does.
+    /// If true, this is a relocatable object that Kirin laid out and the engine relocated.
+    ///
+    /// Its code then holds absolute addresses, like the code of a raw image.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub relocatable: bool,
-    /// How automatic analysis ran; `None` while the program is only
-    /// loaded (bytes, regions and loader symbols, no discovery yet).
+    /// Options automatic analysis ran with.
+    ///
+    /// `None` while the program is only loaded, with bytes, regions and loader symbols
+    /// but no discovery yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub analysis: Option<crate::analysis::AnalysisOptions>,
-    /// Functions named by a signature match rather than the loader, by
-    /// start, with what matched them.
+    /// Functions named by a signature match rather than the loader, keyed by start.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub library_functions: std::collections::BTreeMap<u64, crate::analysis::LibraryMatch>,
-    /// Function starts already matched against the analysis's signature
-    /// files, so background decoding matches again only once it finds
-    /// others.
+    /// Function starts already matched against the signature files of the analysis.
+    ///
+    /// Background decoding matches again only once it finds other starts.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub identified: std::collections::BTreeSet<u64>,
 }
+/// One row in a program listing.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Row {
     Function {
@@ -294,11 +350,12 @@ pub enum Row {
         value: String,
         /// Value of a pointer field; it may not be a mapped address.
         target: Option<u64>,
-        /// The field's comment in its type.
+        /// Field comment from the enclosing type definition.
         comment: String,
     },
 }
-/// What a padding run is made of.
+
+/// Content of a collapsed padding run.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Fill {
     /// Unclassified lines of this byte.
@@ -306,7 +363,8 @@ pub enum Fill {
     /// Decoded filler instructions outside any function.
     Code { mnemonic: String, count: u64 },
 }
-/// Whether a decoded instruction only fills space: nop (any width), int3, udf.
+
+/// Returns `true` if a decoded instruction is filler (`nop`, `int3`, or `udf`).
 pub fn is_filler(mnemonic: &str) -> bool {
     // Called for every instruction a listing shows: no allocation, and most
     // mnemonics are rejected by their first letter.
@@ -324,7 +382,7 @@ pub fn is_filler(mnemonic: &str) -> bool {
     starts(b"nop") || mnemonic.eq_ignore_ascii_case(b"int3") || starts(b"udf")
 }
 impl Program {
-    /// The content identity of the file the program's bytes come from.
+    /// Returns the content identity of the file backing this program's bytes.
     pub fn source_identity(&self) -> &str {
         if let Some(member) = &self.member {
             return &member.archive;
@@ -335,6 +393,9 @@ impl Program {
     }
 }
 impl Row {
+    /// Returns the number of bytes the row covers.
+    ///
+    /// Heading rows, such as functions and regions, cover no bytes.
     pub fn byte_len(&self) -> u64 {
         match self {
             Self::Instruction { length, .. }
@@ -347,6 +408,7 @@ impl Row {
             | Self::Region { .. } => 0,
         }
     }
+    /// Returns the first address of the row.
     pub fn address(&self) -> u64 {
         match self {
             Self::Function { address, .. }
@@ -361,6 +423,7 @@ impl Row {
         }
     }
 }
+
 /// Instruction display metadata stays compact; full `Row` values exist only
 /// for visible rows. Chunks bound allocations and share storage across views.
 #[derive(Clone, Debug)]
@@ -517,7 +580,8 @@ impl ListingObject<'_> {
         }
     }
 }
-/// Rows of an unclassified run: one per 16-byte-aligned line it touches.
+
+/// Returns the rows of an unclassified run: one per 16-byte-aligned line it touches.
 fn undefined_rows(start: u64, length: u64) -> u64 {
     match length {
         0 => 0,
@@ -533,7 +597,7 @@ impl Span {
             Self::Array { address, .. } | Self::Composite { address, .. } => *address,
         }
     }
-    /// Rows per element of an expanded composite, element row included.
+    /// Returns the rows per element of an expanded composite, element row included.
     fn per_element(count: u64, lines: usize) -> u64 {
         lines as u64 + u64::from(count > 1)
     }
@@ -726,12 +790,14 @@ impl Span {
         }
     }
 }
+
 /// Indexes spans instead of allocating one row per byte of a mapped image.
 #[derive(Clone, Debug)]
 pub struct Listing {
     spans: Vec<(u64, Span)>,
     rows: u64,
 }
+/// Category of a semantic run in a listing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListingKind {
     Function,
@@ -741,7 +807,7 @@ pub enum ListingKind {
     Unmapped,
 }
 impl Listing {
-    /// Semantic runs, without expanding large undecoded spans into individual rows.
+    /// Iterates over semantic runs, without expanding large undecoded spans into individual rows.
     pub fn runs(&self) -> impl Iterator<Item = (u64, u64, ListingKind)> + '_ {
         self.spans.iter().map(|(start, span)| {
             let kind = match span {
@@ -765,12 +831,15 @@ impl Listing {
         })
     }
 
+    /// Returns the number of rows in the listing.
     pub fn len(&self) -> u64 {
         self.rows
     }
+    /// Returns `true` if the listing has no rows.
     pub fn is_empty(&self) -> bool {
         self.rows == 0
     }
+    /// Returns the row at `index`.
     pub fn row(&self, index: u64) -> Option<Row> {
         if index >= self.rows {
             return None;
@@ -782,12 +851,13 @@ impl Listing {
         let (start, span) = &self.spans[span_index];
         Some(span.row(index - start))
     }
+    /// Returns the rows in `range`, truncated at the end of the listing.
     pub fn page(&self, range: Range<u64>) -> Vec<Row> {
         (range.start..range.end.min(self.rows))
             .filter_map(|i| self.row(i))
             .collect()
     }
-    /// The heading row of the memory region that starts at `address`.
+    /// Returns the heading row of the memory region that starts at `address`.
     pub fn region_heading(&self, address: u64) -> Option<u64> {
         let first = self
             .spans
@@ -799,6 +869,7 @@ impl Listing {
                 matches!(span, Span::Single(Row::Region { .. })).then_some(*index)
             })
     }
+    /// Returns the index of the row that shows `address`.
     pub fn row_for_address(&self, address: u64) -> Option<u64> {
         // Spans are built in address order. Lower-bound preserves the function
         // heading at an exact entry; the preceding instruction/data span owns
@@ -898,8 +969,7 @@ impl Listing {
             _ => None,
         }
     }
-    /// The headed unclassified run containing `address`: its heading row and
-    /// its range.
+    /// Returns the heading row and byte range of the unclassified run containing `address`.
     pub fn gap_at(&self, address: u64) -> Option<(u64, Range<u64>)> {
         let mut index = self
             .spans
@@ -916,8 +986,7 @@ impl Listing {
         }
         None
     }
-    /// The padding run containing `address`: its range and whether it is
-    /// expanded.
+    /// Returns the byte range and expansion state of the padding run containing `address`.
     pub fn padding_at(&self, address: u64) -> Option<(Range<u64>, bool)> {
         let index = self
             .spans
@@ -933,8 +1002,9 @@ impl Listing {
             _ => None,
         }
     }
-    /// Expand or collapse the padding run starting at `start`. Only the
-    /// following spans' row offsets change. Returns whether anything did.
+    /// Expands or collapses the padding run starting at `start`.
+    ///
+    /// Shifts subsequent spans' row offsets in place and returns `true` if the state changed.
     pub fn set_padding_expanded(&mut self, start: u64, expand: bool) -> bool {
         self.reshape(start, |span| match span {
             Span::Padding { expanded, .. } if *expanded != expand => {
@@ -944,8 +1014,7 @@ impl Listing {
             _ => false,
         })
     }
-    /// The array item starting at `address`, with its byte range and whether
-    /// it is expanded.
+    /// Returns the byte range and expansion state of the array item starting at `address`.
     pub fn array_at(&self, address: u64) -> Option<(Range<u64>, bool)> {
         let index = self
             .spans
@@ -974,7 +1043,7 @@ impl Listing {
             _ => None,
         }
     }
-    /// Expand or collapse the array starting at `start`, like padding.
+    /// Expands or collapses the array starting at `start`, like padding.
     pub fn set_array_expanded(&mut self, start: u64, expand: bool) -> bool {
         self.reshape(start, |span| match span {
             Span::Array { collapsed, .. } | Span::Composite { collapsed, .. }
@@ -986,8 +1055,9 @@ impl Listing {
             _ => false,
         })
     }
-    /// Restore view expansion choices in one pass. Repeated single-item
-    /// reshapes would shift the same suffix once for each saved choice.
+    /// Restores view expansion choices in one pass.
+    ///
+    /// Repeated single-item reshapes would shift the same suffix once for each saved choice.
     pub fn restore_expansion(
         &mut self,
         padding: &std::collections::BTreeSet<u64>,
@@ -1022,8 +1092,10 @@ impl Listing {
         self.rows = rows;
         changed
     }
-    /// Apply `change` to the first span at `start` it accepts, then move the
-    /// later spans by the change in its row count. Nothing else is rebuilt.
+    /// Applies `change` to the first span at `start` it accepts, then moves the
+    /// later spans by the change in its row count.
+    ///
+    /// Nothing else is rebuilt.
     fn reshape(&mut self, start: u64, mut change: impl FnMut(&mut Span) -> bool) -> bool {
         let first = self
             .spans
@@ -1077,8 +1149,10 @@ impl Listing {
         self.rows += count;
     }
 }
+
 /// Unclassified runs at least this long get a heading row.
 pub const GAP_HEADING_BYTES: u64 = 32;
+
 /// Filler runs of at least this many whole lines collapse.
 const PADDING_LINES: u64 = 4;
 impl Program {
@@ -1190,8 +1264,10 @@ impl Program {
         step(&mut runs, at.min(last), None);
         runs
     }
-    /// Read a byte from the loaded image, including loader-defined zero fill.
-    /// Older analysis snapshots and synthetic fixtures may only retain decoded bytes.
+    /// Reads a byte from the loaded image, including loader-defined zero fill.
+    ///
+    /// When the address has no memory backing, falls back to the bytes retained by a
+    /// decoded instruction or data item.
     pub fn byte_at(&self, address: u64) -> Option<u8> {
         if !self.regions.iter().any(|region| region.contains(address)) {
             return None;
@@ -1237,29 +1313,26 @@ impl Program {
             })
     }
 
-    /// Copy a mapped range, including loader-defined zero fill. `None` when any
-    /// byte is unmapped or has no retained backing.
-    /// Where a raw image's analysis started, as its options say.
+    /// Returns where a raw image's analysis started, as its options say.
     pub fn raw_entry(&self) -> Option<u64> {
         self.raw_image.as_ref()?;
         self.analysis.as_ref()?.entry
     }
-    /// 32-bit ARM, named by a Sleigh language ID (`ARM:LE:32:v8`, raw
-    /// images) or by the loader's architecture (`Arm`, other files). Code
-    /// pointers set bit 0 for Thumb.
+    /// Returns `true` for 32-bit ARM.
+    ///
+    /// The instruction set is named by a Sleigh language ID (`ARM:LE:32:v8`, raw images)
+    /// or by the loader architecture (`Arm`, other files). Code pointers set bit 0 for
+    /// Thumb.
     pub fn arm32(&self) -> bool {
         self.architecture.starts_with("ARM") || self.architecture == "Arm"
     }
-    /// The data item starting at `address`. Data items are kept sorted by
-    /// address.
+    /// Returns the data item starting at `address` (data items are sorted by address).
     pub fn data_at(&self, address: u64) -> Option<&DefinedData> {
         let index = self.data.partition_point(|d| d.address < address);
         self.data.get(index).filter(|d| d.address == address)
     }
-    /// The loader's reading without any analysis: identity, architecture,
-    /// layout, regions and mapped bytes (shared, not copied), with no
-    /// functions, instructions, data or evidence. What reading bytes at
-    /// addresses needs, cheap enough to hand to another thread.
+    /// Clones loader facts (identity, architecture, layout, regions, and shared memory)
+    /// without functions, instructions, data, or analysis evidence.
     pub fn facts(&self) -> Program {
         Program {
             raw_image: self.raw_image.clone(),
@@ -1290,8 +1363,7 @@ impl Program {
             identified: Default::default(),
         }
     }
-    /// The bytes of `range`, as [`Program::read`] returns them, borrowed
-    /// when one memory block stores all of them.
+    /// Returns the bytes in `range`, borrowing directly when contained in a single memory block.
     pub fn bytes(&self, range: Range<u64>) -> Option<std::borrow::Cow<'_, [u8]>> {
         let index = self
             .memory
@@ -1305,6 +1377,9 @@ impl Program {
         }
         self.read(range).map(std::borrow::Cow::Owned)
     }
+    /// Copies a mapped range, including loader-defined zero fill.
+    ///
+    /// Returns `None` when any byte is unmapped or has no retained backing.
     pub fn read(&self, range: Range<u64>) -> Option<Vec<u8>> {
         let mut result =
             Vec::with_capacity(usize::try_from(range.end.checked_sub(range.start)?).ok()?);
@@ -1334,6 +1409,7 @@ impl Program {
         Some(result)
     }
 
+    /// Returns `address` as a location in this program's image and address space.
     pub fn location(&self, address: u64) -> Location {
         Location {
             image: self.image.clone(),
@@ -1341,15 +1417,16 @@ impl Program {
             virtual_address: address,
         }
     }
-    /// The function containing `address`. Where extents overlap (a function
-    /// created inside another), the innermost one: the latest start.
-    /// The function holding `address` with the latest start (functions may
-    /// nest). Indexed: a binary search, not a scan of every function.
+    /// Returns the innermost function containing `address` using an indexed lookup.
+    ///
+    /// When function extents overlap, selects the one with the latest start address.
     pub fn function_at(&self, address: u64) -> Option<&Function> {
         self.functions.at(address)
     }
-    /// End of the contiguous mapped run containing an address. Loader/composed
-    /// snapshots keep regions sorted; section names do not break byte continuity.
+    /// Returns the end of the contiguous mapped run containing an address.
+    ///
+    /// Loader and composed snapshots keep regions sorted, and section names do not break
+    /// byte continuity.
     pub fn mapped_end(&self, address: u64, executable: bool) -> Option<u64> {
         let index = self
             .regions
@@ -1364,12 +1441,18 @@ impl Program {
         }
         Some(end)
     }
+    /// Returns `true` if `range` lies entirely in one contiguous mapped run.
     pub fn contains_range(&self, range: &Range<u64>) -> bool {
         !range.is_empty()
             && self
                 .mapped_end(range.start, false)
                 .is_some_and(|end| range.end <= end)
     }
+    /// Returns the semantic listing of the program's rows.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message if a region overflows its address space or is empty.
     pub fn listing(&self) -> Result<Listing, &'static str> {
         let mut regions: Vec<_> = self.regions.iter().collect();
         regions.sort_by_key(|r| r.start);
@@ -1605,8 +1688,9 @@ impl Program {
     }
 }
 
-/// A small hand-written program for unit tests and examples. The
-/// application never shows it: its views hold only programs loaded from files.
+/// Creates a small hand-written program for unit tests and examples.
+///
+/// The application never shows it because its views hold only programs loaded from files.
 pub fn sample() -> Program {
     let instruction = |address, bytes: &[u8], mnemonic: &str, operands: &str, target| Instruction {
         address,
@@ -2209,8 +2293,6 @@ mod tests {
             Row::Data { ref display, .. } if display == "struct Pair[2] {…}"
         ));
     }
-    /// T3 acceptance: a table of `struct Entry` reads field by field, and a
-    /// 100k-element table stays virtual: rows are computed on demand.
     #[test]
     fn large_typed_tables_list_without_materializing_rows() {
         use crate::types::{Field, TypeDef, TypeExpr, TypeId, TypeKind, TypeTable};
@@ -2670,8 +2752,9 @@ impl Functions {
             FunctionIndex { extents, reach }
         })
     }
-    /// The function holding `address` with the latest start; of several
-    /// with that start, the last in the list.
+    /// Returns the function containing `address` with the latest start address.
+    ///
+    /// Ties at the same start address resolve to the last matching entry in the list.
     pub fn at(&self, address: u64) -> Option<&Function> {
         let index = self.index();
         let limit = index.extents.partition_point(|e| e.0 <= address);
@@ -2679,19 +2762,19 @@ impl Functions {
         Some(&self.list[index.extents[position].2])
     }
 
-    /// The lowest function start after `address`.
+    /// Returns the lowest function start address strictly greater than `address`.
     pub fn next_start(&self, address: u64) -> Option<u64> {
         let index = self.index();
         let cursor = index.extents.partition_point(|e| e.0 <= address);
         index.extents.get(cursor).map(|e| e.0)
     }
-    /// The highest function start before `address`.
+    /// Returns the highest function start address strictly less than `address`.
     pub fn previous_start(&self, address: u64) -> Option<u64> {
         let index = self.index();
         let cursor = index.extents.partition_point(|e| e.0 < address);
         cursor.checked_sub(1).map(|cursor| index.extents[cursor].0)
     }
-    /// The first function in the list that starts at `address`.
+    /// Returns the first function in the list that starts at `address`.
     pub fn starting_at(&self, address: u64) -> Option<&Function> {
         let index = self.index();
         let cursor = index.extents.partition_point(|e| e.0 < address);
@@ -2704,7 +2787,7 @@ impl Functions {
 }
 
 impl FunctionIndex {
-    /// Rightmost extent before `limit` whose end is past `address`.
+    // Returns the rightmost extent before `limit` whose end exceeds `address`.
     fn covering(
         &self,
         node: usize,

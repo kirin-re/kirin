@@ -7,18 +7,24 @@ use std::{
     path::PathBuf,
     time::{Duration, Instant},
 };
+/// Background analysis state of a program panel.
 #[derive(Default)]
 pub struct State {
     pub analysis: BackgroundAnalysis,
     inputs: inputs::Cache,
     running: bool,
     source: Option<PathBuf>,
-    /// The baseline grew from a seed the project no longer has (an undone
-    /// disassembly): a fresh analysis is replacing it.
+    /// If true, the baseline grew from a seed the project does not have, and a fresh
+    /// analysis is replacing it.
+    ///
+    /// This happens when a disassembly is undone.
     resetting: bool,
 }
-/// A weak anchor detects copy-on-write updates without copying or comparing
-/// note strings on unchanged frames. It also prevents allocation-address reuse.
+
+/// Returns `true` if `notes` is a different allocation than the one `previous` points to.
+///
+/// The weak anchor in `previous` detects copy-on-write updates without copying or comparing
+/// note strings on unchanged frames. It also keeps the allocation address from being reused.
 fn changed_notes(
     previous: &mut Option<std::sync::Weak<Vec<String>>>,
     notes: &std::sync::Arc<Vec<String>>,
@@ -110,8 +116,8 @@ impl ProgramPanel {
         let Some(source) = self.source().cloned() else {
             return;
         };
-        // Only the active view supplies priority; a pinned view cannot keep
-        // replacing the user's navigation hint during unrelated redraws.
+        // Only the active view supplies the priority hint. A pinned view must not replace the
+        // navigation hint from the active view during unrelated redraws.
         let active = hub
             .read(cx)
             .sources
@@ -184,7 +190,7 @@ fn start(image: String, source: PathBuf, cx: &mut App) {
                         {
                             return None;
                         }
-                        // Interactive decompilation/editing has priority over the next batch.
+                        // Interactive decompilation and editing have priority over the next batch.
                         if hub
                             .activity
                             .values()
@@ -232,11 +238,9 @@ fn start(image: String, source: PathBuf, cx: &mut App) {
                             .get(&image)
                             .is_some_and(|s| s.analysis.same_session(&analysis))
                         {
-                            // A batch's snapshot is as large as the
-                            // program's, so every one not kept is freed off
-                            // the GUI thread: dropped here, they stalled
-                            // scrolling for up to a quarter of a second on
-                            // dockerd.
+                            // A batch snapshot is as large as the program, so every
+                            // snapshot that is not kept is freed off the GUI thread.
+                            // Dropping it here stalls scrolling on large binaries.
                             if let Ok(batch) = result {
                                 crate::retire::retire(crate::retire::parts(batch.view));
                             }
@@ -266,9 +270,8 @@ fn start(image: String, source: PathBuf, cx: &mut App) {
                                         std::sync::Arc::make_mut(&mut entry.1).push(note);
                                     }
                                 }
-                                // The snapshot replaced, or the batch's own
-                                // when nothing changed, is freed off the GUI
-                                // thread.
+                                // Free the replaced snapshot off the GUI thread. When
+                                // nothing changed, free the batch snapshot instead.
                                 let unused = if batch.changed {
                                     std::mem::replace(&mut entry.0, batch.view)
                                 } else {
@@ -329,7 +332,7 @@ fn start(image: String, source: PathBuf, cx: &mut App) {
                     dirty = false;
                     checkpoint = Instant::now();
                 }
-                // Coalesce publications and give UI/decompiler work a scheduling opportunity.
+                // Coalesce publications and give UI and decompiler work a chance to run.
                 cx.background_executor()
                     .timer(Duration::from_millis(100))
                     .await;
@@ -348,16 +351,17 @@ fn start(image: String, source: PathBuf, cx: &mut App) {
     });
 }
 
-/// Replaces a baseline grown from a seed the project dropped with a fresh
-/// analysis, from which the remaining seeds grow again. The new baseline has
-/// a later revision, so work on the old one is rejected.
+/// Replaces a baseline that grew from a dropped seed with a fresh analysis.
+///
+/// The remaining seeds grow again from the new baseline. The new baseline has a later
+/// revision, so work on the old baseline is rejected.
 fn rebuild(image: String, source: PathBuf, cx: &mut App) {
     let entity = panel_hub::hub(cx);
     let program = entity.update(cx, |hub, cx| {
         let state = hub.analysis.get_mut(&image)?;
         state.resetting = true;
         state.analysis.cancel();
-        // Shown as running analysis meanwhile.
+        // Views show analysis as running until the rebuild finishes.
         hub.decoding.insert(image.clone());
         cx.notify();
         Some(hub.expanded.get(&image)?.0.program.clone())
@@ -396,8 +400,8 @@ fn rebuild(image: String, source: PathBuf, cx: &mut App) {
                         },
                     );
                 }
-                // Stays resetting: the old baseline remains, without
-                // automatic analysis, until the program is reopened.
+                // The state stays resetting. The old baseline remains, without automatic
+                // analysis, until the program is reopened.
                 Err(error) => {
                     if let Some(entry) = hub.expanded.get_mut(&image) {
                         std::sync::Arc::make_mut(&mut entry.1)
@@ -410,9 +414,10 @@ fn rebuild(image: String, source: PathBuf, cx: &mut App) {
     .detach();
 }
 
-/// Publishes `view` as the baseline of `image`, replacing the one its
-/// views show (a program analyzed after it was loaded). Background
-/// analysis of the old baseline stops; a new session starts from this one.
+/// Publishes `view` as the baseline of `image`, replacing the baseline its views show.
+///
+/// Used for a program that is analyzed after it was loaded. Background analysis of the old
+/// baseline stops, and a new session starts from `view`.
 pub fn replace_baseline(
     hub: &mut panel_hub::PanelHub,
     image: &str,
@@ -441,6 +446,7 @@ pub fn replace_baseline(
     );
 }
 
+/// Cancels the analysis of `image` when no panel shows it any more.
 pub fn cancel_unused(image: &str, cx: &mut App) {
     let snapshot = panel_hub::hub(cx).update(cx, |hub, _| {
         if hub.contexts.values().any(|c| c.program.image == image) {
@@ -475,7 +481,7 @@ pub fn cancel_unused(image: &str, cx: &mut App) {
     }
 }
 
-/// Flush accepted snapshots and stop subprocesses during an orderly application exit.
+/// Flushes accepted snapshots and stops subprocesses during an orderly application exit.
 pub fn shutdown(cx: &mut App) -> Task<()> {
     let entity = panel_hub::hub(cx);
     let snapshots = entity.update(cx, |hub, _| {

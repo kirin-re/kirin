@@ -1,15 +1,24 @@
-//! The engine's listing as instructions and their flow: operands and
-//! references, the addresses instructions form, and delay-slot branches
-//! split from their slots.
+//! Converts the engine listing into instructions and their flow.
+//!
+//! This covers operands and references, the addresses that instructions form, and
+//! delay-slot branches split from their slots.
 use super::{computed::resolve_computed, flow};
 use crate::{Cancellation, Error, Kuna, Result, kuna::wire};
 use kirin_core::program::{Instruction, MemoryReference, Program, ReferenceKind};
 use std::{ffi::OsStr, ops::Range};
 
-/// Constants below this are offsets and small integers far more often than
-/// addresses, even when an image maps its first page.
+/// Smallest constant treated as an address.
+///
+/// Smaller constants are offsets and small integers far more often than addresses, even
+/// when an image maps its first page.
 const MIN_CONSTANT_ADDRESS: u64 = 0x1000;
 
+/// Converts a single engine instruction into an instruction and its flow.
+///
+/// # Errors
+///
+/// Returns `Error::Protocol` if the bytes disagree with the size or the instruction lies
+/// outside `range`.
 pub(crate) fn convert(
     instruction: wire::Instruction,
     architecture: &str,
@@ -53,8 +62,10 @@ pub(crate) fn convert(
 }
 
 impl Kuna {
-    /// Splits each branch that p-code bundles with its delay slot into the
-    /// two instructions disassembly shows (`split_bundles`).
+    /// Splits each branch that p-code bundles with its delay slot into two instructions.
+    ///
+    /// The split follows what plain disassembly shows (`split_bundles`). Instruction sets
+    /// without delay slots are returned unchanged without an engine run.
     pub(crate) fn unbundle(
         &self,
         engine: &crate::kuna::input::Input,
@@ -100,6 +111,12 @@ impl Kuna {
     }
 }
 
+/// Converts a contiguous engine listing for `requested` into instructions and their flow.
+///
+/// # Errors
+///
+/// Returns `Error::Protocol` if the listing has gaps or its bytes disagree with the
+/// loaded image.
 pub(super) fn convert_instructions(
     instructions: Vec<wire::Instruction>,
     program: &Program,
@@ -107,7 +124,7 @@ pub(super) fn convert_instructions(
 ) -> Result<Vec<(Instruction, flow::Flow)>> {
     let mut decoded = Vec::with_capacity(instructions.len());
     let mut cursor = requested.start;
-    // Absolute code: a raw image, or an object Kirin laid out.
+    // Code at absolute addresses: a raw image, or an object that Kirin laid out.
     let raw = program.raw_image.is_some() || program.relocatable;
     let mut propagator = crate::decode::constprop::Propagator::new(program.layout.big_endian);
     let memory = memory_reader(program);
@@ -126,10 +143,10 @@ pub(super) fn convert_instructions(
             convert(instruction, &program.architecture, requested.clone())?;
         resolve_computed(program, &mut instruction, &mut flow, resolved);
         add_formed(program, &mut instruction, &formed);
-        // Without object metadata or position-independent code (or with
-        // an object's relocations applied), an immediate inside the
-        // mapped image is how code names its data;
-        // an indexed access at one gives the table's element width.
+        // Without object metadata or position-independent code, or after the relocations
+        // of an object are applied, an immediate inside the mapped image is how code names
+        // its data. An indexed access at such an immediate gives the element width of the
+        // table.
         let mapped = |address: u64| {
             address >= MIN_CONSTANT_ADDRESS
                 && address
@@ -182,8 +199,9 @@ pub(super) fn convert_instructions(
     Ok(decoded)
 }
 
-/// Adds the addresses `instruction` formed from propagated values
-/// (`constprop::Formed`) that lie in mapped memory as its references.
+/// Adds the mapped addresses that `instruction` formed from propagated values as references.
+///
+/// The addresses come from `constprop::Formed`.
 pub(crate) fn add_formed(
     program: &Program,
     instruction: &mut Instruction,
@@ -215,8 +233,9 @@ pub(crate) fn add_formed(
     }
 }
 
-/// Instruction sets whose branches have delay slots: p-code lifts the
-/// branch with its slot as one instruction.
+/// Returns `true` if branches in `architecture` have delay slots.
+///
+/// P-code lifts such a branch together with its slot as a single instruction.
 pub(crate) fn has_delay_slots(architecture: &str) -> bool {
     let architecture = architecture.to_ascii_lowercase();
     ["mips", "sparc", "pa-risc", "superh"]
@@ -224,11 +243,11 @@ pub(crate) fn has_delay_slots(architecture: &str) -> bool {
         .any(|prefix| architecture.starts_with(prefix))
 }
 
-/// Splits bundles in `decoded` where `plain` (disassembly of the same
-/// bytes) shows two instructions: the branch, then its delay slot. The
-/// transfer happens after the slot, so the slot takes the bundle's flow
-/// and the branch flows into it; the branch keeps its target, text and
-/// references.
+/// Splits bundles in `decoded` where `plain` shows a branch followed by its delay slot.
+///
+/// `plain` is the disassembly of the same bytes. The transfer happens after the slot, so
+/// the slot takes the flow of the bundle and the branch flows into the slot. The branch
+/// keeps its target, text and references.
 pub(crate) fn split_bundles(
     decoded: Vec<(Instruction, flow::Flow)>,
     plain: &[wire::PlainInstruction],
@@ -261,7 +280,9 @@ pub(crate) fn split_bundles(
     out
 }
 
-/// Reads the image's integers for `constprop`: `size` bytes at an address.
+/// Returns a reader of unsigned integers from the image for `constprop`.
+///
+/// The reader takes an address and a size of 1 to 8 bytes.
 pub(crate) fn memory_reader(program: &Program) -> impl Fn(u64, u64) -> Option<u64> + '_ {
     move |address, size| {
         if size == 0 || size > 8 {

@@ -1,5 +1,7 @@
-//! Functions as editable objects: create (P), delete, and the Edit function
-//! form. Each edit is one project assertion with undo, applied over analysis.
+//! Creates and deletes functions and provides the Edit function form.
+//!
+//! Each edit is a single project assertion that can be undone and that applies over the
+//! analysis results.
 use crate::{panel_hub, project::knowledge};
 use gpui_kit::{
     component::{
@@ -32,7 +34,7 @@ fn document(
     document
 }
 
-/// Commits `work` (run on the worker) and reports its error as a toast.
+// Runs `work` on a background thread to commit an edit and reports any error as a toast.
 fn commit(
     image: String,
     window: &mut Window,
@@ -63,9 +65,10 @@ fn commit(
         .detach();
 }
 
-/// Create function at the cursor. Undecoded bytes are disassembled along the
-/// flow from there in the same step; the extent ends at the last reachable
-/// instruction, before the next function.
+/// Creates a function at the cursor.
+///
+/// Undecoded bytes are disassembled along the flow from the cursor in the same step. The
+/// function ends at the last reachable instruction before the next function.
 pub fn create(context: ProgramContext, source: Option<PathBuf>, window: &mut Window, cx: &mut App) {
     let program = context.program.clone();
     let start = kirin_app::program_view::cursor::item_span(&program, context.address()).start;
@@ -99,7 +102,7 @@ pub fn create(context: ProgramContext, source: Option<PathBuf>, window: &mut Win
         );
         return;
     };
-    // The surrounding function's mode, on images where functions have one.
+    // Inherit the ISA mode of the surrounding function on images where functions have one.
     let isa = program.function_at(start).and_then(|f| f.isa.clone());
     let decoded = program
         .instructions
@@ -127,7 +130,9 @@ pub fn create(context: ProgramContext, source: Option<PathBuf>, window: &mut Win
     });
 }
 
-/// Delete the function containing the cursor. Its code stays.
+/// Deletes the function containing the cursor.
+///
+/// The code of the function is kept.
 pub fn delete(context: ProgramContext, window: &mut Window, cx: &mut App) {
     let program = context.program.clone();
     let Some(start) = program.function_at(context.address()).map(|f| f.start) else {
@@ -164,14 +169,17 @@ struct EditForm {
     name: Entity<InputState>,
     end: Entity<InputState>,
     noreturn: bool,
-    /// Instruction set choice on ARM raw images: "arm" or "thumb".
+    /// Instruction set chosen on ARM raw images, either "arm" or "thumb".
     isa: Option<String>,
     arm: bool,
     busy: bool,
     error: Option<String>,
 }
 
-/// Edit function…: name, end, does-not-return and (ARM raw images) mode.
+/// Opens the Edit function form for the function at the cursor.
+///
+/// The form edits the name, the end, the does-not-return flag and, on ARM raw images, the
+/// instruction set.
 pub fn open_edit(
     context: ProgramContext,
     source: Option<PathBuf>,

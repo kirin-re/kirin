@@ -1,6 +1,8 @@
-//! The Strings window: every string the program defines, filterable and
-//! sortable, one nonmodal window per program view. Selecting a row
-//! navigates that view; the table rebuilds as analysis or knowledge change.
+//! Shows the Strings window, which lists every string the program defines.
+//!
+//! The table can be filtered and sorted. Each program view has at most one nonmodal Strings
+//! window. Selecting a row navigates that view, and the table rebuilds when analysis or
+//! knowledge changes.
 use crate::{panel_hub, panels::program::ProgramPanel, project::knowledge};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
@@ -25,6 +27,7 @@ actions!(strings_window, [CloseStrings]);
 struct Windows(BTreeMap<u64, (AnyWindowHandle, WeakEntity<Strings>)>);
 impl Global for Windows {}
 
+/// Installs the open-window state and its close key.
 pub fn init(cx: &mut App) {
     cx.set_global(Windows::default());
     cx.bind_keys([KeyBinding::new(
@@ -34,7 +37,7 @@ pub fn init(cx: &mut App) {
     )]);
 }
 
-/// Opens the Strings window of `context`'s program view, or raises it.
+/// Opens or raises the Strings window for the program view of `context`.
 pub fn open(context: ProgramContext, view: WeakEntity<ProgramPanel>, cx: &mut App) {
     let key = context.source;
     if let Some((handle, entity)) = cx.global::<Windows>().0.get(&key).cloned()
@@ -97,7 +100,7 @@ struct Rows {
     search: Vec<String>,
     visible: Vec<usize>,
     sort: Option<(usize, ColumnSort)>,
-    /// The selected string's address, kept through sorting and rebuilds.
+    /// Address of the selected string, kept through sorting and rebuilds.
     selected: Option<u64>,
     restoring_selection: bool,
 }
@@ -286,7 +289,7 @@ impl TableDelegate for Rows {
 struct Strings {
     context: ProgramContext,
     view: WeakEntity<ProgramPanel>,
-    /// What the rows were built from: program, references and knowledge revision.
+    /// Program and knowledge revision that the rows were built from.
     built: Option<(Arc<kirin_core::program::Program>, u64)>,
     closed: bool,
     query: Entity<InputState>,
@@ -380,8 +383,7 @@ impl Strings {
             .update(cx, |panel, cx| panel.navigate(address, cx));
     }
 
-    /// Follows the program view's latest program, as analysis or knowledge
-    /// change it.
+    // Follows the latest program of the program view as analysis or knowledge changes it.
     fn sync(&mut self, cx: &mut Context<Self>) {
         let current = panel_hub::hub(cx)
             .read(cx)
@@ -481,7 +483,7 @@ impl Render for Strings {
             .rounded_br(radii.bottom_right)
             .on_action(cx.listener(|_, _: &CloseStrings, window, _| window.remove_window()))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                // Down from the filter moves into the table.
+                // Down in the filter field moves focus into the table.
                 if event.keystroke.key == "down"
                     && this.query.focus_handle(cx).is_focused(window)
                     && !this.table.read(cx).delegate().visible.is_empty()

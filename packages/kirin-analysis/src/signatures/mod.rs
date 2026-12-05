@@ -1,11 +1,15 @@
-//! Library function names from signature files: the engine's FLIRT and
-//! function-ID matchers, run by the program's server (`kuna serve`'s
-//! `identify` request, a fork patch) over a listing grown from Kirin's own
-//! function starts. The engine's passes would match only the starts its
-//! discovery finds, and only with its full listing (several times an
-//! inventory); this way raw images, objects and functions background
-//! decoding finds later are matched too, and the server is the one
-//! decompiles use, so it is loaded once. `export` writes such files.
+//! Names library functions by matching signature files against a program.
+//!
+//! The engine runs its FLIRT and function-ID matchers through the `identify` request of the
+//! decompile server (a fork patch). Kirin hands the server its own function starts instead of
+//! relying on the engine discovery passes, for two reasons:
+//!
+//! - The engine passes would only match the starts that engine discovery finds, so raw
+//!   images, objects and functions found later by background decoding would be missed.
+//! - The engine passes need the full engine listing, which costs several times a function
+//!   inventory. The decompile server already has the program loaded.
+//!
+//! The `export` module writes signature files.
 pub mod export;
 use crate::{Cancellation, Kuna, Result};
 use kirin_core::{
@@ -21,8 +25,8 @@ use std::{
     time::Duration,
 };
 
-/// The listing a large program needs (dockerd's 109k functions) takes the
-/// engine tens of seconds.
+// Building the listing for a program with around 100,000 functions takes the engine tens
+// of seconds.
 const TIMEOUT: Duration = Duration::from_secs(900);
 
 #[derive(Deserialize)]
@@ -52,23 +56,29 @@ struct Report {
     reason: Option<String>,
 }
 
-/// Names by function start with what matched them, and notes on signature
-/// files that were not used.
+/// Library names found by `Kuna::identify`.
 #[derive(Default, Debug)]
 pub struct Identified {
+    /// Matches keyed by function start.
     pub names: BTreeMap<u64, LibraryMatch>,
+    /// Messages about signature files that were missing or not used.
     pub notes: Vec<String>,
 }
 
 impl Kuna {
-    /// Matches the signature files of `program`'s analysis options at its
-    /// function starts and at `created`, starts of functions the user made
-    /// that `program` (a baseline) does not hold. Every start is matched, so
-    /// a name the program already gives another function is not handed out
-    /// again; the caller applies names only to functions still carrying a
-    /// placeholder ([`apply`]). `types` selects the decompiler's server for the program
-    /// (`decompile::engine_types`). A `background` request waits for a
-    /// background engine slot.
+    /// Matches the signature files from the analysis options of `program` against its functions.
+    ///
+    /// Matching covers every function start of `program` and the starts in `created`.
+    /// `created` holds starts of functions the user made that the baseline `program` does
+    /// not contain.
+    ///
+    /// - Every start is matched, so a name the program already gives one function is not
+    ///   handed out to another function.
+    /// - A name claimed by two starts is given to neither.
+    /// - The caller applies names only to functions that still carry a placeholder, with
+    ///   [`apply`].
+    /// - `types` selects the decompile server for the program (`decompile::engine_types`).
+    /// - If `background` is true, the request waits for a background engine slot.
     pub fn identify(
         &self,
         input: &Path,
@@ -115,9 +125,10 @@ impl Kuna {
             .filter(|f| !is_placeholder(&f.name))
             .map(|f| json!({ "address": f.start, "name": f.name }))
             .collect();
-        // One request for each instruction set the decompiler loads a
-        // server for (32-bit ARM with ARM and Thumb functions); every request
-        // reads every named function for FLIRT's reference checks.
+        // The decompiler loads one server per instruction set, which matters for 32-bit ARM
+        // with both ARM and Thumb functions, so each instruction set gets its own request.
+        // Every request carries every named function because FLIRT reference checks
+        // read them.
         let mut by_isa: BTreeMap<Option<String>, Vec<u64>> = BTreeMap::new();
         for start in program
             .functions
@@ -175,10 +186,9 @@ impl Kuna {
                 }
             }
             let starts: BTreeSet<u64> = starts.into_iter().collect();
-            // FLIRT first: its names are the symbols' own (the server
-            // demangles them as the engine demangles a program's: C++, Rust,
-            // MSVC, Swift), while a function-ID database keeps the shorter
-            // ones it was built with.
+            // FLIRT names win because they are the original symbols, demangled by the server
+            // for C++, Rust, MSVC and Swift. A function-ID database keeps the shorter names
+            // it was built with.
             let mut names = answer.names;
             names.sort_by_key(|name| name.by != "flirt");
             for name in names {
@@ -202,8 +212,8 @@ impl Kuna {
                 });
             }
         }
-        // A name two starts claim names neither, as the engine withholds it,
-        // and one the program already uses is not given out again.
+        // A name claimed by two starts goes to neither, matching what the engine withholds.
+        // A name the program already uses is not given out again.
         let used: std::collections::HashSet<&str> =
             program.functions.iter().map(|f| f.name.as_str()).collect();
         identified.names = found
@@ -219,10 +229,12 @@ impl Kuna {
     }
 }
 
-/// Names `program`'s functions that still carry a placeholder from
-/// `identified`, marking them library functions, and keeps the matches at
-/// starts it holds no function at (functions the user created, which
-/// composition names from them). Returns how many matches were kept.
+/// Applies the matches in `identified` to `program` and returns how many were kept.
+///
+/// A function that still carries a placeholder name takes the matched name and becomes a
+/// library function. Every kept match is also recorded in `program.library_functions`.
+/// Matches at starts without a function are kept too. Those belong to functions the user
+/// created, and composition names them from this record.
 pub fn apply(program: &mut Program, identified: &Identified) -> usize {
     let mut applied = 0;
     for (start, matched) in &identified.names {
@@ -240,11 +252,10 @@ pub fn apply(program: &mut Program, identified: &Identified) -> usize {
     applied
 }
 
-/// The engine's (or Kirin's) name for a function nothing named.
-/// Where a name the engine gave the function at `start` came from: a name
-/// shaped like a placeholder is the program's own only when one of its
-/// symbols there reads the same (a binary renamed from another tool's
-/// output can hold `sub_401000`).
+/// Returns where a name the engine gave the function at `start` came from.
+///
+/// A name shaped like a placeholder counts as a symbol only when a symbol at `start` has
+/// the same text. A binary renamed from another tool's output can hold `sub_401000`.
 pub fn engine_name_source(
     labels: &std::collections::BTreeMap<u64, String>,
     start: u64,
@@ -258,6 +269,7 @@ pub fn engine_name_source(
     }
 }
 
+/// Returns `true` if `name` is a generated placeholder such as `sub_401000` or `FUN_00401000`.
 pub fn is_placeholder(name: &str) -> bool {
     ["sub_", "FUN_"].iter().any(|prefix| {
         name.strip_prefix(prefix)

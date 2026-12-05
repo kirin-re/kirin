@@ -1,3 +1,5 @@
+//! Dock panel that lists a program's Inventory groups and shows the selected symbol's
+//! Context details.
 mod items;
 mod layout;
 use items::Items;
@@ -22,24 +24,26 @@ use std::{
     sync::Arc,
 };
 
-/// Inventory's top-level groups, in order.
+/// Top-level Inventory groups in display order.
 const GROUPS: [(Category, &str); 4] = [
     (Category::Symbols, "Symbols"),
     (Category::Annotations, "Annotations"),
     (Category::Types, "Types"),
     (Category::Regions, "Regions"),
 ];
-/// The groups inside Symbols.
+
+/// Subgroups listed inside the Symbols group, in display order.
 const SYMBOLS: [(Category, &str); 4] = [
     (Category::Imports, "Imports"),
     (Category::Exports, "Exports"),
     (Category::Code, "Code"),
     (Category::Data, "Data"),
 ];
-/// A symbol row's icon and colour, Ghidra-style: imports and exports are
-/// marked wherever they are listed, including among Code. Colours come
-/// from the theme's base palette, whose hues stay distinct in every theme
-/// (syntax colours often coincide, such as keyword and function).
+
+/// Returns the icon and colour for a symbol row.
+///
+/// Colours come from the base palette of the theme, because its hues stay distinct in every
+/// theme. Syntax colours often coincide, such as keyword and function.
 fn symbol_icon(
     symbol: kirin_app::inventory::Symbol,
     cx: &App,
@@ -49,7 +53,7 @@ fn symbol_icon(
     let theme = cx.theme();
     match symbol {
         Symbol::Function => (I::SquareFunction, theme.blue),
-        // A function a signature named: still a function, so still blue.
+        // A function named by a signature file is still a function, so it keeps the same blue.
         Symbol::Library => (I::SquareLibrary, theme.blue),
         Symbol::Data => (I::Variable, theme.cyan),
         Symbol::String => (I::Quote, theme.green),
@@ -57,12 +61,12 @@ fn symbol_icon(
     }
 }
 
-/// One row of a group's list.
+/// Row in the list of an Inventory group.
 #[derive(Clone)]
 enum Item {
-    /// An index into the panel's rows.
+    /// Index into `CompanionPanel::rows`.
     Entry(usize),
-    /// A subgroup's header, in Symbols' list.
+    /// Header of a subgroup within the Symbols list.
     Header {
         category: Category,
         title: &'static str,
@@ -70,9 +74,11 @@ enum Item {
         closed: bool,
     },
 }
-/// Symbols' current subgroup header, pinned to the top of its list and
-/// pushed up by the next one, drawn as a decoration of the list so it
-/// follows the same scroll offset as the rows in every frame.
+
+/// Sticky header for the current subgroup of the Symbols list.
+///
+/// The header stays pinned to the top of the list until the next subgroup header pushes it up.
+/// It is drawn as a list decoration so it uses the same scroll offset as the rows in every frame.
 struct SubgroupSticky {
     items: std::rc::Rc<Items>,
     view: WeakEntity<CompanionPanel>,
@@ -123,7 +129,10 @@ impl UniformListDecoration for SubgroupSticky {
             .into_any_element()
     }
 }
-/// A subgroup's header row in Symbols' list: collapses or expands it.
+
+/// Returns the header row of a Symbols subgroup, which collapses or expands the subgroup.
+///
+/// If `sticky` is true, the row is the pinned copy drawn by `SubgroupSticky`.
 fn subgroup_row(
     view: WeakEntity<CompanionPanel>,
     item: &Item,
@@ -181,8 +190,8 @@ fn subgroup_row(
                 .on_click(move |_, _, cx| {
                     let _ = view.update(cx, |panel, cx| {
                         panel.toggle_group(category);
-                        // From the pinned copy, the header itself is scrolled
-                        // away: bring it back to the top, where it was seen.
+                        // The real header is scrolled away when the pinned copy is clicked,
+                        // so scroll it back to the top where the user saw it.
                         if sticky {
                             panel.reveal_subgroup(category);
                         }
@@ -210,18 +219,23 @@ fn subgroup_row(
         })
         .into_any_element()
 }
-/// Inventory rows and group headers.
+
+/// Height of Inventory rows and group headers, in pixels.
 const ROW_HEIGHT: f32 = 24.;
-/// Space between top-level groups.
+
+/// Space between top-level groups, in pixels.
 const GROUP_GAP: f32 = 4.;
-/// How far a subgroup's header and rows sit inside its parent's.
+
+/// Indent of subgroup headers and rows relative to their parent group, in pixels.
 const SUBGROUP_INDENT: f32 = 12.;
 
+/// Role of a companion panel.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Companion {
     Inventory,
     Context,
 }
+/// Panel listing an inventory or the context of the active program.
 pub struct CompanionPanel {
     id: u64,
     role: Companion,
@@ -229,8 +243,9 @@ pub struct CompanionPanel {
     focus: FocusHandle,
     query: Entity<InputState>,
     rows: Arc<Vec<kirin_app::inventory::Row>>,
-    /// `rows` by group, computed once per rebuild: a large program lists
-    /// hundreds of thousands, too many to scan each frame.
+    /// Indices of `rows` by group, computed once per rebuild.
+    ///
+    /// A large program lists hundreds of thousands of rows, too many to scan each frame.
     grouped: Arc<Grouped>,
     collapsed: BTreeSet<Category>,
     filtered_collapsed: BTreeSet<Category>,
@@ -240,16 +255,17 @@ pub struct CompanionPanel {
     inventory_published: Option<(String, String)>,
     loading: bool,
     references_tab: bool,
-    /// Created when the References tab is first shown.
+    /// References table, created when the References tab is first shown.
     reference_table: Option<Entity<crate::windows::references::ReferenceTable>>,
     group_scroll: BTreeMap<Category, UniformListScrollHandle>,
-    /// Groups opening (`true`) or closing, and when they started.
+    /// Animation start time for each group that is opening (`true`) or closing (`false`).
     group_motion: BTreeMap<Category, (std::time::Instant, bool)>,
-    /// The height the groups share, as last laid out.
+    /// Height shared by the groups in the most recent layout, in pixels.
     sections_height: std::rc::Rc<std::cell::Cell<f32>>,
     renaming: Option<rename::InlineRename>,
 }
 impl CompanionPanel {
+    /// Returns the tab title for this role.
     pub fn tab_label(&self) -> &'static str {
         if self.role == Companion::Inventory {
             "Inventory"
@@ -257,6 +273,7 @@ impl CompanionPanel {
             "Context"
         }
     }
+    /// Creates the panel for `role`.
     pub fn new(role: Companion, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe(&panel_hub::hub(cx), |_, _, cx| cx.notify())
             .detach();
@@ -301,6 +318,7 @@ impl CompanionPanel {
             focus: cx.focus_handle(),
         }
     }
+    /// Rebuilds a saved panel from its session state.
     pub fn restore(value: &serde_json::Value, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let role = if value["role"] == "inventory" {
             Companion::Inventory
@@ -350,7 +368,7 @@ impl CompanionPanel {
         self.group_motion
             .insert(category, (std::time::Instant::now(), opening));
     }
-    /// Open Memory regions, on the region at `edit` when given.
+    /// Opens the Memory regions window, editing the region at `edit` if given.
     fn manage_memory(&self, edit: Option<u64>, cx: &mut Context<Self>) {
         let Some(retained) = &self.state.retained else {
             return;
@@ -376,7 +394,7 @@ impl CompanionPanel {
             .and_then(|panel| panel.read(cx).source().cloned());
         crate::windows::memory::open(context, source, edit.is_some(), cx);
     }
-    /// Open the Types window, on type `select` when given.
+    /// Opens the Types window, selecting the type `select` if given.
     fn manage_types(&self, select: Option<u64>, cx: &mut Context<Self>) {
         if let Some(context) = &self.state.retained {
             let select = select
@@ -394,17 +412,17 @@ impl CompanionPanel {
     ) -> Div {
         self.group_motion
             .retain(|_, (start, _)| start.elapsed() < GROUP_MOTION);
-        // Heights come from the last measured size; the first frame guesses.
+        // Heights come from the last measured size. The first frame estimates from the window.
         let measured = self.sections_height.get();
         let available = if measured > 0. {
             measured
         } else {
             f32::from(window.viewport_size().height) - 120.
         };
-        // Symbols is one list: each subgroup's header, then its entries
-        // unless it is collapsed. Its rows share one height, so a subgroup
-        // opening or closing shows its first rows (no more than fit), the
-        // last one partly, and what follows is drawn that much higher.
+        // Symbols is a single list of subgroup headers, each followed by its entries unless it
+        // is collapsed. Its rows share one height. While a subgroup opens or closes, it shows
+        // at most a screenful of its first rows with the last row partly hidden, and every
+        // row after it is drawn higher by the hidden amount.
         let reach = (available / ROW_HEIGHT).ceil().max(0.) as usize + 1;
         let mut symbol_items = Items::new(self.grouped.clone());
         let mut shift = 0.;
@@ -434,7 +452,7 @@ impl CompanionPanel {
             shift += hidden;
         }
         let symbol_hidden = shift;
-        // One more, for the end of the list.
+        // Records the shift for the position one past the end of the list.
         symbol_items.finish(shift);
         let symbol_count = symbol_items.len();
         let mut symbol_items = Some(symbol_items);
@@ -465,7 +483,8 @@ impl CompanionPanel {
                         * ROW_HEIGHT
                         - hidden,
                     open: !closed,
-                    // Openness is how open it is; progress is toward its state.
+                    // `openness` measures how open the group is. `progress` measures movement
+                    // toward its target state.
                     progress: openness.map(|open| if closed { 1. - open } else { open }),
                 }
             })
@@ -488,7 +507,7 @@ impl CompanionPanel {
             .flex_col()
             .gap(px(GROUP_GAP))
             .overflow_hidden()
-            // Measure the space the groups share; lay out again if it changed.
+            // Measures the space the groups share and lays out again if it changed.
             .child(
                 canvas(
                     move |bounds, _, cx| {
@@ -521,7 +540,7 @@ impl CompanionPanel {
         }
         sections
     }
-    /// Scroll Symbols' list so `category`'s header is at its top.
+    /// Scrolls the Symbols list so the header of `category` is at its top.
     fn reveal_subgroup(&mut self, category: Category) {
         let mut position = 0;
         for &(child, _) in &SYMBOLS {
@@ -544,8 +563,9 @@ impl CompanionPanel {
             .get(&category)
             .map_or(&[], Vec::as_slice)
     }
-    /// Whether `category` is collapsed, and how open it is (0 to 1) while
-    /// it opens or closes.
+    /// Returns whether `category` is collapsed, and its openness while it animates.
+    ///
+    /// Openness runs from 0 (closed) to 1 (open). It is `None` when the group is not animating.
     fn group_state(&self, category: Category) -> (bool, Option<f32>) {
         let closed = self.active_collapsed().contains(&category);
         let openness = self.group_motion.get(&category).map(|(start, opening)| {
@@ -555,8 +575,9 @@ impl CompanionPanel {
         });
         (closed, openness)
     }
-    /// A group: its header, and its list when it has one, at the heights
-    /// `place` gives; content past its height is clipped.
+    /// Renders a group header and its list, if any, at the heights given by `place`.
+    ///
+    /// Content beyond the group height is clipped.
     #[allow(clippy::too_many_arguments)]
     fn group(
         &mut self,
@@ -571,9 +592,9 @@ impl CompanionPanel {
         cx: &mut Context<Self>,
     ) -> Div {
         let count = items.len();
-        // Symbols lists subgroup headers among its rows, collapsed subgroups
-        // hide theirs, and an import's stub or an export is also a function
-        // or data: its total counts each address once.
+        // The Symbols list mixes subgroup headers with entries, and collapsed subgroups hide
+        // their entries. An import stub or an export also appears as a function or data, so
+        // the Symbols total counts each address once.
         let total = if category == Category::Symbols {
             self.grouped.symbols
         } else {
@@ -590,7 +611,7 @@ impl CompanionPanel {
         if count == 0 || place.list <= 0. {
             return section;
         }
-        // Decided from the layout, not measured, so it cannot flip while
+        // The gutter is decided from the layout rather than measured, so it cannot flip while
         // the group animates.
         let gutter = place.list + 0.5 < node.demand;
         section.child(self.group_list(
@@ -799,7 +820,7 @@ impl CompanionPanel {
             .flex_shrink_0()
             .flex()
             .flex_col()
-            // Symbols' subgroups sit inside it, indented as a whole.
+            // The subgroups of Symbols are indented as a block.
             .when(category == Category::Symbols, |list| list.pl(px(SUBGROUP_INDENT)))
             .child(div().id(("inventory-scroll", section_index)).relative().flex_1().min_h_0().when(gutter, |list| list.pr_3()).overflow_hidden().child(
                 uniform_list(("inventory-section", section_index), count, move |range, _, cx| {
@@ -818,8 +839,8 @@ impl CompanionPanel {
                             .filter(|(kind, editing, ..)| *kind == row.category && *editing == address)
                         {
                             let weak = weak.clone();
-                            // Mirror the row button's box (small ghost: 24px, px_2,
-                            // inner pl_1, `sidebar_row`) so only a caret distinguishes editing.
+                            // Mirrors the box of the row button (small ghost: 24px, px_2, inner
+                            // pl_1, `sidebar_row`) so only the caret shows that a row is editing.
                             return div()
                                 .id(("inventory-rename", index))
                                 .h(px(24.))
@@ -830,8 +851,8 @@ impl CompanionPanel {
                                 .flex()
                                 .items_center()
                                 .on_mouse_down_out({
-                                    // Pressing on another row, a gap or another panel
-                                    // need not move keyboard focus, so blur alone
+                                    // Pressing another row, a gap or another panel does not
+                                    // always move keyboard focus, so relying on blur alone
                                     // would leave the editor open.
                                     let weak = weak.clone();
                                     move |_, window, cx| {
@@ -851,9 +872,9 @@ impl CompanionPanel {
                                             .p_0()
                                             .text_xs()
                                             .line_height(rems(1.))
-                                            // Measured in captures: the input's text
-                                            // element paints glyphs 1px below the row
-                                            // label at the same box and line height.
+                                            // The text element of the input paints glyphs
+                                            // 1px below the row label at the same box and
+                                            // line height, as measured in screenshots.
                                             .mt(px(-1.))
                                             .font_family(cx.theme().mono_font_family.clone())
                                             .disabled(*busy),
@@ -873,7 +894,7 @@ impl CompanionPanel {
                             .when(row.contains(selected) && !source_closed, |button| button.bg(cx.theme().selection))
                             .disabled(source_closed).w_full()
                             .child({
-                                // Types read as in the Types window: kind, name, size.
+                                // Type rows read like the Types window: kind, name, size.
                                 let (kind, trailing) = match row.detail.split_once(" · ") {
                                     Some((kind, size)) if row.category == Category::Types => {
                                         (Some(SharedString::from(kind.to_owned())), size.to_owned())
@@ -937,7 +958,7 @@ impl CompanionPanel {
                         if shift(position) <= 0. {
                             return render(position, cx);
                         }
-                        // Drawn above its slot, over the partly shown row
+                        // The row is drawn above its slot, over the partly shown row
                         // before it.
                         let background = cx.theme().background;
                         let row = |top: f32, element: AnyElement| {
@@ -945,8 +966,8 @@ impl CompanionPanel {
                         };
                         let mut slot = div().relative().w_full().h(px(ROW_HEIGHT))
                             .child(row(-shift(position), render(position, cx)));
-                        // The list draws only rows whose slots start inside it:
-                        // the next row fills the space this one leaves.
+                        // The list draws only rows whose slots start inside it, so the
+                        // last slot also draws the next row into the space left by the shift.
                         if position + 1 == end && end < count {
                             let next = render(end, cx);
                             slot = slot.child(row(ROW_HEIGHT - shift(end), next));
@@ -957,7 +978,10 @@ impl CompanionPanel {
                 .when_some(sticky, |list, sticky| list.with_decoration(sticky))
             ).vertical_scrollbar(scroll))
     }
-    /// The Details tab: what is selected, then what it is, then the program.
+    /// Renders the Details tab for `address`.
+    ///
+    /// The tab shows the selected location, then what is at that address, then annotations,
+    /// then program-wide facts.
     fn details(
         &self,
         context: &kirin_app::context::ProgramContext,
@@ -1048,8 +1072,8 @@ impl CompanionPanel {
                 cx,
             ));
         }
-        // An import's stub or slot, or an export: the function's start or the
-        // address itself.
+        // Linkage covers an import stub or slot, or an export. It is looked up at the start of
+        // the enclosing function first, then at the address itself.
         let link = program
             .function_at(address)
             .and_then(|function| kirin_app::linkage::at(program, function.start))
@@ -1057,7 +1081,7 @@ impl CompanionPanel {
         if let Some(link) = link {
             use kirin_app::inventory::Symbol;
             let (icon, color) = symbol_icon(
-                // What it is, as the Inventory shows imports and exports.
+                // Uses the icon that the Inventory shows for imports and exports.
                 if program.function_at(address).is_some() {
                     Symbol::Function
                 } else {
@@ -1086,7 +1110,7 @@ impl CompanionPanel {
                 cx,
             ));
         }
-        // What named the function here, when a signature did.
+        // Names the signature file that identified the function, if any.
         if let Some(matched) = program
             .function_at(address)
             .and_then(|function| program.library_functions.get(&function.start))
@@ -1157,7 +1181,7 @@ impl CompanionPanel {
             cx,
         ));
 
-        // What is at the address: a decoded instruction or defined data.
+        // Shows the decoded instruction or defined data at the address.
         let instruction = program
             .instructions
             .partition_point(|instruction| instruction.address <= address)
@@ -1277,7 +1301,7 @@ impl CompanionPanel {
                 ));
         }
 
-        // Annotations, edited from the section header.
+        // Annotations are edited from buttons in the section header.
         let editable = crate::project::knowledge::ready(&program.image, cx);
         let edit = |id: &'static str,
                     property: Property,
@@ -1357,7 +1381,7 @@ impl CompanionPanel {
             ));
         }
 
-        // Program-wide facts last: they do not change with the selection.
+        // Program-wide facts come last because they do not change with the selection.
         details
             .child(section_title("Program", cx))
             .child(detail(
@@ -1500,13 +1524,13 @@ impl Render for CompanionPanel {
             &hub.contexts,
             crate::workspace::workspaces::id(window),
         );
-        // The references table scrolls itself; the details view scrolls as a page.
+        // The references table scrolls itself, while the details view scrolls as a page.
         let table_tab = self.role == Companion::Context && self.references_tab;
         let mut content = div()
             .id("companion")
             .track_focus(&self.focus)
-            // A click makes this the focused panel (Ctrl+W, tab keys act on
-            // it), unless something inside, such as the filter, took focus.
+            // A click focuses this panel so Ctrl+W and the tab keys act on it. A child that
+            // already holds focus, such as the filter, keeps it.
             .on_any_mouse_down(cx.listener(|this, _, window, cx| {
                 if !this.focus.contains_focused(window, cx) {
                     window.focus(&this.focus, cx);
@@ -1591,8 +1615,8 @@ impl Render for CompanionPanel {
                     );
                     let grouped = Arc::new(Grouped::new(&rows));
                     let rows = Arc::new(rows);
-                    // Rejected results and closed panels must also release large
-                    // inventories on the retirement worker.
+                    // Results that turn out stale, and panels that close, must also release
+                    // large inventories on the retirement worker.
                     crate::retire::retire([rows.clone() as _, grouped.clone() as _]);
                     (rows, grouped)
                 });
@@ -1604,7 +1628,7 @@ impl Render for CompanionPanel {
                             cx.notify();
                             return;
                         }
-                        // The rows replaced may number hundreds of thousands:
+                        // The replaced rows may number hundreds of thousands, so they are
                         // freed off the GUI thread.
                         let replaced: [Arc<dyn std::any::Any + Send + Sync>; 2] = [
                             std::mem::replace(&mut this.grouped, grouped) as _,
@@ -1624,7 +1648,7 @@ impl Render for CompanionPanel {
                 })
                 .detach();
             }
-            // Inset 2px from the panel's edges; the rows below keep theirs.
+            // Insets the filter 2px from the panel edges. The rows below keep their own inset.
             content =
                 content.child(div().px(px(2.)).child(
                     Input::new(&self.query).small().prefix(
@@ -1719,7 +1743,7 @@ fn section_title(label: &'static str, cx: &App) -> Div {
         .child(div().flex_1().child(label))
 }
 
-/// The listing's colour for a syntax class, so details read like the listing.
+/// Returns the listing colour for a syntax class, so details read like the listing.
 fn syntax(name: &str, cx: &App) -> Hsla {
     cx.theme()
         .highlight_theme
@@ -1728,7 +1752,9 @@ fn syntax(name: &str, cx: &App) -> Hsla {
         .unwrap_or(cx.theme().foreground)
 }
 
-/// A label/value row; `value` is any element, usually monospace and coloured.
+/// Returns a row with a label and a value.
+///
+/// `value` is any element, usually monospace and coloured.
 fn detail(label: &'static str, value: impl IntoElement, cx: &App) -> Div {
     div()
         .flex()
@@ -1739,7 +1765,7 @@ fn detail(label: &'static str, value: impl IntoElement, cx: &App) -> Div {
             div()
                 .w(px(92.))
                 .flex_shrink_0()
-                // Sits on the first line of a taller value.
+                // Aligns the label with the first line of a taller value.
                 .pt(px(2.))
                 .text_xs()
                 .text_color(cx.theme().muted_foreground)
@@ -1756,7 +1782,9 @@ fn mono(text: impl Into<SharedString>, color: Hsla, cx: &App) -> Div {
         .child(text.into())
 }
 
-/// A type row's menu; `id` is the row's type identity.
+/// Builds the context menu for a type row.
+///
+/// `id` is the type identity of the row.
 fn types_menu(
     menu: PopupMenu,
     view: WeakEntity<CompanionPanel>,
@@ -1790,11 +1818,12 @@ fn types_menu(
     menu
 }
 
-/// Inventory rows by group, and the number of distinct symbol addresses.
+/// Inventory row indices by group, with the number of distinct symbol addresses.
 #[derive(Default)]
 struct Grouped {
     entries: std::collections::BTreeMap<Category, Vec<usize>>,
     symbols: usize,
+    /// First entry of each group except Types, as (category, row index, address, is function).
     first: Vec<(Category, usize, u64, bool)>,
 }
 impl Grouped {
@@ -1837,6 +1866,9 @@ impl Grouped {
             first,
         }
     }
+    /// Returns the address of the first entry in a visible group, and whether it is a function.
+    ///
+    /// Collapsing Symbols also hides its subgroups.
     fn first_navigation(&self, collapsed: &BTreeSet<Category>) -> Option<(u64, bool)> {
         self.first
             .iter()

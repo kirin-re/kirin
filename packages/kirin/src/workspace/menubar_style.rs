@@ -1,5 +1,6 @@
-//! The in-window menubar (Linux and Windows): its sizing and styling, and
-//! collapsing it into one button when the title bar has no room for it.
+//! Sizes and styles the in-window menubar used on Linux and Windows.
+//!
+//! When the title bar has no room for the menus, they collapse into a single button.
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     component::{
@@ -11,9 +12,13 @@ use gpui_kit::{
 };
 use std::{cell::Cell, rc::Rc};
 
-/// Whether the menus fit beside the wordmark, from the last frame's layout:
-/// the menus' own width (measured from a hidden copy, so it is known while
-/// collapsed too) and the room the title bar leaves them.
+/// Measurements that decide whether the menus fit beside the wordmark.
+///
+/// Both widths come from the layout of the previous frame:
+///
+/// - `natural` is the width of the menus, measured from a hidden copy so it is known while
+///   collapsed too.
+/// - `available` is the room that the title bar leaves for them.
 #[derive(Default)]
 pub struct Fit {
     natural: Cell<f32>,
@@ -24,17 +29,17 @@ pub struct Fit {
 impl Fit {
     fn decide(&self) -> bool {
         let (natural, available) = (self.natural.get(), self.available.get());
-        // Nothing measured yet: show the bar.
+        // Shows the bar until both widths have been measured.
         natural > 0. && available > 0. && natural > available
     }
 }
 
 impl Fit {
-    /// Whether the menus collapse into [`overflow`] this frame. Collapsing
-    /// moves that button to the start of the title bar, so the menus have
-    /// a little less room while collapsed: a window has to grow past the
-    /// point where they collapsed to show them again, never flickering
-    /// between the two.
+    /// Returns `true` if the menus collapse into [`overflow`] this frame.
+    ///
+    /// Collapsing puts that button at the start of the title bar, which leaves the menus a
+    /// little less room. A window therefore has to grow past the width where the menus
+    /// collapsed before they show again, so the bar never flickers between the two states.
     pub fn collapsed(&self) -> bool {
         let collapsed = self.decide();
         self.collapsed.set(collapsed);
@@ -42,13 +47,14 @@ impl Fit {
     }
 }
 
-/// The button holding every menu, for a title bar too narrow for them. Put
-/// it first: from there, a submenu has room beside its menu even in the
-/// narrowest window.
+/// Creates a single button holding every menu, for a title bar too narrow for the menubar.
+///
+/// Place it first in the title bar. From there, a submenu has room beside its menu even
+/// in the narrowest window.
 pub fn overflow(menus: &[OwnedMenu]) -> impl IntoElement {
     let menus: Rc<[OwnedMenu]> = menus.into();
-    // In the menubar's key context, so the menus show their keys, and at
-    // its size.
+    // Uses the key context and text scale of the menubar, so the menus show their keys and
+    // match its size.
     div()
         .key_context(crate::keybindings::MENU_CONTEXT)
         .flex_shrink_0()
@@ -76,8 +82,10 @@ pub fn overflow(menus: &[OwnedMenu]) -> impl IntoElement {
         })
 }
 
-/// The menubar's place in the title bar: the menubar unless `collapsed`,
-/// and always the measurements that decide it.
+/// Renders the menubar slot of the title bar.
+///
+/// The slot holds the menubar unless `collapsed`, and always holds the measurements that
+/// decide whether it collapses.
 pub fn render(
     menu_bar: Entity<AppMenuBar>,
     menus: &[OwnedMenu],
@@ -95,8 +103,8 @@ pub fn render(
         .left_0()
         .size_full()
     };
-    // Command keys are bound in this context too, so the menus show them
-    // wherever focus is (`keybindings::MENU_CONTEXT`).
+    // Command keys are also bound in this context, so the menus show them wherever focus is.
+    // See `keybindings::MENU_CONTEXT`.
     div()
         .key_context(crate::keybindings::MENU_CONTEXT)
         .size_full()
@@ -113,9 +121,10 @@ pub fn render(
         })
 }
 
-/// A copy of the menubar's titles, laid out as `AppMenuBar` lays them out
-/// but clipped away, whose width is the bar's. Once both widths are known,
-/// a change of mind draws again.
+/// Renders a hidden copy of the menu titles that measures the natural menubar width.
+///
+/// The titles are laid out like `AppMenuBar` lays them out, but clipped away. When the
+/// measurement changes the collapse decision, the window redraws on the next frame.
 fn measure(menus: &[OwnedMenu], fit: &Rc<Fit>) -> impl IntoElement {
     let fit = fit.clone();
     div()
@@ -158,7 +167,7 @@ fn measure(menus: &[OwnedMenu], fit: &Rc<Fit>) -> impl IntoElement {
         )
 }
 
-/// `items` as popup menu items: what `AppMenuBar` shows, in one menu.
+/// Adds `items` to `popup`, matching what `AppMenuBar` shows for a menu.
 fn with_items(
     mut popup: PopupMenu,
     items: &[OwnedMenuItem],
@@ -192,9 +201,11 @@ fn with_items(
     popup
 }
 
-// AppMenuBar's Small buttons use 0.875rem text and expose no style override.
-// Scope their rem units locally: the normal 14px labels become 13px, while
-// panel typography and the rest of the application's scale remain independent.
+/// Element that scales its child to 13/14 of the window rem size.
+///
+/// The small buttons of `AppMenuBar` use 0.875rem text and expose no style override.
+/// Scaling rem locally turns their 14 px labels into 13 px labels, while panel typography
+/// and the rest of the application keep their own scale.
 struct MenuScale {
     child: AnyElement,
 }

@@ -1,21 +1,25 @@
-//! Wire protocol types for Kuna CLI and server JSON responses.
+//! Defines the JSON types that Kuna prints from its CLI commands and servers.
 use crate::{Error, Result};
 use serde::Deserialize;
+
+/// Output of `kuna functions --json`.
 #[derive(Clone, Deserialize)]
 pub struct Inventory {
     pub error: Option<String>,
     pub functions: Vec<Function>,
 }
+/// A function in the engine's inventory.
 #[derive(Clone, Deserialize)]
 pub struct Function {
     pub name: String,
     pub address: u64,
     pub size: u64,
-    /// A relocatable object's section and offset; absent for an external.
+    /// Section and offset in a relocatable object, or `None` for an external.
     #[serde(default)]
     pub object_location: Option<crate::load::relocatable::ObjectLocation>,
 }
-/// `kuna read --json`: a contiguous span of bytes.
+
+/// Output of `kuna read --json`, a contiguous span of bytes.
 #[derive(Clone, Deserialize)]
 pub struct Read {
     pub start: u64,
@@ -23,6 +27,8 @@ pub struct Read {
     #[serde(default)]
     pub truncated: bool,
 }
+
+/// Output of `kuna raw-pcode --json`.
 #[derive(Clone, Deserialize)]
 pub struct Disassembly {
     pub error: Option<DecodeError>,
@@ -30,16 +36,19 @@ pub struct Disassembly {
     pub instructions: Vec<Instruction>,
     pub truncated: bool,
     pub notes: Vec<String>,
-    /// With `--past-undecodable`: the units that did not lift, which the
-    /// walk went on past.
+    /// Units that did not lift and that the walk continued past.
+    ///
+    /// Only filled with `--past-undecodable`.
     #[serde(default)]
     pub skipped: Vec<DecodeError>,
 }
-/// `kuna disassemble --json`: instructions without p-code.
+
+/// Output of `kuna disassemble --json`, instructions without p-code.
 #[derive(Clone, Deserialize)]
 pub struct PlainListing {
     pub instructions: Vec<PlainInstruction>,
 }
+/// An instruction from the engine without p-code.
 #[derive(Clone, Deserialize)]
 pub struct PlainInstruction {
     pub address: u64,
@@ -47,11 +56,13 @@ pub struct PlainInstruction {
     pub mnemonic: String,
     pub operands: String,
 }
+/// A unit that the engine could not decode.
 #[derive(Clone, Deserialize)]
 pub struct DecodeError {
     pub address: u64,
     pub message: String,
 }
+/// A decoded instruction with its p-code operations.
 #[derive(Clone, Deserialize)]
 pub struct Instruction {
     pub address: u64,
@@ -61,6 +72,8 @@ pub struct Instruction {
     pub operands: String,
     pub ops: Vec<Op>,
 }
+
+/// Parses a hex byte string from engine output, ignoring whitespace.
 pub fn hex_bytes(hex: &str) -> Result<Vec<u8>> {
     let hex: String = hex.chars().filter(|c| !c.is_ascii_whitespace()).collect();
     if !hex.len().is_multiple_of(2) || !hex.is_ascii() {
@@ -75,13 +88,15 @@ pub fn hex_bytes(hex: &str) -> Result<Vec<u8>> {
         .collect()
 }
 
-/// A p-code opcode or address space name. A listing holds a few dozen
-/// distinct ones over millions of ops, so each is read once per thread and
-/// shared: reading a window allocates less, and a window kept to answer
-/// later resumes (`--past-undecodable`) holds far less.
+/// Interned p-code opcode or address space name.
+///
+/// A listing holds a few dozen distinct names over millions of ops, so each name is
+/// allocated once per thread and shared. Reading a window allocates less, and a window kept
+/// for later resumes (`--past-undecodable`) holds far less memory.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct Name(std::sync::Arc<str>);
 impl Name {
+    /// Returns the name as a string slice.
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -135,12 +150,14 @@ impl<'de> Deserialize<'de> for Name {
     }
 }
 
+/// One p-code operation.
 #[derive(Clone, Deserialize)]
 pub struct Op {
     pub opcode: Name,
     pub output: Option<Varnode>,
     pub inputs: Vec<Varnode>,
 }
+/// One input or output of a p-code operation.
 #[derive(Clone, Deserialize)]
 pub struct Varnode {
     pub space: Name,
@@ -149,7 +166,10 @@ pub struct Varnode {
     pub size: u64,
 }
 impl Instruction {
-    /// Explicit RAM varnodes are memory accesses. Constants are not assumed to be pointers.
+    /// Returns the memory references of the instruction.
+    ///
+    /// Explicit RAM varnodes are memory accesses. Constants are not assumed to be pointers,
+    /// except the address an x86 `LEA` forms. Control-flow targets are not references.
     pub fn memory_references(
         &self,
         architecture: &str,
@@ -171,7 +191,7 @@ impl Instruction {
             }
         };
         for op in &self.ops {
-            // x86 LEA forms an address. Use the lifted constant, not the display
+            // x86 `LEA` forms an address. The lifted constant is used, not the display
             // operand or a scalar immediate from an unrelated instruction.
             if matches!(architecture, "X86_64" | "I386")
                 && self.mnemonic.eq_ignore_ascii_case("lea")
@@ -201,10 +221,11 @@ impl Instruction {
         references
     }
 
-    /// Constant inputs that may be absolute addresses, as when an image without
-    /// position-independent code loads a string's address as an immediate or
-    /// indexes a table at a constant base. Excludes p-code-relative branch
-    /// targets and the return address a call pushes.
+    /// Returns constant inputs that may be absolute addresses, sorted and deduplicated.
+    ///
+    /// Code without position independence can load a string address as an immediate or
+    /// index a table at a constant base. Branch and call targets are excluded, and so is
+    /// the return address a call pushes.
     pub fn constant_addresses(&self) -> Vec<u64> {
         let next = self.address.saturating_add(self.size);
         let mut constants: Vec<u64> = self
@@ -224,16 +245,17 @@ impl Instruction {
         constants
     }
 
-    /// Loads and stores at a constant plus a computed offset, as `[table + i*4]`:
-    /// `(constant, write, access size)`. The same shape is a field access off a
-    /// base register, so callers must check the constant is a mapped address.
+    /// Returns loads and stores at a constant plus a computed offset, such as `[table + i*4]`.
+    ///
+    /// Each entry is `(constant, is_write, access_size)`. A field access off a base register
+    /// has the same shape, so callers must check that the constant is a mapped address.
     pub fn indexed_accesses(&self) -> Vec<(u64, bool, u64)> {
         let mut sums = std::collections::BTreeMap::new();
         let mut accesses = Vec::new();
         for op in &self.ops {
             match (op.opcode.as_str(), op.inputs.as_slice(), &op.output) {
                 ("INT_ADD", [a, b], Some(out)) if out.space == "unique" => {
-                    // A constant plus a computed offset, or such a sum plus more
+                    // Tracks a constant plus a computed offset, or such a sum plus more
                     // computed offset, as in `[base + i + i*1]`.
                     let carried = |v: &Varnode| {
                         (v.space == "unique")
@@ -273,14 +295,14 @@ impl Instruction {
         accesses
     }
 
+    /// Returns how control leaves the instruction, judged from its p-code.
     pub fn flow(&self) -> crate::decode::flow::Flow {
         use crate::decode::flow::Flow;
-        // A p-code-local branch skips part of the instruction: a predicated
-        // body (ARM condition codes, Thumb IT blocks) or a repeat loop. Either
-        // way the instruction can continue to the next one, so a return or
-        // branch in its body is conditional, never an unconditional edge.
-        // Lifters spell the skip either way: a p-code-relative branch, or a
-        // branch to the address after this instruction.
+        // A p-code-local branch skips part of the instruction. That is either a predicated
+        // body, such as ARM condition codes or Thumb IT blocks, or a repeat loop. Either way
+        // the instruction can continue to the next one, so a return or branch in its body is
+        // conditional and never an unconditional edge. Lifters spell the skip as a
+        // p-code-relative branch or as a branch to the address after this instruction.
         let next = self.address.saturating_add(self.size);
         let local = self.ops.iter().any(|op| {
             matches!(op.opcode.as_str(), "BRANCH" | "CBRANCH")
@@ -325,10 +347,12 @@ impl Instruction {
     }
 }
 
+/// Output of `kuna strings --json`.
 #[derive(Clone, Deserialize)]
 pub struct Strings {
     pub strings: Vec<StringEntry>,
 }
+/// A string in the engine's string inventory.
 #[derive(Clone, Deserialize)]
 pub struct StringEntry {
     pub address: u64,

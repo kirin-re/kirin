@@ -1,8 +1,8 @@
-//! Applies user code/data classifications on top of an automatic-analysis snapshot.
+//! Applies user code and data classifications on top of an automatic-analysis snapshot.
 //!
-//! Runs on a worker thread (classifying code ranges may invoke Kuna). Keep the
-//! composed result separate from the automatic baseline so undo can restore
-//! the original analysis.
+//! Classification runs on a worker thread because classifying code ranges may invoke
+//! Kuna. The composed result stays separate from the automatic baseline, so undo can
+//! restore the original analysis.
 use crate::knowledge::{Classification, Knowledge};
 use kirin_core::{
     data::DataType,
@@ -12,6 +12,7 @@ use std::{ops::Range, path::Path};
 mod publication;
 pub use publication::Prepared;
 
+/// Checks that the engine can decode `range` before a classification uses it.
 pub fn validate_decode(source: &Path, program: &Program, range: Range<u64>) -> Result<(), String> {
     kirin_analysis::Kuna::discover()
         .decode_range(
@@ -23,8 +24,11 @@ pub fn validate_decode(source: &Path, program: &Program, range: Range<u64>) -> R
         .map(|_| ())
         .map_err(|e| e.to_string())
 }
-/// The integer type "define data" gives the item at `address` next: u8,
-/// u16, u32, u64 and around (`forward`) or back. Anything else starts the cycle.
+
+/// Returns the integer type that "define data" gives the item at `address` next.
+///
+/// The cycle is u8, u16, u32 and u64, moving forward or back. Any other current type
+/// starts the cycle.
 pub fn cycled_integer(program: &Program, address: u64, forward: bool) -> DataType {
     use kirin_core::data::Scalar;
     const SIZES: [u8; 4] = [1, 2, 4, 8];
@@ -45,9 +49,10 @@ pub fn cycled_integer(program: &Program, address: u64, forward: bool) -> DataTyp
     DataType::Scalar(Scalar::Unsigned(SIZES[next]))
 }
 
-/// A type for "define array" at `address`: the element is the item there
-/// (an integer, or u8 for unclassified bytes), the count fills `length` bytes
-/// or else runs to the next item, region end or 4 KiB.
+/// Returns a type for "define array" at `address`.
+///
+/// The element is the item there, an integer or u8 for unclassified bytes. The count
+/// fills `length` bytes or else runs to the next item, region end or 4 KiB.
 pub fn suggested_array(program: &Program, address: u64, length: Option<u64>) -> String {
     use kirin_core::data::Scalar;
     let element = program
@@ -76,8 +81,10 @@ pub fn suggested_array(program: &Program, address: u64, length: Option<u64>) -> 
     format!("{element}[{}]", (length / size).max(1))
 }
 
-/// The code reachable from `start` (see `Kuna::reachable_code`), to be
-/// classified as code when a user disassembles at a cursor.
+/// Returns the code reachable from `start`, for classification as code when a user
+/// disassembles at a cursor.
+///
+/// See `Kuna::reachable_code`.
 pub fn reachable_code(
     source: &Path,
     program: &Program,
@@ -94,18 +101,22 @@ pub fn reachable_code(
         )
         .map_err(|e| e.to_string())
 }
+/// Checks that `range` can be marked undefined.
 pub fn validate_undefine(program: &Program, range: Range<u64>) -> Result<(), String> {
     validate_clear(program, &range)
 }
 
+/// Request that composes a classified view from a program and its knowledge.
 #[derive(Clone, Default)]
 pub struct ClassificationRequest {
     cancellation: kirin_analysis::Cancellation,
 }
 impl ClassificationRequest {
+    /// Cancels the request.
     pub fn cancel(&self) {
         self.cancellation.cancel();
     }
+    /// Runs the request against `baseline` and returns the composed program and warnings.
     pub fn run(
         &self,
         source: Option<&Path>,
@@ -208,7 +219,9 @@ fn compose(
     Ok((program, notes))
 }
 
-/// Tile `bytes` with items of one type. A trailing partial item stays undefined.
+/// Tiles `bytes` with items of one type.
+///
+/// A trailing partial item stays undefined.
 fn define(program: &mut Program, start: u64, bytes: &[u8], kind: DataType) {
     let layout = program.layout;
     let unit = kind.unit(layout, &program.types);
@@ -253,8 +266,10 @@ fn define(program: &mut Program, start: u64, bytes: &[u8], kind: DataType) {
     }
 }
 
-/// Range a new item of this type would occupy at `address`. Strings extend
-/// through their terminator; without one nearby the caller must select a range.
+/// Returns the range that a new item of this type would occupy at `address`.
+///
+/// Strings extend through their terminator. Without one nearby, the caller must select a
+/// range.
 pub fn item_range(program: &Program, address: u64, kind: DataType) -> Result<Range<u64>, String> {
     let end = match kind {
         DataType::String(encoding) => {
@@ -839,8 +854,8 @@ mod tests {
         assert_eq!(serde_json::to_value(&baseline).unwrap(), before);
     }
 
-    /// `.rodata` fully backed: a string, a pointer to `0x1009`, four u32
-    /// values and a UTF-16 string, followed by zero fill.
+    /// Returns a fixture whose `.rodata` is fully backed: a string, a pointer to `0x1009`,
+    /// four u32 values and a UTF-16 string, followed by zero fill.
     fn typed() -> (Program, Knowledge, Database) {
         let (mut program, knowledge, database) = fixture();
         let mut rodata = b"Hello, Kirin!\0\0\0".to_vec();

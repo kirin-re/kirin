@@ -1,10 +1,13 @@
-//! The linear listing's sticky section heading (a function's, or an
-//! unclassified run's), which behaves like CSS `position: sticky` inside the
-//! section's rows.
+//! Sticky section heading of the linear listing.
+//!
+//! The heading of a function or unclassified run behaves like CSS `position: sticky`
+//! inside the rows of its section.
 use kirin_core::program::{Listing, Program};
 
-/// The section (function, else headed unclassified run) containing
-/// `address`: its heading row and end address.
+/// Returns the heading row and end address of the section containing `address`.
+///
+/// The section is the function containing `address`, or otherwise the headed
+/// unclassified run containing it.
 pub fn section(program: &Program, listing: &Listing, address: u64) -> Option<(u64, u64)> {
     match program.function_at(address) {
         Some(function) => Some((listing.row_for_address(function.start)?, function.end)),
@@ -14,20 +17,24 @@ pub fn section(program: &Program, listing: &Listing, address: u64) -> Option<(u6
     }
 }
 
-/// The heading row to pin while `top` is the first visible row, and the row
-/// where its section ends (the heading is pushed up by that row). Returns
-/// `None` when `top` belongs to no section or is above its heading.
+/// Returns the heading row to pin while `top` is the first visible row.
+///
+/// Also returns the first row after the section, which pushes the heading up as it
+/// scrolls in.
+///
+/// # Returns
+///
+/// Returns `None` if `top` belongs to no section or is above its heading.
 pub fn heading(program: &Program, listing: &Listing, top: u64) -> Option<(u64, u64)> {
     let address = listing.row(top)?.address();
     let (heading, section_end) = section(program, listing, address)?;
     if heading > top {
         return None;
     }
-    // The first row starting at or after the section's end. A row that
-    // straddles the end still belongs to the section.
-    // An end in an unmapped gap has no row_for_address. Search by address
-    // instead of walking back from the bottom of a potentially enormous list.
-    // This also includes the next section's headings at the boundary.
+    // Binary-search the first row starting at or after the section end. A row that
+    // straddles the end still belongs to the section, and headings of the next section
+    // at the boundary come after it. An end inside an unmapped gap has no
+    // `row_for_address`, and walking from the bottom of a huge listing would be too slow.
     let mut end = listing.len();
     let mut first = heading + 1;
     while first < end {
@@ -41,8 +48,10 @@ pub fn heading(program: &Program, listing: &Listing, top: u64) -> Option<(u64, u
     (top < end).then_some((heading, end.max(heading + 1)))
 }
 
-/// Preserve a saved top row, except when the final row would be wholly
-/// covered by its sticky heading with no content beneath it.
+/// Returns the top row to restore from a saved `row`.
+///
+/// Keeps `row`, except when it is the final row and its sticky heading would cover it
+/// completely. The row above is used then.
 pub fn restored_top(program: &Program, listing: &Listing, row: u64) -> u64 {
     let covered_last = row.checked_add(1) == Some(listing.len())
         && heading(program, listing, row).is_some_and(|(heading, _)| heading < row);
@@ -147,7 +156,7 @@ mod tests {
             bytes: bytes.into(),
         }];
         let listing = program.listing().unwrap();
-        // Row 0 is the region's heading, row 1 the run's, rows 2..=9 its lines.
+        // Row 0 is the region heading, row 1 the run heading, and rows 2..=9 the run lines.
         assert!(matches!(
             listing.row(1),
             Some(kirin_core::program::Row::Gap { .. })

@@ -1,19 +1,30 @@
-//! Headless application layer shared across windows and UI frontends.
+//! Headless application layer shared by all windows of the desktop frontend.
 //!
-//! Owns navigation, panel bindings, commands, project/knowledge editing,
-//! decompiler interaction, and workspace persistence, keeping GUI toolkit
-//! details and Kuna engine internals out of the public API.
+//! The crate owns navigation, panel bindings, commands, project and knowledge editing,
+//! decompiler interaction and workspace persistence. GUI toolkit details and Kuna
+//! engine internals stay out of its public API.
 //!
-//! At the top level: what the application itself keeps (`commands`,
-//! `keybindings`, `preferences`, `session`, `recent`, `diagnostics`), which
-//! view each panel follows (`navigation`, `context`, `identity`), what an
-//! address is called and refers to (`symbols`, `references`, `linkage`,
-//! `search`, `goto`) and the rows of other panels and windows (`inventory`,
-//! `strings`, `reference_listing`). Each folder holds one subject:
-//! `analysis` (derived facts: opening, background decoding, data
-//! inference), `project`, `knowledge` and `types` (the user's facts),
-//! `classification` (the user's classifications over the analysis),
-//! `program_view` (the listing and the graph), `decompile` and `memory`.
+//! # Top-level modules
+//!
+//! - Application state: `commands`, `keybindings`, `preferences`, `session`, `recent`,
+//!   `diagnostics`.
+//! - Panel tracking: `navigation`, `context` and `identity` decide which view each
+//!   panel follows.
+//! - Addresses: `symbols`, `references`, `linkage`, `search` and `goto` name addresses
+//!   and resolve what they refer to.
+//! - Table rows: `inventory`, `strings` and `reference_listing` build rows for panels
+//!   and windows.
+//! - Tests: `scratch` creates unique temporary file names.
+//!
+//! # Module folders
+//!
+//! - `analysis`: derived facts, such as opening programs, background decoding and data
+//!   inference.
+//! - `project`, `knowledge` and `types`: the facts the user records.
+//! - `classification`: user classifications layered over the analysis.
+//! - `program_view`: the linear listing and the graph.
+//! - `decompile`: decompiler requests and the edits made from decompiler output.
+//! - `memory`: the memory map, including region edits and the memory overview.
 pub mod analysis;
 pub mod classification;
 pub mod commands;
@@ -40,5 +51,6 @@ pub mod session;
 pub mod strings;
 pub mod symbols;
 pub mod types;
-/// Where Kirin keeps its files.
+
+/// Folders where Kirin keeps its files.
 pub use kirin_analysis::paths;

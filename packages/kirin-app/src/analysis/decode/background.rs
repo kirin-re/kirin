@@ -1,5 +1,7 @@
-//! Background analysis worker that runs incremental decoding and commits
-//! updated program snapshots against the original baseline.
+//! Background analysis worker that decodes a program incrementally in batches.
+//!
+//! Each batch starts from the published baseline, decodes queued functions, runs the
+//! whole-program passes, and returns a new `ProgramView` for the caller to publish.
 use super::automatic_target;
 use crate::{knowledge::ClassifiedRange, program_view::ProgramView};
 use kirin_core::program::Program;
@@ -14,10 +16,11 @@ struct Queue {
     initialized: bool,
     excluded: BTreeSet<u64>,
     ranges: Vec<ClassifiedRange>,
-    /// Paused because analysis reached its memory allowance.
+    /// If true, analysis is paused because it reached its memory allowance.
     budget_pause: bool,
-    /// Memory when the user last resumed past the allowance: analysis
-    /// goes on from there by another step.
+    /// Memory use when the user last resumed past the allowance.
+    ///
+    /// Analysis continues from this point for one more step before it pauses again.
     resumed: Option<kirin_analysis::Memory>,
     pending: BTreeSet<u64>,
     attempted: BTreeSet<u64>,
@@ -26,21 +29,25 @@ struct Queue {
     total: usize,
     failed: BTreeSet<u64>,
     in_flight: BTreeSet<u64>,
-    /// Code pointers already given to discovery, so each is tried once.
+    /// Code pointers already passed to function discovery, so each is tried only once.
     seeded: BTreeSet<u64>,
-    /// Starts of raw-image gaps a job already crawled, so each is read once.
+    /// Starts of raw-image gaps that a job already crawled, so each gap is read only once.
+    ///
     /// A crawl that stops partway leaves a gap with a new start.
     crawled: BTreeSet<u64>,
-    /// Decoded functions queued again so a crawl goes on past them.
+    /// Decoded functions queued again so that a crawl continues past their end.
     recrawl: BTreeSet<u64>,
-    /// The project has seeds the baseline has not grown from yet.
+    /// If true, the project has seeds that the baseline has not grown from yet.
     unseeded: bool,
-    /// Created functions wait for signature matching.
+    /// If true, user-created functions are waiting for signature matching.
     unmatched: bool,
     paused: bool,
     stopped: bool,
 }
-/// Built off-lock: checking coverage can walk millions of instructions.
+
+/// Initial job queue, built without holding the queue lock.
+///
+/// Checking coverage can walk millions of instructions.
 struct InitialQueue {
     all: BTreeSet<u64>,
     eligible: BTreeSet<u64>,
@@ -75,48 +82,78 @@ impl InitialQueue {
     }
 }
 
+/// Handle to a background decoding session.
+///
+/// Clones share the job queue, the decode session, and the cancellation token.
 #[derive(Clone, Default)]
 pub struct BackgroundAnalysis {
     queue: Arc<Mutex<Queue>>,
     session: Arc<Mutex<Option<kirin_analysis::DecodeSession>>>,
     cancel: kirin_analysis::Cancellation,
-    /// When data inference last ran and how long it took: it rescans every
-    /// instruction reference, so how often it runs is bounded.
+    /// Start time and duration of the last data inference run.
+    ///
+    /// Inference rescans every instruction reference, so its frequency is bounded by its cost.
     inferred: Arc<Mutex<Option<(Instant, Duration)>>>,
-    /// The last batch's work besides decoding: cloning the program, the
-    /// whole-program passes and the snapshot. Batches decode for longer
-    /// when it is large.
+    /// Time the last batch spent outside decoding.
+    ///
+    /// This covers cloning the program, the whole-program passes, and building the snapshot.
+    /// Batches decode for longer when this overhead is large.
     overhead: Arc<Mutex<Duration>>,
 }
+
+/// Progress counters of background decoding, shown in the status bar.
 #[derive(Clone, Copy, Default)]
 pub struct Progress {
+    /// Number of queued addresses that were attempted and are no longer in flight.
     pub completed: usize,
+    /// Number of addresses queued since the session started.
     pub total: usize,
     pub failed: usize,
     pub paused: bool,
+    /// If true, the pause came from reaching the memory allowance.
     pub budget_paused: bool,
+    /// If true, the caller stopped analysis after an error.
+    ///
+    /// Retrying a function or adding seeds or created functions clears it.
     pub stopped: bool,
 }
+
+/// Result of a single decoding batch, ready for the caller to publish.
 pub struct Batch {
     pub view: ProgramView,
+    /// Diagnostics to show the user.
     pub notes: Vec<String>,
+    /// Addresses this batch finished, which `BackgroundAnalysis::reject` requeues.
     pub attempted: Vec<u64>,
+    /// If true, the batch changed the program relative to the baseline.
     pub changed: bool,
+    /// Seconds spent building `view`.
     pub snapshot_seconds: f64,
 }
 impl BackgroundAnalysis {
+    /// Returns `true` if `other` is a clone of this handle and shares its queue.
     pub fn same_session(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.queue, &other.queue)
     }
+    /// Cancels the session, including engine work in progress.
     pub fn cancel(&self) {
         self.cancel.cancel();
     }
+    /// Returns `true` if the session was cancelled.
     pub fn is_cancelled(&self) -> bool {
         self.cancel.is_cancelled()
     }
+    /// Sets the job to run next, usually the function the user is viewing.
+    ///
+    /// After eight consecutive priority jobs, the next job comes from queue order instead,
+    /// so the rest of the queue keeps moving.
     pub fn prioritize(&self, address: Option<u64>) {
         self.queue.lock().unwrap().priority = address;
     }
+    /// Pauses or resumes analysis.
+    ///
+    /// Resuming from a memory-allowance pause records the current memory use, so
+    /// analysis continues for one more step past the allowance.
     pub fn toggle_pause(&self) {
         let mut q = self.queue.lock().unwrap();
         if q.budget_pause {
@@ -125,6 +162,7 @@ impl BackgroundAnalysis {
         }
         q.paused = !q.paused;
     }
+    /// Returns the current progress counters.
     pub fn progress(&self) -> Progress {
         let q = self.queue.lock().unwrap();
         Progress {
@@ -136,13 +174,14 @@ impl BackgroundAnalysis {
             stopped: q.stopped,
         }
     }
-    /// Whether background decoding has tried `function` and is not trying it
-    /// now (the context menu's Retry function decoding).
+    /// Returns `true` if background decoding has tried `function` and is not decoding it now.
+    ///
+    /// The context menu uses this to offer Retry function decoding.
     pub fn attempted(&self, function: u64) -> bool {
         let q = self.queue.lock().unwrap();
         q.attempted.contains(&function) && !q.in_flight.contains(&function)
     }
-    /// Decodes `function` again, first.
+    /// Queues `function` for decoding again and makes it the next job.
     pub fn retry(&self, function: u64) {
         let mut q = self.queue.lock().unwrap();
         q.attempted.remove(&function);
@@ -151,6 +190,9 @@ impl BackgroundAnalysis {
         q.priority = Some(function);
         q.stopped = false;
     }
+    /// Requeues every address that a discarded `batch` attempted.
+    ///
+    /// The caller rejects a batch whose baseline or knowledge changed while it ran.
     pub fn reject(&self, batch: &Batch) {
         let mut q = self.queue.lock().unwrap();
         for function in &batch.attempted {
@@ -160,6 +202,10 @@ impl BackgroundAnalysis {
             q.pending.insert(*function);
         }
     }
+    /// Updates the classified ranges that exclude addresses from automatic decoding.
+    ///
+    /// When `ranges` differ from the current ones, every excluded address is queued again
+    /// so the next batch rechecks it.
     pub fn reconcile_assertions(&self, ranges: &[ClassifiedRange]) {
         let mut q = self.queue.lock().unwrap();
         if q.ranges != ranges {
@@ -171,8 +217,9 @@ impl BackgroundAnalysis {
             q.ranges = ranges.to_vec();
         }
     }
-    /// Notes whether the project has seeds the baseline lacks, which wakes
-    /// an idle analysis to grow from them.
+    /// Records whether the project has seeds that the baseline lacks.
+    ///
+    /// New seeds wake an idle analysis so that it grows the program from them.
     pub fn reconcile_seeds(&self, unseeded: bool) {
         let mut q = self.queue.lock().unwrap();
         if unseeded && !q.unseeded {
@@ -180,9 +227,10 @@ impl BackgroundAnalysis {
         }
         q.unseeded = unseeded;
     }
-    /// Notes whether functions the user created were not yet matched
-    /// against the signature files (`open::identification_owed`), which
-    /// wakes an idle analysis to match them.
+    /// Records whether user-created functions still need signature matching.
+    ///
+    /// See `open::identification_owed`.
+    /// Unmatched functions wake an idle analysis so that it matches them.
     pub fn reconcile_unmatched(&self, unmatched: bool) {
         let mut q = self.queue.lock().unwrap();
         if unmatched && !q.unmatched {
@@ -190,7 +238,7 @@ impl BackgroundAnalysis {
         }
         q.unmatched = unmatched;
     }
-    /// Keep the last published snapshot and retry the unpublished batch after resume.
+    // Keeps the last published snapshot and requeues the unpublished batch for after resume.
     fn pause_for_allocation(&self, completed: &[u64], current: &[u64]) {
         let mut q = self.queue.lock().unwrap();
         for address in completed.iter().chain(current) {
@@ -202,19 +250,22 @@ impl BackgroundAnalysis {
         q.paused = true;
         q.budget_pause = true;
     }
+    /// Stops analysis until new work wakes it.
     pub fn stop(&self) {
         self.queue.lock().unwrap().stopped = true;
     }
+    /// Returns `true` if the queue is initialized and has no work left, or analysis is stopped.
     pub fn idle(&self) -> bool {
         let q = self.queue.lock().unwrap();
         q.initialized
             && ((q.pending.is_empty() && q.in_flight.is_empty() && !q.unseeded && !q.unmatched)
                 || q.stopped)
     }
-    /// The ranges of the next `count` jobs, as `take` and `job_range` would
-    /// choose them from `program` now. Later jobs see what earlier ones
-    /// decoded, so some may differ; a mispredicted job costs only the
-    /// window fetched for it.
+    /// Predicts the ranges of the next `count` jobs, as `take` and `job_range` would choose
+    /// them from `program` now.
+    ///
+    /// Later jobs see what earlier jobs decoded, so some predictions may be wrong.
+    /// A wrong prediction costs only the window fetched for it.
     fn upcoming(
         &self,
         program: &kirin_core::program::Program,
@@ -296,7 +347,7 @@ impl BackgroundAnalysis {
         q.initialized = true;
     }
 
-    /// The next job, and whether it is the prioritized one.
+    /// Claims the next job, returning its address and whether it is the prioritized job.
     fn take(&self) -> Option<(u64, bool)> {
         let mut q = self.queue.lock().unwrap();
         if q.paused || q.stopped {
@@ -316,11 +367,20 @@ impl BackgroundAnalysis {
         q.in_flight.insert(next);
         Some((next, priority.is_some()))
     }
-    /// At most sixteen jobs per batch, decoding for 250 ms to 2 s (longer on
-    /// programs whose whole-program passes are slow); each job is bounded
-    /// to two seconds. `seeds` are the project's: those the baseline has not grown
-    /// from become function starts first. The caller rebuilds a baseline
-    /// grown from a seed the project no longer has.
+    /// Decodes the next batch of jobs on top of `baseline` and returns the resulting snapshot.
+    ///
+    /// A batch runs at most sixteen jobs and decodes for 250 ms to 2 s.
+    /// Programs with slow whole-program passes get the longer budgets.
+    ///
+    /// `seeds` and `created` come from the project.
+    /// Seeds that the baseline has not grown from become function starts before any job runs.
+    /// The caller must rebuild a baseline that was grown from a seed the project removed.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the decode session cannot start or no longer matches `baseline`,
+    /// if analysis is cancelled, if an engine runs out of memory (which also pauses
+    /// analysis), or if signature matching fails.
     pub fn run_batch(
         &self,
         source: &Path,
@@ -339,8 +399,8 @@ impl BackgroundAnalysis {
         let mut attempted = Vec::new();
         let mut notes = Vec::new();
         if program.seeds != *seeds {
-            // Seeds bound one another's code, so all are known before any
-            // job is chosen.
+            // Each seed bounds the code of the other seeds, so all seeds are added before
+            // any job is chosen.
             let added: Vec<_> = seeds
                 .iter()
                 .filter(|(address, isa)| program.seeds.get(address) != Some(isa))
@@ -398,7 +458,7 @@ impl BackgroundAnalysis {
         if let Some(session) = session.as_ref() {
             session.verify(baseline).map_err(|e| e.to_string())?;
         }
-        // Strings are analysis: a program only loaded has none yet.
+        // Strings come from analysis, so a program that was only loaded has none yet.
         if initializing
             && program.analysis.is_some()
             && program.evidence.strings.is_empty()
@@ -409,36 +469,35 @@ impl BackgroundAnalysis {
         {
             notes.push(format!("Strings unavailable: {error}"));
         }
-        // The engine reads the windows of the jobs ahead in parallel while
-        // this batch works through them in order.
+        // The engine reads the windows of upcoming jobs in parallel while this batch
+        // works through them in order.
         let session_ref = session.as_ref().unwrap();
         session_ref.adjust_engines();
         let upcoming = self.upcoming(&program, ranges, 32);
         session_ref.prefetch(&program, &upcoming, &self.cancel);
         let started = Instant::now();
-        // Each batch ends in work over the whole program (call targets,
-        // inference, the published snapshot), most of a second on a large
-        // one: a batch decodes for four times as long, so that work stays a
-        // fifth of the time, within 250 ms to 2 s.
+        // Each batch ends with whole-program work: call targets, inference, and the
+        // published snapshot. On a large program this takes most of a second.
+        // Decoding runs four times as long as that overhead, clamped to 250 ms to 2 s,
+        // so the overhead stays near a fifth of the batch.
         let budget = (*self.overhead.lock().unwrap() * 4)
             .clamp(Duration::from_millis(250), Duration::from_secs(2));
-        // Data a job cleared to rebuild, which inference must restore even
-        // when decoding changed nothing.
+        // Set when a job cleared data items. Inference must rebuild them even if
+        // decoding changed nothing.
         let mut cleared = false;
         let mut urgent = false;
-        // Jobs, not functions: one job decodes a whole group of adjacent
-        // functions in one engine run.
+        // Counts jobs, not functions. A job decodes a group of adjacent functions in a
+        // single engine run.
         let mut jobs = 0;
         while !self.cancel.is_cancelled() && !urgent && jobs < 16 && started.elapsed() < budget {
             jobs += 1;
             let Some((function, priority)) = self.take() else {
                 break;
             };
-            // The function the user is looking at is published as soon as
-            // it is decoded.
+            // The function the user is viewing is published as soon as it is decoded.
             urgent = priority;
-            // A job is a function start, or a seed outside every function
-            // (unless analysis has since made it one or reached it).
+            // A job is either a function start or a seed outside every function.
+            // A seed that analysis has since made a function or reached is skipped.
             let seed = program
                 .functions
                 .binary_search_by_key(&function, |f| f.start)
@@ -480,10 +539,10 @@ impl BackgroundAnalysis {
                 |end| self.queue.lock().unwrap().crawled.insert(end),
             );
             let end = job.end;
-            // This baseline's data is all derived (user data is composed over
-            // it later), so automatic items yield to code; inference below
-            // rebuilds whatever the decoded instructions leave free.
-            // Data is kept sorted and apart: only the last item starting
+            // All data in this baseline is derived, and user data is layered over it later.
+            // Automatic items therefore yield to code, and inference below rebuilds
+            // whatever the decoded instructions leave free.
+            // Data items are sorted and do not overlap, so only the last item starting
             // before `end` can reach into the job.
             let overlapping = program.data[..program.data.partition_point(|d| d.address < end)]
                 .last()
@@ -507,9 +566,9 @@ impl BackgroundAnalysis {
                 return Err(format!("Automatic analysis paused: {error}"));
             }
             let successful = result.is_ok();
-            // A crawl that ran out of budget leaves the rest of its gap: the
-            // function before the stop is decoded again, crawling on from
-            // there (once per gap start, as every crawl).
+            // A crawl that ran out of budget leaves the rest of its gap undecoded.
+            // The function before the stop is queued again so the crawl continues from
+            // there. Each gap start is still crawled only once.
             let result = result.map(|(notes, stop)| {
                 if let Some(stop) = stop
                     && let Some(before) = program.functions.iter().rev().find(|f| f.end <= stop)
@@ -527,8 +586,9 @@ impl BackgroundAnalysis {
                 Ok(diagnostics) => notes.extend(diagnostics),
                 Err(error) => notes.push(format!("Automatic decoding at 0x{function:x}: {error}")),
             }
-            // A job always finishes its first function; one it ran out of
-            // budget for, or could not reach, is queued again on its own.
+            // A failure on the first function of a job counts as a failed attempt.
+            // Later group members that the job did not complete are queued again on
+            // their own.
             for (index, address) in group.into_iter().enumerate() {
                 self.queue.lock().unwrap().in_flight.remove(&address);
                 let complete = if seed {
@@ -585,10 +645,10 @@ impl BackgroundAnalysis {
             }
             let finished = self.queue.lock().unwrap().pending.is_empty();
             let mut inferred = self.inferred.lock().unwrap();
-            // Inference reads the whole program, which takes most of a second
-            // on a large one: it runs at most every 2 s, and never more than an
-            // eighth of the time. A program only loaded has no data analysis
-            // (code the user disassembles there still decodes).
+            // Inference reads the whole program, which takes most of a second on a large
+            // program. It runs at most every 2 s and never more than an eighth of the time.
+            // A program that was only loaded gets no data analysis, although code the
+            // user disassembles there still decodes.
             if program.analysis.is_some()
                 && (initializing
                     || finished
@@ -599,7 +659,7 @@ impl BackgroundAnalysis {
                 let started = Instant::now();
                 crate::analysis::data::infer(&mut program);
                 *inferred = Some((Instant::now(), started.elapsed()));
-                // Pointers inference just typed may decide functions' modes.
+                // Pointers typed by inference may determine the ISA mode of functions.
                 let remoded = super::pointer_modes(&mut program);
                 if !remoded.is_empty() {
                     program.revision += 1;
@@ -613,8 +673,8 @@ impl BackgroundAnalysis {
                     }
                 }
             }
-            // Once known functions are decoded and their extents settled, code
-            // pointers in data name functions no call reaches.
+            // Once known functions are decoded and their extents are settled, code
+            // pointers in data reveal functions that no call reaches.
             if finished && let Some(session) = session.as_ref() {
                 let candidates = super::pointer_seeds(&program);
                 let seeds: Vec<_> = {
@@ -642,9 +702,9 @@ impl BackgroundAnalysis {
                 }
             }
         }
-        // With every known function decoded, the functions found since the
-        // last match are matched against the signature files: a raw image's
-        // after its crawl, any program's call targets and pointer finds.
+        // When every known function is decoded, the functions found since the last
+        // match are matched against the signature files. These include functions
+        // found by a raw-image crawl, call targets, and pointer discoveries.
         let drained = {
             let q = self.queue.lock().unwrap();
             q.pending.is_empty() && q.in_flight.is_empty()
@@ -677,7 +737,14 @@ impl BackgroundAnalysis {
         })
     }
 }
-/// Called after publication, serialized with subsequent decode batches.
+
+/// Saves `program` and `notes` to the analysis cache for `source`.
+///
+/// The caller runs this after publishing a batch, serialized with later decode batches.
+///
+/// # Errors
+///
+/// Returns an error if the cache cannot be written.
 pub fn checkpoint(
     program: &Program,
     source: std::path::PathBuf,
@@ -685,8 +752,8 @@ pub fn checkpoint(
 ) -> Result<(), String> {
     let entry = crate::analysis::open::cached_entry(&program.image)
         .unwrap_or_else(|| program.functions.first().map_or(0, |f| f.start));
-    // This checkpoint already owns a snapshot; remove backing here so the
-    // cache writer can serialize it without cloning the inventory again.
+    // The cache never stores mapped bytes. Clearing them on this copy lets the cache
+    // writer serialize it directly instead of cloning the program again to strip them.
     let mut program = program.clone();
     program.memory.clear();
     crate::analysis::open::save_cache(&crate::analysis::open::OpenedProgram {
@@ -699,11 +766,17 @@ pub fn checkpoint(
     })
 }
 
-/// The range the job starting at `function` decodes, and the functions it
-/// covers: a seed's code, or a group of touching known functions within
-/// 64 KiB, which on a raw image goes on into the gap after it. `join`
-/// claims each next function the group may take (false ends the group);
-/// `crawl` claims the gap after a raw image's group.
+/// Returns the range decoded by the job starting at `function`, and the functions it covers.
+///
+/// A job covers one of the following:
+///
+/// - the code of a seed;
+///
+/// - a group of touching known functions within 64 KiB, which on a raw image continues
+///   into the gap after the group.
+///
+/// `join` claims each next function the group may take, and returning false ends the group.
+/// `crawl` claims the gap after a raw-image group.
 fn job_range(
     program: &kirin_core::program::Program,
     ranges: &[crate::knowledge::ClassifiedRange],
@@ -736,9 +809,9 @@ fn job_range(
         group.push(f.start);
         end = f.end;
     }
-    // A raw image's function extents come from its flow, so the gap
-    // after the group is undiscovered code or data: decoding goes on
-    // into it, up to the next function, where the crawl decides.
+    // Function extents in a raw image come from control flow, so the gap after the
+    // group holds undiscovered code or data. Decoding continues into the gap up to
+    // the next function, and the crawl decides what it holds.
     if program.raw_image.is_some() && program.analysis.is_some() && !seed {
         let next = program
             .functions
@@ -760,36 +833,49 @@ fn job_range(
     (function..end, group)
 }
 
-/// How much memory Kirin's own analysis may hold: background decoding
-/// pauses beyond it, so a large binary uses the machine without running
-/// it out of memory.
+/// Memory limit for Kirin's own analysis.
+///
+/// Background decoding pauses beyond this limit, so a large binary can use the machine
+/// without running it out of memory.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Allowance {
-    /// Kirin up to 60% of the machine's memory, while a tenth of it (at
-    /// least 1 GiB) stays available to the engines and everything else.
+    /// Allows Kirin up to 60% of the machine memory.
+    ///
+    /// A tenth of the machine memory, at least 1 GiB, stays available to the engines and
+    /// everything else.
     #[default]
     Automatic,
-    /// Kirin up to this many bytes, with the same reserve.
+    /// Allows Kirin up to this many bytes, with the same reserve as `Automatic`.
     Limit(u64),
+    /// Never pauses for memory.
     Unlimited,
 }
 static ALLOWANCE: std::sync::RwLock<Allowance> = std::sync::RwLock::new(Allowance::Automatic);
-/// Applies from the next batch on.
+
+/// Sets the memory allowance for background decoding.
+///
+/// The new allowance applies from the next batch.
 pub fn set_allowance(allowance: Allowance) {
     *ALLOWANCE.write().unwrap() = allowance;
 }
 fn allowance() -> Allowance {
     *ALLOWANCE.read().unwrap()
 }
-/// Kirin's automatic allowance on this machine, in bytes, for display.
+
+/// Returns the automatic allowance on this machine in bytes, for display.
+///
+/// Returns `None` if the platform does not report total memory.
 pub fn automatic_allowance() -> Option<u64> {
     kirin_analysis::memory_now()
         .total
         .map(|total| total / 10 * 6)
 }
-/// Whether analysis holding `memory` is past `allowance`. After the user
-/// resumed past it (`resumed`), it goes on for another step (a twentieth
-/// of the machine, at least 1 GiB) beyond the memory then.
+
+/// Returns `true` if analysis holding `memory` is past `allowance`.
+///
+/// After the user resumes past the allowance (`resumed`), analysis continues for one more
+/// step beyond the memory use at that time.
+/// A step is a twentieth of the machine memory, at least 1 GiB.
 fn over_allowance(
     allowance: Allowance,
     memory: kirin_analysis::Memory,
@@ -813,7 +899,7 @@ fn over_allowance(
         ),
         None => (cap, reserve),
     };
-    // A platform that reports nothing is never paused for it.
+    // A platform that reports no memory figures never pauses analysis.
     memory
         .resident
         .is_some_and(|resident| cap > 0 && resident > cap)

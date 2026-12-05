@@ -1,6 +1,8 @@
-//! Inline renaming of Inventory entries. Saves through project history like the
-//! annotation form, without a modal: Enter or leaving the field saves, Escape
-//! cancels, and clearing the field restores the analysis name.
+//! Inline renaming of Inventory entries.
+//!
+//! The name is saved through project history, like the annotation form, but without a modal.
+//! Enter or leaving the field saves, and Escape cancels. Clearing the field restores the
+//! analysis name.
 use super::CompanionPanel;
 use crate::{panel_hub, project::knowledge};
 use gpui_kit::{
@@ -15,8 +17,9 @@ pub(super) struct InlineRename {
     pub input: Entity<InputState>,
     pub busy: bool,
     original: String,
-    /// Blur only saves after the field has actually received focus; a menu
-    /// closing can otherwise move focus before the field is shown.
+    /// If true, the field has received focus, so a blur saves the name.
+    ///
+    /// A closing menu can move focus before the field is shown, and that blur must not save.
     focused: bool,
     _subscription: Subscription,
 }
@@ -78,7 +81,9 @@ impl CompanionPanel {
         cx.notify();
     }
 
-    /// Deferred so a closing context menu cannot restore focus afterward.
+    /// Focuses the rename field and selects its text after the current update.
+    ///
+    /// Deferring keeps a closing context menu from restoring its own focus afterward.
     fn focus_field(input: Entity<InputState>, window: &mut Window, cx: &mut Context<Self>) {
         cx.defer_in(window, move |_, window, cx| {
             input.update(cx, |state, cx| {
@@ -172,7 +177,7 @@ impl CompanionPanel {
                             }
                         }
                         Some(error) => {
-                            // Keep the draft so the user can correct it.
+                            // Keeps the draft so the user can correct it.
                             if current && let Some(rename) = &mut this.renaming {
                                 rename.busy = false;
                                 rename.focused = false;

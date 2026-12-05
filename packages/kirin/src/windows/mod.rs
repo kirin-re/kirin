@@ -1,4 +1,4 @@
-//! Windows of their own, apart from the main window's dock.
+//! Separate windows that open beside the main window instead of docking in it.
 pub(crate) mod about;
 pub(crate) mod memory;
 pub(crate) mod preferences;

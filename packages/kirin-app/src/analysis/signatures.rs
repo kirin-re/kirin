@@ -1,7 +1,8 @@
-//! Exporting a program's named functions as a signature file (File →
-//! Export → FLIRT signatures… / Function ID database…), so other
-//! programs built from the same code are named by it. The engine writes the
-//! file (`kirin_analysis::signatures::export`); this decides what goes in.
+//! Export of named functions as a FLIRT or Function ID signature file.
+//!
+//! Other programs built from the same code can then be named from the file. This module
+//! decides which functions go in, and the engine writes the file
+//! (`kirin_analysis::signatures::export`).
 use crate::knowledge::Knowledge;
 use kirin_core::{
     analysis::SignatureKind,
@@ -9,13 +10,20 @@ use kirin_core::{
 };
 use std::{collections::BTreeSet, path::Path};
 
+/// Summary of a written signature file.
 pub use kirin_analysis::signatures::export::Exported;
 
-/// The functions an export writes, by start, with their names: every
-/// function whose name is its own, given by the user (any spelling) or by
-/// the program ([`NameSource`]: a symbol, debug information or a signature
-/// match), not one analysis made up. Import stubs and externals are left
-/// out: they hold no code of the library they name.
+/// Returns the start and name of every function that an export writes.
+///
+/// A function is exported if its name is real rather than made up by analysis:
+///
+/// - a name the user gave, in any spelling;
+///
+/// - a name from the program ([`NameSource`]), such as a symbol, debug information,
+///   or a signature match.
+///
+/// Import stubs and externals are left out, because they hold no code of the library
+/// they name.
 pub fn exportable(program: &Program, knowledge: Option<&Knowledge>) -> Vec<(u64, String)> {
     let imports: BTreeSet<u64> = crate::linkage::resolve(program)
         .imports
@@ -37,8 +45,13 @@ pub fn exportable(program: &Program, knowledge: Option<&Knowledge>) -> Vec<(u64,
         .collect()
 }
 
-/// Writes `functions` of `program` (from [`exportable`]) to `path`. A
-/// FLIRT file names its library after the file.
+/// Writes `functions` of `program`, as returned by [`exportable`], to a signature file at `path`.
+///
+/// A FLIRT file names its library after the file stem.
+///
+/// # Errors
+///
+/// Returns an error if the engine fails to write the file.
 pub fn export(
     program: &Program,
     functions: &[(u64, String)],
@@ -140,7 +153,7 @@ mod tests {
                 .iter()
                 .any(|(s, _)| *s == start)
         );
-        // Its name, spelled as the placeholder it replaces.
+        // The user name is spelled exactly like the placeholder it replaces.
         let named = knowledge
             .edit(
                 0,
@@ -153,7 +166,7 @@ mod tests {
         assert!(exportable(&program, Some(&named)).contains(&(start, name.clone())));
         let _ = std::fs::remove_file(&path);
         let (knowledge, path) = fresh(&program);
-        // A signature alone names nothing: the files hold names only.
+        // A signature alone names nothing, because the files hold only names.
         let signature = kirin_core::types::Signature {
             ret: kirin_core::types::TypeExpr::Bool,
             params: vec![],

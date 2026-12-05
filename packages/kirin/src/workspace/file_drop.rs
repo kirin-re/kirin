@@ -1,6 +1,7 @@
-//! Files dropped on a main window: a Kirin project opens as Open project
-//! would, anything else imports as Import binary would (asking where it goes
-//! when the window has a project).
+//! Handles files dropped on a main window.
+//!
+//! A Kirin project opens like Open project does. Any other file imports like Import binary
+//! does, which asks where the import goes when the window already has a project.
 use crate::{widgets::alerts, workspace::Workspace};
 use gpui_kit::{
     component::{ActiveTheme, WindowExt},
@@ -9,10 +10,12 @@ use gpui_kit::{
 use kirin_app::project;
 use std::path::PathBuf;
 
-/// The group the drop overlay follows.
+/// Group name whose drag-over state shows the drop overlay.
 pub const GROUP: &str = "workspace-drop";
 
-/// What was dropped, sorted on a worker: reading headers is file IO.
+/// Dropped paths sorted by kind.
+///
+/// Sorting runs on a background thread, because reading file headers is file I/O.
 #[derive(Default)]
 struct Dropped {
     projects: Vec<PathBuf>,
@@ -43,13 +46,14 @@ fn file_name(path: &std::path::Path) -> String {
 }
 
 impl Workspace {
+    /// Opens or imports the files dropped on this window.
     pub(super) fn drop_files(
         &mut self,
         paths: &ExternalPaths,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // A wizard or prompt is open: it holds this window's attention.
+        // Ignores drops while a wizard or prompt is open in this window.
         if window.has_active_dialog(cx) {
             return;
         }
@@ -82,14 +86,14 @@ impl Workspace {
         }
         let mut projects = projects.into_iter();
         if let Some(first) = projects.next() {
-            // Each project gets its own window, as Open project gives it.
+            // Each project gets its own window, like Open project gives it.
             self.open_project(first, window, cx);
             for path in projects {
                 super::workspaces::open_then(cx, move |this, window, cx| {
                     this.open_project(path, window, cx)
                 });
             }
-            // Imports ask questions of their own: one thing at a time.
+            // Imports ask questions of their own, so binaries are skipped while projects open.
             skipped.extend(binaries.iter().map(|path| file_name(path)));
         } else {
             let mut binaries = binaries.into_iter();
@@ -112,7 +116,7 @@ impl Workspace {
     }
 }
 
-/// Covers the window while files are dragged over it.
+/// Renders the overlay that covers the window while files are dragged over it.
 pub fn overlay(cx: &App) -> impl IntoElement {
     let theme = cx.theme();
     div()

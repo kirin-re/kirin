@@ -1,8 +1,13 @@
-//! Exact navigation expressions; all addresses and offsets are hexadecimal.
+//! Resolves Go To expressions to addresses.
+//!
+//! An expression is an exact symbol name or an address, followed by offsets. All
+//! addresses and offsets are hexadecimal.
 use crate::knowledge::{Knowledge, Property};
 use kirin_core::program::Program;
 use std::collections::BTreeSet;
 
+// Returns the address with the exact name `query` among functions, data labels and
+// user names, or an error if several addresses share that name.
 fn symbol(
     program: &Program,
     knowledge: Option<&Knowledge>,
@@ -41,6 +46,7 @@ fn hex(text: &str) -> Result<u64, String> {
     )
     .map_err(|_| "Enter a hexadecimal address or exact symbol name".into())
 }
+// Parses an address operand: `0x` forces hexadecimal, otherwise a symbol wins over hex.
 fn base(program: &Program, knowledge: Option<&Knowledge>, text: &str) -> Result<u64, String> {
     let text = text.trim();
     if text.starts_with("0x") || text.starts_with("0X") {
@@ -49,6 +55,12 @@ fn base(program: &Program, knowledge: Option<&Knowledge>, text: &str) -> Result<
     symbol(program, knowledge, text)?.map_or_else(|| hex(text), Ok)
 }
 
+/// Returns the mapped address that `query` names, with `origin` as the start of relative offsets.
+///
+/// # Errors
+///
+/// Returns a message for the user if `query` is empty, does not parse, names an ambiguous
+/// symbol, overflows, or resolves to an address outside every region.
 pub fn resolve(
     program: &Program,
     knowledge: Option<&Knowledge>,
@@ -70,9 +82,9 @@ pub fn resolve(
     Ok(address)
 }
 
-/// `query` as an address: a symbol or hex address, then any number of
-/// `+hex`/`-hex` offsets applied left to right; a leading offset starts from
-/// `origin`. An exact symbol spelling wins, as names may contain `+` or `-`.
+// Evaluates `query` as a symbol or hex address followed by `+hex` or `-hex` offsets,
+// applied left to right. A leading offset starts from `origin`. An exact symbol match
+// on the whole query wins because names may contain `+` or `-`.
 fn evaluate(
     program: &Program,
     knowledge: Option<&Knowledge>,

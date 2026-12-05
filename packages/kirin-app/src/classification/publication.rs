@@ -34,8 +34,10 @@ impl Inputs {
     }
 }
 
-/// A worker-built view and the knowledge it read. Sharing the whole result
-/// keeps input inventories out of GUI-thread clones and comparisons.
+/// A worker-built view and the knowledge it read.
+///
+/// Sharing the whole result keeps input inventories out of GUI-thread clones and
+/// comparisons.
 pub struct Prepared {
     pub view: ProgramView,
     pub notes: Vec<String>,
@@ -44,9 +46,11 @@ pub struct Prepared {
 }
 
 impl ClassificationRequest {
-    /// Prepares a view for publication. Call on a worker: even determining
-    /// whether the previous result is reusable parses saved knowledge.
-    /// `revision` is required only when composing a new analysis snapshot.
+    /// Prepares a view for publication.
+    ///
+    /// Runs on a worker, because even determining whether the previous result is reusable
+    /// parses saved knowledge. `revision` is required only when composing a new
+    /// analysis snapshot.
     pub fn prepare(
         &self,
         source: Option<&Path>,

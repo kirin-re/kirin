@@ -1,4 +1,6 @@
-//! Atomic, undoable memory-layout overrides per image.
+//! Stores the user memory layout of an image, which replaces the loader layout.
+//!
+//! The whole layout is stored as a single assertion, so each edit is atomic and undoable.
 use super::*;
 use crate::memory::layout::Layout;
 const PROPERTY: &str = "analysis.memory-layout";
@@ -9,6 +11,11 @@ impl Knowledge {
             property: PROPERTY.into(),
         }
     }
+    /// Returns the saved memory layout of `program`, or `None` if the loader layout applies.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message if the saved layout cannot be parsed or fails validation.
     pub fn memory_layout(&self, program: &Program) -> Result<Option<Layout>, String> {
         self.project
             .assertion(&Self::memory_key(program))
@@ -20,6 +27,16 @@ impl Knowledge {
             })
             .transpose()
     }
+    /// Saves `layout` as the memory layout of `baseline`, or restores the loader layout
+    /// with `None`.
+    ///
+    /// `source` is the original binary, if any. The layout is applied to `baseline` first,
+    /// so an invalid layout is never committed.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message if the revision is stale, the original binary changed, the layout
+    /// does not apply, or the commit fails.
     pub fn edit_memory_layout(
         &self,
         expected: u64,

@@ -1,29 +1,34 @@
-//! The Strings window's rows: every string the program defines, whether
-//! the engine reported it, analysis inferred it or the user classified it.
+//! Builds the rows of the Strings window.
+//!
+//! The window lists every string the program defines, whether the engine reported it,
+//! analysis inferred it or the user classified it.
 use crate::{knowledge::Knowledge, references::Index};
 use kirin_core::{
     data::{DataType, Encoding},
     program::Program,
 };
 
+/// String defined in the program, as listed in the Strings window.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
     pub address: u64,
-    /// Bytes, terminator included.
+    /// Length in bytes, including the terminator.
     pub length: u64,
     pub encoding: Encoding,
-    /// The escaped text without its quotes, truncated like the listing.
+    /// Escaped text without its quotes, truncated in the same way as the listing.
     pub text: String,
-    /// The user's name, else the analysis label.
+    /// User-assigned name, or the analysis label if the user has not named the string.
     pub label: String,
-    /// The memory region holding it (empty when none does).
+    /// Name of the memory region that holds the string, or empty if no region does.
     pub region: String,
-    /// How many places refer to it.
+    /// Number of incoming references to the string.
     pub references: usize,
 }
 
 impl Row {
-    /// What the filter matches: text, name, region and address.
+    /// Returns the lowercase text that the window filter matches against.
+    ///
+    /// The text combines the string, its label, its region and its address.
     pub fn search_text(&self) -> String {
         format!(
             "{} {} {} 0x{:x} {:x}",
@@ -32,6 +37,7 @@ impl Row {
         .to_lowercase()
     }
 
+    /// Returns the display name of the string encoding.
     pub fn encoding_label(&self) -> &'static str {
         match self.encoding {
             Encoding::Ascii => "ASCII",
@@ -42,7 +48,7 @@ impl Row {
     }
 }
 
-/// Strings in address order.
+/// Returns a row for every defined string, in address order.
 pub fn rows(program: &Program, references: &Index, knowledge: Option<&Knowledge>) -> Vec<Row> {
     program
         .data
@@ -73,7 +79,7 @@ pub fn rows(program: &Program, references: &Index, knowledge: Option<&Knowledge>
         .collect()
 }
 
-/// `"text"` or `u"text"` as `text`.
+// Strips the quotes and any `u8`, `u` or `U` prefix from a displayed string literal.
 fn unquote(display: &str) -> &str {
     let inner = display
         .strip_prefix("u8\"")

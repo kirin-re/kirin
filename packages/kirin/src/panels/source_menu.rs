@@ -7,7 +7,9 @@ use gpui_kit::component::{
 use gpui_kit::*;
 use kirin_app::{context::BoundContext, navigation::Binding};
 
-/// A header action, with status icon and a tooltip naming its next action.
+/// Returns the panel header button that toggles whether the panel follows the program view.
+///
+/// The icon shows the current binding, and the tooltip names the action that a click performs.
 pub fn binding_toggle<T: 'static>(
     state: &BoundContext,
     enabled: bool,
@@ -45,6 +47,7 @@ pub fn binding_toggle<T: 'static>(
         )
 }
 
+/// How a source panel chooses the source it shows.
 #[derive(Clone, Copy)]
 pub enum SourceMode {
     Linked,
@@ -60,6 +63,7 @@ impl SourceMode {
     fn available(self, state: &BoundContext) -> bool {
         matches!(self, Self::Linked) || state.retained.is_some()
     }
+    /// Switches the context to this mode.
     pub fn apply(self, context: &mut BoundContext) {
         match self {
             Self::Linked => context.set_linked(true),
@@ -75,6 +79,9 @@ fn next_mode(state: &BoundContext) -> SourceMode {
     }
 }
 
+/// Appends the source binding section to a panel context menu.
+///
+/// The section names the retained source location, if any, and offers the follow toggle.
 pub fn source_menu<T: 'static>(
     mut menu: PopupMenu,
     state: &BoundContext,

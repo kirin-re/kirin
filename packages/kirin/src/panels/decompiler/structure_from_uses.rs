@@ -1,6 +1,8 @@
-//! Ghidra's *Create structure from uses* and *Auto fill*, from a decompiler
-//! local: the function is decompiled once more with the local typed
-//! `void *`, and the offsets it reads and writes become fields.
+//! Creates or fills a structure from the uses of a decompiler local.
+//!
+//! These are the equivalents of Ghidra's *Auto Create Structure* and *Auto Fill in Structure*.
+//! The function is decompiled again with the local typed as `void *`, and the offsets
+//! that the local reads and writes become fields.
 use super::*;
 use kirin_app::types::uses;
 use kirin_core::types::{TypeExpr, TypeId, TypeKind};
@@ -20,8 +22,10 @@ pub(super) struct AutoFill {
 }
 
 impl DecompilerPanel {
-    /// The user structure a local points at, from its saved type or the
-    /// saved signature's parameter.
+    /// Returns the user structure that a local points at, with its name.
+    ///
+    /// The pointer type comes from the saved local type, or otherwise from the
+    /// matching parameter in the saved signature.
     pub(super) fn pointed_structure(
         &self,
         variable: &kirin_core::decompiler::Variable,
@@ -55,6 +59,7 @@ impl DecompilerPanel {
         matches!(def.kind, TypeKind::Struct { .. }).then(|| (id, def.name.clone()))
     }
 
+    /// Returns the path of the binary open in the source program view.
     pub(super) fn source(&self, cx: &App) -> Option<std::path::PathBuf> {
         let context = self.state.retained.as_ref()?;
         panel_hub::hub(cx)

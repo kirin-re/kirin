@@ -1,7 +1,11 @@
-//! Running Kuna: one bounded, cancellable process per query (`process`),
-//! under a memory cap (`memory`) and a limit on how many run at once
-//! (`gate`); resident servers that keep a program loaded (`server`); the
-//! engine's JSON (`wire`); and the file it is given to read (`input`).
+//! Runs the Kuna engine and talks to it.
+//!
+//! - `process`: one bounded, cancellable process per query.
+//! - `memory`: the memory cap for each run and the watchdog that enforces it.
+//! - `gate`: how many engines run at once.
+//! - `server`: resident servers that keep a program loaded between requests.
+//! - `wire`: the JSON the engine prints.
+//! - `input`: the file the engine is given to read.
 pub(crate) mod gate;
 pub(crate) mod input;
 pub(crate) mod memory;
@@ -12,16 +16,27 @@ use crate::{Cancellation, Error, Result, TESTED_VERSION};
 use kirin_core::program::Program;
 use std::{ffi::OsStr, path::PathBuf, time::Duration};
 
+/// Handle to a Kuna executable, through which every engine request runs.
 #[derive(Clone)]
 pub struct Kuna {
     pub(crate) executable: PathBuf,
 }
 impl Kuna {
+    /// Creates a handle for the engine at `executable`.
+    ///
+    /// A bare name is looked up on the search path when the engine starts.
     pub fn new(executable: impl Into<PathBuf>) -> Self {
         Self {
             executable: executable.into(),
         }
     }
+    /// Finds the engine executable.
+    ///
+    /// The search order is:
+    ///
+    /// 1. The path in the `KIRIN_KUNA` environment variable.
+    /// 2. A `kuna` executable beside the running executable.
+    /// 3. `kuna` on the search path.
     pub fn discover() -> Self {
         if let Some(path) = std::env::var_os("KIRIN_KUNA") {
             return Self::new(path);
@@ -34,14 +49,19 @@ impl Kuna {
         }
         Self::new("kuna")
     }
-    /// The engine's version, checked against the one this adapter was
-    /// tested with. Remembered per executable while its size and
-    /// modification time stay the same: every decompile checks it, and
-    /// asking starts a process.
+    /// Returns the engine version after checking it against [`TESTED_VERSION`].
+    ///
+    /// The answer is cached per executable while its size and modification time stay the
+    /// same. Every decompile checks the version, and asking the engine starts a process.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::Unsupported` if the engine reports a different version, and
+    /// `Error::Protocol` if the executable does not identify itself as Kuna.
     pub fn version(&self, cancel: &Cancellation) -> Result<String> {
         type Known = std::collections::HashMap<PathBuf, (u64, std::time::SystemTime, String)>;
         static KNOWN: std::sync::Mutex<Option<Known>> = std::sync::Mutex::new(None);
-        // A bare name is the one on the search path, as the process starts it.
+        // A bare name resolves through the search path, the same way the process starts it.
         let file = if self.executable.components().count() == 1 {
             std::env::var_os("PATH")
                 .and_then(|paths| {
@@ -108,21 +128,20 @@ impl Kuna {
             Duration::from_secs(120),
         )?)?)
     }
-    /// Gives the loader's names in `program` (import and export names,
-    /// labels) the spelling the engine gives function names (`kuna
-    /// demangle`), since the container's are the linker's:
-    /// `__ZNSt3__14coutE` reads `std::__1::cout`. Mach-O prefixes every
-    /// symbol with `_`, which the engine drops from the names it does not
-    /// demangle too (`_printf` is `printf`). Imports and exports keep their
-    /// link names and gain `demangled`; labels are only shown, so they are
-    /// replaced. One engine run for all of them; it loads no program.
+    // Gives loader names in `program` the spelling the engine uses for function names.
+    //
+    // Container names are linker names, so `kuna demangle` turns `__ZNSt3__14coutE` into
+    // `std::__1::cout`. Mach-O prefixes every symbol with `_`, and the engine also drops that
+    // prefix from names it does not demangle, so `_printf` becomes `printf`. Imports and
+    // exports keep their link names and gain `demangled`. Labels are only displayed, so they
+    // are replaced. All names go through one engine run, which loads no program.
     pub(crate) fn demangle_names(
         &self,
         program: &mut Program,
         macho: bool,
         cancel: &Cancellation,
     ) -> Result<()> {
-        // One name per line: a name holding a line break is not sent.
+        // The engine reads one name per line, so a name holding a line break is not sent.
         let sendable = |name: &str| !name.is_empty() && !name.contains(['\n', '\r']);
         let linkage = &program.linkage;
         let names: Vec<&str> = linkage
@@ -154,7 +173,7 @@ impl Kuna {
             )));
         }
         let mut answers = answers.into_iter();
-        // The engine's name for `name`, when it differs.
+        // Returns the engine spelling of `name` when it differs from `name`.
         let mut engine_name = |name: &str| {
             let demangled = if sendable(name) {
                 answers.next().flatten()

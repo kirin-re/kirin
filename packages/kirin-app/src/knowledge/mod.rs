@@ -1,4 +1,8 @@
-//! Helpers for reading and committing durable user annotations to the project store.
+//! Reads user knowledge from the project store and commits edits to it.
+//!
+//! [`Knowledge`] is an immutable snapshot of a project file. Each edit commits a
+//! transaction to the store and returns a new snapshot. The submodules add edits and
+//! queries for one kind of knowledge each, such as types, locals or classifications.
 use kirin_core::{Location, program::Program};
 use kirin_project::{
     Assertion, AssertionKey, Change, ImageIdentity, Origin, Project, Store, Transaction,
@@ -20,6 +24,7 @@ pub mod union_fields;
 pub use classification::{Classification, ClassifiedRange};
 pub use functions::{FunctionEdit, apply as apply_function_edits};
 
+/// Kind of free-text annotation stored at an address.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Property {
     Name,
@@ -34,6 +39,7 @@ impl Property {
             Self::FunctionComment => "annotation.function-comment",
         }
     }
+    /// Returns the lowercase display name of the property, such as `function comment`.
     pub fn label(self) -> &'static str {
         match self {
             Self::Name => "name",
@@ -42,7 +48,11 @@ impl Property {
         }
     }
 }
-/// Keep result rows compact; the complete annotation remains in Context and the editor.
+
+/// Returns a single-line preview of an annotation, cut to 120 characters.
+///
+/// Whitespace becomes spaces and an ellipsis marks a cut, which keeps result rows
+/// compact. The Context panel and the editor show the complete annotation.
 pub fn annotation_preview(value: &str) -> String {
     let mut chars = value
         .chars()
@@ -54,16 +64,22 @@ pub fn annotation_preview(value: &str) -> String {
     preview
 }
 
+/// Snapshot of the user knowledge in a project file, together with the path of that file.
 #[derive(Clone)]
 pub struct Knowledge {
     project: Project,
     path: PathBuf,
 }
 impl Knowledge {
+    /// Returns the path of the project database.
     pub fn project_path(&self) -> &Path {
         &self.path
     }
-    /// Opens an existing project database: a project's working copy.
+    /// Opens an existing project database, which is the working copy of a project.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message if the database cannot be opened or describes no program.
     pub fn open_working(path: &Path) -> Result<Self, String> {
         let project = Store::open(path)
             .and_then(|store| store.snapshot())
@@ -76,16 +92,23 @@ impl Knowledge {
             path: path.to_owned(),
         })
     }
-    /// The project's embedded files.
+    /// Returns the source files embedded in the project.
     pub fn sources(&self) -> &[kirin_project::SourceFile] {
         &self.project.sources
     }
-    /// The project's programs, in the order they were added.
+    /// Returns the programs of the project, in the order they were added.
     pub fn images(&self) -> &[kirin_project::ImageIdentity] {
         &self.project.images
     }
-    /// Opens the database at `path`, creating it without sources if absent.
-    /// Tests and tools use this; the application goes through `project`.
+    /// Opens the database at `path` for `program`, creating it without sources if absent.
+    ///
+    /// Tests and tools use this function. The application opens projects through
+    /// [`crate::project`] instead.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message if the database cannot be opened or created, or if it does not
+    /// describe the image of `program`.
     pub fn load_at(
         program: &Program,
         source: Option<&Path>,
@@ -125,6 +148,7 @@ impl Knowledge {
         }
         Ok(Self { project, path })
     }
+    /// Returns the annotations of `program` that lie in its mapped regions.
     pub fn annotations<'a>(
         &'a self,
         program: &'a Program,
@@ -151,9 +175,11 @@ impl Knowledge {
                 Some((location, property, assertion.value.as_str()))
             })
     }
+    /// Returns the project revision, which increases with every committed edit.
     pub fn revision(&self) -> u64 {
         self.project.revision
     }
+    /// Returns the annotation of kind `property` at `location`.
     pub fn value(&self, location: &Location, property: Property) -> Option<&str> {
         self.project
             .assertion(&AssertionKey {
@@ -162,12 +188,28 @@ impl Knowledge {
             })
             .map(|a| a.value.as_str())
     }
+    /// Returns the label of the edit that redo would restore.
     pub fn redo_label(&self) -> Option<&str> {
         self.project.redo_label()
     }
+    /// Returns the label of the edit that undo would revert.
     pub fn undo_label(&self) -> Option<&str> {
         self.project.undo_label()
     }
+    /// Sets the annotation of kind `property` at `location`, or clears it if `value` is blank.
+    ///
+    /// Names are trimmed. Returns an unchanged snapshot if the annotation already holds
+    /// `value`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message for the user in these cases:
+    ///
+    /// - `expected_revision` is not the current revision;
+    /// - `location` is not mapped in `program`;
+    /// - a name is longer than 128 characters or contains control characters;
+    /// - the value is larger than 64 KiB;
+    /// - the commit fails.
     pub fn edit(
         &self,
         expected_revision: u64,
@@ -188,7 +230,8 @@ impl Knowledge {
             ),
         }
     }
-    /// The change that sets one annotation, or `None` when it already holds.
+    // Returns the change that sets a single annotation, or `None` if the annotation
+    // already holds `value`.
     fn annotation_change(
         &self,
         program: &Program,
@@ -235,6 +278,7 @@ impl Knowledge {
         };
         Ok((before != after).then_some(Change { key, before, after }))
     }
+    // Commits `changes` as a single undoable transaction and returns the new snapshot.
     fn commit_changes(
         &self,
         expected_revision: u64,
@@ -256,6 +300,12 @@ impl Knowledge {
             path: self.path.clone(),
         })
     }
+    /// Reverts the last edit and returns the new snapshot.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message if the revision is stale, there is nothing to undo, or the store
+    /// fails.
     pub fn undo(&self, expected_revision: u64) -> Result<Self, String> {
         let mut store = Store::open(&self.path).map_err(|e| e.to_string())?;
         store.undo(expected_revision).map_err(|e| e.to_string())?;
@@ -264,6 +314,12 @@ impl Knowledge {
             path: self.path.clone(),
         })
     }
+    /// Restores the last undone edit and returns the new snapshot.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message if the revision is stale, there is nothing to redo, or the store
+    /// fails.
     pub fn redo(&self, expected_revision: u64) -> Result<Self, String> {
         let mut store = Store::open(&self.path).map_err(|e| e.to_string())?;
         store.redo(expected_revision).map_err(|e| e.to_string())?;

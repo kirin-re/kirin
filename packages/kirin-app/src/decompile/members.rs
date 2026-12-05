@@ -19,15 +19,18 @@ use tree_sitter::Node;
 /// One member name in a result's text and the field it names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Member {
+    /// Byte range of the member name in the result text.
     pub range: Range<usize>,
     /// The structure or union declaring the field.
     pub owner: TypeId,
+    /// Position of the field in the declaring type.
     pub index: usize,
 }
 
-/// Every member name of a result that names a field of a user type: from the
-/// engine's token map when it gave one (any output language), else from the
-/// C text.
+/// Returns every member name of a result that names a field of a user type.
+///
+/// Names come from the engine's token map when it gave one, for any output language, and
+/// otherwise from the C text.
 pub fn members(result: &DecompilerOutput, table: &TypeTable, layout: DataLayout) -> Vec<Member> {
     use kirin_core::decompiler::TokenKind;
     if table.is_empty() {
@@ -55,7 +58,7 @@ pub fn members(result: &DecompilerOutput, table: &TypeTable, layout: DataLayout)
     members
 }
 
-/// Members found from the C text: the base expression's type, as declared.
+/// Returns the members found from the C text, using the base expression's declared type.
 fn from_text(result: &DecompilerOutput, table: &TypeTable, layout: DataLayout) -> Vec<Member> {
     if result.language != "c" {
         return Vec::new();
@@ -95,9 +98,11 @@ fn from_text(result: &DecompilerOutput, table: &TypeTable, layout: DataLayout) -
     members
 }
 
-/// Field tokens name their owner as the engine spells it and the field's
-/// offset (a union's member position): the type of that name, followed
-/// through typedefs, and its field there.
+/// Returns the members found from the engine's field tokens.
+///
+/// A token names its owner as the engine spells it and the field's offset, which is a
+/// union's member position. The owner is resolved through typedefs, then the field at
+/// that offset.
 fn from_tokens(result: &DecompilerOutput, table: &TypeTable) -> Vec<Member> {
     use kirin_core::decompiler::TokenKind;
     let owner = |name: &str| {
@@ -139,8 +144,9 @@ fn from_tokens(result: &DecompilerOutput, table: &TypeTable) -> Vec<Member> {
         .collect()
 }
 
-/// Whether `name` can replace field `index` of `owner`: a C identifier that
-/// no other field of the type already has.
+/// Checks whether `name` can replace field `index` of `owner`.
+///
+/// The name must be a C identifier that no other field of the type already has.
 pub fn validate_rename(
     table: &TypeTable,
     owner: TypeId,
@@ -165,7 +171,7 @@ pub fn validate_rename(
     Ok(())
 }
 
-/// Each declared name's type: parameters and locals, as their text parses.
+/// Returns each declared name's type, for parameters and locals as their text parses.
 fn declarations(
     code: &str,
     function: Node<'_>,
@@ -209,8 +215,10 @@ fn declarations(
     locals
 }
 
-/// A declaration as the engine spells it: user structures appear by their
-/// bare names (`Node *list`) because Kirin declares them with typedefs.
+/// Parses a declaration as the engine spells it.
+///
+/// User structures appear by their bare names (`Node *list`) because Kirin declares them
+/// with typedefs, so the tag form is tried when the bare form fails.
 fn parse_declaration(
     text: &str,
     table: &TypeTable,
@@ -228,7 +236,7 @@ fn parse_type(text: &str, table: &TypeTable, layout: DataLayout) -> Option<TypeE
         .or_else(|| c::parse_type(&tag(text, table)?, table, layout).ok())
 }
 
-/// `Node *list` as `struct Node *list`, when its first word names a user
+/// Rewrites `Node *list` as `struct Node *list` when its first word names a user
 /// structure or union.
 fn tag(text: &str, table: &TypeTable) -> Option<String> {
     let text = text.trim_start();
@@ -260,7 +268,7 @@ struct Resolver<'a> {
 }
 
 impl Resolver<'_> {
-    /// The field a member expression names.
+    /// Returns the field that a member expression names.
     fn member(&self, node: Node<'_>) -> Option<(TypeId, usize)> {
         let name = &self.code[node.child_by_field_name("field")?.byte_range()];
         let resolved = node
@@ -276,7 +284,7 @@ impl Resolver<'_> {
         resolved.or_else(|| self.unique(name))
     }
 
-    /// The field `name` of a structure or union type.
+    /// Returns the field `name` of a structure or union type.
     fn field(&self, ty: &TypeExpr, name: &str) -> Option<(TypeId, usize)> {
         let TypeExpr::Named(id) = self.table.resolve(ty) else {
             return None;
@@ -289,7 +297,7 @@ impl Resolver<'_> {
         Some((*id, fields.iter().position(|f| f.name == name)?))
     }
 
-    /// The only user structure or union with a field called `name`.
+    /// Returns the only user structure or union with a field called `name`.
     fn unique(&self, name: &str) -> Option<(TypeId, usize)> {
         let mut found = self.table.iter().filter_map(|(id, def)| {
             let index = match &def.kind {

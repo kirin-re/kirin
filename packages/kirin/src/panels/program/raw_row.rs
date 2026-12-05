@@ -13,12 +13,14 @@ pub(super) struct Cells<'a> {
 }
 
 impl Cells<'_> {
+    /// Renders the row as hexadecimal bytes across `width`.
     pub fn hex(&self, width: Pixels, _cx: &App) -> impl IntoElement + use<> {
         self.column(width / 16., |byte| match byte {
             Some(byte) => format!("{byte:02x}").into(),
             None => "??".into(),
         })
     }
+    /// Renders the row as text, with a dot for bytes outside printable ASCII.
     pub fn text(&self, cell: Pixels, _cx: &App) -> impl IntoElement + use<> {
         self.column(cell, |byte| match byte {
             Some(byte) if byte.is_ascii_graphic() || byte == b' ' => {
@@ -62,7 +64,10 @@ struct Column {
     view: WeakEntity<ProgramPanel>,
 }
 
-/// Partial rows leave their absent bytes blank in both columns.
+/// Returns the address of the cell at `x` in a 16-byte row covering `start..end`.
+///
+/// Partial rows leave their absent bytes blank in both columns, so `x` over a blank cell
+/// returns `None`.
 fn address_at(start: u64, end: u64, x: f32, width: f32) -> Option<u64> {
     if !x.is_finite() || !width.is_finite() || x < 0. || width <= 0. {
         return None;

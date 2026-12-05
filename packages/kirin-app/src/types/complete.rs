@@ -1,36 +1,41 @@
-//! Type-name completion for the places a type is typed: field types,
-//! typedef targets, retyped locals and prototypes. Completes the identifier
-//! at the cursor when it stands where a type name goes, from the project's
-//! types and the built-in names the C parser accepts.
+//! Completes type names wherever the user types a type.
+//!
+//! This covers field types, typedef targets, retyped locals, prototypes and data
+//! definitions. The identifier at the cursor is completed only where a type name can
+//! stand, from the project types and the built-in names that the parser accepts.
 use kirin_core::{
     data::DataLayout,
     types::{TypeKind, TypeTable},
 };
 use std::ops::Range;
 
-/// One offered type.
+/// Type name offered as a completion.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Candidate {
-    /// The text that replaces the word being typed.
+    /// Text that replaces the word being typed.
     pub name: String,
-    /// `struct`, `enum`, `typedef`, … or `built-in`.
+    /// Kind label: `struct`, `union`, `enum`, `typedef`, `opaque`, `function` or `built-in`.
     pub kind: &'static str,
-    /// Its size, such as `0x18 bytes`, or a note for built-ins.
+    /// Size such as `0x18 bytes` for project types, or size and note for built-ins.
+    ///
+    /// Empty when the size of a project type cannot be computed.
     pub detail: String,
-    /// A project type rather than a built-in name.
+    /// If true, the candidate is a project type rather than a built-in name.
     pub user: bool,
 }
 
-/// What to offer: candidates for the word at `range`.
+/// Completion candidates for the word being typed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Completion {
+    /// Byte range of the word in the text, which a chosen candidate replaces.
     pub range: Range<usize>,
     pub word: String,
+    /// Candidates ordered best match first.
     pub items: Vec<Candidate>,
 }
 
-/// Built-in names, Kirin's short spellings first, with their sizes in bytes
-/// (0 for pointer-sized and `void`).
+// Built-in C names with their sizes in bytes and a note, Kirin short spellings first.
+// A size of 0 means pointer-sized, except for `void`.
 const BUILT_INS: &[(&str, u64, &str)] = &[
     ("u8", 1, "unsigned"),
     ("u16", 2, "unsigned"),
@@ -57,8 +62,8 @@ const BUILT_INS: &[(&str, u64, &str)] = &[
     ("double", 8, "float"),
 ];
 
-/// The names a data definition (Define data) accepts, with sizes in bytes
-/// (0 for pointer-sized or variable).
+// Built-in names that Define data accepts, with their sizes in bytes and a note.
+// A size of 0 means pointer-sized for `ptr` and variable-length for strings.
 const DATA_BUILT_INS: &[(&str, u64, &str)] = &[
     ("u8", 1, "unsigned"),
     ("u16", 2, "unsigned"),
@@ -77,21 +82,25 @@ const DATA_BUILT_INS: &[(&str, u64, &str)] = &[
     ("utf32", 0, "NUL-terminated UTF-32"),
 ];
 
-/// Which language the text is in.
+/// Grammar of the text being completed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Vocabulary {
-    /// A C type or declaration (`struct Node *`, `long walk(u32 n)`).
+    /// C type or declaration, such as `struct Node *` or `long walk(u32 n)`.
     #[default]
     C,
-    /// A data definition: a built-in or project type, optionally `[N]`.
+    /// Data definition: a built-in or project type, optionally followed by `[N]`.
     Data,
 }
 
-/// Words after which a type name may follow without being one itself.
+// Words that a type name may follow without the word itself being a type name.
 const QUALIFIERS: &[&str] = &["const", "volatile", "unsigned", "signed"];
 
-/// Candidates for the word at byte `cursor` of `text`, or `None` where no
-/// type name goes (a parameter name, after `*`, inside a number).
+/// Returns C type-name candidates for the word at byte offset `cursor` in `text`.
+///
+/// # Returns
+///
+/// Returns `None` where no type name can stand, such as a parameter name, a name
+/// after `*`, or a number. Also returns `None` when nothing matches.
 pub fn complete(
     text: &str,
     cursor: usize,
@@ -101,7 +110,7 @@ pub fn complete(
     complete_in(Vocabulary::C, text, cursor, table, layout)
 }
 
-/// [`complete`] for either vocabulary.
+/// Returns type-name candidates like [`complete`], using the grammar of `vocabulary`.
 pub fn complete_in(
     vocabulary: Vocabulary,
     text: &str,
@@ -129,7 +138,7 @@ pub fn complete_in(
     if word.starts_with(|c: char| c.is_ascii_digit()) {
         return None;
     }
-    // What precedes the word decides whether a type name goes here.
+    // The text before the word decides whether a type name can stand here.
     let before = text[..start].trim_end();
     let previous_word = before
         .rsplit(|c: char| !word_char(c))
@@ -138,7 +147,7 @@ pub fn complete_in(
     let record = match previous_word {
         Some(keyword @ ("struct" | "union" | "enum")) => Some(keyword),
         Some(word) if vocabulary == Vocabulary::C && QUALIFIERS.contains(&word) => None,
-        // After another name this is a declarator: `u32 count`, `long walk`.
+        // After any other name the word is a declarator, as in `u32 count` or `long walk`.
         Some(_) => return None,
         None => match (vocabulary, before.chars().last()) {
             (_, None) | (Vocabulary::C, Some('(' | ',')) => None,
@@ -221,7 +230,7 @@ pub fn complete_in(
             ));
         }
     }
-    // Best match first; among equals, the project's own types, then shorter.
+    // Best match first. Among equal matches, project types come first, then shorter names.
     ranked.sort_by(|(a, x), (b, y)| {
         a.cmp(b)
             .then(y.user.cmp(&x.user))
@@ -236,8 +245,9 @@ pub fn complete_in(
     })
 }
 
-/// `text` with `candidate` in place of the completed word, and the cursor
-/// after it.
+/// Replaces the completed word in `text` with `candidate`.
+///
+/// Returns the new text and the cursor offset just after the inserted name.
 pub fn apply(text: &str, completion: &Completion, candidate: &Candidate) -> (String, usize) {
     let mut out = String::with_capacity(text.len() + candidate.name.len());
     out.push_str(&text[..completion.range.start]);

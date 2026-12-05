@@ -1,7 +1,9 @@
-//! Union fields forced where a function reads a union (Ghidra's "Force
-//! Union Field"). Each is the engine's data-flow anchor of the op and slot
-//! that read the union (`kirin_core::decompiler::UnionField`), kept per
-//! function and sent with every annotated decompile of it.
+//! Stores the union fields forced where a function reads a union.
+//!
+//! This is the Ghidra Force Union Field feature. Each entry is a
+//! `kirin_core::decompiler::UnionField`, the engine data-flow anchor of the operation
+//! and slot that read the union. Entries are kept per function and sent with every
+//! annotated decompile of that function.
 use super::*;
 use kirin_core::decompiler::{UnionEdge, UnionField};
 use serde::{Deserialize, Serialize};
@@ -16,8 +18,7 @@ struct Record {
 }
 
 impl Knowledge {
-    /// The union fields forced in the function at `function`, in a stable
-    /// order.
+    /// Returns the union fields forced in `function`, in sorted order.
     pub fn union_fields(&self, function: &Location) -> Vec<UnionField> {
         let mut fields: Vec<UnionField> = self
             .project
@@ -31,8 +32,14 @@ impl Knowledge {
         fields
     }
 
-    /// Force `field` at `edge` in the function at `function`, or with `None`
-    /// let the decompiler choose again. One undo step.
+    /// Forces `field` at `edge` in `function`.
+    ///
+    /// With `None`, the decompiler chooses the field again. The edit is a single undo step.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message if `function` is not a function of `program`, `field` belongs to a
+    /// different edge, the revision is stale, or the commit fails.
     pub fn force_union_field(
         &self,
         expected_revision: u64,

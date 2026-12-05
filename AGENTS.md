@@ -110,6 +110,7 @@ Bad:
 /// the output a separate run gives, without its process start and load. `None`
 /// when the server could not answer for a reason of its own (it did not start,
 /// stopped, or ran out of memory), so the caller runs the command separately;
+
 /// time, cancellation and the output limit are reported as a separate run
 /// reports them.
 ```

@@ -1,4 +1,4 @@
-//! Preferences window and observable UI settings.
+//! Shows the Preferences window and holds the preferences as observable app state.
 use gpui_kit::{
     component::{
         ActiveTheme, IconName, Sizable, TitleBar,
@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 actions!(preferences, [ClosePreferences]);
 
+/// Preferences shown by the window, with the state that saves changes.
 pub struct State {
     pub values: Preferences,
     error: Option<String>,
@@ -23,6 +24,7 @@ struct Shared {
     window: Option<AnyWindowHandle>,
 }
 impl Global for Shared {}
+/// Loads the preferences, applies them and installs the window state.
 pub fn init(cx: &mut App) {
     cx.bind_keys([KeyBinding::new(
         "escape",
@@ -46,12 +48,15 @@ pub fn init(cx: &mut App) {
         window: None,
     });
 }
+/// Returns the observable preferences state.
 pub fn state(cx: &App) -> Entity<State> {
     cx.global::<Shared>().state.clone()
 }
+/// Returns a copy of the current preferences.
 pub fn values(cx: &App) -> Preferences {
     state(cx).read(cx).values.clone()
 }
+/// Shows or hides the listing minimap.
 pub fn set_minimap_visible(visible: bool, cx: &mut App) {
     update(cx, |values| values.linear_minimap = visible);
 }
@@ -63,7 +68,10 @@ fn change(field: usize, value: bool, cx: &mut App) {
         _ => values.linear_minimap = value,
     });
 }
-/// Changes preferences from elsewhere (the Analysis options dialog), saving them.
+
+/// Changes preferences from outside the Preferences window and saves them.
+///
+/// The Analysis options dialog uses this to remember its choices.
 pub fn edit(cx: &mut App, edit: impl FnOnce(&mut Preferences)) {
     update(cx, edit);
 }
@@ -92,6 +100,7 @@ fn update(cx: &mut App, edit: impl FnOnce(&mut Preferences)) {
         cx.notify();
     });
 }
+/// Opens the Preferences window, or raises it when it is already open.
 pub fn open(cx: &mut App) {
     if let Some(window) = cx.global::<Shared>().window
         && window
@@ -539,7 +548,7 @@ fn decompiler_page(cx: &App) -> SettingPage {
         .group(analysis_memory_group(cx))
 }
 
-/// Where library signature files go.
+// Returns the group that opens the folder for library signature files.
 fn signatures_group() -> SettingGroup {
     SettingGroup::new().title("Library signatures").item(
         SettingItem::new(
@@ -551,7 +560,7 @@ fn signatures_group() -> SettingGroup {
                     .label("Open folder")
                     .tooltip(folder.display().to_string())
                     .on_click(move |_, _, cx| {
-                        // Created on first use, so it can be filled.
+                        // Create the folder on first use, so the user can fill it.
                         let _ = std::fs::create_dir_all(&folder);
                         cx.open_with_system(&folder);
                     })
@@ -564,8 +573,8 @@ fn signatures_group() -> SettingGroup {
     )
 }
 
-/// How much memory Kirin's own analysis may hold before background
-/// decoding pauses.
+// Returns the group that sets how much memory Kirin analysis may hold before background
+// decoding pauses.
 fn analysis_memory_group(cx: &App) -> SettingGroup {
     use kirin_app::preferences::AnalysisMemory;
     let automatic = kirin_app::preferences::automatic_analysis_memory()
@@ -647,7 +656,7 @@ fn analysis_memory_group(cx: &App) -> SettingGroup {
     group
 }
 
-/// How many engines decode in the background at once.
+// Returns the group that sets how many engines decode in the background at once.
 fn engines_group(cx: &App) -> SettingGroup {
     use kirin_app::preferences::BackgroundEngines;
     let ceiling = kirin_app::preferences::engine_ceiling();

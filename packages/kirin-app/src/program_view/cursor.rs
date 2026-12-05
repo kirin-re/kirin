@@ -1,9 +1,12 @@
-//! The listing cursor is an address. Inside unclassified bytes it moves byte by
-//! byte and keeps its column between rows, as in a hex editor; elsewhere it
-//! moves item by item. Selections snap outward to whole items.
+//! Listing cursor movement and selection spans.
+//!
+//! The cursor is an address. Inside unclassified bytes it moves byte by byte and keeps
+//! its column between rows, like a hex editor cursor. Elsewhere it moves item by item.
+//! Selections snap outward to whole items.
 use kirin_core::program::{Listing, Program, Row};
 use std::ops::Range;
 
+/// Cursor motion in the listing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Move {
     Left,
@@ -14,17 +17,21 @@ pub enum Move {
     RowEnd,
     RegionStart,
     RegionEnd,
+    /// Moves up by this many rows.
     PageUp(u64),
+    /// Moves down by this many rows.
     PageDown(u64),
 }
 
-/// The bytes of the item at `address`: an instruction or data item containing
-/// it, or else the single unclassified byte.
+/// Returns the bytes of the item at `address`.
+///
+/// The item is the instruction or data item containing `address`. Otherwise it is the
+/// single unclassified byte at `address`.
 pub fn item_span(program: &Program, address: u64) -> Range<u64> {
     item_at(program, address).unwrap_or(address..address.saturating_add(1))
 }
 
-/// The instruction or data item containing `address`, if any.
+/// Returns the bytes of the instruction or data item containing `address`, if any.
 pub fn item_at(program: &Program, address: u64) -> Option<Range<u64>> {
     let within = |start: u64, length: usize| {
         let end = start.saturating_add(length.max(1) as u64);
@@ -51,12 +58,12 @@ pub fn item_at(program: &Program, address: u64) -> Option<Range<u64>> {
     instruction.or_else(data)
 }
 
-/// The selection from `anchor` to `head`, widened to whole items at both ends.
+/// Returns the selection from `anchor` to `head`, widened to whole items at both ends.
 pub fn span(program: &Program, anchor: u64, head: u64) -> Range<u64> {
     item_span(program, anchor.min(head)).start..item_span(program, anchor.max(head)).end
 }
 
-/// The first unclassified mapped byte after the item at `from`.
+/// Returns the first unclassified mapped byte after the item at `from`.
 pub fn next_unclassified(program: &Program, from: u64) -> Option<u64> {
     let end = |address: u64, length: usize| address.saturating_add(length.max(1) as u64);
     let mut at = item_span(program, from).end;
@@ -94,20 +101,21 @@ pub fn next_unclassified(program: &Program, from: u64) -> Option<u64> {
     }
 }
 
-/// The start of the next data item after `from`.
+/// Returns the start of the next data item after `from`.
 pub fn next_data(program: &Program, from: u64) -> Option<u64> {
     let index = program.data.partition_point(|d| d.address <= from);
     program.data.get(index).map(|d| d.address)
 }
 
-/// The first instruction of the next run of code after the one at `from`:
-/// contiguous instructions count as one run.
+/// Returns the first instruction of the next run of code after the run at `from`.
+///
+/// Contiguous instructions count as a single run.
 pub fn next_code(program: &Program, from: u64) -> Option<u64> {
     let mut index = program.instructions.partition_point(|i| i.address <= from);
     if let Some(previous) = index.checked_sub(1).map(|i| &program.instructions[i])
         && previous.address + previous.bytes.len() as u64 > from
     {
-        // Inside code: skip to the end of this run.
+        // `from` is inside code, so skip to the end of this run.
         while let Some(next) = program.instructions.get(index)
             && let Some(before) = program.instructions.get(index - 1)
             && before.address + before.bytes.len() as u64 == next.address
@@ -125,8 +133,11 @@ fn selectable(row: &Row) -> bool {
     )
 }
 
-/// Where the cursor lands in `row`: a column of an unclassified row (clamped
-/// to its bytes), its last byte, or the item's start.
+/// Returns the address where the cursor lands in `row`.
+///
+/// - If `last` is true in an unclassified or padding row, the cursor lands on its last byte.
+/// - In an unclassified row, it lands on `column`, clamped to the bytes of the row.
+/// - Otherwise it lands on the start of the item.
 fn land(row: &Row, column: Option<u64>, last: bool) -> u64 {
     match *row {
         Row::Undefined { end, .. } | Row::Padding { end, .. } if last => end - 1,
@@ -137,8 +148,9 @@ fn land(row: &Row, column: Option<u64>, last: bool) -> u64 {
     }
 }
 
-/// The nearest selectable row at or beyond `index`, searching `forward`, and
-/// failing that the other way.
+/// Returns the nearest selectable row at or beyond `index` in the `forward` direction.
+///
+/// If there is none in that direction, searches the other way.
 fn nearest(listing: &Listing, index: u64, forward: bool) -> Option<(u64, Row)> {
     let ahead = |forward: bool| {
         let mut at = index as i64;
@@ -156,10 +168,10 @@ fn nearest(listing: &Listing, index: u64, forward: bool) -> Option<(u64, Row)> {
     ahead(forward).or_else(|| ahead(!forward))
 }
 
-/// The cursor after `motion` from `from`, or `None` when it cannot move.
+/// Returns the cursor address after `motion` from `from`, or `None` if it cannot move.
 pub fn moved(listing: &Listing, program: &Program, from: u64, motion: Move) -> Option<u64> {
-    // A function's heading shares its entry's address; the cursor is on the
-    // entry's own row below it.
+    // A function heading shares the address of its entry, and the cursor is on the entry
+    // row below the heading.
     let mut index = listing.row_for_address(from)?;
     let mut row = listing.row(index)?;
     while !selectable(&row)
@@ -215,7 +227,8 @@ mod tests {
     use super::*;
     use kirin_core::program::{DefinedData, Instruction, MemoryBlock, ReferenceKind};
 
-    /// 0x1000: 3-byte instruction; 0x1003..0x1030 unclassified; 0x1030: u32;
+    /// Builds a program with a 3-byte instruction at 0x1000, unclassified bytes from
+    /// 0x1003 to 0x1030, a u32 at 0x1030,
     /// 0x1034..0x1040 unclassified.
     fn program() -> Program {
         let mut program = kirin_core::program::sample();

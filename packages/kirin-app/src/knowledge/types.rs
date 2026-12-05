@@ -1,7 +1,9 @@
-//! User types: one assertion per type, in the image's `kirin.types` space and
-//! keyed by type identity, so renames keep history and references intact.
-//! Edits that change a type's size carry the data typed with it along in the
-//! same transaction; removing a type releases the data that used it.
+//! Stores user types as one assertion per type.
+//!
+//! Type assertions live in the `kirin.types` address space of the image and are keyed
+//! by type ID, so renames keep history and references intact. An edit that changes the
+//! size of a type resizes the data typed with it in the same transaction. Removing a type
+//! releases the data that used it.
 use super::classification::diff;
 use super::*;
 use kirin_core::{
@@ -10,22 +12,24 @@ use kirin_core::{
 };
 use std::ops::Range;
 
-/// Address space of type assertions; never a program's own space.
+/// Address space of type assertions, which is never the address space of a program.
 pub const SPACE: &str = "kirin.types";
 const PROPERTY: &str = "type.definition";
-/// The value of a type assertion that deletes a debug-info type.
+
+/// Value of a type assertion that deletes a debug-info type.
 const DELETED: &str = "null";
 
+/// Single change in a batch of type edits.
 #[derive(Clone, Debug)]
 pub enum TypeEdit {
-    /// Create or replace a type.
+    /// Creates or replaces a type.
     Set(TypeId, TypeDef),
     Remove(TypeId),
-    /// Type `range` with items of `kind`, after the type edits apply.
+    /// Types `range` with items of `kind`, after the other type edits apply.
     Apply(Range<u64>, DataType),
 }
 
-/// Where a type is used: other types that name it and typed data ranges.
+/// Uses of a type: other types that name it and the data ranges typed with it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Uses {
     pub types: Vec<TypeId>,
@@ -41,9 +45,10 @@ fn location(program: &Program, id: TypeId) -> Location {
 }
 
 impl Knowledge {
-    /// The program's types: its debug-info types (`Program::debug`)
-    /// with the user's on top, which replace or delete them by identity. A
-    /// record that no longer parses is skipped rather than making the whole
+    /// Returns the type table of `program`, with user types layered over debug-info types.
+    ///
+    /// The debug-info types come from `Program::debug`. User types replace or delete them
+    /// by ID. A record that no longer parses is skipped instead of making the whole
     /// project unreadable.
     pub fn types(&self, program: &Program) -> TypeTable {
         let mut types: std::collections::BTreeMap<_, _> = program
@@ -71,8 +76,11 @@ impl Knowledge {
         TypeTable::new(types)
     }
 
-    /// Other types naming `id` and the data typed with it (directly or through
-    /// an array count).
+    /// Returns the other types that name `id` and the data ranges typed with `id`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message if the saved classifications are invalid.
     pub fn type_uses(&self, program: &Program, id: TypeId) -> Result<Uses, String> {
         let table = self.types(program);
         Ok(Uses {
@@ -89,11 +97,21 @@ impl Knowledge {
         })
     }
 
-    /// Apply `edits` as one undoable transaction labelled `label`. Every set
-    /// type must be valid in the resulting table, and no remaining type may
-    /// name a removed one. Data typed with a type whose size changes is
-    /// resized (refused if it would overlap the next classification); data
-    /// typed with a removed type returns to automatic analysis.
+    /// Applies `edits` as one undo step labeled `label`.
+    ///
+    /// - Data typed with a type whose size changes is resized.
+    /// - Data typed with a removed type returns to automatic analysis.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message for the user in these cases:
+    ///
+    /// - the revision is stale;
+    /// - an edit touches debug-info types that the decompiler reads itself;
+    /// - a set type is invalid in the resulting table;
+    /// - a remaining type still names a removed type;
+    /// - resized or applied data would overlap other data or leave mapped memory;
+    /// - the commit fails.
     pub fn edit_types(
         &self,
         expected_revision: u64,
@@ -108,14 +126,14 @@ impl Knowledge {
         self.commit_changes(expected_revision, label.into(), changes)
     }
 
-    /// The assertion changes `edits` make, validated as for [`Self::edit_types`].
+    /// Returns the assertion changes that `edits` make, validated as by [`Self::edit_types`].
     pub(super) fn type_changes(
         &self,
         program: &Program,
         edits: &[TypeEdit],
     ) -> Result<Vec<Change>, String> {
         let before = self.types(program);
-        // The engine reads such debug info itself, so an edit would not
+        // When the engine reads the debug info itself, an edit to those types would not
         // reach the decompiler.
         if let Some(language) = &program.debug.engine_language {
             let debug = &program.debug.types;
@@ -146,7 +164,7 @@ impl Knowledge {
                 TypeEdit::Apply(..) => {}
             }
         }
-        // Records laid out by C rules follow members that changed size.
+        // Records laid out by C rules are reflowed when a member changes size.
         let set: Vec<_> = edits
             .iter()
             .filter_map(|edit| match edit {
@@ -189,7 +207,7 @@ impl Knowledge {
                 property: PROPERTY.into(),
             };
             let old = self.project.assertion(&key).cloned();
-            // Only differences from the debug-info layer are knowledge.
+            // Only differences from the debug-info layer are stored.
             let derived = program.debug.types.get(id);
             let new = match after.get(id) {
                 Some(def) if derived == Some(def) => None,
@@ -216,7 +234,7 @@ impl Knowledge {
                 });
             }
         }
-        // Carry typed data along with size changes and removals.
+        // Resizes typed data along with its type, and releases data of removed types.
         let mut typed = program.clone();
         typed.types = std::sync::Arc::new(after.clone());
         let previous = self.classifications(program)?;

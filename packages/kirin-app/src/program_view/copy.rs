@@ -9,8 +9,14 @@ use kirin_core::{
     program::{Listing, Program, Row},
 };
 
-/// Copy exact selected bytes in address order, with a 64 KiB total bound.
-/// Unknown bytes invalidate the copy; gaps between ranges are never read.
+/// Returns the selected bytes in address order, for copying.
+///
+/// Gaps between selection ranges are never read.
+///
+/// # Returns
+///
+/// Returns `None` if the selection belongs to another image or address space, is empty,
+/// exceeds 64 KiB, or includes a byte with unknown contents.
 pub fn selected_bytes(program: &Program, selection: &Selection) -> Option<Vec<u8>> {
     let location = selection.location();
     if location.image != program.image || location.address_space != program.address_space {
@@ -28,7 +34,15 @@ pub fn selected_bytes(program: &Program, selection: &Selection) -> Option<Vec<u8
         .collect()
 }
 
-/// Refuse oversized exports rather than silently putting a partial selection on the clipboard.
+/// Returns the listing rows in `selection` as plain text, one line per row, for copying.
+///
+/// Each line holds the row address, the row text, and its comment, if any.
+///
+/// # Returns
+///
+/// Returns `None` if the selection belongs to another image or address space, is empty,
+/// or exceeds 4096 rows or 1 MiB of text. An oversized copy is refused rather than
+/// silently truncated.
 pub fn selected_rows(
     program: &Program,
     listing: &Listing,
@@ -49,7 +63,7 @@ pub fn selected_rows(
         if last - first >= 4096 {
             return None;
         }
-        // A heading and its first instruction share an address; continue past `last`
+        // A heading and its first instruction share an address, so continue past `last`
         // while rows start inside the requested range.
         for index in first..listing.len() {
             let row = listing.row(index)?;

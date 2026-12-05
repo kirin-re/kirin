@@ -1,7 +1,10 @@
-//! Presentation tokens for engine-provided assembly. This does not decode instructions
-//! or infer references; unknown architecture identifiers remain ordinary symbols.
+//! Syntax tokens for assembly text provided by the engine.
+//!
+//! This module does not decode instructions or infer references. Identifiers of an
+//! unknown architecture remain ordinary symbols.
 use std::ops::Range;
 
+/// Syntax category of an assembly token.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Mnemonic,
@@ -12,15 +15,22 @@ pub enum Kind {
     Punctuation,
     Keyword,
     Comment,
-    /// A row's address, as the listing's address column shows it.
+    /// Row address, as shown in the listing address column.
     Address,
 }
+
+/// Line of assembly text with its tokens.
 #[derive(Clone, Debug)]
 pub struct Line {
     pub text: String,
+    /// Byte ranges into `text` with their kinds, in order and without overlap.
     pub tokens: Vec<(Range<usize>, Kind)>,
 }
 
+/// Tokenizes an instruction for `architecture` from its mnemonic and operand text.
+///
+/// If `aligned` is true, the mnemonic is padded to 10 columns so operands line up.
+/// Registers are recognized only for x86 and ARM architectures.
 pub fn instruction(architecture: &str, mnemonic: &str, operands: &str, aligned: bool) -> Line {
     let mut text = if aligned {
         format!("{mnemonic:<10} ")
@@ -94,6 +104,8 @@ pub fn instruction(architecture: &str, mnemonic: &str, operands: &str, aligned: 
     }
     Line { text, tokens }
 }
+
+/// Returns a label line (`name:`) tokenized as a symbol.
 pub fn label(name: &str) -> Line {
     let text = format!("{name}:");
     let length = text.len();
@@ -103,6 +115,7 @@ pub fn label(name: &str) -> Line {
     }
 }
 
+/// Returns a data line with the `name:` label followed by the tokenized `display` text.
 pub fn data(name: &str, display: &str) -> Line {
     let mut line = instruction("", &format!("{name}:"), display, false);
     line.tokens[0].1 = Kind::Symbol;

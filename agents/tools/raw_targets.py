@@ -81,7 +81,8 @@ def main():
         compiler = next((c for c in ("default", "gcc") if c in compilers), compilers[0] if compilers else "default")
         target = f'{language["id"]}:{compiler}'
         deprecated = " (deprecated)" if language.get("deprecated") == "true" else ""
-        # ARM and Thumb share a language; the instruction set is chosen apart.
+        # ARM and Thumb share one language. The import chooses the instruction
+        # set separately.
         label = f'{language["description"]} — {language["id"]}{deprecated}'
         rows.append((label, target))
     rows.sort(key=lambda row: row[0].lower())

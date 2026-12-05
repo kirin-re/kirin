@@ -1,4 +1,4 @@
-//! Regression coverage for engine alias collisions and variable identity after naming.
+//! Engine alias collisions and variable identity after naming.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::{Cancellation, Kuna};
 use kirin_app::{
@@ -17,7 +17,7 @@ impl Drop for Fixture {
 
 #[test]
 #[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
-fn argument_collisions_are_rejected_and_legacy_duplicates_can_be_repaired() {
+fn argument_collisions_are_rejected_and_duplicate_arguments_can_be_repaired() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
         "kirin-local-renames-{}",
         kirin_app::scratch::unique()
@@ -112,18 +112,19 @@ fn argument_collisions_are_rejected_and_legacy_duplicates_can_be_repaired() {
         1
     );
 
-    // Simulate a record produced before collision validation existed. The engine
-    // accepts it and prints duplicate arguments; their declaration indices remain distinct.
-    let legacy_path = fixture.0.join("legacy.kirin");
-    Knowledge::load_at(&program, Some(&binary), legacy_path.clone()).unwrap();
+    // A saved record can name two arguments the same because collision validation only
+    // guards new input. The engine accepts it and prints duplicate arguments; their
+    // declaration indices remain distinct.
+    let duplicate_path = fixture.0.join("duplicate.kirin");
+    Knowledge::load_at(&program, Some(&binary), duplicate_path.clone()).unwrap();
     let mut evidence = first.clone();
     evidence.line_numbers.clear();
     evidence.addresses.sort_unstable();
     evidence.addresses.dedup();
-    Store::open(&legacy_path).unwrap().commit(0, Transaction { label: "Legacy duplicate argument".into(), changes: vec![Change { key: AssertionKey { location: baseline.function.clone(), property: "annotation.local-name.a0".into() }, before: None, after: Some(Assertion { origin: Origin::User, value: serde_json::json!({"version": 1, "engine": kirin_analysis::TESTED_VERSION, "selector": "a0", "name": "a1", "evidence": evidence}).to_string() }) }] }).unwrap();
-    let legacy = Knowledge::load_at(&program, Some(&binary), legacy_path.clone()).unwrap();
+    Store::open(&duplicate_path).unwrap().commit(0, Transaction { label: "Duplicate argument".into(), changes: vec![Change { key: AssertionKey { location: baseline.function.clone(), property: "annotation.local-name.a0".into() }, before: None, after: Some(Assertion { origin: Origin::User, value: serde_json::json!({"version": 1, "engine": kirin_analysis::TESTED_VERSION, "selector": "a0", "name": "a1", "evidence": evidence}).to_string() }) }] }).unwrap();
+    let duplicate = Knowledge::load_at(&program, Some(&binary), duplicate_path.clone()).unwrap();
     let output = request
-        .run_with_knowledge(&binary, &program, function.start, Some(&legacy))
+        .run_with_knowledge(&binary, &program, function.start, Some(&duplicate))
         .unwrap();
     assert!(
         output.display.code.contains("long a1,long a1"),
@@ -134,7 +135,7 @@ fn argument_collisions_are_rejected_and_legacy_duplicates_can_be_repaired() {
     assert_eq!(
         fields.len(),
         fields::local_fields(&output.baseline).unwrap().len(),
-        "retained identities preserve uses even when legacy labels have identical spelling"
+        "retained identities preserve uses even when saved labels have identical spelling"
     );
     let originals: Vec<_> = fields
         .iter()
@@ -146,7 +147,7 @@ fn argument_collisions_are_rejected_and_legacy_duplicates_can_be_repaired() {
         .rename_local(
             &binary,
             &program,
-            &legacy,
+            &duplicate,
             LocalRename {
                 baseline: &baseline,
                 variable: &originals[1].0,
@@ -161,7 +162,7 @@ fn argument_collisions_are_rejected_and_legacy_duplicates_can_be_repaired() {
         output.display.code
     );
     assert!(fields::local_fields(&output.display).unwrap().len() > 2);
-    let reopened = Knowledge::load_at(&program, Some(&binary), legacy_path).unwrap();
+    let reopened = Knowledge::load_at(&program, Some(&binary), duplicate_path).unwrap();
     let output = request
         .run_with_knowledge(&binary, &program, function.start, Some(&reopened))
         .unwrap();

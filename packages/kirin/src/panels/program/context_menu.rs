@@ -6,6 +6,7 @@ use gpui_kit::{
 };
 use kirin_app::knowledge::Property;
 
+/// Builds the context menu for the item at `address`.
 pub fn build(
     view: &WeakEntity<ProgramPanel>,
     address: u64,
@@ -143,7 +144,7 @@ pub fn build(
         .flatten();
     if let Some((range, expanded)) = array {
         let view = view.clone();
-        // One record is a structure (or union); several of anything an array.
+        // A single record is a structure or union. Several elements of any type form an array.
         let noun = program
             .data
             .iter()
@@ -171,7 +172,7 @@ pub fn build(
             )
             .separator();
     }
-    // Where the item leads. Each carries its command, so its key shows.
+    // Navigation items. Each item carries its command so the menu shows its shortcut.
     let command = |id: &str| crate::keybindings::command_action(id);
     let mapped = |target: u64| program.regions.iter().any(|region| region.contains(target));
     let mut leads = false;
@@ -237,7 +238,8 @@ pub fn build(
         leads = true;
     }
     if function_start.is_some() {
-        // The decompiler shows the cursor's function, which this click set.
+        // The decompiler shows the function at the cursor, and the right-click placed
+        // the cursor here.
         menu = menu.item(PopupMenuItem::new("Decompile").action(command("kirin.show-decompiler")));
         leads = true;
     }
@@ -325,15 +327,17 @@ pub fn build(
     let overridden = crate::forms::classification::has_override(&context, &targets, cx);
     let selected = context.selection.is_range();
     use kirin_app::knowledge::Classification;
-    // ARM raw images choose the mode analysis starts in, after Disassemble.
+    // Raw ARM images offer the starting ISA mode for analysis after the Disassemble items.
     let modes = program
         .raw_image
         .as_ref()
         .is_some_and(|raw| raw.isa.is_some())
         && !selected;
     let mode_context = context.clone();
-    // Only what applies here: disassembling needs the source file, undefining
-    // something defined, restoring a manual classification.
+    // List only the items that apply here:
+    // - Disassemble needs the source file.
+    // - Undefine needs something defined in the targets.
+    // - Restore needs a manual classification to remove.
     for (label, kind, id, applies) in [
         (
             if selected {
@@ -486,9 +490,10 @@ pub fn build(
     )
 }
 
-/// The Function submenu: what concerns the function at the cursor, and
-/// decoding it again. Absent outside functions, unless decoding can be
-/// retried there.
+/// Appends the Function submenu for the function at the cursor.
+///
+/// The submenu also offers decoding the function again. It is omitted outside functions,
+/// unless decoding can be retried at `address`.
 #[allow(clippy::too_many_arguments)]
 fn function_menu(
     view: &WeakEntity<ProgramPanel>,
@@ -596,7 +601,7 @@ fn function_menu(
         })
 }
 
-/// Rename and comment for a field row of a typed item.
+/// Appends the rename and comment items for a field row of a typed item.
 pub fn field_items(
     view: &WeakEntity<ProgramPanel>,
     address: u64,
@@ -642,7 +647,7 @@ pub fn field_items(
     )
 }
 
-/// "Disassemble as ARM" and "as Thumb": a seed in the chosen mode.
+/// Appends "Disassemble as ARM" and "Disassemble as Thumb", which seed analysis in that mode.
 fn seed_modes(
     mut menu: PopupMenu,
     context: &kirin_app::context::ProgramContext,

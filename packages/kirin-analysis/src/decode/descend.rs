@@ -9,13 +9,14 @@ use std::{
     ops::Range,
 };
 
-/// Alignment filler between functions, which no function starts at.
+/// Returns `true` for alignment filler between functions, which no function starts at.
 fn padding(instruction: &Instruction) -> bool {
     filler(instruction) || instruction.bytes.iter().all(|byte| *byte == 0)
 }
 
-/// An instruction that only fills space. Zero words are not included: they
-/// are also data, such as a literal pool's.
+/// Returns `true` for an instruction that only fills space.
+///
+/// Zero words are not included because they are also data, such as a literal pool's.
 fn filler(instruction: &Instruction) -> bool {
     let mnemonic = instruction.mnemonic.to_ascii_lowercase();
     mnemonic.starts_with("nop") || mnemonic == "int3" || mnemonic == "udf"
@@ -42,13 +43,14 @@ pub(super) struct Reach {
     pub(super) crawl_stop: Option<u64>,
 }
 
-/// A raw image's function starts that only discovery's gap walk proposed:
-/// not the entry or a seed, no call or loaded address names them, no pointer
-/// in data holds them and no one named them. Discovery starts a function after each
-/// return it walks past, so blocks laid out after a function's return (cold
-/// paths, the rest of a predicated return) read as functions of their own.
-/// Flow falling or branching conditionally into one continues the
-/// function; a jump or a call still enters it.
+/// Returns a raw image's function starts that only discovery's gap walk proposed.
+///
+/// These are not the entry or a seed, no call or loaded address names them, no pointer
+/// in data holds them, and no one named them. Discovery starts a function after each
+/// return it walks past, so blocks laid out after a function's return (cold paths, the
+/// rest of a predicated return) read as functions of their own. Flow that falls or
+/// branches conditionally into one continues the function, while a jump or a call still
+/// enters it.
 fn weak_starts(program: &Program, linear: &[(Instruction, flow::Flow)]) -> BTreeSet<u64> {
     use kirin_core::data::{DataType, Scalar};
     if program.raw_image.is_none() {
@@ -98,15 +100,16 @@ fn weak_starts(program: &Program, linear: &[(Instruction, flow::Flow)]) -> BTree
         .collect()
 }
 
-/// Recursive descent from each known function start in `range`, over linear
-/// decodes. Linear decoding reads embedded data such as literal pools and
-/// jump tables as instructions, can fall out of step after it, and stops at
-/// the first byte it cannot decode; following flow keeps only what executes,
-/// resuming where a reachable address was not decoded. A function whose flow
-/// cannot be followed (a computed jump, an undecodable
-/// reachable byte) keeps the linear decode of its extent instead. Outside
-/// function extents, objects keep linear decoding; raw images, whose
-/// extents come from flow, keep only reachable code.
+/// Follows recursive descent from each known function start in `range`, over linear
+/// decodes.
+///
+/// Linear decoding reads embedded data such as literal pools and jump tables as
+/// instructions, can fall out of step after it, and stops at the first byte it cannot
+/// decode. Following flow keeps only what executes, and resumes where a reachable address
+/// was not decoded. A function whose flow cannot be followed, because of a computed jump
+/// or an undecodable reachable byte, keeps the linear decode of its extent instead.
+/// Outside function extents, objects keep linear decoding. Raw images, whose extents come
+/// from flow, keep only reachable code.
 pub(super) fn descend(
     program: &Program,
     range: Range<u64>,
@@ -704,7 +707,7 @@ pub(super) fn descend(
     })
 }
 
-/// Instructions of a linear pass reachable from `start`, merged into ranges.
+/// Returns the instructions of a linear pass reachable from `start`, merged into ranges.
 pub(super) fn reachable(linear: &[(Instruction, flow::Flow)], start: u64) -> Vec<Range<u64>> {
     use flow::Flow;
     let at: BTreeMap<u64, usize> = linear

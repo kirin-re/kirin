@@ -1,7 +1,9 @@
+//! Holds per-panel navigation history and the bindings that tie panels to a program view.
 use kirin_core::{Location, Selection};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// Layout in which a program panel shows code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Presentation {
     Linear,
@@ -12,19 +14,24 @@ fn default_linear_scale() -> f32 {
     1.
 }
 
+/// Scroll and zoom state of a program panel in both presentations.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Viewport {
+    /// Address of the first row shown in the linear listing.
     pub linear_top: u64,
+    /// Horizontal scroll offset of the linear listing, in pixels.
     #[serde(default)]
     pub linear_left: f32,
     #[serde(default = "default_linear_scale")]
     pub linear_scale: f32,
     pub graph_center: [f32; 2],
     pub graph_scale: f32,
+    /// Entry address of the function that `graph_center` and `graph_scale` belong to.
     #[serde(default)]
     pub graph_function: Option<u64>,
 }
 
+/// Entry in the navigation history: where a panel was and how it showed that place.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Visit {
     pub location: Location,
@@ -33,6 +40,7 @@ pub struct Visit {
     pub viewport: Viewport,
 }
 
+/// Back and forward history of a program panel around its current visit.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Navigation {
     pub current: Visit,
@@ -41,6 +49,7 @@ pub struct Navigation {
 }
 
 impl Navigation {
+    /// Creates a history with a single linear visit that selects `location`.
     pub fn new(location: Location) -> Self {
         Self {
             current: Visit {
@@ -60,6 +69,9 @@ impl Navigation {
             forward: vec![],
         }
     }
+    /// Makes `destination` the current visit and clears the forward history.
+    ///
+    /// Does nothing if `destination` equals the current visit.
     pub fn navigate(&mut self, destination: Visit) {
         if destination == self.current {
             return;
@@ -68,6 +80,7 @@ impl Navigation {
             .push(std::mem::replace(&mut self.current, destination));
         self.forward.clear();
     }
+    /// Returns to the previous visit, or returns `false` if there is no previous visit.
     pub fn back(&mut self) -> bool {
         let Some(previous) = self.back.pop() else {
             return false;
@@ -76,6 +89,7 @@ impl Navigation {
             .push(std::mem::replace(&mut self.current, previous));
         true
     }
+    /// Moves to the next visit, or returns `false` if there is no next visit.
     pub fn forward(&mut self) -> bool {
         let Some(next) = self.forward.pop() else {
             return false;
@@ -83,17 +97,22 @@ impl Navigation {
         self.back.push(std::mem::replace(&mut self.current, next));
         true
     }
-    /// Drop destinations removed by a memory-layout edit without creating visits.
+    /// Removes back and forward visits that fail `valid`, leaving the current visit alone.
+    ///
+    /// Used after a memory-layout edit removes addresses that older visits point to.
     pub fn retain_history(&mut self, mut valid: impl FnMut(&Visit) -> bool) {
         self.back.retain(|visit| valid(visit));
         self.forward.retain(|visit| valid(visit));
     }
+    /// Returns `true` if there is a previous visit.
     pub fn can_go_back(&self) -> bool {
         !self.back.is_empty()
     }
+    /// Returns `true` if there is a next visit.
     pub fn can_go_forward(&self) -> bool {
         !self.forward.is_empty()
     }
+    /// Returns a copy of the current visit with empty back and forward history.
     pub fn duplicate(&self) -> Self {
         Self {
             current: self.current.clone(),
@@ -101,12 +120,19 @@ impl Navigation {
             forward: vec![],
         }
     }
+    /// Changes the selection of the current visit without adding a history entry.
     pub fn select(&mut self, selection: Selection) {
         self.current.selection = selection;
     }
+    /// Scrolls the linear listing of the current visit without adding a history entry.
     pub fn scroll_linear(&mut self, top: u64) {
         self.current.viewport.linear_top = top;
     }
+    /// Switches the current visit to `mode`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `mode` is [`Presentation::Graph`] and `function_available` is false.
     pub fn set_presentation(
         &mut self,
         mode: Presentation,
@@ -120,42 +146,66 @@ impl Navigation {
     }
 }
 
+/// Persisted ID of a panel, allocated by [`crate::identity`].
 pub type PanelId = u64;
+
+/// Persisted ID of a workspace window.
 pub type WindowId = u64;
 
+/// Program view that a dependent panel, such as the decompiler, shows.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Binding {
+    /// Follows the program panel that was last active in the panel's window.
     FollowActive,
-    /// Legacy session spelling. Linked panels now follow the active program.
+    /// Follows the active program panel, using the given panel until the window has one.
+    ///
+    /// [`crate::context::BoundContext::refresh`] turns this binding into `FollowActive`
+    /// once the window has an active program panel with a registered context.
     FollowView(PanelId),
-    /// Serialized spelling retained for unlinked selection snapshots.
+    /// Keeps showing a fixed selection instead of following any program panel.
+    ///
+    /// The UI calls this state "unlinked".
     Pinned {
         selection: Selection,
+        /// Program revision the selection was taken from.
         revision: u64,
     },
 }
 
+/// Registry of program panels and the program panel last active in each window.
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Sources {
+    /// Window that holds each program panel.
     pub programs: BTreeMap<PanelId, WindowId>,
     pub last_active: BTreeMap<WindowId, PanelId>,
 }
 impl Sources {
+    /// Records `panel` as the active program panel of its window.
+    ///
+    /// Does nothing if `panel` is not a registered program panel.
     pub fn activate_program(&mut self, panel: PanelId) {
         if let Some(window) = self.programs.get(&panel) {
             self.last_active.insert(*window, panel);
         }
     }
+    /// Returns the program panel that `binding` follows in `window`.
+    ///
+    /// # Returns
+    ///
+    /// Returns `None` for a pinned binding, and when the resolved panel is not a program
+    /// panel in `window`.
     pub fn resolve(&self, binding: &Binding, window: WindowId) -> Option<PanelId> {
         let id = match binding {
             Binding::FollowActive => *self.last_active.get(&window)?,
-            // Preserve an old layout's source while registration is incomplete.
-            // BoundContext canonicalizes this once the active context is ready.
+            // Keeps the named panel while a restored layout is still registering its
+            // program panels. BoundContext::refresh replaces the binding once the
+            // active panel has a context.
             Binding::FollowView(id) => self.last_active.get(&window).copied().unwrap_or(*id),
             Binding::Pinned { .. } => return None,
         };
         (self.programs.get(&id) == Some(&window)).then_some(id)
     }
+    /// Unregisters a closed program panel.
     pub fn close(&mut self, panel: PanelId) {
         self.programs.remove(&panel);
     }

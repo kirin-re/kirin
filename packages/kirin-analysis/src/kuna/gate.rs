@@ -1,6 +1,8 @@
-//! Which engine runs may start. Two foreground engines run at once at most;
-//! background engines run only while no foreground engine runs or waits, as
-//! many at once as the user's count and memory allow.
+//! Decides which engine runs may start.
+//!
+//! At most two foreground engines run at once. Background engines run only while no
+//! foreground engine runs or waits, and only as many at once as the user setting and the
+//! available memory allow.
 use super::{
     memory::{background_limit, memory_fit, memory_limit},
     process::Cancellation,
@@ -13,10 +15,11 @@ struct Slots {
     foreground: usize,
     background: usize,
     foreground_waiters: usize,
-    /// Background runs a job is waiting for, or will soon: they start
-    /// before windows fetched ahead for later jobs (`fetch_ahead`).
+    /// Background runs that a current job waits for or soon will.
+    ///
+    /// These start before windows fetched ahead for later jobs (`fetch_ahead_here`).
     urgent_waiters: usize,
-    /// A background engine runs alone, with the whole background budget.
+    /// If true, a background engine runs alone with the whole background budget.
     exclusive: bool,
 }
 
@@ -29,24 +32,24 @@ static SLOTS: std::sync::Mutex<Slots> = std::sync::Mutex::new(Slots {
 });
 
 thread_local! {
-    /// This thread fetches windows ahead for later jobs.
+    /// If true, this thread fetches windows ahead for later jobs.
     static AHEAD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Marks the calling thread as fetching windows ahead for later jobs: its
-/// engines start only when no other background run waits.
+/// Marks the calling thread as fetching windows ahead for later jobs.
+///
+/// Engines started from this thread wait until no other background run is waiting.
 pub(crate) fn fetch_ahead_here() {
     AHEAD.set(true);
 }
 
-/// One of the engine slots, and the memory cap its engine runs under. Two
-/// foreground engines run at once at most. Background engines run only while
-/// no foreground engine runs or waits, as many at once as
-/// `background_parallelism` allows.
+/// Engine slot held for the life of a run, with the memory cap its engine runs under.
+///
+/// Dropping the permit frees the slot.
 pub(crate) struct Permit {
     pub(super) background: bool,
     exclusive: bool,
-    /// The automatic cap was divided between background engines.
+    /// If true, the automatic cap was divided between background engines.
     pub(super) shared: bool,
     pub(crate) limit: Option<u64>,
 }
@@ -65,12 +68,18 @@ impl Drop for Permit {
     }
 }
 
-/// Waits for an engine slot.
+/// Waits for a foreground or background engine slot.
 pub(crate) fn acquire(cancel: &Cancellation, background: bool) -> Result<Permit> {
     acquire_slot(cancel, background, false)
 }
 
-/// Waits for a slot; an exclusive background engine runs alone.
+/// Waits for an engine slot.
+///
+/// An `exclusive` background engine runs alone with the whole background budget.
+///
+/// # Errors
+///
+/// Returns `Error::Cancelled` if `cancel` fires while waiting.
 pub(super) fn acquire_slot(
     cancel: &Cancellation,
     background: bool,
@@ -123,7 +132,7 @@ pub(super) fn acquire_slot(
             }
             let running = slots.background;
             drop(slots);
-            // The engines running beside it share the background budget.
+            // The engines running beside this one share the background budget.
             let share = if exclusive {
                 1
             } else {
@@ -142,20 +151,20 @@ pub(super) fn acquire_slot(
     }
 }
 
-/// How many background engines run at once.
+/// User setting for how many background engines run at once.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum EngineCount {
-    /// Adjusted while decoding runs (`adjust_background`).
+    /// Count adjusted while decoding runs (`adjust_background`).
     #[default]
     Automatic,
-    /// At most this many, as memory allows.
+    /// At most this many engines, as memory allows.
     Fixed(usize),
 }
 
 static COUNT: std::sync::RwLock<EngineCount> = std::sync::RwLock::new(EngineCount::Automatic);
 
-/// The automatic count now; `adjust_background` moves it. Zero until it
-/// first does: then half the ceiling, as memory allows.
+// Current automatic engine count, moved by `adjust_background`. Zero means unset, and
+// `target` then uses half the ceiling.
 static TARGET: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 fn target() -> usize {
@@ -166,13 +175,14 @@ fn target() -> usize {
     .clamp(1, engine_ceiling())
 }
 
-/// Applies to engines started from now on.
+/// Sets the background engine count for engines started after this call.
 pub fn set_engine_count(count: EngineCount) {
     *COUNT.write().unwrap() = count;
 }
 
-/// The most background engines automatic analysis uses: every core but one,
-/// which the interface keeps.
+/// Returns the most background engines that automatic analysis uses.
+///
+/// This is every core but one, which stays free for the interface.
 pub fn engine_ceiling() -> usize {
     thread::available_parallelism()
         .map_or(1, |cores| cores.get())
@@ -180,8 +190,10 @@ pub fn engine_ceiling() -> usize {
         .max(1)
 }
 
-/// How many background engines may run at once: the user's count or the
-/// automatic one, as many as fit in memory.
+/// Returns how many background engines may run at once.
+///
+/// The count comes from the user setting or the automatic count, limited by how many
+/// engines fit in memory.
 pub fn background_parallelism() -> usize {
     let wanted = match *COUNT.read().unwrap() {
         EngineCount::Fixed(count) => count.max(1),
@@ -193,10 +205,11 @@ pub fn background_parallelism() -> usize {
     wanted.min(memory_fit())
 }
 
-/// Moves the automatic count by what the last stretch of decoding showed:
-/// one fewer when fetched windows waited for analysis to read them (more
-/// engines would only wait too), else one more when analysis waited for
-/// engines.
+/// Moves the automatic engine count based on the last stretch of decoding.
+///
+/// - If fetched windows waited for analysis to read them, the count drops by one, since
+///   more engines would only wait as well.
+/// - Otherwise, if analysis waited for engines, the count rises by one.
 pub fn adjust_background(analysis_waited: bool, windows_waited: bool) {
     use std::sync::atomic::Ordering;
     let current = target();

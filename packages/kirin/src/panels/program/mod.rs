@@ -1,3 +1,5 @@
+//! Dock panel that shows a program's disassembly listing and follows its cursor,
+//! selection and navigation.
 use crate::panel_hub;
 use gpui_kit::component::{
     ActiveTheme, Disableable, IconName, Sizable,
@@ -41,12 +43,15 @@ actions!(
         ResetZoom,
         CopySelection,
         FollowEdge,
-        /// Clears a selection to its cursor, or with none goes back.
+        /// Collapses a range selection to its cursor, or goes back in history without one.
         Escape,
     ]
 );
 
-/// Moves the listing cursor; with `extend`, moves the selection's free end.
+/// Moves the listing cursor.
+///
+/// Bindings with `extend` set move the free end of the selection instead. The handler reads
+/// the live Shift state rather than this field (see `ProgramPanel::move_cursor`).
 #[derive(Action, Clone, PartialEq, serde::Deserialize)]
 #[action(namespace = program, no_json)]
 pub struct MoveCursor {
@@ -67,6 +72,7 @@ enum Motion {
     PageDown,
 }
 
+/// Installs the listing keys and the view's command handlers.
 pub fn init(cx: &mut App) {
     let context = Some("Program && !ProgramControls");
     for (keys, extended, motion) in [
@@ -127,20 +133,23 @@ pub fn init(cx: &mut App) {
     )]);
 }
 
+/// Main listing or graph panel for a program view.
 pub struct ProgramPanel {
     id: u64,
-    /// The main window showing the view (`workspaces::id`), once the dock
-    /// has placed it; it registers there.
+    /// Identifier (`workspaces::id`) of the main window showing the view.
+    ///
+    /// The value is `None` until the dock places the view. The view registers its context in
+    /// that window.
     window: Option<u64>,
-    /// Saved signatures spelled for headings, by project revision.
+    /// Saved signatures formatted for function headings, cached by project revision.
     saved_signatures: signatures::Cache,
     expansion: expansion::State,
     classification_projection_running: bool,
     selection_anchor: Option<(u64, u64)>,
     row_drag: Option<Point<Pixels>>,
-    /// Where a left-button drag over graph rows began.
+    /// Position where a left-button drag over graph rows began.
     graph_row_drag: Option<Point<Pixels>>,
-    /// The touchpad pinch in progress, for both presentations.
+    /// Touchpad pinch in progress, shared by the linear and graph presentations.
     pinch: crate::widgets::pinch::Pinch,
     row_drag_task: Option<Task<()>>,
     hover_preview: Option<hover::Hover>,
@@ -160,14 +169,16 @@ pub struct ProgramPanel {
     listing_selection: listing_selection::ListingSelection,
     linear_reveal_pending: bool,
     linear_left_pending: std::cell::Cell<bool>,
-    /// The window's device pixels per logical pixel, as of the last render.
-    /// Rows are laid out on whole device pixels, so row height depends on it.
+    /// Device pixels per logical pixel in the window, as of the last render.
+    ///
+    /// Rows are laid out on whole device pixels, so the row height depends on this value.
     device_scale: f32,
     linear_width_hint: kirin_app::program_view::linear::WidthHint,
     linear_width_cache: linear_layout::WidthCache,
     pub(crate) focus: FocusHandle,
-    /// Makes the view its window's active program whenever it takes focus,
-    /// so keys pressed in it act on it.
+    /// Subscription that makes the view the active program of its window when it takes focus.
+    ///
+    /// Keys pressed in the view then act on it.
     focus_in: Option<Subscription>,
     graph: Option<std::sync::Arc<kirin_app::program_view::graph::Graph>>,
     graph_key: Option<graph_view::GraphKey>,
@@ -179,6 +190,7 @@ pub struct ProgramPanel {
     graph_overview: graph_view::Overview,
 }
 impl ProgramPanel {
+    /// Creates a panel for `view` with the decode `notes`.
     pub fn from_view(view: ProgramView, notes: Vec<String>, cx: &mut Context<Self>) -> Self {
         cx.observe(&crate::windows::preferences::state(cx), |_, _, cx| {
             cx.notify()
@@ -231,9 +243,11 @@ impl ProgramPanel {
         panel.restore_scroll();
         panel
     }
+    /// Sets the source file that the view was opened from.
     pub fn set_source(&mut self, source: std::path::PathBuf) {
         self.source = Some(source);
     }
+    /// Returns the state needed to open a duplicate panel.
     pub fn prepare_duplicate(&self) -> (ProgramView, Vec<String>, Option<std::path::PathBuf>) {
         let mut view = self.view.clone();
         view.navigation = self.snapshot();
@@ -255,11 +269,19 @@ impl ProgramPanel {
         self.record_decode_notes(vec![format!("Decoding at 0x{address:x} failed: {error}")]);
         cx.notify();
     }
+    /// Returns the source file that the view was opened from.
     pub fn source(&self) -> Option<&std::path::PathBuf> {
         self.source.as_ref()
     }
-    /// Rebuilds a saved program view: reopens its project (unless another
-    /// view already did) and restores the cached analysis.
+    /// Rebuilds a saved program view from its session state.
+    ///
+    /// Reopens the project of the view unless another view already did, and restores the
+    /// cached analysis.
+    ///
+    /// # Errors
+    ///
+    /// Returns a user-facing message if the state names no program, the project was never
+    /// saved or no longer holds the program, or the cached analysis cannot be restored.
     pub fn prepare_restore(
         value: &serde_json::Value,
         window: u64,
@@ -331,6 +353,7 @@ impl ProgramPanel {
         }
         Ok((view, notes, source))
     }
+    /// Rebuilds a saved panel from its session state and `view`.
     pub fn restore(
         value: &serde_json::Value,
         view: ProgramView,
@@ -391,10 +414,6 @@ impl ProgramPanel {
             cx,
         );
     }
-    /// Where the sticky function heading goes, as CSS `position: sticky`
-    /// would put it: the heading row of the function at the top of the
-    /// listing, pinned as soon as its own row starts to scroll away, and
-    /// pushed up by the end of its function. Returns its row and offset.
     fn linear_scale(&self) -> f32 {
         self.view
             .navigation
@@ -404,13 +423,15 @@ impl ProgramPanel {
             .clamp(0.6, 3.)
     }
     fn linear_row_height(&self) -> f32 {
-        // UniformList lays out rows on whole pixels. Keep the requested height
-        // and pixel-to-row conversions identical: fractional error accumulates
-        // into many rows deep in a zoomed listing.
+        // `uniform_list` lays out rows on whole device pixels. The requested height and the
+        // pixel-to-row conversions must agree, because fractional error accumulates into many
+        // rows deep in a zoomed listing.
         linear_row_height_for_scale(self.linear_scale(), self.device_scale)
     }
-    /// Follow the window's scale factor (another monitor, a changed display
-    /// setting), keeping the same row at the top of the listing.
+    /// Follows a change of the window scale factor, keeping the same row at the top.
+    ///
+    /// The scale factor changes when the window moves to another monitor or a display
+    /// setting changes.
     fn track_device_scale(&mut self, device_scale: f32) {
         if !(device_scale.is_finite() && device_scale > 0.) || device_scale == self.device_scale {
             return;
@@ -423,10 +444,13 @@ impl ProgramPanel {
     fn zoom(&mut self, zoom_in: bool, cx: &mut Context<Self>) {
         self.zoom_by(if zoom_in { Some(1.2) } else { Some(1. / 1.2) }, None, cx);
     }
-    /// Scale the current presentation by `factor`, or back to 100% for `None`.
-    /// The linear listing keeps one point still: `anchor` (x, y) from the
-    /// list's top left (the pointer, for Ctrl+wheel), else the cursor row
-    /// when it is visible, else the top of the view, at its left edge.
+    /// Scales the current presentation by `factor`, or resets it to 100% for `None`.
+    ///
+    /// The linear listing keeps a single point still. In order of preference:
+    ///
+    /// - `anchor`, measured from the top left of the list (the pointer for Ctrl+wheel).
+    /// - The cursor row at the left edge, if it is visible.
+    /// - The top left of the view.
     fn zoom_by(&mut self, factor: Option<f32>, anchor: Option<Point<f32>>, cx: &mut Context<Self>) {
         if self.view.navigation.current.presentation == Presentation::Graph {
             let viewport = &mut self.view.navigation.current.viewport;
@@ -463,8 +487,8 @@ impl ProgramPanel {
             self.view.listing.len(),
         );
         self.scroll.set_position(new_top);
-        // Content widths scale with the zoom: keep the column under the
-        // pointer (or the left edge) where it was.
+        // Content widths scale with the zoom. Keep the column under the pointer, or the left
+        // edge, where it was.
         let old_left = f32::from(-offset.x).max(0.);
         let left = -((old_left + anchor_x) * scale / old_scale - anchor_x).max(0.);
         self.scroll
@@ -514,9 +538,11 @@ impl ProgramPanel {
             cx.notify();
         }
     }
-    /// `extend` comes from the live Shift state, not the binding: a held
-    /// arrow repeats its original keystroke, so pressing or releasing Shift
-    /// mid-repeat must still start or stop extending.
+    /// Moves the cursor by `action`, extending the selection if `extend` is true.
+    ///
+    /// `extend` comes from the live Shift state, not the binding. A held arrow key repeats its
+    /// original keystroke, so pressing or releasing Shift mid-repeat must still start or stop
+    /// extending.
     fn move_cursor(&mut self, action: &MoveCursor, extend: bool, cx: &mut Context<Self>) {
         use kirin_app::program_view::cursor::{Move, moved};
         let selected = self.selected_address();
@@ -537,8 +563,7 @@ impl ProgramPanel {
             Motion::PageUp => Move::PageUp(page),
             Motion::PageDown => Move::PageDown(page),
         };
-        // Right on collapsed padding or a collapsed array opens it, like a
-        // tree row.
+        // Right on collapsed padding or a collapsed array expands it, like a tree row.
         if motion == Move::Right && !extend {
             if self
                 .view
@@ -571,8 +596,8 @@ impl ProgramPanel {
         if self.view.navigation.current.presentation == Presentation::Graph {
             self.reveal_graph_selection(cx);
         } else if let Some(row) = self.view.listing.row_for_address(to) {
-            // The sticky heading covers the top row's band: a cursor moving
-            // into it scrolls so it lands just below the heading.
+            // The sticky heading covers the top row. A cursor moving there scrolls the listing
+            // so the cursor lands just below the heading.
             let top = self.scroll.position();
             let under_heading =
                 kirin_app::program_view::linear::scroll::Position::at(row).distance_from(top) < 1.
@@ -699,7 +724,7 @@ impl ProgramPanel {
             self.select_span(function.start..function.end, cx);
         }
     }
-    /// Select a whole heading's or padding row's bytes.
+    /// Selects all bytes covered by a heading or padding row.
     fn select_span(&mut self, range: std::ops::Range<u64>, cx: &mut Context<Self>) {
         self.cancel_scroll_restore();
         let start = range.start;
@@ -709,11 +734,11 @@ impl ProgramPanel {
             cx.notify();
         }
     }
-    /// Expand or collapse the array containing `address`.
+    /// Expands or collapses the array containing `address`.
     fn toggle_array(&mut self, address: u64, cx: &mut Context<Self>) {
         self.toggle_expansion(true, address, cx);
     }
-    /// Expand or collapse the padding run containing `address`.
+    /// Expands or collapses the padding run containing `address`.
     fn toggle_padding(&mut self, address: u64, cx: &mut Context<Self>) {
         self.toggle_expansion(false, address, cx);
     }
@@ -753,10 +778,13 @@ impl ProgramPanel {
             self.scroll.wait_for_row();
         }
     }
-    /// Scroll a navigation target to the top, one row lower when the
-    /// function's sticky heading would otherwise cover it, or from its
-    /// region's heading when it starts a region. Saved viewports use
-    /// `restore_scroll`, which keeps their exact top row.
+    /// Scrolls the navigation target to the top of the listing.
+    ///
+    /// - If the target starts a region, the region heading goes to the top instead.
+    /// - If the sticky function heading would cover the target, the row above it goes to the
+    ///   top, so the target lands just below the heading.
+    ///
+    /// Saved viewports use `restore_scroll`, which keeps their exact top row.
     fn reveal_top(&self) {
         let address = self.view.navigation.current.viewport.linear_top;
         let Some(row) = self.view.listing.row_for_address(address) else {
@@ -790,6 +818,7 @@ impl ProgramPanel {
             self.navigate(destination, cx);
         }
     }
+    /// Moves the view to `address` and shows it.
     pub fn navigate(&mut self, address: u64, cx: &mut Context<Self>) {
         self.selection_anchor = None;
         self.view.navigation = self.snapshot();
@@ -805,10 +834,11 @@ impl ProgramPanel {
         panel_hub::notify_session(cx);
         cx.notify();
     }
-    /// After a pointer click on a toolbar control, the view takes focus back
-    /// from the control the click left it on, so the view's keys (and the
-    /// menus' shortcut hints, which follow focus) keep working. A popover
-    /// the click opened keeps its focus.
+    /// Returns a mouse-up handler that gives focus back to the view after a toolbar click.
+    ///
+    /// The click leaves focus on the toolbar control. Taking it back keeps the view keys
+    /// working, along with the shortcut hints in menus, which follow focus. A popover that the
+    /// click opened keeps its focus.
     fn refocus_after_click(
         &self,
         cx: &mut Context<Self>,
@@ -912,7 +942,9 @@ impl ProgramPanel {
         panel_hub::notify_session(cx);
         cx.notify();
     }
-    /// A linked editor publishes the same semantic selection without changing focus/history.
+    /// Applies a selection published by a linked editor.
+    ///
+    /// The selection is applied without changing focus or navigation history.
     pub(crate) fn sync_selection(
         &mut self,
         selection: kirin_core::Selection,
@@ -971,7 +1003,7 @@ impl BasePanel for ProgramPanel {
         self.publish_context(active, false, cx);
     }
     fn on_removed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // Moving to another window, not closing.
+        // The panel is moving to another window, not closing.
         if crate::workspace::detached::moving() {
             return;
         }
@@ -1010,8 +1042,9 @@ impl BasePanel for ProgramPanel {
     }
 }
 impl ProgramPanel {
-    /// The tab's text, with `•` when the project has unsaved changes, and a
-    /// tooltip naming the project when the tab shows only one of its files.
+    /// Returns the tab text and an optional tooltip.
+    ///
+    /// The tooltip names the project when the tab shows only one of several project files.
     pub fn tab_label(&self, cx: &App) -> (String, Option<String>) {
         let Some(project) = panel_hub::hub(cx)
             .read(cx)
@@ -1020,8 +1053,8 @@ impl ProgramPanel {
         else {
             return (self.view.program.name.clone(), None);
         };
-        // A project of several files (a static library's members): the tab
-        // names the file, the tooltip the project as well.
+        // In a project of several files, such as the members of a static library, the tab
+        // names the file and the tooltip names the project as well.
         if project.images.len() > 1 {
             let name = project
                 .names
@@ -1286,8 +1319,8 @@ impl Render for ProgramPanel {
             let scale = self.linear_scale();
             let row_height = self.linear_row_height();
             let font_size = cx.theme().font_size * scale;
-            // Leave a viewport of non-semantic space below the last row so a
-            // navigation target can reach the top even in a short listing.
+            // Leave a viewport of empty space below the last row so a navigation target can
+            // reach the top even in a short listing.
             let trailing_rows =
                 (f32::from(window.viewport_size().height) / row_height).ceil() as usize;
             let selection = self.listing_selection.clone();
@@ -1310,8 +1343,8 @@ impl Render for ProgramPanel {
             let arrow_listing = listing.clone();
             let sticky_program = program.clone();
             let sticky_listing = listing.clone();
-            // One row renderer for the list and the sticky function heading,
-            // which must look exactly like the heading row it stands for.
+            // A single row renderer serves the list and the sticky function heading, which
+            // must look exactly like the heading row it stands for.
             let render_row = std::rc::Rc::new(
                 move |index: usize,
                       visible_arrows: &std::rc::Rc<
@@ -1320,8 +1353,8 @@ impl Render for ProgramPanel {
                       sticky: bool,
                       cx: &mut App|
                       -> AnyElement {
-                    // The sticky copy paints plain text: selection runs
-                    // belong to the list's own row.
+                    // The sticky copy paints plain text, because selection runs belong to the
+                    // row in the list.
                     let run = |order: u64,
                                text: String,
                                styles: Vec<(std::ops::Range<usize>, HighlightStyle)>,
@@ -1382,10 +1415,9 @@ impl Render for ProgramPanel {
                     let inline_label =
                         kirin_app::symbols::label(&program, knowledge.as_deref(), address)
                             .filter(|_| !matches!(&row, Row::Function { .. } | Row::Data { .. }))
-                            // Once per address. A byte row's label sits past
-                            // its text column, often out of sight, so the
-                            // heading just above it takes the label instead;
-                            // other rows show their own.
+                            // Show each label once per address. The label of a byte row sits
+                            // past its text column, often out of sight, so the heading just
+                            // above it takes the label instead. Other rows show their own.
                             .filter(|_| {
                                 let at = |index: u64| {
                                     listing.row(index).filter(|r| r.address() == address)
@@ -1406,8 +1438,8 @@ impl Render for ProgramPanel {
                             })
                             .filter(|_| !program.functions.starting_at(address).is_some())
                             .map(str::to_owned);
-                    // Branch targets inside a function get a muted
-                    // automatic label until the user names them.
+                    // Branch targets inside a function get a muted automatic label until
+                    // the user names them.
                     let auto_label = (inline_label.is_none()
                         && matches!(&row, Row::Instruction { .. })
                         && references.incoming(address).iter().any(|r| {
@@ -1480,7 +1512,7 @@ impl Render for ProgramPanel {
                                 ),
                             ))
                         }
-                        // Bytes no field covers: the type and bytes, muted.
+                        // Bytes that no field covers show their type and bytes, muted.
                         Row::Field {
                             type_text, value, ..
                         } => Some(kirin_app::program_view::assembly::instruction(
@@ -1493,7 +1525,7 @@ impl Render for ProgramPanel {
                         Row::Data { target, .. } | Row::Field { target, .. } => *target,
                         _ => None,
                     };
-                    // Fields sit one level in from their item's heading.
+                    // Fields are indented one level from the heading of their item.
                     let field_depth = match &row {
                         Row::Field { depth, .. } => depth.saturating_add(1),
                         _ => 0,
@@ -1522,8 +1554,8 @@ impl Render for ProgramPanel {
                             let mut facts = kirin_app::program_view::linear::size_text(
                                 function.end.saturating_sub(function.start),
                             );
-                            // Look up only this visible heading. Copying every
-                            // saved prototype per frame scales with the project.
+                            // Look up only this visible heading. Copying every saved
+                            // prototype per frame would scale with the project.
                             let hub = panel_hub::hub(cx);
                             let hub = hub.read(cx);
                             if let Some(signature) = hub
@@ -1551,9 +1583,8 @@ impl Render for ProgramPanel {
                             | Row::Gap { .. }
                             | Row::Padding { .. }
                     ) || matches!(&row, Row::Field { path, .. } if path.is_empty());
-                    // Long unclassified runs: a heading, and collapsed filler.
-                    // Their label sits in the byte column, level with the hex
-                    // of the lines around them.
+                    // Long unclassified runs show a heading and collapsed filler. Their label
+                    // sits in the byte column, level with the hex of the surrounding lines.
                     let span = match &row {
                         Row::Gap { start, end } => Some((
                             *start..*end,
@@ -1583,12 +1614,12 @@ impl Render for ProgramPanel {
                         _ => None,
                     };
                     let region = matches!(&row, Row::Region { .. });
-                    // Run and region headings: no bytes; a click selects
-                    // their whole range.
+                    // Run and region headings have no bytes. A click selects their whole
+                    // range.
                     let gap = region || matches!(&row, Row::Gap { .. });
-                    // The last row of a function or headed run closes its
-                    // section with a border, unless the next row is a heading
-                    // whose own top border already separates them.
+                    // The last row of a function or headed run closes its section with a
+                    // border, unless the next row is a heading whose top border already
+                    // separates them.
                     let closes = !sticky
                         && !matches!(
                             &row,
@@ -1602,7 +1633,7 @@ impl Render for ProgramPanel {
                             .is_some_and(|(_, end)| {
                                 address.saturating_add(byte_count.max(1)) >= end
                             });
-                    // Collapsed padding stands for all its bytes.
+                    // Collapsed padding counts as selected if any of its bytes is selected.
                     let padding_selected = match &row {
                         Row::Padding { start, end, .. } => match selected_range.byte_ranges() {
                             Some(ranges) => ranges.iter().any(|r| r.start < *end && *start < r.end),
@@ -1616,8 +1647,8 @@ impl Render for ProgramPanel {
                         Row::Data { .. } => references.incoming_item(&program, address).len(),
                         _ => references.incoming(address).len(),
                     };
-                    // A region heading's address is its first item's, which
-                    // shows the references itself.
+                    // A region heading shares the address of its first item, and that item
+                    // shows the reference count itself.
                     let show_reference_count = reference_count > 0
                         && !region
                         && (heading || !program.functions.starting_at(address).is_some());
@@ -1691,9 +1722,8 @@ impl Render for ProgramPanel {
                         .min_w(px(content_width))
                         .whitespace_nowrap()
                         .h(px(row_height))
-                        // Spacing scales with the zoom like the text, so
-                        // columns keep their proportions (and Ctrl+wheel its
-                        // horizontal anchor).
+                        // Spacing scales with the zoom like the text, so columns keep their
+                        // proportions and Ctrl+wheel keeps its horizontal anchor.
                         .px(px(12. * scale))
                         .font_family(cx.theme().font_family.clone())
                         .text_size(font_size * 0.875)
@@ -1702,16 +1732,15 @@ impl Render for ProgramPanel {
                         .gap(px(6. * scale))
                         .when(muted, |row| row.text_color(cx.theme().muted_foreground))
                         .when(gap && !region, |row| {
-                            // Opaque, so it can pin over the rows like a
+                            // An opaque background lets the heading pin over the rows like a
                             // function heading.
                             row.bg(cx.theme().background)
                                 .border_t_1()
                                 .border_color(cx.theme().border.opacity(0.6))
                         })
-                        // A region boundary is the strongest break: a heavier
-                        // coloured rule and coloured text, with no band, so it
-                        // reads apart from function headings' grey band and
-                        // from the selection fill.
+                        // A region boundary is the strongest break. It uses a heavier colored
+                        // rule and colored text with no band, so it stands apart from the grey
+                        // band of function headings and from the selection fill.
                         .when(region, |row| {
                             row.bg(cx.theme().background)
                                 .text_color(cx.theme().info)
@@ -1720,7 +1749,7 @@ impl Render for ProgramPanel {
                                 .border_color(cx.theme().info)
                         })
                         .when(closes, |row| {
-                            // Match the section's heading border.
+                            // Match the border of the section heading.
                             let color = if program.function_at(address).is_some() {
                                 cx.theme().border
                             } else {
@@ -1742,9 +1771,8 @@ impl Render for ProgramPanel {
                                 .w(px(address_width * scale))
                                 .flex_shrink_0()
                                 .relative()
-                                // A selected row's address takes the accent,
-                                // so the selection is easy to follow down the
-                                // column.
+                                // The address of a selected row takes the accent color, so
+                                // the selection is easy to follow down the column.
                                 .text_color(if selected {
                                     cx.theme().primary
                                 } else {
@@ -1765,9 +1793,8 @@ impl Render for ProgramPanel {
                             row.child(
                                 div()
                                     .font_family(cx.theme().mono_font_family.clone())
-                                    // A heading's text may be longer than the
-                                    // column: it widens rather than running
-                                    // under the label beside it.
+                                    // Heading text may be longer than the column. The column
+                                    // widens rather than letting text run under the label.
                                     .map(|column| {
                                         let width =
                                             px(if wide { 360. } else { BYTE_PREVIEW_WIDTH }
@@ -1826,8 +1853,8 @@ impl Render for ProgramPanel {
                                     ))
                                 })
                                 .child({
-                                    // Operands that name an import's stub or
-                                    // slot, coloured as the Inventory's imports.
+                                    // Ranges of operands that name an import stub or slot.
+                                    // They are colored like imports in the Inventory.
                                     let mut imported: Vec<std::ops::Range<usize>> = Vec::new();
                                     let links = syntax.as_ref().and_then(|line| {
                                         if heading {
@@ -1956,9 +1983,8 @@ impl Render for ProgramPanel {
                                                     panel.hover(item, window, cx)
                                                 });
                                             })
-                                            // A ghost button drawn at the
-                                            // listing's zoom: the kit's
-                                            // buttons have a fixed size.
+                                            // A ghost button drawn at the listing zoom.
+                                            // GPUI Kit `Button` has a fixed size.
                                             .child(
                                                 div()
                                                     .id(("listing-xrefs", index))
@@ -2012,8 +2038,8 @@ impl Render for ProgramPanel {
                                 cx.stop_propagation();
                                 return;
                             }
-                            // A run heading selects the run; padding selects
-                            // its bytes and expands on a double-click.
+                            // A run heading selects the run. Padding selects its bytes and
+                            // expands on a double-click.
                             if let Some(range) = run_range.clone()
                                 && (gap || !event.modifiers.shift)
                             {
@@ -2120,8 +2146,8 @@ impl Render for ProgramPanel {
                                     window.insert_hitbox(bounds, HitboxBehavior::Normal)
                                 },
                                 move |bounds, hitbox, window, _| {
-                                    // Handle window-crossing wheel movement before GPUI
-                                    // can clamp it to the local list's edges.
+                                    // Handle wheel movement that crosses the local window
+                                    // before GPUI clamps it to the edges of the local list.
                                     let pinch_view = zoom_view.clone();
                                     window.on_mouse_event(
                                         move |event: &ScrollEvent, phase, window, cx| {
@@ -2170,7 +2196,7 @@ impl Render for ProgramPanel {
                                             cx.stop_propagation();
                                         },
                                     );
-                                    // A touchpad pinch zooms the same way.
+                                    // A touchpad pinch zooms like Ctrl+wheel.
                                     window.on_mouse_event(
                                         move |event: &PinchEvent, phase, _, cx| {
                                             if phase != DispatchPhase::Capture
@@ -2386,18 +2412,20 @@ impl Render for ProgramPanel {
     }
 }
 
-/// The height GPUI lays a listing row out at: 24px times the zoom, on whole
-/// device pixels (rounded half toward zero, as GPUI snaps explicit sizes).
-/// At a fractional display scale such as 125%, a whole logical pixel count
-/// is not a whole device pixel count: requesting 29px lays out 28.8px rows,
-/// and converting offsets with 29 drifts by 0.2px per row, thousands of
-/// pixels deep in a listing.
+/// Returns the logical height at which GPUI lays out a listing row.
+///
+/// The height is 24px times the zoom, rounded to whole device pixels with halves toward zero.
+/// This matches how GPUI snaps explicit sizes.
+///
+/// At a fractional display scale such as 125%, a whole logical pixel count is not a whole
+/// device pixel count. Requesting 29px lays out 28.8px rows, and converting offsets with 29
+/// drifts by 0.2px per row, which adds up to thousands of pixels deep in a listing.
 fn linear_row_height_for_scale(scale: f32, device_scale: f32) -> f32 {
     let device = (24. * scale * device_scale - 0.5).ceil().max(1.);
     device / device_scale
 }
 
-/// Return the current top, next top, and selection edge in pixel-aligned rows.
+/// Returns the current top, next top, and selection edge rows for a drag auto-scroll step.
 fn linear_drag_rows(
     offset: f32,
     row_height: f32,
@@ -2426,7 +2454,7 @@ fn linear_drag_rows(
 mod drag_scroll_tests {
     use super::{linear_drag_rows, linear_row_height_for_scale};
 
-    /// GPUI's snapping of an explicit logical length to device pixels.
+    /// Snaps an explicit logical length to device pixels the way GPUI does.
     fn laid_out(logical: f32, device_scale: f32) -> f32 {
         ((logical * device_scale).abs() - 0.5).ceil() / device_scale
     }

@@ -1,6 +1,8 @@
-//! The decompiler's language for the current function. The engine prints a
-//! whole image in one language, so C++ with some Rust linked in comes out as
-//! Rust; choosing one here is a project assertion, undone like any other.
+//! Provides the menu that chooses the decompiler output language for the current function.
+//!
+//! The engine prints a whole image in one language, so a C++ binary with some
+//! Rust linked in comes out as Rust. A choice made here is stored as a project
+//! assertion and can be undone like any other edit.
 use super::*;
 use crate::project::knowledge;
 use kirin_core::decompiler::OutputLanguage;
@@ -31,7 +33,7 @@ impl DecompilerPanel {
             .ghost()
             .label(label)
             .child(Icon::new(IconName::ChevronDown).size_3())
-            // A choice is saved per function; a preview has none.
+            // A choice is saved per function, and a preview has no function to save it on.
             .disabled(!ready || self.saving || self.edit_state.is_some() || self.preview.is_some())
             .tooltip(if chosen.is_some() {
                 "Output language chosen for this function"

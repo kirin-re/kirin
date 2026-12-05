@@ -1,10 +1,12 @@
-//! A record's fields drawn to scale, like the memory map: fields are
-//! painted spans, undefined bytes stay blank, the selected field is
-//! outlined, and the line below names what the pointer is over.
+//! Draws the fields of a structure or union to scale, similar to the memory map.
+//!
+//! Fields are painted spans, undefined bytes stay blank and the selected field is outlined.
+//! The line below the bar names what the pointer is over.
 use super::*;
 
-/// Painted in one canvas, so nothing overflows the bar's square corners.
 impl TypesWindow {
+    // Returns the layout bar, or `None` for types without fields. The bar is painted in a
+    // single canvas, so nothing overflows its square corners.
     pub(super) fn layout_bar(
         &self,
         table: &TypeTable,
@@ -25,7 +27,7 @@ impl TypesWindow {
         let theme = cx.theme().clone();
         let layout = self.layout();
         let total = (*length).max(1);
-        // Exact byte spans, scaled once numbers are final.
+        // Keep exact byte spans and scale them only once the numbers are final.
         let spans: Vec<(u64, u64)> = fields
             .iter()
             .map(|f| {
@@ -88,8 +90,8 @@ impl TypesWindow {
         let boundary = theme.background;
         let hit = move |spans: &[(u64, u64)], x: f32| -> Option<usize> {
             let at = (x.clamp(0., 1.) * total as f32) as u64;
-            // The narrowest span under the pointer: a union's small member
-            // stays reachable under a wide one.
+            // Pick the narrowest span under the pointer, so a small union member stays reachable
+            // under a wide one.
             spans
                 .iter()
                 .enumerate()
@@ -210,7 +212,7 @@ impl TypesWindow {
     }
 }
 
-/// Bytes covered by at least one span.
+// Returns the number of bytes covered by at least one span.
 fn covered(spans: &[(u64, u64)]) -> u64 {
     let mut sorted: Vec<_> = spans.to_vec();
     sorted.sort();

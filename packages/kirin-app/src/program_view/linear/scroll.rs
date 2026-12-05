@@ -1,8 +1,9 @@
 //! Exact global rows with bounded local coordinates for a virtualized listing.
-//! Never convert a global row number to pixels: even f64 loses adjacent rows
-//! near the end of a 64-bit address space.
+//!
+//! Never convert a global row number to pixels. Even `f64` cannot tell adjacent rows
+//! apart near the end of a 64-bit address space.
 
-/// A top row and the fraction of that row already above the viewport.
+/// Scroll position as a top row and the fraction of that row already above the viewport.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Position {
     row: u64,
@@ -10,20 +11,24 @@ pub struct Position {
 }
 
 impl Position {
+    /// Returns the position with `row` at the top and no fraction scrolled.
     pub fn at(row: u64) -> Self {
         Self { row, fraction: 0. }
     }
 
+    /// Returns the top row.
     pub fn row(self) -> u64 {
         self.row
     }
 
+    /// Returns the fraction of the top row above the viewport, from 0 to 1.
     pub fn fraction(self) -> f64 {
         self.fraction
     }
 
-    /// Move by a local number of rows, clamping to the first/last top row.
-    /// The caller includes trailing blank rows in `rows` when appropriate.
+    /// Returns the position moved by `delta` rows, clamped to the first and last top row.
+    ///
+    /// `rows` is the row count, including any trailing blank rows the caller wants.
     pub fn advance(self, delta: f64, rows: u64) -> Self {
         if rows == 0 {
             return Self::default();
@@ -47,14 +52,16 @@ impl Position {
         }
     }
 
-    /// Signed distance from another position. Subtract the integer rows first,
-    /// so nearby positions remain exact even at the end of the address space.
+    /// Returns the signed distance in rows from `other`.
+    ///
+    /// Integer rows are subtracted first, so nearby positions stay exact even at the end
+    /// of the address space.
     pub fn distance_from(self, other: Self) -> f64 {
         (i128::from(self.row) - i128::from(other.row)) as f64 + (self.fraction - other.fraction)
     }
 }
 
-/// A bounded segment of a listing, including any trailing blank rows.
+/// Bounded segment of a listing that is laid out locally, including trailing blank rows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Window {
     origin: u64,
@@ -62,24 +69,30 @@ pub struct Window {
 }
 
 impl Window {
+    /// Maximum number of rows in a window.
     pub const CAPACITY: u64 = 8192;
+    /// Distance from a window edge, in rows, at which the window is moved.
     const MARGIN: u64 = Self::CAPACITY / 4;
 
+    /// Returns the global row of the first window row.
     pub fn origin(self) -> u64 {
         self.origin
     }
 
+    /// Returns the number of rows in the window.
     pub fn len(self) -> usize {
         self.len
     }
 
+    /// Returns `true` if the window holds no rows.
     pub fn is_empty(self) -> bool {
         self.len == 0
     }
 
-    /// Keep the current window until the viewport approaches either edge.
-    /// The return value tells the caller to translate its local scroll offset
-    /// and cached selection bounds before laying out another frame.
+    /// Recenters the window on `top` once the viewport approaches either edge.
+    ///
+    /// Returns `true` if the window moved. The caller must then translate its local
+    /// scroll offset and cached selection bounds before laying out another frame.
     pub fn rebase(&mut self, top: Position, rows: u64) -> bool {
         let len = rows.min(Self::CAPACITY) as usize;
         let top = top.row.min(rows.saturating_sub(1));
@@ -103,10 +116,12 @@ impl Window {
         changed
     }
 
+    /// Returns the global row of the `local` window row, or `None` outside the window.
     pub fn global(self, local: usize) -> Option<u64> {
         (local < self.len).then(|| self.origin + local as u64)
     }
 
+    /// Returns the window row of the `global` row, or `None` outside the window.
     pub fn local(self, global: u64) -> Option<usize> {
         global
             .checked_sub(self.origin)
@@ -114,8 +129,13 @@ impl Window {
             .map(|local| local as usize)
     }
 
-    /// Local pixels for GPUI. Only a bounded row difference enters the float.
-    /// Returns None if the position is outside this window or geometry is invalid.
+    /// Returns the local pixel offset of `position` for GPUI.
+    ///
+    /// Only a bounded row difference enters the float.
+    ///
+    /// # Returns
+    ///
+    /// Returns `None` if the position is outside this window or the geometry is invalid.
     pub fn pixels(self, position: Position, row_height: f32) -> Option<f32> {
         if !row_height.is_finite() || row_height <= 0. {
             return None;
@@ -125,7 +145,7 @@ impl Window {
         pixels.is_finite().then_some(pixels)
     }
 
-    /// Recover an exact global row after GPUI scrolls within the local window.
+    /// Returns the exact global position at local `pixels` after GPUI scrolls the window.
     pub fn position(self, pixels: f32, row_height: f32) -> Option<Position> {
         if self.is_empty() || !pixels.is_finite() || !row_height.is_finite() || row_height <= 0. {
             return None;

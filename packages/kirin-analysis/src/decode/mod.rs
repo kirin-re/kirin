@@ -1,8 +1,10 @@
-//! Incremental instruction decoding, flow-following, and gap-crawling via
-//! Kuna. A range is read as windows (`window`), converted to instructions
-//! (`convert`, `computed`, `constprop`) and followed by control flow
-//! (`descend`, `flow`); `session` is the API background jobs use, and `isa`
-//! holds what differs between instruction sets.
+//! Decodes instructions incrementally through Kuna, following control flow and crawling gaps.
+//!
+//! - `window`: reads a range from the engine as windows.
+//! - `convert`, `computed` and `constprop`: turn engine output into instructions.
+//! - `descend` and `flow`: follow control flow and build blocks.
+//! - `session`: the API that background jobs use.
+//! - `isa`: what differs between instruction sets.
 mod computed;
 pub(crate) mod constprop;
 mod convert;
@@ -28,8 +30,10 @@ use std::{
 };
 use window::lifts_past;
 
-/// A batch starts from a tightly sized snapshot. Geometric growth for its
-/// first insertion would allocate twice the entire instruction inventory.
+// Reserves room for `additional` instructions without geometric growth.
+//
+// A batch starts from a tightly sized snapshot, so geometric growth on its first insertion
+// would allocate twice the entire instruction inventory.
 fn reserve_instructions(
     instructions: &mut kirin_core::program::Instructions,
     additional: usize,
@@ -37,8 +41,8 @@ fn reserve_instructions(
     if instructions.is_unique() && additional <= instructions.capacity() - instructions.len() {
         return Ok(());
     }
-    // Leave room for nearby jobs in the batch, without proportional spare memory.
-    // If even that small allowance fails, try just the required extent.
+    // Leave room for nearby jobs in the batch without proportional spare memory. If even
+    // that small allowance fails, reserve only what is required.
     instructions
         .try_reserve_exact(additional.saturating_add(4096))
         .or_else(|_| instructions.try_reserve_exact(additional))
@@ -51,6 +55,13 @@ fn reserve_instructions(
 }
 
 impl Kuna {
+    /// Decodes the function starting at `address` by following its control flow.
+    ///
+    /// Returns an updated copy of `program` and notes for the user.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::Protocol` if no function starts at `address`.
     pub fn decode_function(
         &self,
         input: &Path,
@@ -77,10 +88,11 @@ impl Kuna {
         Ok((updated, notes))
     }
 
-    /// Returns the half-open code ranges reachable from `start` via fall-through
-    /// and direct jumps (stopping at calls, computed jumps, data items, function
-    /// starts, or 16 KiB). When `into_code` is false, it also stops at already
-    /// decoded instructions. Used by "Disassemble here".
+    /// Returns the half-open code ranges reachable from `start` through fall-through and jumps.
+    ///
+    /// Only direct jumps are followed. The walk stops at calls, computed jumps, data items,
+    /// function starts and after 16 KiB. If `into_code` is false, it also stops at
+    /// instructions that are already decoded. The "Disassemble here" command uses this.
     pub fn reachable_code(
         &self,
         input: &Path,
@@ -133,7 +145,9 @@ impl Kuna {
         Ok(ranges)
     }
 
-    /// Linearly decodes a bounded address range without inferring function boundaries.
+    /// Decodes a bounded address range linearly, without inferring function boundaries.
+    ///
+    /// Returns an updated copy of `program` and notes for the user.
     pub fn decode_range(
         &self,
         input: &Path,
@@ -155,6 +169,15 @@ impl Kuna {
         Ok((updated, notes))
     }
 
+    /// Decodes `requested` into `program` in place, using the strategy in `mode`.
+    ///
+    /// If `verified` is true, the caller has already checked the engine version and the
+    /// source hash, and the final listing check is skipped.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::Protocol` if the range is unmapped, overlaps defined data or splits
+    /// an existing instruction, and `Error::Unsupported` if it overlaps changed mappings.
     pub(crate) fn decode_range_mut(
         &self,
         input: &Path,
@@ -162,8 +185,8 @@ impl Kuna {
         requested: Range<u64>,
         cancel: &Cancellation,
         verified: bool,
-        // Automatic decoding follows control flow from function starts or seeds;
-        // explicit user ranges are decoded linearly.
+        // Automatic decoding follows control flow from function starts or seeds. Explicit
+        // user ranges are decoded linearly.
         mode: Decoding,
     ) -> Result<Decoded> {
         let follow_flow = mode != Decoding::Linear;
@@ -181,7 +204,7 @@ impl Kuna {
                     .into(),
             ));
         }
-        // Data and instructions are kept sorted and apart: only the last one
+        // Data items and instructions are kept sorted and disjoint, so only the last item
         // starting before a boundary can reach over it.
         let before = |end: u64| program.data.partition_point(|data| data.address < end);
         if program.data[..before(requested.end)]
@@ -227,8 +250,8 @@ impl Kuna {
         let engine = crate::kuna::input::decode_input(input, program, cancel)?;
         let mut notes = Vec::new();
         let pass_isa = crate::decode::isa::at(program, requested.start);
-        // A raw image's extents may run over its data; flow and the crawl
-        // resume past this window where they need to.
+        // The extents of a raw image may run over its data, so the first window is bounded.
+        // Flow and the gap crawl resume past this window where they need to.
         let window = if follow_flow && program.raw_image.is_some() {
             requested.start..requested.end.min(requested.start.saturating_add(16 * 1024))
         } else {
@@ -248,11 +271,10 @@ impl Kuna {
             let mut calls = 0;
             let started = std::time::Instant::now();
             let seed = mode == Decoding::Seed;
-            // Where the job's own pass stopped short, at bytes that do not
-            // decode (a marker among the code), resuming past them reads the
-            // rest of the job in one run, as that pass would have; an engine
-            // run costs much the same for 4 or 64 KiB. Not on 32-bit ARM,
-            // where a longer run can carry a mode switch into later bytes.
+            // If the first pass of the job stopped short at bytes that do not decode, such
+            // as a marker among the code, the resume reads the rest of the job in a single
+            // run. An engine run costs about the same for 4 KiB as for 64 KiB. 32-bit ARM is
+            // excluded, because a longer run can carry a mode switch into later bytes.
             let linear_end = linear
                 .last()
                 .map_or(window.start, |(i, _)| i.address + i.bytes.len() as u64);
@@ -268,9 +290,9 @@ impl Kuna {
                 } else {
                     RESUME_WINDOW
                 };
-                // Decode window; flow crossing its boundary triggers another pass.
+                // Flow that crosses the end of this window triggers another pass.
                 let range = address..requested.end.min(address.saturating_add(length));
-                // Most often the job's own window already lifted it.
+                // Most often the first window of the job already lifted this range.
                 if isa == pass_isa.as_deref()
                     && let Some(listing) = first.serve(&range)
                 {
@@ -346,13 +368,13 @@ impl Kuna {
             decoded.len().saturating_sub(last - first),
         )?;
         updated.instructions.splice(first..last, decoded);
-        // Keep unrelated functions intact and invalidate affected CFGs unless
-        // full flow semantics were returned.
+        // Unrelated functions stay intact. Affected control-flow graphs are rebuilt when
+        // every instruction of the function has a flow, and cleared otherwise.
         let mut functions = std::mem::take(&mut updated.functions);
         if updated.raw_image.is_some() {
             functions.retain(|f| !absorbed.contains(&f.start));
-            // Functions the gap crawl found, in the mode they decoded in. A
-            // seed's own code belongs to no function.
+            // Add the functions the gap crawl found, in the mode they decoded in. The code of
+            // a seed itself belongs to no function.
             for (start, end) in &extents {
                 if mode == Decoding::Seed && *start == requested.start {
                     continue;
@@ -376,7 +398,7 @@ impl Kuna {
                 }
             }
             functions.sort_by_key(|f| f.start);
-            // Raw discovery has no object extents to trust over the flow.
+            // A raw image has no object extents to trust over the flow.
             for (start, end) in &extents {
                 if let Some(function) = functions.iter_mut().find(|f| f.start == *start) {
                     function.end = *end;
@@ -422,24 +444,26 @@ impl Kuna {
     }
 }
 
-/// The largest function automatic decoding reads as one job.
+/// Size in bytes of the largest function that automatic decoding reads as one job.
 pub const LARGEST_FUNCTION: u64 = 1 << 20;
 
-/// How a range is decoded.
+/// Strategy for decoding a range.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Decoding {
-    /// Linearly, as a user's range disassembly asks.
+    /// Decodes linearly, as range disassembly by the user requests.
     Linear,
-    /// By control flow from each known function start in it.
+    /// Follows control flow from each known function start in the range.
     Functions,
-    /// By control flow from its start, a seed outside every function: the
-    /// code it reaches belongs to no function.
+    /// Follows control flow from the start of the range, a seed outside every function.
+    ///
+    /// The code the seed reaches belongs to no function.
     Seed,
 }
 
-/// The user's seeds outside every function's extent. Code decoded from one
-/// belongs to no function; a seed inside an extent is decoded as part of
-/// that function.
+/// Returns the user seeds that lie outside the extent of every function.
+///
+/// Code decoded from such a seed belongs to no function. A seed inside a function extent is
+/// decoded as part of that function instead.
 pub fn free_seeds(program: &Program) -> Vec<u64> {
     program
         .seeds
@@ -449,21 +473,30 @@ pub fn free_seeds(program: &Program) -> Vec<u64> {
         .collect()
 }
 
-/// What a decode produced besides the updated program.
+/// Results of a decode besides the updated program.
 pub(crate) struct Decoded {
     pub notes: Vec<String>,
-    /// Where a raw image's gap crawl ran out of budget: the rest of that gap
-    /// is still to be read.
+    /// Address at which the gap crawl of a raw image ran out of budget.
+    ///
+    /// The rest of that gap is still to be read.
     pub crawl_stop: Option<u64>,
 }
 
-/// Engine calls and time a job may spend resuming decoding past bytes a
-/// linear pass stopped at or misread. Functions it does not reach in that
-/// budget are left as they were for a later job. The calls are the bound;
-/// the time (16 windows of half a second, niced on a busy machine) only
-/// stops runs that are all slow, since a job stopped by it fails for good.
+// Resume budget for a single job.
+//
+// A job may resume decoding past bytes that a linear pass stopped at or misread. Functions
+// it does not reach within the budget are left as they were for a later job. The call count
+// is the real bound. The time limit allows 16 windows of half a second each on a busy
+// machine with lowered priority, so it only stops runs that are all slow. A job stopped by
+// the time limit fails for good.
+
+/// Most engine calls a job may spend resuming decoding.
 const MAX_RESUMES: usize = 16;
+
+/// Most time a job may spend resuming decoding.
 const RESUME_TIME: Duration = Duration::from_secs(8);
+
+/// Bytes read by a resume that does not continue the first pass of the job.
 const RESUME_WINDOW: u64 = 4096;
 
 #[cfg(test)]

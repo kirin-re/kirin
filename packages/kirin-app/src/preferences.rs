@@ -1,25 +1,33 @@
-//! Persistent user display preferences.
+//! Loads and applies the user preferences for display, fonts and analysis resources.
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+/// User preferences, stored as `preferences.json` in the config folder.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
+    /// Name of the selected theme, or `System` to follow the system appearance.
     pub theme: String,
     pub ui_font: FontChoice,
     pub mono_font: FontChoice,
+    /// Controls whether the linear listing shows instruction bytes.
     pub linear_bytes: bool,
+    /// Controls whether the linear listing shows comments.
     pub linear_comments: bool,
+    /// Controls whether the linear listing shows the minimap.
     pub linear_minimap: bool,
+    /// Controls whether the linear listing shows branch arrows.
     pub linear_arrows: bool,
     pub engine_memory: EngineMemory,
     pub background_engines: BackgroundEngines,
     pub analysis_memory: AnalysisMemory,
-    /// The analysis options a new import starts from (signature files
-    /// chosen for one program are not remembered).
+    /// Analysis options that a new import starts from.
+    ///
+    /// Signature files chosen for a single program are not remembered here.
     pub analysis: kirin_core::analysis::AnalysisOptions,
 }
-/// A bundled face, the platform default, or an installed font family.
+
+/// Font selection: the bundled font, the platform default, or an installed font family.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", tag = "source", content = "family")]
 pub enum FontChoice {
@@ -28,18 +36,19 @@ pub enum FontChoice {
     System,
     Family(String),
 }
-/// How much memory Kirin's own analysis may hold before background
-/// decoding pauses (`decode::background::Allowance`).
+
+/// Memory that Kirin analysis may hold before background decoding pauses.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", tag = "mode", content = "gib")]
 pub enum AnalysisMemory {
     #[default]
     Automatic,
-    /// At most this many GiB.
+    /// Limit in GiB.
     Limit(f64),
     Unlimited,
 }
 impl AnalysisMemory {
+    /// Returns the background decoding allowance, with a limit of at least 0.5 GiB.
     pub fn allowance(self) -> crate::analysis::decode::background::Allowance {
         use crate::analysis::decode::background::Allowance;
         match self {
@@ -49,21 +58,24 @@ impl AnalysisMemory {
         }
     }
 }
-/// Kirin's automatic analysis allowance on this machine, in bytes.
+
+/// Returns the automatic analysis memory allowance on this machine, in bytes.
 pub fn automatic_analysis_memory() -> Option<u64> {
     crate::analysis::decode::background::automatic_allowance()
 }
-/// How many analysis engines decode in the background at once.
+
+/// Number of analysis engines that decode in the background at once.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", tag = "mode", content = "count")]
 pub enum BackgroundEngines {
-    /// As many as keep analysis busy, within the cores and memory.
+    /// Runs as many engines as keep analysis busy, within the available cores and memory.
     #[default]
     Automatic,
-    /// At most this many, as memory allows.
+    /// Runs at most this many engines, as memory allows.
     Fixed(usize),
 }
 impl BackgroundEngines {
+    /// Returns the engine count for `kirin_analysis`, with a fixed count of at least one.
     pub fn count(self) -> kirin_analysis::EngineCount {
         match self {
             Self::Automatic => kirin_analysis::EngineCount::Automatic,
@@ -71,17 +83,19 @@ impl BackgroundEngines {
         }
     }
 }
-/// How much memory each analysis engine process may use.
+
+/// Memory that each analysis engine process may use.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", tag = "mode", content = "gib")]
 pub enum EngineMemory {
     #[default]
     Automatic,
-    /// A fixed cap in GiB.
+    /// Limit in GiB.
     Limit(f64),
     Unlimited,
 }
 impl EngineMemory {
+    /// Returns the engine memory policy, with a limit of at least 0.25 GiB.
     pub fn policy(self) -> kirin_analysis::MemoryPolicy {
         match self {
             Self::Automatic => kirin_analysis::MemoryPolicy::Automatic,
@@ -109,23 +123,34 @@ impl Default for Preferences {
         }
     }
 }
-/// The cap the automatic engine memory policy would choose now, in bytes.
+
+/// Returns the limit that the automatic engine memory policy would choose now, in bytes.
 pub fn automatic_memory_limit() -> Option<u64> {
     kirin_analysis::automatic_limit()
 }
-/// The most background engines automatic analysis uses.
+
+/// Returns the maximum number of background engines that automatic analysis uses.
 pub fn engine_ceiling() -> usize {
     kirin_analysis::engine_ceiling()
 }
-/// Push preferences that live outside the GUI, such as engine limits.
+
+/// Applies the preferences that take effect outside the GUI, such as engine limits.
 pub fn apply(preferences: &Preferences) {
     kirin_analysis::set_memory_policy(preferences.engine_memory.policy());
     kirin_analysis::set_engine_count(preferences.background_engines.count());
     crate::analysis::decode::background::set_allowance(preferences.analysis_memory.allowance());
 }
+
+/// Returns the path of the preferences file.
 pub fn path() -> PathBuf {
     kirin_analysis::paths::config().join("preferences.json")
 }
+
+/// Loads the preferences file, or returns the defaults if it does not exist.
+///
+/// # Errors
+///
+/// Returns a message for the user if the file cannot be read or parsed.
 pub fn load() -> Result<Preferences, String> {
     match std::fs::read(path()) {
         Ok(bytes) => serde_json::from_slice(&bytes)
@@ -135,15 +160,18 @@ pub fn load() -> Result<Preferences, String> {
     }
 }
 
-/// Where signature files are kept: every analysis may match those in it
-/// and its subfolders, besides files chosen for one program.
+/// Returns the shared signature folder.
+///
+/// Every analysis may match the signature files in this folder and its subfolders, in
+/// addition to the files chosen for a single program.
 pub fn signature_folder() -> PathBuf {
     kirin_analysis::paths::data().join("signatures")
 }
 
-/// The signature files in `folder` and its subfolders (four levels deep),
-/// sorted. A missing folder holds none. Reads directories; belongs on a
-/// worker.
+/// Returns the sorted signature files in `folder` and up to four levels of subfolders.
+///
+/// A missing or unreadable folder yields no files. The call reads the file system, so
+/// run it on a worker thread.
 pub fn signature_files(folder: &std::path::Path) -> Vec<PathBuf> {
     fn walk(folder: &std::path::Path, depth: usize, found: &mut Vec<PathBuf>) {
         let Ok(entries) = std::fs::read_dir(folder) else {

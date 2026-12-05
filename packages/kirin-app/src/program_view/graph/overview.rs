@@ -1,16 +1,25 @@
 //! A bounded drawing for the graph's fixed-size overview, prepared off-thread.
 use super::Node;
 
+/// Width of the overview in pixels.
 pub const WIDTH: usize = 136;
+
+/// Height of the overview in pixels.
 pub const HEIGHT: usize = 72;
+
+/// Largest number of blocks drawn as exact rectangles before rasterizing.
 const EXACT_LIMIT: usize = 512;
 
+/// Rectangle in overview coordinates.
 #[derive(Clone, Copy, Debug)]
 pub struct Rect {
+    /// Top-left corner.
     pub origin: [f32; 2],
+    /// Width and height.
     pub size: [f32; 2],
 }
 impl Rect {
+    /// Returns the overview rectangle for `node` at `scale`.
     pub fn node(node: &Node, scale: f32) -> Self {
         Self {
             origin: node.origin.map(|v| v * scale),

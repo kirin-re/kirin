@@ -1,7 +1,9 @@
-//! Derived facts, which may be rebuilt: opening a program and its analysis
-//! cache (`open`), decoding known functions in the background (`decode`),
-//! typing data from loader evidence and accesses (`data`), and writing
-//! signature files from named functions (`signatures`).
+//! Derived program facts that can be rebuilt at any time.
+//!
+//! - `open` opens programs and manages the analysis cache.
+//! - `decode` decodes known functions in the background.
+//! - `data` types data from loader evidence and memory accesses.
+//! - `signatures` writes signature files from named functions.
 pub mod data;
 pub mod decode;
 pub mod open;

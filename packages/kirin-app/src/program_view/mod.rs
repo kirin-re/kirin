@@ -1,7 +1,10 @@
-//! Headless state and navigation logic for a program view, and what its
-//! two modes show: the listing (`linear`, `cursor`, `sticky`,
-//! `branch_arrows`, `minimap`, `preview`, `copy`, with rows' text in
-//! `assembly` and `bytes`) and the graph (`graph`).
+//! Headless state and navigation logic for a program view.
+//!
+//! A program view has two presentations:
+//!
+//! - The listing is built from `linear`, `cursor`, `sticky`, `branch_arrows`, `minimap`,
+//!   `preview`, and `copy`. Row text comes from `assembly` and `bytes`.
+//! - The control-flow graph is built in `graph`.
 pub mod assembly;
 pub mod branch_arrows;
 pub mod bytes;
@@ -19,50 +22,63 @@ use kirin_core::{
 };
 use std::sync::Arc;
 
+/// Navigation jump relative to the selected address.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Jump {
+    /// Start of the function containing the selection.
     FunctionStart,
     NextFunction,
     PreviousFunction,
+    /// Next basic block start in the containing function.
     NextBlock,
+    /// Previous basic block start in the containing function.
     PreviousBlock,
+    /// Single target that the selected instruction references.
     Target,
     NextUnclassified,
     NextData,
     NextCode,
 }
 
-/// A walking jump from an address, and where it lands.
+/// Cached walking jump as `(jump, from address, destination)`.
 type Walk = (Jump, u64, Option<u64>);
 
+/// Immutable program snapshot with its derived listing, indexes, and navigation state.
 #[derive(Clone)]
 pub struct ProgramView {
     pub program: Arc<Program>,
-    /// Address-column geometry prepared with the immutable snapshot.
+    /// Number of hex digits in the address column: 8, or 16 if any region ends above 4 GiB.
     pub address_digits: usize,
     pub references: Arc<crate::references::Index>,
     pub listing: Arc<Listing>,
     pub overview: Arc<crate::program_view::minimap::Overview>,
     pub navigation: Navigation,
-    /// Starts of the padding runs the user expanded; view state only.
+    /// Starts of the padding runs the user expanded. This is view state only.
     pub expanded_padding: Arc<std::collections::BTreeSet<u64>>,
-    /// Starts of the arrays the user collapsed; view state only.
+    /// Starts of the arrays the user collapsed. This is view state only.
     pub collapsed_arrays: Arc<std::collections::BTreeSet<u64>>,
-    /// Destinations of jumps that walk a run of code, by jump and address.
-    /// Menus ask for them each time they draw, and a large program's run
-    /// can hold most of its instructions. Shared with clones, which hold
-    /// the same program.
+    /// Cached destinations of jumps that walk a run of code, keyed by jump and address.
+    ///
+    /// Menus ask for these destinations every time they draw, and a run in a large program
+    /// can hold most of its instructions. The cache is shared with clones, which hold the
+    /// same program.
     walks: Arc<std::sync::Mutex<Vec<Walk>>>,
 }
-/// Instructions from which a snapshot builds its parts on several threads.
+
+/// Instruction count from which a snapshot builds its parts on several threads.
 const PARALLEL_SNAPSHOT: usize = 50_000;
 
 impl ProgramView {
+    /// Builds the listing, reference index, and overview for `program`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the listing cannot be built or the program has no mapped content.
     pub fn new(program: Program) -> Result<Self, &'static str> {
         program.functions.prepare_index();
         program.instructions.prepare_coverage();
-        // The references index reads only the program: on a large one it
-        // builds beside the listing.
+        // The references index reads only the program, so on a large program it is built
+        // in parallel with the listing.
         let (listing, references) = std::thread::scope(|scope| {
             let references = (program.instructions.len() >= PARALLEL_SNAPSHOT)
                 .then(|| scope.spawn(|| crate::references::Index::new(&program)));
@@ -105,8 +121,9 @@ impl ProgramView {
             walks: Default::default(),
         })
     }
-    /// Expand or collapse the array containing `address`. Returns whether the
-    /// listing changed.
+    /// Expands or collapses the array containing `address`.
+    ///
+    /// Returns `true` if the listing changed.
     pub fn set_array_expanded(&mut self, address: u64, expand: bool) -> bool {
         let Some((range, _)) = self.listing.array_at(address) else {
             return false;
@@ -125,8 +142,9 @@ impl ProgramView {
         ));
         true
     }
-    /// Expand or collapse the padding run containing `address`. Returns
-    /// whether the listing changed.
+    /// Expands or collapses the padding run containing `address`.
+    ///
+    /// Returns `true` if the listing changed.
     pub fn set_padding_expanded(&mut self, address: u64, expand: bool) -> bool {
         let Some((range, _)) = self.listing.padding_at(address) else {
             return false;
@@ -145,8 +163,11 @@ impl ProgramView {
         ));
         true
     }
-    /// Apply coalesced expansion choices on a worker, rebuilding offsets and
-    /// the overview once. The boolean key is true for arrays, false for padding.
+    /// Applies coalesced expansion choices, rebuilding row offsets and the overview once.
+    ///
+    /// Each key is `(is_array, start)`, where `is_array` is true for arrays and false for
+    /// padding. Each value is true to expand. Keys that do not name the start of an item
+    /// are ignored. Meant to run on a worker.
     pub fn set_expansions(&mut self, choices: &std::collections::BTreeMap<(bool, u64), bool>) {
         for (&(array, address), &expand) in choices {
             let item = if array {
@@ -177,8 +198,9 @@ impl ProgramView {
             ));
         }
     }
-    /// Carry expanded padding and collapsed arrays over from the view this
-    /// one replaces; items that no longer exist are dropped.
+    /// Carries expanded padding and collapsed arrays over from the `previous` view.
+    ///
+    /// Choices for items that no longer exist are dropped.
     pub fn keep_padding(&mut self, previous: &ProgramView) {
         if previous.expanded_padding.is_empty() && previous.collapsed_arrays.is_empty() {
             return;
@@ -214,6 +236,10 @@ impl ProgramView {
             &self.program.regions,
         ));
     }
+    /// Installs `navigation` from an earlier view, dropping visits that are no longer valid.
+    ///
+    /// If the current visit is invalid, the selection moves to the first region. A graph
+    /// presentation falls back to the listing when the selection has no control flow.
     pub fn restore_navigation(&mut self, mut navigation: Navigation) {
         let valid = |visit: &crate::navigation::Visit| {
             let selection = &visit.selection;
@@ -250,9 +276,17 @@ impl ProgramView {
         }
         self.navigation = navigation;
     }
+    /// Returns the address of the current selection.
     pub fn selected_address(&self) -> u64 {
         self.navigation.current.selection.location().virtual_address
     }
+    /// Selects the object at `address` without adding a history visit.
+    ///
+    /// A graph presentation falls back to the listing if `address` has no control flow.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `address` is not mapped.
     pub fn select(&mut self, address: u64) -> Result<(), &'static str> {
         if !self.program.regions.iter().any(|r| r.contains(address)) {
             return Err("Address is not mapped");
@@ -270,6 +304,11 @@ impl ProgramView {
         }
         Ok(())
     }
+    /// Selects the half-open byte `range` without adding a history visit.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `range` is empty or not contained in contiguous mapped memory.
     pub fn select_range(&mut self, range: std::ops::Range<u64>) -> Result<(), &'static str> {
         if !self.program.contains_range(&range) {
             return Err("Selection must be contained in contiguous mapped memory");
@@ -281,6 +320,12 @@ impl ProgramView {
         });
         Ok(())
     }
+    /// Selects `selection` without adding a history visit.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the selection belongs to another image or address space, or if
+    /// any of its ranges is invalid or unmapped. The current selection is then unchanged.
     pub fn select_selection(&mut self, selection: Selection) -> Result<(), &'static str> {
         let location = selection.location();
         if location.image != self.program.image
@@ -302,7 +347,13 @@ impl ProgramView {
         self.navigation.select(selection);
         Ok(())
     }
-    /// Select the native half-open range of a known basic block, without a history visit.
+    /// Selects the half-open range of the basic block starting at `start`.
+    ///
+    /// Does not add a history visit.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if no known basic block starts at `start`.
     pub fn select_block(&mut self, start: u64) -> Result<(), &'static str> {
         let block = self
             .program
@@ -311,9 +362,18 @@ impl ProgramView {
             .ok_or("No basic block starts at this address")?;
         self.select_range(block.start..block.end)
     }
+    /// Returns `true` if the current selection contains `address`.
     pub fn selection_contains(&self, address: u64) -> bool {
         self.navigation.current.selection.contains(address)
     }
+    /// Navigates to `address`, adding a history visit.
+    ///
+    /// The destination keeps the current presentation if `address` has control flow, and
+    /// otherwise shows the listing scrolled to `address`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `address` is not mapped.
     pub fn navigate(&mut self, address: u64) -> Result<(), &'static str> {
         if !self.program.regions.iter().any(|r| r.contains(address)) {
             return Err("Address is not mapped");
@@ -335,6 +395,11 @@ impl ProgramView {
         self.navigation.navigate(destination);
         Ok(())
     }
+    /// Switches between the listing and graph presentations.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the graph is requested for a selection without control flow.
     pub fn set_presentation(&mut self, mode: Presentation) -> Result<(), &'static str> {
         self.navigation.set_presentation(
             mode,
@@ -343,7 +408,15 @@ impl ProgramView {
                 .is_some_and(|function| !function.blocks.is_empty()),
         )
     }
-    /// Resolve navigation from analysis facts, independent of graph layout or rendering.
+    /// Returns the destination of `jump` from the selected address.
+    ///
+    /// The destination comes from analysis facts only, independent of graph layout or
+    /// rendering.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if there is no destination, the destination is not mapped, or a
+    /// `Jump::Target` has several destinations to choose from.
     pub fn destination(&self, jump: Jump) -> Result<u64, &'static str> {
         let address = self.selected_address();
         let function = self.program.function_at(address);
@@ -412,7 +485,10 @@ impl ProgramView {
         }
         Ok(target)
     }
-    /// Returns the destination row so the frontend can reveal it without adding history.
+    /// Selects the next or previous selectable row and returns its row index.
+    ///
+    /// Heading rows are skipped. The frontend reveals the returned row without adding
+    /// history. Returns `None` if there is no such row.
     pub fn step(&mut self, forward: bool) -> Option<u64> {
         let current = self.listing.row_for_address(self.selected_address())? as i64;
         let direction = if forward { 1 } else { -1 };

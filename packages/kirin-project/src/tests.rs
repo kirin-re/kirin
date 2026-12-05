@@ -1,10 +1,13 @@
+//! Tests for project storage and its undo and redo transactions.
 use super::*;
 use kirin_core::Location;
 use std::path::PathBuf;
 struct Database(PathBuf);
 impl Database {
-    /// A path of its own: tests run in parallel, and macOS's clock reads
-    /// in microseconds, so the time alone gave two tests the same file.
+    /// Returns a path of its own.
+    ///
+    /// Tests run in parallel, and macOS's clock reads in microseconds, so the time alone
+    /// can give two tests the same file.
     fn new() -> Self {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         Self(std::env::temp_dir().join(format!(

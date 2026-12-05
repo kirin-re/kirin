@@ -1,14 +1,16 @@
-//! A program's debug info as a derived layer: read from its file when it is
-//! analysed, stored on the program (`Program::debug`) and composed beneath the
-//! user's types by `Knowledge::types`. Editing a type stores the edit as user
-//! knowledge over the same identity, so reanalysis never loses it.
+//! Reads the debug info of a program as a derived type layer.
 //!
-//! For C, Kirin's reading is the one the decompiler uses: it decompiles with
-//! the engine's own debug-info pass off and is handed the types, signatures
-//! and global types (`decompile::debug_annotations`), so there is one type
-//! system. Other languages (C++, Rust, Go) carry what Kirin's C model cannot
-//! state, so the engine reads their debug info itself and these types are
-//! reference only (`DebugInfo::engine_language`).
+//! The layer is read from the program file during analysis, stored on the program as
+//! `Program::debug`, and composed beneath the user types by `Knowledge::types`. Editing
+//! a debug-info type stores the edit as user knowledge over the same identity, so
+//! reanalysis never loses it.
+//!
+//! For C, the decompiler uses the reading made here. The engine runs with its own
+//! debug-info pass off and receives these types, signatures and global types (see
+//! `decompile::annotations`), so there is a single type system. Other languages such as
+//! C++, Rust and Go carry information that the Kirin C model cannot state. For those,
+//! the engine reads the debug info itself and these types are reference only
+//! (`DebugInfo::engine_language`).
 use super::{c, dwarf};
 use kirin_core::{
     program::Program,
@@ -16,12 +18,17 @@ use kirin_core::{
 };
 use std::{collections::HashMap, path::Path};
 
-/// Provenance of debug-info types.
+/// Provenance label of types imported from debug info.
 pub const PROVENANCE: &str = "debug info";
 
-/// What `program`'s debug info says, its types numbered from `DERIVED_BASE`.
-/// Empty for raw images and files without debug info; an error only when
-/// debug info is present but cannot be read.
+/// Reads the debug info of `program` from `source` into a [`DebugInfo`] layer.
+///
+/// Types are numbered from `DERIVED_BASE`. The layer is empty for raw images and for
+/// files without debug info. For engine-read languages, only the types are filled in.
+///
+/// # Errors
+///
+/// Returns an error only when debug info is present but cannot be read.
 pub fn layer(program: &Program, source: &Path) -> Result<DebugInfo, String> {
     if program.raw_image.is_some() {
         return Ok(DebugInfo::default());
@@ -33,7 +40,7 @@ pub fn layer(program: &Program, source: &Path) -> Result<DebugInfo, String> {
     let options = program.analysis.clone().unwrap_or_default();
     let (declarations, files) = match read(source, member, options.dwarf, options.pdb) {
         Ok(found) => found,
-        // No debug sections at all is the common case, not a problem.
+        // A file without debug sections is the common case, not a problem.
         Err(error) if error.contains("no debug info") || error.contains("No debug") => {
             return Ok(DebugInfo::default());
         }
@@ -62,8 +69,8 @@ pub fn layer(program: &Program, source: &Path) -> Result<DebugInfo, String> {
     if info.engine_language.is_some() {
         return Ok(info);
     }
-    // A relocatable object's addresses are offsets in its own sections:
-    // its functions and globals are found by (unique) name instead.
+    // Addresses in a relocatable object are offsets into its own sections, so its
+    // functions and globals are matched by name instead. Ambiguous names match nothing.
     let by_name = |names: &mut dyn Iterator<Item = (&str, u64)>| {
         let mut found: HashMap<String, Option<u64>> = HashMap::new();
         for (name, address) in names {
@@ -140,8 +147,9 @@ pub fn layer(program: &Program, source: &Path) -> Result<DebugInfo, String> {
     Ok(info)
 }
 
-/// Names `program`'s placeholder functions (`sub_…`) after its debug
-/// information, unless another function has the name.
+/// Renames placeholder functions (`sub_…`) of `program` after their debug-info names.
+///
+/// A function keeps its placeholder if another function already has the name.
 pub fn name_functions(program: &mut Program) {
     let debug = program.debug.clone();
     if debug.names.is_empty() {
@@ -162,32 +170,37 @@ pub fn name_functions(program: &mut Program) {
     }
 }
 
-/// The debug information a program's file offers, which the Analysis
-/// options dialog shows only when it applies.
+/// Debug information offered by a program file.
+///
+/// The Analysis options dialog shows each choice only when it applies.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Available {
-    /// It has DWARF sections.
+    /// If true, the file has DWARF sections of its own.
     pub dwarf: bool,
-    /// It is an ELF without DWARF that names a separate debug file.
+    /// Separate debug file, set when the file is an ELF without DWARF that names one.
     pub dwarf_file: Option<DebugFile>,
-    /// It is a PE that names the PDB it was linked with.
+    /// PDB file, set when the file is a PE that names the PDB it was linked with.
     pub pdb: Option<DebugFile>,
 }
 
-/// Where a separate debug file is: a PE's PDB ([`super::pdb::locate`]) or
-/// an ELF's split DWARF ([`super::separate::locate`]).
+/// Location of a separate debug file.
+///
+/// The file is a PE PDB ([`super::pdb::locate`]) or ELF split DWARF
+/// ([`super::separate::locate`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DebugFile {
     Found(std::path::PathBuf),
-    /// Not found where it is looked for; `name` is the file name the
-    /// program records.
+    /// Debug file not found in the searched locations.
+    ///
+    /// `name` is the file name recorded in the program.
     Missing {
         name: String,
     },
 }
 
-/// What debug information `program`, read from `source`, offers. Reads the
-/// file; belongs on a worker.
+/// Returns the debug information offered by `program`, read from `source`.
+///
+/// Reads files, so call it on a worker. Returns an empty result if the file cannot be read.
 pub fn available(program: &Program, source: &Path) -> Available {
     if program.raw_image.is_some() {
         return Available::default();
@@ -206,7 +219,7 @@ pub fn available(program: &Program, source: &Path) -> Available {
     };
     let dwarf =
         object::File::parse(&*bytes).is_ok_and(|object| super::separate::has_dwarf(&object));
-    // A member's separate debug file is not looked for.
+    // Archive members are not searched for a separate debug file.
     let dwarf_file = member
         .is_none()
         .then(|| super::separate::locate(&bytes, source))
@@ -215,7 +228,7 @@ pub fn available(program: &Program, source: &Path) -> Available {
             super::separate::Located::Found(found) => DebugFile::Found(found.path),
             super::separate::Located::Missing(name) => DebugFile::Missing { name },
         });
-    // A member's PDB is not read (see `read`).
+    // Archive members are not searched for a PDB, matching `read`.
     let pdb = member
         .is_none()
         .then(|| super::pdb::record(&bytes))
@@ -238,28 +251,47 @@ pub fn available(program: &Program, source: &Path) -> Available {
     }
 }
 
-/// Makes `file`, chosen by the user, the separate debug file `source`'s
-/// analysis reads, once it is checked to match
-/// ([`super::separate::choose`]).
+/// Registers `file`, chosen by the user, as the separate debug file for `source`.
+///
+/// # Errors
+///
+/// Returns a user-facing message if `source` cannot be opened or `file` does not match
+/// (see [`super::separate::choose`]).
 pub fn choose_debug_file(source: &Path, file: &Path) -> Result<(), String> {
     let cancel = kirin_analysis::Cancellation::default();
     let program = kirin_analysis::source::open(source, &cancel).map_err(|e| e.to_string())?;
     super::separate::choose(&program.bytes, file)
 }
 
-/// Makes `pdb`, chosen by the user, the PDB `source`'s analysis reads,
-/// once it is checked to match ([`super::pdb::choose`]).
+/// Registers `pdb`, chosen by the user, as the PDB for `source`.
+///
+/// # Errors
+///
+/// Returns a user-facing message if `source` cannot be opened or `pdb` does not match
+/// (see [`super::pdb::choose`]).
 pub fn choose_pdb(source: &Path, pdb: &Path) -> Result<(), String> {
     let cancel = kirin_analysis::Cancellation::default();
     let file = kirin_analysis::source::open(source, &cancel).map_err(|e| e.to_string())?;
     super::pdb::choose(&file.bytes, pdb)
 }
 
-/// What debug info the program in `source` (its archive member `member`)
-/// carries, as C: its DWARF, else, for a PE, the PDB it was linked with
-/// (found beside it or embedded in an open project), with that file's
-/// identity. Reads files; belongs on a worker. Without debug info the error
-/// says "no debug info".
+/// Reads the debug info of the program in `source` as C declarations.
+///
+/// `member` selects an archive member. The sources are tried in this order:
+///
+/// - DWARF in the file itself, with its dwz supplementary file;
+///
+/// - the separate DWARF debug file, for an ELF without DWARF;
+///
+/// - for a PE, the PDB it was linked with, found beside it or embedded in an open project.
+///
+/// Returns the declarations with the content identities of the external files read.
+/// Reads files, so call it on a worker.
+///
+/// # Errors
+///
+/// Returns an error containing "no debug info" when the program carries no debug info,
+/// or an error describing a file that could not be read.
 pub fn declarations(
     source: &Path,
     member: Option<&str>,
@@ -267,7 +299,7 @@ pub fn declarations(
     read(source, member, true, true)
 }
 
-/// As `declarations`, reading only the formats the analysis options allow.
+// Reads debug info like `declarations`, trying only the formats that are enabled.
 fn read(
     source: &Path,
     member: Option<&str>,
@@ -317,8 +349,8 @@ fn read(
     Ok((declarations, vec![identity]))
 }
 
-/// The DWARF in `source` itself, with its dwz supplementary file when it
-/// names one (and that file's identity).
+// Reads the DWARF in `source` itself, with its dwz supplementary file if it names one.
+// The returned identities hold the supplementary file only.
 fn own_dwarf(source: &Path) -> Result<(dwarf::Declarations, Vec<String>), String> {
     let cancel = kirin_analysis::Cancellation::default();
     let object = kirin_analysis::source::open(source, &cancel).map_err(|e| e.to_string())?;
@@ -344,9 +376,9 @@ fn own_dwarf(source: &Path) -> Result<(dwarf::Declarations, Vec<String>), String
     Ok((declarations, files))
 }
 
-/// The DWARF of `source`'s separate debug file (and its supplementary
-/// file), with their identities; `None` when it names none. One named but
-/// not found is "no debug info here", as a PDB not found is.
+// Reads the separate debug file of `source` and its supplementary file, with identities.
+// Returns `None` if no debug file is named. A named file that is missing is an error
+// saying "no debug info here", matching the message for a missing PDB.
 fn separate_dwarf(source: &Path) -> Result<Option<(dwarf::Declarations, Vec<String>)>, String> {
     let cancel = kirin_analysis::Cancellation::default();
     let object = kirin_analysis::source::open(source, &cancel).map_err(|e| e.to_string())?;
@@ -373,8 +405,7 @@ fn separate_dwarf(source: &Path) -> Result<Option<(dwarf::Declarations, Vec<Stri
     Ok(Some((declarations, files)))
 }
 
-/// The first language among `languages` (`DW_LANG_…`) that is not C or
-/// assembly, as people name it.
+// Returns the display name of the first `DW_LANG_…` language that is not C or assembly.
 fn engine_language(languages: &[String]) -> Option<String> {
     languages.iter().find_map(|language| {
         let name = language.strip_prefix("DW_LANG_").unwrap_or(language);

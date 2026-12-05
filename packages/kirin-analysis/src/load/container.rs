@@ -1,11 +1,15 @@
-//! Object container metadata (ELF, PE, Mach-O) before Kuna analysis.
+//! Reads object container metadata (ELF, PE, Mach-O) before engine analysis.
 use crate::{Error, Result};
 use kirin_core::bytes::Bytes;
 use kirin_core::program::{MemoryBlock, Program, Region};
 use object::{Object, ObjectSegment, SegmentFlags};
 use sha2::{Digest, Sha256};
 use std::path::Path;
-/// `bytes` start at `offset` in the source file: an archive member.
+
+/// Reads the container in `bytes` into a program without analysis and returns its entry.
+///
+/// `bytes` start at `offset` in the source file, which is nonzero for an archive member.
+/// Memory blocks are windows into `bytes`, not copies.
 pub fn inspect_at(path: &Path, bytes: &Bytes, offset: u64) -> Result<(Program, u64)> {
     let object = object::File::parse(&**bytes)
         .map_err(|e| Error::Unsupported(format!("Unsupported binary container: {e}")))?;
@@ -44,10 +48,9 @@ pub fn inspect_at(path: &Path, bytes: &Bytes, offset: u64) -> Result<(Program, u
             let initialized = data
                 .len()
                 .min(usize::try_from(segment.size()).unwrap_or(usize::MAX));
-            // A window into the shared source rather than a copy of it. A
-            // segment without file data (zero-filled) has an empty slice that
-            // need not point into the file, so take the offset from its file
-            // range rather than from the slice's pointer.
+            // The block is a window into the shared source. A zero-filled segment has an
+            // empty slice that need not point into the file, so its pointer is not used to
+            // compute an offset.
             let offset = if initialized == 0 {
                 0
             } else {
@@ -132,8 +135,8 @@ pub fn inspect_at(path: &Path, bytes: &Bytes, offset: u64) -> Result<(Program, u
     Ok((program, object.entry()))
 }
 
-/// A relocatable object in the engine's layout. Its bytes are the file's
-/// until the engine's relocated ones replace them.
+// Reads a relocatable object in the engine layout. Its bytes are the file bytes until the
+// engine-relocated bytes replace them.
 fn relocatable(
     path: &Path,
     bytes: &Bytes,
@@ -189,6 +192,10 @@ fn relocatable(
     Ok((program, entry))
 }
 
+/// Adds the engine string inventory to `program` as defined string data.
+///
+/// Strings in executable regions, overlapping strings and unterminated UTF-16 runs are
+/// skipped.
 pub fn add_strings(
     program: &mut Program,
     mut strings: Vec<crate::kuna::wire::StringEntry>,
@@ -205,7 +212,7 @@ pub fn add_strings(
         };
         let encoding = match string.encoding.as_str() {
             "ascii" | "" => Encoding::Ascii,
-            // Pure ASCII reads the same either way; keep its plainer type.
+            // Pure ASCII reads the same either way, so it keeps the plainer type.
             "utf8" if string.text.is_ascii() => Encoding::Ascii,
             "utf8" => Encoding::Utf8,
             // Short unterminated wide runs are mostly byte tables.
@@ -222,8 +229,8 @@ pub fn add_strings(
         {
             continue;
         }
-        // From the program's memory, which holds relocated object bytes and
-        // raw images' regions as well as segments.
+        // Bytes come from program memory, which also holds relocated object bytes and raw
+        // image regions.
         if let Some(raw) = program.read(string.address..end) {
             let raw = &raw[..];
             let kind = kirin_core::data::DataType::String(encoding);
@@ -245,6 +252,7 @@ pub fn add_strings(
     Ok(())
 }
 
+/// Returns `true` if the file at `path` starts with a header that the object reader knows.
 pub fn has_header(path: &Path) -> Result<bool> {
     let file = std::fs::File::open(path)?;
     let cache = object::read::ReadCache::new(file);

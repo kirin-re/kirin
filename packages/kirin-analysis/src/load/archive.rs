@@ -1,21 +1,23 @@
-//! Static libraries (`ar` archives): their members, each a relocatable
-//! object the engine loads with `--member`. A member is named the way the
-//! engine selects it: its name, or `name#K` for the K-th of several
-//! members with one name.
+//! Reads static libraries (`ar` archives) and their members.
+//!
+//! Each member is a relocatable object that the engine loads with `--member`. A member is
+//! named by the selector the engine uses: its name, or `name#K` for the K-th of several
+//! members with the same name.
 use crate::{Cancellation, Error, Kuna, Result};
 use kirin_core::{bytes::Bytes, program::ArchiveMember};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{ffi::OsStr, path::Path};
 
-/// One member, as the engine lists it.
+/// Archive member as the engine lists it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Member {
-    /// The engine's selector: `name` or `name#K`.
+    /// Engine selector for the member, `name` or `name#K`.
     #[serde(rename = "name")]
     pub selector: String,
+    /// Size of the member in bytes.
     pub size: u64,
-    /// Whether the engine can load it as an object file.
+    /// If true, the engine can load the member as an object file.
     pub object: bool,
 }
 
@@ -24,9 +26,10 @@ struct Listing {
     members: Vec<Member>,
 }
 
-/// The member's identity: the archive's bytes and which member it is, so
-/// the same object in two archives, or two members of one name, never
-/// share caches or project knowledge.
+/// Returns the identity of an archive member.
+///
+/// The identity covers the archive bytes and the member selector. The same object in two
+/// archives, or two members with the same name, never share caches or project knowledge.
 pub fn identity(member: &ArchiveMember) -> String {
     let mut hash = Sha256::new();
     hash.update(b"kirin archive member\0");
@@ -36,16 +39,28 @@ pub fn identity(member: &ArchiveMember) -> String {
     format!("sha256:{:x}", hash.finalize())
 }
 
-/// Whether `bytes` start like an `ar` archive (GNU, BSD or COFF `.lib`).
+/// Returns `true` if `bytes` start like an `ar` archive, including thin archives.
+///
+/// This covers GNU, BSD and COFF `.lib` archives.
 pub fn is_archive(bytes: &[u8]) -> bool {
     bytes.starts_with(b"!<arch>\n") || bytes.starts_with(b"!<thin>\n")
 }
 
-/// The file a thin archive's member is, or `None` when `archive` holds its
-/// members itself. A thin archive stores only paths, and a member loads
-/// exactly as its own file does, so its file is imported in its place. The
-/// path is resolved against the archive's directory, as `ar` does; only a
-/// regular file is accepted. Reads the first bytes; belongs on a worker.
+/// Returns the file that a member of a thin archive refers to.
+///
+/// A thin archive stores only paths, and a member loads exactly like its own file, so that
+/// file is imported in its place. A relative path is resolved against the archive
+/// directory, which matches `ar`. Only a regular file is accepted.
+///
+/// This reads the first bytes of `archive`, so call it on a worker thread.
+///
+/// # Returns
+///
+/// Returns `Ok(None)` if `archive` is not a thin archive and holds its members itself.
+///
+/// # Errors
+///
+/// Returns `Error::Unsupported` if `archive` cannot be read or the member file is missing.
 pub fn thin_member(archive: &Path, selector: &str) -> Result<Option<std::path::PathBuf>> {
     use std::io::Read;
     let mut header = [0u8; 8];
@@ -69,7 +84,7 @@ pub fn thin_member(archive: &Path, selector: &str) -> Result<Option<std::path::P
     Ok(Some(path))
 }
 
-/// The name a member's selector shows, without `#K`.
+/// Returns the member name from `selector`, without any `#K` suffix.
 pub fn member_name(selector: &str) -> &str {
     match selector.rsplit_once('#') {
         Some((name, k)) if !k.is_empty() && k.bytes().all(|b| b.is_ascii_digit()) => name,
@@ -78,7 +93,7 @@ pub fn member_name(selector: &str) -> &str {
 }
 
 impl Kuna {
-    /// The archive's members, in archive order, as the engine lists them.
+    /// Lists the members of `archive` in archive order, as the engine reports them.
     pub fn archive_members(&self, archive: &Path, cancel: &Cancellation) -> Result<Vec<Member>> {
         self.version(cancel)?;
         let listing: Listing = self.query(
@@ -94,8 +109,14 @@ impl Kuna {
     }
 }
 
-/// The bytes of the member `selector` within `archive`, a window into it,
-/// and where they start in the archive file.
+/// Returns the bytes of the member `selector` and their offset in the archive file.
+///
+/// The bytes are a window into `archive`, not a copy. A name shared by several members
+/// must carry its `#K` occurrence.
+///
+/// # Errors
+///
+/// Returns `Error::Unsupported` for a thin or malformed archive, or if no member matches.
 pub fn member_bytes(archive: &Bytes, selector: &str) -> Result<(Bytes, u64)> {
     let file = object::read::archive::ArchiveFile::parse(&**archive)
         .map_err(|e| Error::Unsupported(format!("Invalid archive: {e}")))?;

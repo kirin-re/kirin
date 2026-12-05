@@ -1,6 +1,13 @@
 //! Saves and restores open windows, panel layouts, and workspace state.
 use std::{fs, io, path::Path};
 
+/// Saves `state` as pretty JSON, writing it atomically to `path`.
+///
+/// Creates the parent folder if it is missing.
+///
+/// # Errors
+///
+/// Returns serialization and file-system errors.
 pub fn save<T: serde::Serialize>(path: &Path, state: &T) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
@@ -8,12 +15,17 @@ pub fn save<T: serde::Serialize>(path: &Path, state: &T) -> io::Result<()> {
     atomic_write(path, &serde_json::to_vec_pretty(state)?)
 }
 
+/// Replaces the file at `path` with `bytes` so that readers never see a partial file.
 pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     use std::io::Write;
     atomic_write_with(path, |file| file.write_all(bytes))
 }
 
-/// Publish only after the entire stream has been written and synchronized.
+/// Replaces the file at `path` with the output of `write`, never exposing a partial file.
+///
+/// The output goes to a temporary file beside `path`. The temporary file is renamed over
+/// `path` only after `write` succeeds and the data is synced to disk. On failure the
+/// temporary file is removed and `path` keeps its previous contents.
 pub(crate) fn atomic_write_with(
     path: &Path,
     write: impl FnOnce(&mut fs::File) -> io::Result<()>,
@@ -36,14 +48,17 @@ pub(crate) fn atomic_write_with(
     result
 }
 
-/// Serializes background saves and rejects superseded requests. A final request on
-/// shutdown can wait behind an in-flight write without an older write replacing it.
+/// Serializes background saves of one file and drops saves that a newer request supersedes.
+///
+/// A final save on shutdown can wait behind a write already in progress, and an older
+/// request can never overwrite it afterwards.
 pub struct Writer {
     path: std::path::PathBuf,
     generation: std::sync::atomic::AtomicU64,
     lock: std::sync::Mutex<()>,
 }
 impl Writer {
+    /// Creates a writer for the file at `path`.
     pub fn new(path: std::path::PathBuf) -> Self {
         Self {
             path,
@@ -51,11 +66,22 @@ impl Writer {
             lock: std::sync::Mutex::new(()),
         }
     }
+    /// Starts a new save request and returns its generation.
+    ///
+    /// Every earlier generation becomes stale, so its [`Writer::write`] call does nothing.
     pub fn request(&self) -> u64 {
         self.generation
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
             + 1
     }
+    /// Writes `state` if `generation` is still the latest request.
+    ///
+    /// Returns `Ok(true)` if the file was written and `Ok(false)` if a newer request
+    /// superseded this one.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the lock is poisoned or the save fails.
     pub fn write<T: serde::Serialize>(&self, generation: u64, state: &T) -> io::Result<bool> {
         let _guard = self
             .lock

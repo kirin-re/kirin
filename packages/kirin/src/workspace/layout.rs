@@ -62,7 +62,7 @@ impl Workspace {
             let id = groups[2].remove(at);
             groups[2].insert(0, id);
         }
-        // Only missing default roles get new entities. Existing filters and bindings survive.
+        // Only missing default roles get new panels, so existing filters and bindings survive.
         if groups[1].is_empty() {
             let panel =
                 panel_handle(cx.new(|cx| CompanionPanel::new(Companion::Inventory, window, cx)));
@@ -174,19 +174,27 @@ impl Workspace {
     }
 }
 
-// Only installed during a synchronous layout restore. Registry builders return
-// these handles instead of reconstructing a panel from its old saved payload.
 type LivePanel = std::sync::Arc<dyn gpui_kit::component::dock::BasePanelView>;
+
+/// Live panels waiting to be placed by a layout restore, keyed by panel identity.
+///
+/// The global is installed only while `restore_previous_layout` loads a layout
+/// synchronously. The dock renderer takes panels from it through `reuse_panel` instead of
+/// rebuilding a panel from its saved payload.
 #[derive(Default)]
 struct ReusedPanels(
     std::cell::RefCell<std::collections::BTreeMap<PanelKey, std::collections::VecDeque<LivePanel>>>,
 );
 impl Global for ReusedPanels {}
 
+/// Identity of a saved panel, used to match it with a live panel.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum PanelKey {
+    /// Panel name and the `id` field of its saved payload.
     Identified(String, u64),
-    // Unavailable plugins own their payload schema. Do not inject a Kirin ID.
+    /// Whole serialized state of a panel whose payload has no `id`.
+    ///
+    /// Unavailable plugins own their payload schema, so Kirin must not inject an id into it.
     Opaque(String),
 }
 fn panel_key(state: &PanelState) -> Option<PanelKey> {
@@ -201,6 +209,7 @@ fn panel_key(state: &PanelState) -> Option<PanelKey> {
     }
 }
 
+/// Returns a live panel matching the saved `state` while a layout restore is in progress.
 pub(crate) fn reuse_panel(state: &PanelState, cx: &App) -> Option<LivePanel> {
     cx.try_global::<ReusedPanels>()?
         .0
@@ -209,6 +218,11 @@ pub(crate) fn reuse_panel(state: &PanelState, cx: &App) -> Option<LivePanel> {
         .pop_front()
 }
 
+/// Removes panels from a saved layout that have no live counterpart in `open`.
+///
+/// `restored` counts the panels kept so far for each key, so duplicate instances are kept
+/// only as often as they are open. Empty groups are dropped, and the active tab and split
+/// sizes follow the kept children.
 fn retain_open_panels(
     mut state: PanelState,
     open: &std::collections::BTreeMap<PanelKey, usize>,
@@ -256,7 +270,7 @@ fn retain_open_panels(
     Some(state)
 }
 
-/// A sidebar's width when it is created anew, as the default layout sizes it.
+/// Returns the width of a newly created sidebar, matching the default layout.
 pub(crate) fn sidebar_width(placement: DockPlacement) -> Pixels {
     match placement {
         DockPlacement::Left => px(240.),
@@ -264,7 +278,7 @@ pub(crate) fn sidebar_width(placement: DockPlacement) -> Pixels {
     }
 }
 
-/// The slot in `Workspace::auto_collapsed` for a sidebar.
+/// Returns the index in `Workspace::auto_collapsed` for a sidebar placement.
 pub(crate) fn auto_slot(placement: DockPlacement) -> Option<usize> {
     match placement {
         DockPlacement::Right => Some(0),
@@ -274,9 +288,10 @@ pub(crate) fn auto_slot(placement: DockPlacement) -> Option<usize> {
 }
 
 impl Workspace {
-    /// Open `panel` in its home sidebar and show it: a sidebar removed when
-    /// its last panel closed comes back at its default width, and a collapsed
-    /// one opens, so its collapse button returns with it.
+    /// Opens `panel` in the sidebar at `placement` and shows it.
+    ///
+    /// A sidebar that was removed when its last panel closed comes back at its default width.
+    /// A collapsed sidebar opens, so its collapse button returns with it.
     pub(super) fn open_in_sidebar(
         &mut self,
         panel: std::sync::Arc<dyn gpui_kit::component::dock::BasePanelView>,
@@ -299,6 +314,10 @@ impl Workspace {
         self.save(cx);
     }
 
+    /// Restores the layout saved before the last reset, keeping the live panel instances.
+    ///
+    /// Panels closed since the reset are left out, and panels opened since then are added in
+    /// a tab group beside the center.
     pub(super) fn restore_previous_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(mut previous) = self.previous.clone() else {
             return;

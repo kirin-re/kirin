@@ -1,4 +1,7 @@
-//! User types beyond the domain model: C text in and out, engine suggestions.
+//! Owns user-type workflows beyond the domain model.
+//!
+//! This covers C declaration text in and out, debug-info import (DWARF and PDB),
+//! engine type suggestions, and lookups of the typed field at an address.
 pub mod c;
 pub mod complete;
 pub mod debug;
@@ -13,17 +16,18 @@ use kirin_core::{
     types::{TypeExpr, TypeId, TypeTable},
 };
 
-/// A field of a user type, as a listing row or address names it.
+/// Identifies a field of a user type, as named by a listing row or an address.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FieldTarget {
-    /// The structure or union declaring the field.
+    /// Structure or union that declares the field.
     pub owner: TypeId,
+    /// Position of the field among the members of `owner`.
     pub index: usize,
-    /// The listing path, such as `header.flags`.
+    /// Listing path of the field, such as `header.flags`.
     pub path: String,
 }
 
-/// The typed item containing `address`, and its type as an expression.
+// Returns the typed data item containing `address`, with its type as an expression.
 fn item_at(
     program: &Program,
     address: u64,
@@ -41,8 +45,10 @@ fn item_at(
     Some((item, ty))
 }
 
-/// The innermost named field starting at `address`, inside a typed item but
-/// not at its start (the start is the item itself).
+/// Returns the innermost named field that starts at `address` inside a typed item.
+///
+/// Returns `None` at the start of the item, because that address names the item itself.
+/// For arrays, the offset is taken within the element that contains `address`.
 pub fn field_at(program: &Program, table: &TypeTable, address: u64) -> Option<FieldTarget> {
     let (item, _) = item_at(program, address)?;
     if address == item.address {
@@ -67,7 +73,7 @@ pub fn field_at(program: &Program, table: &TypeTable, address: u64) -> Option<Fi
     })
 }
 
-/// The field a listing row names: `path` inside the item at `item`.
+/// Returns the field at `path` inside the typed item that starts at or contains `item`.
 pub fn field_by_path(
     program: &Program,
     table: &TypeTable,

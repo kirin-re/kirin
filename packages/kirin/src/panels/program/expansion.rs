@@ -1,4 +1,7 @@
-//! Coalesced listing reshapes; the visible listing stays usable during preparation.
+//! Expansion and collapse of arrays and padding in the listing.
+//!
+//! Toggles are coalesced into a single background rebuild of the listing. The visible listing
+//! stays usable while the rebuild runs.
 use super::ProgramPanel;
 use gpui_kit::*;
 use std::{collections::BTreeMap, sync::Arc};
@@ -94,8 +97,8 @@ impl ProgramPanel {
                     this.expansion.choices.clear();
                     this.restore_scroll();
                 }
-                // Newer clicks win; a changed analysis snapshot gets the same
-                // requested choices, applied to its own listing.
+                // Clicks made during the rebuild start another one. If the analysis snapshot
+                // changed, the same requested choices are applied to the new listing.
                 this.prepare_expansion(cx);
                 cx.notify();
             });

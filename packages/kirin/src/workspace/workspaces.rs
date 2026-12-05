@@ -1,7 +1,9 @@
-//! Main windows. Each holds at most one project, as a VS Code window holds a
-//! folder; importing into a window that has one adds to it or opens another
-//! window. The session (every window's layout) and the recent files are
-//! the application's, shared by all windows.
+//! Tracks the main windows, the saved session, and the recent files.
+//!
+//! Each main window holds at most one project, like a VS Code window holds a folder.
+//! Importing into a window that already has a project adds to it or opens another window.
+//! The session, which holds the layout of every window, and the recent files belong to the
+//! application and are shared by all windows.
 use super::Workspace;
 use gpui_kit::{
     component::{TitleBar, dock::DockAreaState},
@@ -11,26 +13,29 @@ use kirin_app::{recent::RecentFiles, session::Writer};
 use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, sync::Arc};
 
-/// The id a main window's program views are registered under
-/// (`navigation::Sources`). A detached window (`detached.rs`) answers its
-/// main window's id, since its panels belong to that window's project.
+/// Returns the window id under which the program views of `window` are registered.
+///
+/// See `navigation::Sources`. For a detached window (`detached.rs`), returns the id of its
+/// main window, because its panels belong to the project of that window.
 pub fn id(window: &Window) -> u64 {
     let own = own_id(window);
     OWNERS.with_borrow(|owners| owners.get(&own).copied().unwrap_or(own))
 }
 
-/// The window's own id, a detached window's too.
+/// Returns the own id of `window`, even when it is a detached window.
 pub fn own_id(window: &Window) -> u64 {
     window.window_handle().window_id().as_u64()
 }
 
 thread_local! {
-    /// Each detached window's main window, by id.
+    /// Main window id for each detached window id.
     static OWNERS: std::cell::RefCell<std::collections::HashMap<u64, u64>> =
         Default::default();
 }
 
-/// Records `detached` as a window of `owner`'s (see `id`).
+/// Records `detached` as a window of `owner`, or forgets it when `owner` is `None`.
+///
+/// See `id`.
 pub(crate) fn set_owner(detached: u64, owner: Option<u64>) {
     OWNERS.with_borrow_mut(|owners| match owner {
         Some(owner) => owners.insert(detached, owner),
@@ -38,7 +43,7 @@ pub(crate) fn set_owner(detached: u64, owner: Option<u64>) {
     });
 }
 
-/// The saved session: every main window, in the order they were opened.
+/// Saved session holding every main window, in the order they were opened.
 #[derive(Serialize, Deserialize)]
 struct SessionFile {
     version: u32,
@@ -46,18 +51,18 @@ struct SessionFile {
 }
 const SESSION_VERSION: u32 = 2;
 
-/// One window of the session.
+/// Saved state of a main window in the session.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct WindowState {
     pub width: f32,
     pub height: f32,
     pub dock: DockAreaState,
-    /// Its detached windows (`detached.rs`).
+    /// Detached windows that belong to this main window, see `detached.rs`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub detached: Vec<DetachedState>,
 }
 
-/// A detached window of the session.
+/// Saved state of a detached window in the session.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct DetachedState {
     pub width: f32,
@@ -65,28 +70,29 @@ pub struct DetachedState {
     pub dock: DockAreaState,
 }
 
+/// Application-wide window list, session writer, and recent files.
 struct App_ {
     /// Every main window and its workspace, in the order they were opened.
     windows: Vec<(AnyWindowHandle, WeakEntity<Workspace>)>,
     session: Arc<Writer>,
-    /// False when the saved session could not be read: it is kept unchanged.
+    /// If false, the saved session could not be read and is kept unchanged on disk.
     session_writable: bool,
     pending_save: Option<Task<()>>,
     recent: Entity<Recent>,
 }
 impl Global for App_ {}
 
-/// The recently opened projects, shown on every window's welcome screen.
+/// Recently opened projects, shown on the welcome screen of every window.
 pub struct Recent {
     pub files: RecentFiles,
     writer: Arc<Writer>,
     writable: bool,
 }
 
-/// What the saved session holds, read before any window opens.
+/// Contents of the saved session, read before any window opens.
 pub struct Startup {
     pub windows: Vec<WindowState>,
-    /// A problem to show in the first window: title and message.
+    /// Problem to show in the first window, as a title and a message.
     pub warning: Option<(&'static str, String)>,
 }
 
@@ -136,7 +142,8 @@ pub fn init(cx: &mut App) -> Startup {
                     }
                 }
             }
-            // An older Kirin's single-window layout: replaced, not converted.
+            // A session file with another version is not read. The default layout replaces
+            // it on the next save.
             Ok(value) if value["version"].is_u64() => {
                 startup.warning = Some((
                     "Layout reset",
@@ -177,7 +184,7 @@ pub fn init(cx: &mut App) -> Startup {
     if recent_missing {
         persist_recent(cx);
     }
-    // Every window's layout is written once more on the way out.
+    // Writes the layout of every window once more when the application quits.
     cx.on_app_quit(|cx| {
         let analysis = crate::panels::program::decode::shutdown(cx);
         let session = session_write(cx);
@@ -200,8 +207,10 @@ pub fn init(cx: &mut App) -> Startup {
     startup
 }
 
-/// Opens a main window, with `state`'s layout or the default one; `first`
-/// is the window Kirin starts with, which takes the command line.
+/// Opens a main window with the layout in `state`, or the default layout.
+///
+/// If `first`, this is the window Kirin starts with, and it imports the file named on the
+/// command line.
 pub fn open(state: Option<WindowState>, first: bool, cx: &mut App) -> Option<AnyWindowHandle> {
     let (width, height) = state
         .as_ref()
@@ -226,8 +235,8 @@ pub fn open(state: Option<WindowState>, first: bool, cx: &mut App) -> Option<Any
     );
     match handle {
         Ok((handle, workspace)) => {
-            // After the main window's own layout, whose program views
-            // install the projects the detached ones show.
+            // Detached windows open after the layout of the main window, because its program
+            // views install the projects that the detached windows show.
             if !detached.is_empty() {
                 let workspace = workspace.downgrade();
                 cx.defer(move |cx| {
@@ -269,14 +278,14 @@ pub fn open_then(
     });
 }
 
-/// Records a new main window's workspace.
+/// Records the workspace of a new main window.
 pub(crate) fn register(window: &Window, workspace: WeakEntity<Workspace>, cx: &mut App) {
     cx.global_mut::<App_>()
         .windows
         .push((window.window_handle(), workspace));
 }
 
-/// Every open main window's workspace, in the order they were opened.
+/// Returns every open main window and its workspace, in the order they were opened.
 pub fn all(cx: &App) -> Vec<(AnyWindowHandle, Entity<Workspace>)> {
     let open = cx.windows();
     cx.try_global::<App_>()
@@ -290,9 +299,10 @@ pub fn all(cx: &App) -> Vec<(AnyWindowHandle, Entity<Workspace>)> {
         .unwrap_or_default()
 }
 
-/// Run an app-wide command (`command_actions::APPLICATION`) pressed or
-/// chosen where no workspace listens, as in Preferences: in the frontmost
-/// main window, else the first opened.
+/// Runs an application command where no workspace listens, such as in Preferences.
+///
+/// The command (see `command_actions::APPLICATION`) runs in the frontmost main window, or
+/// otherwise in the first window opened.
 pub fn run_app_command(id: &'static str, cx: &mut App) {
     let windows = all(cx);
     let frontmost = cx.window_stack().and_then(|stack| {
@@ -320,14 +330,14 @@ fn workspace_of(handle: AnyWindowHandle, cx: &App) -> Option<Entity<Workspace>> 
         .map(|(_, workspace)| workspace)
 }
 
-/// The main window with id `window` (see `id`).
+/// Returns the main window with id `window` and its workspace, see `id`.
 pub fn by_id(window: u64, cx: &App) -> Option<(AnyWindowHandle, Entity<Workspace>)> {
     all(cx)
         .into_iter()
         .find(|(handle, _)| handle.window_id().as_u64() == window)
 }
 
-/// Forgets a closed window's workspace.
+/// Forgets the workspace of a closed window.
 pub(crate) fn unregister(handle: AnyWindowHandle, cx: &mut App) {
     if cx.has_global::<App_>() {
         cx.global_mut::<App_>()
@@ -336,7 +346,7 @@ pub(crate) fn unregister(handle: AnyWindowHandle, cx: &mut App) {
     }
 }
 
-/// The session as it is now: every window's layout.
+/// Returns the current session, with the layout of every window.
 fn snapshot(cx: &App) -> SessionFile {
     let windows = all(cx)
         .into_iter()
@@ -371,7 +381,7 @@ fn session_write(cx: &mut App) -> Option<Task<std::io::Result<bool>>> {
     )
 }
 
-/// Saves every window's layout shortly, once changes settle.
+/// Saves the layout of every window after 200 ms without further changes.
 pub fn save_session(cx: &mut App) {
     let Some(app) = cx.try_global::<App_>() else {
         return;
@@ -401,7 +411,7 @@ pub fn save_session(cx: &mut App) {
     cx.global_mut::<App_>().pending_save = Some(task);
 }
 
-/// The recent files, which every window's welcome screen observes.
+/// Returns the recent files, which the welcome screen of every window observes.
 pub fn recent(cx: &App) -> Entity<Recent> {
     cx.global::<App_>().recent.clone()
 }
@@ -449,7 +459,7 @@ fn persist_recent(cx: &mut App) {
 }
 
 impl Workspace {
-    /// Whether this window shows any program view.
+    /// Returns `true` if this window shows any program view.
     pub(super) fn has_views(&self, cx: &App) -> bool {
         let hub = crate::panel_hub::hub(cx).read(cx);
         hub.sources
@@ -458,6 +468,12 @@ impl Workspace {
             .any(|(id, window)| *window == self.window_id && hub.views.contains_key(id))
     }
 }
+
+/// Reserves the ids of saved Kirin panels so new panels cannot reuse them.
+///
+/// # Errors
+///
+/// Returns an error if a Kirin panel has an invalid id or two panels share an id.
 fn reserve_panel_ids(value: &serde_json::Value) -> Result<(), &'static str> {
     fn visit(
         value: &serde_json::Value,
@@ -502,6 +518,8 @@ fn reserve_panel_ids(value: &serde_json::Value) -> Result<(), &'static str> {
     }
     Ok(())
 }
+
+/// Returns the distinct project paths of the program views in a saved session.
 fn session_sources(value: &serde_json::Value) -> Vec<PathBuf> {
     fn collect(value: &serde_json::Value, paths: &mut Vec<PathBuf>) {
         if value["panel_name"] == "kirin.program"

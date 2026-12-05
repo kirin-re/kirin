@@ -15,9 +15,11 @@ mod windows;
 mod workspace;
 use std::rc::Rc;
 
-/// The program's snapshots are built, cloned and freed on background threads
-/// while the GUI thread draws; glibc's allocator made the GUI thread wait on
-/// its arena locks for up to a second at a time on large programs.
+/// Global allocator for the desktop process.
+///
+/// Program snapshots are built, cloned and freed on background threads while the GUI thread
+/// draws. The glibc allocator makes the GUI thread wait on its arena locks for up to a second
+/// at a time on large programs.
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 

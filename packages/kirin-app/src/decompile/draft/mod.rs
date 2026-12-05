@@ -1,16 +1,26 @@
-//! Inline text-editing drafts over an immutable decompiler document, keyed by resolved token identity.
+//! Holds inline text-editing drafts over an immutable decompiler document.
+//!
+//! A draft confines edits to a single field of the document, such as a name, label,
+//! comment or declaration, and keeps its own undo history.
 use std::ops::Range;
 mod history;
 
+/// Kind of field a draft edits, which decides its validation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FieldKind {
+    /// Local variable name.
     Name,
+    /// Symbol label, which need not be a C identifier.
     Label,
+    /// Comment text, which may span several lines.
     Comment,
-    /// A prototype or local declaration: types and names together.
+    /// Prototype or local declaration, editing types and names together.
     Declaration,
 }
 
+/// Edit in progress on a single field of a decompiler document.
+///
+/// The text before and after the field stays fixed while the field is edited.
 #[derive(Clone, Debug)]
 pub struct Draft {
     kind: FieldKind,
@@ -22,6 +32,11 @@ pub struct Draft {
 }
 
 impl Draft {
+    /// Starts a draft of the `field` byte range in `document`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `field` is out of bounds or not on character boundaries.
     pub fn new(document: &str, field: Range<usize>, kind: FieldKind) -> Result<Self, &'static str> {
         let original = document
             .get(field.clone())
@@ -36,31 +51,39 @@ impl Draft {
         })
     }
 
+    /// Returns the byte range of the field in the current draft document.
     pub fn range(&self) -> Range<usize> {
         self.prefix.len()..self.prefix.len() + self.value.len()
     }
 
-    /// The resolved field text when this draft began, unchanged while editing.
+    /// Returns the field text from when this draft began, unchanged while editing.
     pub fn original_value(&self) -> &str {
         &self.original
     }
 
+    /// Returns the current field text.
     pub fn value(&self) -> &str {
         &self.value
     }
 
-    /// The text before and after the field, in bytes: they stay fixed while
-    /// the field is edited.
+    /// Returns the byte lengths of the text before and after the field.
+    ///
+    /// Both stay fixed while the field is edited.
     pub fn fixed_lengths(&self) -> (usize, usize) {
         (self.prefix.len(), self.suffix.len())
     }
 
+    /// Returns `true` if the field text differs from the original.
     pub fn changed(&self) -> bool {
         self.original != self.value
     }
 
-    /// Translate a protected span from the original document into the draft.
-    /// A span touching the replaced text cannot be treated as unchanged.
+    /// Translates a protected span from the original document into the draft document.
+    ///
+    /// # Returns
+    ///
+    /// Returns `None` if the span overlaps the field, is out of bounds, or does not fall on
+    /// character boundaries.
     pub fn unchanged_range(&self, range: Range<usize>) -> Option<Range<usize>> {
         if range.start > range.end {
             return None;
@@ -79,12 +102,16 @@ impl Draft {
         }
     }
 
+    /// Returns the full document with the current field text.
     pub fn document(&self) -> String {
         format!("{}{}{}", self.prefix, self.value, self.suffix)
     }
 
-    /// A native edit can move its caret across a protected boundary even when
-    /// repeated whitespace makes the resulting document look like a field edit.
+    /// Returns `true` if `selection` in the proposed `document` lies inside the field.
+    ///
+    /// A native edit can move its caret across a protected boundary even when repeated
+    /// whitespace makes the resulting document look like a field edit. The caret position
+    /// tells the two apart.
     pub fn contains_proposed_selection(&self, document: &str, selection: Range<usize>) -> bool {
         let Some(value) = document
             .strip_prefix(&self.prefix)
@@ -101,9 +128,15 @@ impl Draft {
             && document.is_char_boundary(selection.end)
     }
 
-    /// Accept only changes confined to this field, including whole-document
-    /// proposals from paste, IME replacement and native undo. Rejected proposals
-    /// leave the draft unchanged; the UI must restore or reject its buffer edit.
+    /// Accepts a proposed document if it changes only this field.
+    ///
+    /// Whole-document proposals come from typing, paste, IME replacement and native undo.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the proposal changes text outside the field, exceeds 64 KiB, or
+    /// puts a control character into a field other than a comment. A rejected proposal
+    /// leaves the draft unchanged, and the UI must restore or reject its buffer edit.
     pub fn accept_document(&mut self, document: &str) -> Result<(), &'static str> {
         let value = document
             .strip_prefix(&self.prefix)
@@ -120,21 +153,34 @@ impl Draft {
         Ok(())
     }
 
-    /// Replay a field transaction, returning the selection in document offsets.
+    /// Undoes the last field transaction.
+    ///
+    /// Returns the range to select in document offsets, or `None` if there is nothing to
+    /// undo.
     pub fn undo(&mut self) -> Option<Range<usize>> {
         let (value, selection) = self.history.undo()?;
         self.value = value;
         Some(self.prefix.len() + selection.start..self.prefix.len() + selection.end)
     }
 
+    /// Redoes the last undone field transaction.
+    ///
+    /// Returns the caret position in document offsets, or `None` if there is nothing to
+    /// redo.
     pub fn redo(&mut self) -> Option<Range<usize>> {
         let (value, selection) = self.history.redo()?;
         self.value = value;
         Some(self.prefix.len() + selection.start..self.prefix.len() + selection.end)
     }
 
-    /// An incomplete or invalid spelling may remain a draft. Commit validation
-    /// must not discard it; the engine can still reject an otherwise valid name.
+    /// Checks that the field text can be committed.
+    ///
+    /// An incomplete or invalid spelling may remain in the draft, and a failed validation
+    /// keeps it for repair. The engine can still reject a name that passes here.
+    ///
+    /// # Errors
+    ///
+    /// Returns a user-facing message describing why the text cannot be committed.
     pub fn validate_commit(&self) -> Result<(), &'static str> {
         match self.kind {
             FieldKind::Name => super::labels::validate_local_label(&self.value)?,
@@ -149,6 +195,7 @@ impl Draft {
         Ok(())
     }
 
+    /// Returns the original document, discarding the edit.
     pub fn cancel(&self) -> String {
         format!("{}{}{}", self.prefix, self.original, self.suffix)
     }

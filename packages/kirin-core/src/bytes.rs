@@ -6,13 +6,14 @@ use std::{fmt, ops::Range, sync::Arc};
 /// Anything that can lend a stable byte slice for as long as it lives.
 pub type Backing = Arc<dyn AsRef<[u8]> + Send + Sync>;
 
+/// Shared immutable byte buffer backed by an owned allocation or a file mapping.
 #[derive(Clone)]
 pub struct Bytes {
     backing: Backing,
     range: Range<usize>,
 }
 impl Bytes {
-    /// The whole of `backing`.
+    /// Creates a `Bytes` view spanning the entire `backing`.
     pub fn new(backing: Backing) -> Self {
         let length = (*backing).as_ref().len();
         Self {
@@ -20,7 +21,7 @@ impl Bytes {
             range: 0..length,
         }
     }
-    /// A window of these bytes sharing the same backing; `None` when out of range.
+    /// Returns a subslice sharing the same backing, or `None` if `range` is out of bounds.
     pub fn slice(&self, range: Range<usize>) -> Option<Self> {
         if range.start > range.end || range.end > self.len() {
             return None;

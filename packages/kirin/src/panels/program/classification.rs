@@ -1,9 +1,10 @@
-//! UI wiring for publishing code/data classification changes.
+//! Publishes code and data classification changes from the program panel.
 use crate::{panel_hub, panels::program::ProgramPanel, project::knowledge};
 use gpui_kit::*;
 use kirin_app::classification::{ClassificationRequest, Prepared};
 use std::sync::Arc;
 
+/// State of the background classification run of a program panel.
 #[derive(Default)]
 pub struct State {
     key: Option<(u64, u64)>,
@@ -18,6 +19,7 @@ impl Drop for State {
     }
 }
 impl State {
+    /// Cancels the pending classification run.
     pub fn cancel(&self) {
         if let Some((_, _, request)) = &self.pending {
             request.cancel();
@@ -177,7 +179,8 @@ impl ProgramPanel {
                 state.running = false;
                 state.pending = None;
                 if baseline_revision != Some(key.0) || knowledge_revision != Some(key.1) {
-                    // Rejected snapshots can be as large as published ones.
+                    // Rejected results can be as large as published ones, so they are
+                    // dropped off the GUI thread.
                     cx.background_executor()
                         .spawn(async move { drop(result) })
                         .detach();

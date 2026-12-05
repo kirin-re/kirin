@@ -1,10 +1,12 @@
 //! Automatic data typing from loader evidence and instruction access widths.
 //!
-//! Produces replaceable derived data only. User classifications are composed
-//! over the result and always win. Data may be typed in executable memory, as
-//! raw images map everything executable, but never over decoded instructions,
-//! known function extents or control-flow targets. Background decoding also
-//! discards automatic items it overlaps; the next inference rebuilds the rest.
+//! Produces only replaceable derived data. User classifications are composed over the
+//! result and always win.
+//!
+//! Data may be typed in executable memory, because raw images map everything as
+//! executable. It is never typed over decoded instructions, known function extents, or
+//! control-flow targets. Background decoding discards automatic items that it overlaps,
+//! and the next inference rebuilds the rest.
 use kirin_core::{
     data::{DataType, Encoding, Scalar, StringEvidence},
     program::{DefinedData, Program, ReferenceKind},
@@ -14,20 +16,32 @@ use std::{
     ops::Range,
 };
 
-/// Larger symbol extents stay undefined rather than copying their bytes.
+/// Largest symbol extent, in bytes, typed as a byte array.
+///
+/// Larger extents stay undefined rather than copying their bytes.
 const MAX_SYMBOL_ARRAY: u64 = 1 << 20;
-/// Absolute accesses below this are field offsets from a null pointer, not
-/// objects, even when a PIE image maps its headers at zero.
+
+/// Address below which absolute accesses are field offsets from a null pointer.
+///
+/// Such accesses are never objects, even when a PIE image maps its headers at zero.
 const NULL_PAGE: u64 = 0x1000;
-/// Referenced strings shorter than this are more often small integers.
+
+/// Minimum length, in characters, of a referenced string.
+///
+/// Shorter referenced text is more often a small integer.
 const MIN_REFERENCED_STRING: u64 = 4;
-/// Longest referenced string scanned for a terminator.
-/// How far a referenced string is looked for (64 bytes doubled up to 4 KiB
-/// once reached this far, reading again each time; the reach is kept).
+
+/// Window, in bytes, read when looking for the terminator of a referenced string.
 const TEXT_WINDOW: u64 = 64 * 127;
-/// Words a pointer scan examines per inference, bounding its cost on large images.
+
+/// Maximum words a pointer scan examines per inference, bounding its cost on large images.
 const MAX_SCANNED_WORDS: u64 = 1 << 20;
 
+/// Replaces `program.data` with data items inferred from loader evidence and accesses.
+///
+/// Each pass types only bytes that earlier passes left free. The passes run in this order:
+/// symbols, import slots, relocated pointers, string evidence, referenced strings, access
+/// widths, and scanned pointers in raw images.
 pub fn infer(program: &mut Program) {
     let mut inference = Inference::new(program);
     inference.symbols();
@@ -47,17 +61,19 @@ struct Inference<'a> {
     pointer: u64,
     /// Widest direct access recorded at each address.
     widths: BTreeMap<u64, u64>,
-    /// Addresses instructions name directly; each starts its own object.
+    /// Addresses that instructions name directly. Each one starts a separate object.
     referenced: BTreeSet<u64>,
-    /// Symbol starts and ends; inferred objects never cross them.
+    /// Symbol starts and ends. Inferred objects never cross them.
     boundaries: BTreeSet<u64>,
-    /// Branch, call and function entry targets; data never starts over them.
+    /// Branch, call, and function entry targets. Data never covers them.
     code: BTreeSet<u64>,
-    /// Merged known function extents, start to end.
+    /// Merged known function extents, mapping start to end.
     functions: BTreeMap<u64, u64>,
-    /// Addresses whose contents code reads or whose address it forms.
+    /// Addresses whose contents code reads or whose address code forms.
     string_candidates: BTreeSet<u64>,
+    /// Labels for placed items, from symbols and import slots.
     names: BTreeMap<u64, std::borrow::Cow<'a, str>>,
+    /// Ranges already taken by placed items, mapping start to end.
     occupied: BTreeMap<u64, u64>,
     items: Vec<DefinedData>,
 }
@@ -112,10 +128,10 @@ impl<'a> Inference<'a> {
             }
             names.insert(symbol.address, symbol.name.as_str().into());
         }
-        // Each import's slot is its own pointer, named after the import as
-        // toolchains name such pointers (`__imp_getenv`), unless a symbol
-        // already names it. The name is the import's as shown, demangled
-        // where the engine demangles it (`__imp_std::terminate`).
+        // Each import slot is a separate pointer. Unless a symbol already names it, it is
+        // named after the import with the toolchain convention (`__imp_getenv`).
+        // The import name is the displayed one, demangled where the engine demangles
+        // it (`__imp_std::terminate`).
         let pointer_bytes = Scalar::Pointer.size(program.layout);
         for import in &program.linkage.imports {
             let Some(slot) = import.slot else {
@@ -155,8 +171,10 @@ impl<'a> Inference<'a> {
         }
     }
 
-    /// Mapped, contiguous, unclaimed, outside remapped memory, and clear of
-    /// instructions, known functions and control-flow targets.
+    /// Returns `true` if data may be placed over `range`.
+    ///
+    /// The range must be non-empty, mapped without gaps, unclaimed, outside analysis
+    /// exclusions, and clear of instructions, known functions, and control-flow targets.
     fn free(&self, range: &Range<u64>) -> bool {
         if range.is_empty() {
             return false;
@@ -203,6 +221,8 @@ impl<'a> Inference<'a> {
             .is_some_and(|i| i.address + i.bytes.len() as u64 > range.start)
     }
 
+    /// Places an item of `kind` over `range`, returning `true` if the range was free and
+    /// matches the size of `kind`.
     fn place(&mut self, range: Range<u64>, kind: DataType) -> bool {
         if kind
             .unit(self.program.layout, &self.program.types)
@@ -237,8 +257,10 @@ impl<'a> Inference<'a> {
             .is_ok()
     }
 
-    /// A pointer-sized word is a pointer when relocated, or when it holds a
-    /// nonzero mapped address in an image without relocation metadata.
+    /// Returns the scalar type of a `width`-byte access at `address`.
+    ///
+    /// A pointer-sized word is a pointer when it is relocated, or when it holds a mapped
+    /// address above the null page in an image without relocation metadata.
     fn scalar(&self, address: u64, width: u64) -> Scalar {
         if width != self.pointer {
             return Scalar::Unsigned(width as u8);
@@ -263,7 +285,9 @@ impl<'a> Inference<'a> {
         }
     }
 
-    /// Every word is relocated or null, as in a NULL-terminated `char *[]`.
+    /// Returns `true` if every word in `extent` is relocated or null.
+    ///
+    /// This matches tables such as a NULL-terminated `char *[]`.
     fn pointer_table(&self, extent: &Range<u64>, pointers: &[u64]) -> bool {
         if pointers.len() as u64 == (extent.end - extent.start) / self.pointer {
             return true;
@@ -288,8 +312,9 @@ impl<'a> Inference<'a> {
             ..pointers.partition_point(|p| *p < range.end)]
     }
 
-    /// The pointer the loader fills for each import, named after it. PE
-    /// import tables are not relocated, so relocations alone miss them.
+    /// Places the pointer slot that the loader fills for each import.
+    ///
+    /// PE import tables are not relocated, so relocations alone miss these slots.
     fn import_slots(&mut self) {
         for import in &self.program.linkage.imports {
             if let Some(slot) = import.slot
@@ -300,7 +325,10 @@ impl<'a> Inference<'a> {
         }
     }
 
-    /// Symbols give an object's name and extent; inner evidence gives its type.
+    /// Places an item for each data symbol.
+    ///
+    /// The symbol gives the name and extent of the object. Evidence inside the extent,
+    /// such as relocations, strings, and access widths, gives its type.
     fn symbols(&mut self) {
         for symbol in &self.program.evidence.symbols {
             let Some(end) = symbol.address.checked_add(symbol.size) else {
@@ -355,8 +383,8 @@ impl<'a> Inference<'a> {
                 Some(kind) => {
                     self.place(extent, kind);
                 }
-                // A structure: its fields are typed by the passes below. Keep
-                // the symbol's name on an untyped prefix when no field starts it.
+                // The symbol is a structure, whose fields the later passes type. If no
+                // field starts at the symbol, an untyped prefix keeps the symbol name.
                 None => {
                     let first = pointers
                         .first()
@@ -373,8 +401,10 @@ impl<'a> Inference<'a> {
         }
     }
 
-    /// Relocated words. Contiguous runs form one pointer table unless code
-    /// names an interior element or a symbol boundary separates them.
+    /// Places relocated words as pointers.
+    ///
+    /// Contiguous runs form a single pointer table, unless code names an interior element
+    /// or a symbol boundary separates the words.
     fn pointers(&mut self) {
         let pointer = self.pointer;
         let words: Vec<u64> = self
@@ -419,10 +449,11 @@ impl<'a> Inference<'a> {
         }
     }
 
-    /// Printable, terminated text at addresses code reads or forms, and at the
-    /// targets of pointer-width words code reads (such as literal pools) or the
-    /// loader relocates. This covers images without object metadata, where no
-    /// string inventory is available.
+    /// Places printable, terminated text found through code references.
+    ///
+    /// Candidates are addresses that code reads or forms, and the targets of pointer-width
+    /// words that code reads (such as literal pools) or that the loader relocates.
+    /// This covers images without object metadata, where no string inventory is available.
     fn referenced_strings(&mut self) {
         let mut candidates = self.string_candidates.clone();
         let dereference = |address: u64| {
@@ -447,12 +478,14 @@ impl<'a> Inference<'a> {
         }
     }
 
-    /// Encoding and length through the terminator of a plausible string.
-    /// One read and one scan per encoding: each scan stops at the first
+    /// Returns the encoding and length, including the terminator, of a plausible string.
+    ///
+    /// Reads the window once and scans it once per encoding. Each scan stops at the first
     /// byte that ends the text, so a short string costs only its length.
-    /// `run` carries the printable ASCII run the last call read, so
-    /// candidates inside one long run (Go's unterminated string data) are
-    /// not each scanned to the end of their window.
+    ///
+    /// `run` carries the printable ASCII run that the last call read. Candidates inside a
+    /// single long run, such as unterminated Go string data, are then not each scanned to
+    /// the end of their window.
     fn text_at(&self, address: u64, run: &mut Option<AsciiRun>) -> Option<(Encoding, u64)> {
         let available = self
             .program
@@ -470,12 +503,17 @@ impl<'a> Inference<'a> {
         .find_map(Option::flatten)
     }
 
-    /// A raw image has no relocations to say which words are addresses, and
-    /// tables only reached through other pointers (dispatch tables, vtables)
-    /// have no direct access either. There, an aligned pointer-sized word in
-    /// unclaimed bytes that holds a mapped address is typed as a pointer, and
-    /// printable text it points to as a string. Code targets must be an
-    /// instruction start; ARM code pointers may carry the Thumb bit.
+    /// Places pointers found by scanning the free memory of a raw image.
+    ///
+    /// A raw image has no relocations to say which words are addresses. Tables reached
+    /// only through other pointers, such as dispatch tables and vtables, have no direct
+    /// access either.
+    ///
+    /// - An aligned pointer-sized word in unclaimed bytes that holds a mapped address is
+    ///   typed as a pointer.
+    /// - Printable text that such a pointer targets is typed as a string.
+    /// - A target inside code must be an instruction start. ARM code pointers may carry
+    ///   the Thumb bit.
     fn scanned_pointers(&mut self) {
         if self.program.raw_image.is_none() || !self.program.evidence.pointers.is_empty() {
             return;
@@ -532,6 +570,7 @@ impl<'a> Inference<'a> {
         }
     }
 
+    /// Places a scalar at each aligned address that code accesses directly.
     fn accesses(&mut self) {
         let widths: Vec<_> = self.widths.iter().map(|(a, w)| (*a, *w)).collect();
         for (address, width) in widths {
@@ -545,7 +584,11 @@ impl<'a> Inference<'a> {
     }
 }
 
-/// `Some(None)` once the prefix is known not to be text; `None` to read more.
+/// Result of scanning a window for text.
+///
+/// - `Some(Some(..))` holds the encoding and length of a string.
+/// - `Some(None)` means the prefix is known not to be text.
+/// - `None` means the window ended before the scan could decide.
 type Scan = Option<Option<(Encoding, u64)>>;
 
 fn printable(unit: u32) -> bool {
@@ -558,9 +601,9 @@ struct Run {
     length: usize,
     /// Characters in the run.
     chars: usize,
-    /// Whether any character takes more than one byte.
+    /// If true, some character in the run takes more than one byte.
     multibyte: bool,
-    /// The run reached the end of `bytes` mid-character or on a character.
+    /// If true, the run reached the end of `bytes`, either inside a character or after one.
     open: bool,
 }
 impl Run {
@@ -609,10 +652,11 @@ fn text_run(bytes: &[u8]) -> Run {
     run
 }
 
-/// Where a run of printable ASCII read from `start` stops: at `stop`, whose
-/// byte is not printable ASCII when `ended`, else not yet read. Every
-/// address inside the run stops at the same byte, since the scan of ASCII
-/// carries no state from one byte to the next.
+/// Run of printable ASCII read from `start`, which stops at `stop`.
+///
+/// If `ended` is true, the byte at `stop` is not printable ASCII. Otherwise that byte has
+/// not been read yet. Every address inside the run stops at the same byte, because the
+/// ASCII scan carries no state from one byte to the next.
 #[derive(Clone, Copy)]
 struct AsciiRun {
     start: u64,
@@ -620,10 +664,11 @@ struct AsciiRun {
     ended: bool,
 }
 
-/// [`ascii_text`] of `bytes`, the window at `address`, reusing and
-/// extending the run read before when `address` lies inside it. The window
-/// of a later address in a run ends no earlier than the run's: both end at
-/// the window size or at the same end of mapped memory.
+/// Scans `bytes`, the window at `address`, like `ascii_text`.
+///
+/// Reuses and extends the previous `run` when `address` lies inside it. The window of a
+/// later address in a run ends no earlier than the run does, because both end at the
+/// window size or at the same end of mapped memory.
 fn ascii_text_from(bytes: &[u8], address: u64, run: &mut Option<AsciiRun>) -> Scan {
     let ascii = |byte: u8| byte < 0x80 && printable(byte.into());
     let known = run.filter(|run| run.start <= address && address < run.stop);
@@ -645,19 +690,19 @@ fn ascii_text_from(bytes: &[u8], address: u64, run: &mut Option<AsciiRun>) -> Sc
     *run = Some(AsciiRun { start, stop, ended });
     let length = (stop - address) as usize;
     match bytes.get(length) {
-        // The run reaches the end of the window: read more.
+        // The run reaches the end of the window, so more bytes are needed.
         None => None,
         Some(0) => Some(
             (length as u64 >= MIN_REFERENCED_STRING)
                 .then_some((Encoding::Ascii, length as u64 + 1)),
         ),
-        // A byte that may start UTF-8: the full scan decides.
+        // The byte may start a UTF-8 sequence, so the full scan decides.
         Some(byte) if *byte >= 0x80 => ascii_text(bytes),
         Some(_) => Some(None),
     }
 }
 
-/// ASCII or UTF-8 text terminated by NUL.
+/// Scans for ASCII or UTF-8 text terminated by NUL.
 fn ascii_text(bytes: &[u8]) -> Scan {
     let run = text_run(bytes);
     if run.open {
@@ -672,12 +717,16 @@ fn ascii_text(bytes: &[u8]) -> Scan {
     )
 }
 
-/// Printable units of a wide encoding (UTF-16 or UTF-32) at the start of
-/// `bytes`, and the unit after them, if `bytes` holds one. UTF-16 text is
-/// printable ASCII. UTF-32 may hold any other character too (`L"Grüße"`),
-/// as long as at least half the run is printable ASCII and it holds a letter
-/// or digit; tables of small numbers or of punctuation would pass otherwise.
-/// A run that fails it ends at a unit that is not a terminator.
+/// Counts printable units of a wide encoding at the start of `bytes`.
+///
+/// Returns the count and the unit after the run, if `bytes` holds one.
+///
+/// - UTF-16 text must be printable ASCII.
+/// - UTF-32 text may also hold other non-control characters (`L"Grüße"`), as long as at
+///   least half the run is printable ASCII and it holds a letter or digit. Otherwise
+///   tables of small numbers or punctuation would pass.
+///
+/// A UTF-32 run that fails this check is reported as ending at a non-terminator.
 fn wide_run(bytes: &[u8], encoding: Encoding, big_endian: bool) -> (usize, Option<u32>) {
     let width = encoding.unit() as usize;
     let mut units = bytes.chunks_exact(width).map(|unit| {
@@ -700,13 +749,13 @@ fn wide_run(bytes: &[u8], encoding: Encoding, big_endian: bool) -> (usize, Optio
         count += 1;
     }
     if wide && (ascii * 2 < count || !alphanumeric) {
-        // Not text: report it as ending at a non-terminator.
+        // `u32::MAX` is never a terminator, so callers reject the run.
         return (count, Some(u32::MAX));
     }
     (count, next)
 }
 
-/// Wide text terminated by a NUL unit.
+/// Scans for wide text terminated by a NUL unit.
 fn wide_text(bytes: &[u8], encoding: Encoding, big_endian: bool) -> Scan {
     match wide_run(bytes, encoding, big_endian) {
         (_, None) => None,
@@ -718,12 +767,16 @@ fn wide_text(bytes: &[u8], encoding: Encoding, big_endian: bool) -> Scan {
     }
 }
 
-/// Printable, terminated runs this long are text, as in Ghidra's default.
+/// Minimum length, in characters, of a scanned string.
+///
+/// Matches the default minimum length of the Ghidra string search.
 const MIN_SCANNED_STRING: usize = 5;
 
-/// Strings anywhere in mapped memory, for images whose loader offers no
-/// string inventory. Placement still skips code, so runs inside instructions
-/// are harmless. One linear pass; called once when such an image is opened.
+/// Returns strings found anywhere in mapped memory.
+///
+/// Used for images whose loader offers no string inventory, once when such an image is
+/// opened. The scan is a single linear pass. Placement still skips code, so runs found
+/// inside instructions are harmless.
 pub fn scan_strings(program: &Program) -> Vec<StringEvidence> {
     let mut found = Vec::new();
     let big_endian = program.layout.big_endian;
@@ -766,9 +819,10 @@ pub fn scan_strings(program: &Program) -> Vec<StringEvidence> {
     found
 }
 
-/// UTF-32 strings in non-executable memory: the engine's string inventory
-/// reads ASCII, UTF-8 and UTF-16 only, and code often names its strings by
-/// an immediate that is not a recorded reference.
+/// Returns UTF-32 strings found in non-executable memory.
+///
+/// The engine string inventory reads only ASCII, UTF-8, and UTF-16. Code often names its
+/// strings by an immediate that is not a recorded reference, so references alone miss them.
 pub fn scan_utf32(program: &Program) -> Vec<StringEvidence> {
     let mut found = Vec::new();
     let big_endian = program.layout.big_endian;
@@ -808,9 +862,9 @@ fn array(element: Scalar, count: u64) -> DataType {
 mod tests {
     #[test]
     fn remembered_ascii_runs_scan_like_each_address_alone() {
-        // ASCII runs, UTF-8, terminators, control bytes and a run open at
-        // the end, every address of it read as a window to the end and as a
-        // window of 7 bytes.
+        // The memory mixes ASCII runs, UTF-8, terminators, control bytes, and a run that
+        // is still open at the end. Every address is read both as a window to the end
+        // and as a 7-byte window.
         let mut bytes = b"abcdefg\0hi\0Grus\xc3\x9fe\0\x01xyzw\tq\0long run".to_vec();
         bytes.extend(std::iter::repeat_n(b'z', 40));
         bytes.extend(b"\0end");
@@ -1000,7 +1054,7 @@ mod tests {
         };
         let mut baseline = fixture();
         infer(&mut baseline);
-        // Raw images map everything executable; that alone excludes nothing.
+        // Raw images map everything as executable, so that alone excludes nothing.
         let mut program = fixture();
         program.regions[1].executable = true;
         infer(&mut program);
@@ -1113,7 +1167,7 @@ mod tests {
             size,
         };
         program.instructions[0].memory_references = vec![
-            // Formed address of a string; a three-character run is not text.
+            // A formed address of a string. A three-character run is not text.
             access(0x2048, ReferenceKind::Address, 0),
             access(0x2020, ReferenceKind::Address, 0),
             // A pointer-width load whose value addresses UTF-16 text.

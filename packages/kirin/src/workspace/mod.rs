@@ -1,6 +1,7 @@
-//! A main window: its dock, title bar, menus and banners, and the import that
-//! fills it. The child modules hold the rest of `Workspace`: its commands,
-//! layout, tabs, detached windows, and the project and import flows.
+//! Owns a main window: its dock, title bar, menus, banners, and the import that fills it.
+//!
+//! The child modules hold the rest of `Workspace`: commands, layout, tabs, detached
+//! windows, and the project and import flows.
 mod archive_import;
 pub(crate) mod commands;
 pub(crate) mod detached;
@@ -44,8 +45,10 @@ use gpui_kit::*;
 use kirin_app::analysis::open::{OpenRequest, PreparedProgram};
 use std::{path::PathBuf, rc::Rc};
 
-/// A workspace problem shown as a strip until resolved or dismissed. One banner
-/// per `key`, so a repeated failure replaces rather than stacks.
+/// Workspace problem shown as a strip until it is resolved or dismissed.
+///
+/// There is at most one banner per `key`, so a repeated failure replaces the earlier banner
+/// instead of stacking.
 struct Banner {
     key: &'static str,
     tone: alerts::Tone,
@@ -56,10 +59,10 @@ struct Banner {
 }
 
 pub(crate) struct Workspace {
-    /// The window title last set: the active program's project.
+    /// Window title last set, naming the project of the active program.
     window_title: String,
     menu_bar: Entity<AppMenuBar>,
-    /// Whether the menus fit in the title bar (`menubar_style`).
+    /// Records whether the menus fit in the title bar, see `menubar_style`.
     menu_fit: Rc<menubar_style::Fit>,
     menu_signature: Vec<(String, bool, bool)>,
     focus: FocusHandle,
@@ -70,15 +73,16 @@ pub(crate) struct Workspace {
     dock: Entity<DockArea>,
     welcome: Entity<welcome::WelcomePanel>,
     showing_welcome: bool,
-    /// This window's id, which its program views are registered under.
+    /// Id of this window, under which its program views are registered.
     window_id: u64,
-    /// Whether the window is fullscreen, for the View menu's check, read as
-    /// it renders (entering or leaving fullscreen resizes it).
+    /// If true, the window is fullscreen, which the View menu shows as a check.
+    ///
+    /// Updated on render, because entering or leaving fullscreen resizes the window.
     fullscreen: bool,
     handle: AnyWindowHandle,
-    /// The window's size, as last rendered, for the session.
+    /// Window size in pixels as last rendered, saved with the session.
     window_size: (f32, f32),
-    /// The project an import in progress adds to; `None` makes a new one.
+    /// Project that the import in progress adds to, or `None` to create a new project.
     import_into: Option<String>,
     _skin: Rc<DockSkin>,
     previous: Option<DockAreaState>,
@@ -102,7 +106,7 @@ impl Workspace {
             cx.notify();
         })
         .detach();
-        // The active window's menus go to the macOS menubar (`menus::publish`).
+        // The menus of the active window go to the macOS menubar, see `menus::publish`.
         if menus::NATIVE {
             cx.observe_window_activation(window, |_, _, cx| cx.notify())
                 .detach();
@@ -122,12 +126,11 @@ impl Workspace {
         })
         .detach();
         let menu_bar = AppMenuBar::new(cx);
-        // A menu finds an item's key along dispatch paths of the frame drawn
-        // before; the hints (`keybindings::MENU_CONTEXT`) are on the menu's
-        // own, which exists only once it has drawn. So when the bar opens or
-        // switches a menu, draw once more after the frame that first shows
-        // it (the next frame's callbacks run before that one), or its keys
-        // show only after a hover.
+        // A menu looks up item keys along the dispatch paths of the previous frame. The key
+        // context hints (`keybindings::MENU_CONTEXT`) sit on the menu itself, which exists only
+        // after it has been drawn. When the bar opens or switches a menu, this redraws once
+        // more after the frame that first shows it, because callbacks for the next frame run
+        // before that frame. Without this, the keys appear only after a hover.
         cx.observe_in(&menu_bar, window, |_, _, window, _| {
             window.on_next_frame(|window, _| {
                 window.on_next_frame(|window, _| window.refresh());
@@ -171,7 +174,7 @@ impl Workspace {
             &panel_hub::hub(cx),
             window,
             |this, hub, event: &panel_hub::RevealProgram, window, cx| {
-                // Only the window holding that view.
+                // Only the window that holds the view reveals it.
                 if hub.read(cx).sources.programs.get(&event.source) != Some(&this.window_id) {
                     return;
                 }
@@ -247,7 +250,7 @@ impl Workspace {
         )
         .detach();
         let workspace = cx.entity().downgrade();
-        // Closing the window closes its project; closing the last one quits.
+        // Closing the window closes its project, and closing the last window quits.
         window.on_window_should_close(cx, move |window, cx| {
             if panel_hub::allow_discarding_views(window, cx) {
                 let _ = workspace.update(cx, |this, cx| this.close_window(window, cx));
@@ -259,8 +262,8 @@ impl Workspace {
                 .skip(1)
                 .find(|arg| !arg.to_string_lossy().starts_with('-'))
         {
-            // Deferred: a dialog cannot open while the window is built. A
-            // restored project in this window asks where the import goes.
+            // Deferred because a dialog cannot open while the window is built. If a project
+            // was restored in this window, the import asks where it should go.
             let raw = std::env::args().any(|arg| arg == "--import-raw");
             cx.defer_in(window, move |this, window, cx| {
                 this.begin_import(PathBuf::from(path), raw, window, cx)
@@ -308,7 +311,7 @@ impl Workspace {
     }
     fn cancel_analysis(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         if self.pending.is_none() {
-            // No import pending: the current program's analysis.
+            // Without a pending import, cancels the analysis of the current program.
             if let Some(image) = self.active_image(cx) {
                 analysis::cancel(&image, cx);
             }
@@ -321,7 +324,7 @@ impl Workspace {
         self.opening_name = None;
         cx.notify();
     }
-    /// The image of this window's active program view.
+    /// Returns the image of the active program view in this window.
     fn active_image(&self, cx: &App) -> Option<String> {
         let hub = panel_hub::hub(cx).read(cx);
         hub.sources
@@ -359,16 +362,16 @@ impl Workspace {
         cx.notify();
         enum Imported {
             Program(Box<PreparedProgram>),
-            /// No header to load from: ask how to interpret the bytes.
+            /// The file has no header to load from, so the user picks how to read the bytes.
             Raw,
-            /// A static library: ask which members to import.
+            /// The file is a static library, so the user picks which members to import.
             Archive(Vec<kirin_app::analysis::open::Member>),
         }
         let work = cx.background_executor().spawn(async move {
             match raw {
                 Some(mut raw) => {
                     raw.source_identity = kirin_app::analysis::open::source_identity(&path)?;
-                    // Analysis follows once the view is open, as below.
+                    // Analysis starts once the view is open, see `project::analysis`.
                     let prepared = request.run_raw(&path, &raw, None)?.prepare()?;
                     Ok(Imported::Program(Box::new(prepared)))
                 }
@@ -376,7 +379,7 @@ impl Workspace {
                 None if kirin_app::analysis::open::is_archive(&path) => {
                     Ok(Imported::Archive(request.members(&path)?))
                 }
-                // Analysis follows once the view is open (`project::analysis`).
+                // Analysis starts once the view is open, see `project::analysis`.
                 None => Ok(Imported::Program(Box::new(
                     request.open(&path, None)?.prepare()?,
                 ))),
@@ -503,7 +506,7 @@ impl Workspace {
             retry: None,
         });
     }
-    /// Import progress and workspace problems, in one strip style.
+    /// Renders import progress and workspace problems as alert strips.
     fn banners(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let mut strips = div().flex().flex_col().flex_shrink_0();
         if let Some(name) = &self.opening_name {
@@ -652,7 +655,7 @@ impl Render for Workspace {
             .text_color(cx.theme().foreground)
             .child(
                 TitleBar::new()
-                    // Its close button asks about unsaved changes like any close.
+                    // The close button asks about unsaved changes like any other close.
                     .on_close_window(cx.listener(|this, _, window, cx| {
                         if panel_hub::allow_discarding_views(window, cx) {
                             this.close_window(window, cx);
@@ -664,16 +667,15 @@ impl Render for Workspace {
                             .items_center()
                             .gap_4()
                             .w_full()
-                            // The kit pads a fullscreen title bar's content
-                            // by 0.75rem, for macOS, whose window buttons
-                            // hide then; elsewhere it only moved the
-                            // wordmark.
+                            // GPUI Kit pads the content of a fullscreen title bar by 0.75rem
+                            // for the hidden macOS window buttons. Other platforms need no
+                            // such space, so the margin cancels the padding.
                             .when(
                                 window.is_fullscreen() && !cfg!(target_os = "macos"),
                                 |bar| bar.ml(-(window.rem_size() * 0.75)),
                             )
-                            // Too narrow for the menus: one button holding
-                            // them, first (`menubar_style::overflow`).
+                            // When the menus do not fit, a single button holding them comes
+                            // first, see `menubar_style::overflow`.
                             .when(menu_collapsed, |bar| {
                                 bar.child(menubar_style::overflow(&menus))
                             })
@@ -691,11 +693,10 @@ impl Render for Workspace {
                                             .map(|letter| div().child(letter)),
                                     ),
                             )
-                            // macOS draws the menubar itself (`menus`).
-                            // No minimum width of its own: the kit's title
-                            // bar never shrinks below its content, so the
-                            // menus' width would push the window buttons out
-                            // of the window instead of collapsing them.
+                            // macOS draws the menubar itself, see `menus`. The menubar
+                            // has no minimum width, because the GPUI Kit `TitleBar` never
+                            // shrinks below its content. A wide menubar would push the
+                            // window buttons out of the window instead of collapsing.
                             .when(!menus::NATIVE, |bar| {
                                 bar.child(div().flex_1().w_0().min_w_0().h_full().child(
                                     menubar_style::render(

@@ -1,3 +1,4 @@
+//! Decorative night sky painted behind the welcome screen.
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::*;
 use std::cell::Cell;
@@ -11,12 +12,14 @@ const MOON_RADIUS: f32 = 26.;
 const PLANET_RADIUS: f32 = 7.;
 const MARGIN: f32 = 20.;
 
+/// Star field with a moon, planets and a satellite placed around the welcome content.
 pub struct Sky {
     content: Rc<Cell<Option<Bounds<Pixels>>>>,
     stars: Rc<Vec<Star>>,
 }
 
 impl Sky {
+    /// Creates the sky with generated stars.
     pub fn new() -> Self {
         Self {
             content: Rc::default(),
@@ -24,6 +27,9 @@ impl Sky {
         }
     }
 
+    /// Returns an invisible element that records the content bounds for the next paint.
+    ///
+    /// The sky uses these bounds to keep its moon and planets clear of the content.
     pub fn measure(&self) -> impl IntoElement {
         let content = self.content.clone();
         canvas(
@@ -36,6 +42,7 @@ impl Sky {
         .size_full()
     }
 
+    /// Renders the sky in the colors of the current theme.
     pub fn render(&self, cx: &App) -> impl IntoElement {
         let dark = cx.theme().mode.is_dark();
         let ink = cx.theme().foreground;
@@ -84,6 +91,7 @@ struct Star {
     sparkle: bool,
 }
 
+/// Returns the stars and sparkles from a fixed seed, so the sky looks the same every time.
 fn stars() -> Vec<Star> {
     let mut state: u64 = 0x6b69_7269_6e21;
     let mut next = move || {
@@ -175,6 +183,10 @@ impl Layout {
         }
     }
 
+    /// Returns the first of `spots` where a body of `radius` fits, and reserves that area.
+    ///
+    /// A spot fits if it stays inside the panel and keeps a margin from the content and from
+    /// bodies already placed.
     fn place(&mut self, radius: f32, spots: &[(f32, f32)]) -> Option<(f32, f32)> {
         let inner = self.panel.grown(-MARGIN / 2.);
         let spot = spots.iter().copied().find(|&(x, y)| {

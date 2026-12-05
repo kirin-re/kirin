@@ -1,5 +1,6 @@
-//! Importing a static library: choose its members, which become the
-//! programs of one project, each in its own program view.
+//! Imports a static library after the user chooses its members.
+//!
+//! The chosen members become the programs of a single project, each in its own program view.
 use super::*;
 use gpui_kit::component::{
     Icon, IconName, WindowExt,
@@ -22,7 +23,7 @@ impl Workspace {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Filter members"));
         let workspace = cx.weak_entity();
         let picker = cx.new(|cx| {
-            // Every object starts chosen: most imports want the whole library.
+            // Every object starts chosen, because most imports want the whole library.
             let chosen = (0..members.len()).filter(|&i| members[i].object).collect();
             MemberPicker {
                 _search: cx.subscribe(&search, |this: &mut MemberPicker, search, event, cx| {
@@ -60,8 +61,10 @@ impl Workspace {
         });
     }
 
-    /// Imports the members `selectors` of the static library at `path` into
-    /// one untitled project, opening a program view for each.
+    /// Imports the members `selectors` of the static library at `path`.
+    ///
+    /// The members go into the project of this window, or into a new untitled project when
+    /// the window has none. Each member opens in its own program view.
     pub(super) fn import_members(
         &mut self,
         path: PathBuf,
@@ -77,7 +80,7 @@ impl Workspace {
         self.generation += 1;
         let generation = self.generation;
         self.dismiss_banner("open");
-        // Adding to this window's project, or a new one.
+        // `None` creates a new project instead of adding to the project of this window.
         let target = self.import_target(cx);
         let open: Vec<String> = panel_hub::hub(cx)
             .read(cx)
@@ -101,7 +104,7 @@ impl Workspace {
                     .import_member_with(&source, selector, None)
                     .map_err(|e| format!("{selector}: {e}"))?;
                 let prepared = program.prepare()?;
-                // Members open already (in any project) are not added twice.
+                // Members that are already open, in any project, are not added twice.
                 if !open.contains(&prepared.view.program.image) {
                     opened.push(prepared);
                 }
@@ -156,8 +159,8 @@ impl Workspace {
                         let stem = path
                             .file_stem()
                             .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
-                        // A thin archive's members are files, which may
-                        // share a name in different directories.
+                        // The members of a thin archive are files, which may share a name in
+                        // different directories.
                         let names = kirin_app::project::distinct_names(
                             &opened
                                 .iter()
@@ -239,7 +242,7 @@ impl MemberPicker {
             })
             .collect()
     }
-    /// Imports the chosen members; returns whether the dialog closes.
+    /// Imports the chosen members and returns `true` if the dialog should close.
     fn import(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let selectors: Vec<String> = self
             .chosen

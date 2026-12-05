@@ -1,7 +1,8 @@
-//! Function signatures and local variable types: user knowledge the
-//! decompiler applies as `prototype` and `type` directives. A local's type is
-//! bound to the variable's evidence in the unannotated result, as its name
-//! is, so it is never rebound by spelling alone.
+//! Stores function signatures and local variable types.
+//!
+//! The decompiler applies both as `prototype` and `type` directives. A local type is
+//! bound to the variable evidence in the unannotated output, just like a local name, so
+//! it is never rebound to another variable by spelling alone.
 use super::locals::evidence;
 use super::*;
 use kirin_core::{
@@ -13,16 +14,23 @@ use serde::{Deserialize, Serialize};
 const LOCAL_PREFIX: &str = "annotation.local-type.";
 const SIGNATURE: &str = "annotation.signature";
 
-/// Cancellable preparation of saved prototypes for listing headings.
+/// Cancellable job that spells the saved prototypes for listing headings.
 #[derive(Clone, Default)]
 pub struct DeclarationRequest {
     cancellation: kirin_analysis::Cancellation,
 }
 impl DeclarationRequest {
+    /// Cancels the request, so that a running or later [`Self::run`] returns `None`.
     pub fn cancel(&self) {
         self.cancellation.cancel();
     }
-    /// Run on a worker. `None` means the request was cancelled.
+    /// Returns the C declaration of every function with a saved signature, by start address.
+    ///
+    /// Runs on a worker thread, because types and signatures may be large.
+    ///
+    /// # Returns
+    ///
+    /// Returns `None` if the request was cancelled.
     pub fn run(
         &self,
         knowledge: &Knowledge,
@@ -32,30 +40,31 @@ impl DeclarationRequest {
     }
 }
 
+/// Saved user type for a local variable.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LocalType {
     version: u32,
     engine: String,
+    /// Name of the variable in the baseline output, which also forms the record key.
     pub selector: String,
     pub ty: TypeExpr,
+    /// Variable as reported in the baseline, normalized by `locals::evidence`.
     pub evidence: Variable,
 }
 
-/// What one decompiler declaration edit changes; see
-/// [`Knowledge::edit_declaration`].
+/// Parts of a declaration edited in the decompiler, for [`Knowledge::edit_declaration`].
 #[derive(Default)]
 pub struct DeclarationParts<'a> {
     pub function_name: Option<&'a str>,
     pub signature: Option<&'a Signature>,
-    /// A local's variable, selector and new type.
+    /// Variable, selector and new type of a retyped local.
     pub retype: Option<(&'a Variable, &'a str, &'a TypeExpr)>,
-    /// Variables, selectors and new names.
+    /// Variable, selector and new name of each renamed local.
     pub renames: Vec<(&'a Variable, &'a str, &'a str)>,
 }
 
 impl Knowledge {
-    /// Saved prototypes spelled for listing headings. Run on a worker: types
-    /// and signatures may be large. `None` means the request was cancelled.
+    // Returns the saved prototypes spelled for listing headings, or `None` if cancelled.
     fn signature_declarations(
         &self,
         program: &Program,
@@ -86,7 +95,7 @@ impl Knowledge {
         (!cancellation.is_cancelled()).then_some(declarations)
     }
 
-    /// The saved signature of the function at `function`.
+    /// Returns the saved signature of `function`.
     pub fn signature(&self, function: &Location) -> Option<Signature> {
         let key = AssertionKey {
             location: function.clone(),
@@ -95,7 +104,7 @@ impl Knowledge {
         serde_json::from_str(&self.project.assertion(&key)?.value).ok()
     }
 
-    /// Every saved signature of `program`, by function start.
+    /// Returns every saved signature of `program`, keyed by function start address.
     pub fn signatures(&self, program: &Program) -> Vec<(u64, Signature)> {
         self.project
             .assertions()
@@ -113,7 +122,13 @@ impl Knowledge {
             .collect()
     }
 
-    /// Save (or with `None`, clear) the function's signature.
+    /// Sets the signature of the function at `function`, or clears it with `None`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message if no function starts at `function`, the signature names a
+    /// missing type or has a parameter name that is not a C identifier, the revision is
+    /// stale, or the commit fails.
     pub fn edit_signature(
         &self,
         expected_revision: u64,
@@ -130,6 +145,7 @@ impl Knowledge {
         self.commit_changes(expected_revision, label.into(), changes)
     }
 
+    // Returns the change that sets or clears the signature, after validating it.
     fn signature_change(
         &self,
         program: &Program,
@@ -173,10 +189,16 @@ impl Knowledge {
         })
     }
 
-    /// Save a declaration edited in the decompiler as one undoable step:
-    /// any of the function's label and signature, a local's type, and local
-    /// names. `baseline` must be the unannotated result the variables and
+    /// Saves a declaration edited in the decompiler as one undo step.
+    ///
+    /// The edit may change the function name and signature, the type of a local, and the
+    /// names of locals. `baseline` must be the unannotated output that the variables and
     /// selectors come from.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first validation error of any part, or a message if the revision is
+    /// stale or the commit fails.
     pub fn edit_declaration(
         &self,
         expected_revision: u64,
@@ -227,7 +249,7 @@ impl Knowledge {
         self.commit_changes(expected_revision, label.into(), changes)
     }
 
-    /// The saved type of `variable`, a variable of an unannotated result.
+    /// Returns the saved type of `variable`, which must come from an unannotated output.
     pub fn local_type(&self, function: &Location, variable: &Variable) -> Option<LocalType> {
         let wanted = evidence(variable);
         self.local_types(function)
@@ -235,6 +257,7 @@ impl Knowledge {
             .find(|record| record.evidence == wanted)
     }
 
+    /// Returns the local types saved for `function`, skipping records that do not parse.
     pub fn local_types(&self, function: &Location) -> Vec<LocalType> {
         self.project
             .assertions()
@@ -248,8 +271,11 @@ impl Knowledge {
             .collect()
     }
 
-    /// Saved local types that identify exactly one variable of `baseline`,
-    /// and those that need reconciliation.
+    /// Splits the saved local types into resolved and unresolved records.
+    ///
+    /// The first list holds records that were saved by the current engine version and
+    /// identify exactly one variable of `baseline`. The second list holds records that
+    /// need reconciliation.
     pub fn resolve_local_types(
         &self,
         baseline: &DecompilerOutput,
@@ -267,8 +293,15 @@ impl Knowledge {
             })
     }
 
-    /// Save (or with `None`, clear) a local's type. `baseline` must be the
-    /// unannotated result that printed `selector` for `variable`.
+    /// Sets the type of a local variable, or clears it with `None`.
+    ///
+    /// `baseline` must be the unannotated output that printed `selector` for `variable`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message if `baseline` belongs to a different function, the selector is
+    /// invalid, the type names a missing type, the variable is absent or ambiguous, the
+    /// revision is stale, or the commit fails.
     pub fn edit_local_type(
         &self,
         expected_revision: u64,
@@ -307,6 +340,7 @@ impl Knowledge {
         )
     }
 
+    // Returns the change that sets or clears the type of a local variable.
     fn local_type_change(
         &self,
         baseline: &DecompilerOutput,
@@ -324,7 +358,7 @@ impl Knowledge {
         {
             return Err("Local variable is absent or ambiguous in this result".into());
         }
-        // Keep the key of an existing record for this variable.
+        // Keeps the key of an existing record for this variable.
         let selector = self
             .local_types(&baseline.function)
             .into_iter()
@@ -356,8 +390,15 @@ impl Knowledge {
         })
     }
 
-    /// Add `def` as type `id` and give each listed local of `baseline` its
-    /// type, as one undoable step.
+    /// Adds `def` as type `id` and gives each listed local of `baseline` its type.
+    ///
+    /// Both happen in a single undo step. The label says "Use type" if `id` already holds
+    /// `def`, and "Adopt type" otherwise.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message if the revision is stale, the type is invalid, a local names a
+    /// missing type or cannot be resolved, or the commit fails.
     pub fn adopt_type(
         &self,
         expected_revision: u64,
@@ -372,7 +413,7 @@ impl Knowledge {
         }
         let name = def.name.clone();
         let reused = self.types(program).get(id) == Some(&def);
-        // The locals name a type that exists only once this commits.
+        // The locals name a type that exists only after this edit commits.
         let mut table = self.types(program);
         table.insert(id, def.clone());
         let mut changes = self.type_changes(program, &[super::types::TypeEdit::Set(id, def)])?;
@@ -391,9 +432,10 @@ impl Knowledge {
     }
 }
 
-/// The message for a type expression naming a type the program lacks.
-/// Checked against the project's table: an edit reaches the project
-/// before the recomposed program does.
+// Returns an error message if `ty` names a type that `table` lacks.
+//
+// Callers check against the project type table, because an edit reaches the project
+// before the recomposed program does.
 fn missing_type(table: &kirin_core::types::TypeTable, ty: &TypeExpr) -> Option<String> {
     let mut ids = Vec::new();
     collect(ty, &mut ids);
@@ -414,7 +456,8 @@ fn collect(ty: &TypeExpr, out: &mut Vec<kirin_core::types::TypeId>) {
         _ => {}
     }
 }
-/// Types a signature or local type names, for declarations.
+
+/// Returns the IDs of the types that a signature or local type names.
 pub fn named_types(ty: &TypeExpr) -> Vec<kirin_core::types::TypeId> {
     let mut ids = Vec::new();
     collect(ty, &mut ids);

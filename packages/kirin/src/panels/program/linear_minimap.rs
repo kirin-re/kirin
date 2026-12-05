@@ -89,9 +89,9 @@ impl ProgramPanel {
                         let _ = weak.update(cx, |panel, _| panel.minimap_bounds = bounds);
                     },
                     move |bounds, _, window, cx| {
-                        // A drag follows the pointer anywhere in the window,
-                        // as a scrollbar's does: the element's own handlers
-                        // hear it only while it is over the minimap.
+                        // A drag follows the pointer anywhere in the window, like a
+                        // scrollbar drag. Handlers on the element itself would only
+                        // receive events while the pointer is over the minimap.
                         if dragging {
                             let view = drag_view.clone();
                             window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
@@ -103,7 +103,8 @@ impl ProgramPanel {
                                         (Some(MouseButton::Left), Some(grab)) => {
                                             this.minimap_scroll(event.position.y, grab, cx)
                                         }
-                                        // Released where no event reached us.
+                                        // The button was released without a mouse-up
+                                        // event reaching this handler.
                                         _ => {
                                             this.minimap_drag = None;
                                             cx.notify();
@@ -123,9 +124,11 @@ impl ProgramPanel {
                                 }
                             });
                         }
-                        // The overview spans the whole track; the thumb marks the rows on screen.
+                        // The overview spans the whole track. The thumb marks the rows on
+                        // screen.
                         let height = f32::from(bounds.size.height);
-                        // Merge subpixel bins before painting: no alpha stacking or dense striping.
+                        // Merge subpixel bins before painting to avoid alpha stacking and
+                        // dense striping.
                         let count = map.bins.len().min((height / 2.).ceil().max(1.) as usize);
                         let bin_height = height / count.max(1) as f32;
                         for index in 0..count {

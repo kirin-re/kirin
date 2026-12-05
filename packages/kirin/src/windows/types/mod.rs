@@ -1,6 +1,8 @@
-//! Types window: the program's user types, edited as a layout (fields at
-//! offsets, a layout bar, members of enumerations) or as C. Every edit is one
-//! project transaction, so project undo covers it and typed data follows.
+//! Shows the Types window, which edits the user types of a program.
+//!
+//! Types are edited as a layout, with fields at offsets, a layout bar and enumeration members,
+//! or as C. Every edit is a single project transaction, so project undo covers it and data
+//! typed with the type follows.
 use crate::{
     panel_hub,
     project::knowledge,
@@ -39,6 +41,7 @@ actions!(types_window, [CloseTypes, ApplyCode]);
 #[derive(Default)]
 struct Windows(BTreeMap<String, (AnyWindowHandle, WeakEntity<TypesWindow>)>);
 impl Global for Windows {}
+/// Installs the open-window state and its keys.
 pub fn init(cx: &mut App) {
     cx.set_global(Windows::default());
     let apply = crate::keybindings::fixed("secondary-s", ApplyCode, Some("TypesCode"), cx);
@@ -48,7 +51,7 @@ pub fn init(cx: &mut App) {
     ]);
 }
 
-/// Open or raise the program's Types window, on `select` when given.
+/// Opens or raises the Types window of a program and selects `select` if given.
 pub fn open(context: ProgramContext, select: Option<TypeId>, cx: &mut App) {
     let image = context.program.image.clone();
     if let Some((handle, view)) = cx.global::<Windows>().0.get(&image).cloned()
@@ -96,7 +99,7 @@ pub fn open(context: ProgramContext, select: Option<TypeId>, cx: &mut App) {
     }
 }
 
-/// Copy `id` as C to the clipboard.
+/// Copies the type `id` as C to the clipboard.
 pub fn copy_as_c(program: &Program, id: TypeId, cx: &mut App) {
     if let Some(text) = c_text(program, id, cx) {
         cx.write_to_clipboard(ClipboardItem::new_string(text));
@@ -109,8 +112,9 @@ fn c_text(program: &Program, id: TypeId, cx: &App) -> Option<String> {
     Some(table.to_c(id, program.layout, true))
 }
 
-/// Delete `id`, releasing data typed with it, after the owner confirms when
-/// it is in use.
+/// Deletes the type `id` and untypes the data typed with it.
+///
+/// Refuses with a warning toast if another type uses `id`.
 pub fn delete(context: ProgramContext, id: TypeId, window: &mut Window, cx: &mut App) {
     let Some(document) = knowledge::snapshot(&context.program.image, cx) else {
         return;
@@ -146,8 +150,9 @@ pub fn delete(context: ProgramContext, id: TypeId, window: &mut Window, cx: &mut
     );
 }
 
-/// Apply `edits` as one transaction on the image's project; `done` receives
-/// the error, if any.
+/// Applies `edits` as a single transaction on the project of the image in `context`.
+///
+/// `done` receives the error, if any.
 pub fn commit(
     context: ProgramContext,
     label: String,
@@ -195,10 +200,10 @@ pub fn commit(
         .detach();
 }
 
-/// Pasted or opened C to import, with what it would define.
+// C source to import, pasted or opened from a file, with a preview of what it defines.
 struct Import {
     code: Entity<EditorState>,
-    /// Where the text came from, for provenance.
+    /// Origin of the text, recorded as provenance.
     source: String,
     preview: Result<c::Parsed, String>,
     _subscription: Subscription,
@@ -209,7 +214,8 @@ enum View {
     Layout,
     C,
 }
-/// What New creates.
+
+/// Kind of type that New creates.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum NewKind {
     Struct,
@@ -218,6 +224,7 @@ pub enum NewKind {
     Typedef,
 }
 impl NewKind {
+    /// Lists every kind with its menu label.
     pub const ALL: [(NewKind, &'static str); 4] = [
         (NewKind::Struct, "Structure"),
         (NewKind::Union, "Union"),
@@ -226,14 +233,14 @@ impl NewKind {
     ];
 }
 
-/// Open the program's Types window and create a type of `kind` in it.
+/// Opens the Types window of a program and creates a type of `kind` in it.
 pub fn create(context: ProgramContext, kind: NewKind, cx: &mut App) {
     let image = context.program.image.clone();
     open(context, None, cx);
     let Some((handle, view)) = cx.global::<Windows>().0.get(&image).cloned() else {
         return;
     };
-    // After the window's first frame, so its inputs can take focus.
+    // Create the type after the first frame of the window, so its inputs can take focus.
     cx.defer(move |cx| {
         let _ = handle.update(cx, |_, window, cx| {
             let _ = view.update(cx, |this, cx| this.create(kind, window, cx));
@@ -251,44 +258,47 @@ struct TypesWindow {
     name: Entity<InputState>,
     size: Entity<InputState>,
     comment: Entity<InputState>,
-    /// A typedef's target type.
+    /// Input for the target type of a typedef.
     target: Entity<InputState>,
     code: Entity<EditorState>,
-    /// The layout table: its cell cursor, the cell being edited and its
-    /// input, and edits typed while a save was still landing.
+    /// Cell cursor of the layout table.
     cursor: Option<grid::Cursor>,
+    /// Layout table cell being edited, if any.
     editing: Option<grid::Cursor>,
+    /// Input for the layout table cell being edited.
     cell: Entity<InputState>,
     tab_origin: Option<grid::Column>,
-    /// Rows selected beyond the cursor's (fields or members, by index), and
-    /// where a Shift range started.
+    /// Indices of the fields or members selected in addition to the cursor row.
     marked: std::collections::BTreeSet<usize>,
+    /// Row where a Shift range selection started.
     anchor: Option<grid::Key>,
+    /// Cell edits typed while a save was still landing, applied in order afterwards.
     queued: Vec<(grid::Cursor, String, grid::Move)>,
-    /// Type-name completion for the Type cell and a typedef's target.
-    /// Type-name completion for the Type cell and the typedef target.
+    /// Type-name completion for the Type cell.
     cell_types: Entity<ListState<TypeList>>,
+    /// Type-name completion for the typedef target.
     target_types: Entity<ListState<TypeList>>,
     grid_focus: FocusHandle,
     grid_scroll: UniformListScrollHandle,
-    /// The layout bar's bounds and the field under the pointer.
+    /// Bounds of the layout bar.
     bar_bounds: Bounds<Pixels>,
+    /// Index of the field under the pointer in the layout bar.
     bar_hover: Option<usize>,
-    /// Sidebar width and the space left for the editor, from the window.
+    /// Sidebar width and the width left for the editor, derived from the window size.
     widths: (f32, f32),
-    /// The Import C page, while open.
+    /// Import C page, or `None` while it is closed.
     import: Option<Import>,
-    /// What the C view shows, to tell edits from a reload.
+    /// Text the C view last showed, used to tell user edits from a reload.
     code_shown: String,
-    /// The definition the inputs were loaded from.
+    /// Definition that the inputs were loaded from.
     loaded: Option<(TypeId, TypeDef)>,
     revision: u64,
     busy: bool,
-    /// The project changed underneath; reload on the next frame.
+    /// If true, the project changed underneath and the window reloads on the next frame.
     stale: bool,
-    /// Select the name for typing once the type being created lands.
+    /// If true, the name input is selected for typing once the type being created is saved.
     name_next: bool,
-    /// A truncation is awaiting confirmation; header blurs wait for it.
+    /// If true, a truncation awaits confirmation, and header inputs do not save on blur.
     truncating: bool,
     error: Option<String>,
     _subscriptions: Vec<Subscription>,
@@ -377,7 +387,7 @@ impl TypesWindow {
                     window,
                     cx,
                 ),
-                // Clicking elsewhere keeps what was typed.
+                // Clicking elsewhere saves what was typed.
                 InputEvent::Blur => this.commit_edit(grid::Move::Stay, window, cx),
                 _ => {}
             },
@@ -458,7 +468,7 @@ impl TypesWindow {
         self.table(cx).get(id).map(|def| (id, def.clone()))
     }
 
-    /// After undo or another window's edit, reload what changed underneath.
+    // Marks the window stale when undo or another window changed the project revision.
     fn pending_refresh(&mut self, cx: &mut Context<Self>) {
         let revision = knowledge::snapshot(&self.image, cx).map_or(0, |d| d.revision());
         if revision != self.revision && !self.busy {
@@ -498,8 +508,8 @@ impl TypesWindow {
         self.load(window, cx);
         cx.notify();
     }
-    /// Fill the header and C view from the selected definition. An input
-    /// the user has changed since the last load keeps its text.
+    // Fills the header and the C view from the selected definition. An input that the user
+    // changed since the last load keeps its text.
     fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.revision = knowledge::snapshot(&self.image, cx).map_or(0, |d| d.revision());
         let current = self.current(cx);
@@ -552,8 +562,8 @@ impl TypesWindow {
         self.loaded = current;
     }
 
-    /// Save `edits`, then select `select`. The grid's cursor was already
-    /// placed where the edit leaves it.
+    // Saves `edits`, then selects `select`. The caller has already placed the grid cursor
+    // where the edit leaves it.
     fn save(
         &mut self,
         label: String,
@@ -567,7 +577,7 @@ impl TypesWindow {
             cx.notify();
             return;
         }
-        // Check here first so a problem names the field and keeps the edit.
+        // Validate here first, so a problem names the field and the edit is kept.
         let mut table = self.table(cx);
         for edit in &edits {
             match edit {
@@ -619,7 +629,7 @@ impl TypesWindow {
                             input.select_all(window, cx);
                         });
                     }
-                    // Edits typed while this one saved go next, in order.
+                    // Apply the edits typed while this one was saving, in order.
                     if !this.queued.is_empty() {
                         let (cursor, text, step) = this.queued.remove(0);
                         this.apply_edit(cursor, text, step, window, cx);
@@ -689,7 +699,7 @@ impl TypesWindow {
         if changes.is_empty() {
             return;
         }
-        // Shrinking past fields removes them, as Ghidra does, once confirmed.
+        // Shrinking past fields removes them once the user confirms.
         if let TypeKind::Struct { size, fields } | TypeKind::Union { size, fields } = &mut def.kind
         {
             let table = self.table(cx);
@@ -766,7 +776,7 @@ impl TypesWindow {
                     true
                 })
                 .on_close(move |_, window, cx| {
-                    // Cancelled: show the stored size again.
+                    // The truncation was cancelled, so show the stored size again.
                     let _ = close.update(cx, |this, cx| {
                         if !this.truncating {
                             return;
@@ -811,7 +821,7 @@ impl TypesWindow {
         cx.notify();
     }
 
-    /// Remove the selected fields or members.
+    // Removes the selected fields or members.
     fn remove_item(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((id, mut def)) = self.current(cx) else {
             return;
@@ -847,7 +857,7 @@ impl TypesWindow {
         };
         self.marked.clear();
         self.anchor = None;
-        // The cursor stays on the row that takes the first one's place.
+        // The cursor stays on the row that takes the place of the first removed row.
         let first = *selection.first().unwrap();
         let rows = grid::rows(&self.table(cx), &def, self.layout());
         if let Some(cursor) = &mut self.cursor {
@@ -878,7 +888,7 @@ impl TypesWindow {
         }
         self.repack(id, def, "Move field".into(), window, cx);
     }
-    /// Lay fields out with C rules, in their current order.
+    // Lays out the fields with C rules, in their current order.
     fn pack(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((id, def)) = self.current(cx) else {
             return;
@@ -965,7 +975,7 @@ impl TypesWindow {
             window,
             cx,
         );
-        // Name it first, once it exists; the blank row then takes fields.
+        // Select the name for typing once the type exists. The blank row then takes fields.
         self.name_next = true;
     }
     fn duplicate(&mut self, id: TypeId, window: &mut Window, cx: &mut Context<Self>) {
@@ -993,7 +1003,7 @@ impl TypesWindow {
             cx,
         );
     }
-    /// Apply the C view: every type it defines replaces the one of that name.
+    // Applies the C view. Every type it defines replaces the existing type of that name.
     fn apply_c(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.code.read(cx).value().to_string();
         let table = self.table(cx);
@@ -1017,7 +1027,7 @@ impl TypesWindow {
             .into_iter()
             .map(|(id, def)| TypeEdit::Set(id, def))
             .collect();
-        // The applied text is what the view now shows.
+        // Record the applied text as the text the view shows.
         self.code_shown = text;
         self.save(label, edits, selected, window, cx);
     }
@@ -1058,7 +1068,7 @@ fn count(n: usize, noun: &str) -> String {
     }
 }
 
-/// Indices of the fields that do not fit in `size` bytes, in order.
+// Returns the indices of the fields that do not fit in `size` bytes, in order.
 fn overflowing(
     table: &TypeTable,
     fields: &[kirin_core::types::Field],

@@ -1,25 +1,28 @@
-//! The layout table, edited in place like a spreadsheet. A cell cursor moves
-//! with the arrow keys and Tab; typing, Enter, F2 or a double click edits the
-//! cell; Enter commits and moves down, Tab commits and moves right, Escape
-//! cancels. The last row is always blank: typing into it adds a field or
-//! member, and undefined bytes take a field where they are typed into.
+//! Provides the layout table of the Types window, edited in place like a spreadsheet.
+//!
+//! - A cell cursor moves with the arrow keys and Tab.
+//! - Typing, Enter, F2 or a double click edits the cell under the cursor.
+//! - Enter commits and moves down, Tab commits and moves right, and Escape cancels.
+//!
+//! The last row is always blank, and typing into it adds a field or member. Typing into a
+//! row of undefined bytes places a field at that offset.
 use super::*;
 use gpui_kit::component::input::{Escape, IndentInline, MoveDown, MoveUp, OutdentInline};
 
-/// A row's identity, stable across a save that only edits a cell.
+/// Identity of a table row, stable across a save that only edits a cell.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Key {
-    /// A field or member, by index.
+    /// Field or member at this index.
     Item(usize),
-    /// Undefined bytes starting at an offset.
+    /// Undefined bytes starting at this offset.
     Gap(u64),
-    /// The blank row that adds a field or member.
+    /// Blank row that adds a field or member.
     New,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Column {
-    /// A field's offset, or a member's value.
+    /// Offset of a field, or value of an enumeration member.
     Offset,
     Size,
     Type,
@@ -42,7 +45,7 @@ pub(super) enum Move {
     Right,
 }
 
-/// One table row: its identity and the text of each column.
+/// Table row with its identity and the text of each column.
 #[derive(Clone)]
 pub(super) struct Row {
     pub key: Key,
@@ -65,7 +68,7 @@ fn editable(def: &TypeDef) -> Vec<Column> {
         .filter(|c| *c != Column::Size)
         .collect()
 }
-/// Where a cursor lands in a row it has no column for yet.
+// Returns the column where a cursor lands when it has no column yet.
 fn first_column(def: &TypeDef) -> Column {
     match def.kind {
         TypeKind::Enum { .. } => Column::Name,
@@ -155,9 +158,16 @@ pub(super) fn rows(table: &TypeTable, def: &TypeDef, layout: DataLayout) -> Vec<
     rows
 }
 
-/// `def` with `text` typed into the cell at `cursor`: the new definition,
-/// the edited row's key in it, and an undo label. `None` when nothing
-/// changes.
+/// Applies `text` typed into the cell at `cursor` to `def`.
+///
+/// # Returns
+///
+/// Returns the new definition, the key of the edited row in it and an undo label. Returns
+/// `Ok(None)` when nothing changes.
+///
+/// # Errors
+///
+/// Returns a message for the user if the text is not valid for the cell.
 pub(super) fn edit_cell(
     table: &TypeTable,
     def: &TypeDef,
@@ -227,7 +237,7 @@ pub(super) fn edit_cell(
             }
             let field = field.clone();
             let length = table.size_of(&field.ty, layout)?;
-            // Grow to fit, as a layout editor does when a field passes the end.
+            // Grow the record to fit a field that extends past its end.
             *size = (*size).max(field.offset.saturating_add(length));
             fields.sort_by_key(|f| (f.offset, f.bits.map_or(0, |b| b.start)));
             let index = fields.iter().position(|f| *f == field).unwrap_or(0);
@@ -300,7 +310,7 @@ pub(super) fn edit_cell(
     }
 }
 
-/// The cursor after `step` in `rows`.
+// Returns the cursor after moving by `step` in `rows`.
 fn stepped(cursor: Option<Cursor>, rows: &[Row], def: &TypeDef, step: Move) -> Option<Cursor> {
     let columns = editable(def);
     if rows.is_empty() || columns.is_empty() {
@@ -314,7 +324,8 @@ fn stepped(cursor: Option<Cursor>, rows: &[Row], def: &TypeDef, step: Move) -> O
         .iter()
         .position(|r| r.key == cursor.key)
         .unwrap_or_else(|| {
-            // A gap that was filled: the row now at or after its offset.
+            // The row is gone, such as a gap that was filled. Fall back to the blank row, or
+            // the first row when there is no blank row.
             match cursor.key {
                 Key::Gap(_) | Key::Item(_) => rows
                     .len()
@@ -360,7 +371,9 @@ impl TypesWindow {
         }
     }
 
-    /// The selected fields or members: the marked rows, else the cursor's.
+    /// Returns the indices of the selected fields or members.
+    ///
+    /// These are the marked rows, or otherwise the row under the cursor.
     pub(super) fn selection(&self) -> std::collections::BTreeSet<usize> {
         if self.marked.is_empty() {
             self.item().into_iter().collect()
@@ -374,7 +387,7 @@ impl TypesWindow {
             _ => self.marked.is_empty() && self.cursor.is_some_and(|c| c.key == key),
         }
     }
-    /// Mark every item row from the anchor to the cursor.
+    // Marks every field or member row from the anchor to the cursor.
     fn extend_to_cursor(&mut self, rows: &[Row]) {
         let (Some(anchor), Some(cursor)) = (self.anchor, self.cursor) else {
             return;
@@ -391,8 +404,8 @@ impl TypesWindow {
             })
             .collect();
     }
-    /// Click semantics: Shift extends from the anchor, Ctrl toggles a row,
-    /// a plain click selects one row.
+    // Applies a row click to the selection. Shift extends from the anchor, Ctrl or Cmd toggles a
+    // row, and a plain click selects a single row.
     fn click_row(&mut self, key: Key, modifiers: Modifiers, rows: &[Row]) {
         let toggle = modifiers.control || modifiers.platform;
         if modifiers.shift {
@@ -431,7 +444,7 @@ impl TypesWindow {
             cx.notify();
         }
     }
-    /// The selected rows as C declarations, offsets in comments.
+    /// Copies the selected rows as C declarations, with offsets in comments.
     pub(super) fn copy_rows(&self, cx: &mut Context<Self>) {
         let (Some((_, def)), selection) = (self.current(cx), self.selection()) else {
             return;
@@ -479,7 +492,7 @@ impl TypesWindow {
         Some((def, rows))
     }
 
-    /// Put the cursor on `key`, in `column` or the column it is in.
+    /// Puts the cursor on the row `key`, in `column` or otherwise in its current column.
     pub(super) fn select_cell(
         &mut self,
         key: Key,
@@ -527,8 +540,8 @@ impl TypesWindow {
         self.reveal(&rows);
         cx.notify();
     }
-    /// Move the cursor; Enter after tabbing across a row returns to the
-    /// column the row was started in, as a spreadsheet does.
+    // Moves the cursor by `step`. Enter after tabbing across a row returns to the column where
+    // the row was started, as in a spreadsheet.
     fn step_in(&mut self, rows: &[Row], def: &TypeDef, step: Move) {
         match step {
             Move::Left | Move::Right => {
@@ -547,8 +560,10 @@ impl TypesWindow {
         }
     }
 
-    /// Edit the cell under the cursor, starting from `initial` when typing
-    /// began the edit.
+    /// Starts editing the cell under the cursor.
+    ///
+    /// `initial` is the typed text when typing began the edit. Otherwise the edit starts from
+    /// the current cell text.
     pub(super) fn start_edit(
         &mut self,
         initial: Option<String>,
@@ -599,7 +614,7 @@ impl TypesWindow {
         cx.notify();
     }
 
-    /// A Type cell is being edited: type names are offered.
+    /// Returns `true` if a Type cell is being edited, so type names are offered.
     pub(super) fn completing(&self) -> bool {
         self.editing.is_some_and(|c| c.column == Column::Type)
     }
@@ -621,7 +636,7 @@ impl TypesWindow {
             self.grid_focus.focus(window, cx);
         }
         if self.busy {
-            // Typing ahead of a save: apply once it lands.
+            // The user typed ahead of a save, so apply the edit once the save lands.
             self.queued.push((cursor, text, step));
             cx.notify();
             return;
@@ -746,7 +761,7 @@ impl TypesWindow {
         cx.stop_propagation();
     }
 
-    /// The column headings and rows.
+    /// Returns the layout table with its column headings and rows.
     pub(super) fn grid(
         &self,
         table: &TypeTable,
@@ -806,7 +821,7 @@ impl TypesWindow {
             .child(list)
     }
 
-    /// Fixed widths for every column but the last, which takes the rest.
+    // Returns fixed widths for every column but the last, which takes the remaining space.
     fn column_widths(&self, def: &TypeDef) -> Vec<(Column, f32)> {
         let room = ((self.widths.1 - 80. - 64. - 160.) / 2.).max(110.);
         columns(def)
@@ -923,7 +938,8 @@ impl TypesWindow {
                                 .update(cx, |this, cx| this.commit_edit(Move::Left, window, cx));
                         })
                         .capture_action(move |_: &MoveUp, window, cx| {
-                            // While type names are offered, the list chooses.
+                            // While type names are offered, the arrow keys move in
+                            // the completion list.
                             let moved = up
                                 .update(cx, |this, cx| {
                                     let listing = this.completing()
@@ -939,7 +955,8 @@ impl TypesWindow {
                             }
                         })
                         .capture_action(move |_: &MoveDown, window, cx| {
-                            // While type names are offered, the list chooses.
+                            // While type names are offered, the arrow keys move in
+                            // the completion list.
                             let moved = down
                                 .update(cx, |this, cx| {
                                     let listing = this.completing()

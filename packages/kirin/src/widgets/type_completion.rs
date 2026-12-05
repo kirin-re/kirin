@@ -1,11 +1,15 @@
-//! Type-name completion for any field a type is typed in, through the kit's
-//! input list (`Input::new(&input).list(&types)`): rows appear under the field
-//! while typing, scroll, follow the pointer and insert on click; Down opens
-//! them, Up/Down choose, Enter inserts the chosen row (or submits the text
-//! when none is chosen), Escape closes them.
+//! Completes type names in any field that takes a type.
 //!
-//! The list completes the word at the caret, where a type name goes, so a
-//! pointer, array or parameter list around it is kept.
+//! The completion uses the GPUI Kit input list (`Input::new(&input).list(&types)`). Rows
+//! appear under the field while typing, scroll, follow the pointer and insert on click.
+//!
+//! - Down opens the rows.
+//! - Up and Down choose a row.
+//! - Enter inserts the chosen row, or submits the text when no row is chosen.
+//! - Escape closes the rows.
+//!
+//! The list completes the word at the caret, where a type name goes, so a pointer, array or
+//! parameter list around the word is kept.
 use gpui_kit::base::IndexPath;
 use gpui_kit::component::{
     ActiveTheme,
@@ -17,10 +21,13 @@ use kirin_app::types::complete::{self, Completion, Vocabulary};
 use kirin_core::{data::DataLayout, types::TypeTable};
 use std::rc::Rc;
 
-/// The types a field offers: read when the user types, so edits made
-/// meanwhile are offered.
+/// Callback that returns the types a field offers.
+///
+/// It is called each time the user types, so type edits made while the field is open are
+/// offered too.
 pub type Source = Rc<dyn Fn(&App) -> TypeTable>;
 
+/// List delegate that offers type-name completions for a single input field.
 pub struct TypeList {
     input: Entity<InputState>,
     vocabulary: Vocabulary,
@@ -28,11 +35,13 @@ pub struct TypeList {
     source: Source,
     completion: Option<Completion>,
     selected: Option<usize>,
-    /// Closed by Escape or an insertion since the last search.
+    /// If true, Escape or an insertion has closed the rows since the last search.
     closed: bool,
 }
 
-/// The list for `input`; render the field as `Input::new(&input).list(&list)`.
+/// Creates the completion list for `input`.
+///
+/// Renders the field as `Input::new(&input).list(&list)`.
 pub fn list(
     input: &Entity<InputState>,
     vocabulary: Vocabulary,
@@ -54,8 +63,9 @@ pub fn list(
 }
 
 impl TypeList {
-    /// Rows are on offer: Up and Down belong to the list, not to whatever
-    /// holds the field.
+    /// Returns `true` if completion rows are showing.
+    ///
+    /// While rows show, Up and Down belong to the list and not to the view that holds the field.
     pub fn showing(&self) -> bool {
         !self.closed
             && self
@@ -79,7 +89,7 @@ impl ListDelegate for TypeList {
         let cursor = state.cursor();
         let table = (self.source)(cx);
         let mut found = complete::complete_in(self.vocabulary, &text, cursor, &table, self.layout);
-        // Only the word itself, already typed: nothing to offer.
+        // The only candidate is the word already typed, so there is nothing to offer.
         if found
             .as_ref()
             .is_some_and(|c| c.items.len() == 1 && c.items[0].name == c.word)
@@ -159,7 +169,7 @@ impl ListDelegate for TypeList {
             return;
         };
         let text = self.input.read(cx).value().to_string();
-        // The text the rows were found for; anything else is stale.
+        // Rows found for different text are stale.
         if text.get(completion.range.clone()) != Some(completion.word.as_str()) {
             return;
         }

@@ -30,9 +30,10 @@ its output, and the complete log is in `target/check/<check>.log`. The exit
 status is non-zero if any check failed.
 
 `live` runs the `#[ignore]` tests against a real engine. It uses
-`runtime/kuna/kuna` unless `KIRIN_KUNA` names another executable.
-Some of these tests also build their own fixtures and need a C compiler. Arguments
-after `live` go to `cargo test`.
+`runtime/kuna/kuna` unless `KIRIN_KUNA` names another executable. Arguments
+after `live` go to `cargo test`. Some of these tests build their own fixtures
+with `cc`, `gcc`, `clang`, `c++`, `rustc`, `objcopy` or `dwz`, and fail when
+the tool they need is missing.
 
 ## `ui`
 
@@ -50,9 +51,9 @@ agents/tools/ui log                       # the app's stdout and stderr
 agents/tools/ui stop
 ```
 
-Read the PNG that `shot` prints to see the window. Kirin has no sample
-program, so pass a real binary after `--`. Any executable on the host works,
-such as the one `command -v ls` prints.
+Read the PNG that `shot` prints to see the window. Pass the binary to open
+after `--`. Any executable on the host works, such as the one
+`command -v ls` prints.
 
 - **Commands:** `start`, `shot`, `log`, `stop` and `setup` belong to the tool.
   Every other command goes to `fakeland ctl`, which has many more: `dclick`,
@@ -113,7 +114,8 @@ python3 agents/tools/raw_targets.py [ENGINE]
 
 Rewrites `packages/kirin-core/src/raw_targets.rs` with every byte-addressed
 language that the engine loads as a raw image. Run it after changing the
-engine version. The default engine is `runtime/kuna/kuna`.
+engine version. The engine is `ENGINE` if given, otherwise `KIRIN_KUNA`,
+otherwise `runtime/kuna/kuna`. It needs `rustfmt`.
 
 ## Documents
 

@@ -1,20 +1,21 @@
-//! An instruction's bytes and memory references, held so that cloning an
-//! instruction allocates nothing.
+//! Instruction bytes and memory references, stored so that cloning an instruction
+//! allocates nothing.
 //!
-//! A large program holds millions of instructions, and every analysis batch
-//! clones its program: a heap buffer per instruction made that clone (and
-//! freeing the previous snapshot) mostly allocator work. Instructions are
-//! at most 15 bytes on x86 and a few words elsewhere, so they are kept
-//! inside the instruction; only an unusually long one goes to the heap.
-//! References, which most instructions lack, are shared once built.
+//! A large program holds millions of instructions, and every analysis batch clones its
+//! program. With a heap buffer per instruction, that clone and freeing the previous
+//! snapshot become mostly allocator work. Instructions are at most 15 bytes on x86 and a
+//! few words on other architectures, so their bytes are kept inline. Only an unusually
+//! long instruction goes to the heap. Most instructions have no memory references, and
+//! the references of the others are shared once built.
 
 use crate::program::MemoryReference;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::sync::Arc;
 
-/// Bytes held inline: the size of a `Vec<u8>`, without its allocation.
+// Inline capacity that keeps `InstructionBytes` the size of a `Vec<u8>`.
 const INLINE: usize = 22;
 
+/// Machine-code bytes of an instruction, stored inline up to 22 bytes and on the heap beyond.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct InstructionBytes(Repr);
 
@@ -25,6 +26,7 @@ enum Repr {
 }
 
 impl InstructionBytes {
+    /// Copies `bytes` into inline storage, or onto the heap if they do not fit.
     pub fn new(bytes: &[u8]) -> Self {
         if bytes.len() <= INLINE {
             let mut inline = [0; INLINE];
@@ -37,14 +39,18 @@ impl InstructionBytes {
             Self(Repr::Heap(bytes.into()))
         }
     }
+    /// Returns the instruction bytes as a slice.
     pub fn as_slice(&self) -> &[u8] {
         match &self.0 {
             Repr::Inline { len, bytes } => &bytes[..usize::from(*len)],
             Repr::Heap(bytes) => bytes,
         }
     }
-    /// Keeps the bytes before `at` and returns the rest, as
-    /// `Vec::split_off` does.
+    /// Keeps the bytes before `at` and returns the rest, like `Vec::split_off`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `at` is greater than the length.
     pub fn split_off(&mut self, at: usize) -> Self {
         let (head, tail) = self.as_slice().split_at(at);
         let tail = Self::new(tail);
@@ -120,7 +126,7 @@ impl<const N: usize> PartialEq<[u8; N]> for InstructionBytes {
     }
 }
 
-/// Serialized as a `Vec<u8>` is: a sequence of numbers.
+// Serialized like a `Vec<u8>`: a sequence of numbers.
 impl Serialize for InstructionBytes {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_seq(self.as_slice())
@@ -133,15 +139,19 @@ impl<'de> Deserialize<'de> for InstructionBytes {
     }
 }
 
-/// An instruction's memory references: none without an allocation, else
-/// shared by every clone. Built once by decoding; `push` rebuilds the list.
+/// Memory references of an instruction, shared by every clone.
+///
+/// An empty list holds no allocation. The list is built once during decoding, and
+/// [`References::push`] copies it into a new allocation.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct References(Option<Arc<[MemoryReference]>>);
 
 impl References {
+    /// Returns the references as a slice.
     pub fn as_slice(&self) -> &[MemoryReference] {
         self.0.as_deref().unwrap_or(&[])
     }
+    /// Appends `reference` by rebuilding the shared list.
     pub fn push(&mut self, reference: MemoryReference) {
         let mut references = self.as_slice().to_vec();
         references.push(reference);

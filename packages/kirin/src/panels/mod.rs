@@ -1,4 +1,4 @@
-//! The dock's panels, and how a saved layout builds each kind again.
+//! Dock panels and the registration that rebuilds each panel kind from a saved layout.
 pub(crate) mod companion;
 pub(crate) mod decompiler;
 pub(crate) mod placeholder;

@@ -1,5 +1,5 @@
-//! Rendering: the type list, the selected type's header, its layout or C
-//! body, and the window frame.
+//! Renders the type list, the selected type's header, its layout or C body, and the
+//! window frame.
 use super::*;
 use kirin_app::keybindings::COMMAND_KEY;
 
@@ -156,8 +156,8 @@ impl TypesWindow {
             )
     }
 
-    /// The type's identity: kind, name, size and description, with the
-    /// view switch and the type's less common actions.
+    /// Renders the type's identity, kind, name, size and description, with the view
+    /// switch and the type's less common actions.
     fn header(&self, def: &TypeDef, ready: bool, cx: &mut Context<Self>) -> Div {
         let theme = cx.theme().clone();
         let sized = matches!(
@@ -498,7 +498,7 @@ impl TypesWindow {
 }
 
 impl TypesWindow {
-    /// A typedef's target, with type-name completion under it.
+    /// Renders a typedef's target, with type-name completion under it.
     fn target_field(&self, ready: bool, cx: &mut Context<Self>) -> Div {
         div().flex_1().max_w(px(420.)).child(
             Input::new(&self.target)

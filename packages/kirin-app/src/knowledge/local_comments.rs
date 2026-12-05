@@ -1,22 +1,35 @@
-//! User comments attached to local variables.
+//! Stores user comments on local variables of decompiled functions.
+//!
+//! A comment is bound to its variable by evidence from the unannotated baseline, in the
+//! same way as local names in [`super::locals`].
 use super::*;
 use kirin_core::decompiler::{DecompilerOutput, Variable};
 use serde::{Deserialize, Serialize};
 
 const PREFIX: &str = "annotation.local-comment.";
 
+/// Saved comment on a local variable.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LocalComment {
     version: u32,
     engine: String,
+    /// Name of the variable in the baseline output when the comment was saved.
     pub selector: String,
     pub text: String,
+    /// Variable as reported in the baseline, normalized by `locals::evidence`.
     pub evidence: Variable,
 }
 
 impl LocalComment {
-    /// Resolve only against the unannotated inventory. Printed names and lines
-    /// can change after applying the user's other annotations.
+    /// Returns the index of the single variable in `baseline` that the comment belongs to.
+    ///
+    /// `baseline` must be the unannotated output, because printed names and lines can
+    /// change once the other user annotations apply.
+    ///
+    /// # Returns
+    ///
+    /// Returns `None` if the comment was saved by another engine version, or if no
+    /// variable or several variables match its evidence.
     pub fn resolve(&self, baseline: &DecompilerOutput) -> Option<usize> {
         if self.engine != kirin_analysis::TESTED_VERSION {
             return None;
@@ -32,6 +45,11 @@ impl LocalComment {
 }
 
 impl Knowledge {
+    /// Returns the local variable comments saved for `function`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message if a saved comment cannot be parsed or is invalid.
     pub fn local_comments(&self, function: &Location) -> Result<Vec<LocalComment>, String> {
         self.project
             .assertions()
@@ -43,7 +61,8 @@ impl Knowledge {
                 Some((|| {
                     let mut record: LocalComment = serde_json::from_str(&assertion.value)
                         .map_err(|_| "Invalid saved local comment")?;
-                    // Records saved before evidence ignored the type.
+                    // Normalizes stored evidence so that it compares equal to the
+                    // evidence computed from fresh output.
                     record.evidence = locals::evidence(&record.evidence);
                     if record.version != 1
                         || record.selector != selector
@@ -59,6 +78,19 @@ impl Knowledge {
             .collect()
     }
 
+    /// Sets the comment on `variable` in the function of `baseline`, or clears it if blank.
+    ///
+    /// `baseline` must be the unannotated output in which `selector` names `variable`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message for the user in these cases:
+    ///
+    /// - `baseline` belongs to a stale or different function;
+    /// - the selector or text is invalid, or the record exceeds 64 KiB;
+    /// - the variable is absent or ambiguous in `baseline`;
+    /// - a saved comment for the variable needs reconciliation or uses another selector;
+    /// - the revision is stale or the commit fails.
     pub fn edit_local_comment(
         &self,
         expected_revision: u64,

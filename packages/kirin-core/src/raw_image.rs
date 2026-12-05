@@ -1,40 +1,52 @@
 //! Loader configuration and memory map for headerless (raw) binaries.
 use serde::{Deserialize, Serialize};
 
+/// Loader configuration and memory map for a headerless (raw) binary.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RawImage {
+    /// Target id from [`TARGETS`], `processor:endian:size:variant:compiler`.
     pub target: String,
+    /// Instruction set chosen from [`instruction_sets`], required where the target has any.
     pub isa: Option<String>,
+    /// Content identity of the imported file.
     pub source_identity: String,
-    /// Memory regions describing how file bytes (or zero-fill) are mapped.
-    /// The initial entry point lives separately in `AnalysisOptions::entry`.
+    /// Memory regions describing how file bytes or zero-fill are mapped.
+    ///
+    /// The initial entry point is stored separately in `AnalysisOptions::entry`.
     pub regions: Vec<RawRegion>,
 }
 
-/// One region of a raw image. Regions may map any part of the file, leave
-/// parts out, map the same bytes twice, or add zero-filled memory.
+/// One memory region of a raw image.
+///
+/// Regions may map any part of a file, omit parts, map the same bytes twice, or
+/// add zero-filled memory.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RawRegion {
     pub name: String,
-    /// File offset of the region's first byte.
+    /// File offset of the first byte of the region.
     pub offset: u64,
     pub length: u64,
     pub readable: bool,
     pub writable: bool,
     pub executable: bool,
-    /// Load address of the region's first byte.
+    /// Load address of the first byte of the region.
     pub address: u64,
-    /// Number of bytes read from `offset` (any remainder is zero-filled). If `None`, the entire region is file-backed.
+    /// Number of bytes read from `offset`, with the rest of the region zero-filled.
+    ///
+    /// If `None`, the whole region reads from the file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub initialized: Option<u64>,
-    /// Source file for `offset` (`None` for the primary image, or `sha256:<hex>` for another file).
+    /// Content identity (`sha256:<hex>`) of the file that `offset` refers to.
+    ///
+    /// `None` means the imported file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
 }
 
 impl RawRegion {
-    /// `length` bytes of the imported file from `offset`, loaded at
-    /// `address`, readable and executable.
+    /// Creates a readable, executable region loading `length` bytes of the imported file.
+    ///
+    /// The bytes start at file `offset` and load at `address`.
     pub fn file(name: &str, offset: u64, length: u64, address: u64) -> Self {
         Self {
             name: name.into(),
@@ -48,11 +60,11 @@ impl RawRegion {
             source: None,
         }
     }
-    /// Bytes this region reads from the file.
+    /// Returns the number of bytes this region reads from its file.
     pub fn file_length(&self) -> u64 {
         self.initialized.unwrap_or(self.length)
     }
-    /// The other file this region reads, if not the imported one.
+    /// Returns the identity of the file this region reads, if it is not the imported file.
     pub fn other_source<'a>(&'a self, raw: &RawImage) -> Option<&'a str> {
         self.source
             .as_deref()
@@ -61,8 +73,9 @@ impl RawRegion {
 }
 
 impl RawImage {
-    /// The whole imported file, `length` bytes, as one region named `image`
-    /// at `address`.
+    /// Creates an image that loads the whole imported file at `address`.
+    ///
+    /// The single region is named `image` and covers `length` bytes.
     pub fn whole_file(target: &str, source_identity: &str, address: u64, length: u64) -> Self {
         Self {
             target: target.into(),
@@ -73,19 +86,22 @@ impl RawImage {
     }
 }
 
-/// Every byte-addressed language the pinned engine loads as a raw image, once
-/// each. ARM and Thumb share a language; see [`instruction_sets`].
+/// Byte-addressed languages the pinned engine loads as raw images, once each.
+///
+/// ARM and Thumb share a language. See [`instruction_sets`].
 pub use crate::raw_targets::TARGETS;
 
-/// `processor:endian:size:variant`, without the compiler specification.
+// Returns `processor:endian:size:variant`, without the compiler specification.
 fn language(target: &str) -> &str {
     target
         .rsplit_once(':')
         .map_or(target, |(language, _)| language)
 }
 
-/// The catalog entry for a stored target. Projects from before the full
-/// catalog may name another compiler specification for the same language.
+/// Returns the index in [`TARGETS`] of a stored `target`.
+///
+/// A stored target may name a compiler specification that the catalog does not list. It
+/// then matches the catalog entry for the same language.
 pub fn target_index(target: &str) -> Option<usize> {
     TARGETS
         .iter()
@@ -97,8 +113,10 @@ pub fn target_index(target: &str) -> Option<usize> {
         })
 }
 
-/// The instruction sets a target switches between, which an import must name
-/// one of: ARM and Thumb on 32-bit ARM, none elsewhere.
+/// Returns the instruction sets `target` switches between.
+///
+/// A raw import of such a target must name one of them. Returns `["arm", "thumb"]` on
+/// 32-bit ARM, and an empty slice otherwise.
 pub fn instruction_sets(target: &str) -> &'static [&'static str] {
     if target.starts_with("ARM:") {
         &["arm", "thumb"]
@@ -107,10 +125,15 @@ pub fn instruction_sets(target: &str) -> &'static [&'static str] {
     }
 }
 
-/// The instruction set `bytes` at `address` look like, when they are clear. An
-/// ARM instruction word holds a condition in its top four bits, nearly always
-/// "always" (0xe); Thumb read as words seldom does. A start that is not word
-/// aligned can only be Thumb. Reads at most 16 words.
+/// Guesses whether `bytes` at `address` are ARM (`"arm"`) or Thumb (`"thumb"`) code.
+///
+/// An ARM instruction word holds a condition in its top four bits, which is nearly
+/// always "always" (`0xe`). Thumb code read as words seldom has that pattern. A start
+/// that is not word aligned can only be Thumb. Reads at most 16 words.
+///
+/// # Returns
+///
+/// Returns `None` if the words are not clearly either, or if there are fewer than two.
 pub fn guess_arm_mode(bytes: &[u8], address: u64, big_endian: bool) -> Option<&'static str> {
     if address % 4 == 2 {
         return Some("thumb");
@@ -132,8 +155,10 @@ pub fn guess_arm_mode(bytes: &[u8], address: u64, big_endian: bool) -> Option<&'
     }
 }
 
-/// The instruction set a target starts in without other evidence: Cortex-M
-/// profiles and the "Thumb is default" variants run Thumb, the rest ARM.
+/// Returns the instruction set an ARM `target` starts in without other evidence.
+///
+/// Cortex-M profiles and the "Thumb is default" variants start in `"thumb"`. Other
+/// variants start in `"arm"`.
 pub fn default_arm_mode(target: &str) -> &'static str {
     let variant = language(target).rsplit(':').next().unwrap_or("");
     if matches!(variant, "Cortex" | "v8-m" | "v8T") {
@@ -143,13 +168,19 @@ pub fn default_arm_mode(target: &str) -> &'static str {
     }
 }
 
-/// Catalog indices matching `query`, best first. Every word of the query must
-/// match the start of a word in an entry's description or language ID ("v7",
-/// "LE" in `ARM:LE:32:v7`), so word order does not matter; endianness may be
-/// abbreviated or spelled out, and common names stand for their processors.
-/// Entries matching more whole words rank first, then current languages before
-/// deprecated ones, then plainer entries (fewer words: "x86-64" puts the
-/// default variant before compatibility modes).
+/// Returns indices into [`TARGETS`] matching `query`, best match first.
+///
+/// Every word of the query must match the start of a word in the description or
+/// language id of an entry, such as `v7` or `LE` in `ARM:LE:32:v7`. Word order does not
+/// matter. Endianness may be abbreviated or spelled out, and common names such as
+/// `x86-64` or `arm64` stand for their processors.
+///
+/// Matches are ranked by:
+///
+/// - More whole-word matches first.
+/// - Current languages before deprecated ones.
+/// - Plainer entries with fewer words first, so `x86-64` lists the default variant
+///   before compatibility modes.
 pub fn search(query: &str) -> Vec<usize> {
     fn words(text: &str) -> Vec<String> {
         text.split(|c: char| !(c.is_alphanumeric() || c == '.' || c == '_'))
@@ -157,7 +188,7 @@ pub fn search(query: &str) -> Vec<usize> {
             .map(str::to_lowercase)
             .collect()
     }
-    /// Each query word with the spellings that may stand for it.
+    // Returns each query word with the spellings that may stand for it, typed spelling first.
     fn alternatives(word: &str) -> Vec<Vec<String>> {
         let list = |items: &[&str]| vec![items.iter().map(|s| s.to_string()).collect()];
         match word {
@@ -234,7 +265,12 @@ pub fn search(query: &str) -> Vec<usize> {
 }
 
 impl RawImage {
-    /// The catalog's target ID and the chosen instruction set, when valid.
+    /// Returns the catalog target id and the chosen instruction set.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message for the user if the target is not in the catalog, or if the
+    /// instruction set is missing or invalid for it.
     pub fn target_settings(&self) -> Result<(&'static str, Option<&'static str>), &'static str> {
         let index = target_index(&self.target).ok_or("Unsupported raw-image architecture")?;
         let target = TARGETS[index].1;
@@ -249,12 +285,12 @@ impl RawImage {
             None => Err("Choose ARM or Thumb instructions"),
         }
     }
-    /// Address width in bits, from the language identifier.
+    /// Returns the address width in bits from the language id of a valid target.
     pub fn address_bits(&self) -> Option<u32> {
         let (target, _) = self.target_settings().ok()?;
         target.split(':').nth(2)?.parse().ok()
     }
-    /// Files other than the imported one that regions read, in order.
+    /// Returns the sorted, unique identities of the other files that regions read.
     pub fn other_sources(&self) -> Vec<&str> {
         let mut sources: Vec<&str> = self
             .regions
@@ -265,13 +301,27 @@ impl RawImage {
         sources.dedup();
         sources
     }
-    /// Checks the image against the imported file's length, for an image
-    /// that reads no other file.
+    /// Checks an image that reads no other file against the `length` of the imported file.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same messages as `validate_with`.
     pub fn validate(&self, length: u64) -> Result<(), &'static str> {
         self.validate_with(length, &|_| None)
     }
-    /// Checks the image; `lengths` gives each other file's length, or `None`
-    /// when that file is unavailable.
+    /// Checks the image against the `length` of the imported file and of other files.
+    ///
+    /// `lengths` gives the length of each other file, or `None` when that file is
+    /// unavailable. A region that reads no bytes may name an unavailable file.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message for the user if:
+    ///
+    /// - The target is invalid or the file is empty.
+    /// - A region is unnamed or empty, or reads a file that is unavailable.
+    /// - A region lies outside its file or the address space.
+    /// - Regions overlap.
     pub fn validate_with(
         &self,
         length: u64,
@@ -328,8 +378,12 @@ impl RawImage {
         }
         Ok(())
     }
-    /// Checks an entry point for analysis: code from a file, aligned for
-    /// the instruction set.
+    /// Checks that `entry` can start analysis.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message for the user unless `entry` lies in the file-backed part of an
+    /// executable region and is aligned for the instruction set.
     pub fn validate_entry(&self, entry: u64) -> Result<(), &'static str> {
         let (language, _) = self.target_settings()?;
         let alignment = if language.starts_with("ARM:") && self.isa.as_deref() == Some("thumb") {

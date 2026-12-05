@@ -5,31 +5,48 @@ mod addresses;
 pub mod overview;
 mod spatial;
 
+/// Height of a block's heading in layout coordinates.
 pub const BLOCK_HEADER_HEIGHT: f32 = 36.;
+
+/// Height of one instruction row in layout coordinates.
 pub const INSTRUCTION_HEIGHT: f32 = 24.;
+
 /// Space around the drawing.
 const MARGIN: f32 = 24.;
+
 /// Between blocks side by side, and between rows: room for edges and labels.
 const NODE_GAP: f64 = 48.;
 const LAYER_GAP: f64 = 64.;
 
+/// One block in the control-flow graph, with its placement and contents.
 #[derive(Clone, Debug)]
 pub struct Node {
+    /// Start address of the block.
     pub start: u64,
+    /// Exclusive end address of the block.
     pub end: u64,
+    /// Top-left corner in layout coordinates.
     pub origin: [f32; 2],
+    /// Width and height in layout coordinates.
     pub size: [f32; 2],
     /// The heading: the block's name and address.
     pub title: String,
+    /// Instruction rows in address order.
     pub lines: Vec<InstructionLine>,
+    /// Comment shown below the entry block's heading.
     pub function_comment: Option<String>,
 }
+
+/// One instruction row in a block.
 #[derive(Clone, Debug)]
 pub struct InstructionLine {
+    /// Index of the instruction in the block.
     pub index: usize,
     /// Vertical offset of the instruction, after its optional label.
     pub offset: f32,
+    /// Label shown above the instruction.
     pub label: Option<String>,
+    /// Rendered assembly and its semantic spans.
     pub assembly: crate::program_view::assembly::Line,
     /// Byte ranges of `assembly` that name an address, and that address.
     pub links: Vec<(std::ops::Range<usize>, u64)>,
@@ -45,9 +62,11 @@ pub enum Hit {
     Line(usize),
 }
 impl Node {
-    /// Rows intersecting a vertical viewport in block-local layout coordinates.
-    /// A label belongs to the following instruction and must remain visible
-    /// even when that instruction lies just below the viewport.
+    /// Returns the rows intersecting a vertical viewport in block-local layout
+    /// coordinates.
+    ///
+    /// A label belongs to the following instruction and must remain visible even when that
+    /// instruction lies just below the viewport.
     pub fn visible_lines(&self, top: f32, bottom: f32) -> &[InstructionLine] {
         if top >= bottom {
             return &[];
@@ -67,7 +86,7 @@ impl Node {
         &self.lines[first..end.max(first)]
     }
 
-    /// What lies `y` below the block's top edge.
+    /// Returns what lies `y` below the block's top edge.
     pub fn hit(&self, y: f32) -> Option<Hit> {
         if !(0. ..self.size[1]).contains(&y) {
             return None;
@@ -84,6 +103,7 @@ impl Node {
         (index < self.lines.len()).then_some(Hit::Line(index))
     }
 
+    /// Returns the centre of the block in layout coordinates.
     pub fn center(&self) -> [f32; 2] {
         [
             self.origin[0] + self.size[0] / 2.,
@@ -91,28 +111,43 @@ impl Node {
         ]
     }
 }
+
+/// One routed edge between two blocks.
 #[derive(Clone, Debug)]
 pub struct Edge {
+    /// Start address of the source block.
     pub source: u64,
+    /// Start address of the destination block.
     pub destination: u64,
+    /// Text shown beside the edge.
     pub label: String,
+    /// Points of the routed line in layout coordinates.
     pub points: Vec<[f32; 2]>,
 }
+
+/// Laid-out control-flow graph of one function.
 #[derive(Clone, Debug)]
 pub struct Graph {
+    /// Blocks in layout order.
     pub nodes: Vec<Node>,
+    /// Edges in layout order.
     pub edges: Vec<Edge>,
+    /// Width and height of the whole drawing.
     pub size: [f32; 2],
+    /// Block rectangles scaled for the fixed-size overview.
     pub overview: Vec<overview::Rect>,
+    /// Number of hexadecimal digits used for addresses.
     pub address_digits: usize,
     addresses: addresses::Addresses,
     node_index: spatial::Index,
     edge_index: spatial::Index,
 }
 impl Graph {
+    /// Lays out the graph of `function` in `program` without user knowledge.
     pub fn layout(program: &Program, function: &Function) -> Self {
         Self::layout_with_knowledge(program, function, None)
     }
+    /// Lays out the graph of `function` in `program`, applying `knowledge` when given.
     pub fn layout_with_knowledge(
         program: &Program,
         function: &Function,
@@ -298,14 +333,16 @@ impl Graph {
             edge_index,
         }
     }
+    /// Returns the indices of nodes intersecting the rectangle from `low` to `high`.
     pub fn visible_nodes(&self, low: [f32; 2], high: [f32; 2]) -> Vec<usize> {
         self.node_index.intersecting(spatial::Rect(low, high))
     }
+    /// Returns the indices of edges intersecting the rectangle from `low` to `high`.
     pub fn visible_edges(&self, low: [f32; 2], high: [f32; 2]) -> Vec<usize> {
         self.edge_index.intersecting(spatial::Rect(low, high))
     }
-    /// The block under `point` (layout coordinates), by index, and the part
-    /// of it there.
+    /// Returns the block under `point`, in layout coordinates, by index, and the part
+    /// of the block there.
     pub fn hit(&self, point: [f32; 2]) -> Option<(usize, Hit)> {
         self.node_index
             .intersecting(spatial::Rect(point, point))
@@ -319,16 +356,19 @@ impl Graph {
                     .map(|hit| (index, hit))
             })
     }
+    /// Returns the block containing `address`.
     pub fn node_at(&self, address: u64) -> Option<&Node> {
         self.addresses.at(address).map(|index| &self.nodes[index])
     }
+    /// Returns the centre and scale that fit the whole graph in `viewport`.
     pub fn fit(&self, viewport: [f32; 2]) -> ([f32; 2], f32) {
         self.fit_within(viewport, [0., 0., viewport[0], viewport[1]])
     }
 
-    /// The centre and scale that fit the whole graph in `area` (`[x, y, width,
-    /// height]` in viewport pixels), centred in it, for a viewport whose centre
-    /// shows the returned centre.
+    /// Returns the centre and scale that fit the whole graph in `area`.
+    ///
+    /// `area` is `[x, y, width, height]` in viewport pixels. The graph is centred in
+    /// the area for a viewport whose centre shows the returned centre.
     pub fn fit_within(&self, viewport: [f32; 2], area: [f32; 4]) -> ([f32; 2], f32) {
         let scale = (area[2] / self.size[0])
             .min(area[3] / self.size[1])
@@ -342,7 +382,8 @@ impl Graph {
         )
     }
 
-    /// Reveal an instruction with minimal pan, preserving zoom and visible context.
+    /// Returns the centre that reveals an instruction with minimal pan, preserving zoom
+    /// and visible context.
     pub fn reveal_instruction(
         &self,
         program: &Program,
@@ -377,10 +418,11 @@ impl Graph {
     }
 }
 
-/// Places `nodes` (sized, at the origin) and routes the function's edges with
-/// triskel: single-entry, single-exit regions (an `if`, a loop body) are laid
-/// out as units, so nesting reads as nesting, and edges are orthogonal.
-/// Returns the edges and the drawing's size.
+/// Places `nodes` (sized, at the origin) and routes the function's edges with triskel.
+///
+/// Single-entry, single-exit regions, such as an `if` or a loop body, are laid out as
+/// units, so nesting reads as nesting, and edges are orthogonal. Returns the edges and
+/// the drawing's size.
 fn place(
     function: &Function,
     indices: &BTreeMap<u64, usize>,
@@ -442,8 +484,9 @@ fn place(
     (edges, [layout.size.width as f32, layout.size.height as f32])
 }
 
-/// Blocks in one column in address order, edges drawn directly: what the
-/// graph shows if triskel fails.
+/// Lays out blocks in one column in address order, with edges drawn directly.
+///
+/// This is what the graph shows if triskel fails.
 fn stacked(
     function: &Function,
     indices: &BTreeMap<u64, usize>,

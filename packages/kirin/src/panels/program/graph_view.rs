@@ -1,4 +1,4 @@
-//! GPUI rendering and mouse/keyboard handling for the control-flow graph.
+//! Rendering and mouse and keyboard handling for the control-flow graph view.
 use super::ProgramPanel;
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder;
@@ -15,7 +15,10 @@ use kirin_app::keybindings::COMMAND_KEY;
 use kirin_app::program_view::graph::{BLOCK_HEADER_HEIGHT, Graph, Hit, INSTRUCTION_HEIGHT};
 use std::sync::Arc;
 
-/// Weak anchors prevent allocation-address reuse while a key is cached.
+/// Cache key identifying the laid-out graph of a function in a program and knowledge snapshot.
+///
+/// The weak anchors keep the snapshot allocation addresses from being reused while the key is
+/// cached.
 #[derive(Clone)]
 pub(super) struct GraphKey {
     start: u64,
@@ -76,15 +79,18 @@ const OVERVIEW_SIZE: [f32; 2] = [
     kirin_app::program_view::graph::overview::HEIGHT as f32 + 16. + OVERVIEW_HEADER,
 ];
 const OVERVIEW_HEADER: f32 = 24.;
-/// Below this zoom (text under about 4 pixels) blocks are drawn as outlines, with
-/// their text as bars, rather than as text: unreadable text costs as much to
-/// build, lay out and shape as readable text.
+
+/// Zoom below which blocks are drawn as outlines with bars in place of their text.
+///
+/// At this zoom the text is under about 4 pixels high. Unreadable text costs as much to build,
+/// lay out and shape as readable text.
 const DETAIL_SCALE: f32 = 0.3;
-/// The layout's width of one character of monospace text at 14 pixels.
+
+/// Layout width of a single monospace character at 14 pixels.
 const CHARACTER_WIDTH: f32 = 8.5;
 
 impl ProgramPanel {
-    /// Where the overview's top left corner sits in a surface of `dimensions`.
+    /// Returns the top-left corner of the overview in a surface of `dimensions`.
     fn overview_position(&self, dimensions: [f32; 2]) -> [f32; 2] {
         let position = self.graph_overview.position.unwrap_or([
             dimensions[0] - OVERVIEW_SIZE[0] - 12.,
@@ -96,9 +102,10 @@ impl ProgramPanel {
         ]
     }
 
-    /// Fit function: the whole graph in the surface, clear of the overview
-    /// when it is shown and would cover the graph, in whichever free side of
-    /// it (above, below, left or right) allows the largest zoom.
+    /// Returns the camera center and zoom that fit the whole graph in the surface.
+    ///
+    /// If the overview is shown and would cover the graph, the graph is fitted into the free
+    /// area above, below, left or right of the overview that allows the largest zoom.
     fn fit(&self, graph: &Graph, dimensions: [f32; 2]) -> ([f32; 2], f32) {
         let whole = graph.fit(dimensions);
         if !self.graph_overview.visible {
@@ -142,7 +149,7 @@ impl ProgramPanel {
         self.graph_changed(cx);
     }
 
-    /// The graph point shown at the surface's centre, and the zoom.
+    /// Returns the graph point shown at the center of the surface, and the zoom.
     fn graph_camera(&self) -> ([f32; 2], f32) {
         let viewport = &self.view.navigation.current.viewport;
         let scale = if viewport.graph_scale.is_finite() {
@@ -153,8 +160,9 @@ impl ProgramPanel {
         (viewport.graph_center, scale)
     }
 
-    /// The block (by index) and part of it under a window position, unless
-    /// the overview covers it.
+    /// Returns the block index and the part of the block under a window position.
+    ///
+    /// Returns `None` if the overview covers the position.
     fn graph_hit(&self, position: Point<Pixels>) -> Option<(usize, Hit)> {
         let graph = self.graph.as_ref()?;
         if self.graph_overview.visible && self.graph_overview_frame().contains(&position) {
@@ -168,7 +176,7 @@ impl ProgramPanel {
         ])
     }
 
-    /// The overview's bounds in the window, header included.
+    /// Returns the bounds of the overview in the window, including its header.
     fn graph_overview_frame(&self) -> Bounds<Pixels> {
         let dimensions = [
             f32::from(self.graph_bounds.size.width),
@@ -181,8 +189,10 @@ impl ProgramPanel {
         )
     }
 
-    /// The address a row of the graph stands for: its instruction, or the
-    /// function's start for the function comment.
+    /// Returns the address that a graph row stands for.
+    ///
+    /// An instruction row gives its instruction address, and the function comment row gives
+    /// the function start. Block headers have no address.
     fn graph_row_address(&self, node: usize, hit: Hit) -> Option<u64> {
         let node = &self.graph.as_ref()?.nodes[node];
         match hit {
@@ -192,8 +202,10 @@ impl ProgramPanel {
         }
     }
 
-    /// A left press on the graph: a heading selects its block, a row (or
-    /// the label above it) its instruction, extending with Shift.
+    /// Handles a left press on the graph.
+    ///
+    /// A heading selects its block. A row selects its instruction, and Shift extends the
+    /// selection instead.
     fn graph_pressed(
         &mut self,
         event: &MouseDownEvent,
@@ -224,9 +236,10 @@ impl ProgramPanel {
         }
     }
 
-    /// Dragging over rows selects them, as in the linear listing. Only
-    /// within the block: an address range reaching another block would also
-    /// select every block laid out between them.
+    /// Extends the selection over rows dragged across, like the linear listing.
+    ///
+    /// The drag only selects within the block where it started. An address range that reached
+    /// another block would also select every block laid out between them.
     fn graph_row_dragged(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
         if !self
             .graph_row_drag
@@ -274,8 +287,8 @@ impl ProgramPanel {
             self.graph_key = Some(key.clone());
             self.graph_camera_pending = None;
         }
-        // Dropping a task cannot interrupt synchronous layout once it started.
-        // Keep one worker per panel; the next render starts the newest request.
+        // Dropping a task cannot interrupt synchronous layout once it has started. Keep one
+        // worker per panel, and let the next render start the newest request.
         if self.graph.is_none() && self.graph_task.is_none() {
             let program = self.view.program.clone();
             let start = key.start;
@@ -354,7 +367,7 @@ impl ProgramPanel {
             self.graph_camera_pending = Some(CameraAction::Reveal);
         }
     }
-    /// Scale the graph by `factor`, keeping the point under `position` still.
+    /// Scales the graph by `factor`, keeping the point under `position` still.
     fn zoom_graph_at(&mut self, factor: f32, position: Point<Pixels>, cx: &mut Context<Self>) {
         let viewport = &mut self.view.navigation.current.viewport;
         let previous_scale = viewport.graph_scale;
@@ -366,10 +379,10 @@ impl ProgramPanel {
             f32::from(anchor.y) * (1. / previous_scale - 1. / viewport.graph_scale);
         self.graph_changed(cx);
     }
-    /// The camera moved: redraw this view and save it with the session.
-    /// Nothing else shows the camera, so the hub is not notified: that
-    /// would redraw every panel and the workspace's menus at every step of
-    /// a pan or zoom.
+    /// Redraws this view after a camera move and saves the camera with the session.
+    ///
+    /// Nothing else shows the camera, so the hub is not notified. Notifying it would redraw
+    /// every panel and the workspace menus at every step of a pan or zoom.
     pub(super) fn graph_changed(&mut self, cx: &mut Context<Self>) {
         crate::workspace::workspaces::save_session(cx);
         cx.notify();
@@ -418,9 +431,9 @@ impl ProgramPanel {
         let visible_edges = graph.visible_edges(low, high);
         let painted_edges = visible_edges.clone();
         let address_digits = graph.address_digits;
-        // Blocks and their rows are placed on whole device pixels from the
-        // same projected layout coordinates, so rows tile their block exactly
-        // at any zoom and display scale instead of each rounding on its own.
+        // Blocks and their rows are placed on whole device pixels from the same projected
+        // layout coordinates. Rows then tile their block exactly at any zoom and display
+        // scale, rather than each row rounding on its own.
         let device = window.scale_factor().max(f32::EPSILON);
         let snap = move |v: f32| snap_to_device(v, device);
         let border = cx.theme().border;
@@ -432,8 +445,8 @@ impl ProgramPanel {
         let selected_node = graph.node_at(self.view.selected_address());
         let selected_block = selected_node.map(|node| node.start);
         let overview_position = self.overview_position(dimensions);
-        // Below DETAIL_SCALE, blocks are painted on the canvas (`sketch`);
-        // above it they are elements (`blocks`).
+        // Below DETAIL_SCALE, blocks are painted on the canvas (`sketch`). At or above it,
+        // they are elements (`blocks`).
         let mut blocks = Vec::new();
         let mut sketch = Vec::new();
         let mut drawn = std::collections::HashSet::new();
@@ -475,7 +488,7 @@ impl ProgramPanel {
             let (left, top) = (snap(p[0]), snap(p[1]));
             let right = snap(p[0] + node.size[0] * scale);
             let bottom = snap(p[1] + node.size[1] * scale);
-            // A row from layout y0 to y1, relative to the block's top edge.
+            // Places a row from layout y0 to y1, relative to the top edge of the block.
             let slot = move |y0: f32, y1: f32| {
                 let (a, b) = (snap(p[1] + y0 * scale), snap(p[1] + y1 * scale));
                 (a - top, b - a)
@@ -505,8 +518,8 @@ impl ProgramPanel {
                         size(px(right - left), px(height)),
                     )
                 };
-                // A bar where text of `columns` characters starting at
-                // `column` would be, in a row.
+                // Returns the bar that stands for `columns` characters of text starting at
+                // `column` in a row.
                 let bar = |row: Bounds<Pixels>, column: f32, columns: f32| {
                     let height = (f32::from(row.size.height) * 0.3).max(1.);
                     Bounds::new(
@@ -520,7 +533,7 @@ impl ProgramPanel {
                 sketch.push(Mark::Fill(frame, cx.theme().background));
                 let header = row(slot(0., BLOCK_HEADER_HEIGHT));
                 sketch.push(Mark::Fill(header, cx.theme().muted.opacity(0.5)));
-                // The heading is 12 pixels against the rows' 14.
+                // Heading text is 12 pixels high, while row text is 14 pixels.
                 sketch.push(Mark::Fill(
                     bar(header, 0., node.title.chars().count() as f32 * 12. / 14.),
                     muted.opacity(0.35),
@@ -646,8 +659,8 @@ impl ProgramPanel {
                         .child(
                             div()
                                 .flex_shrink_0()
-                                // As in the listing: a selected row's address
-                                // takes the accent.
+                                // The address of a selected row takes the accent color,
+                                // matching the linear listing.
                                 .text_color(if selected {
                                     cx.theme().primary
                                 } else {
@@ -707,8 +720,8 @@ impl ProgramPanel {
                         ),
                 );
             }
-            // The border overlays the rows instead of taking layout space,
-            // which the layout's block heights do not include.
+            // The border overlays the rows instead of taking layout space, because the block
+            // heights from the layout do not include a border.
             body = body.child(
                 div()
                     .absolute()
@@ -767,8 +780,8 @@ impl ProgramPanel {
                                     "false" => negative.opacity(if active { 0.8 } else { 0.45 }),
                                     _ => muted.opacity(if active { 0.65 } else { 0.32 }),
                                 };
-                                // Opaque, so segments meeting at a corner or
-                                // sharing a lane do not darken where they overlap.
+                                // Blend to an opaque color so segments meeting at a corner
+                                // or sharing a lane do not darken where they overlap.
                                 (backdrop.blend(color), if active { 2. } else { 1. })
                             },
                             |p| {
@@ -878,8 +891,8 @@ impl ProgramPanel {
             }))
             .children(blocks)
             .context_menu({
-                // One menu for every row, found where the pointer is when it
-                // opens; headings, edges and empty space have none.
+                // A single menu serves every row and finds the row under the pointer when it
+                // opens. Headings, edges and empty space have no menu.
                 let view = cx.entity().downgrade();
                 move |menu, window, cx| {
                     let Some(address) = view.upgrade().and_then(|panel| {
@@ -1122,11 +1135,13 @@ impl ProgramPanel {
     }
 }
 
-/// Paints the routes of `edges`: axis-aligned segments as quads, which cost
-/// far less than tessellating every route as a path each frame (half of a
-/// frame on a large function zoomed out), and the arrowheads as one path per
-/// colour. `style` gives an edge's opaque colour and width; `place` maps a
-/// layout point into the window.
+/// Paints the routes of `edges` and their arrowheads.
+///
+/// - Axis-aligned segments are painted as quads. Tessellating every route as a path each
+///   frame costs far more on a large function zoomed out.
+/// - Arrowheads are batched into one path per color and width.
+/// - `style` returns the opaque color and width of an edge.
+/// - `place` maps a layout point into the window.
 fn paint_edges(
     graph: &Graph,
     edges: &[usize],
@@ -1136,7 +1151,7 @@ fn paint_edges(
     device: f32,
     window: &mut Window,
 ) {
-    // Whole device pixels, so a one-pixel line stays one pixel wide.
+    // Snap to whole device pixels so a one-pixel line stays one pixel wide.
     let snap = |v: Pixels| px((f32::from(v) * device).round() / device);
     let mut heads: Vec<(Hsla, f32, PathBuilder)> = Vec::new();
     for edge in edges.iter().map(|index| &graph.edges[*index]) {
@@ -1190,24 +1205,24 @@ fn paint_edges(
     }
 }
 
-/// What a block drawn without text paints, relative to the surface.
+/// Shape painted for a block drawn without text, relative to the surface.
 enum Mark {
-    /// A filled rectangle with the blocks' rounding.
+    /// Filled rectangle with the corner rounding of blocks.
     Fill(Bounds<Pixels>, Hsla),
-    /// A filled rectangle with square ends: a rule.
+    /// Filled rectangle with square ends, used as a rule.
     Line(Bounds<Pixels>, Hsla),
-    /// A block's outline.
+    /// Outline of a block.
     Border(Bounds<Pixels>, Hsla),
 }
 
-/// Colours of the bars standing for text below `DETAIL_SCALE`.
+/// Colors of the bars that stand for text below `DETAIL_SCALE`.
 struct Palette {
     text: Hsla,
     address: Hsla,
     selected_address: Hsla,
     label: Hsla,
     comment: Hsla,
-    /// By `Kind as usize`.
+    /// Colors indexed by `Kind as usize`.
     kinds: [Option<Hsla>; KINDS.len()],
 }
 const KINDS: [kirin_app::program_view::assembly::Kind; 9] = {
@@ -1225,8 +1240,9 @@ const KINDS: [kirin_app::program_view::assembly::Kind; 9] = {
     ]
 };
 
-/// The words of a line (runs of characters other than spaces), by column,
-/// with the kind of token each starts in.
+/// Returns the words of a line as column ranges, with the token kind each word starts in.
+///
+/// A word is a run of non-whitespace characters. Columns count characters, not bytes.
 fn words(
     line: &kirin_app::program_view::assembly::Line,
 ) -> impl Iterator<
@@ -1259,13 +1275,14 @@ fn words(
     })
 }
 
-/// Round a logical coordinate to whole device pixels, halves toward zero, as
-/// GPUI snaps explicit lengths.
+/// Rounds a logical coordinate to whole device pixels, with halves toward zero.
+///
+/// This matches how GPUI snaps explicit lengths.
 fn snap_to_device(value: f32, device: f32) -> f32 {
     ((value * device).abs() - 0.5).ceil().copysign(value) / device
 }
 
-/// Place a block row at `(top, height)` from the block's top edge.
+/// Places a block row at `(top, height)` relative to the top edge of the block.
 fn at<E: Styled>(element: E, (top, height): (f32, f32)) -> E {
     element
         .absolute()

@@ -2,6 +2,7 @@
 use crate::knowledge::{Knowledge, Property};
 use kirin_core::program::Program;
 
+/// Returns the non-empty name the user gave `address`.
 pub fn user_name<'a>(
     program: &Program,
     knowledge: Option<&'a Knowledge>,
@@ -12,7 +13,7 @@ pub fn user_name<'a>(
         .filter(|name| !name.is_empty())
 }
 
-/// A label at `address`: the user's, else the loader's symbol name there.
+/// Returns the label at `address`: the user-assigned name, or otherwise the loader symbol.
 pub fn label<'a>(
     program: &'a Program,
     knowledge: Option<&'a Knowledge>,
@@ -22,6 +23,19 @@ pub fn label<'a>(
         .or_else(|| program.labels.get(&address).map(String::as_str))
 }
 
+/// Returns the best available name for `address`.
+///
+/// Sources are tried in this order:
+///
+/// - the user-assigned name;
+///
+/// - the name of a function that starts at `address`;
+///
+/// - a loader label;
+///
+/// - the label of a data item at `address`;
+///
+/// - an external symbol of an object file that the engine placed at `address`.
 pub fn name<'a>(
     program: &'a Program,
     knowledge: Option<&'a Knowledge>,
@@ -34,11 +48,12 @@ pub fn name<'a>(
                 .starting_at(address)
                 .map(|function| function.name.as_str())
         })
-        // A loader label names what analysis typed only by its address.
+        // A loader label takes precedence over a data label, which analysis usually
+        // derives from the address alone.
         .or_else(|| program.labels.get(&address).map(String::as_str))
         .or_else(|| program.data_at(address).map(|data| data.label.as_str()))
         .or_else(|| {
-            // An object file's external symbols: placed, without bytes.
+            // External symbols of an object file have an address but no bytes.
             program
                 .linkage
                 .imports
@@ -48,14 +63,17 @@ pub fn name<'a>(
         })
 }
 
-/// The automatic label of an unnamed instruction inside a function that
-/// something branches to: `loc_` and its address, as IDA and Binja name them.
+/// Returns the automatic `loc_<address>` label of an unnamed branch target inside a function.
+///
+/// IDA and Binary Ninja use the same naming.
 pub fn local_label(address: u64) -> String {
     format!("loc_{address:x}")
 }
 
-/// A target's name. An unnamed instruction inside a function reads as its
-/// `loc_` label; other interior addresses keep an explicit offset.
+/// Returns the display name of a branch or reference target.
+///
+/// An unnamed instruction inside a function is shown as its `loc_` label. Any other
+/// unnamed address is shown as by [`place`].
 pub fn destination(program: &Program, knowledge: Option<&Knowledge>, address: u64) -> String {
     name(program, knowledge, address)
         .map(str::to_owned)
@@ -71,8 +89,10 @@ pub fn destination(program: &Program, knowledge: Option<&Knowledge>, address: u6
         .unwrap_or_else(|| place(program, knowledge, address))
 }
 
-/// Where an address is, for a reference's source: its name, or its function
-/// and offset (`main+0x13`), or the bare address. Never a `loc_` label.
+/// Returns a description of `address` for the source column of a reference.
+///
+/// The description is the name of `address`, or otherwise its function and offset such
+/// as `main+0x13`, or otherwise the bare address. It is never a `loc_` label.
 pub fn place(program: &Program, knowledge: Option<&Knowledge>, address: u64) -> String {
     name(program, knowledge, address)
         .map(str::to_owned)
@@ -88,11 +108,16 @@ pub fn place(program: &Program, knowledge: Option<&Knowledge>, address: u64) -> 
         .unwrap_or_else(|| format!("0x{address:x}"))
 }
 
-/// Substitute only an entire direct operand that agrees with the analysis
-/// target, and a literal address the instruction refers to (`push 0x4012`
-/// reads `push message`) where that address has a name. Other operands and
-/// architecture-specific syntax stay engine-authored. `address` is the
-/// instruction's, for its references.
+/// Returns the operand text of the instruction at `address` with names substituted.
+///
+/// Only two kinds of substitution happen:
+///
+/// - The entire operand text is replaced by the target name when it is the analysis
+///   target, written as a number or as the engine-given name.
+/// - A hexadecimal literal that the instruction references is replaced by the name of
+///   that address, so `push 0x4012` reads `push message`.
+///
+/// All other operands and architecture-specific syntax keep the engine text.
 pub fn operands(
     program: &Program,
     knowledge: Option<&Knowledge>,
@@ -109,8 +134,8 @@ pub fn operands(
     named_operands(program, knowledge, original, target, references).0
 }
 
-/// The operands as shown, with the ranges in that text of names standing
-/// for a referenced address.
+// Returns the displayed operand text along with the ranges in it where a name replaced
+// a referenced address.
 fn named_operands(
     program: &Program,
     knowledge: Option<&Knowledge>,
@@ -127,7 +152,7 @@ fn named_operands(
     }
     let mut shown = String::with_capacity(original.len());
     let mut named = Vec::new();
-    // A trailing comment stays as the engine wrote it.
+    // A trailing comment keeps the engine text.
     let code = original
         .find([';'])
         .into_iter()
@@ -155,7 +180,7 @@ fn named_operands(
     (shown, named)
 }
 
-/// The first whole hexadecimal literal (`0x…`) in `text` and its value.
+// Returns the range and value of the first whole-word `0x…` literal in `text`.
 fn literal(text: &str) -> Option<(std::ops::Range<usize>, u64)> {
     let bytes = text.as_bytes();
     let word = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
@@ -179,10 +204,10 @@ fn literal(text: &str) -> Option<(std::ops::Range<usize>, u64)> {
     None
 }
 
-/// Click targets must agree with analysis facts. A number that merely looks like
-/// an address is never enough, and relative displacements remain ordinary text.
-/// Links in a data row: the stored pointer value and the destination named
-/// after its arrow, when the target is a followable (mapped, non-null) address.
+/// Returns the clickable ranges of a data row that hold the pointer `target`.
+///
+/// The ranges are the stored pointer value and the destination name after the `→`
+/// arrow. Nothing is clickable unless `target` is non-null and mapped.
 pub fn data_reference_ranges(
     program: &Program,
     line: &crate::program_view::assembly::Line,
@@ -212,6 +237,16 @@ pub fn data_reference_ranges(
     ranges
 }
 
+/// Returns the clickable ranges in the rendered `line` of `instruction`, with their targets.
+///
+/// A range must agree with analysis facts: it is the analysis target or a memory
+/// reference of the instruction. A number that only looks like an address is never
+/// clickable, and relative displacements stay plain text.
+///
+/// # Returns
+///
+/// Returns an empty list if `line` does not contain the operand text that
+/// [`operands`] would produce.
 pub fn reference_ranges(
     program: &Program,
     knowledge: Option<&Knowledge>,
@@ -262,6 +297,7 @@ pub fn reference_ranges(
     ranges
 }
 
+// Parses a whole `0x…` or `…h` hexadecimal number.
 fn numeric_address(text: &str) -> Option<u64> {
     text.strip_prefix("0x")
         .or_else(|| text.strip_prefix("0X"))

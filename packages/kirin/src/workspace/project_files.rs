@@ -1,9 +1,9 @@
-//! Project files: opening, saving, closing and the unsaved-changes prompts.
+//! Opens, saves and closes project files, and asks about unsaved changes.
 //!
-//! A project is found by any of its programs' image identities (see
-//! `project::knowledge::Projects`); a static library's members, or files added
-//! to it, share one. Each main window holds at most one project.
-//! Its edits land in a private working copy at once; Save writes the file.
+//! A project is found by the image identity of any of its programs, see
+//! `project::knowledge::Projects`. The members of a static library, and files added to a
+//! project, share a single project. Each main window holds at most one project.
+//! Edits land in a private working copy immediately, and Save writes the project file.
 use crate::{
     panel_hub, panels::program::ProgramPanel, project::knowledge, widgets::alerts,
     workspace::Workspace,
@@ -19,27 +19,29 @@ use gpui_kit::{
 use kirin_app::project;
 use std::{cell::Cell, path::PathBuf, rc::Rc};
 
-/// The last view of a project was closed; the workspace of its window
-/// decides what happens to the project.
+/// Event emitted when the last view of a project closes.
+///
+/// The workspace of the window decides what happens to the project.
 pub struct ViewsClosed {
     pub image: String,
-    /// The main window the view was in.
+    /// Id of the main window that held the view.
     pub window: u64,
     /// Held until the user decides, so Cancel can put the view back.
     pub panel: Entity<ProgramPanel>,
 }
 impl EventEmitter<ViewsClosed> for panel_hub::PanelHub {}
 
-/// Called when a program view leaves the dock. Checked after the current
-/// update, so a view replaced in the same update (a layout reset) does not
-/// count as closing its project.
+/// Emits `ViewsClosed` if the program view leaving the dock was the last view of its project.
+///
+/// The check runs after the current update, so a view replaced in the same update, such
+/// as during a layout reset, does not count as closing its project.
 pub fn view_removed(image: String, panel: Entity<ProgramPanel>, window: &mut Window, cx: &mut App) {
     let id = super::workspaces::id(window);
     window.defer(cx, move |_, cx| {
         let hub = panel_hub::hub(cx);
         let open = {
             let hub = hub.read(cx);
-            // Any view of any of the project's programs keeps it open.
+            // A view of any program in the project keeps the project open.
             hub.knowledge.get(&image).is_none_or(|project| {
                 hub.contexts
                     .values()
@@ -58,8 +60,7 @@ pub fn view_removed(image: String, panel: Entity<ProgramPanel>, window: &mut Win
     });
 }
 
-/// The project of program view `panel` and its title, when the view is the
-/// project's last and the project has unsaved changes.
+/// Returns the project image and title if `panel` is the last view of a modified project.
 fn last_view_of_modified(panel: component::dock::PanelId, cx: &App) -> Option<(String, String)> {
     let hub = panel_hub::hub(cx).read(cx);
     let (id, view) = hub.views.iter().find_map(|(id, view)| {
@@ -75,7 +76,7 @@ fn last_view_of_modified(panel: component::dock::PanelId, cx: &App) -> Option<(S
     (!others && project.modified()).then(|| (image, project.title()))
 }
 
-/// What to do with unsaved changes.
+/// User decision about unsaved changes.
 #[derive(Clone, Copy)]
 enum Choice {
     Save,
@@ -83,21 +84,22 @@ enum Choice {
     Cancel,
 }
 
-/// What [`Workspace::load`] opens: a project file, or a working copy a
-/// stopped Kirin left.
+/// Source that `Workspace::load` opens.
+///
+/// This is a project file, or a working copy left behind by a Kirin process that stopped.
 enum Load {
     File(PathBuf),
     Recovered(project::Orphan),
 }
 impl Load {
-    /// The project file, when there is one.
+    /// Returns the project file, or `None` for a recovered untitled project.
     fn file(&self) -> Option<PathBuf> {
         match self {
             Load::File(file) => Some(file.clone()),
             Load::Recovered(orphan) => orphan.file.clone(),
         }
     }
-    /// The file read.
+    /// Returns the file to read: the project file or the recovered working copy.
     fn path(&self) -> PathBuf {
         match self {
             Load::File(file) => file.clone(),
@@ -116,7 +118,9 @@ impl Load {
     }
 }
 
-/// Asks Save / Don't save / Cancel. Dismissing the dialog cancels.
+/// Asks Save, Don't save or Cancel, and passes the choice to `then`.
+///
+/// Dismissing the dialog counts as Cancel.
 fn ask_unsaved(
     title: String,
     description: String,
@@ -162,7 +166,7 @@ fn ask_unsaved(
     });
 }
 
-/// Sentence listing project names: "a", "a and b", "a, b and 2 others".
+/// Formats project names as a sentence: "a", "a and b", "a, b and 2 others".
 fn names(list: &[String]) -> String {
     match list {
         [] => String::new(),
@@ -190,7 +194,7 @@ impl Workspace {
         .detach();
     }
 
-    /// The first image of this window's project.
+    /// Returns the first image of the project in this window.
     pub(super) fn project(&self, cx: &App) -> Option<String> {
         panel_hub::hub(cx)
             .read(cx)
@@ -199,14 +203,17 @@ impl Workspace {
             .map(|(image, _)| image.clone())
     }
 
-    /// Whether this window has a project or is busy making one, so another
-    /// project goes to a new window.
+    /// Returns `true` if this window has a project or is busy creating one.
+    ///
+    /// Another project then opens in a new window.
     pub(super) fn occupied(&self, cx: &App) -> bool {
         self.pending.is_some() || self.project(cx).is_some() || self.has_views(cx)
     }
 
-    /// Opens a project file: shows it when it is open already, else opens
-    /// it here, or in a new window when this one has a project.
+    /// Opens a project file.
+    ///
+    /// If the project is already open, shows it. Otherwise, opens it in this window, or in a
+    /// new window when this one is occupied.
     pub(crate) fn open_project(
         &mut self,
         file: PathBuf,
@@ -242,7 +249,7 @@ impl Workspace {
         .detach();
     }
 
-    /// Shows the open project holding `image`, in whichever window has it.
+    /// Shows the open project holding `image` in whichever window has it, with `message`.
     pub(super) fn show_open_project(
         &mut self,
         image: &str,
@@ -257,7 +264,8 @@ impl Workspace {
             .map(|project| project.window);
         match owner.and_then(|owner| super::workspaces::by_id(owner, cx)) {
             Some((handle, workspace)) if owner != Some(self.window_id) => {
-                // Said here too: a compositor may not raise the other window.
+                // The toast also appears here, because a compositor may refuse to raise the
+                // other window.
                 alerts::toast(
                     window,
                     alerts::Tone::Info,
@@ -279,8 +287,7 @@ impl Workspace {
         }
     }
 
-    /// Opens a project file in this window: its working copy, then its
-    /// analysis.
+    /// Opens a project file in this window: first its working copy, then its analysis.
     pub(super) fn load_project(
         &mut self,
         file: PathBuf,
@@ -290,8 +297,9 @@ impl Workspace {
         self.load(Load::File(file), window, cx)
     }
 
-    /// Recovers a working copy a stopped Kirin left, in this window unless
-    /// it holds a project, then in a new one.
+    /// Recovers a working copy left behind by a Kirin process that stopped.
+    ///
+    /// The project opens in this window, or in a new window when this one is occupied.
     pub(crate) fn recover_project(
         &mut self,
         orphan: project::Orphan,
@@ -397,7 +405,8 @@ impl Workspace {
                             this.window_id,
                             cx,
                         );
-                        // Recovered changes are not in the file yet.
+                        // Recovered changes are not in the project file yet, so the project
+                        // keeps the saved revision recorded with the working copy.
                         if let (Some(orphan), Some(image)) = (&recovered, image) {
                             panel_hub::hub(cx).update(cx, |hub, cx| {
                                 if let Some(state) = hub.knowledge.get_mut(&image) {
@@ -407,8 +416,8 @@ impl Workspace {
                             });
                         }
                         for (prepared, pending) in prepared {
-                            // Analysis the cache no longer holds runs again
-                            // in the background, as the project chose it.
+                            // Analysis missing from the cache runs again in the background,
+                            // with the options the project recorded.
                             let target = super::import_target::imported(&prepared);
                             this.open_analyzed(prepared, file.clone(), window, cx);
                             if let Some(options) = pending {
@@ -443,7 +452,7 @@ impl Workspace {
         .detach();
     }
 
-    /// Focuses a view of the project.
+    /// Shows and focuses a view of the project holding `image`.
     pub(super) fn reveal_project(
         &mut self,
         image: &str,
@@ -463,8 +472,9 @@ impl Workspace {
         }
     }
 
-    /// Saves the project, asking for a file when it has none or `choose`.
-    /// `then` learns whether it was saved.
+    /// Saves the project, asking for a file if it has none or if `choose` is set.
+    ///
+    /// `then` receives `true` if the project was saved.
     pub(super) fn save_project(
         &mut self,
         image: String,
@@ -568,7 +578,7 @@ impl Workspace {
         .detach();
     }
 
-    /// Lists a saved project among the recent files.
+    /// Adds a saved project to the recent files.
     pub(super) fn remember_project(
         &mut self,
         image: &str,
@@ -650,7 +660,7 @@ impl Workspace {
             .knowledge
             .get(image)
             .map_or_else(|| vec![image.to_owned()], |project| project.images.clone());
-        // Forget it first, so its views closing do not ask again.
+        // Forgets the project first, so closing its views does not ask again.
         knowledge::close(image, cx);
         let views: Vec<_> = {
             let hub = panel_hub::hub(cx).read(cx);
@@ -660,7 +670,7 @@ impl Workspace {
                 .filter_map(|(id, _)| hub.views.get(id)?.upgrade())
                 .collect()
         };
-        // Views in its detached windows close there.
+        // Views in detached windows are removed from the docks of those windows.
         for (handle, host) in super::detached::of(self.window_id, cx) {
             let dock = host.read(cx).dock.clone();
             let views = views.clone();
@@ -681,9 +691,13 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Closes a dock panel with `close`, first asking about unsaved changes
-    /// when it is the last view of a modified project: Save (once saved) or
-    /// Don't save close it, Cancel leaves everything as it was.
+    /// Closes a dock panel with `close`, asking first about unsaved changes when needed.
+    ///
+    /// The question appears only when the panel is the last view of a modified project.
+    ///
+    /// - Save closes the panel once the project is saved.
+    /// - Don't save closes the panel and discards the changes.
+    /// - Cancel leaves everything as it was.
     pub(super) fn close_view_asking(
         &mut self,
         panel: component::dock::PanelId,
@@ -719,7 +733,7 @@ impl Workspace {
                         cx,
                     ),
                     Choice::Discard => {
-                        // Forgotten first, so the view closing does not ask.
+                        // Forgets the project first, so closing the view does not ask again.
                         knowledge::close(&image, cx);
                         close(this, window, cx);
                     }
@@ -729,9 +743,10 @@ impl Workspace {
         );
     }
 
-    /// The last view of a project closed without its unsaved changes being
-    /// settled first (every close command asks before, `close_view_asking`):
-    /// asks now, and Cancel puts the view back.
+    /// Handles the last view of a modified project closing without being asked about first.
+    ///
+    /// Close commands normally ask beforehand through `close_view_asking`. This asks
+    /// afterwards, and Cancel puts the view back.
     pub(super) fn views_closed(
         &mut self,
         event: &ViewsClosed,
@@ -781,7 +796,7 @@ impl Workspace {
         );
     }
 
-    /// Puts a closed view back, as if it had not been closed.
+    /// Puts a closed view back in the center of the dock.
     fn reopen_view(
         &mut self,
         panel: Entity<ProgramPanel>,
@@ -873,7 +888,7 @@ impl Workspace {
             image,
             false,
             move |this, saved, window, cx| {
-                // A cancelled Save As cancels quitting.
+                // Cancelling Save As also cancels quitting.
                 if saved {
                     this.save_then_quit(images, window, cx);
                 }
@@ -883,15 +898,16 @@ impl Workspace {
         );
     }
 
-    /// Closes untitled projects (a later session could not reopen them),
-    /// in every window, deletes every working copy and quits.
+    /// Closes untitled projects in every window, deletes every working copy, and quits.
+    ///
+    /// Untitled projects close because a later session could not reopen them.
     fn finish_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !crate::project::cleanup::begin_quit(cx) {
             return;
         }
         for (handle, workspace) in super::workspaces::all(cx) {
-            // This window's workspace is the one being updated: read it as
-            // `self`, never through its entity.
+            // The workspace of this window is being updated, so it is read through `self`
+            // instead of its entity.
             let window_id = if workspace == cx.entity() {
                 self.window_id
             } else {
@@ -921,7 +937,7 @@ impl Workspace {
                 });
             }
         }
-        // Saved projects stay listed, so the session records their files.
+        // Saved projects stay open, so the session records their files.
         let documents: Vec<_> = panel_hub::hub(cx)
             .read(cx)
             .knowledge
@@ -934,8 +950,9 @@ impl Workspace {
         crate::project::cleanup::quit_when_idle(cx);
     }
 
-    /// Closes this window and its project, asking about unsaved changes
-    /// first. The last window quits instead.
+    /// Closes this window and its project, asking about unsaved changes first.
+    ///
+    /// Closing the last window quits Kirin instead.
     pub(super) fn close_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if super::workspaces::all(cx).len() <= 1 {
             self.quit(window, cx);
@@ -990,7 +1007,7 @@ impl Workspace {
         );
     }
 
-    /// Removes this window, whose project is closed, from the session.
+    /// Removes this window and its detached windows after its project has closed.
     fn remove_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(request) = self.pending.take() {
             request.cancel();
@@ -1002,21 +1019,23 @@ impl Workspace {
     }
 }
 
-/// A raw import's interpretation, before its path so long paths truncate
-/// first: "Generic ARM/Thumb v7 little endian · Thumb at 0x8000000, /path".
+/// Describes a raw import for the recent files list.
+///
+/// The interpretation comes before the path, so long paths truncate first:
+/// "Generic ARM/Thumb v7 little endian · Thumb at 0x8000000, /path".
 fn raw_label(raw: &kirin_core::raw_image::RawImage, source: &std::path::Path) -> String {
     let processor = kirin_core::raw_image::target_index(&raw.target)
         .map(|i| kirin_core::raw_image::TARGETS[i].0)
         .map_or(raw.target.as_str(), |label| {
             label.split_once(" — ").map_or(label, |(name, _)| name)
         });
-    // ARM and Thumb share a processor entry; keep them apart.
+    // ARM and Thumb share a processor entry, so the mode tells them apart.
     let mode = match raw.isa.as_deref() {
         Some("thumb") => " · Thumb",
         Some("arm") => " · ARM",
         _ => "",
     };
-    // Where its lowest region is loaded, which is usually the image's base.
+    // The lowest region address is usually the image base.
     let at = raw.regions.iter().map(|r| r.address).min().unwrap_or(0);
     format!("{processor}{mode} at 0x{at:x}, {}", source.display())
 }

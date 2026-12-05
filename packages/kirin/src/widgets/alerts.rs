@@ -1,12 +1,12 @@
-//! One alert vocabulary for strips, toasts and the status bar.
+//! Defines the alert tones, strips and toasts shared by the workspace, panels and forms.
 //!
-//! - **Strips** sit above content: workspace banners (import progress and
-//!   failures, layout and session problems) and compact panel notices. They
-//!   persist until the condition ends or the user dismisses them.
-//! - **Toasts** report a user action that could not happen right now. They use
-//!   the same tones, icons and colours, and hide themselves.
-//! - **The status bar** shows ambient state only: background analysis and running
-//!   tasks. It never carries errors, which would be easy to miss there.
+//! - **Strips** sit above content. They serve as workspace banners, such as import progress
+//!   and failures or layout and session problems, and as compact panel notices. They persist
+//!   until the condition ends or the user dismisses them.
+//! - **Toasts** report a user action that could not happen right now. They use the same
+//!   tones, icons and colors, and hide themselves.
+//! - **The status bar** shows ambient state only, such as background analysis and running
+//!   tasks. It never shows errors, because they would be easy to miss there.
 use gpui_kit::{
     component::{
         ActiveTheme, Icon, IconName, Sizable, WindowExt,
@@ -17,16 +17,19 @@ use gpui_kit::{
     *,
 };
 
+/// Severity of an alert, which selects its icon and color.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
-    /// Work in progress; shows a spinner.
+    /// Work in progress, shown with a spinner.
     Progress,
     Info,
     Warning,
     Error,
 }
 impl Tone {
-    /// The same icons and colours as toasts of the corresponding type.
+    /// Returns the icon for this tone, matching the icon of the corresponding toast type.
+    ///
+    /// If `compact` is true, the icon uses the extra-small size.
     pub fn icon(self, compact: bool, cx: &App) -> AnyElement {
         let theme = cx.theme();
         let icon = |name: IconName, color: Hsla| {
@@ -54,14 +57,18 @@ impl Tone {
     }
 }
 
-/// Workspace banners are `Regular`; notices inside a panel are `Compact`.
+/// Size of a strip.
+///
+/// Workspace banners use `Regular`. Notices inside a panel use `Compact`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Density {
     Regular,
     Compact,
 }
 
-/// A strip: icon, optional bold title, message. Append action buttons as children.
+/// Returns a strip with an icon, an optional bold title and a message.
+///
+/// Callers append action buttons as children.
 pub fn strip(
     tone: Tone,
     title: Option<SharedString>,
@@ -111,7 +118,9 @@ pub fn strip(
         )
 }
 
-/// A short-lived message about an action that could not complete.
+/// Shows a toast about the outcome of a user action.
+///
+/// Warnings and errors are also written to the log.
 pub fn toast(window: &mut Window, tone: Tone, message: impl Into<SharedString>, cx: &mut App) {
     let message = message.into();
     match tone {

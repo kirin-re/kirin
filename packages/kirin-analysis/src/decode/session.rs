@@ -1,5 +1,6 @@
-//! A decoding session over one verified source, for background jobs, and
-//! the threads that fetch the windows of upcoming jobs ahead of them.
+//! Provides the decoding session that background jobs use over a single verified source.
+//!
+//! The module also runs the threads that fetch the windows of upcoming jobs ahead of them.
 use super::{
     Decoding, LARGEST_FUNCTION, free_seeds,
     window::{cache, lifts_past, run_window, window_args},
@@ -17,25 +18,26 @@ use std::{
     time::Duration,
 };
 
-/// An engine session over a verified source. Hashing and version negotiation
-/// happen once, not once per function; each query then re-checks the file's
-/// stamp, so results for changed bytes are never published. Only bounded jobs
-/// use this API.
+/// Engine session over a verified source file, used by bounded background jobs.
+///
+/// Hashing and the version check happen once per session instead of once per function.
+/// Each query then re-checks the file stamp, so results for changed bytes are never
+/// published.
 pub struct DecodeSession {
     kuna: Kuna,
     source: std::path::PathBuf,
-    /// Content was hashed under this stamp.
+    /// Stamp under which the content was hashed.
     stamp: crate::source::Stamp,
     image: String,
-    /// Windows to fetch ahead, in order, and how many threads fetch them.
+    /// Windows to fetch ahead in order, and the number of threads fetching them.
     ahead: std::sync::Arc<Ahead>,
 }
 
-/// Starts threads fetching `ahead`'s queue until as many run as background
-/// engines may. Each calls this again after every window, so a count that
-/// grows (once a first engine's memory is measured) is used at once.
-/// Workers stop under the queue's lock, so one that found it empty has
-/// counted itself out before a new queue is set.
+// Starts threads that fetch the queue in `ahead` until as many run as background engines
+// may. Each thread calls this again after every window, so a count that grows, for example
+// once the memory of a first engine is measured, takes effect at once. Workers stop under
+// the queue lock, so a worker that found the queue empty has counted itself out before a
+// new queue is set.
 fn fetch_ahead(ahead: &std::sync::Arc<Ahead>, executable: &Path, cancel: &Cancellation) {
     use std::sync::atomic::Ordering;
     let spawn = {
@@ -80,8 +82,8 @@ fn fetch_ahead(ahead: &std::sync::Arc<Ahead>, executable: &Path, cancel: &Cancel
     }
 }
 
-/// A window to fetch ahead: its key, engine arguments, range, and the
-/// facts its conversion reads.
+/// Window to fetch ahead, as its cache key, engine arguments, range and the facts its
+/// conversion reads.
 type Prefetch = (
     cache::Key,
     Vec<OsString>,
@@ -96,6 +98,12 @@ struct Ahead {
 }
 
 impl DecodeSession {
+    /// Opens a session over `source` after checking the engine version and the source hash.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the engine version is unsupported or `source` no longer has the
+    /// content hash of `program`.
     pub fn new(source: &Path, program: &Program, cancel: &Cancellation) -> Result<Self> {
         let kuna = Kuna::discover();
         kuna.version(cancel)?;
@@ -114,6 +122,7 @@ impl DecodeSession {
         }
         Ok(())
     }
+    /// Reads the engine string inventory and adds it to `program` as string data.
     pub fn discover_strings(&self, program: &mut Program, cancel: &Cancellation) -> Result<()> {
         let engine = crate::kuna::input::for_program(&self.source, program, cancel)?;
         let bytes = process::run_output_with_priority(
@@ -139,11 +148,14 @@ impl DecodeSession {
         program.revision += 1;
         Ok(())
     }
-    /// Runs discovery again with `seeds` as declared entries (ARM code
-    /// pointers keep their Thumb bit), and adds the functions it finds that
-    /// start in executable memory outside every known function. Returns their
-    /// starts; their extents are discovery's, bounded by the next function.
-    /// `accept` limits where a new function may start.
+    /// Runs discovery again with `seeds` as declared entries and adds the functions it finds.
+    ///
+    /// ARM code pointers in `seeds` keep their Thumb bit. Only functions that start in
+    /// executable memory outside every known function are added, and `accept` further limits
+    /// where a new function may start. Their extents come from discovery, bounded by the next
+    /// function or free seed.
+    ///
+    /// Returns the starts of the added functions.
     pub fn discover_functions(
         &self,
         program: &mut Program,
@@ -217,7 +229,7 @@ impl DecodeSession {
                 .saturating_add(function.size.max(1))
                 .min(mapped)
                 .min(next);
-            // An ARM seed with the Thumb bit names a Thumb function.
+            // An ARM seed with the Thumb bit set names a Thumb function.
             let isa = crate::decode::isa::seed(program, seeds, start);
             let name_source =
                 crate::signatures::engine_name_source(&program.labels, start, &function.name);
@@ -238,12 +250,18 @@ impl DecodeSession {
         }
         Ok(added)
     }
+    /// Checks that `program` belongs to this session and that the source file is unchanged.
     pub fn verify(&self, program: &Program) -> Result<()> {
         if program.image != self.image {
             return Err(Error::Protocol("Different analysis image".into()));
         }
         self.unchanged()
     }
+    /// Decodes the known function starting at `address` as a single job.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::Unsupported` if the function is larger than `LARGEST_FUNCTION`.
     pub fn decode_function(
         &self,
         program: &mut Program,
@@ -265,6 +283,11 @@ impl DecodeSession {
         self.decode_functions(program, range, cancel)
             .map(|(notes, _)| notes)
     }
+    /// Decodes `range` linearly, without inferring function boundaries.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::Unsupported` if `range` is larger than 64 KiB.
     pub fn decode_range(
         &self,
         program: &mut Program,
@@ -284,17 +307,26 @@ impl DecodeSession {
         self.unchanged()?;
         Ok(notes)
     }
-    /// Decode adjacent known functions as one job. Unlike `decode_range`, raw
-    /// image function extents may shrink to their reachable code. Returns
-    /// the notes, and where a raw image's gap crawl ran out of budget: the
-    /// rest of that gap is for another job.
-    /// Moves the background engine count by what fetching saw since the
-    /// last call: once per batch.
+    /// Moves the background engine count based on what fetching saw since the last call.
+    ///
+    /// Runs once per batch.
     pub fn adjust_engines(&self) {
         let (analysis_waited, windows_waited) = cache::signals();
         gate::adjust_background(analysis_waited, windows_waited);
     }
 
+    /// Decodes the adjacent known functions in `range` as a single job.
+    ///
+    /// Unlike `decode_range`, this follows control flow, so the function extents of a raw
+    /// image may shrink to their reachable code.
+    ///
+    /// Returns the notes and the address at which the gap crawl of a raw image ran out of
+    /// budget. The rest of that gap is left for another job.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::Unsupported` if `range` is larger than `LARGEST_FUNCTION`, or larger
+    /// than 64 KiB while holding several functions.
     pub fn decode_functions(
         &self,
         program: &mut Program,
@@ -304,10 +336,10 @@ impl DecodeSession {
         if program.image != self.image {
             return Err(Error::Protocol("Different analysis image".into()));
         }
-        // A job of several functions stays within 64 KiB; one function may
-        // be larger (generated or heavily inlined code: Rust's run to
-        // 100 KiB and more), in one window the engine's output split
-        // reads as it would a smaller one.
+        // A job of several functions stays within 64 KiB. A single function may be larger,
+        // since generated or heavily inlined code such as Rust often exceeds 100 KiB. It is
+        // read in one window, and the engine output is split the same way as for a
+        // smaller window.
         let size = range.end.saturating_sub(range.start);
         let first = program.functions.partition_point(|f| f.start < range.start);
         let alone = program.functions[first..]
@@ -327,12 +359,14 @@ impl DecodeSession {
         self.unchanged()?;
         Ok((decoded.notes, decoded.crawl_stop))
     }
-    /// Fetches ahead the first engine window of each job in `jobs` (as
-    /// `decode_functions` or `decode_seed` would read it), in order, on as
-    /// many threads as background engines may run at once, and returns.
-    /// The list replaces the previous call's. Jobs read the windows from the
-    /// window cache, or wait for one still being fetched; a job predicted
-    /// wrongly costs an engine run, never a different result.
+    /// Starts fetching the first engine window of each job in `jobs` and returns at once.
+    ///
+    /// Each window is the one that `decode_functions` or `decode_seed` would read. Windows
+    /// are fetched in order, on as many threads as background engines may run at once. The
+    /// list replaces the list from the previous call.
+    ///
+    /// Jobs read the windows from the window cache, or wait for a window still being
+    /// fetched. A wrong prediction costs an engine run, never a different result.
     pub fn prefetch(&self, program: &Program, jobs: &[Range<u64>], cancel: &Cancellation) {
         if program.image != self.image || jobs.is_empty() {
             return;
@@ -340,7 +374,7 @@ impl DecodeSession {
         let Ok(engine) = crate::kuna::input::decode_input(&self.source, program, cancel) else {
             return;
         };
-        // Prefetch threads convert what they fetch, reading these facts.
+        // Prefetch threads convert what they fetch and read these facts to do so.
         let facts = std::sync::Arc::new(program.facts());
         let windows: std::collections::VecDeque<_> = jobs
             .iter()
@@ -353,7 +387,7 @@ impl DecodeSession {
                         .any(|range| range.start < job.end && job.start < range.end)
             })
             .filter_map(|job| {
-                // As `decode_range_mut` chooses a flow job's first window.
+                // Matches how `decode_range_mut` chooses the first window of a flow job.
                 let window = if program.raw_image.is_some() {
                     job.start..job.end.min(job.start.saturating_add(16 * 1024))
                 } else {
@@ -384,9 +418,16 @@ impl DecodeSession {
         }
         fetch_ahead(&self.ahead, &self.kuna.executable, cancel);
     }
-    /// Decode by control flow from `range.start`, a seed outside every
-    /// function, up to `range.end`. Its code belongs to no function; calls
-    /// still name functions, and a raw image's crawl goes on after it.
+    /// Decodes by control flow from `range.start`, a seed outside every function.
+    ///
+    /// Decoding stops at `range.end`. The code of the seed belongs to no function, but its
+    /// calls still name functions, and the gap crawl of a raw image continues after it.
+    ///
+    /// Returns the notes and the address at which the gap crawl ran out of budget.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::Unsupported` if `range` is larger than 64 KiB.
     pub fn decode_seed(
         &self,
         program: &mut Program,

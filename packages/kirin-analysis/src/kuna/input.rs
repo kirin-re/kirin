@@ -1,13 +1,22 @@
-//! The engine reads a raw image through an ELF container generated from its
-//! interpretation, so Kuna's ordinary object loader sees what the user chose:
-//! one segment per region with its permissions, zero-filled memory, parts of
-//! the file left out or mapped twice, and the entry's instruction set as a
-//! mapping hint rather than a mode painted over the whole image. That is what
-//! lets discovery follow ARM/Thumb interworking, bound function extents and
-//! keep strings in data regions, on every architecture the catalog offers.
+//! Chooses and generates the file the engine reads for a program.
 //!
-//! Containers are derived data, keyed by the raw image's identity (which
-//! covers the source hash and every setting) and rebuilt when missing.
+//! The engine reads a raw image through a generated ELF container, so the ordinary Kuna
+//! object loader sees the memory map the user chose:
+//!
+//! - one segment per region, with its permissions;
+//! - zero-filled memory;
+//! - parts of the file left out or mapped twice;
+//! - the instruction set of the entry as an ARM mapping symbol, not as a mode applied to
+//!   the whole image.
+//!
+//! This lets discovery follow ARM/Thumb interworking, bound function extents and keep
+//! strings in data regions, on every architecture in the target catalog.
+//!
+//! Decoding of linked ELF and PE programs reads a smaller container that holds only their
+//! executable memory (`decode_input`).
+//!
+//! Containers are derived data. A raw image container is keyed by the raw image identity,
+//! which covers the source hash and every setting. Containers are rebuilt when missing.
 use crate::{Cancellation, Error, Result};
 use kirin_core::raw_image::{RawImage, RawRegion};
 use object::{
@@ -23,41 +32,47 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// What Kuna is asked to read for a program, and the flags that go with it.
+/// File the engine is asked to read for a program, with the flags that go with it.
 pub(crate) struct Input {
     pub path: PathBuf,
     pub args: Vec<OsString>,
-    /// A decode container's layout, from which a window gets a slice.
+    /// Layout of a decode container, from which a window gets a slice.
     slices: Option<std::sync::Arc<Slices>>,
 }
 
-/// What a decode container holds, so a window can be read from a slice of
-/// it: the engine's load scans its whole input (entries, strings), so a
-/// 64 KiB window of 40 MiB of code cost 0.7 s, against 0.2 s from a slice.
+/// Contents of a decode container, kept so a window can be read from a slice of it.
+///
+/// Engine load scans its whole input for entries and strings. Reading a small window from
+/// a slice is several times faster than from a container with tens of megabytes of code.
 struct Slices {
     header: Header,
     regions: Vec<RawRegion>,
     source: PathBuf,
     identity: String,
-    /// The decode container's name, which names its slices.
+    /// File stem of the decode container, which also names its slices.
     stem: String,
 }
 
-/// Slices are aligned in the address space and this long, plus `MARGIN`:
-/// the largest window and the longest instruction, so a window up to 64 KiB
-/// starting anywhere in a slice lies within it with every byte it decodes.
+/// Alignment and length in bytes of a slice before `MARGIN` is added.
 const SLICE: u64 = 1 << 20;
+
+/// Extra bytes at the end of each slice: the largest window plus the longest instruction.
+///
+/// With this margin, a window of up to 64 KiB starting anywhere in a slice lies within it,
+/// with every byte it decodes.
 const MARGIN: u64 = 64 * 1024 + 64;
 
 impl Input {
+    /// Returns the command-line arguments that read this input.
     pub fn args(&self) -> impl Iterator<Item = &std::ffi::OsStr> {
         self.args.iter().map(OsString::as_os_str)
     }
 
-    /// The input to decode `range` from: for a decode container, the slice
-    /// holding the range, written the first time a window needs it; else
-    /// this input. A slice holds the same bytes at the same addresses under
-    /// the same ELF header, so the engine decodes them alike.
+    /// Returns the input to decode `range` from.
+    ///
+    /// For a decode container, this is the slice that holds `range`, written the first time
+    /// a window needs it. Otherwise it is this input. A slice holds the same bytes at the
+    /// same addresses under the same ELF header, so the engine decodes them the same way.
     pub fn window(&self, range: &std::ops::Range<u64>, cancel: &Cancellation) -> Result<Input> {
         let whole = || Input {
             path: self.path.clone(),
@@ -67,8 +82,7 @@ impl Input {
         let Some(slices) = &self.slices else {
             return Ok(whole());
         };
-        // A decode server loads its input once, so a slice would only
-        // load another program.
+        // A decode server loads its input once, so a slice would only load another program.
         if crate::kuna::server::decodes() {
             return Ok(whole());
         }
@@ -123,8 +137,9 @@ impl Input {
     }
 }
 
-/// The engine input for `program`, loaded from `source`. Objects are read as
-/// they are; a raw image is read through its container.
+/// Returns the engine input for `program`, loaded from `source`.
+///
+/// Objects are read as they are. A raw image is read through its container.
 pub(crate) fn for_program(
     source: &Path,
     program: &kirin_core::program::Program,
@@ -134,7 +149,7 @@ pub(crate) fn for_program(
         None => Ok(Input {
             slices: None,
             path: source.into(),
-            // A static library's member is selected by the engine.
+            // The engine selects the member of a static library itself.
             args: program
                 .member
                 .iter()
@@ -187,16 +202,17 @@ pub(crate) fn raw_input(
     })
 }
 
-/// The engine input for decoding `program`'s code. A native ELF is read
-/// through a container of its own executable memory, at the same addresses
-/// and under the same ELF machine (a PE's: `pe_header`), so the engine
-/// picks the same language:
-/// decoding needs only bytes at addresses, while loading the whole file
-/// (symbols, debug info, runtime metadata) costs seconds per run on a large
-/// binary (2.9 s against 0.07 s for one window of a 113 MB Go executable).
-/// Discovery, strings and decompiling read the file itself ([`input`]).
-/// 32-bit ARM keeps the file: its decoding follows the ARM/Thumb context
-/// that load-time discovery sets from the file's mapping symbols.
+/// Returns the engine input for decoding the code of `program`.
+///
+/// Decoding needs only bytes at addresses. Loading the whole file with its symbols, debug
+/// info and runtime metadata costs seconds per run on a large binary. A linked ELF or PE
+/// program is therefore read through a container of its own executable memory. The
+/// container keeps the same addresses and the same ELF machine, so the engine picks the
+/// same language. A PE program gets the ELF header from `pe_header`.
+///
+/// Discovery, strings and decompiling read the file itself (`for_program`). 32-bit ARM also
+/// keeps the file, because its decoding follows the ARM/Thumb context that load-time
+/// discovery sets from the mapping symbols in the file.
 pub(crate) fn decode_input(
     source: &Path,
     program: &kirin_core::program::Program,
@@ -205,7 +221,7 @@ pub(crate) fn decode_input(
     if program.raw_image.is_some()
         || program.member.is_some()
         || program.relocatable
-        // ARM's mapping symbols, which set ARM or Thumb, stay in the file.
+        // ARM mapping symbols, which select ARM or Thumb, exist only in the file.
         || program.arm32()
     {
         return for_program(source, program, cancel);
@@ -217,8 +233,8 @@ pub(crate) fn decode_input(
     if regions.is_empty() {
         return for_program(source, program, cancel);
     }
-    // Named by the file and the layout, so a different reading of the same
-    // file gets its own container.
+    // The name covers the file and the layout, so a different reading of the same file
+    // gets its own container.
     let mut hash = <sha2::Sha256 as sha2::Digest>::new();
     sha2::Digest::update(&mut hash, b"kirin.decode-input.v1\0");
     sha2::Digest::update(&mut hash, program.image.as_bytes());
@@ -263,10 +279,12 @@ pub(crate) fn decode_input(
     })
 }
 
-/// The ELF header a PE file's code decodes under: the ELF machine of its
-/// COFF machine, for which the engine picks the same processor language
-/// (the compiler specification differs, which a decode does not read).
-/// The whole file costs 0.57 s a window on a 10 MB PE, a slice 0.16 s.
+// Returns the ELF header that the code of a PE file decodes under.
+//
+// The header carries the ELF machine matching the COFF machine, for which the engine picks
+// the same processor language. Only the compiler specification differs, and decoding does
+// not read it. Decoding a window from a slice is several times faster than from the whole
+// PE file.
 fn pe_header(path: &Path) -> Result<Option<Header>> {
     let mut head = vec![0u8; 4096];
     let read = std::io::Read::read(&mut std::fs::File::open(path)?, &mut head)?;
@@ -292,7 +310,7 @@ fn pe_header(path: &Path) -> Result<Option<Header>> {
     }))
 }
 
-/// The class, byte order, machine and flags of an ELF file.
+// Reads the class, byte order, machine and flags of an ELF file.
 fn elf_header(path: &Path) -> Result<Option<Header>> {
     let mut ident = [0u8; 52];
     let mut file = std::fs::File::open(path)?;
@@ -328,8 +346,8 @@ fn elf_header(path: &Path) -> Result<Option<Header>> {
     }))
 }
 
-/// The file-backed executable memory of a program read from its own file,
-/// as regions at their addresses with their file offsets.
+// Returns the file-backed executable memory of a program read from its own file, as regions
+// at their addresses with their file offsets.
 fn executable_regions(program: &kirin_core::program::Program) -> Vec<RawRegion> {
     let mut regions = Vec::new();
     for block in program.memory.iter().filter(|block| block.source.is_none()) {
@@ -363,14 +381,14 @@ fn directory() -> PathBuf {
     crate::paths::cache().join("engine-inputs-v1")
 }
 
-/// ELF machine values Kuna's loader recognizes for a catalog processor. Any
-/// other processor is still loaded under the explicit `--target` language.
+// Returns the ELF machine and flags that the Kuna loader recognizes for a catalog processor.
+// Any other processor is still loaded under the explicit `--target` language.
 fn machine(target: &str, wide: bool) -> (u16, u32) {
     let processor = target.split(':').next().unwrap_or_default();
     match processor {
         "x86" if wide => (62, 0),
         "x86" => (3, 0),
-        // EABI version 5, as toolchains emit; without it Kuna assumes an older ABI.
+        // EABI version 5, which toolchains emit. Without it, Kuna assumes an older ABI.
         "ARM" => (40, 0x0500_0000),
         "AARCH64" => (183, 0),
         "MIPS" => (8, 0),
@@ -388,7 +406,7 @@ fn machine(target: &str, wide: bool) -> (u16, u32) {
     }
 }
 
-/// The ELF header fields that choose the engine's language.
+/// ELF header fields that choose the engine language.
 #[derive(Clone, Copy)]
 struct Header {
     wide: bool,
@@ -397,23 +415,22 @@ struct Header {
     flags: u32,
 }
 
-/// A container's layout, computed without reading the source.
+/// Layout of a container, computed without reading the source.
 struct Plan {
     header: Header,
     /// Sorted by address.
     regions: Vec<RawRegion>,
-    /// An ARM mapping symbol (`$a`, `$t`) at the first code.
+    /// ARM mapping symbol (`$a` or `$t`) placed at the first code.
     mapping: Option<&'static [u8]>,
     length: u64,
 }
 
 const SEGMENT_ALIGN: u64 = 16;
 
-/// Where [`Plan::reserve`] put each region's bytes, and the indexes the
-/// write needs.
+/// File offsets that `Plan::reserve` chose for each region, and the indexes the write needs.
 struct Reserved {
     offsets: Vec<u64>,
-    /// Per region: its loaded section, its zero-filled section.
+    /// Loaded section and zero-filled section for each region.
     sections: Vec<(Option<Section>, Option<Section>)>,
     mapping: Option<(StringId, SectionIndex, u64)>,
 }
@@ -430,13 +447,13 @@ impl Plan {
         let wide = raw.address_bits().is_some_and(|bits| bits > 32);
         let (machine, flags) = machine(target, wide);
         let mut regions = raw.regions.clone();
-        // Absent means the imported file, however the region names it.
+        // `None` means the imported file, however the region names it.
         for region in &mut regions {
             region.source = region.other_source(raw).map(str::to_owned);
         }
-        // The image's instruction set, as an ARM mapping symbol at the first
-        // code. Kuna follows mode switches from there, unlike `--isa`, which
-        // paints every byte.
+        // The instruction set of the image becomes an ARM mapping symbol at the first code.
+        // Kuna follows mode switches from there, unlike `--isa`, which forces one mode on
+        // every byte.
         let mapping = target
             .starts_with("ARM:")
             .then_some(if isa == Some("thumb") {
@@ -453,16 +470,15 @@ impl Plan {
         Self::layout(header, regions, mapping)
     }
 
-    /// The layout of `regions` (each at its `address`, reading its file
-    /// bytes from `offset`), with an optional ARM mapping symbol at the
-    /// first code.
+    // Computes the layout of `regions`, with an optional ARM mapping symbol at the first
+    // code. Each region sits at its `address` and reads its file bytes from `offset`.
     fn layout(
         header: Header,
         mut regions: Vec<RawRegion>,
         mapping: Option<&'static [u8]>,
     ) -> Result<Self> {
         regions.sort_by_key(|r| r.address);
-        // Two sections a region at most, and the three tables.
+        // Each region needs at most two sections, plus the null section and three tables.
         if regions.len() * 2 + 4 >= 0xff00 {
             return Err(Error::Unsupported("Too many memory regions".into()));
         }
@@ -491,7 +507,7 @@ impl Plan {
         }
     }
 
-    /// The reservation pass, identical for measuring and writing.
+    // Runs the reservation pass, which is identical for measuring and writing.
     fn reserve<'a>(&'a self, w: &mut elf::Writer<'a>) -> Reserved {
         w.reserve_file_header();
         w.reserve_program_headers(self.regions.len() as u32);
@@ -499,7 +515,7 @@ impl Plan {
         let mut offsets = Vec::new();
         let mut sections = Vec::new();
         for region in &self.regions {
-            // Offsets agree with addresses modulo the segment alignment.
+            // File offsets must agree with addresses modulo the segment alignment.
             let cursor = w.reserved_len() as u64;
             let offset = cursor + region.address.wrapping_sub(cursor) % SEGMENT_ALIGN;
             w.reserve_until(offset as usize);
@@ -540,7 +556,8 @@ impl Plan {
         }
     }
 
-    /// A container already written for this identity; its name covers the content.
+    // Returns `true` if `path` already holds this container. The file name covers the
+    // content, so a matching length and header are enough.
     fn matches(&self, path: &Path) -> bool {
         let Ok(mut file) = std::fs::File::open(path) else {
             return false;
@@ -556,13 +573,13 @@ impl Plan {
             && head == expected
     }
 
-    /// The file and program headers, as [`Plan::write`] writes them.
+    // Returns the file and program headers exactly as `Plan::write` writes them.
     fn head(&self) -> Vec<u8> {
         let mut out = Vec::new();
         let mut buffer = object::write::StreamingBuffer::new(&mut out);
         let mut w = elf::Writer::new(self.endian(), self.header.wide, &mut buffer);
         let reserved = self.reserve(&mut w);
-        // Without sources, nothing past the headers is written.
+        // `matches` compares only the headers, so no region bytes are written here.
         let _ = self.write_headers(&mut w, &reserved);
         drop(w);
         out
@@ -596,8 +613,8 @@ impl Plan {
         Ok(())
     }
 
-    /// Writes the container: `primary` is the imported file, `others` every
-    /// other file a region reads.
+    // Writes the container. `primary` is the imported file, and `others` holds every other
+    // file a region reads.
     fn write(
         &self,
         primary: &[u8],
@@ -677,7 +694,7 @@ impl Plan {
                 }
             }
         }
-        // Every symbol is local.
+        // Every symbol is local, so the local count covers the null and mapping symbols.
         w.write_symtab_section_header(1 + u32::from(reserved.mapping.is_some()));
         w.write_strtab_section_header();
         w.write_shstrtab_section_header();
@@ -749,7 +766,7 @@ mod tests {
             let bytes = build(&raw, &source);
             let file = object::File::parse(bytes.as_slice()).unwrap();
             assert_eq!(file.is_little_endian(), !big);
-            // Where analysis starts is not the loader's: the image has none.
+            // The loader entry stays zero, since analysis chooses where to start.
             assert_eq!(file.entry(), 0);
             let segments: Vec<_> = file
                 .segments()

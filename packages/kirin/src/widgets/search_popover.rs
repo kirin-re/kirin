@@ -1,8 +1,13 @@
-//! A searchable list in a popover, like a browser's tab search: a search
-//! field over rows with a name and an optional detail line. Typing filters by
-//! both; arrows and Enter pick a row, Escape closes, the current row is
-//! checked, and a row may offer a close button shown on hover. The tab bar's
-//! tab search and the status bar's file picker use it.
+//! Shows a searchable list in a popover, similar to the tab search of a browser.
+//!
+//! A search field sits over rows with a name and an optional detail line.
+//!
+//! - Typing filters by both the name and the detail.
+//! - Arrow keys and Enter pick a row, and Escape closes the popover.
+//! - The current row is checked.
+//! - A row may offer a close button that shows on hover.
+//!
+//! The tab search in the tab bar and the file picker in the status bar use it.
 use gpui_kit::{
     component::{
         ActiveTheme, Icon, IconName, IndexPath, Sizable,
@@ -17,20 +22,23 @@ use std::rc::Rc;
 
 type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
 
-/// One row of the list.
+/// Row of the search list.
 #[derive(Clone)]
 pub struct Entry {
-    /// Stable within the list: names the row's close button.
+    /// Identifier that is stable within the list, used as the element ID of the close button.
     pub key: u64,
     pub label: SharedString,
     pub detail: Option<SharedString>,
     pub checked: bool,
     pub pick: Handler,
-    /// Shown as a close button on hover; the popover closes first.
+    /// Action of the close button shown on hover.
+    ///
+    /// The popover closes before the action runs.
     pub close: Option<Handler>,
 }
 
 impl Entry {
+    /// Creates an entry for `key` with its label and pick handler.
     pub fn new(
         key: u64,
         label: impl Into<SharedString>,
@@ -45,31 +53,34 @@ impl Entry {
             close: None,
         }
     }
+    /// Sets the secondary text shown beside the label.
     pub fn detail(mut self, detail: Option<SharedString>) -> Self {
         self.detail = detail;
         self
     }
+    /// Marks the entry as the current choice.
     pub fn checked(mut self, checked: bool) -> Self {
         self.checked = checked;
         self
     }
+    /// Sets the callback that runs after the entry is picked and the popover closes.
     pub fn close(mut self, close: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.close = Some(Rc::new(close));
         self
     }
 }
 
-/// The popover's texts and placement.
+/// Texts and placement of the popover.
 pub struct Options {
     pub id: ElementId,
     pub anchor: Anchor,
     pub placeholder: &'static str,
     pub empty: &'static str,
-    /// What a row's close button does, for its tooltip.
+    /// Tooltip and accessibility label that describe what the close button of a row does.
     pub close_label: &'static str,
 }
 
-/// `trigger` opening the search over `entries`.
+/// Renders `trigger` as a button that opens the search over `entries`.
 pub fn render(
     options: Options,
     trigger: Button,
@@ -94,7 +105,7 @@ pub fn render(
         .appearance(false)
         .on_open_change(move |open, window, cx| {
             if *open {
-                // A fresh search each time, typed into at once.
+                // Each opening starts an empty search with the field focused.
                 opened.update(cx, |state, cx| {
                     state.set_query("", window, cx);
                     state.focus(window, cx);
@@ -207,8 +218,8 @@ fn render_row(entry: &Entry, dismiss: &Handler, close_label: &'static str, cx: &
                             .tooltip(close_label)
                             .on_click(move |_, window, cx| {
                                 cx.stop_propagation();
-                                // Closing may ask about unsaved changes, which
-                                // the open popover would cover.
+                                // Closing may ask about unsaved changes, and the open
+                                // popover would cover that prompt.
                                 dismiss(window, cx);
                                 close(window, cx);
                             }),

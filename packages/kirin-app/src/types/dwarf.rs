@@ -1,13 +1,13 @@
-//! Types from debug info: a program's DWARF written as C declarations, for
-//! the Types window's import page. The text goes through the same parser,
-//! preview and undo step as a pasted header, so what is imported is what the
-//! user saw. Record layouts are stated, not recomputed: every member carries
-//! its offset (`/* 0x10 */`) and every record its size (`// 0x48 bytes`).
+//! Writes the DWARF debug info of a program as C declarations.
 //!
-//! Only types with C names are written (C++ templates and the like are not
-//! identifiers); a member of such a type becomes a byte array of its size,
-//! and a pointer to one `void *`. Types of one name are written once, the
-//! first definition winning.
+//! The text feeds the debug-info layer and the import page of the Types window. It goes
+//! through the same parser, preview and undo step as a pasted header, so what is
+//! imported is what the user saw. Record layouts are stated, not recomputed: every
+//! member carries its offset (`/* 0x10 */`) and every record its size (`// 0x48 bytes`).
+//!
+//! Only types with C names are written, so C++ templates and similar names are skipped.
+//! A member of such a type becomes a byte array of its size, and a pointer to such a
+//! type becomes `void *`. Each type name is written once, and the first definition wins.
 use gimli::{AttributeValue, EndianSlice, Reader as _, RunTimeEndian};
 use object::{Object, ObjectSection};
 use std::{
@@ -16,43 +16,49 @@ use std::{
     fmt::Write as _,
 };
 
-/// C declarations of the types an object's debug info defines.
+/// C declarations of the types, functions and globals in the debug info of an object.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Declarations {
+    /// C text defining every written type.
     pub text: String,
-    /// Types written.
+    /// Number of types written to `text`.
     pub count: usize,
-    /// Definitions skipped because an earlier one had the same name.
+    /// Number of definitions skipped because an earlier, different definition had the name.
     pub duplicates: usize,
-    /// Functions with code, as C declarations (`long sum(struct node *list)`)
-    /// using the types in `text`.
+    /// Functions with code, declared in C against the types in `text`.
+    ///
+    /// An example declaration is `long sum(struct node *list)`.
     pub functions: Vec<Entity>,
-    /// Variables at fixed addresses, as C declarations (`struct cfg config`).
+    /// Variables at fixed addresses, declared in C, such as `struct cfg config`.
     pub globals: Vec<Entity>,
-    /// Each compilation unit's source language (`DW_LANG_C99`), once.
+    /// Distinct source languages of the compilation units, such as `DW_LANG_C99`.
     pub languages: Vec<String>,
-    /// A relocatable object: its addresses are section offsets, so entities
-    /// are matched by name.
+    /// If true, the object is relocatable.
+    ///
+    /// Its addresses are section offsets, so entities are matched to the program by name.
     pub relocatable: bool,
-    /// Where the call frame address is relative to the stack pointer at a
-    /// function's entry, for this architecture (the engine's convention);
-    /// `None` where it has none, and locals are not placed.
+    /// Offset of the call frame address from the stack pointer at function entry.
+    ///
+    /// The offset follows the engine convention for the architecture. `None` means the
+    /// architecture has no known offset, and locals are not placed.
     pub cfa: Option<i64>,
 }
 
-/// A function or variable the debug info places.
+/// Function or variable that the debug info places at an address.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entity {
     pub name: String,
     pub address: u64,
+    /// C declaration of the entity.
     pub declaration: String,
-    /// A function's named stack locals: name, frame-base offset
-    /// (`DW_OP_fbreg`) and declaration; direct children only, as the
-    /// engine reads them.
+    /// Named stack locals of a function: name, frame-base offset and declaration.
+    ///
+    /// The offset comes from `DW_OP_fbreg`. Only direct children of the function are
+    /// listed, which matches what the engine reads.
     pub locals: Vec<(String, i64, String)>,
 }
 
-/// Deepest nesting followed while spelling a type.
+// Deepest nesting followed while spelling a type.
 const DEPTH: usize = 32;
 
 type Reader<'a> = gimli::RelocateReader<EndianSlice<'a, RunTimeEndian>, &'a Relocations>;
@@ -78,26 +84,28 @@ pub(super) enum Tag {
     Pointer,
     Array,
     Function,
-    /// const, volatile, restrict, atomic: the type behind it.
+    /// Qualifier such as const, volatile, restrict or atomic, wrapping the type behind it.
     Qualifier,
     Member,
-    /// A C++ base class: a member holding the base's fields.
+    /// C++ base class, written as a member that holds the base fields.
     Inheritance,
-    /// A C++ pointer to member: an offset, or a function pointer and an
-    /// adjustment.
+    /// C++ pointer to member: an offset, or a function pointer and an adjustment.
     MemberPointer,
     Enumerator,
     Parameter,
     Variadic,
     Subrange,
-    /// A function: its code's address, return type and parameters.
+    /// Function with code, holding its address, return type and parameters.
     Subprogram,
-    /// A variable: its address when it has a fixed one.
+    /// Variable, holding its address if it has a fixed address.
     Variable,
     #[default]
     Other,
 }
 
+/// Debug-info entry in the graph that `write` spells as C.
+///
+/// Entries refer to each other by key, which is the `.debug_info` offset for DWARF.
 #[derive(Debug, Default)]
 pub(super) struct Die {
     pub(super) tag: Tag,
@@ -106,38 +114,48 @@ pub(super) struct Die {
     pub(super) ty: Option<usize>,
     pub(super) declaration: bool,
     pub(super) encoding: Option<gimli::DwAte>,
-    /// A member's byte offset; an enumerator's value.
+    /// Byte offset of a member, or the value of an enumerator.
     pub(super) location: Option<i64>,
     pub(super) bit_size: Option<u64>,
-    /// DWARF 4+: from the start of the containing record, in bits.
+    /// Bit offset from the start of the containing record (DWARF 4 and later).
     pub(super) data_bit_offset: Option<u64>,
-    /// A subrange's element count.
+    /// Element count of a subrange.
     pub(super) count: Option<u64>,
-    /// A function type without a prototype takes any arguments.
+    /// If false, a function type without parameters takes any arguments.
     pub(super) prototyped: bool,
-    /// A subprogram's entry, a variable's fixed address.
+    /// Entry address of a subprogram, or the fixed address of a variable.
     pub(super) address: Option<u64>,
-    /// A local's offset from the frame base (`DW_OP_fbreg`).
+    /// Offset of a local from the frame base (`DW_OP_fbreg`).
     pub(super) frame_offset: Option<i64>,
-    /// The declaration this one completes (`DW_AT_specification`) or the
-    /// abstract instance it is a copy of (`DW_AT_abstract_origin`).
+    /// Entry that this entry completes or copies.
+    ///
+    /// This is the declaration it completes (`DW_AT_specification`), or the abstract
+    /// instance it copies (`DW_AT_abstract_origin`).
     pub(super) origin: Option<usize>,
     pub(super) children: Vec<usize>,
 }
 
-/// Writes a graph of debug-info entries (DWARF's, or another format's put
-/// into the same shape) as C: types, then the functions and globals placed.
+/// Writes a graph of debug-info entries as C declarations.
+///
+/// The graph comes from DWARF or from another format translated into the same shape.
+/// Types are written first, then the placed functions and globals.
 pub(super) fn write(dies: &HashMap<usize, Die>, pointer: usize) -> Declarations {
     Writer::new(dies, pointer).write()
 }
 
-/// The types `object` (an ELF, Mach-O or PE file with embedded DWARF)
-/// defines, as C. An object without debug info is an error saying so.
+/// Reads the embedded DWARF of `object` as C declarations.
+///
+/// `object` is an ELF, Mach-O or PE file.
+///
+/// # Errors
+///
+/// Returns an error saying "no debug info" if `object` has no DWARF, or an error if the
+/// file or its DWARF cannot be read.
 pub fn declarations(object: &[u8]) -> Result<Declarations, String> {
     declarations_with(object, None)
 }
 
-/// Sections DWARF reading uses, decompressed, with their relocations.
+// Decompressed DWARF sections, keyed by name, with their relocations.
 type Sections<'a> = HashMap<&'static str, (Cow<'a, [u8]>, Relocations)>;
 
 fn sections<'a>(file: &object::File<'a>) -> Result<Sections<'a>, String> {
@@ -153,8 +171,8 @@ fn sections<'a>(file: &object::File<'a>) -> Result<Sections<'a>, String> {
         gimli::SectionId::DebugRngLists,
         gimli::SectionId::DebugRanges,
     ] {
-        // A separate debug file keeps the program's other sections as
-        // NOBITS; those are never debug info.
+        // A separate debug file keeps the other program sections as NOBITS, which never
+        // hold debug info.
         if let Some(section) = file
             .section_by_name(id.name())
             .filter(|s| s.kind() != object::SectionKind::UninitializedData)
@@ -186,9 +204,15 @@ fn load<'a>(
     .map_err(|e| e.to_string())
 }
 
-/// As [`declarations`], with the supplementary file `sup` its references
-/// into another file read (`.gnu_debugaltlink`, as dwz writes for a
-/// package's debug files).
+/// Reads the DWARF of `object` like [`declarations`], resolving references into `sup`.
+///
+/// `sup` is the supplementary file named by `.gnu_debugaltlink`, which dwz writes for
+/// the debug files of a package.
+///
+/// # Errors
+///
+/// Returns an error if `object` has no DWARF, if a file cannot be read, or if the debug
+/// info refers to a supplementary file that `sup` does not provide.
 pub fn declarations_with(object: &[u8], sup: Option<&[u8]>) -> Result<Declarations, String> {
     let file = object::File::parse(object).map_err(|e| format!("Not an object file: {e}"))?;
     let endian = if file.is_little_endian() {
@@ -221,11 +245,10 @@ pub fn declarations_with(object: &[u8], sup: Option<&[u8]>) -> Result<Declaratio
         dies.read_unit(&dwarf, &unit)
             .map_err(|e| format!("Invalid debug info: {e}"))?;
     }
-    // The supplementary file's units the program's import, and theirs.
+    // Reads the supplementary units that the program imports, and their own imports.
     if let Some(sup) = &sup_dwarf {
         dies.sup = true;
-        // Imports name a unit's entry; units are found by the range they
-        // span.
+        // Imports name an entry inside a unit, so units are found by the range they span.
         let mut headers = Vec::new();
         let mut units = sup.units();
         while let Some(header) = units.next().map_err(|e| e.to_string())? {
@@ -270,16 +293,16 @@ pub fn declarations_with(object: &[u8], sup: Option<&[u8]>) -> Result<Declaratio
 
 #[derive(Default)]
 struct Dies {
-    /// By `.debug_info` offset; the supplementary file's with [`SUP`].
+    // Entries keyed by `.debug_info` offset, with `SUP` set for supplementary entries.
     dies: HashMap<usize, Die>,
     languages: Vec<String>,
-    /// Reading the supplementary file's units.
+    // If true, the units being read come from the supplementary file.
     sup: bool,
-    /// Units of the supplementary file imported, by offset there.
+    // Offsets of imported supplementary units that are still to be read.
     imported: Vec<usize>,
 }
 
-/// Marks an offset in the supplementary file.
+// Bit that marks an offset in the supplementary file.
 const SUP: usize = 1 << (usize::BITS - 1);
 
 impl Dies {
@@ -327,7 +350,7 @@ impl Dies {
         let entry = node.entry();
         let offset = self.global(unit, entry.offset());
         if entry.tag() == gimli::DW_TAG_imported_unit {
-            // A unit of the supplementary file this one includes.
+            // This unit includes a unit of the supplementary file.
             match entry.attr_value(gimli::DW_AT_import) {
                 Some(AttributeValue::DebugInfoRefSup(target)) => self.imported.push(target.0),
                 Some(AttributeValue::DebugInfoRef(target)) if self.sup => {
@@ -404,6 +427,8 @@ impl Dies {
                         die.location = attribute.udata_value().map(|v| v as i64)
                     }
                     gimli::DW_AT_const_value => {
+                        // Signed enumerator values read as unsigned through `udata`, so
+                        // the value follows what the form says.
                         die.location = match value {
                             AttributeValue::Sdata(v) => Some(v),
                             AttributeValue::Udata(v) => Some(v as i64),
@@ -436,8 +461,6 @@ impl Dies {
         if tag == Tag::Subrange && die.count.is_none() {
             die.count = upper.and_then(|upper| u64::try_from(upper - lower + 1).ok());
         }
-        // Enumerators' signed data forms read as unsigned through `udata`;
-        // keep what the form says.
         let mut children = node.children();
         while let Some(child) = children.next()? {
             if let Some(child) = self.read_node(dwarf, unit, child)? {
@@ -445,8 +468,8 @@ impl Dies {
             }
         }
         if tag == Tag::Other {
-            // Types nested in functions, namespaces and the unit stay
-            // reachable through their own entries.
+            // Types nested in functions, namespaces and the unit stay reachable through
+            // their own entries.
             return Ok(None);
         }
         self.dies.insert(offset, die);
@@ -454,8 +477,8 @@ impl Dies {
     }
 }
 
-/// A location that is one fixed address (`DW_OP_addr`, `DW_OP_addrx`),
-/// possibly plus a constant.
+// Reads a location that is a single fixed address (`DW_OP_addr` or `DW_OP_addrx`),
+// optionally plus a constant.
 fn fixed_address(
     dwarf: &gimli::Dwarf<Reader<'_>>,
     unit: &gimli::Unit<Reader<'_>>,
@@ -467,7 +490,7 @@ fn fixed_address(
         gimli::Operation::AddressIndex { index } => dwarf.address(unit, index).ok()?,
         _ => return None,
     };
-    // A merged global (clang's global merging) is an offset into the block.
+    // A global merged by clang global merging is an offset into the merged block.
     match operations.next().ok()? {
         None => Some(address),
         Some(gimli::Operation::PlusConstant { value }) => operations
@@ -480,7 +503,7 @@ fn fixed_address(
     }
 }
 
-/// A location that is one offset from the frame base (`DW_OP_fbreg`).
+// Reads a location that is a single offset from the frame base (`DW_OP_fbreg`).
 fn frame_offset(
     unit: &gimli::Unit<Reader<'_>>,
     expression: gimli::Expression<Reader<'_>>,
@@ -492,7 +515,7 @@ fn frame_offset(
     operations.next().ok()?.is_none().then_some(offset)
 }
 
-/// Builtin names the parser knows; a typedef of one is not written again.
+// Builtin names that the C parser knows. Typedefs with these names are not written.
 const BUILTIN: &[&str] = &[
     "int8_t",
     "int16_t",
@@ -565,9 +588,9 @@ const BUILTIN: &[&str] = &[
 struct Writer<'a> {
     dies: &'a HashMap<usize, Die>,
     pointer: u64,
-    /// The die written for each name, and whether it is done.
+    // Entry chosen to be written for each type name.
     chosen: HashMap<String, usize>,
-    /// Unnamed records and the typedef naming them (`typedef struct { } T;`).
+    // Unnamed records and the typedef name that names them (`typedef struct { } T;`).
     named_by: HashMap<usize, String>,
     done: HashSet<usize>,
     writing: HashSet<usize>,
@@ -602,7 +625,7 @@ impl<'a> Writer<'a> {
         }
     }
     fn write(mut self) -> Declarations {
-        // Candidates in a stable order: by offset, so the first unit wins.
+        // Candidates are visited by offset, so the first unit wins.
         let mut offsets: Vec<usize> = self.dies.keys().copied().collect();
         offsets.sort_unstable();
         for offset in &offsets {
@@ -625,8 +648,8 @@ impl<'a> Writer<'a> {
                 }
             }
         }
-        // Names reserved to the implementation (`__uint8_t`, `_IO_FILE`)
-        // are written only when a type uses them.
+        // Names reserved to the implementation, such as `__uint8_t` or `_IO_FILE`, are
+        // written only when a type uses them.
         let mut chosen: Vec<usize> = self
             .chosen
             .iter()
@@ -648,9 +671,9 @@ impl<'a> Writer<'a> {
         }
     }
 
-    /// The functions with code and the variables at fixed addresses, as C
-    /// declarations; the types they name are written first, even behind a
-    /// pointer, so every declaration parses against the text.
+    // Declares the functions with code and the variables at fixed addresses in C.
+    // The types they name are written first, even behind a pointer, so every
+    // declaration parses against the text.
     fn entities(&mut self, offsets: &[usize]) -> (Vec<Entity>, Vec<Entity>) {
         let mut functions = Vec::new();
         let mut globals = Vec::new();
@@ -689,8 +712,8 @@ impl<'a> Writer<'a> {
                 });
                 continue;
             }
-            // The parameters as the most complete entry lists them: an
-            // abstract instance has them all, an optimized copy may not.
+            // Takes the parameters from the most complete entry. An abstract instance
+            // lists them all, but an optimized copy may not.
             let source = chain
                 .iter()
                 .rev()
@@ -723,7 +746,7 @@ impl<'a> Writer<'a> {
                     _ => {}
                 }
             }
-            // Without a prototype and parameters, the arguments are unknown.
+            // Without a prototype or parameters, the arguments are unknown.
             if !prototyped && params.is_empty() {
                 continue;
             }
@@ -752,8 +775,8 @@ impl<'a> Writer<'a> {
                 .iter()
                 .map(|c| &self.dies[c])
                 .filter_map(|c| {
-                    // A parameter's home on the stack is a local the engine
-                    // names after it (`count_1`), as its own pass does.
+                    // The engine names the stack home of a parameter after it with a
+                    // `_1` suffix (`count_1`), matching its own debug-info pass.
                     let name = match c.tag {
                         Tag::Variable => c.name.clone()?,
                         Tag::Parameter => format!("{}_1", c.name.as_ref()?),
@@ -779,7 +802,7 @@ impl<'a> Writer<'a> {
         (functions, globals)
     }
 
-    /// `offset` and the entries it completes or copies, nearest first.
+    // Returns `offset` and the entries it completes or copies, nearest first.
     fn origins(&self, offset: usize) -> Vec<usize> {
         let mut chain = vec![offset];
         while chain.len() < 8 {
@@ -793,7 +816,7 @@ impl<'a> Writer<'a> {
         chain
     }
 
-    /// Writes every named type `ty` reaches, behind pointers too.
+    // Writes every named type that `ty` reaches, including those behind pointers.
     fn require(&mut self, ty: usize, depth: usize) {
         if depth > DEPTH {
             return;
@@ -831,8 +854,8 @@ impl<'a> Writer<'a> {
         }
     }
 
-    /// The name `offset` is written under, if it is a named type definition
-    /// with a C name.
+    // Returns the name that `offset` is written under, if it is a type definition with
+    // a C name.
     fn writable_name(&self, offset: usize) -> Option<String> {
         let die = &self.dies[&offset];
         let name = match die.tag {
@@ -841,8 +864,8 @@ impl<'a> Writer<'a> {
             }
             Tag::Typedef => {
                 let name = die.name.clone()?;
-                // `typedef struct node node;` and `typedef struct { } T;`:
-                // the record holds the name (one namespace in Kirin).
+                // For `typedef struct node node;` and `typedef struct { } T;` the record
+                // holds the name, because Kirin has a single type namespace.
                 if let Some(target) = die.ty.and_then(|t| self.dies.get(&t))
                     && matches!(target.tag, Tag::Struct | Tag::Union | Tag::Enum)
                     && (target.name.is_none() || target.name.as_deref() == Some(&name))
@@ -855,8 +878,8 @@ impl<'a> Writer<'a> {
         };
         kirin_core::types::identifier(&name).then_some(name)
     }
-    /// The name a record is known by: its own, or the typedef naming it
-    /// when it has none (`typedef struct { } T;`).
+    // Returns the name of a record: its own name, or the typedef that names an unnamed
+    // record (`typedef struct { } T;`).
     fn record_name(&self, offset: usize) -> Option<String> {
         let die = &self.dies[&offset];
         if let Some(name) = &die.name {
@@ -865,8 +888,8 @@ impl<'a> Writer<'a> {
         let name = self.named_by.get(&offset)?;
         kirin_core::types::identifier(name).then(|| name.clone())
     }
-    /// Two definitions of one name with the same layout (one header seen by
-    /// several units) are not conflicts.
+    // Returns true if two definitions share a layout, as when several units include the
+    // same header. Such definitions are not counted as duplicates.
     fn same(&self, a: usize, b: usize) -> bool {
         let (a, b) = (&self.dies[&a], &self.dies[&b]);
         a.tag == b.tag
@@ -883,7 +906,7 @@ impl<'a> Writer<'a> {
             return;
         }
         let die = &self.dies[&offset];
-        // What it uses by name comes first.
+        // Types used by name are written first.
         let mut uses = Vec::new();
         match die.tag {
             Tag::Typedef => uses.extend(die.ty),
@@ -918,7 +941,7 @@ impl<'a> Writer<'a> {
         self.text.push_str(&text);
         self.count += 1;
     }
-    /// Writes the named types `ty` reaches, so its spelling can use them.
+    // Writes the named types that `ty` reaches, so its spelling can use them.
     fn prepare(&mut self, ty: usize, depth: usize) {
         if depth > DEPTH {
             return;
@@ -927,8 +950,8 @@ impl<'a> Writer<'a> {
             return;
         };
         match die.tag {
-            // Behind a pointer a record is named by its tag, and a typedef
-            // not written yet by what it stands for: nothing need come first.
+            // Behind a pointer, a record is named by its tag and an unwritten typedef by
+            // the type it stands for, so nothing needs to be written first.
             Tag::Pointer => {}
             Tag::Array | Tag::Qualifier => {
                 if let Some(next) = die.ty {
@@ -950,13 +973,13 @@ impl<'a> Writer<'a> {
                 } else if die.tag == Tag::Typedef
                     && !die.name.as_deref().is_some_and(|n| BUILTIN.contains(&n))
                 {
-                    // One naming a record: the record holds the name.
+                    // A typedef naming a record: the record holds the name.
                     if let Some(target) = die.ty {
                         self.prepare(target, depth + 1);
                     }
                 } else if die.name.is_none() && die.tag != Tag::Typedef {
-                    // Anonymous records are written inline; their members'
-                    // types come first.
+                    // Anonymous records are written inline, so the types of their members
+                    // come first.
                     let uses: Vec<usize> = die
                         .children
                         .iter()
@@ -994,8 +1017,7 @@ impl<'a> Writer<'a> {
             if !matches!(member.tag, Tag::Member | Tag::Inheritance) {
                 continue;
             }
-            // A member whose type the debug info does not give leaves its
-            // bytes undefined.
+            // A member without a type in the debug info leaves its bytes undefined.
             if member.ty.is_none_or(|t| !self.dies.contains_key(&t)) {
                 continue;
             }
@@ -1105,7 +1127,7 @@ impl<'a> Writer<'a> {
         }
     }
 
-    /// `ty` declaring `inner` (a name, or a declarator built around it).
+    // Spells `ty` declaring `inner`, which is a name or a declarator built around one.
     fn declare(&self, ty: Option<usize>, inner: &str, depth: usize) -> String {
         let join = |base: &str, inner: &str| {
             if inner.is_empty() {
@@ -1193,8 +1215,8 @@ impl<'a> Writer<'a> {
                     _ => "enum",
                 };
                 match self.record_name(ty) {
-                    // A record's tag may come before its definition; an
-                    // enumeration is named only when it is written.
+                    // A record tag may appear before its definition, but an enumeration is
+                    // named only when it is written.
                     Some(name)
                         if self.chosen.contains_key(&name)
                             || die.declaration
@@ -1229,8 +1251,8 @@ impl<'a> Writer<'a> {
             _ => join("void", inner),
         }
     }
-    /// Whether a pointer's target can be spelled (named records always can,
-    /// as a tag; unnamed C++ things cannot).
+    // Returns true if a pointer target can be spelled. Named records always can, as a
+    // tag, but unnamed C++ entities cannot.
     fn spellable(&self, die: &Die, ty: usize, depth: usize) -> bool {
         if depth > DEPTH {
             return false;
@@ -1263,8 +1285,8 @@ impl<'a> Writer<'a> {
             _ => true,
         }
     }
-    /// Itanium ABI: a data member pointer is an offset, a member function
-    /// pointer a function pointer and an adjustment.
+    // Returns the Itanium ABI size of a member pointer. A data member pointer is an
+    // offset, and a member function pointer is a function pointer and an adjustment.
     fn member_pointer(&self, die: &Die) -> u64 {
         let function = die
             .ty
@@ -1276,7 +1298,7 @@ impl<'a> Writer<'a> {
             self.pointer
         }
     }
-    /// A type that cannot be written, as bytes of its size.
+    // Spells a type that cannot be written in C as a byte array of its size.
     fn bytes(&self, ty: usize, inner: &str) -> String {
         match self.size_of(ty, 0) {
             Some(size) if size > 0 => format!("u8 {inner}[{size}]"),
@@ -1285,7 +1307,7 @@ impl<'a> Writer<'a> {
     }
 }
 
-/// A C name reserved to the implementation: `__x` or `_X`.
+// Returns true if `name` is reserved to the implementation: `__x` or `_X`.
 fn reserved(name: &str) -> bool {
     let mut chars = name.chars();
     chars.next() == Some('_')
@@ -1294,8 +1316,8 @@ fn reserved(name: &str) -> bool {
             .is_some_and(|c| c == '_' || c.is_ascii_uppercase())
 }
 
-/// A base type in Kirin's short names, which say the size outright; `None`
-/// for one only bytes can hold.
+// Spells a base type with the Kirin short names, which state the size.
+// Returns `None` for a base type that only a byte array can hold.
 fn base(die: &Die) -> Option<String> {
     let size = die.size.unwrap_or(4);
     Some(match die.encoding {
@@ -1316,13 +1338,18 @@ fn base(die: &Die) -> Option<String> {
             | gimli::DW_ATE_boolean
             | gimli::DW_ATE_UTF,
         ) if matches!(size, 1 | 2 | 4 | 8) => format!("u{}", size * 8),
-        // long double, __int128, complex: their bytes.
+        // long double, __int128 and complex types are held as bytes.
         _ => return None,
     })
 }
 
-/// The types of the program read from `path` (the member `member` of an
-/// archive there), as C. Reads the file; belongs on a worker.
+/// Reads the embedded DWARF of the program at `path` as C declarations.
+///
+/// `member` selects an archive member. Reads the file, so call it on a worker.
+///
+/// # Errors
+///
+/// Returns an error if the file or member cannot be read, or if it has no readable DWARF.
 pub fn from_source(path: &std::path::Path, member: Option<&str>) -> Result<Declarations, String> {
     let source = kirin_analysis::source::open(path, &kirin_analysis::Cancellation::default())
         .map_err(|e| e.to_string())?;

@@ -1,4 +1,4 @@
-//! Working-copy cleanup without filesystem operations on the GUI thread.
+//! Discards project working copies off the GUI thread and delays quitting until they finish.
 use gpui_kit::*;
 use kirin_app::knowledge::Knowledge;
 use std::sync::Arc;
@@ -10,10 +10,12 @@ struct Cleanup {
 }
 impl Global for Cleanup {}
 
+/// Installs the cleanup state used to delay quitting.
 pub fn init(cx: &mut App) {
     cx.set_global(Cleanup::default());
 }
 
+/// Deletes the working copy of `document` on a background thread.
 pub fn discard(document: Arc<Knowledge>, cx: &mut App) {
     let task = cx.background_executor().spawn(async move {
         kirin_app::project::discard(&document);
@@ -23,11 +25,18 @@ pub fn discard(document: Arc<Knowledge>, cx: &mut App) {
     state.pending.push(task);
 }
 
+/// Returns `true` if the application has started quitting.
 pub fn quitting(cx: &App) -> bool {
     cx.has_global::<Cleanup>() && cx.global::<Cleanup>().quitting
 }
 
-/// Prevent duplicate Quit flows and further knowledge edits while closing.
+/// Marks the application as quitting.
+///
+/// Prevents duplicate Quit flows and further knowledge edits while closing.
+///
+/// # Returns
+///
+/// Returns `false` if a Quit flow is already in progress.
 pub fn begin_quit(cx: &mut App) -> bool {
     let state = cx.global_mut::<Cleanup>();
     if state.quitting {
@@ -37,8 +46,10 @@ pub fn begin_quit(cx: &mut App) -> bool {
     true
 }
 
-/// GPUI's shutdown timeout is too short for deleting large working copies.
-/// Await cleanup while the normal event loop still runs, then request shutdown.
+/// Quits the application once every pending working-copy cleanup has finished.
+///
+/// The GPUI shutdown timeout is too short for deleting large working copies, so cleanup is
+/// awaited while the normal event loop still runs.
 pub fn quit_when_idle(cx: &mut App) {
     cx.spawn(async move |cx| {
         loop {

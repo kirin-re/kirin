@@ -1,4 +1,4 @@
-//! The Import C page: paste or open a header, preview what it defines.
+//! Provides the Import C page, where a header is pasted or opened and its types previewed.
 use super::*;
 
 impl TypesWindow {
@@ -82,8 +82,8 @@ impl TypesWindow {
         })
         .detach();
     }
-    /// The program's own file, and its archive member, when it is one that
-    /// can carry debug info (not a raw image).
+    // Returns the program's own file and its archive member, if the program can carry debug
+    // information. Raw images cannot.
     fn debug_source(&self, cx: &App) -> Option<(std::path::PathBuf, Option<String>)> {
         let program = &self.context.program;
         if program.raw_image.is_some() {
@@ -99,13 +99,13 @@ impl TypesWindow {
         let member = program.member.as_ref().map(|m| m.selector.clone());
         Some((path, member))
     }
-    /// Fills the page with the types the program's debug info defines.
+    // Fills the page with the types that the debug information of the program defines.
     fn open_debug_info(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((path, member)) = self.debug_source(cx) else {
             return;
         };
         let read = cx.background_executor().spawn(async move {
-            // DWARF, else a PE's PDB.
+            // Reads DWARF, or otherwise the PDB of a PE image.
             kirin_app::types::debug::declarations(&path, member.as_deref()).map(|(found, _)| found)
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -158,7 +158,8 @@ impl TypesWindow {
             .collect();
         self.import = None;
         self.view = View::Layout;
-        // The import editor held focus; keep Escape and the shortcuts working.
+        // The import editor held focus, so refocus the window to keep Escape and the
+        // shortcuts working.
         window.focus(&self.focus, cx);
         self.save(label, edits, first, window, cx);
     }
@@ -303,7 +304,7 @@ impl TypesWindow {
     }
 }
 
-/// Up to five names, then how many more.
+// Lists up to five names, then how many more there are.
 fn preview_list(names: &[&str]) -> String {
     match names.len() {
         0..=5 => names.join(", "),

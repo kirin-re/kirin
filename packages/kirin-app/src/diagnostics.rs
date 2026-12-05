@@ -1,11 +1,12 @@
-//! Logging and crash reports.
+//! Sets up logging and writes crash reports.
 //!
-//! Kirin logs through the `log` crate (GPUI does too), with `flexi_logger`,
-//! to `$XDG_STATE_HOME/kirin/logs/kirin.log`, one line an event. A panic
-//! writes a crash report to `$XDG_STATE_HOME/kirin/logs/crashes/`: what
-//! failed and where, a backtrace, the versions and this process's latest log
-//! lines. The next launch shows reports not yet seen ([`unseen_crashes`]).
-//! Nothing leaves the machine.
+//! Kirin and GPUI log through the `log` crate. `flexi_logger` writes one line per event
+//! to `$XDG_STATE_HOME/kirin/logs/kirin.log`.
+//!
+//! A panic writes a crash report to `$XDG_STATE_HOME/kirin/logs/crashes/`. The report
+//! holds the panic message and location, a backtrace, the versions and the latest log
+//! lines of the crashing process. The next launch shows reports that the user has not
+//! seen yet, through [`unseen_crashes`]. Nothing leaves the machine.
 use std::{
     path::{Path, PathBuf},
     sync::OnceLock,
@@ -17,32 +18,34 @@ use flexi_logger::{
     Naming,
 };
 
-/// The log is started afresh past this, the old one kept beside it.
+/// Log size in bytes past which a new log is started, with the old log kept beside it.
 const LOG_LIMIT: u64 = 4 << 20;
-/// This process's latest log lines in a crash report.
+
+/// Number of the latest log lines of the crashing process included in a crash report.
 const RECENT: usize = 300;
-/// Crash reports kept; older ones are removed.
+
+/// Number of crash reports kept, after which older reports are removed.
 const REPORTS_KEPT: usize = 20;
 
 fn state_directory() -> Option<PathBuf> {
     kirin_analysis::paths::state()
 }
 
-/// Where the log is written.
+/// Returns the folder that holds the log, or `None` if there is no state folder.
 pub fn logs_directory() -> Option<PathBuf> {
     state_directory().map(|dir| dir.join("logs"))
 }
 
-/// Where crash reports are written.
+/// Returns the folder that holds crash reports, or `None` if there is no state folder.
 pub fn crashes_directory() -> Option<PathBuf> {
     logs_directory().map(|dir| dir.join("crashes"))
 }
 
-/// Kept for the process's lifetime: dropping it stops logging.
+// Kept for the lifetime of the process, because dropping the handle stops logging.
 static LOGGER: OnceLock<LoggerHandle> = OnceLock::new();
 
-/// Kirin's own crates log their information; others (GPUI, its toolkit)
-/// only warnings and errors.
+// Logs information from Kirin crates, and only warnings and errors from other crates
+// such as GPUI and GPUI Kit.
 fn specification() -> LogSpecification {
     LogSpecification::builder()
         .default(log::LevelFilter::Warn)
@@ -50,7 +53,7 @@ fn specification() -> LogSpecification {
         .build()
 }
 
-/// `2026-11-29 17:42:01.123Z WARN  [4242] kirin::engine: message`.
+// Formats a file log line: `2026-11-29 17:42:01.123Z WARN  [4242] kirin::engine: message`.
 fn line(
     out: &mut dyn std::io::Write,
     now: &mut DeferredNow,
@@ -92,8 +95,10 @@ fn write_line(
     )
 }
 
-/// Starts logging and installs the crash-report hook. `echo` also prints
-/// each line to standard error. Call once, first thing.
+/// Starts logging and installs the panic hook that writes crash reports.
+///
+/// If `echo` is true, each log line is also printed to standard error. Call this once,
+/// before anything else in the process.
 pub fn init(echo: bool) {
     let logger = Logger::with(specification()).format(line);
     let logger = match logs_directory() {
@@ -149,7 +154,7 @@ pub fn init(echo: bool) {
     );
 }
 
-/// The operating system, as a person would name it.
+// Returns a human-readable name of the operating system and kernel version.
 fn system() -> String {
     let pretty = std::fs::read_to_string("/etc/os-release")
         .ok()
@@ -215,7 +220,7 @@ fn write_report(info: &std::panic::PanicHookInfo) -> Option<PathBuf> {
     Some(path)
 }
 
-/// Keeps the newest reports.
+// Removes all but the newest `REPORTS_KEPT` reports and their seen markers.
 fn prune(dir: &Path) {
     let mut reports = reports_in(dir);
     if reports.len() <= REPORTS_KEPT {
@@ -228,17 +233,18 @@ fn prune(dir: &Path) {
     }
 }
 
-/// A crash report on disk.
+/// Crash report file on disk.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CrashReport {
     pub path: PathBuf,
+    /// Modification time of the report file.
     pub time: SystemTime,
-    /// The panic message: the line after the header.
+    /// First line of the panic message, which follows the report header.
     pub message: String,
 }
 
 impl CrashReport {
-    /// The whole report.
+    /// Returns the full text of the report, or an empty string if it cannot be read.
     pub fn text(&self) -> String {
         std::fs::read_to_string(&self.path).unwrap_or_default()
     }
@@ -264,7 +270,8 @@ fn reports_in(dir: &Path) -> Vec<CrashReport> {
         .filter_map(|path| {
             let time = std::fs::metadata(&path).and_then(|m| m.modified()).ok()?;
             let text = std::fs::read_to_string(&path).ok()?;
-            // The message follows the first blank line after the header.
+            // The message is the third blank-line-separated block, after the title and
+            // the header fields.
             let message = text
                 .split("\n\n")
                 .nth(2)
@@ -282,7 +289,7 @@ fn reports_in(dir: &Path) -> Vec<CrashReport> {
         .collect()
 }
 
-/// Crash reports the user has not been shown, newest first.
+/// Returns the crash reports that the user has not seen yet, newest first.
 pub fn unseen_crashes() -> Vec<CrashReport> {
     let Some(dir) = crashes_directory() else {
         return Vec::new();
@@ -300,7 +307,8 @@ pub fn mark_seen(report: &CrashReport) {
     let _ = std::fs::write(seen_marker(&report.path), b"");
 }
 
-/// This process's latest lines in the log, which other processes share.
+// Returns the latest log lines of this process. Other Kirin processes write to the same
+// log, so lines are filtered by process ID.
 fn recent_lines() -> Vec<String> {
     let Some(text) = logs_directory().and_then(|dir| std::fs::read(dir.join("kirin.log")).ok())
     else {
@@ -319,7 +327,7 @@ fn utc(time: chrono::DateTime<chrono::Utc>) -> String {
     time.format("%Y-%m-%d %H:%M:%S%.3fZ").to_string()
 }
 
-/// `time` as UTC, `2026-11-29 17:42:01.123Z`.
+/// Formats `time` in UTC, such as `2026-11-29 17:42:01.123Z`.
 pub fn timestamp(time: SystemTime) -> String {
     utc(time.into())
 }

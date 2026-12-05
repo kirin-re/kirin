@@ -1,3 +1,5 @@
+//! Command palette: the command list, search results and navigation that act on the
+//! focused window.
 use super::*;
 use gpui_kit::component::{
     ActiveTheme, Icon, IndexPath, Sizable,
@@ -10,7 +12,7 @@ use kirin_app::navigation::Binding;
 
 pub(super) struct Palette {
     state: Entity<CommandState>,
-    /// The window showing it: the main window, or a detached one of its.
+    /// Window that shows the palette: the main window or one of its detached windows.
     window: AnyWindowHandle,
     find: bool,
     source: Option<u64>,
@@ -30,9 +32,9 @@ struct SearchKey {
 #[derive(Clone)]
 enum Destination {
     Command(String),
-    /// A search result: valid only for the query that produced it.
+    /// Search result, valid only for the query that produced it.
     Address(kirin_core::Location),
-    /// A Go to expression, resolved while typing; it needs no search.
+    /// Go to expression resolved while typing, without a search.
     Jump(kirin_core::Location),
 }
 fn navigation_jump(id: &str) -> Option<kirin_app::program_view::Jump> {
@@ -129,10 +131,11 @@ impl Workspace {
                 .collect(),
         }
     }
-    /// Which commands the window listens for (`command_actions::listen`):
-    /// on macOS only those that can run now, so the system menus grey out
-    /// the rest; elsewhere all of them, so a key whose command cannot run
-    /// says why.
+    /// Returns a filter for the commands the window listens for in `command_actions::listen`.
+    ///
+    /// On macOS, the filter accepts only commands that can run now, so the system menus grey
+    /// out the rest. On other platforms it accepts every command, so a key whose command
+    /// cannot run can explain why.
     pub(super) fn listens(&self, cx: &App) -> impl Fn(&str) -> bool + 'static {
         let available: Option<std::collections::HashSet<&'static str>> =
             super::menus::NATIVE.then(|| {
@@ -150,7 +153,7 @@ impl Workspace {
                 .is_none_or(|available| available.contains(id))
         }
     }
-    /// Whether the active program view shows a graph.
+    /// Returns `true` if the active program view shows a graph.
     fn graph_shown(&self, cx: &App) -> bool {
         let hub = panel_hub::hub(cx).read(cx);
         hub.sources
@@ -163,9 +166,10 @@ impl Workspace {
                     == kirin_app::navigation::Presentation::Graph
             })
     }
-    /// Whether `id` can apply to the active program at all; menus and the
-    /// palette leave out those that cannot (rather than disabling them), as
-    /// choosing ARM or Thumb on an x86 program.
+    /// Returns `true` if command `id` can apply to the active program at all.
+    ///
+    /// Menus and the palette leave out commands that cannot apply instead of disabling them.
+    /// For example, choosing ARM or Thumb never applies to an x86 program.
     pub(super) fn command_applies(&self, id: &str, cx: &App) -> bool {
         if matches!(id, "kirin.disassemble-arm" | "kirin.disassemble-thumb") {
             let hub = panel_hub::hub(cx).read(cx);
@@ -302,8 +306,8 @@ impl Workspace {
                 {
                     Some("Open a program first")
                 }
-                // The welcome screen stands in for the dock: there is no
-                // layout to change until a program is open.
+                // The welcome screen replaces the dock, so there is no layout to change until
+                // a program is open.
                 "layout" | "movable-panel" | "previous-layout" if !self.has_views(cx) => {
                     Some("Open a program first")
                 }
@@ -388,8 +392,8 @@ impl Workspace {
             super::detached::close(window, cx);
             return;
         }
-        // From a detached window: commands that arrange this window's own
-        // dock or open its forms run in this window.
+        // Commands from a detached window that arrange its own dock or open its forms run in
+        // that window instead of the main window.
         if super::workspaces::own_id(window) != self.window_id
             && matches!(
                 id,
@@ -681,8 +685,8 @@ impl Workspace {
             }
             "kirin.restore-layout" => self.restore_previous_layout(window, cx),
             "kirin.show-decompiler" => {
-                // Show and focus a decompiler this window has; it follows
-                // the program view, so it shows the cursor's function.
+                // Shows and focuses an existing decompiler. It follows the program view, so it
+                // already shows the function at the cursor.
                 let found = {
                     let dock = self.dock.read(cx);
                     [
@@ -723,8 +727,8 @@ impl Workspace {
                     .map(Binding::FollowView)
                     .unwrap_or(Binding::FollowActive);
                 let panel = cx.new(|cx| decompiler::DecompilerPanel::new(binding, window, cx));
-                // The decompiler's home is the right sidebar, as in the
-                // default layout; Move panel… puts it anywhere else.
+                // The decompiler opens in the right sidebar, matching the default layout.
+                // Move panel… can put it anywhere else.
                 self.open_in_sidebar(panel_handle(panel), DockPlacement::Right, window, cx);
             }
             "kirin.inventory" | "kirin.context" => {
@@ -878,8 +882,9 @@ impl Workspace {
             search_task: None,
         });
     }
-    /// The palette `window` shows, if any: a detached window redraws as
-    /// it changes.
+    /// Returns the palette state shown in `window`, if any.
+    ///
+    /// A detached window observes it to redraw when the palette changes.
     pub(super) fn palette_in(&self, window: &Window) -> Option<Entity<CommandState>> {
         self.palette
             .as_ref()
@@ -985,11 +990,11 @@ impl Workspace {
                 let jump = jump.ok().flatten();
                 let mut items = Vec::new();
                 let mut rows = Vec::new();
-                // An address with 0x, an offset or an exact symbol is what the
-                // user means: first. A bare hex number may be the start of a
-                // name, so it follows the search results.
+                // An address with 0x, an offset or an exact symbol is what the user means, so it
+                // comes first. A bare hex number may be the start of a name, so it follows the
+                // search results.
                 let jump_first = jump.as_ref().is_some_and(|(_, first)| *first);
-                // An exact name the search also found shows as that result.
+                // An exact name that the search also found is shown as the search result.
                 let shown = jump.as_ref().map(|(jump, _)| {
                     palette
                         .results
@@ -1011,8 +1016,8 @@ impl Workspace {
                     push_jump(&mut items, &mut rows);
                 }
                 if let Some(results) = &palette.results {
-                    // Search reads an address only as plain hex; the
-                    // resolver understands offsets, so it decides.
+                    // Search reads an address only as plain hex. The Go to resolver also
+                    // understands offsets, so its result takes precedence over the diagnostic.
                     if let Some(diagnostic) = &results.diagnostic {
                         if jump.is_none() && notice.is_none() {
                             notice = Some((alerts::Tone::Warning, diagnostic.clone()));
@@ -1179,8 +1184,8 @@ impl Workspace {
                     return;
                 };
                 let _ = weak.update(cx, |this, cx| {
-                    // Search results must belong to the current query; a jump
-                    // was resolved from it directly.
+                    // Search results must belong to the current query. A jump was resolved
+                    // from the query directly, so it needs no results.
                     let jump = matches!(destination, Destination::Jump(_));
                     if find
                         && !this.palette.as_ref().is_some_and(|palette| {
@@ -1252,8 +1257,10 @@ impl Workspace {
     }
 }
 
-/// A command row: label and description on one line, then why it is
-/// unavailable or its shortcut.
+/// Creates a palette row for a command.
+///
+/// The row shows the label, then the reason the command is unavailable or its description,
+/// then its shortcut when it is available.
 fn command_item(
     label: String,
     description: String,
@@ -1306,16 +1313,20 @@ fn command_item(
         })
 }
 
-/// A shortcut in keystroke syntax (`ctrl-shift-p`) as one keystroke.
+/// Parses a shortcut in keystroke syntax (`ctrl-shift-p`) as a single keystroke.
 fn keystroke(shortcut: &str, cx: &App) -> Option<Keystroke> {
     crate::keybindings::keystroke(shortcut, cx)
 }
 
-/// A find result: kind icon, name in listing colours, detail, address.
-/// The Go to expression in `query` (an address, symbol, `name+10` or `+20`
-/// from the cursor, `0x50+0x10`) as a result, and whether it should lead the
-/// list. An error is returned only for a query that can only be an address
-/// expression: a leading offset, or `0x` with an offset.
+/// Resolves the Go to expression in `query` as a palette result.
+///
+/// The expression can be an address, a symbol, `name+10`, `+20` from the cursor, or
+/// `0x50+0x10`. The flag is true when the result should lead the list.
+///
+/// # Errors
+///
+/// Returns the resolver error only for a query that can only be an address expression: a
+/// leading offset, or `0x` with an offset. Other unresolved queries return `Ok(None)`.
 fn go_to(
     context: &kirin_app::context::ProgramContext,
     query: &str,
@@ -1360,6 +1371,8 @@ fn go_to(
         !bare_hex,
     )))
 }
+
+/// Creates a palette row for a find result: kind icon, name in listing colors, detail, address.
 fn find_item(result: &kirin_app::search::Match) -> CommandItem {
     use kirin_app::search::MatchKind;
     let label = result.label.clone();

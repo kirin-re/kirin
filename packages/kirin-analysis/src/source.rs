@@ -1,10 +1,13 @@
-//! Source files: read or mapped once, hashed once, re-verified with a `stat`.
+//! Opens input files, identifies them by content hash and re-verifies them cheaply.
 //!
-//! Large inputs are memory-mapped, so their bytes are paged in on demand and
-//! shared by every memory block without copies. Small inputs are read into memory,
-//! which is also immune to the file changing underneath. A mapped file that is
-//! truncated in place while open is outside what a mapping can defend against;
-//! replacing the file (the usual way tools write output) leaves the mapping intact.
+//! Each file is read or mapped once and hashed once. Later checks compare file metadata
+//! instead of hashing again.
+//!
+//! Large inputs are memory-mapped, so their bytes are paged in on demand and shared by
+//! every memory block without copies. Small inputs are read into memory, which also makes
+//! them immune to later changes to the file. A mapping cannot defend against a file that is
+//! truncated in place while open. Replacing the file, which is how most tools write output,
+//! leaves the mapping intact.
 use crate::{Cancellation, Error, Result};
 use kirin_core::bytes::Bytes;
 use sha2::{Digest, Sha256};
@@ -15,12 +18,15 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-/// Files at least this large are mapped rather than read.
+/// Size in bytes from which files are mapped instead of read.
 const MAP_THRESHOLD: u64 = 64 << 20;
-/// Hash in pieces so cancellation stays responsive on multi-GiB inputs.
+
+/// Size in bytes of each hashed piece, which keeps cancellation responsive on large inputs.
 const HASH_CHUNK: usize = 16 << 20;
 
-/// Cheap evidence that a file is unchanged: any write or replacement alters it.
+/// File metadata that changes on any write to the file or replacement of it.
+///
+/// Comparing stamps is a cheap check that a file is unchanged since it was hashed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Stamp {
     length: u64,
@@ -50,10 +56,11 @@ impl Stamp {
     }
 }
 
-/// An opened source: its bytes, the stamp they were read under, and their hash.
+/// Opened input file with the stamp it was read under and its content hash.
 pub struct Source {
     pub bytes: Bytes,
     pub(crate) stamp: Stamp,
+    /// Content hash in the form `sha256:<hex>`.
     pub identity: String,
 }
 
@@ -76,12 +83,15 @@ fn recall(path: &Path, stamp: Stamp) -> Option<String> {
         .map(|(_, identity)| identity.clone())
 }
 
-/// Where the bytes of each known content identity can be read. Identities
-/// are content hashes, so any path that still verifies is right, whichever
+/// Paths where the bytes of each known content identity can be read.
+///
+/// Identities are content hashes, so any path that still verifies is correct, whichever
 /// project registered it. Projects register every file they embed.
 static LOCATIONS: Mutex<Option<HashMap<String, PathBuf>>> = Mutex::new(None);
 
-/// Records that `path` holds the bytes of `identity` (checked when read).
+/// Records that `path` holds the bytes of `identity`.
+///
+/// The claim is not checked here. Readers verify the hash when they open the file.
 pub fn register(identity: &str, path: &Path) {
     LOCATIONS
         .lock()
@@ -89,11 +99,18 @@ pub fn register(identity: &str, path: &Path) {
         .get_or_insert_with(HashMap::new)
         .insert(identity.to_owned(), path.to_path_buf());
 }
-/// Where the bytes of `identity` were registered, if anywhere.
+
+/// Returns the path registered for `identity`, if any.
 pub fn location(identity: &str) -> Option<PathBuf> {
     LOCATIONS.lock().unwrap().as_ref()?.get(identity).cloned()
 }
-/// The registered file holding `identity`, verified to still hold it.
+
+/// Opens the file registered for `identity` and verifies that it still has that hash.
+///
+/// # Errors
+///
+/// Returns `Error::Engine` if no file is registered for `identity`, or if the registered
+/// file no longer has that content hash.
 pub fn by_identity(identity: &str, cancel: &Cancellation) -> Result<Source> {
     let path = location(identity).ok_or_else(|| {
         Error::Engine(format!(
@@ -103,7 +120,8 @@ pub fn by_identity(identity: &str, cancel: &Cancellation) -> Result<Source> {
     })?;
     verified(&path, identity, cancel)
 }
-/// The length of the registered file holding `identity`, if it is there.
+
+/// Returns the length of the file registered for `identity`, if it exists.
 pub fn registered_length(identity: &str) -> Option<u64> {
     std::fs::metadata(location(identity)?).ok().map(|m| m.len())
 }
@@ -112,9 +130,10 @@ fn short(identity: &str) -> &str {
     &hash[..hash.len().min(12)]
 }
 
-/// The bytes of `path`, memory-mapped when large, without hashing them:
-/// for reading files that are checked another way (a debug file by its
-/// build ID).
+/// Reads `path` without hashing it, memory-mapping it when large.
+///
+/// Use this for files that are checked another way, such as a debug file matched by its
+/// build ID.
 pub fn read(path: &Path) -> Result<Bytes> {
     load(path).map(|(bytes, _)| bytes)
 }
@@ -135,6 +154,15 @@ pub(crate) fn load(path: &Path) -> Result<(Bytes, Stamp)> {
     };
     Ok((bytes, stamp))
 }
+
+/// Opens `path` and computes its content hash.
+///
+/// The hash is cached per path and reused while the file stamp matches.
+///
+/// # Errors
+///
+/// Returns `Error::Cancelled` if `cancel` fires while hashing, and `Error::Engine` if the
+/// file changes while it is read.
 pub fn open(path: &Path, cancel: &Cancellation) -> Result<Source> {
     let (bytes, stamp) = load(path)?;
     if let Some(identity) = recall(path, stamp)
@@ -166,21 +194,34 @@ pub fn open(path: &Path, cancel: &Cancellation) -> Result<Source> {
         identity,
     })
 }
-/// The file's content hash, without rereading a file already hashed unchanged.
+
+/// Returns the content hash of `path`.
+///
+/// A file that was already hashed and has not changed since is not read again.
 pub fn identity(path: &Path, cancel: &Cancellation) -> Result<String> {
     if let Some(identity) = recall(path, Stamp::read(path)?) {
         return Ok(identity);
     }
     Ok(open(path, cancel)?.identity)
 }
-/// Fails unless the file still has the expected content hash.
+
+/// Checks that `path` still has the content hash `expected`.
+///
+/// # Errors
+///
+/// Returns `Error::Engine` if the hash differs.
 pub fn verify(path: &Path, expected: &str, cancel: &Cancellation) -> Result<()> {
     if identity(path, cancel)? != expected {
         return Err(changed());
     }
     Ok(())
 }
-/// Opens the file, failing unless it has the expected content hash.
+
+/// Opens `path` and checks that it has the content hash `expected`.
+///
+/// # Errors
+///
+/// Returns `Error::Engine` if the hash differs.
 pub fn verified(path: &Path, expected: &str, cancel: &Cancellation) -> Result<Source> {
     let source = open(path, cancel)?;
     if source.identity != expected {
@@ -188,7 +229,8 @@ pub fn verified(path: &Path, expected: &str, cancel: &Cancellation) -> Result<So
     }
     Ok(source)
 }
-/// The stamp under which the file was verified to have the expected hash.
+
+/// Returns the stamp under which `path` was verified to have the hash `expected`.
 pub(crate) fn verified_stamp(path: &Path, expected: &str, cancel: &Cancellation) -> Result<Stamp> {
     let stamp = Stamp::read(path)?;
     match recall(path, stamp) {

@@ -1,7 +1,8 @@
-//! Opening a program: the file as its loader reads it (`load`), then, when
-//! analysis is asked for, the engine's function inventory and a first
-//! listing decoded along the entry's flow. Background decoding goes on from
-//! there (`decode`).
+//! Opens a program and produces its first listing.
+//!
+//! The file is first read as its loader sees it (`load`). When analysis is requested, the
+//! engine function inventory follows, and then a first listing decoded along the flow of
+//! the entry function. Background decoding continues from there (`decode`).
 use crate::{
     Cancellation, Error, Kuna, Result,
     decode::{self, constprop, decode_listing, flow},
@@ -16,21 +17,31 @@ use std::{
     time::Duration,
 };
 
+/// Program opened by one of the `Kuna` analysis entry points.
 pub struct Analysis {
     pub program: Program,
+    /// Canonical path of the input file.
     pub input: PathBuf,
+    /// Entry address of the program.
     pub entry: u64,
+    /// Version string reported by the engine that produced the analysis.
     pub engine_version: String,
+    /// Messages for the user about parts of the analysis that were limited or unavailable.
     pub notes: Vec<String>,
 }
 impl Kuna {
+    /// Analyzes the program at `input` with default options and a full startup listing.
+    ///
+    /// Every executable region has its first 64 KiB decoded and the string inventory is
+    /// read.
     pub fn analyze(&self, input: &Path, cancel: &Cancellation) -> Result<Analysis> {
         self.analyze_impl(input, cancel, false, None, None, Some(&Default::default()))
     }
-    /// The program at `input` (or its archive member `member`) as the loader
-    /// reads it, without discovery: bytes, regions, loader symbols as
-    /// labels, a relocatable object's relocated bytes. Analysis comes later,
-    /// with the options the user chooses.
+    /// Loads the program at `input` as its loader reads it, without function discovery.
+    ///
+    /// `member` selects a member when `input` is an archive. The result holds the bytes,
+    /// the regions, loader symbols as labels and, for a relocatable object, the relocated
+    /// bytes. Analysis follows later with the options the user chooses.
     pub fn load(
         &self,
         input: &Path,
@@ -39,8 +50,9 @@ impl Kuna {
     ) -> Result<Analysis> {
         self.analyze_impl(input, cancel, true, None, member, None)
     }
-    /// First useful listing of the program at `input` (or its archive member
-    /// `member`), analyzed with `options`.
+    /// Analyzes the program at `input` with `options` and returns its first useful listing.
+    ///
+    /// `member` selects a member when `input` is an archive.
     pub fn analyze_with(
         &self,
         input: &Path,
@@ -50,8 +62,9 @@ impl Kuna {
     ) -> Result<Analysis> {
         self.analyze_impl(input, cancel, true, None, member, Some(options))
     }
-    /// First useful listing of one member of the static library `archive`,
-    /// named by its selector (`name` or `name#K`).
+    /// Analyzes one member of the static library `archive` and returns its first listing.
+    ///
+    /// `selector` names the member as `name` or `name#K`.
     pub fn analyze_member(
         &self,
         archive: &Path,
@@ -67,14 +80,16 @@ impl Kuna {
             Some(&Default::default()),
         )
     }
-    /// First useful listing: decode the entry seed, then let the application
-    /// schedule the remaining known functions in the background.
+    /// Analyzes the program at `input` and decodes only the flow of its entry function.
+    ///
+    /// The application schedules the remaining known functions in the background.
     pub fn analyze_initial(&self, input: &Path, cancel: &Cancellation) -> Result<Analysis> {
         self.analyze_impl(input, cancel, true, None, None, Some(&Default::default()))
     }
-    /// A raw image ready for analysis: loaded, with its entry as a function
-    /// for background decoding to grow from. Kirin's own analysis (strings,
-    /// data inference) follows in `kirin-app`.
+    /// Loads a raw image and prepares it for analysis.
+    ///
+    /// The entry, if any, becomes a function that background decoding grows from. Kirin's
+    /// own analysis, such as strings and data inference, follows in `kirin-app`.
     pub fn analyze_raw(
         &self,
         input: &Path,
@@ -90,7 +105,7 @@ impl Kuna {
         analysis.program.analysis = Some(options.clone());
         Ok(analysis)
     }
-    /// A raw image only loaded: its regions and bytes, nothing classified.
+    /// Loads a raw image with its regions and bytes, without classifying anything.
     pub fn load_raw(
         &self,
         input: &Path,
@@ -113,9 +128,9 @@ impl Kuna {
         let source = source::open(&input, cancel)?;
         let (mut program, entry, mut layout) = match raw {
             Some(raw) => {
-                // A raw image runs no engine discovery or decoding when it
-                // opens: analysis grows in the background from its entry, if
-                // it has one, and from where the user disassembles.
+                // A raw image runs no engine discovery or decoding when it opens. Analysis
+                // grows in the background from its entry, if it has one, and from where the
+                // user disassembles.
                 let (program, entry) =
                     raw_image::inspect(&input, &source.bytes, &source.identity, raw)?;
                 program
@@ -159,11 +174,11 @@ impl Kuna {
             );
         };
         let engine = input::for_program(&input, &program, cancel)?;
-        // Discovery walks on parallel lanes inside the engine, with the
-        // serial inventory byte for byte: typst (30 MB of Rust) 7.5 s to
-        // 3.1 s; where the engine declines (Go's pclntab, most ELFs it
-        // reads from metadata) it costs ~0.1 s. Lanes take memory; an
-        // automatic run the watchdog stops goes again on one.
+        // Engine discovery runs on parallel lanes and produces the same inventory as a serial
+        // run. Lanes roughly halve discovery time on large Rust binaries and cost little where
+        // the engine reads functions from metadata, such as the Go pclntab or most ELF files.
+        // Lanes take memory, so an automatic run stopped by the memory watchdog is retried
+        // on one lane.
         let lanes = match options.lanes {
             kirin_core::analysis::Lanes::Automatic => None,
             kirin_core::analysis::Lanes::Fixed(count) => Some(count.max(1).to_string()),
@@ -189,19 +204,18 @@ impl Kuna {
             result => result,
         };
         let mut notes = Vec::new();
-        // Nothing names a function: hand-written code without function
-        // symbols (an assembly file's labels are untyped). The program still
-        // opens with its symbols as plain labels and no functions, and only
-        // the first label of each code section is decoded (below): a later
-        // label may name data as well as code.
+        // Discovery finds nothing in hand-written code without function symbols, because
+        // assembly labels are untyped. The program still opens with its symbols as plain
+        // labels and no functions. Only the first label of each code section is decoded,
+        // because a later label may name data instead of code.
         let mut unknown = false;
         let inventory = match inventory {
             Ok(inventory) => inventory,
             Err(Error::Cancelled) => return Err(Error::Cancelled),
             Err(error) if error.to_string().contains("no functions discovered") => {
                 unknown = true;
-                // The engine lists an ELF object's externals as functions;
-                // without a list it places them as it does a COFF object's.
+                // The engine lists the externals of an ELF object as functions. Without that
+                // list, the engine places them the way it places COFF externals.
                 if let Some(layout) = &mut layout {
                     layout.unlisted_externals = true;
                 }
@@ -276,8 +290,8 @@ impl Kuna {
             unwind::join_fragments(&mut program, &unwind::extents(&source.bytes));
         }
         program.analysis = Some(options.clone());
-        // The first listing follows the entry function's flow, as background
-        // decoding of the other known functions will.
+        // The first listing follows the flow of the entry function, the same way background
+        // decoding handles the other known functions.
         let entry_function = program
             .functions
             .iter()
@@ -302,9 +316,9 @@ impl Kuna {
             }
             None => false,
         };
-        // A code section starts with code: decode along the flow from its
-        // first label, as a seed does, into no function. Calls name
-        // functions in the background; later labels decode only if reached.
+        // A code section starts with code, so decoding follows the flow from its first label
+        // as a seed, outside any function. Calls name functions in the background. Later
+        // labels decode only if the flow reaches them.
         if unknown {
             let starts: Vec<_> = program
                 .regions
@@ -336,7 +350,7 @@ impl Kuna {
             .iter()
             .filter(|r| r.executable && !followed && !unknown)
         {
-            // This is an explicit initial-analysis budget; remaining bytes stay mapped and undecoded.
+            // Startup decoding has a fixed budget. Remaining bytes stay mapped and undecoded.
             let start = if initial {
                 if region.contains(entry) {
                     entry
@@ -448,8 +462,7 @@ impl Kuna {
         }
         program.instructions.sort_by_key(|i| i.address);
         program.functions.sort_by_key(|f| f.start);
-        // Labels add names only where no function has one, inside mapped
-        // memory.
+        // Labels name only addresses in mapped memory that no function starts at.
         let functions = &program.functions;
         let regions = &program.regions;
         program.labels.retain(|address, _| {
@@ -474,9 +487,8 @@ impl Kuna {
             notes,
         })
     }
-    /// A program as loaded, before analysis: a relocatable object's bytes
-    /// are already the engine's relocated ones, its labels all of the
-    /// loader's symbols in mapped memory.
+    // Finishes a program loaded without analysis. A relocatable object gets the bytes the
+    // engine relocated, and labels keep every loader symbol in mapped memory.
     #[allow(clippy::too_many_arguments)]
     fn loaded(
         &self,

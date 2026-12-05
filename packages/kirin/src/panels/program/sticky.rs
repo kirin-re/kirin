@@ -1,6 +1,7 @@
-//! The sticky function heading, drawn as a decoration of the listing's
-//! uniform list so it is computed from the same scroll offset and row
-//! geometry as the rows in every frame, whatever caused the scroll.
+//! Sticky function heading for the linear listing.
+//!
+//! The heading is drawn as a decoration of the listing `uniform_list`. It therefore uses the
+//! same scroll offset and row geometry as the rows in every frame, whatever caused the scroll.
 use gpui_kit::*;
 use kirin_app::program_view::branch_arrows::Arrow;
 use kirin_core::program::{Listing, Program};
@@ -45,8 +46,8 @@ impl UniformListDecoration for Heading {
         let Some((heading, end)) = pinned else {
             return div().into_any_element();
         };
-        // Pinned to the viewport top, pushed up as the section's last row
-        // scrolls past it, like CSS `position: sticky`.
+        // The heading is pinned to the viewport top and pushed up as the last row of its
+        // section scrolls past, like CSS `position: sticky`.
         let push =
             ((i128::from(end) - i128::from(self.origin)) as f64 * height - scroll_top - height)
                 .min(0.);
@@ -63,8 +64,8 @@ impl UniformListDecoration for Heading {
                 .id("sticky-function-heading")
                 .w(width)
                 .h(item_height)
-                // Clicks belong to the heading, not the row beneath it;
-                // the wheel still scrolls the list.
+                // Clicks belong to the heading, not the row beneath it. The wheel still
+                // scrolls the list.
                 .block_mouse_except_scroll()
                 .child((self.render)(
                     heading as usize,

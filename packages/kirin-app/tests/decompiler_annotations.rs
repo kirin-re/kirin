@@ -164,8 +164,8 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
             .edit_local_name(3, program, &baseline, variable, "a0", "two words")
             .is_err()
     );
-    // Seed a legacy invalid annotation through storage, bypassing today's input
-    // validation, to verify that rejected old records remain recoverable.
+    // Seed an invalid annotation through storage, bypassing input validation, to verify
+    // that rejected saved records remain recoverable.
     let mut store = kirin_project::Store::open(&path).unwrap();
     let key = kirin_project::AssertionKey {
         location: baseline.function.clone(),
@@ -180,7 +180,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
         .commit(
             3,
             kirin_project::Transaction {
-                label: "Legacy invalid identifier".into(),
+                label: "Invalid identifier".into(),
                 changes: vec![kirin_project::Change {
                     key,
                     before,

@@ -1,4 +1,7 @@
-//! Durable user code/data classifications layered over automatic analysis.
+//! Stores user classifications of byte ranges as code, data or undefined.
+//!
+//! Classifications are layered over automatic analysis. Each range is stored as two
+//! assertions at its start: the classification and the exclusive end address.
 use super::*;
 use kirin_core::data::DataType;
 use std::{collections::BTreeMap, ops::Range};
@@ -6,15 +9,19 @@ use std::{collections::BTreeMap, ops::Range};
 const KIND: &str = "analysis.classification";
 const END: &str = "analysis.range-end";
 
+/// User interpretation of a byte range.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Classification {
     Code,
+    /// Bytes that are neither code nor data, whatever analysis finds.
     Undefined,
-    /// Items of this type tile the range; a string occupies all of it.
+    /// Items of this type tile the range, except that a string fills the whole range.
     Data(DataType),
 }
-/// Most items one edit may create. Larger tables belong in an array, which
-/// costs one object instead of one per element.
+
+/// Maximum number of data items that a single classified range may create.
+///
+/// Larger tables belong in an array, which costs one object instead of one per element.
 pub const MAX_ITEMS_PER_RANGE: u64 = 0x1_0000;
 impl Classification {
     fn value(self) -> String {
@@ -31,16 +38,18 @@ impl Classification {
             _ => value.strip_prefix("data:")?.parse().ok().map(Self::Data),
         }
     }
-    /// Size of one item; `None` when the classification has no item structure
-    /// or (for strings) one item takes the whole range.
+    // Returns the size of a single item, or `None` if the classification has no item
+    // structure or a single item takes the whole range, as for strings.
     fn unit(self, program: &Program) -> Option<u64> {
         match self {
             Self::Data(kind) => kind.unit(program.layout, &program.types),
             _ => None,
         }
     }
-    /// Parts of `existing` left after `cut` replaces some of it. A partly
-    /// replaced item is released whole rather than reinterpreted from its middle.
+    // Returns the parts of `existing` that remain after `cut` replaces some of it.
+    //
+    // A partly replaced item is released whole instead of being reinterpreted from its
+    // middle.
     fn remainder(
         self,
         program: &Program,
@@ -63,6 +72,7 @@ impl Classification {
             after.clamp(existing.start, existing.end)..existing.end,
         ]
     }
+    /// Returns the undo label of an edit that applies this classification.
     pub fn label(self) -> &'static str {
         match self {
             Self::Code => "Disassemble bytes",
@@ -71,6 +81,8 @@ impl Classification {
         }
     }
 }
+
+/// Byte range together with its user classification.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClassifiedRange {
     pub range: Range<u64>,
@@ -78,7 +90,15 @@ pub struct ClassifiedRange {
 }
 
 impl Knowledge {
-    /// Explicit classifications only. Absence means automatic analysis applies.
+    /// Returns the user classifications of `program`, sorted by start address.
+    ///
+    /// Only explicit classifications are returned. Automatic analysis applies to every
+    /// byte outside them.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message if a saved classification is invalid, ranges overlap, or the
+    /// saved memory layout is invalid.
     pub fn classifications(&self, program: &Program) -> Result<Vec<ClassifiedRange>, String> {
         let mut fields: BTreeMap<u64, (Option<&str>, Option<&str>)> = BTreeMap::new();
         for (key, assertion) in self.project.assertions() {
@@ -96,8 +116,8 @@ impl Knowledge {
             }
         }
         let mut ranges: Vec<ClassifiedRange> = Vec::new();
-        // The layout is the same for every range. Parsing and validating it
-        // per range makes large annotation sets expensive even to inspect.
+        // The memory layout is the same for every range. Parsing and validating it per
+        // range makes large annotation sets expensive even to inspect.
         let has_layout = !fields.is_empty() && self.memory_layout(program)?.is_some();
         for (start, (kind, end)) in fields {
             let classification = kind
@@ -126,8 +146,14 @@ impl Knowledge {
         Ok(ranges)
     }
 
-    /// Replaces intent in this range in one undoable transaction. `None` removes
-    /// an override, allowing automatic analysis to determine the interpretation.
+    /// Classifies `range` as one undo step.
+    ///
+    /// With `None`, the user classification is removed and automatic analysis decides
+    /// the interpretation again.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same errors as [`Self::classify_ranges`].
     pub fn classify(
         &self,
         expected_revision: u64,
@@ -138,7 +164,12 @@ impl Knowledge {
         self.classify_ranges(expected_revision, program, &[range], classification)
     }
 
-    /// Apply every selected range atomically, with one undo step.
+    /// Classifies every range in `ranges` atomically, as one undo step.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message if the revision is stale, a range is empty or not contiguous
+    /// mapped memory, the data type does not fit a range, or the commit fails.
     pub fn classify_ranges(
         &self,
         expected_revision: u64,
@@ -154,7 +185,7 @@ impl Knowledge {
         self.commit_changes(expected_revision, label.into(), changes)
     }
 
-    /// The assertion changes that classify `ranges`, for one transaction.
+    /// Returns the assertion changes that classify `ranges`, for use in a single transaction.
     pub(super) fn classification_changes(
         &self,
         program: &Program,
@@ -200,14 +231,14 @@ impl Knowledge {
             next = updated;
         }
         next.sort_by_key(|r| r.range.start);
-        // Merge only contiguous mapped intent; a named section boundary is not
-        // a hole and must not invalidate a previously saved classification.
+        // Merges only ranges that stay within contiguous mapped memory. A named section
+        // boundary is not a hole and must not invalidate a saved classification.
         let mut normalized: Vec<ClassifiedRange> = Vec::new();
         for current in next {
             if let Some(last) = normalized.last_mut()
                 && last.range.end == current.range.start
                 && last.classification == current.classification
-                // Each string is one object; adjacent strings stay separate.
+                // Each string is a single object, so adjacent strings stay separate.
                 && !matches!(current.classification, Classification::Data(DataType::String(_)))
                 && validate_range(program, &(last.range.start..current.range.end)).is_ok()
             {
@@ -220,7 +251,7 @@ impl Knowledge {
     }
 }
 
-/// The assertion changes that turn `previous` classifications into `next`.
+// Returns the assertion changes that turn the `previous` classifications into `next`.
 pub(super) fn diff(
     program: &Program,
     previous: &[ClassifiedRange],
@@ -277,6 +308,7 @@ fn validate_data(program: &Program, range: &Range<u64>, kind: DataType) -> Resul
         _ => Ok(()),
     }
 }
+// Returns the code unit size of a string type, or 1 for any other type.
 fn string_unit(kind: DataType) -> u64 {
     match kind {
         DataType::String(encoding) => encoding.unit(),

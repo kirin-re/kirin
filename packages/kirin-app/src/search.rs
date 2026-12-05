@@ -1,36 +1,45 @@
-//! Searches program symbols, strings, and addresses.
+//! Searches program names, data values, annotations and addresses.
 use kirin_core::{Location, program::Program};
 
+/// Search result that navigates to `destination`.
 #[derive(Clone, Debug)]
 pub struct Match {
     pub label: String,
-    /// What the match is, without its address (shown separately).
+    /// Description of the match without its address, which is shown separately.
     pub description: String,
     pub kind: MatchKind,
     pub destination: Location,
 }
+
+/// Category of a search match.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MatchKind {
     Address,
     Function,
     Data,
-    /// A loader symbol that names neither a function nor data.
+    /// Loader symbol that names neither a function nor data.
     Label,
     Annotation,
 }
+
+/// Ranked search matches, best first.
 #[derive(Default)]
 pub struct Results {
     pub matches: Vec<Match>,
+    /// If true, more matches were found than the limit allowed.
     pub truncated: bool,
+    /// Message for the user when the query looks like an address that cannot be used.
     pub diagnostic: Option<String>,
 }
 
+/// Searches `program` without user knowledge, as [`search_with_knowledge`] does with `None`.
 pub fn search(program: &Program, query: &str, limit: usize) -> Results {
     search_with_knowledge(program, None, query, limit)
 }
 
-/// How well `text` matches a lowercase query; lower is better. Exact names
-/// first, then prefixes, word starts and finally any substring.
+// Returns how well `text` matches a lowercase query, where lower is better.
+//
+// Exact matches rank first, then prefixes, then word starts, and finally any substring.
 fn tier(text: &str, query: &str) -> Option<u8> {
     let text = text.to_lowercase();
     if query.is_empty() {
@@ -48,9 +57,11 @@ fn tier(text: &str, query: &str) -> Option<u8> {
     })
 }
 
-/// Names (user names first), data values and annotations matching `query`,
-/// best matches first. Names given by the user are searched in place of the
-/// loader's, which remain searchable as secondary text.
+/// Returns up to `limit` matches for `query`, best first.
+///
+/// The search covers a mapped hexadecimal address, function and data names, data
+/// values, loader labels and user annotations. A user-assigned name replaces the
+/// original name, which stays searchable at a lower rank.
 pub fn search_with_knowledge(
     program: &Program,
     knowledge: Option<&crate::knowledge::Knowledge>,
@@ -60,7 +71,7 @@ pub fn search_with_knowledge(
     let mut result = Results::default();
     let query = query.trim();
     let lower = query.to_lowercase();
-    // (tier, label length, kind order, address) orders candidates.
+    // Candidates sort by tier, then label length, kind and address.
     let mut candidates: Vec<((u8, usize, u8, u64), Match)> = Vec::new();
     let mut add = |rank: u8, label: String, description: String, kind: MatchKind, address: u64| {
         let order = match kind {
@@ -168,7 +179,7 @@ pub fn search_with_knowledge(
     }
     if let Some(knowledge) = knowledge {
         for (location, property, value) in knowledge.annotations(program) {
-            // A matching name on a function or data item is already a result.
+            // A name on an address that already matched is not listed again.
             if property == crate::knowledge::Property::Name
                 && named.contains(&location.virtual_address)
             {

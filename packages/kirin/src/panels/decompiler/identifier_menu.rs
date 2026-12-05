@@ -1,3 +1,4 @@
+//! Builds the decompiler context menu for the token under the cursor and runs its actions.
 use super::*;
 use gpui_kit::component::{input, native_menu::NativeMenu};
 use std::ops::Range;
@@ -20,15 +21,18 @@ pub(super) struct RetypeIdentifier {
 #[action(namespace = decompiler, no_json)]
 pub(super) struct EditSignature {
     generation: u64,
-    /// A callee's start; `None` is the decompiled function.
+    /// Start address of a callee, or `None` for the decompiled function.
     function: Option<u64>,
-    /// The call the callee was chosen at, whose prototype the form starts
-    /// from when the callee was not decompiled this session.
+    /// Offset of the call where the callee was chosen.
+    ///
+    /// The form starts from the prototype of this call if the callee was not
+    /// decompiled in this session.
     offset: Option<usize>,
 }
 
-/// Go to what a token names, as Ctrl+click does, or (`references`) show
-/// the references to the address it names.
+/// Goes to what a token names, like a Ctrl+click.
+///
+/// If `references` is true, shows the references to the named address instead.
 #[derive(Action, Clone, PartialEq, serde::Deserialize)]
 #[action(namespace = decompiler, no_json)]
 pub(super) struct FollowToken {
@@ -56,7 +60,7 @@ pub(super) struct SplitVariable {
 pub(super) struct ForceUnionField {
     offset: usize,
     generation: u64,
-    /// The field's index in the union; `None` lets the decompiler choose.
+    /// Index of the field in the union, or `None` to let the decompiler choose.
     field: Option<usize>,
 }
 
@@ -65,12 +69,13 @@ pub(super) struct ForceUnionField {
 pub(super) struct DisplayConstant {
     offset: usize,
     generation: u64,
-    /// `None` prints the constant as the decompiler chooses.
+    /// Requested display format, or `None` to print the constant as the decompiler chooses.
     display: Option<kirin_core::decompiler::DisplayAs>,
 }
 
 impl DecompilerPanel {
-    /// The local printed at `offset`, as the unannotated result knows it.
+    /// Returns the local printed at `offset` and its selector, as known to the unannotated
+    /// result.
     pub(super) fn local_at(
         &self,
         offset: usize,
@@ -90,9 +95,9 @@ impl DecompilerPanel {
         )
         .ok()
     }
-    /// The split of the value the variable token at `offset` prints, and
-    /// the instruction it stands for, when its variable merged values that
-    /// can stand apart.
+    /// Returns the split for the variable token at `offset` and the address it stands for.
+    ///
+    /// A split exists only when the variable merged values that can stand apart.
     fn split_at(&self, offset: usize) -> Option<(kirin_core::decompiler::Split, u64)> {
         if !self.can_edit_signature() || self.baseline.is_none() {
             return None;
@@ -106,8 +111,8 @@ impl DecompilerPanel {
         let split = token.split?;
         Some((split, token.address.unwrap_or(split.address)))
     }
-    /// The union edge of the field token at `offset`, and the field forced
-    /// there if any.
+    /// Returns the union edge of the field token at `offset` and the field forced there,
+    /// if any.
     fn union_edge_at(
         &self,
         offset: usize,
@@ -198,8 +203,8 @@ impl DecompilerPanel {
         .detach();
         cx.notify();
     }
-    /// The constant the token at `offset` prints, and how it was asked to
-    /// print if it was.
+    /// Returns the constant printed by the token at `offset` and its saved display format,
+    /// if any.
     fn constant_at(
         &self,
         offset: usize,
@@ -226,7 +231,7 @@ impl DecompilerPanel {
             .map(|(_, display)| display);
         Some((constant, display))
     }
-    /// The Display As submenu for the constant at `offset`.
+    /// Builds the Display as submenu for the constant at `offset`.
     fn display_menu(
         &self,
         offset: usize,
@@ -253,7 +258,8 @@ impl DecompilerPanel {
         ] {
             menu = menu.menu_with_check(label, current == Some(display), action(Some(display)));
         }
-        // Only where the output language has a valid literal for the value.
+        // Character display is offered only where the output language has a valid
+        // literal for the value, or when it is already the saved choice.
         let language = self
             .result
             .as_ref()
@@ -265,7 +271,7 @@ impl DecompilerPanel {
         } else {
             menu.menu_with_disabled("Character", true, action(character))
         };
-        // The enumerations with members for the value, by name.
+        // Enumerations that have members matching the value, sorted by name.
         let types = self
             .state
             .retained
@@ -486,7 +492,7 @@ impl DecompilerPanel {
         }
     }
 
-    /// The link at `offset`: what a Ctrl+click there follows.
+    /// Returns the link at `offset` that a Ctrl+click there would follow.
     fn link_at(
         &self,
         offset: usize,
@@ -561,7 +567,7 @@ impl DecompilerPanel {
         cx.notify();
     }
 
-    /// The call whose expression holds the token at `offset`.
+    /// Returns the call whose expression holds the token at `offset`.
     fn call_at(&self, offset: usize) -> Option<kirin_core::decompiler::CallSite> {
         let result = self.result.as_ref()?;
         result
@@ -657,8 +663,8 @@ impl DecompilerPanel {
         let fill = target
             .zip(selector.clone())
             .map(|((_, name), selector)| format!("Auto fill {name} from {selector}'s uses"));
-        // Only what applies to the token clicked: a name, a local, a
-        // constant, a union field, a call.
+        // The menu lists only the items that apply to the clicked token, such as a
+        // name, a local, a constant, a union field or a call.
         let action = |offset| RenameIdentifier {
             offset,
             generation: self.generation,
@@ -721,7 +727,8 @@ impl DecompilerPanel {
                         field,
                     })
                 };
-                // The field printed is the one checked: forced or chosen.
+                // The checked field is the one printed, whether forced or chosen by the
+                // decompiler.
                 let printed = self
                     .result
                     .as_ref()
@@ -752,7 +759,7 @@ impl DecompilerPanel {
         } else {
             menu
         };
-        // Where the token leads, as Ctrl+click.
+        // Navigation items follow the same link as a Ctrl+click.
         let context = self.state.retained.as_ref();
         let knowledge =
             context.and_then(|c| crate::project::knowledge::snapshot(&c.program.image, cx));
@@ -779,7 +786,8 @@ impl DecompilerPanel {
             }
             _ => menu,
         };
-        // The function: a callee's signature on a call to it, else this one's.
+        // On a call, the signature item edits the callee. Otherwise it edits the
+        // decompiled function.
         let function = self.result.as_ref().map(|r| r.function.virtual_address);
         let callee = self.result.as_ref().and_then(|result| {
             result
@@ -842,8 +850,8 @@ impl DecompilerPanel {
             .clone();
         let previous = self.last_text_selection.clone();
         self.last_text_selection = range.clone();
-        // Opening a field draft doesn't change its contents. The same resolver,
-        // captured knowledge revision and save/cancel path handle direct typing.
+        // Opening a field draft does not change its contents. Direct typing uses the
+        // same resolver, captured knowledge revision, and save and cancel path.
         if !self.accept_edit(&text, cx) {
             self.last_text_selection = previous;
             return;

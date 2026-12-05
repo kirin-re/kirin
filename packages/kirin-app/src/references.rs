@@ -1,19 +1,22 @@
-//! Cross-references from analysis and typed pointer data.
+//! Indexes cross-references from decoded instructions and typed pointer data.
 use kirin_core::{
     data::{DataType, Scalar},
     program::Program,
 };
 
+/// Reference from an instruction or a pointer in data to a target address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Reference {
+    /// Address of the referring instruction or pointer element.
     pub source: u64,
     pub target: u64,
     pub origin: Origin,
-    /// Bytes of the referring object starting at `source`.
+    /// Size in bytes of the referring object that starts at `source`.
     pub length: u64,
     pub kind: kirin_core::program::ReferenceKind,
 }
-/// Index of the referring object in its program inventory.
+
+/// Referring object, as an index into `Program::instructions` or `Program::data`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Origin {
     Instruction(usize),
@@ -21,6 +24,9 @@ pub enum Origin {
 }
 
 impl Reference {
+    /// Returns the display label of the reference kind, such as `Read` or `Call`.
+    ///
+    /// A reference of unknown kind from an instruction is labeled with its mnemonic.
     pub fn label(&self, program: &Program) -> String {
         use kirin_core::program::ReferenceKind;
         match self.kind {
@@ -39,7 +45,9 @@ impl Reference {
             },
         }
     }
-    /// Text of the referring object, without symbol substitution.
+    /// Returns the text of the referring object without symbol substitution.
+    ///
+    /// The text is the assembly of an instruction or the label and type of a data item.
     pub fn source_text(&self, program: &Program) -> String {
         match self.origin {
             Origin::Instruction(index) => {
@@ -54,9 +62,16 @@ impl Reference {
     }
 }
 
-/// Every reference twice, sorted: by target (then source) and by source
-/// (in the order they were found). Sorted vectors rather than maps: a large
-/// program has about a million references, and a snapshot builds this anew.
+/// Index of every reference in a program, searchable by source and by target.
+///
+/// Every reference is stored twice:
+///
+/// - sorted by source, keeping references from one source in the order they were found;
+///
+/// - sorted by target, then by source.
+///
+/// The lists are sorted vectors instead of maps because a large program has about a
+/// million references and each program snapshot rebuilds the index.
 #[derive(Default)]
 pub struct Index {
     pub branches: crate::program_view::branch_arrows::Index,
@@ -64,6 +79,7 @@ pub struct Index {
     outgoing: Vec<Reference>,
 }
 impl Index {
+    /// Builds the index from the instructions and the pointer data of `program`.
     pub fn new(program: &Program) -> Self {
         let mut index = Self {
             branches: crate::program_view::branch_arrows::Index::new(program),
@@ -130,7 +146,7 @@ impl Index {
     fn insert(&mut self, reference: Reference) {
         self.outgoing.push(reference);
     }
-    /// The references of `list` whose key is in `range`.
+    // Returns the references of `list`, sorted by `key`, whose key lies in `range`.
     fn within(
         list: &[Reference],
         key: impl Fn(&Reference) -> u64,
@@ -140,14 +156,14 @@ impl Index {
         let end = start + list[start..].partition_point(|reference| key(reference) < range.end);
         &list[start..end]
     }
-    /// The references of `list` whose key is `value`.
+    // Returns the references of `list`, sorted by `key`, whose key equals `value`.
     fn equal(list: &[Reference], key: impl Fn(&Reference) -> u64, value: u64) -> &[Reference] {
         let start = list.partition_point(|reference| key(reference) < value);
         let end = start + list[start..].partition_point(|reference| key(reference) == value);
         &list[start..end]
     }
-    /// Outgoing references of the object (instruction or pointer element)
-    /// containing this byte address.
+    /// Returns the outgoing references of the instruction or pointer element that
+    /// contains `address`.
     pub fn containing(&self, address: u64) -> &[Reference] {
         let end = self
             .outgoing
@@ -164,7 +180,7 @@ impl Index {
             &[]
         }
     }
-    /// Distinct destinations from the object containing this byte address.
+    /// Returns one reference per distinct target from the object that contains `address`.
     pub fn targets(&self, _program: &Program, address: u64) -> Vec<Reference> {
         let references = self.containing(address);
         let mut seen = std::collections::BTreeSet::new();
@@ -174,14 +190,16 @@ impl Index {
             .filter(|reference| seen.insert(reference.target))
             .collect()
     }
+    /// Returns the references whose target is exactly `address`, ordered by source.
     pub fn incoming(&self, address: u64) -> &[Reference] {
         Self::equal(&self.incoming, |r| r.target, address)
     }
-    /// Incoming references for the object named at `address`. A data item
-    /// starting there also gathers references to its interior (Ghidra's
-    /// "offcut" references, such as a constant index or field offset), in
-    /// target order so those to its start come first. Loops over an array
-    /// address its base, so most array references are already exact.
+    /// Returns the incoming references of the item that starts at `address`.
+    ///
+    /// For a data item, the result also includes references into its interior, which
+    /// Ghidra calls offcut references, such as a constant index or a field offset. They
+    /// are ordered by target, so references to the item start come first. Loops over an
+    /// array usually address its base, so most array references are exact.
     pub fn incoming_item(&self, program: &Program, address: u64) -> Vec<Reference> {
         let item = program
             .data
@@ -195,6 +213,7 @@ impl Index {
             _ => self.incoming(address).to_vec(),
         }
     }
+    /// Returns the references whose source is exactly `address`, in the order found.
     pub fn outgoing(&self, address: u64) -> &[Reference] {
         Self::equal(&self.outgoing, |r| r.source, address)
     }

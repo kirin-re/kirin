@@ -1,4 +1,4 @@
-//! A raw image's interpretation as a program: its regions, backing and identity.
+//! Turns the interpretation of a raw image into a program with regions, backing and identity.
 use crate::{Error, Result};
 use kirin_core::{
     bytes::Bytes,
@@ -8,6 +8,15 @@ use kirin_core::{
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::Path};
 
+/// Builds the program for the raw image `raw` over the file bytes `bytes`.
+///
+/// Returns the program and the address the view opens at, which is the start of the first
+/// executable region, or of the first region if none is executable.
+///
+/// # Errors
+///
+/// Returns `Error::Engine` if `source_identity` differs from the source recorded in `raw`,
+/// and `Error::Unsupported` if the regions do not fit the files they read.
 pub(crate) fn inspect(
     path: &Path,
     bytes: &kirin_core::bytes::Bytes,
@@ -38,8 +47,8 @@ pub(crate) fn inspect(
     Ok(Program {
         relocatable: false,
         labels: Default::default(),
-        // Only loaded, as an import of any other file is: analysis is
-        // the user's choice (`Kuna::analyze_raw`).
+        // A raw image is only loaded, like any other import. Analysis follows when the user
+        // chooses it (`Kuna::analyze_raw`).
         analysis: None,
         library_functions: Default::default(),
         identified: Default::default(),
@@ -99,9 +108,10 @@ pub(crate) fn inspect(
     })
 }
 
-/// Analysis of a loaded raw image starts at its entry, when it has one:
-/// the only function known before background decoding grows from it and
-/// from seeds.
+/// Adds a function at `entry` to a loaded raw image, if `entry` is set and mapped.
+///
+/// This entry function is the only function known before background decoding grows from it
+/// and from seeds.
 pub(crate) fn add_entry(program: &mut Program, raw: &RawImage, entry: Option<u64>) {
     if let Some(entry) = entry
         && let Some(end) = program.mapped_end(entry, true)
@@ -118,10 +128,9 @@ pub(crate) fn add_entry(program: &mut Program, raw: &RawImage, entry: Option<u64
     }
 }
 
-/// Byte backing for each region: a window into the source, zero beyond its
-/// file bytes. Regions that continue each other in memory and in the file
-/// share one block, so a file partition keeps one mapping.
-/// The bytes of every other file the image's regions read, verified.
+/// Returns the bytes of every file other than the imported file that a region reads.
+///
+/// Each file is verified against its content hash.
 pub(crate) fn other_files(raw: &RawImage) -> Result<BTreeMap<String, Bytes>> {
     raw.other_sources()
         .into_iter()
@@ -132,6 +141,9 @@ pub(crate) fn other_files(raw: &RawImage) -> Result<BTreeMap<String, Bytes>> {
         .collect()
 }
 
+// Returns the byte backing for each region, a window into its source file that reads as
+// zero beyond its file bytes. Regions that continue each other in memory and in the file
+// share a block, so a file split into regions keeps a single mapping.
 fn memory(
     raw: &RawImage,
     regions: &[RawRegion],
@@ -182,6 +194,7 @@ fn memory(
     Ok(blocks)
 }
 
+/// Returns the identity of `raw`, a hash over its source and every setting.
 pub(crate) fn identity(raw: &RawImage) -> Result<String> {
     let mut hash = Sha256::new();
     hash.update(b"kirin.raw-image.v1\0");

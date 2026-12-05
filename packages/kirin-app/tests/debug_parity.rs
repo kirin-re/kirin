@@ -50,7 +50,7 @@ fn run(command: &mut Command) -> bool {
         .unwrap_or(false)
 }
 
-/// Each build of the fixtures that this machine can make.
+/// Returns each build of the fixtures that this machine can make.
 fn builds(dir: &Path) -> Vec<(String, PathBuf)> {
     let [first, second] = fixtures();
     let mut out = Vec::new();

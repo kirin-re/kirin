@@ -1,7 +1,8 @@
-//! File → Export → FLIRT signatures… and Function ID database…: the
-//! active program's named functions as a signature file
-//! (`kirin_app::analysis::signatures`), saved by default in the
-//! signatures folder, where later analyses find it.
+//! Implements File → Export → FLIRT signatures… and Function ID database….
+//!
+//! Both export the named functions of the active program as a signature file, see
+//! `kirin_app::analysis::signatures`. The file is saved by default in the signatures
+//! folder, where later analyses find it.
 use crate::{panel_hub, widgets::alerts, workspace::Workspace};
 use gpui_kit::*;
 use kirin_app::analysis::signatures;
@@ -11,10 +12,13 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-/// Status bar activity owners, apart from panels' ids.
+/// Next status bar activity owner id for exports.
+///
+/// Starts at 2^62 so that export ids never collide with panel ids.
 static NEXT_OWNER: AtomicU64 = AtomicU64::new(1 << 62);
 
 impl Workspace {
+    /// Exports the named functions of the active program as a `kind` signature file.
     pub(super) fn export_signatures(
         &mut self,
         kind: SignatureKind,
@@ -120,8 +124,9 @@ impl Workspace {
     }
 }
 
-/// "Exported 212 functions to libfoo.sig · 9 too short · later analyses use
-/// it".
+/// Formats the export outcome for a toast.
+///
+/// For example: "Exported 212 functions to libfoo.sig · 9 too short · later analyses use it".
 fn summary(
     exported: &signatures::Exported,
     kind: SignatureKind,

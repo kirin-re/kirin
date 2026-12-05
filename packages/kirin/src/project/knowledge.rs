@@ -1,4 +1,4 @@
-//! Bridges UI annotation edits to the project knowledge store.
+//! Tracks the open projects and applies UI annotation edits to their knowledge stores.
 use crate::panel_hub;
 use gpui_kit::{
     component::{
@@ -14,46 +14,51 @@ use kirin_app::{
 };
 use kirin_core::program::Program;
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
-/// An open project: its knowledge, where it is saved and whether it changed.
-/// A project holds one program or several (members of a static library, or
-/// files added to it) and belongs to one main window.
+
+/// Open project with its knowledge, its save location and its modification state.
+///
+/// A project holds one or more programs, such as the members of a static library or files
+/// added to it. Each project belongs to a single main window.
 #[derive(Default)]
 pub struct State {
-    /// The main window showing it (`workspaces::id`).
+    /// ID of the main window that shows the project (see `workspaces::id`).
     pub window: u64,
-    /// Its programs' images, in the order they were added.
+    /// Images of the programs in the project, in the order they were added.
     pub images: Vec<String>,
-    /// Where each program's source is read, by image.
+    /// Path that the source of each program is read from, keyed by image.
     pub sources: BTreeMap<String, PathBuf>,
-    /// The static-library member each program is, by image.
+    /// Static-library member name of each program that is a member, keyed by image.
     pub members: BTreeMap<String, String>,
-    /// What each program is called, by image.
+    /// Display name of each program, keyed by image.
     pub names: BTreeMap<String, String>,
-    /// How each analyzed program was analyzed, by image; a program it
-    /// lacks is only loaded.
+    /// Analysis options of each analyzed program, keyed by image.
+    ///
+    /// A program without an entry is only loaded.
     pub analyses: BTreeMap<String, kirin_core::analysis::AnalysisOptions>,
-    /// Programs labelled by hand, which do not ask to be analyzed.
+    /// Images of programs labeled by hand, which do not ask to be analyzed.
     pub manual: std::collections::BTreeSet<String>,
     pub document: Option<Arc<Knowledge>>,
     pub busy: bool,
     pub error: Option<String>,
-    /// The project file; `None` until an untitled project is saved.
+    /// Project file path, or `None` until an untitled project is saved.
     pub file: Option<PathBuf>,
-    /// The revision last saved or opened.
+    /// Knowledge revision that was last saved or opened.
     pub saved: u64,
-    /// The program's name, for prompts and suggested file names.
+    /// Project name used in prompts and suggested file names.
     pub name: String,
-    /// The binary it was imported from, for the Save As dialog.
+    /// Binary that the project was imported from, used by the Save As dialog.
     pub source: Option<PathBuf>,
 }
 impl State {
-    /// Whether the project has changes that are not in its file.
+    /// Returns `true` if the project has changes that are not in its file.
     pub fn modified(&self) -> bool {
         self.document
             .as_ref()
             .is_some_and(|document| document.revision() != self.saved)
     }
-    /// The name shown in tabs, titles and prompts.
+    /// Returns the name shown in tabs, titles and prompts.
+    ///
+    /// Uses the file stem of the project file, or the project name while untitled.
     pub fn title(&self) -> String {
         self.file
             .as_ref()
@@ -64,25 +69,30 @@ impl State {
             )
     }
 }
-/// The open projects, found by any of their programs' images.
+
+/// Set of open projects, each found by the image of any of its programs.
 #[derive(Default)]
 pub struct Projects(Vec<State>);
 impl Projects {
+    /// Returns the project holding `image`.
     pub fn get(&self, image: &str) -> Option<&State> {
         self.0
             .iter()
             .find(|state| state.images.iter().any(|i| i == image))
     }
+    /// Returns the project holding `image` for editing.
     pub fn get_mut(&mut self, image: &str) -> Option<&mut State> {
         self.0
             .iter_mut()
             .find(|state| state.images.iter().any(|i| i == image))
     }
+    /// Returns `true` if a project holds `image`.
     pub fn contains_key(&self, image: &str) -> bool {
         self.get(image).is_some()
     }
-    /// Adds a project for `image` (and the state's other images), in place
-    /// of any project holding one of them.
+    /// Adds a project for `image` and the other images in `state`.
+    ///
+    /// Replaces any existing project that holds one of those images.
     pub fn insert(&mut self, image: String, mut state: State) {
         if !state.images.contains(&image) {
             state.images.insert(0, image);
@@ -91,7 +101,7 @@ impl Projects {
             .retain(|old| !old.images.iter().any(|i| state.images.contains(i)));
         self.0.push(state);
     }
-    /// Forgets the whole project holding `image`.
+    /// Removes and returns the whole project that holds `image`.
     pub fn remove(&mut self, image: &str) -> Option<State> {
         let index = self
             .0
@@ -99,32 +109,34 @@ impl Projects {
             .position(|state| state.images.iter().any(|i| i == image))?;
         Some(self.0.remove(index))
     }
-    /// The project holding `image`, created empty when there is none.
+    /// Returns the project that holds `image`, creating an empty project if none holds it.
     pub fn get_or_default(&mut self, image: &str) -> &mut State {
         if !self.contains_key(image) {
             self.insert(image.into(), State::default());
         }
         self.get_mut(image).unwrap()
     }
-    /// The project of the main window `window`, by its first image.
+    /// Returns the project of the main window `window`, together with its first image.
     pub fn of_window(&self, window: u64) -> Option<(&String, &State)> {
         self.iter().find(|(_, state)| state.window == window)
     }
-    /// Each project once, with its first image.
+    /// Iterates over each project once, together with its first image.
     pub fn iter(&self) -> impl Iterator<Item = (&String, &State)> {
         self.0
             .iter()
             .filter_map(|state| Some((state.images.first()?, state)))
     }
-    /// Every open program's image.
+    /// Iterates over the images of all open programs.
     pub fn keys(&self) -> impl Iterator<Item = &String> {
         self.0.iter().flat_map(|state| &state.images)
     }
+    /// Iterates over the open projects.
     pub fn values(&self) -> impl Iterator<Item = &State> {
         self.0.iter()
     }
 }
 
+/// Returns the current knowledge of the project that holds `image`, if it is loaded.
 pub fn snapshot(image: &str, cx: &App) -> Option<Arc<Knowledge>> {
     panel_hub::hub(cx)
         .read(cx)
@@ -132,8 +144,11 @@ pub fn snapshot(image: &str, cx: &App) -> Option<Arc<Knowledge>> {
         .get(image)
         .and_then(|s| s.document.clone())
 }
-/// Starts an untitled project for a program that has none yet: a program
-/// just imported from `source`.
+
+/// Starts an untitled project for a program that has no project yet.
+///
+/// This is used for a program just imported from `source`. The knowledge store is created on
+/// a background thread.
 pub fn ensure(program: Arc<Program>, source: Option<PathBuf>, window: u64, cx: &mut App) {
     let hub = panel_hub::hub(cx);
     if hub.read(cx).knowledge.contains_key(&program.image) {
@@ -170,7 +185,7 @@ pub fn ensure(program: Arc<Program>, source: Option<PathBuf>, window: u64, cx: &
             let result = work.await;
             let _ = this.update(cx, |hub, cx| {
                 let Some(state) = hub.knowledge.get_mut(&image) else {
-                    // Closed while it was created.
+                    // The project was closed while its knowledge was being created.
                     if let Ok(document) = &result {
                         kirin_app::project::discard(document);
                     }
@@ -191,9 +206,12 @@ pub fn ensure(program: Arc<Program>, source: Option<PathBuf>, window: u64, cx: &
         cx.notify();
     });
 }
-/// Adopts a project opened from `file` (untitled when `None`: a static
-/// library's members just imported into one project). `programs` are its
-/// images, each with the path its source is read from.
+
+/// Adopts a project opened from `file`.
+///
+/// `file` is `None` for an untitled project, such as the members of a static library just
+/// imported into one project. `programs` lists the images of the project, each with the path
+/// that its source is read from.
 pub fn install(
     programs: Vec<kirin_app::project::ProjectProgram>,
     name: String,
@@ -256,8 +274,11 @@ pub fn install(
         cx.notify();
     });
 }
-/// Adds programs to the open project holding `project`, whose knowledge
-/// `document` now describes them. It stays unsaved until the user saves.
+
+/// Adds programs to the open project that holds the image `project`.
+///
+/// `document` is the project knowledge that now describes the added programs. The project
+/// stays unsaved until the user saves it.
 pub fn add_programs(
     project: &str,
     programs: Vec<kirin_app::project::ProjectProgram>,
@@ -294,7 +315,8 @@ pub fn add_programs(
         cx.notify();
     });
 }
-/// Forgets a closed project and deletes its working copy.
+
+/// Removes a closed project and deletes its working copy.
 pub fn close(image: &str, cx: &mut App) {
     panel_hub::hub(cx).update(cx, |hub, cx| {
         if let Some(state) = hub.knowledge.remove(image) {
@@ -306,6 +328,8 @@ pub fn close(image: &str, cx: &mut App) {
         cx.notify();
     });
 }
+
+/// Returns `true` if the knowledge for `image` is loaded and accepts edits.
 pub fn ready(image: &str, cx: &App) -> bool {
     if crate::project::cleanup::quitting(cx) {
         return false;
@@ -337,9 +361,11 @@ pub(crate) fn finish(
     });
     error
 }
+/// Undoes the last change in the project of `context`.
 pub fn undo(context: ProgramContext, cx: &mut App) {
     change_history(context, Knowledge::undo, cx);
 }
+/// Redoes the last undone change in the project of `context`.
 pub fn redo(context: ProgramContext, cx: &mut App) {
     change_history(context, Knowledge::redo, cx);
 }
@@ -350,8 +376,11 @@ fn change_history(
 ) {
     change(&context.program.image, operation, cx);
 }
-/// Applies `operation` to the image's current knowledge on a worker, at its
-/// current revision; errors appear where knowledge errors do.
+
+/// Applies `operation` to the current knowledge of `image` on a background thread.
+///
+/// The operation receives the current revision. An error is stored on the project state,
+/// where other knowledge errors are shown.
 pub fn change(
     image: &str,
     operation: impl FnOnce(&Knowledge, u64) -> Result<Knowledge, String> + Send + 'static,
@@ -406,6 +435,10 @@ struct EditForm {
     busy: bool,
     error: Option<String>,
 }
+
+/// Opens the form that edits `property` of the location in `context`.
+///
+/// Inside a typed item, names and comments open the field form instead.
 pub fn open_editor(context: ProgramContext, property: Property, window: &mut Window, cx: &mut App) {
     if !ready(&context.program.image, cx) {
         return;
@@ -413,7 +446,7 @@ pub fn open_editor(context: ProgramContext, property: Property, window: &mut Win
     let Some(document) = snapshot(&context.program.image, cx) else {
         return;
     };
-    // Inside a typed item, a name or comment belongs to the field there.
+    // Inside a typed item, a name or comment belongs to the field at that address.
     if matches!(property, Property::Name | Property::Comment)
         && let Some(target) = kirin_app::types::field_at(
             &context.program,

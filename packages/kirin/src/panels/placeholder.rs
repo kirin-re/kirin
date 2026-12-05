@@ -1,7 +1,10 @@
-//! Panels that stand in for one the layout cannot show: `UnavailablePanel`
-//! where a saved panel kind is not available, `WorkingPanel` (a title and a
-//! message) where a program view could not be restored. Both keep the
-//! saved state they replace.
+//! Stand-in panels for saved panels that the layout cannot show.
+//!
+//! - `UnavailablePanel` replaces a saved panel kind that this build does not provide.
+//! - `WorkingPanel` shows a title and a message, for example when a program view could not be
+//!   restored.
+//!
+//! Both write back the saved state they replace, so a later session can still restore it.
 use gpui_kit::{
     component::{
         IconName,
@@ -10,14 +13,17 @@ use gpui_kit::{
     *,
 };
 
+/// Placeholder for a saved panel kind that this build cannot restore.
 pub struct UnavailablePanel {
     state: PanelState,
     focus: FocusHandle,
 }
 impl UnavailablePanel {
+    /// Returns the tab title, marked as unavailable.
     pub fn tab_label(&self) -> String {
         format!("{} (unavailable)", self.state.panel_name)
     }
+    /// Creates the placeholder for `state`.
     pub fn new(state: PanelState, cx: &mut Context<Self>) -> Self {
         Self {
             state,

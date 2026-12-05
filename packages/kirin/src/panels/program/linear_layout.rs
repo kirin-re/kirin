@@ -1,4 +1,4 @@
-//! Computes and caches linear listing row extents off the UI thread.
+//! Computes and caches the content width of the linear listing off the UI thread.
 use super::ProgramPanel;
 use gpui_kit::*;
 use kirin_app::program_view::linear::WidthRequest;

@@ -1,28 +1,37 @@
 //! Settings controlling automatic analysis.
 //!
-//! Importing a binary only loads its bytes and headers; the user picks these
+//! Importing a binary only loads its bytes and headers. The user picks these
 //! options in the Analysis dialog, and the project stores them alongside the
-//! program so re-opening or re-analyzing behaves identically.
+//! program so that reopening or reanalyzing behaves identically.
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+/// Options controlling automatic program analysis.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AnalysisOptions {
-    /// Read types, prototypes and locals from DWARF debug info.
+    /// If true, read types, prototypes, and locals from DWARF debug info.
     pub dwarf: bool,
-    /// Read types, prototypes and locals from a matching PDB.
+
+    /// If true, read types, prototypes, and locals from a matching PDB.
     pub pdb: bool,
-    /// How many discovery lanes the engine's function inventory walks.
+
+    /// Number of discovery lanes the engine's function inventory walks in parallel.
     pub lanes: Lanes,
-    /// Whether the signature folder's files are matched.
+
+    /// Controls whether signature files from the user's signature folder are matched.
     pub folder: bool,
-    /// Signature files naming library functions (FLIRT `.sig`, Kuna
-    /// `.fid`), as resolved when the analysis was chosen: the signature
-    /// folder's files (with `folder`) and any chosen for this program alone.
+
+    /// Signature files naming library functions (FLIRT `.sig`, Kuna `.fid`).
+    ///
+    /// Resolved when analysis is configured, combining files from the signature
+    /// folder (when `folder` is enabled) with any chosen for this program alone.
     pub signatures: Vec<PathBuf>,
-    /// Optional entry point for a raw image (named `entry`). If unset, analysis
-    /// only starts from addresses the user explicitly disassembles.
+
+    /// Optional entry point for a raw image.
+    ///
+    /// When set, analysis creates a function named `entry` at this address.
+    /// If unset, analysis only starts from addresses the user explicitly disassembles.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub entry: Option<u64>,
 }
@@ -41,7 +50,7 @@ impl Default for AnalysisOptions {
 }
 
 impl AnalysisOptions {
-    /// The signature files of one kind, in order.
+    /// Yields signature file paths of `kind` in configured order.
     pub fn signatures_of(&self, kind: SignatureKind) -> impl Iterator<Item = &PathBuf> {
         self.signatures
             .iter()
@@ -49,18 +58,18 @@ impl AnalysisOptions {
     }
 }
 
-/// Function discovery lanes inside the engine.
+/// Function discovery concurrency inside the engine.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", tag = "mode", content = "count")]
 pub enum Lanes {
-    /// As many as the engine finds useful.
+    /// Uses as many discovery lanes as the engine selects.
     #[default]
     Automatic,
-    /// Exactly this many (1 is the serial walk).
+    /// Uses an explicit lane count (`1` runs serially).
     Fixed(usize),
 }
 
-/// The signature formats the engine matches.
+/// Signature file format matched by the engine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SignatureKind {
@@ -71,7 +80,7 @@ pub enum SignatureKind {
 }
 
 impl SignatureKind {
-    /// The kind a file holds, by its extension.
+    /// Infers the signature format from `path`'s file extension.
     pub fn of(path: &Path) -> Option<Self> {
         match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
             "sig" => Some(Self::Flirt),
@@ -79,6 +88,7 @@ impl SignatureKind {
             _ => None,
         }
     }
+    /// Returns the human-readable format name.
     pub fn label(self) -> &'static str {
         match self {
             Self::Flirt => "FLIRT",
@@ -87,22 +97,22 @@ impl SignatureKind {
     }
 }
 
-/// What named a library function: the kind of match, the signature file
-/// or database that matched and, for FLIRT, the library its header names.
+/// Signature match that identified a library function.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LibraryMatch {
-    /// The name it matched, which also names a function the user creates
-    /// there later.
+    /// Matched symbol name, also used if the user creates a function at this address later.
     pub name: String,
     pub by: SignatureKind,
+    /// Signature file or database that matched, if the engine reported it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<PathBuf>,
+    /// Library named in the header of a matching FLIRT file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub library: Option<String>,
 }
 
 impl LibraryMatch {
-    /// The file's name, else the kind of match: "libc.sig", "FLIRT".
+    /// Returns the matching signature file name, or the format label if no file is recorded.
     pub fn source(&self) -> String {
         self.file
             .as_deref()
@@ -110,7 +120,7 @@ impl LibraryMatch {
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_else(|| self.by.label().to_owned())
     }
-    /// A lowercase phrase for headings and titles: "matched by libc.sig".
+    /// Formats a lowercase phrase for headings and titles (e.g. `"matched by libc.sig"`).
     pub fn describe(&self) -> String {
         format!("matched by {}", self.source())
     }

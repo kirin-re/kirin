@@ -1,15 +1,18 @@
-//! Instruction-set modes on targets that switch between several. Objects keep
-//! Kuna's inference from mapping symbols; an ARM raw image has none beyond
-//! its entry, so analysis records each function's mode and every engine call
-//! names it.
+//! Tracks instruction-set modes on targets that switch between several.
+//!
+//! Objects rely on the mode the engine infers from mapping symbols. An ARM raw image has
+//! no mapping symbol beyond its entry, so analysis records the mode of each function and
+//! every engine call names it.
 use kirin_core::program::{Instruction, Program, ReferenceKind};
 
-/// Functions of this image carry an analysis-chosen mode.
+/// Returns `true` if the functions of `program` carry a mode chosen by analysis.
+///
+/// This holds for 32-bit ARM raw images.
 pub fn modal(program: &Program) -> bool {
     program.raw_image.is_some() && program.arm32()
 }
 
-/// The image's mode, the one its entry was imported in.
+// Returns the mode of the image, which is the mode its entry was imported in.
 fn image(program: &Program) -> String {
     program
         .raw_image
@@ -18,7 +21,9 @@ fn image(program: &Program) -> String {
         .unwrap_or_else(|| "arm".into())
 }
 
-/// The mode to decode `address` in: its function's, else the image's.
+/// Returns the ISA mode used to decode `address`, or `None` if `program` is not modal.
+///
+/// Uses the mode of the enclosing function if known, or falls back to the image default.
 pub fn at(program: &Program, address: u64) -> Option<String> {
     modal(program).then(|| of_function(program, address))
 }
@@ -30,7 +35,7 @@ fn of_function(program: &Program, address: u64) -> String {
             .clone()
             .or_else(|| guess(program, function.start, function.end))
             .unwrap_or_else(|| image(program)),
-        // Code outside functions starts at a seed, decoded in its mode.
+        // Code outside functions starts at a seed and is decoded in the mode of that seed.
         None => program
             .seeds
             .get(&address)
@@ -40,12 +45,14 @@ fn of_function(program: &Program, address: u64) -> String {
     }
 }
 
-/// The mode bytes at `start` suggest for a function that may run to `end`.
+/// Returns the mode that the bytes at `start` suggest for a function that may run to `end`.
+///
+/// Returns `None` if `program` is not modal or the bytes are not clear.
 pub(crate) fn guess_at(program: &Program, start: u64, end: u64) -> Option<String> {
     modal(program).then(|| guess(program, start, end)).flatten()
 }
 
-/// The mode a function's own bytes suggest, when they are clear.
+// Returns the mode that the bytes of a function suggest, when they are clear.
 fn guess(program: &Program, start: u64, end: u64) -> Option<String> {
     let length = (end.saturating_sub(start) / 4).clamp(1, 16) * 4;
     let bytes: Vec<u8> = (0..length)
@@ -55,7 +62,8 @@ fn guess(program: &Program, start: u64, end: u64) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// The mode of a function starting at `start`, when a code pointer names it.
+/// Returns the mode of a function at `start` if one of the code pointers in `seeds` names it.
+///
 /// ARM code pointers set bit 0 for Thumb.
 pub(crate) fn seed(program: &Program, seeds: &[u64], start: u64) -> Option<String> {
     if !modal(program) {
@@ -70,8 +78,10 @@ pub(crate) fn seed(program: &Program, seeds: &[u64], start: u64) -> Option<Strin
     }
 }
 
-/// The mode a direct call's target runs in, given its caller's: ARM `blx`
-/// with an immediate target switches between ARM and Thumb, `bl` keeps it.
+/// Returns the mode that the target of a direct call runs in, based on the caller mode.
+///
+/// ARM `blx` with an immediate target switches between ARM and Thumb, and `bl` keeps the
+/// mode. Returns `None` if `program` is not modal or `call` is not a direct call.
 pub fn call_target(program: &Program, call: &Instruction) -> Option<String> {
     if !modal(program) || call.reference_kind != ReferenceKind::Call || call.target.is_none() {
         return None;
@@ -85,20 +95,21 @@ pub fn call_target(program: &Program, call: &Instruction) -> Option<String> {
     })
 }
 
-/// Engine arguments for a decoding run. Decoding needs none of the function
-/// discovery Kuna runs at load, which `--mode fast` skips, leaving the lift
-/// unchanged and each run 25-30% quicker; except on 32-bit ARM, whose
-/// ARM/Thumb decoding depends on what that discovery finds.
+/// Returns the engine arguments for a decoding run.
+///
+/// Decoding needs none of the function discovery that Kuna runs at load. `--mode fast`
+/// skips that discovery, which leaves the lift unchanged and makes each run about a quarter
+/// quicker. 32-bit ARM is the exception, because its ARM/Thumb decoding depends on what
+/// that discovery finds.
 pub(crate) fn decode_mode(program: &Program) -> Vec<std::ffi::OsString> {
     if program.arm32() {
         Vec::new()
     } else {
-        // A caller-bounded window takes the engine's windowed load only when
-        // its start is a named entry; elsewhere (any window of a container,
-        // which has no symbols) it falls back to the whole inventory load
-        // and its discovery walk, seconds on a large binary. The windowed
-        // load differs only by these options, so asking for them makes every
-        // window take it, with the same output.
+        // The engine uses its windowed load for a caller-bounded window only when the window
+        // starts at a named entry. Elsewhere, including any window of a container without
+        // symbols, it falls back to loading the whole inventory with its discovery walk,
+        // which takes seconds on a large binary. The windowed load differs only by these
+        // options, so passing them makes every window take it, with the same output.
         [
             "--mode",
             "fast",
@@ -114,7 +125,7 @@ pub(crate) fn decode_mode(program: &Program) -> Vec<std::ffi::OsString> {
     }
 }
 
-/// Engine arguments selecting `isa`.
+/// Returns the engine arguments that select `isa`.
 pub(crate) fn args(isa: Option<&str>) -> Vec<std::ffi::OsString> {
     isa.map_or_else(Vec::new, |isa| vec!["--isa".into(), isa.into()])
 }

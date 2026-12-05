@@ -1,33 +1,38 @@
-//! Where the image's imports are reached and which addresses it exports,
-//! composed from loader linkage and analysis.
+//! Resolves where imports are reached and which addresses are exported.
 //!
-//! An import is reached through code the engine names after it (an ELF PLT
-//! entry, a PE jump thunk) or, without one, through the slot the loader
-//! fills with its address.
+//! Combines the loader linkage with analysis results. An import is reached through
+//! code that the engine names after it, such as an ELF PLT entry or a PE jump thunk.
+//! If there is no such code, it is reached through the slot that the loader fills
+//! with its address.
 use kirin_core::{
     linkage::{Export, Import},
     program::Program,
 };
 use std::collections::{HashMap, HashSet};
 
-/// An import and the address it is shown at.
+/// Import together with the address where it is shown.
 pub struct Reached {
     /// Index into `program.linkage.imports`.
     pub import: usize,
     pub address: u64,
-    /// Whether `address` is a function (its stub) rather than a slot.
+    /// If true, `address` is code, such as the import stub, and not a slot.
     pub function: bool,
 }
 
+/// Imports that have an address, in the order of `program.linkage.imports`.
 #[derive(Default)]
 pub struct Resolved {
     pub imports: Vec<Reached>,
 }
 
+/// Resolves the address of each import, preferring its stub over its slot.
+///
+/// A stub is the address the loader reports, or otherwise a function named after the
+/// import. Imports with neither a stub, a slot nor an engine-placed address are left out.
 pub fn resolve(program: &Program) -> Resolved {
     let linkage = &program.linkage;
     let slots: HashSet<u64> = linkage.imports.iter().filter_map(|i| i.slot).collect();
-    // The engine may also name a slot after its import; a stub is code.
+    // The engine may also name a slot after its import, but only code counts as a stub.
     let mut by_name: HashMap<&str, u64> = HashMap::new();
     for function in &program.functions {
         if !slots.contains(&function.start) {
@@ -47,7 +52,7 @@ pub fn resolve(program: &Program) -> Resolved {
             let (address, function) = match (stub, import.slot) {
                 (Some(stub), _) => (stub, true),
                 (None, Some(slot)) => (slot, false),
-                // An object file's external, placed by the engine.
+                // An external symbol of an object file, placed by the engine.
                 (None, None) => (
                     import.address?,
                     import.kind != kirin_core::linkage::SymbolKind::Data,
@@ -63,16 +68,16 @@ pub fn resolve(program: &Program) -> Resolved {
     Resolved { imports }
 }
 
-/// What an address is to the image's linkage.
+/// Linkage role of an address in the image.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Link<'a> {
-    /// The stub the engine names after an import, or the slot it fills.
+    /// Stub that the engine names after an import, or the slot that the loader fills.
     Import(&'a Import),
     Export(&'a Export),
 }
 
 impl Link<'_> {
-    /// A lowercase phrase: "imported from libc.so.6", "exported as main".
+    /// Returns a lowercase phrase such as "imported from libc.so.6" or "exported as main".
     pub fn describe(&self) -> String {
         match self {
             Link::Import(import) => match &import.library {
@@ -84,9 +89,11 @@ impl Link<'_> {
     }
 }
 
-/// What `address` is to the linkage, as `resolve` would show it: an import's
-/// slot or stub, a function named after an import, or an export. Scans
-/// only the import and export lists, so it is cheap enough per row.
+/// Returns the linkage role of `address`, matching what [`resolve`] shows.
+///
+/// The address matches an import slot or stub, a function named after an import, or an
+/// export. Only the import and export lists are scanned, so the call is cheap enough to
+/// make for every row.
 pub fn at(program: &Program, address: u64) -> Option<Link<'_>> {
     let imports = &program.linkage.imports;
     if let Some(import) = imports.iter().find(|import| {
@@ -113,14 +120,15 @@ pub fn at(program: &Program, address: u64) -> Option<Link<'_>> {
         .map(Link::Export)
 }
 
-/// A library's name without its file extension and version, for a narrow
-/// column: `libc.so.6` is `libc`, `KERNEL32.dll` is `KERNEL32`,
-/// `/usr/lib/libSystem.B.dylib` is `libSystem.B`.
+/// Returns a library name without its folder, file extension and version, for a narrow column.
+///
+/// For example, `libc.so.6` becomes `libc`, `KERNEL32.dll` becomes `KERNEL32` and
+/// `/usr/lib/libSystem.B.dylib` becomes `libSystem.B`.
 pub fn short_library(library: &str) -> String {
     let file = library.rsplit(['/', '\\']).next().unwrap_or(library);
     let lower = file.to_ascii_lowercase();
     let end = if let Some(at) = lower.find(".so") {
-        // `.so` followed by nothing or a version: `libc.so.6`.
+        // `.so` counts only at the end or before a version, as in `libc.so.6`.
         let rest = &lower[at + 3..];
         if rest.is_empty() || rest.starts_with('.') {
             at

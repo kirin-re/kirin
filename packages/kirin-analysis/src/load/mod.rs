@@ -1,8 +1,11 @@
-//! A file as its loader reads it, before any analysis: the object's memory
-//! map, symbols, imports and exports (`container`, `segment_memory`,
-//! `linkage`, `data_evidence`), a relocatable object's layout
-//! (`relocatable`), a static library's members (`archive`), a raw image's
-//! regions (`raw_image`) and a linked ELF's unwind table (`unwind`).
+//! Reads a file the way its loader does, before any analysis.
+//!
+//! - `container`, `segment_memory`, `linkage` and `data_evidence`: the memory map, symbols,
+//!   imports and exports of an object.
+//! - `relocatable`: the layout of a relocatable object.
+//! - `archive`: the members of a static library.
+//! - `raw_image`: the regions of a raw image.
+//! - `unwind`: the unwind table of a linked ELF file.
 pub mod archive;
 pub(crate) mod container;
 mod data_evidence;
@@ -20,16 +23,22 @@ use kirin_core::program::Program;
 use std::{ffi::OsStr, path::Path};
 
 impl Kuna {
-    /// The identity a member of the archive at `archive` will have.
+    /// Returns the identity that the member `selector` of the archive at `archive` will have.
     pub fn member_identity(archive: &Path, selector: &str) -> Result<String> {
         Ok(archive::identity(&kirin_core::program::ArchiveMember {
             archive: source::identity(archive, &Cancellation::default())?,
             selector: selector.into(),
         }))
     }
+    /// Returns the identity of the raw image `raw`, which covers its source and settings.
     pub fn raw_image_identity(raw: &kirin_core::raw_image::RawImage) -> Result<String> {
         raw_image::identity(raw)
     }
+    /// Returns the memory blocks of the raw image `raw`, read from `input`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `input` no longer has the source hash recorded in `raw`.
     pub fn raw_memory(
         input: &Path,
         raw: &kirin_core::raw_image::RawImage,
@@ -41,15 +50,23 @@ impl Kuna {
                 .memory,
         )
     }
-    /// The whole source file, shared and usually mapped, after checking its hash.
+    /// Returns the bytes of the whole source file after checking its hash.
+    ///
+    /// Large files are memory-mapped and the bytes are shared without copies.
     pub fn verified_image_bytes(
         input: &Path,
         expected_image: &str,
     ) -> Result<kirin_core::bytes::Bytes> {
         Ok(source::verified(input, expected_image, &Cancellation::default())?.bytes)
     }
-    /// The mapped bytes of `program`, an object or archive member, loaded
-    /// again from `input`. Relocatable objects are relocated by the engine.
+    /// Loads the mapped bytes of `program` again from `input`.
+    ///
+    /// `program` is an object or an archive member. The engine relocates relocatable
+    /// objects.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::Engine` if `input` no longer holds the image of `program`.
     pub fn loaded_memory(
         input: &Path,
         program: &Program,
@@ -69,8 +86,7 @@ impl Kuna {
         }
         Ok(loaded.memory)
     }
-    /// Reads the relocated bytes of a relocatable object (or member) into
-    /// its memory, in place of the file's.
+    /// Replaces the file bytes of a relocatable object or member with the engine-relocated bytes.
     pub(crate) fn relocate(
         &self,
         input: &Path,
@@ -100,20 +116,27 @@ impl Kuna {
         }
         relocatable::relocated(&mut program.memory, layout, read.start, &read.hex)
     }
-    /// Whether `input` starts with a container format's header (ELF, PE,
-    /// Mach-O, COFF, archives and others the object reader knows), read from
-    /// its first bytes only. A file without one is a headerless image and
-    /// needs a raw-image interpretation before it can be analyzed.
+    /// Returns `true` if `input` starts with the header of a known container format.
+    ///
+    /// Formats include ELF, PE, Mach-O, COFF, archives and others that the object reader
+    /// knows. Only the first bytes of the file are read. A file without such a header is a
+    /// headerless image and needs a raw-image interpretation before it can be analyzed.
     pub fn has_container_header(input: &Path) -> Result<bool> {
         container::has_header(input)
     }
+    /// Returns the content hash that identifies the file at `input`.
     pub fn image_identity(input: &Path) -> Result<String> {
         source::identity(input, &Cancellation::default())
     }
 }
 
-/// The object in `source`, or its member `member` when it is a static
-/// library, with the engine's layout when it is relocatable.
+/// Loads the object in `source`, or its member `member` when `source` is a static library.
+///
+/// Returns the program, its entry address and, for a relocatable object, the engine layout.
+///
+/// # Errors
+///
+/// Returns `Error::Unsupported` for a static library without `member`.
 pub(crate) fn load_object(
     input: &Path,
     source: &source::Source,
@@ -147,9 +170,10 @@ pub(crate) fn load_object(
     Ok((program, entry, layout))
 }
 
-/// Every named symbol of the object at its address: the labels plain
-/// symbols give, besides functions' and data's names. A global name wins
-/// over a local one at the same address.
+// Returns every named symbol of the object at its address.
+//
+// These labels come from plain symbols, in addition to the names of functions and data. A
+// global name wins over a local name at the same address.
 fn labels(
     object: &object::File,
     layout: Option<&relocatable::Layout>,

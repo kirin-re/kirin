@@ -1,4 +1,4 @@
-//! Imports and exports, read from the container's loader metadata.
+//! Reads imports and exports from the loader metadata of a container.
 use kirin_core::linkage::{Export, Import, Linkage, SymbolKind};
 use object::{
     LittleEndian as LE, Object, ObjectSection, ObjectSymbol, ObjectSymbolTable, RelocationTarget,
@@ -10,6 +10,9 @@ use object::{
 };
 use std::collections::HashMap;
 
+/// Reads the imports and exports of `object`.
+///
+/// A table that cannot be read adds a note to the result instead of failing.
 pub fn collect(object: &object::File) -> Linkage {
     let mut linkage = Linkage::default();
     let imports = match object {
@@ -43,8 +46,8 @@ fn kind<'data>(symbol: &impl ObjectSymbol<'data>) -> SymbolKind {
     }
 }
 
-/// Undefined dynamic symbols. The library comes from symbol versioning
-/// (`verneed`), and the slot from the dynamic relocation that fills it.
+// Returns the undefined dynamic symbols. The library comes from symbol versioning
+// (`verneed`), and the slot from the dynamic relocation that fills it.
 fn elf_imports(object: &object::File) -> object::Result<Vec<Import>> {
     let libraries: HashMap<String, String> = object
         .imports()?
@@ -63,8 +66,8 @@ fn elf_imports(object: &object::File) -> object::Result<Vec<Import>> {
     let mut slots = HashMap::new();
     for (offset, relocation) in object.dynamic_relocations().into_iter().flatten() {
         if let RelocationTarget::Symbol(index) = relocation.target() {
-            // The first relocation is the import's own slot; later ones are
-            // copies (a GOT entry for a function also called through PLT).
+            // The first relocation is the slot of the import itself. Later relocations are
+            // copies, such as a GOT entry for a function that is also called through the PLT.
             slots.entry(index).or_insert(offset);
         }
     }
@@ -86,8 +89,8 @@ fn elf_imports(object: &object::File) -> object::Result<Vec<Import>> {
         .collect())
 }
 
-/// Each import descriptor's named or ordinal thunks; the slot is the
-/// import address table entry the loader fills.
+// Returns the named or ordinal thunks of every import descriptor. The slot is the import
+// address table entry that the loader fills.
 fn pe_imports<'data, Pe: ImageNtHeaders, R: ReadRef<'data>>(
     file: &PeFile<'data, Pe, R>,
 ) -> object::Result<Vec<Import>> {
@@ -129,9 +132,9 @@ fn pe_imports<'data, Pe: ImageNtHeaders, R: ReadRef<'data>>(
     Ok(imports)
 }
 
-/// Delay-loaded imports: the IAT slot a helper fills on first call. Only the
-/// RVA-based descriptors every current linker writes; the old VC6 form
-/// (attribute bit 0 clear) holds virtual addresses and is skipped.
+// Adds delay-loaded imports, whose slot is the IAT entry a helper fills on the first call.
+// Only RVA-based descriptors are read, which every current linker writes. The VC6 form,
+// with attribute bit 0 clear, holds virtual addresses and is skipped.
 fn delay_imports<'data, Pe: ImageNtHeaders, R: ReadRef<'data>>(
     file: &PeFile<'data, Pe, R>,
     imports: &mut Vec<Import>,
@@ -174,10 +177,10 @@ fn delay_imports<'data, Pe: ImageNtHeaders, R: ReadRef<'data>>(
     Ok(())
 }
 
-/// Mach-O imports with their slots (`__got`, `__la_symbol_ptr`) and stubs
-/// (`__stubs`), read from the indirect symbol table: each entry of those
-/// sections names its symbol through it, whether the image binds with
-/// chained fixups or bind opcodes.
+// Returns Mach-O imports with their slots (`__got`, `__la_symbol_ptr`) and stubs
+// (`__stubs`). They are read from the indirect symbol table, through which each entry of
+// those sections names its symbol. This works whether the image binds with chained fixups
+// or with bind opcodes.
 fn macho_imports<'data, Mach: MachHeader, R: ReadRef<'data>>(
     file: &MachOFile<'data, Mach, R>,
 ) -> object::Result<Vec<Import>> {
@@ -259,7 +262,7 @@ fn macho_imports<'data, Mach: MachHeader, R: ReadRef<'data>>(
     Ok(imports)
 }
 
-/// Other formats: names and libraries only.
+// Returns imports for other formats, with names and libraries only.
 fn other_imports<'data>(object: &impl Object<'data>) -> object::Result<Vec<Import>> {
     Ok(object
         .imports()?
@@ -278,7 +281,7 @@ fn other_imports<'data>(object: &impl Object<'data>) -> object::Result<Vec<Impor
 }
 
 fn exports(object: &object::File) -> object::Result<Vec<Export>> {
-    // Kinds from the symbol tables, where the format has them.
+    // Symbol kinds come from the symbol tables, where the format has them.
     let kinds: HashMap<(u64, String), SymbolKind> = object
         .dynamic_symbols()
         .chain(object.symbols())
@@ -300,7 +303,7 @@ fn exports(object: &object::File) -> object::Result<Vec<Export>> {
                 .get(&(export.address(), name.clone()))
                 .copied()
                 .unwrap_or_default();
-            // A Thumb function's address carries the mode in bit 0.
+            // The address of a Thumb function carries the mode in bit 0.
             let address = if thumb && kind == SymbolKind::Function {
                 export.address() & !1
             } else {

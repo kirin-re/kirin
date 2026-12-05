@@ -1,6 +1,7 @@
-//! The status bar's program and address segments: the program segment
-//! searches the project's programs (a static library's members), the address
-//! segment opens Go to.
+//! Renders the program and address segments of the status bar.
+//!
+//! The program segment searches the programs of the project, such as the members of a
+//! static library. The address segment opens Go to.
 use crate::{
     keybindings, panel_hub,
     widgets::{alerts, search_popover},
@@ -18,8 +19,10 @@ use gpui_kit::{
 use kirin_app::analysis::open::OpenRequest;
 
 impl Workspace {
-    /// The active program's name; a search over the project's programs
-    /// when it has several, like the tab search.
+    /// Renders the name of the active program.
+    ///
+    /// When the project has several programs, the name opens a search over them, like the
+    /// tab search.
     pub(super) fn program_segment(
         &self,
         image: &str,
@@ -47,7 +50,7 @@ impl Workspace {
                     .collect()
             })
             .unwrap_or_default();
-        // The name the project gives it, which tells apart files of one name.
+        // Uses the name from the project, which tells apart files with the same name.
         let name = programs
             .iter()
             .find(|(program, _)| program == image)
@@ -64,7 +67,7 @@ impl Workspace {
         if programs.is_empty() {
             return base.items_center().px_3().child(name).into_any_element();
         }
-        // Open programs say so; the others open when picked.
+        // Programs that are not open are marked, and they open when picked.
         let open: std::collections::HashSet<String> = panel_hub::hub(cx)
             .read(cx)
             .contexts
@@ -87,8 +90,8 @@ impl Workspace {
                 .checked(checked)
             })
             .collect();
-        // A segment like its neighbours, not a button: the bar's text size,
-        // padding and colours, the whole height, and a hover like the address.
+        // Styled like the neighboring segments instead of a button: the text size, padding
+        // and colors of the bar, the full height, and the hover of the address segment.
         let look = ButtonCustomVariant::new(cx)
             .foreground(cx.theme().foreground)
             .hover(cx.theme().muted)
@@ -107,13 +110,13 @@ impl Workspace {
                     .text_color(cx.theme().muted_foreground),
             )
             .tooltip("Switch to another file of this project");
-        // Stretched, not centred: the popover's trigger wrapper takes the full
-        // height, so the button's hover and click area fill the cell.
+        // Stretched instead of centered, so the popover trigger wrapper takes the full height
+        // and the hover and click area of the button fill the cell.
         base.items_stretch()
             .child(search_popover::render(
                 search_popover::Options {
                     id: "status-program-search".into(),
-                    // Above the cell, as the status bar sits at the window's bottom.
+                    // Opens above the cell, because the status bar is at the bottom of the window.
                     anchor: Anchor::BottomLeft,
                     placeholder: "Search files in this project",
                     empty: "No file matches this search.",
@@ -127,7 +130,7 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The cursor's address (and selection); clicking it opens Go to.
+    /// Renders the cursor address and selection. Clicking the segment opens Go to.
     pub(super) fn address_segment(
         &self,
         text: String,
@@ -160,8 +163,9 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// Focuses a view of the program `image`, opening one when none is
-    /// open: another member of the active project.
+    /// Focuses a view of the program `image` from the active project.
+    ///
+    /// If no view of that program is open, loads the program and opens a view for it.
     pub(super) fn show_program(
         &mut self,
         image: String,

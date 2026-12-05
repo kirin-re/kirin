@@ -1,10 +1,13 @@
-//! Analysis after import. Importing only loads a program (bytes, regions,
-//! loader symbols) and opens its view; the Analysis options dialog then
-//! asks how to analyze it: debug info, signature files, discovery lanes.
-//! Analysis runs in the background, can be cancelled from the view's
-//! notice or Analysis → Cancel analysis, and replaces the loaded baseline in
-//! every view when it finishes. A program left unanalyzed says so in its
-//! view and is analyzed later with Analysis → Analyze program….
+//! Runs program analysis after import and owns the Analysis options dialog.
+//!
+//! Importing only loads a program, with its bytes, regions and loader symbols, and opens its
+//! view. The Analysis options dialog then asks how to analyze it: debug information, signature
+//! files and discovery lanes.
+//!
+//! Analysis runs in the background. It can be cancelled from the view notice or with
+//! Analysis → Cancel analysis. When it finishes, it replaces the loaded baseline in every view.
+//! A program left unanalyzed says so in its view and can be analyzed later with
+//! Analysis → Analyze program….
 use crate::{panel_hub, project::knowledge, widgets::alerts, windows::preferences};
 use gpui_kit::{
     component::{
@@ -33,36 +36,44 @@ use std::{
     time::Duration,
 };
 
-/// A program to analyze.
+/// Program to analyze.
 #[derive(Clone, Debug)]
 pub struct Target {
     pub image: String,
     pub name: String,
-    /// Where the engine reads it (an archive member's archive).
+    /// Path that the engine reads the program from.
+    ///
+    /// For an archive member, this is the archive.
     pub source: PathBuf,
-    /// The program as it was when analysis was asked for; a later baseline
-    /// published meanwhile is analyzed instead.
+    /// Program as it was when analysis was requested.
+    ///
+    /// If a later baseline is published before the analysis starts, that baseline is analyzed
+    /// instead.
     pub program: Arc<Program>,
 }
 
-/// A program's analysis, while it runs or after it failed.
+/// Analysis of a program while it runs or after it failed.
 pub enum Run {
     Running { request: OpenRequest, id: u64 },
     Failed(String),
 }
 
-/// What the dialog chose: options with only this program's own signature
-/// files, to which `resolve` adds the signature folder's (with `folder`),
-/// or options a project recorded, already resolved.
+/// Analysis options chosen in the dialog or recorded in a project.
+///
+/// Options from the dialog list only the program's own signature files. [`Choice::resolve`]
+/// adds the files from the signature folder when `options.folder` is set. Options recorded in a
+/// project are already resolved.
 #[derive(Clone)]
 pub struct Choice {
     pub options: AnalysisOptions,
-    /// Whether `options.signatures` still lacks the folder's files.
+    /// If true, `options.signatures` does not include the signature folder files yet.
     pub scan_folder: bool,
 }
 impl Choice {
-    /// The options to analyze with: the signature folder's files, then the
-    /// program's own. Reads directories; belongs on a worker.
+    /// Returns the options to analyze with.
+    ///
+    /// The signatures list the signature folder files first, then the program's own files.
+    /// This reads directories, so call it on a background thread.
     pub fn resolve(self) -> AnalysisOptions {
         use kirin_app::preferences::{signature_files, signature_folder};
         let mut files = if self.scan_folder && self.options.folder {
@@ -82,7 +93,7 @@ impl Choice {
     }
 }
 
-/// Programs just imported: asks how to analyze them.
+/// Asks how to analyze the programs just imported that have no analysis yet.
 pub fn after_import(targets: Vec<Target>, window: &mut Window, cx: &mut App) {
     let targets: Vec<_> = targets
         .into_iter()
@@ -91,12 +102,12 @@ pub fn after_import(targets: Vec<Target>, window: &mut Window, cx: &mut App) {
     if targets.is_empty() {
         return;
     }
-    // After the view that opened takes focus.
+    // Defer the dialog until the view that just opened has taken focus.
     window.defer(cx, move |window, cx| prompt(targets, window, cx));
 }
 
-/// The program's baseline as analysis last published it, else as a view
-/// shows it.
+// Returns the program baseline as analysis last published it, or otherwise as a view
+// shows it.
 fn baseline(image: &str, cx: &App) -> Option<Arc<Program>> {
     let hub = panel_hub::hub(cx).read(cx);
     hub.expanded
@@ -110,6 +121,7 @@ fn baseline(image: &str, cx: &App) -> Option<Arc<Program>> {
         })
 }
 
+/// Returns `true` if an analysis of `image` is running.
 pub fn running(image: &str, cx: &App) -> bool {
     matches!(
         panel_hub::hub(cx).read(cx).analyzing.get(image),
@@ -117,7 +129,9 @@ pub fn running(image: &str, cx: &App) -> bool {
     )
 }
 
-/// Stops the analysis of `image`; the program stays as it was.
+/// Stops the analysis of `image`.
+///
+/// The program stays as it was before the analysis.
 pub fn cancel(image: &str, cx: &mut App) {
     panel_hub::hub(cx).update(cx, |hub, cx| {
         if let Some(Run::Running { request, id }) = hub.analyzing.remove(image) {
@@ -130,7 +144,9 @@ pub fn cancel(image: &str, cx: &mut App) {
 
 static RUNS: AtomicU64 = AtomicU64::new(1 << 48);
 
-/// Analyzes each of `targets` with `choice`, in the background.
+/// Analyzes each of `targets` with `choice` on a background thread.
+///
+/// Targets that are already being analyzed are skipped.
 pub fn start(targets: Vec<Target>, choice: Choice, cx: &mut App) {
     for target in targets {
         let program = baseline(&target.image, cx)
@@ -210,12 +226,13 @@ pub fn start(targets: Vec<Target>, choice: Choice, cx: &mut App) {
     }
 }
 
-/// Gives each analyzed program of `targets` the options of `choice` without
-/// analyzing it again: they decide how functions are named from now on.
-/// Signature files it did not have before are matched against its unnamed
-/// functions in the background; files it no longer has name nothing more,
-/// though names they gave stay. The new baseline is cached and recorded in
-/// the project like an analysis.
+/// Applies the options of `choice` to each analyzed program of `targets` without reanalyzing.
+///
+/// The options decide how functions are named from this point on.
+///
+/// - New signature files are matched against unnamed functions on a background thread.
+/// - Removed signature files name no further functions, but names they already gave stay.
+/// - The new baseline is cached and recorded in the project like an analysis.
 pub fn apply(targets: Vec<Target>, choice: Choice, cx: &mut App) {
     for target in targets {
         let Some(program) = baseline(&target.image, cx) else {
@@ -242,13 +259,13 @@ pub fn apply(targets: Vec<Target>, choice: Choice, cx: &mut App) {
                 .iter()
                 .any(|file| !old.signatures.contains(file))
             {
-                // Matched again, now with the new files too; names are only
-                // given to functions still unnamed.
+                // Match all signature files again, including the new ones. Matching only
+                // names functions that are still unnamed.
                 program.identified.clear();
             }
             program.analysis = Some(options);
             program.revision += 1;
-            // A reopened project finds the cache with the options it records.
+            // Cache the baseline under the new options, which a reopened project looks up.
             let _ = kirin_app::analysis::decode::background::checkpoint(
                 &program,
                 source,
@@ -264,7 +281,7 @@ pub fn apply(targets: Vec<Target>, choice: Choice, cx: &mut App) {
                 return;
             };
             let stale = entity.update(cx, |hub, cx| {
-                // Background decoding published meanwhile: apply to that.
+                // Background decoding published a newer baseline, so apply to that instead.
                 if hub
                     .expanded
                     .get(&image)
@@ -296,8 +313,8 @@ pub fn apply(targets: Vec<Target>, choice: Choice, cx: &mut App) {
     }
 }
 
-/// Records that `image` is labelled by hand: its view stops offering
-/// analysis (Analysis → Analyze program… still does).
+// Records that `image` is labeled by hand, so its view stops offering analysis.
+// Analysis → Analyze program… still offers it.
 fn label_by_hand(image: String, cx: &mut App) {
     panel_hub::hub(cx).update(cx, |hub, cx| {
         if let Some(state) = hub.knowledge.get_mut(&image) {
@@ -326,8 +343,8 @@ fn label_by_hand(image: String, cx: &mut App) {
     .detach();
 }
 
-/// The project holding `image` once it can take an edit (an import's
-/// project may still be being created); `None` when it closed.
+// Waits until the project holding `image` can take an edit and returns its knowledge.
+// The project of an import may still be being created. Returns `None` if the project closed.
 async fn project_document(
     image: &str,
     cx: &mut AsyncApp,
@@ -354,8 +371,8 @@ async fn project_document(
     }
 }
 
-/// Saves in the project that `program` was analyzed, once the project can
-/// take the edit (an import's project may still be being created).
+// Records the analysis of `program` in its project once the project can take the edit.
+// The project of an import may still be being created.
 async fn record(image: String, program: Arc<Program>, cx: &mut AsyncApp) {
     let Some(document) = project_document(&image, cx).await else {
         return;
@@ -381,8 +398,10 @@ async fn record(image: String, program: Arc<Program>, cx: &mut AsyncApp) {
     });
 }
 
-/// The notice a program view shows above its listing: analysis running,
-/// failed, or not run yet.
+/// Returns the notice that a program view shows above its listing.
+///
+/// The notice reports a running or failed analysis, or offers analysis for a program that has
+/// not been analyzed. Returns `None` when there is nothing to report.
 pub fn notice(program: &Arc<Program>, source: Option<PathBuf>, cx: &App) -> Option<AnyElement> {
     let image = program.image.clone();
     let target = source.map(|source| Target {
@@ -454,8 +473,8 @@ pub fn prompt(targets: Vec<Target>, window: &mut Window, cx: &mut App) {
         return;
     }
     let preferences = preferences::values(cx);
-    // A program already analyzed starts from its own options, its own
-    // signature files being those outside the folder.
+    // A program that is already analyzed starts from its own options. Its own signature files
+    // are those outside the signature folder.
     let current = match targets.as_slice() {
         [one] => baseline(&one.image, cx)
             .and_then(|program| program.analysis.clone())
@@ -481,7 +500,7 @@ pub fn prompt(targets: Vec<Target>, window: &mut Window, cx: &mut App) {
             ..preferences.analysis.clone()
         },
     };
-    // A raw image has no loader entry: the user says where analysis starts.
+    // A raw image has no loader entry point, so the user says where analysis starts.
     let entry = match targets.as_slice() {
         [one] if one.program.raw_image.is_some() => {
             let value = start
@@ -511,8 +530,8 @@ pub fn prompt(targets: Vec<Target>, window: &mut Window, cx: &mut App) {
         )
     });
     let form = cx.new(|cx| {
-        // Files added to the signature folder while the dialog is open are
-        // counted when Kirin is back in front.
+        // Rescan when Kirin is back in front, so files added to the signature folder while the
+        // dialog is open are counted.
         cx.observe_window_activation(window, |form: &mut Form, window, cx| {
             if window.is_window_active() {
                 form.scan(cx);
@@ -536,7 +555,7 @@ pub fn prompt(targets: Vec<Target>, window: &mut Window, cx: &mut App) {
         )
         .detach();
         if let Some(entry) = &entry {
-            // Apply and Reanalyze follow what it holds.
+            // Rerender on each change, because Apply and Reanalyze depend on the entry point.
             cx.subscribe(entry, |form: &mut Form, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     form.error = None;
@@ -573,7 +592,7 @@ pub fn prompt(targets: Vec<Target>, window: &mut Window, cx: &mut App) {
             .w(px(600.))
             .overlay_closable(false)
             .child(form.clone())
-            // Below the scrolling options, so a short window still shows it.
+            // The footer sits below the scrolling options, so a short window still shows it.
             .footer(footer(&form, cx))
             .on_ok(move |_, window, cx| {
                 form.update(cx, |form, cx| {
@@ -587,7 +606,7 @@ pub fn prompt(targets: Vec<Target>, window: &mut Window, cx: &mut App) {
     });
 }
 
-/// A kind of separate debug file the dialog can ask for.
+// Kind of separate debug file that the dialog can ask for.
 #[derive(Clone, Copy)]
 enum Separate {
     Pdb,
@@ -595,31 +614,36 @@ enum Separate {
 }
 
 struct Form {
-    /// The program's own signature files are `options.signatures`.
+    /// Options being edited, where `signatures` holds only the program's own signature files.
     options: AnalysisOptions,
-    /// The program's options, when it is analyzed already: then Apply
-    /// changes how functions are named from now on, without analyzing
+    /// Current options of an already analyzed program.
+    ///
+    /// When set, Apply changes how functions are named from this point on without analyzing
     /// again.
     current: Option<AnalysisOptions>,
-    /// The signature folder's files, once read.
+    /// Files in the signature folder, or `None` until the folder has been read.
     folder_files: Option<Vec<PathBuf>>,
-    /// Automatic or custom discovery lanes.
+    /// Picker that chooses between automatic and custom discovery lanes.
     mode: Entity<SelectState<SearchableVec<String>>>,
-    /// The custom lane count.
+    /// Lane count used in custom mode.
     count: Entity<InputState>,
-    /// A raw image's entry point, in hexadecimal; empty for none.
+    /// Entry point of a raw image in hexadecimal, or empty for none.
+    ///
+    /// `None` for programs that are not raw images.
     entry: Option<Entity<InputState>>,
     targets: Vec<Target>,
     error: Option<String>,
-    /// The debug information the programs offer, once read.
+    /// Debug information that the programs offer, or `None` until it has been read.
     debug: Option<Available>,
-    /// A PDB was chosen by hand in this dialog, which only analyzing reads.
+    /// If true, a separate debug file was chosen in this dialog.
+    ///
+    /// Only analyzing reads that file, so Apply is unavailable.
     chose_file: bool,
 }
 
 impl Form {
-    /// Reads what debug information the programs offer. Several programs
-    /// (an archive's members) never read a PDB.
+    // Reads which debug information the programs offer on a background thread.
+    // Several programs, such as the members of an archive, never read a PDB.
     fn detect(&mut self, cx: &mut Context<Self>) {
         let targets: Vec<_> = self
             .targets
@@ -649,8 +673,8 @@ impl Form {
         })
         .detach();
     }
-    /// Asks for the separate debug file of `kind` the program names and
-    /// checks it matches.
+    // Asks for the separate debug file of `kind` that the program names, and checks that the
+    // chosen file matches.
     fn choose_debug_file(&mut self, kind: Separate, cx: &mut Context<Self>) {
         let [target] = self.targets.as_slice() else {
             return;
@@ -741,7 +765,7 @@ impl Form {
             scan_folder: true,
         })
     }
-    /// The entry point typed, checked against the raw image's memory map.
+    // Parses the typed entry point and checks it against the memory map of the raw image.
     fn entry(&self, cx: &App) -> Result<Option<u64>, String> {
         let Some(input) = &self.entry else {
             return Ok(None);
@@ -761,8 +785,8 @@ impl Form {
         }
         Ok(Some(entry))
     }
-    /// Whether Apply can take these options: debug information and the
-    /// entry point are read only by analyzing.
+    // Returns `true` if Apply can take these options. Debug information and the entry point
+    // are read only by analyzing, so changes to them need Reanalyze.
     fn applicable(&self, cx: &App) -> bool {
         !self.chose_file
             && self.current.as_ref().is_some_and(|current| {
@@ -771,8 +795,8 @@ impl Form {
                     && self.entry(cx).is_ok_and(|entry| entry == current.entry)
             })
     }
-    /// Applies the signature and lane options to the analyzed program;
-    /// returns whether the dialog closes.
+    // Applies the signature and lane options to the analyzed program.
+    // Returns `true` if the dialog should close.
     fn apply(&mut self, cx: &mut Context<Self>) -> bool {
         if !self.applicable(cx) {
             return false;
@@ -788,7 +812,7 @@ impl Form {
         apply(self.targets.clone(), choice, cx);
         true
     }
-    /// Starts the analysis; returns whether the dialog closes.
+    // Starts the analysis. Returns `true` if the dialog should close.
     fn analyze(&mut self, _: &mut Window, cx: &mut Context<Self>) -> bool {
         let choice = match self.choice(cx) {
             Ok(choice) => choice,
@@ -798,8 +822,8 @@ impl Form {
                 return false;
             }
         };
-        // The choices (but not this program's own files or entry) are where
-        // the dialog starts next time.
+        // Save the choices as the starting point for the next dialog, without the program's
+        // own signature files or entry point.
         let defaults = AnalysisOptions {
             signatures: Vec::new(),
             entry: None,
@@ -853,8 +877,8 @@ impl Form {
 const AUTOMATIC: &str = "Automatic";
 const CUSTOM: &str = "Custom";
 
-/// A row as Preferences draws its settings: title and description on the
-/// left, the control on the right.
+// Returns a settings row laid out like Preferences, with the title and description on the
+// left and the control on the right.
 fn row(
     title: &'static str,
     description: impl Into<SharedString>,
@@ -895,7 +919,8 @@ fn file_name(path: &std::path::Path) -> String {
         .to_string_lossy()
         .into_owned()
 }
-/// A folder as people write it: under the home folder with `~`.
+
+/// Returns `path` for display, with the home folder abbreviated to `~`.
 pub(crate) fn tilde(path: &std::path::Path) -> String {
     match dirs::home_dir() {
         Some(home) if path.starts_with(&home) => {
@@ -909,9 +934,11 @@ fn count(n: usize, one: &str, many: &str) -> String {
 }
 
 impl Form {
-    /// The row of a debug format: a switch when its debug information is
-    /// at hand (`file`, when it is a separate file, names it), else a way
-    /// to choose the separate file.
+    // Returns the row for a debug format.
+    //
+    // The row shows a switch when the debug information is available. `file` names the
+    // separate file if there is one. If the separate file is missing, the row offers a
+    // button to choose it.
     fn debug_row(&self, kind: Separate, file: Option<&DebugFile>, cx: &mut Context<Self>) -> Div {
         let (title, id, on) = match kind {
             Separate::Pdb => ("PDB", "analysis-pdb", self.options.pdb),
@@ -960,7 +987,7 @@ impl Form {
             ),
         }
     }
-    /// What the signature folder holds, in a line.
+    // Summarizes the contents of the signature folder in a single line.
     fn folder_summary(&self) -> String {
         let place = tilde(&kirin_app::preferences::signature_folder());
         match &self.folder_files {
@@ -991,7 +1018,8 @@ impl Form {
 
 impl Render for Form {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Built first: its listeners need the context the rows below borrow.
+        // Build the debug rows first, because their listeners need the context that the rows
+        // below borrow.
         let debug_rows: Vec<Div> = match self.debug.clone() {
             Some(found) => [
                 (found.dwarf || found.dwarf_file.is_some())
@@ -1063,7 +1091,7 @@ impl Render for Form {
                     cx.notify();
                 }))
         };
-        // As Preferences draws its groups.
+        // Groups match the style of Preferences.
         let group = |title: &'static str| GroupBox::new().id(title).outline().title(title);
         let entry_changed = self
             .current
@@ -1139,7 +1167,8 @@ impl Render for Form {
                                     .on_click(cx.listener(|_, _, _, cx| {
                                         let folder =
                                             kirin_app::preferences::signature_folder();
-                                        // Created on first use, so it can be filled.
+                                        // Create the folder on first use, so the user can
+                                        // fill it.
                                         let _ = std::fs::create_dir_all(&folder);
                                         cx.open_with_system(&folder);
                                     })),
@@ -1202,8 +1231,8 @@ impl Render for Form {
     }
 }
 
-/// The dialog's footer: Not now and Analyze, or for an analyzed program
-/// Cancel, Reanalyze and Apply.
+// Returns the dialog footer. It shows Not now and Analyze, or Cancel, Reanalyze and Apply
+// for an analyzed program.
 fn footer(form: &Entity<Form>, cx: &App) -> AnyElement {
     let state = form.read(cx);
     let (run, apply) = (form.clone(), form.clone());

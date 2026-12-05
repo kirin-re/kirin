@@ -4,34 +4,41 @@ pub use index::Index;
 use kirin_core::program::{Function, Program, ReferenceKind};
 use std::collections::{BTreeMap, HashSet};
 
+/// Jump from a branch instruction to a target inside the same function.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Branch {
+    /// Address of the branch instruction.
     pub from: u64,
+    /// Target address.
     pub to: u64,
     pub conditional: bool,
 }
 impl Branch {
+    /// Returns the lower of the two endpoints.
     pub fn low(&self) -> u64 {
         self.from.min(self.to)
     }
+    /// Returns the higher of the two endpoints.
     pub fn high(&self) -> u64 {
         self.from.max(self.to)
     }
-    /// A backward jump: the target is at or before the branch, as in a loop.
+    /// Returns `true` if the target is at or before the branch, such as in a loop.
     pub fn backward(&self) -> bool {
         self.to <= self.from
     }
 }
 
-/// A branch placed in a lane; lane 0 is nearest the listing text.
+/// Branch placed in a lane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Arrow {
     pub branch: Branch,
+    /// Lane index, where lane 0 is nearest the listing text.
     pub lane: usize,
 }
 
-/// Jumps from `function`'s instructions to targets inside it. Calls leave the
-/// function and get no arrows.
+/// Returns the jumps from instructions of `function` to targets inside it.
+///
+/// Calls leave the function and get no arrows.
 pub fn function_branches(program: &Program, function: &Function) -> Vec<Branch> {
     let first = program
         .instructions
@@ -57,9 +64,12 @@ pub fn function_branches(program: &Program, function: &Function) -> Vec<Branch> 
         .collect()
 }
 
-/// Arrows for the branches that cross the window `low..=high`, in at most
-/// `lanes` lanes. Shorter branches take inner lanes; a branch shares a lane
-/// only with branches it does not overlap. Overflow shares the outermost lane.
+/// Assigns lanes to the branches that cross the window `low..=high`.
+///
+/// - At most `lanes` lanes are used.
+/// - Shorter branches take inner lanes.
+/// - A branch shares a lane only with branches it does not overlap.
+/// - Branches that fit no other lane all share the outermost lane.
 pub fn layout(
     branches: impl IntoIterator<Item = Branch>,
     low: u64,
@@ -72,9 +82,9 @@ pub fn layout(
         .collect();
     visible.sort_by_key(|b| (b.high() - b.low(), b.low()));
     let last = lanes.max(1) - 1;
-    // The last lane takes whatever the others cannot, overlapping or not, so
-    // only the others keep their spans: in a large function most branches
-    // end up in it, and checking each against all of them was quadratic.
+    // The last lane takes every branch the other lanes cannot, overlapping or not, so
+    // only the other lanes track their spans. In a large function most branches end up
+    // in the last lane, and checking each one against all of them would be quadratic.
     let mut occupied: Vec<BTreeMap<u64, u64>> = vec![BTreeMap::new(); last];
     visible
         .into_iter()
@@ -98,10 +108,12 @@ pub fn layout(
         .collect()
 }
 
-/// Keeps one representative of identical lines crossing the entire viewport.
-/// `low..=high` must contain every byte of every visible row, including parent
-/// data rows whose extents may contain later rows. Endpoints are never removed.
-/// Run after lane assignment, with the cursor used to paint these rows.
+/// Keeps a single representative of identical lines that cross the entire viewport.
+///
+/// - `low..=high` must contain every byte of every visible row, including parent data
+///   rows whose extents may contain later rows.
+/// - Arrows with an endpoint in the viewport are never removed.
+/// - Runs after lane assignment, with the `cursor` used to paint these rows.
 pub fn compact_through(arrows: &mut Vec<Arrow>, low: u64, high: u64, cursor: u64) {
     let mut seen = HashSet::new();
     arrows.retain(|arrow| {
@@ -117,20 +129,22 @@ pub fn compact_through(arrows: &mut Vec<Arrow>, low: u64, high: u64, cursor: u64
     });
 }
 
-/// How an arrow passes through one listing row.
+/// Shape of an arrow within a single listing row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Segment {
-    /// Leaves the branch instruction; the line runs up or down from here.
+    /// Leaves the branch instruction, and the line runs up or down from here.
     From { down: bool },
-    /// Arrives at the target; the line comes from above or below.
+    /// Arrives at the target, and the line comes from above or below.
     To { from_above: bool },
     /// Runs through the row.
     Through,
 }
 
-/// The arrow's segment in the row at `address..end`, if it touches it.
-/// Function headings (`heading`) share their entry's address but sit above
-/// it, so an arrow arriving at the entry passes through them only from above.
+/// Returns the segment of `branch` in the row at `address..end`, if the arrow touches it.
+///
+/// If `heading` is true, the row is a function heading. A heading shares the address of
+/// the function entry but sits above it, so an arrow arriving at the entry passes through
+/// the heading only from above.
 pub fn segment(branch: &Branch, address: u64, end: u64, heading: bool) -> Option<Segment> {
     let (low, high) = (branch.low(), branch.high());
     if heading {

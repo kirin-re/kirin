@@ -6,6 +6,7 @@ pub(super) struct Addresses {
     spans: Vec<(u64, u64, usize)>,
 }
 impl Addresses {
+    /// Builds the index from block extents, in layout order.
     pub fn new(extents: impl Iterator<Item = (u64, u64)>) -> Self {
         let mut events = Vec::new();
         for (index, (start, end)) in extents.enumerate() {
@@ -46,7 +47,9 @@ impl Addresses {
         }
         Self { spans }
     }
-    /// Like the original scan, the first block in layout order owns overlaps.
+    /// Returns the block containing `address`.
+    ///
+    /// As in the original scan, the first block in layout order owns overlaps.
     pub fn at(&self, address: u64) -> Option<usize> {
         let end = self.spans.partition_point(|span| span.0 <= address);
         self.spans[..end]

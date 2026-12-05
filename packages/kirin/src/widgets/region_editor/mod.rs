@@ -1,6 +1,8 @@
-//! Memory region list, overview and editing pages shared by the Memory regions
-//! window (project edits) and the raw-import wizard (a local draft). The host
-//! owns persistence: it receives `RegionEvent::Commit` and reports back.
+//! Provides the memory region list, overview and editing pages.
+//!
+//! The Memory regions window uses it to edit the project, and the raw-import wizard uses it to
+//! edit a local draft. The host owns persistence. It receives `RegionEvent::Commit` and reports
+//! the outcome through `RegionEditor::finished`.
 mod map;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
@@ -19,31 +21,37 @@ use kirin_app::memory::{
 };
 use std::sync::Arc;
 
-/// What a host lets users change.
+/// Controls which changes a host lets users make.
 #[derive(Clone, Copy)]
 pub struct Options {
-    /// Create and remove regions, and change addresses and backing.
+    /// If true, users can create and remove regions and change addresses and backing.
     pub structure: bool,
-    /// Offer overlay address spaces and unavailable backing. A raw import
-    /// lays out one address space from its file and zero-filled memory.
+    /// If true, overlay address spaces and unavailable backing are offered.
+    ///
+    /// A raw import lays out a single address space from its file and zero-filled memory, so
+    /// it leaves this off.
     pub spaces: bool,
 }
 
+/// Request that a region editor sends to its host.
 pub enum RegionEvent {
+    /// The user saved an edit that produces this layout.
     Commit(Layout),
-    /// The user asked to add a file to back regions with. The host chooses
-    /// and embeds it, then calls `set_files` with it selected.
+    /// The user asked to add a file to back regions with.
+    ///
+    /// The host chooses and embeds the file, then calls `set_files` with it selected.
     AddFile,
 }
 
-/// A file regions can read. The first is the program's own file.
+/// File that regions can read their bytes from.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FileChoice {
-    /// Absent for the program's own file, else its content identity.
+    /// Content identity of the file, or `None` for the program's own file.
     pub id: Option<String>,
     pub name: String,
-    /// Its length in bytes, when known: a region reading it takes as many
-    /// of its bytes as fit by default.
+    /// Length of the file in bytes, if known.
+    ///
+    /// By default, a region backed by this file reads as many bytes as fit.
     pub length: Option<u64>,
 }
 
@@ -57,22 +65,26 @@ enum Page {
 struct Form {
     page: Page,
     index: Option<usize>,
-    /// Name, space, start, length, file offset, initialized; or split address.
+    /// Input fields in order: name, space, start, length, file offset and bytes read.
+    ///
+    /// The split page has a single field for the split address.
     fields: Vec<Entity<InputState>>,
     permissions: [bool; 3],
     backing: usize,
-    /// Which of the editor's files backs the region.
+    /// Picker for the editor file that backs the region.
     file: Entity<SelectState<SearchableVec<String>>>,
     _file: Subscription,
-    /// The bytes read from the file as last filled in by the editor: while
-    /// the field still holds it, a change to the length, offset, file or
-    /// backing fills it in again. Absent once the user wrote their own.
+    /// Byte count that the editor last filled into the bytes-read field.
+    ///
+    /// While the field still holds this value, a change to the length, offset, file or backing
+    /// fills it in again. `None` once the user has written their own value.
     auto: Option<u64>,
     _subscriptions: Vec<Subscription>,
 }
 
+/// Region list, overview map and edit pages for a memory layout.
 pub struct RegionEditor {
-    /// Held while no form field is, so keys reach the host (a dialog's Enter).
+    /// Focus held while no form field has focus, so keys such as Enter reach the host dialog.
     focus: FocusHandle,
     options: Options,
     primary: String,
@@ -87,7 +99,8 @@ pub struct RegionEditor {
     form: Option<Form>,
     /// Selection to restore once the host publishes a committed layout.
     pending: Option<(String, u64)>,
-    /// Files regions can read; never empty.
+    /// Files that regions can read. The program's own file comes first, and the list is
+    /// never empty.
     files: Vec<FileChoice>,
     busy: bool,
     ready: bool,
@@ -96,7 +109,7 @@ pub struct RegionEditor {
 
 impl EventEmitter<RegionEvent> for RegionEditor {}
 
-/// Read, write and execute, in the overview map's colors.
+/// Returns the colors for read, write and execute used by the overview map.
 pub fn permission_colors(cx: &App) -> [Hsla; 3] {
     [cx.theme().info, cx.theme().warning, cx.theme().success]
 }
@@ -104,6 +117,7 @@ pub fn permission_colors(cx: &App) -> [Hsla; 3] {
 const PERMISSIONS: [&str; 3] = ["Read", "Write", "Execute"];
 
 impl RegionEditor {
+    /// Creates an editor for `layout` with the selected file and form options.
     pub fn new(
         layout: Layout,
         primary: String,
@@ -135,8 +149,10 @@ impl RegionEditor {
             error: None,
         }
     }
-    /// Replaces the files regions can read (the program's own first). An open
-    /// form keeps its choice, or switches to `select` when given.
+    /// Replaces the files that regions can read, with the program's own file first.
+    ///
+    /// An open form keeps its chosen file, or switches to `select` if given. An empty list is
+    /// ignored.
     pub fn set_files(
         &mut self,
         files: Vec<FileChoice>,
@@ -164,8 +180,9 @@ impl RegionEditor {
         self.refill(window, cx);
         cx.notify();
     }
-    /// Opens the selected region's page with its start address selected,
-    /// so typing places it.
+    /// Opens the edit page of the selected region with its start address selected.
+    ///
+    /// Typing then replaces the start address.
     pub fn edit_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy || !self.ready || self.form.is_some() || self.selected.is_none() {
             return;
@@ -180,9 +197,12 @@ impl RegionEditor {
             });
         }
     }
-    /// Writes `start` into the open region page's start field, selected, if
-    /// it still holds the region's own start (`force` writes it anyway).
-    /// Answers whether it did.
+    /// Writes `start` into the start field of the open edit page.
+    ///
+    /// The field is only written while it still holds the current start of the region, unless
+    /// `force` is true. The new text is selected if the field has focus.
+    ///
+    /// Returns `true` if the field was written.
     pub fn propose_start(
         &mut self,
         start: u64,
@@ -212,8 +232,8 @@ impl RegionEditor {
         cx.notify();
         true
     }
-    /// How many bytes the form's region reads from its file by default: its
-    /// length, or what the file holds past the offset when that is less.
+    // Returns how many bytes the form region reads from its file by default. This is the region
+    // length, or the file bytes past the offset when that is less.
     fn file_fill(&self, form: &Form, cx: &App) -> Option<u64> {
         if form.page == Page::Split || form.backing != 0 {
             return None;
@@ -224,7 +244,7 @@ impl RegionEditor {
         let file = self.files.get(row)?.length?;
         Some(length.min(file.saturating_sub(offset)))
     }
-    /// Fills in the bytes read from the file, unless the user wrote their own.
+    // Fills in the bytes read from the file, unless the user wrote their own value.
     fn refill(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(form) = &self.form else {
             return;
@@ -254,16 +274,21 @@ impl RegionEditor {
             |file| file.name.clone(),
         )
     }
+    /// Returns the source files the regions can come from.
     pub fn files(&self) -> &[FileChoice] {
         &self.files
     }
+    /// Returns the regions the editor shows.
     pub fn layout(&self) -> &Arc<Layout> {
         &self.layout
     }
+    /// Returns `true` while the region form is open.
     pub fn editing(&self) -> bool {
         self.form.is_some()
     }
-    /// Replace the regions shown, keeping the selected region where it exists.
+    /// Replaces the regions shown and keeps the selected region if it still exists.
+    ///
+    /// After a commit, the selection saved for the committed edit is restored instead.
     pub fn set_layout(&mut self, layout: Layout, cx: &mut Context<Self>) {
         let keep = self.pending.take().or_else(|| {
             self.selected
@@ -283,7 +308,9 @@ impl RegionEditor {
         self.reveal_selection = true;
         cx.notify();
     }
-    /// Host readiness: a closed or busy project disables every change.
+    /// Updates the host state.
+    ///
+    /// While the project is not ready or is busy, every change is disabled.
     pub fn set_state(&mut self, ready: bool, busy: bool, cx: &mut Context<Self>) {
         if self.ready != ready || self.busy != busy {
             self.ready = ready;
@@ -291,7 +318,9 @@ impl RegionEditor {
             cx.notify();
         }
     }
-    /// The host's answer to a commit: success closes the open page.
+    /// Applies the host result for a commit.
+    ///
+    /// Success closes the open page. An error is shown on the page.
     pub fn finished(
         &mut self,
         result: Result<(), String>,
@@ -311,10 +340,12 @@ impl RegionEditor {
         }
         cx.notify();
     }
+    /// Shows `error` below the form, or clears it.
     pub fn show_error(&mut self, error: Option<String>, cx: &mut Context<Self>) {
         self.error = error;
         cx.notify();
     }
+    /// Closes the form without committing it.
     pub fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy || self.form.take().is_none() {
             return;
@@ -323,7 +354,7 @@ impl RegionEditor {
         window.focus(&self.focus, cx);
         cx.notify();
     }
-    /// Select the region containing `address`, optionally opening its edit page.
+    /// Selects the region containing `address` and opens its edit page if `edit` is true.
     pub fn reveal(
         &mut self,
         space: &str,
@@ -419,7 +450,7 @@ impl RegionEditor {
                     move |this, _, event: &InputEvent, window, cx| {
                         match event {
                             InputEvent::PressEnter { .. } => this.save(cx),
-                            // Length and offset decide the bytes read from the file.
+                            // Length and offset determine the bytes read from the file.
                             InputEvent::Change if !split && (index == 3 || index == 4) => {
                                 this.refill(window, cx)
                             }
@@ -441,8 +472,8 @@ impl RegionEditor {
             auto: None,
             _subscriptions: subscriptions,
         };
-        // A region not read from a file, or reading all it can, follows its
-        // length and offset; one reading less keeps what it reads.
+        // A region that is not file-backed, or that reads all the bytes it can, follows its
+        // length and offset. A region that reads fewer bytes keeps its value.
         form.auto = if backing != 0 {
             Some(initialized)
         } else {
@@ -1096,7 +1127,7 @@ fn property(label: &str, value: String, monospace: bool, cx: &App) -> Div {
         )
 }
 
-/// Compact `rwx` letters for list rows, colored like the overview.
+// Returns compact `rwx` letters for list rows, colored like the overview.
 fn permission_letters(block: &Block, cx: &App) -> Div {
     let colors = permission_colors(cx);
     div()
@@ -1123,8 +1154,8 @@ fn permission_letters(block: &Block, cx: &App) -> Div {
 
 type Toggle = Box<dyn Fn(&usize, &mut Window, &mut App)>;
 
-/// Read, Write and Execute as chips: filled in their overview color when on,
-/// outlined when off. Interactive when `toggle` is given.
+// Returns Read, Write and Execute chips. A chip is filled in its overview color when on and
+// outlined when off. The chips are clickable only when `toggle` is given.
 fn permission_chips(
     flags: [bool; 3],
     toggle: Option<impl Fn(&usize, &mut Window, &mut App) + 'static>,
@@ -1195,7 +1226,7 @@ fn file_picker(
     })
 }
 
-/// Refills the bytes read from the file when another file is chosen.
+// Refills the bytes read from the file when another file is chosen.
 fn watch_file(
     file: &Entity<SelectState<SearchableVec<String>>>,
     window: &mut Window,
@@ -1217,7 +1248,7 @@ fn parse_hex(text: &str) -> Option<u64> {
     u64::from_str_radix(text.strip_prefix("0x").unwrap_or(text), 16).ok()
 }
 
-/// The start of a content identity, enough to tell files apart.
+// Returns the start of a content identity, which is enough to tell files apart.
 fn short_id(id: &str) -> &str {
     let hash = id.strip_prefix("sha256:").unwrap_or(id);
     &hash[..hash.len().min(12)]

@@ -10,9 +10,11 @@ kirin-core.workspace = true
 kirin-app.workspace = true
 dirs.workspace = true
 gpui-kit.workspace = true
-# The editor reexports Rope; its constant-time snapshot comparison is here.
+# The GPUI Kit editor re-exports `Rope`. Its constant-time snapshot comparison
+# is in this crate.
 ropey = "=2.0.0-beta.1"
-# The kit's editor completion API speaks these types; same versions as the kit.
+# The GPUI Kit editor completion API uses these types. Keep the version that
+# GPUI Kit uses.
 lsp-types = "0.97"
 anyhow = "1"
 serde_json.workspace = true

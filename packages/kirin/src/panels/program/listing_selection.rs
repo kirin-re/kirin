@@ -41,10 +41,10 @@ struct Run {
     offset: ScrollPosition,
     origin: Point<Pixels>,
     copied: Rc<RefCell<String>>,
-    /// Repaints the window when this run's selection changes. It must live
-    /// as long as the run: kept only for one frame, a drag inside a single
-    /// run showed nothing until something else repainted (moving to another
-    /// row did, moving sideways did not).
+    /// Subscription that repaints the window when the selection in this run changes.
+    ///
+    /// It must live as long as the run. If it is dropped after a frame, a drag inside a single
+    /// run shows nothing until something else repaints the window.
     refresh: Option<Subscription>,
 }
 #[derive(Default)]
@@ -52,8 +52,9 @@ struct State {
     runs: BTreeMap<u64, Run>,
     owners: HashSet<EntityId>,
     origin: Point<Pixels>,
-    /// The token last clicked (a register, name or constant); its other
-    /// occurrences in view are highlighted.
+    /// Token last clicked, such as a register, name or constant.
+    ///
+    /// Its other occurrences in view are highlighted.
     token: Option<String>,
 }
 
@@ -61,7 +62,7 @@ fn is_token_char(c: char) -> bool {
     c.is_alphanumeric() || matches!(c, '_' | '$' | '.' | '@')
 }
 
-/// The token of `text` around byte `index`, if it is on one.
+/// Returns the token of `text` that contains byte `index`, if `index` lies on a token.
 fn token_at(text: &str, index: usize) -> Option<&str> {
     let index = index.min(text.len());
     let start = text[..index]
@@ -78,7 +79,7 @@ fn token_at(text: &str, index: usize) -> Option<&str> {
     (!token.is_empty()).then_some(token)
 }
 
-/// Whole-token occurrences of `token` in `text`.
+/// Returns the byte ranges of whole-token occurrences of `token` in `text`.
 fn occurrences(text: &str, token: &str) -> Vec<std::ops::Range<usize>> {
     text.match_indices(token)
         .map(|(start, _)| start..start + token.len())
@@ -88,9 +89,11 @@ fn occurrences(text: &str, token: &str) -> Vec<std::ops::Range<usize>> {
         })
         .collect()
 }
+/// Selection and clipboard state shared by the listing runs of a program view.
 #[derive(Clone, Default)]
 pub struct ListingSelection(Rc<RefCell<State>>);
 impl ListingSelection {
+    /// Returns `true` if one of this view's runs holds the active selection.
     pub fn owns_active_selection(&self, cx: &App) -> bool {
         let state = self.0.borrow();
         state
@@ -99,7 +102,18 @@ impl ListingSelection {
             .any(|order| owns_selection(&state, *order, cx))
     }
 
-    /// Reconstruct missing interior runs without allocating UI elements for them.
+    /// Returns the selected text across runs, one line per run.
+    ///
+    /// Interior runs that are not on screen are reconstructed through `missing` without
+    /// allocating UI elements for them.
+    ///
+    /// # Returns
+    ///
+    /// Returns `Ok(None)` if this listing does not own the active selection.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Err(())` if the selection spans too many rows or the text exceeds 1 MiB.
     pub fn copy_text(
         &self,
         mut missing: impl FnMut(u64) -> Option<String>,
@@ -156,6 +170,7 @@ impl ListingSelection {
         Ok(Some(text))
     }
 
+    /// Renders `text` with its links and queues it for the run at `order`.
     pub fn linked_text(
         &self,
         order: u64,
@@ -189,8 +204,8 @@ impl ListingSelection {
             }
             let copied = run.copied.clone();
             let owner = Rc::downgrade(&self.0);
-            // The callback depends only on the run, so a new handle gets it
-            // once rather than every row on every frame.
+            // The callback depends only on the run, so it is installed once per new handle
+            // rather than for every row on every frame.
             if created {
                 run.handle.copy_with(
                     move |cx| {
@@ -256,10 +271,10 @@ impl ListingSelection {
                 .size_full(),
             )
     }
-    /// Forget runs not drawn this frame (`drawn`) unless they hold the
-    /// selection, so a view that draws rows at arbitrary positions, rather
-    /// than through a scrolled list that `retain` follows, keeps only what
-    /// is on screen.
+    /// Forgets runs that were not drawn this frame, unless they hold the selection.
+    ///
+    /// Views that draw rows at arbitrary positions use this instead of `retain`, which
+    /// follows a scrolled list. Only the runs on screen are kept.
     pub fn retain_drawn(&self, drawn: &HashSet<u64>, cx: &App) {
         let mut state = self.0.borrow_mut();
         if state.runs.len() == drawn.len()
@@ -277,9 +292,11 @@ impl ListingSelection {
             .collect();
     }
 
-    /// Register before the list: visible runs then replace these registrations with
-    /// their normal text hitboxes. Selected offscreen runs keep their identity and
-    /// cached copy projection, but no offscreen row elements need to survive.
+    /// Returns an element that drops runs scrolled out of view, except selected runs.
+    ///
+    /// Place it before the list. Visible runs then replace these registrations with their
+    /// normal text hitboxes. Selected offscreen runs keep their identity and cached copy text,
+    /// so no offscreen row elements need to survive.
     pub fn retain(
         &self,
         scroll: UniformListScrollHandle,
@@ -349,17 +366,19 @@ fn owns_selection(state: &State, order: u64, cx: &App) -> bool {
 }
 
 type FollowReference = Rc<dyn Fn(u64, &mut Window, &mut App)>;
-/// A link target under the pointer, with the bounds of its text.
+
+/// Callback that receives the link target under the pointer and the bounds of its text.
 type HoverReference = Rc<dyn Fn(u64, Bounds<Pixels>, &mut Window, &mut App)>;
 
+/// Link targets in a piece of rendered listing text.
 pub struct Links {
     pub ranges: Vec<(std::ops::Range<usize>, u64)>,
     pub follow: FollowReference,
-    /// Reports the target under the pointer, for previews.
+    /// Callback that reports the target under the pointer for hover previews.
     pub hover: Option<HoverReference>,
 }
 
-/// The platform's command key alone (Cmd on macOS, Ctrl elsewhere).
+/// Returns `true` if only the platform command key is held (Cmd on macOS, Ctrl elsewhere).
 fn control_only(modifiers: Modifiers) -> bool {
     crate::keybindings::command_only(modifiers)
 }
@@ -563,7 +582,7 @@ impl Element for SelectionText {
             });
             let follow = links.follow.clone();
             window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
-                // Ctrl+click or a double-click (IDA, Binary Ninja) follows.
+                // A command-click or a double-click follows the link, as in IDA and Binary Ninja.
                 if phase == DispatchPhase::Capture
                     && event.button == MouseButton::Left
                     && (control_only(event.modifiers)

@@ -1,6 +1,8 @@
-//! Import wizard for headerless images: the processor, then the memory map
-//! (where each part of the file is loaded), stored as the image's loader
-//! interpretation. Where analysis starts is asked by the Analysis dialog.
+//! Import wizard for headerless images.
+//!
+//! The wizard asks for the processor, then the memory map that says where each part of the
+//! file is loaded. Both are stored as the loader interpretation of the image. The Analysis
+//! dialog asks where analysis starts.
 use super::*;
 use crate::widgets::region_editor::{FileChoice, Options, RegionEditor, RegionEvent};
 use gpui_kit::component::{
@@ -14,8 +16,10 @@ use kirin_core::{
     raw_image::{RawImage, RawRegion, TARGETS, instruction_sets},
 };
 
-/// The import wizard's steps.
+/// Index of the processor step in the import wizard.
 const PROCESSOR: usize = 0;
+
+/// Index of the memory map step in the import wizard.
 const MEMORY: usize = 1;
 
 impl Workspace {
@@ -81,7 +85,7 @@ impl Workspace {
             _search: cx.subscribe(&search, |this: &mut ImportWizard, search, event, cx| {
                 if matches!(event, InputEvent::Change) {
                     this.matches = kirin_core::raw_image::search(&search.read(cx).value());
-                    // Searching selects the best match, so Enter takes it.
+                    // Searching selects the best match, so Enter accepts it.
                     if !this.matches.contains(&this.target)
                         && let Some(&best) = this.matches.first()
                     {
@@ -93,7 +97,7 @@ impl Workspace {
             }),
             search,
             matches: (0..TARGETS.len()).collect(),
-            // The catalog opens on the most common choice.
+            // The processor list opens on the most common choice.
             target: kirin_core::raw_image::target_index("x86:LE:64:default:gcc").unwrap_or(0),
             mode: 0,
             list: UniformListScrollHandle::new(),
@@ -119,7 +123,7 @@ impl Workspace {
                 .unwrap_or_default()
                 .to_string_lossy()
         );
-        // After the dialog takes focus, so typing goes to the search at once.
+        // Runs after the dialog takes focus, so typing goes to the search immediately.
         let search = wizard.read(cx).search.clone();
         window.open_dialog(cx, move |dialog, _, _| {
             dialog
@@ -127,8 +131,8 @@ impl Workspace {
                 .w(px(860.))
                 .overlay_closable(false)
                 .child(wizard.clone())
-                // Enter advances a step rather than closing the dialog; the
-                // last step's import closes it.
+                // Enter advances a step instead of closing the dialog. The import on the last
+                // step closes it.
                 .on_ok({
                     let wizard = wizard.clone();
                     move |_, window, cx| {
@@ -148,7 +152,7 @@ const STEPS: [&str; 2] = ["Processor", "Memory map"];
 struct ImportWizard {
     path: PathBuf,
     length: u64,
-    /// Opened because the file has no header, not by choice.
+    /// If true, the wizard opened because the file has no header, not by the user's choice.
     detected: bool,
     /// Holds focus on steps without a text field, so Enter reaches the dialog.
     focus: FocusHandle,
@@ -157,21 +161,23 @@ struct ImportWizard {
     /// Catalog indices matching the search.
     matches: Vec<usize>,
     target: usize,
-    /// Instruction set on targets with several: automatic, then each named.
+    /// Instruction set choice on targets with several: 0 is automatic, then each named set.
     mode: usize,
     list: UniformListScrollHandle,
     reveal: bool,
     workspace: WeakEntity<Workspace>,
     step: usize,
-    /// The memory map draft, once the step was reached.
+    /// Memory map draft, created when the memory map step is first reached.
     regions: Option<(Entity<RegionEditor>, Subscription)>,
-    /// The load address guessed for a processor (by catalog index), if one
-    /// stands out.
+    /// Load address guess for a processor, by catalog index.
+    ///
+    /// The guess is `None` when no address stands out.
     guess: Option<(usize, Option<LoadAddressGuess>)>,
-    /// The guess being made, for that processor.
+    /// Guess in progress and the catalog index of its processor.
     guessing: Option<(usize, Task<()>)>,
-    /// Other files regions read, with their lengths. Registered by identity,
-    /// and embedded in the project the import creates.
+    /// Other files that regions read, with their lengths.
+    ///
+    /// They are registered by identity and embedded in the project that the import creates.
     others: Vec<(FileChoice, u64)>,
     error: Option<String>,
 }
@@ -226,9 +232,10 @@ impl ImportWizard {
         })?;
         Ok(raw)
     }
-    /// The instruction set the first code from the imported file looks
-    /// like, else the processor's usual one. Reads at most 64 bytes of the
-    /// file. Analysis still finds each function's own mode; this is where
+    /// Returns the instruction set that the first code in the imported file looks like.
+    ///
+    /// Falls back to the usual instruction set of the processor. Reads at most 64 bytes of
+    /// the file. Analysis still finds the mode of each function, and this only sets where
     /// it starts.
     fn automatic_mode(&self, raw: &RawImage) -> &'static str {
         let code = raw
@@ -257,9 +264,11 @@ impl ImportWizard {
             })
             .unwrap_or_else(|| kirin_core::raw_image::default_arm_mode(&raw.target))
     }
-    /// The memory map starts as the whole file in one readable, executable
-    /// region at address zero, open with its start selected: typing the
-    /// load address and Enter places it.
+    /// Creates the memory map draft, once.
+    ///
+    /// The map starts as the whole file in one readable, executable region at address zero.
+    /// The region opens with its start selected, so typing the load address and pressing
+    /// Enter places it.
     fn prepare_regions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.regions.is_some() {
             return;
@@ -313,7 +322,7 @@ impl ImportWizard {
             );
             editor.edit_start(window, cx);
         });
-        // A local draft: accept each change at once.
+        // The map is a local draft, so each change is accepted immediately.
         let subscription = cx.subscribe_in(
             &editor,
             window,
@@ -330,7 +339,7 @@ impl ImportWizard {
         );
         self.regions = Some((editor, subscription));
     }
-    /// Asks for another file for regions to read, hashing it on a worker.
+    /// Asks for another file for regions to read and identifies it on a background thread.
     fn add_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let selection = cx.prompt_for_paths(PathPromptOptions {
             files: true,
@@ -390,7 +399,7 @@ impl ImportWizard {
         .detach();
     }
     fn next(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // Enter in a region's form belongs to that form.
+        // While a region form is open, Enter belongs to that form.
         if self.editing(cx) {
             return;
         }
@@ -404,9 +413,10 @@ impl ImportWizard {
         self.start_guess(window, cx);
         cx.notify();
     }
-    /// Guesses where the file is loaded for the chosen processor, on a
-    /// worker, once per processor. A guess fills in the map's start while
-    /// the map is still the file at zero with its start untouched.
+    /// Guesses the load address for the chosen processor on a background thread.
+    ///
+    /// The guess runs once per processor. It fills in the map start only while the map is
+    /// still the whole file at zero, see `untouched`.
     fn start_guess(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let target = self.target;
         if self.guess.as_ref().is_some_and(|(t, _)| *t == target)
@@ -445,7 +455,7 @@ impl ImportWizard {
         });
         self.guessing = Some((target, task));
     }
-    /// The map is still the one it opened with: the whole file at zero.
+    /// Returns `true` if the map is still a single region holding the file at address zero.
     fn untouched(&self, cx: &App) -> bool {
         self.regions.as_ref().is_some_and(|(editor, _)| {
             matches!(
@@ -462,8 +472,7 @@ impl ImportWizard {
             )
         })
     }
-    /// Whether every region from the imported file is where `address`
-    /// places it.
+    /// Returns `true` if every region from the imported file starts where `address` puts it.
     fn placed_at(&self, address: u64, cx: &App) -> bool {
         self.regions.as_ref().is_some_and(|(editor, _)| {
             editor
@@ -481,8 +490,7 @@ impl ImportWizard {
                 })
         })
     }
-    /// Loads the file at `address`: each region from it moves to where
-    /// `address` puts its offset.
+    /// Moves every region from the imported file so that the file loads at `address`.
     fn use_guess(&mut self, address: u64, cx: &mut Context<Self>) {
         let Some((editor, _)) = &self.regions else {
             return;
@@ -615,8 +623,9 @@ impl ImportWizard {
             )
             .into_any_element()
     }
-    /// The guessed load address, as a banner with a button to use it;
-    /// nothing while guessing or when no address stands out.
+    /// Renders the guessed load address as a banner with a button to use it.
+    ///
+    /// Returns `None` while guessing or when no address stands out.
     fn render_guess(&self, cx: &mut Context<Self>) -> Option<Div> {
         let found = self
             .guess
@@ -643,7 +652,7 @@ impl ImportWizard {
                 crate::widgets::alerts::Density::Compact,
                 cx,
             )
-            // While a region is open, its own fields hold the change.
+            // While a region form is open, its own fields take the change instead.
             .when(!self.editing(cx) && !self.placed_at(address, cx), |strip| {
                 strip.child(
                     Button::new("raw-import-use-guess")
@@ -805,10 +814,9 @@ impl Render for ImportWizard {
                     }),
             )
             .child(self.render_steps(cx))
-            // One height for every step, so the buttons stay put: tall
-            // enough for a region's whole form, banner included, where the
-            // window has room (the dialog's title, steps and buttons take
-            // about 300 pixels more); the form scrolls in smaller windows.
+            // Every step has the same height, so the buttons stay in place. Where the window
+            // has room, it fits a whole region form with the banner. The dialog title, steps
+            // and buttons take about 300 px more, and the form scrolls in smaller windows.
             .child(
                 div()
                     .h((window.viewport_size().height - px(300.)).clamp(px(440.), px(648.)))

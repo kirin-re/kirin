@@ -1,7 +1,9 @@
-//! How constants print in a function's decompiled code (Binary Ninja's
-//! "Display As"): a format, or an enumeration whose member names spell the
-//! value. Kept per function, by the instruction that reads the constant and
-//! its value, and sent with every annotated decompile of the function.
+//! Stores how constants print in the decompiled code of a function.
+//!
+//! This is the Binary Ninja Display As feature. A constant prints in a chosen format or
+//! as members of an enumeration that spell its value. Choices are kept per function,
+//! keyed by the instruction that reads the constant and by its value, and are sent with
+//! every annotated decompile of the function.
 use super::*;
 use kirin_core::decompiler::{Constant, DisplayAs};
 use serde::{Deserialize, Serialize};
@@ -16,8 +18,7 @@ struct Record {
 }
 
 impl Knowledge {
-    /// How the constants of the function at `function` print, in a stable
-    /// order.
+    /// Returns the display choices for constants in `function`, sorted by constant.
     pub fn constant_displays(&self, function: &Location) -> Vec<(Constant, DisplayAs)> {
         let mut displays: Vec<(Constant, DisplayAs)> = self
             .project
@@ -31,8 +32,14 @@ impl Knowledge {
         displays
     }
 
-    /// Print `constant` in the function at `function` as `display`, or with
-    /// `None` as the decompiler chooses. One undo step.
+    /// Sets how `constant` prints in `function`.
+    ///
+    /// With `None`, the decompiler chooses the format again. The edit is a single undo step.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message if `function` is not a function of `program`, the revision is
+    /// stale, or the commit fails.
     pub fn display_constant(
         &self,
         expected_revision: u64,

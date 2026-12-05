@@ -1,4 +1,4 @@
-//! Loader-provided data hints: defined data symbols and relocated pointer words.
+//! Collects loader data hints: defined data symbols and relocated pointer words.
 use kirin_core::data::{DataEvidence, DataSymbol};
 use object::{
     Endianness, Object, ObjectSymbol, SymbolKind,
@@ -6,6 +6,10 @@ use object::{
     read::elf::{ElfFile, FileHeader, Rel, Rela, SectionHeader},
 };
 
+/// Collects data symbols and pointer words from the loader tables of `object`.
+///
+/// Pointer words come from ELF dynamic relocations or PE base relocations. Formats or
+/// machines whose relocations are not read add a note instead.
 pub fn collect(object: &object::File, bytes: &[u8], pointer_bytes: u64) -> DataEvidence {
     let mut evidence = DataEvidence {
         symbols: symbols(object),
@@ -33,8 +37,8 @@ pub fn collect(object: &object::File, bytes: &[u8], pointer_bytes: u64) -> DataE
     evidence
 }
 
-/// Defined data symbols. Where tables disagree, the larger extent wins and the
-/// static table's spelling is kept.
+// Returns the defined data symbols, one per address. Where the static and dynamic tables
+// disagree, the larger extent wins, and the static spelling is kept at equal size.
 fn symbols(object: &object::File) -> Vec<DataSymbol> {
     let mut symbols: Vec<_> = object
         .symbols()
@@ -54,7 +58,8 @@ fn symbols(object: &object::File) -> Vec<DataSymbol> {
     symbols
 }
 
-/// Relocation types whose target word holds an absolute address after loading.
+// Returns `Some(true)` if relocation `r_type` leaves an absolute address in its target
+// word after loading. Returns `None` for a machine whose relocation types are not known.
 fn pointer_type(machine: u16, r_type: u32) -> Option<bool> {
     use object::elf::*;
     let pointer = match machine {
@@ -152,7 +157,7 @@ fn elf_pointers<Elf: FileHeader<Endian = Endianness>>(
             _ => {}
         }
     }
-    // Words must be naturally aligned to be read as one pointer item.
+    // Only naturally aligned words can be read as a single pointer item.
     pointers.retain(|offset| offset % pointer_bytes == 0);
     if unsupported {
         return Err(format!(

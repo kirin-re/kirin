@@ -1,4 +1,4 @@
-//! Bundled fonts and installed family choices, shared by all windows.
+//! Registers the bundled fonts and resolves font preferences for all windows.
 use gpui_kit::{
     component::{ActiveTheme, Theme},
     *,
@@ -16,9 +16,10 @@ struct Fonts {
 }
 impl Global for Fonts {}
 
+/// Registers the bundled fonts and resolves the system font choices.
 pub fn init(cx: &mut App) {
-    // Resolve before registering the bundle: GPUI's fallback stack includes
-    // Lilex, which would otherwise replace a missing platform font.
+    // Resolve the system font before registering the bundle. The GPUI fallback stack includes
+    // Lilex, which would otherwise stand in for a missing platform font.
     let text = cx.text_system();
     let system_ui = if text.all_font_names().is_empty() {
         SYSTEM_UI.into()
@@ -68,7 +69,10 @@ fn resolve(
     }
 }
 
-/// Font preferences take precedence over color themes, including reloads.
+/// Applies the font preferences to the active theme and refreshes all windows.
+///
+/// Font preferences take precedence over color themes, so theme changes and reloads call this
+/// after applying the theme.
 pub fn apply(cx: &mut App) {
     let values = crate::windows::preferences::values(cx);
     let fonts = cx.global::<Fonts>();
@@ -86,6 +90,10 @@ pub fn apply(cx: &mut App) {
     cx.refresh_windows();
 }
 
+/// Returns the preference menu value that identifies `choice`.
+///
+/// The bundled choice is only offered for the monospace font. For the UI font it maps to
+/// `system`.
 pub fn selected(choice: &FontChoice, monospace: bool) -> SharedString {
     match choice {
         FontChoice::Bundled if monospace => "bundled".into(),
@@ -95,6 +103,7 @@ pub fn selected(choice: &FontChoice, monospace: bool) -> SharedString {
     }
 }
 
+/// Parses a preference menu value produced by [`selected`] back into a font choice.
 pub fn choice(value: &str) -> FontChoice {
     match value {
         "bundled" => FontChoice::Bundled,
@@ -106,6 +115,9 @@ pub fn choice(value: &str) -> FontChoice {
     }
 }
 
+/// Returns the font menu entries as `(value, label)` pairs.
+///
+/// A saved family that is not installed is listed too, labeled with the font used instead.
 pub fn options(
     monospace: bool,
     current: &FontChoice,

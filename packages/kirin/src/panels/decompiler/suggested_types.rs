@@ -1,9 +1,10 @@
-//! Records the decompiler recovered (`struct_N`), offered for adoption as
-//! project types. Adopting one also types the locals that used it.
+//! Offers records recovered by the decompiler (`struct_N`) for adoption as project types.
+//!
+//! Adopting a record also sets the type of the locals that used it.
 use super::*;
 use kirin_app::types::suggest::{self, Suggestion};
 
-/// Suggestions for one result and project revision.
+/// Suggestions computed for a single decompiler result and project revision.
 #[derive(Default)]
 pub(super) struct Cache {
     key: Option<(kirin_core::Location, u64, u64)>,
@@ -31,7 +32,8 @@ impl DecompilerPanel {
             let layout = context.program.layout;
             let suggestions = suggest::suggestions(baseline, &table, layout)
                 .into_iter()
-                // A type already applied to every local that used the record.
+                // Hide a suggestion for an existing type that is already applied to
+                // every local that used the record.
                 .filter(|suggestion| {
                     suggestion.existing.is_none() || {
                         let (_, locals) = suggest::adoption(baseline, suggestion, &table, layout);

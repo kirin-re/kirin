@@ -38,8 +38,10 @@ pub(super) fn apply(result: &mut DecompilerOutput, program: &Program, knowledge:
     }
 }
 
-/// Resolve the definition's own identifier. No textual search through comments,
-/// calls or local declarations is used to identify a function label.
+/// Resolves the definition's own identifier.
+///
+/// No textual search through comments, calls or local declarations identifies a function
+/// label.
 pub fn declaration_name(result: &DecompilerOutput) -> Result<Range<usize>, &'static str> {
     if let Some(range) = &result.identifiers.declaration {
         return Ok(range.clone());
@@ -55,8 +57,10 @@ pub(super) fn matches_declaration_name(result: &DecompilerOutput, name: &str) ->
             .is_some_and(|range| result.code.get(range) == Some(name))
 }
 
-/// Project labels are presentation text; source-language keyword/identifier rules
-/// apply only to engine local-name directives, not these address-backed labels.
+/// Checks a project label for display.
+///
+/// Project labels are presentation text. Source-language keyword and identifier rules
+/// apply only to engine local-name directives, not to these address-backed labels.
 pub(crate) fn validate_label(name: &str) -> Result<(), &'static str> {
     if name.is_empty() || name.trim() != name || name.chars().any(char::is_control) {
         return Err("Enter a nonempty label without control characters");

@@ -1,19 +1,32 @@
 //! Downsampled address-space overview for the memory map.
 use crate::memory::layout::Layout;
 use std::{collections::BTreeMap, sync::Arc};
+
+/// Number of bins each address space is painted with.
 const BIN_COUNT: usize = 512;
+
+/// Overview of every address space in a memory layout.
 #[derive(Default)]
 pub struct Overview {
+    /// Captions for the layout blocks, indexed like `Layout::blocks`.
     pub labels: Arc<Vec<String>>,
+    /// Overview of each address space, keyed by space name.
     pub spaces: BTreeMap<String, Arc<Space>>,
 }
+
+/// Downsampled view of a single address space.
 pub struct Space {
+    /// Lowest block start in the space.
     pub start: u64,
+    /// Highest block end in the space, exclusive.
     pub end: u64,
+    /// Block index covering the most of each bin, or `None` for a gap.
     pub bins: Vec<Option<usize>>,
+    /// Block extents as `(start, end, block index)`, sorted by start.
     spans: Vec<(u64, u64, usize)>,
 }
 impl Overview {
+    /// Builds the overview of every non-empty block in `layout`.
     pub fn new(layout: &Layout) -> Self {
         let mut groups: BTreeMap<String, Vec<(u64, u64, usize)>> = BTreeMap::new();
         for (index, block) in layout.blocks.iter().enumerate() {
@@ -76,11 +89,15 @@ impl Overview {
     }
 }
 impl Space {
+    /// Returns the position of `address` within the space, from 0 to 1.
     pub fn fraction(&self, address: u64) -> f32 {
         (address.saturating_sub(self.start) as f64 / (self.end - self.start) as f64).clamp(0., 1.)
             as f32
     }
-    /// Real addresses determine hit testing; overview pixels never turn gaps into blocks.
+    /// Returns the block index at `fraction` of the space, or `None` for a gap.
+    ///
+    /// Hit testing uses real addresses rather than bins, so a bin painted for a block
+    /// never turns a gap into that block.
     pub fn hit(&self, fraction: f64) -> Option<usize> {
         if !fraction.is_finite() || !(0.0..1.0).contains(&fraction) {
             return None;

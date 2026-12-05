@@ -1,3 +1,4 @@
+//! Follows Ctrl+clicked tokens in the decompiler to addresses and local declarations.
 use super::*;
 use kirin_app::decompile::{
     lookup::{self, Outcome},
@@ -14,20 +15,20 @@ struct CacheKey {
 #[derive(Default)]
 pub(super) struct State {
     key: Option<CacheKey>,
+    /// Followable links in the shown output, sorted by start offset.
     links: Vec<Reference>,
-    /// Tokens a Ctrl+click cannot follow, and why.
+    /// Tokens that a Ctrl+click cannot follow, each with the reason.
     unfollowable: Vec<lookup::Token>,
     pub hovered: Option<Reference>,
 }
 
-/// The platform's command key alone (Cmd on macOS, Ctrl elsewhere).
+/// Returns `true` if only the platform command key is held (Cmd on macOS, Ctrl elsewhere).
 fn control_only(modifiers: Modifiers) -> bool {
     crate::keybindings::command_only(modifiers)
 }
 
 impl DecompilerPanel {
-    /// The link under `position`, or failing that, a token there that a
-    /// Ctrl+click cannot follow.
+    /// Returns the followable link under `position`.
     fn reference_at(
         &mut self,
         position: Point<Pixels>,
@@ -36,6 +37,11 @@ impl DecompilerPanel {
         self.token_at(position, cx).and_then(Result::ok)
     }
 
+    /// Returns the link under `position`, or otherwise a token there that a Ctrl+click
+    /// cannot follow.
+    ///
+    /// Returns `None` while the output is edited or saved, is not current, or its source
+    /// view is closed.
     fn token_at(
         &mut self,
         position: Point<Pixels>,
@@ -65,9 +71,9 @@ impl DecompilerPanel {
         if self.reference_navigation.key.as_ref() != Some(&key) {
             let knowledge = crate::project::knowledge::snapshot(&context.program.image, cx);
             let mut links = references::resolve(result, &context.program, knowledge.as_deref());
-            // Names the program knows that this result's native evidence did
-            // not link (a function found after it was decompiled), and
-            // addresses written as numbers.
+            // The engine links only the names it knew while decompiling. Lookup adds
+            // names the program learned later, such as a function found after this
+            // decompilation, and addresses written as numbers.
             let (followable, unfollowable): (Vec<_>, Vec<_>) =
                 lookup::tokens(result, &context.program, knowledge.as_deref(), &links)
                     .into_iter()
@@ -136,7 +142,7 @@ impl DecompilerPanel {
         let reference = match self.token_at(event.position, cx) {
             Some(Ok(reference)) => reference,
             Some(Err(token)) => {
-                // Say why nothing happens rather than ignoring the click.
+                // Explain why nothing happens instead of ignoring the click.
                 if let Some(message) = token.explanation() {
                     window.prevent_default();
                     cx.stop_propagation();
@@ -151,8 +157,8 @@ impl DecompilerPanel {
             }
             None => return,
         };
-        // Consume before the editor starts a selection: following must not
-        // overwrite the caller's selection/history before navigating.
+        // Consume the click before the editor starts a selection, so following a
+        // link does not overwrite the current selection or history before navigating.
         window.prevent_default();
         cx.stop_propagation();
         self.reference_navigation.hovered = None;
@@ -179,8 +185,10 @@ impl DecompilerPanel {
     }
 }
 
-/// Paint the cursor after the editor's own I-beam region. This hitbox covers only
-/// the hovered token and leaves the editor's selection handling intact elsewhere.
+/// Creates an overlay that shows a pointing-hand cursor over the hovered link.
+///
+/// The hitbox is painted after the I-beam region of the editor so it takes precedence.
+/// It covers only the hovered token, so editor selection handling stays intact elsewhere.
 pub(super) fn pointer(
     editor: Entity<EditorState>,
     range: std::ops::Range<usize>,

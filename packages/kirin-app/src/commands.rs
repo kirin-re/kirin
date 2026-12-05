@@ -1,19 +1,30 @@
-//! Built-in command IDs and the context each command requires.
+//! Defines the built-in commands, the context each command requires, and the menu layout.
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// Command that menus, the command palette and keybindings can run.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Command {
+    /// Namespaced ID such as `kirin.save`.
     pub id: String,
     pub label: String,
     pub description: String,
+    /// Context names, such as `program` or `knowledge`, that must be available for the
+    /// command to run. The desktop host decides what each name requires.
     pub required_capabilities: Vec<String>,
 }
+
+/// Commands keyed by ID.
 #[derive(Default)]
 pub struct Registry {
     pub commands: BTreeMap<String, Command>,
 }
 impl Registry {
+    /// Adds `command` to the registry.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the ID has no namespace or is already registered.
     pub fn register_command(&mut self, command: Command) -> Result<(), &'static str> {
         if !command.id.contains('.') {
             return Err("Command ID must be namespaced");
@@ -26,13 +37,16 @@ impl Registry {
     }
 }
 
-/// Menu organization is application policy; desktop hosts supply native widgets.
+/// Menu of command IDs.
+///
+/// The application decides how menus are organized, and desktop hosts render them with
+/// their own widgets.
 pub struct Menu {
     pub title: &'static str,
     pub commands: &'static [&'static str],
 }
 impl Menu {
-    /// The command IDs of the menu and its submenus, in order.
+    /// Returns the command IDs of the menu and its submenus in order, without separators.
     pub fn ids(&self) -> Vec<&'static str> {
         self.commands
             .iter()
@@ -44,19 +58,26 @@ impl Menu {
             .collect()
     }
 }
-/// The submenu an entry such as `">Export"` names.
+
+/// Returns the submenu that an entry such as `">Export"` names.
 pub fn submenu(entry: &str) -> Option<&'static Menu> {
     let title = entry.strip_prefix('>')?;
     SUBMENUS.iter().find(|menu| menu.title == title)
 }
-/// Submenus, named in a menu by `">Title"`. Their items drop the title
-/// from their labels ("Export FLIRT signatures…" reads "FLIRT signatures…"
-/// under Export), which the palette and shortcut editor keep.
+
+/// Submenus, which a menu places with a `">Title"` entry.
+///
+/// Submenu items drop the submenu title from their labels, so "Export FLIRT signatures…"
+/// reads "FLIRT signatures…" under Export. The palette and shortcut editor keep the full
+/// label.
 pub const SUBMENUS: &[Menu] = &[Menu {
     title: "Export",
     commands: &["kirin.export-flirt", "kirin.export-fid"],
 }];
-/// Empty IDs separate command groups; `">Title"` places a submenu. These IDs also drive the command palette.
+
+/// Top-level menus, which also determine the commands in the command palette.
+///
+/// Empty IDs separate command groups, and `">Title"` places a submenu.
 pub const MENUS: &[Menu] = &[
     Menu {
         title: "File",
@@ -167,9 +188,11 @@ pub const MENUS: &[Menu] = &[
     },
 ];
 
-/// Keys of the program listing that are not commands, for the shortcut sheet.
-/// The program panel binds them; keep the two in step. The command key is
-/// the platform's (`secondary`), Ctrl+Home and Ctrl+End are Ctrl everywhere.
+/// Returns the program listing keys that are not commands, for the shortcut sheet.
+///
+/// The program panel binds these keys itself, so keep this list in step with it. The
+/// command key is the platform key (`secondary`), while Ctrl+Home and Ctrl+End use Ctrl
+/// on every platform.
 pub fn listing_keys() -> Vec<(String, &'static str)> {
     let command = crate::keybindings::COMMAND_KEY;
     vec![
@@ -201,9 +224,10 @@ pub fn listing_keys() -> Vec<(String, &'static str)> {
     ]
 }
 
+/// Returns a registry of every built-in command.
 pub fn builtins() -> Registry {
     let mut registry = Registry::default();
-    // Shortcuts come from `keybindings::DEFAULTS`, the one table of them.
+    // Shortcuts are defined only in `keybindings::DEFAULTS`.
     for (id, label, description, capability) in [
         (
             "kirin.next-tab",

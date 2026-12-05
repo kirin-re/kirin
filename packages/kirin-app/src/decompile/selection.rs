@@ -3,7 +3,7 @@
 //! of a function the user marked unclassified.
 use kirin_core::{decompiler::DecompilerOutput, program::Program};
 
-/// Whether `address` is in bytes the user marked unclassified.
+/// Returns `true` if `address` is in bytes the user marked unclassified.
 pub fn manually_unclassified(
     program: &Program,
     knowledge: &crate::knowledge::Knowledge,
@@ -17,8 +17,10 @@ pub fn manually_unclassified(
     })
 }
 
-/// The decompiler reads a function's bytes itself, so it decodes bytes the
-/// user marked unclassified inside it. Say which, rather than hide them.
+/// Returns a warning about bytes inside a function that the user marked unclassified.
+///
+/// The decompiler reads a function's bytes itself, so it decodes those bytes anyway. The
+/// warning says which bytes rather than hiding them.
 pub(super) fn unclassified_warning(
     program: &Program,
     knowledge: &crate::knowledge::Knowledge,
@@ -57,8 +59,10 @@ pub(super) fn unclassified_warning(
     ))
 }
 
-/// Convert line mappings to one address selection, including the final instruction's bytes.
-/// Sparse mappings retain separate ranges; unrelated intervening code is excluded.
+/// Converts line mappings to one address selection, including the final instruction's
+/// bytes.
+///
+/// Sparse mappings retain separate ranges, and unrelated intervening code is excluded.
 pub fn selection_for_text(
     result: &DecompilerOutput,
     program: &Program,
@@ -97,6 +101,10 @@ pub fn selection_for_text(
     Selection::from_ranges(program.location(first), ranges)
 }
 
+/// Returns the start of the function to decompile for `address`.
+///
+/// Uses `preferred`, the result already shown, when it is current and holds the address.
+/// `from_preferred` selects the function that contains the address in that result.
 pub fn function_for_address(
     program: &Program,
     address: u64,

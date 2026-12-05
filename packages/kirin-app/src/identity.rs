@@ -2,6 +2,7 @@
 use std::{collections::BTreeSet, sync::Mutex};
 static IDS: Mutex<(u64, BTreeSet<u64>)> = Mutex::new((1, BTreeSet::new()));
 
+/// Returns a fresh nonzero panel ID that no other panel holds or has reserved.
 pub fn allocate() -> u64 {
     let mut ids = IDS.lock().expect("panel identity allocator poisoned");
     while ids.1.contains(&ids.0) {
@@ -12,6 +13,10 @@ pub fn allocate() -> u64 {
     ids.0 = id.checked_add(1).unwrap_or(1);
     id
 }
+
+/// Marks `id` as taken so that [`allocate`] never returns it.
+///
+/// Zero is never a valid ID and is ignored.
 pub fn reserve(id: u64) {
     if id != 0 {
         IDS.lock()
@@ -20,6 +25,10 @@ pub fn reserve(id: u64) {
             .insert(id);
     }
 }
+
+/// Returns the saved panel ID after reserving it.
+///
+/// Allocates a fresh ID if nothing was saved or the saved ID is zero.
 pub fn restore(saved: Option<u64>) -> u64 {
     if let Some(id) = saved.filter(|id| *id != 0) {
         reserve(id);

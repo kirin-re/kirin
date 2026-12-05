@@ -7,7 +7,7 @@ This document describes how the Kirin interface is built today: which shared par
 The interface is assembled from three layers. Each layer covers what the layer above it lacks.
 
 1. **GPUI Kit components** (`gpui_kit::component`) provide standard controls: `Button`, `Input`, `PopupMenu`, `Popover`, `Tooltip`, `Command`, `Empty`, `Spinner`, `Notification`, `TitleBar`, the dock, and settings fields.
-2. **Shared widgets** (`widgets/`) combine kit components into the parts that several Kirin screens use.
+2. **Shared widgets** (`widgets/`) combine GPUI Kit components into the parts that several Kirin screens use.
 3. **Screens** are the dock panels (`panels/`), separate windows (`windows/`), and dialog forms (`forms/`).
 
 ## Shared widgets
@@ -46,7 +46,7 @@ All alerts share four tones with fixed icons and colors: Progress (spinner), Inf
 
 - **Commands** are defined once in `kirin_app::commands`. Each has an action type in `command_actions.rs`. Menus, the command palette, keys and toolbar buttons all dispatch the same command.
 - **Shortcuts** are defined once in `kirin_app::keybindings::DEFAULTS`. Menus, tooltips, the palette and the shortcuts window read the effective table, which includes user overrides.
-- **Menus** list only the items that apply where the menu opens. An item that applies but cannot run now is disabled and states its reason. Destructive items use the `.danger()` style of the kit.
+- **Menus** list only the items that apply where the menu opens. An item that applies but cannot run now is disabled and states its reason. Destructive items use the `.danger()` style of GPUI Kit.
 - **The listing context menu** (`panels/program/context_menu.rs`) groups its items with separators: navigation, copying, naming and comments, classification, then a Function submenu.
 
 ## Wording
@@ -65,8 +65,8 @@ All alerts share four tones with fixed icons and colors: Progress (spinner), Inf
   - `info`, `warning`, `danger` and `success` for status.
   - `primary` for the accent.
 - **Type** has two sizes: `text_sm` for content and `text_xs` for secondary detail. Addresses, bytes, assembly and code use the theme's monospace family.
-- **Spacing** uses the 4-pixel scale of the kit. Most rows use `gap_2` and `px_2`. Groups of controls use `gap_3`.
-- **Icons** come from the kit's `IconName`. Icons that the kit lacks are registered in `assets.rs`. Sidebar rows carry an icon colored by kind: function, data, string or label.
+- **Spacing** uses the 4-pixel spacing scale of GPUI Kit. Most rows use `gap_2` and `px_2`. Groups of controls use `gap_3`.
+- **Icons** come from `IconName` in GPUI Kit. Icons that GPUI Kit lacks are registered in `assets.rs`. Sidebar rows carry an icon colored by kind: function, data, string or label.
 - **Selection** uses the same color in the listing, the decompiler and the sidebars. The program view and the decompiler share one address selection.
 - **Themes** are loaded by `themes.rs`. The bundled themes are in `packages/kirin/themes`, one JSON file per theme. `STARTERS` in `themes.rs` lists the files to bundle.
 

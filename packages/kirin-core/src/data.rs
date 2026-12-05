@@ -25,14 +25,19 @@ impl Default for DataLayout {
 pub struct DataEvidence {
     /// Named objects from the image's symbol tables, sorted by address.
     pub symbols: Vec<DataSymbol>,
+
     /// Pointer-sized words the loader relocates, sorted and unique.
     pub pointers: Vec<u64>,
+
     /// Engine-reported strings, sorted and non-overlapping.
     pub strings: Vec<StringEvidence>,
-    /// Where pointer evidence could not be read completely.
+
+    /// Diagnostics for pointer evidence that could not be read completely.
     #[serde(default)]
     pub notes: Vec<String>,
 }
+
+/// Data object named by a symbol table entry.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DataSymbol {
     pub address: u64,
@@ -40,6 +45,8 @@ pub struct DataSymbol {
     pub size: u64,
     pub name: String,
 }
+
+/// String the engine found in mapped bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StringEvidence {
     pub address: u64,
@@ -48,7 +55,7 @@ pub struct StringEvidence {
     pub encoding: Encoding,
 }
 
-/// A fixed-size value. Integer and float widths are in bytes.
+/// Fixed-size value type. Integer and float widths are in bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Scalar {
     Unsigned(u8),
@@ -57,6 +64,7 @@ pub enum Scalar {
     Pointer,
 }
 
+/// Character encoding of a string.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Encoding {
     /// Byte string; printable ASCII is shown directly and other bytes escaped.
@@ -70,6 +78,7 @@ pub enum Encoding {
     Utf32,
 }
 
+/// Interpretation applied to a defined data item.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DataType {
     Scalar(Scalar),
@@ -79,32 +88,34 @@ pub enum DataType {
     },
     /// One string occupying its whole range, terminator included when present.
     String(Encoding),
-    /// `count` consecutive items of a user type (`count` is 1 for one item).
+    /// `count` consecutive items of a user type (`count` is 1 for a single item).
     Typed {
         id: crate::types::TypeId,
         count: u32,
     },
 }
 impl Default for DataType {
-    // Snapshots written before typed data only contained ASCII strings.
+    // Data items persisted without a `kind` are ASCII strings.
     fn default() -> Self {
         Self::String(Encoding::Ascii)
     }
 }
 
-/// Longest text rendered for one string row; the bytes remain fully selectable.
+// Maximum characters rendered for a single string row; full bytes remain selectable.
 const STRING_PREVIEW_CHARS: usize = 240;
-/// Bound for locating a terminator when a string is defined at a single address.
+
+/// Maximum bytes scanned for a terminator when defining a string at a single address.
 pub const STRING_SCAN_BYTES: u64 = 64 * 1024;
 
 impl Scalar {
+    /// Returns the byte width of this scalar under `layout`.
     pub fn size(self, layout: DataLayout) -> u64 {
         match self {
             Self::Unsigned(width) | Self::Signed(width) | Self::Float(width) => width.into(),
             Self::Pointer => layout.pointer_bytes.into(),
         }
     }
-    /// Zero-extended value of the leading element; `None` when bytes are short.
+    /// Reads the leading element as a zero-extended integer, or `None` if `bytes` is too short.
     pub fn read(self, bytes: &[u8], layout: DataLayout) -> Option<u64> {
         let bytes = bytes.get(..usize::try_from(self.size(layout)).ok()?)?;
         let fold = |value: u64, byte: &u8| (value << 8) | u64::from(*byte);
@@ -114,7 +125,7 @@ impl Scalar {
             bytes.iter().rev().fold(0, fold)
         })
     }
-    /// Value text without the type keyword.
+    /// Formats the leading value as text without its type prefix.
     pub fn value_text(self, bytes: &[u8], layout: DataLayout) -> String {
         let Some(value) = self.read(bytes, layout) else {
             return "?".into();
@@ -129,7 +140,7 @@ impl Scalar {
             Self::Float(_) => format!("{:?}", f64::from_bits(value)),
         }
     }
-    /// Elements shown on one listing row of an array.
+    /// Returns the number of array elements displayed per listing row.
     pub fn per_row(self, layout: DataLayout) -> u64 {
         match self {
             Self::Pointer => 1,
@@ -139,8 +150,12 @@ impl Scalar {
 }
 
 impl DataType {
-    /// Size of one item, or `None` when the item takes its whole range or its
-    /// user type has no size.
+    /// Returns the size of one item in bytes.
+    ///
+    /// # Returns
+    ///
+    /// Returns `None` for strings, which take their whole range, and for user types that
+    /// have no size.
     pub fn unit(self, layout: DataLayout, types: &TypeTable) -> Option<u64> {
         match self {
             Self::Scalar(scalar) => Some(scalar.size(layout)),
@@ -153,8 +168,10 @@ impl DataType {
                 .filter(|size| *size > 0),
         }
     }
-    /// Listing text for a whole item. Arrays and composites are summarized by
-    /// their type; the listing renders their elements and fields per row.
+    /// Formats a whole item for listing display.
+    ///
+    /// Arrays and composites are summarized by type; the listing renders their
+    /// elements and fields per row.
     pub fn display(self, bytes: &[u8], layout: DataLayout, types: &TypeTable) -> String {
         match self {
             Self::Scalar(scalar) => format!("{scalar} {}", scalar.value_text(bytes, layout)),
@@ -163,7 +180,7 @@ impl DataType {
             Self::Typed { .. } => self.spelled(types),
         }
     }
-    /// The type as people read it: `struct Entry`, `struct Entry[12]`, `u32[4]`.
+    /// Formats the type as people read it, such as `struct Entry`, `struct Entry[12]` or `u32[4]`.
     pub fn spelled(self, types: &TypeTable) -> String {
         match self {
             Self::Typed { id, count: 1 } => types.reference(id),
@@ -171,13 +188,16 @@ impl DataType {
             other => other.to_string(),
         }
     }
-    /// Default label prefix, matching the engine's spelling for unnamed globals.
+    /// Returns the default label for data of this type at `address`.
+    ///
+    /// Matches the engine spelling for unnamed globals: `str_<hex>` or `dat_<hex>`.
     pub fn label(self, address: u64) -> String {
         match self {
             Self::String(_) => format!("str_{address:x}"),
             _ => format!("dat_{address:x}"),
         }
     }
+    /// Returns a plain-language description, such as `unsigned 32-bit integer`.
     pub fn description(self, types: &TypeTable) -> String {
         match self {
             Self::Typed { .. } => self.spelled(types),
@@ -196,6 +216,7 @@ impl DataType {
 }
 
 impl Encoding {
+    /// Returns the size of one code unit in bytes.
     pub fn unit(self) -> u64 {
         match self {
             Self::Ascii | Self::Utf8 => 1,
@@ -203,7 +224,7 @@ impl Encoding {
             Self::Utf32 => 4,
         }
     }
-    /// Length in bytes through the first terminator, or `None` if none is present.
+    /// Returns the length in bytes through the first all-zero code unit, or `None` if absent.
     pub fn terminated_len(self, bytes: &[u8]) -> Option<u64> {
         let unit = self.unit() as usize;
         bytes
@@ -341,8 +362,7 @@ impl FromStr for Scalar {
         })
     }
 }
-/// Stable spelling used for persistence and typed entry, such as `u32`,
-/// `ptr[8]`, `string` or `utf16`.
+// Stable spelling used for persistence and typed entry, such as `u32`, `ptr[8]` or `utf16`.
 impl fmt::Display for DataType {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -358,8 +378,15 @@ impl fmt::Display for DataType {
     }
 }
 impl DataType {
-    /// Parse a type as people write it: a built-in (`u32`, `string`,
-    /// `u8[16]`) or a user type by name (`Node`, `struct Node`, `Node[4]`).
+    /// Parses a type as people write it, including user types from `types`.
+    ///
+    /// Accepts a built-in (`u32`, `string`, `u8[16]`) or a user type by name (`Node`,
+    /// `struct Node`, `Node[4]`).
+    ///
+    /// # Errors
+    ///
+    /// Returns a message for the user when the text names no known type or has a
+    /// malformed array length.
     pub fn parse_with(text: &str, types: &crate::types::TypeTable) -> Result<Self, String> {
         let builtin = text.parse::<Self>();
         if builtin.is_ok() {

@@ -1,50 +1,54 @@
-//! Heights of the Inventory's groups, computed rather than left to flex
-//! layout so that opening and closing animate predictably.
+//! Heights of the Inventory groups.
 //!
-//! Every group has a header. An open group with rows has a list, and every
-//! list gets an equal share of the space left after headers and gaps, up to
-//! the height its rows need (water filling).
+//! Heights are computed rather than left to flex layout, so opening and closing animate
+//! predictably.
 //!
-//! While a group opens or closes, its height moves linearly between its
-//! height in the layout before and after the change. Its list stays laid out
-//! at its open height and is clipped, so nothing inside it squashes; the
-//! other groups share what is left.
+//! Every group has a header. An open group with rows also has a list. Each list gets an equal
+//! share of the space left after headers and gaps, up to the height its rows need (water
+//! filling).
+//!
+//! While a group opens or closes, its height moves linearly between its heights in the layouts
+//! before and after the change. Its list stays laid out at its open height and is clipped, so
+//! nothing inside it squashes. The other groups share the remaining space.
 
-/// A group, in the state it is moving toward.
+/// Layout input for a single group, described in the state it is moving toward.
 #[derive(Clone, Debug, Default)]
 pub struct Node {
-    /// The height of all its rows (0 when it has none).
+    /// Height of all rows in the group, or 0 if it has none.
     pub demand: f32,
-    /// Whether it is (or is becoming) open.
+    /// If true, the group is open or opening.
     pub open: bool,
-    /// While animating, how far it has moved toward `open`, from 0 to 1.
+    /// Animation progress toward `open`, from 0 to 1.
+    ///
+    /// `None` when the group is not animating.
     pub progress: Option<f32>,
 }
 
-/// Where a group goes.
+/// Computed size of a single group.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Placed {
-    /// Its height, header included. Content past it is clipped.
+    /// Height of the group including its header. Content beyond it is clipped.
     pub height: f32,
-    /// The height of its list's viewport (0 without one).
+    /// Height of the list viewport, or 0 if the group shows no list.
     pub list: f32,
 }
 
+/// Fixed sizes used by `layout`, in pixels.
 pub struct Metrics {
     pub header: f32,
     /// Space between groups.
     pub gap: f32,
 }
 
-/// Lay out `nodes` in `available` height.
+/// Computes the placement of `nodes` within `available` height.
 pub fn layout(nodes: &[Node], available: f32, metrics: &Metrics) -> Vec<Placed> {
     let before = settle(nodes, available, metrics, false);
     let after = settle(nodes, available, metrics, true);
     let moving = |progress: f32, before: &Placed, after: &Placed| {
         before.height + (after.height - before.height) * progress
     };
-    // Animating groups take their interpolated heights; the lists of static
-    // open groups share what remains.
+    // Animating groups take their interpolated heights. The lists of open groups that are not
+    // animating share the remaining space.
     let mut space = available - gap_total(nodes, metrics);
     let mut demands = Vec::new();
     for ((node, before), after) in nodes.iter().zip(&before).zip(&after) {
@@ -65,7 +69,7 @@ pub fn layout(nodes: &[Node], available: f32, metrics: &Metrics) -> Vec<Placed> 
         .map(|(node, (before, after))| match node.progress {
             Some(progress) => Placed {
                 height: moving(progress, before, after),
-                // Its list keeps the height it has open.
+                // The list keeps its open height and is clipped by the group.
                 list: if node.open { after.list } else { before.list },
             },
             None => {
@@ -83,7 +87,9 @@ pub fn layout(nodes: &[Node], available: f32, metrics: &Metrics) -> Vec<Placed> 
         .collect()
 }
 
-/// The layout with every animating group at its start (`end` false) or end.
+/// Computes the layout with every animating group at its start state.
+///
+/// If `end` is true, animating groups are placed at their end state instead.
 fn settle(nodes: &[Node], available: f32, metrics: &Metrics, end: bool) -> Vec<Placed> {
     // An animating group starts in the opposite state.
     let open = |node: &Node| node.demand > 0. && node.open == (end || node.progress.is_none());
@@ -114,8 +120,9 @@ fn gap_total(nodes: &[Node], metrics: &Metrics) -> f32 {
     metrics.gap * nodes.len().saturating_sub(1) as f32
 }
 
-/// Share `available` equally among lists, none past its demand, in whole
-/// pixels so rows do not shimmer.
+/// Splits `available` equally among lists, capping each list at its demand.
+///
+/// Shares are whole pixels so rows do not shimmer.
 fn fill(demands: &[f32], available: f32) -> Vec<f32> {
     let mut shares = vec![0.; demands.len()];
     let mut order: Vec<usize> = (0..demands.len()).collect();

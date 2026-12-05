@@ -46,12 +46,19 @@ const STARTERS: &[&str] = &[
     include_str!("../themes/vs-code-dark.json"),
     include_str!("../themes/vs-code-light.json"),
 ];
+
+/// Registry of the themes available in Preferences.
+///
+/// Holds the GPUI Kit default themes, the bundled themes and the custom theme files, plus
+/// the errors found while loading them.
 pub struct Catalog {
     pub themes: BTreeMap<String, Rc<ThemeConfig>>,
     pub errors: Vec<String>,
     base: Theme,
 }
 impl Global for Catalog {}
+
+/// Returns the folder that holds custom theme files, next to the preferences file.
 pub fn directory() -> PathBuf {
     kirin_app::preferences::path().with_file_name("themes")
 }
@@ -131,6 +138,8 @@ fn load_files(catalog: &mut Catalog, directory: &Path) {
         }
     }
 }
+
+/// Rebuilds the theme catalog from the default, bundled and custom themes and applies it.
 pub fn reload(cx: &mut App) {
     let themes = ThemeRegistry::global(cx)
         .default_themes()
@@ -182,6 +191,12 @@ fn resolve(config: &ThemeConfig, defaults: &ThemeConfig) -> ThemeConfig {
     );
     serde_json::from_value(value).expect("merged valid theme configurations")
 }
+
+/// Applies the theme selected in Preferences, then the font preferences.
+///
+/// `System` follows the system appearance. A theme name that is not in the catalog falls back
+/// to the default dark theme. Missing colors in a custom theme come from the default theme of
+/// the same mode.
 pub fn apply(window: Option<&mut Window>, cx: &mut App) {
     let name = crate::windows::preferences::values(cx).theme;
     let base = cx.global::<Catalog>().base.clone();
@@ -232,8 +247,8 @@ pub fn apply(window: Option<&mut Window>, cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::{Catalog, STARTERS, load_files, parse, resolve};
-    /// The active panel tab joins its panel: same colour as the panel body.
-    /// Inactive tabs are transparent over the tab bar.
+    // The active panel tab blends into its panel, so it uses the panel background color.
+    // Inactive tabs use the tab bar background.
     #[test]
     fn starter_active_tabs_match_the_panel_background() {
         for starter in STARTERS {

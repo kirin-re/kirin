@@ -1,21 +1,24 @@
-//! Hover previews in the linear listing: the first lines at an operand's
-//! target, or who refers to an item. Each line carries its address, so the
-//! card can navigate there, and assembly tokens, so it reads like the listing.
+//! Hover previews in the linear listing.
+//!
+//! A preview shows either the first lines at the target of an operand, or the sources
+//! that refer to an item. Each line carries its address, so the preview card can
+//! navigate there, and assembly tokens, so it reads like the listing.
 use crate::knowledge::Knowledge;
 use crate::program_view::assembly::{self, Kind};
 use crate::references::Index;
 use kirin_core::program::{Listing, Program, Row};
 
-/// A preview's heading and lines.
+/// Hover preview with a title and its lines.
 #[derive(Clone, Debug)]
 pub struct Preview {
     pub title: String,
     pub lines: Vec<Line>,
 }
 
-/// One line: where it leads, and its text with syntax tokens.
+/// Preview line with its syntax-tokenized text.
 #[derive(Clone, Debug)]
 pub struct Line {
+    /// Address that clicking the line navigates to, or `None` for an informational line.
     pub address: Option<u64>,
     pub text: assembly::Line,
 }
@@ -30,13 +33,13 @@ impl Line {
             },
         }
     }
-    /// The text alone.
+    /// Returns the line text without tokens.
     pub fn as_str(&self) -> &str {
         &self.text.text
     }
 }
 
-/// Append `line` to `out`, shifting its tokens.
+/// Appends `line` to `out`, shifting its tokens.
 fn push(out: &mut assembly::Line, line: assembly::Line) {
     let start = out.text.len();
     out.text.push_str(&line.text);
@@ -53,7 +56,7 @@ fn push_kind(out: &mut assembly::Line, text: &str, kind: Kind) {
     out.tokens.push((start..out.text.len(), kind));
 }
 
-/// A listing row as the listing colours it, without its address.
+/// Returns a listing row with the same tokens as the listing, without its address.
 fn row_text(program: &Program, knowledge: Option<&Knowledge>, row: &Row) -> assembly::Line {
     let [label, _, comment] =
         crate::program_view::linear::selection_parts(program, row, knowledge, true);
@@ -119,9 +122,11 @@ fn row_text(program: &Program, knowledge: Option<&Knowledge>, row: &Row) -> asse
     out
 }
 
-/// What lies at `address`: the target's name, then up to `limit` listing rows
-/// from there. Instructions continue only within the target's function; data
-/// shows its own rows.
+/// Returns a preview of what lies at `address`.
+///
+/// The title names the target. The lines show up to `limit` listing rows from `address`.
+/// Lines stop at the end of the data item containing `address`, or otherwise at the end of
+/// its function.
 pub fn target(
     program: &Program,
     knowledge: Option<&Knowledge>,
@@ -142,8 +147,8 @@ pub fn target(
             lines: vec![Line::plain(None, format!("0x{address:x} is not mapped"))],
         };
     };
-    // Lines run to the end of the data item containing the address, or else
-    // of its function. A function's heading row repeats the title.
+    // Lines run to the end of the data item containing the address, or otherwise to
+    // the end of its function. A function heading row would repeat the title.
     let end = program
         .data
         .iter()
@@ -186,8 +191,10 @@ pub fn target(
     Preview { title, lines }
 }
 
-/// Who refers to the item at `address`: up to `limit` sources, each with its
-/// place, the referring row and the reference's kind, then how many more.
+/// Returns a preview of the sources that refer to the item at `address`.
+///
+/// Shows up to `limit` sources. Each line holds the source place, the referring row, and
+/// the reference kind. A final line counts the sources left out.
 pub fn references(
     program: &Program,
     knowledge: Option<&Knowledge>,
@@ -217,7 +224,7 @@ pub fn references(
             if let Some(row) = row {
                 text.text.push_str("  ");
                 let mut source = row_text(program, knowledge, &row);
-                // The row's own comment would crowd the kind.
+                // The comment of the row would crowd out the reference kind.
                 if let Some(at) = source
                     .tokens
                     .iter()
@@ -284,7 +291,7 @@ mod tests {
             let address = line.address.unwrap();
             address >= helper.start && address < helper.end
         }));
-        // Mnemonics are tokens, as in the listing.
+        // Mnemonics are tokenized like listing rows.
         assert!(
             preview.lines[0]
                 .text

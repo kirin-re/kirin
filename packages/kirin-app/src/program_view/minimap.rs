@@ -1,5 +1,7 @@
 //! Downsampled listing overview for the scrollbar minimap.
 use kirin_core::program::{Listing, ListingKind};
+
+/// Kinds of listing rows that fall into a minimap bin.
 #[derive(Clone, Copy, Default)]
 pub struct Bin {
     pub functions: bool,
@@ -8,13 +10,20 @@ pub struct Bin {
     pub undefined: bool,
     pub unmapped: bool,
 }
+
+/// Downsampled listing for the scrollbar minimap.
 pub struct Overview {
+    /// At most 2048 bins spread evenly over the listing rows.
     pub bins: Vec<Bin>,
+    /// Number of listing rows.
     pub rows: u64,
+    /// First listing row and name of each mapped region, sorted by row.
     pub regions: Vec<(u64, String)>,
+    /// Indexes into `regions`, largest region first.
     label_priority: Vec<usize>,
 }
 impl Overview {
+    /// Builds the minimap overview of `listing` with labels for `regions`.
     pub fn new(listing: &Listing, regions: &[kirin_core::program::Region]) -> Self {
         let rows = listing.len();
         let count = rows.min(2048) as usize;
@@ -62,8 +71,11 @@ impl Overview {
         }
     }
 
-    /// Prefer substantial regions over tiny neighboring fragments when names
-    /// collide. Occupancy stays bounded independently of the block count.
+    /// Returns region labels that fit a minimap of `height`, with their y positions.
+    ///
+    /// `content_height` is the height the overview spans. When labels collide, larger
+    /// regions win over tiny neighboring fragments. Occupancy tracking stays bounded
+    /// regardless of the number of regions.
     pub fn labels(&self, content_height: f32, height: f32) -> Vec<(f32, &str)> {
         if self.rows == 0
             || !height.is_finite()
@@ -94,8 +106,10 @@ impl Overview {
         labels
     }
 }
-/// Scrollbar geometry over an overview that spans the full track: the thumb
-/// covers the rows on screen, reaching the bottom when the last row is visible.
+
+/// Returns the offset and size of the scrollbar thumb over a full-height overview.
+///
+/// The thumb covers the rows on screen and reaches the bottom when the last row is visible.
 /// Trailing listing space below the last row keeps the thumb at the bottom.
 pub fn thumb(height: f32, total_rows: u64, visible_rows: f32, top_row: f32) -> (f32, f32) {
     let rows = total_rows as f32;
@@ -111,7 +125,8 @@ pub fn thumb(height: f32, total_rows: u64, visible_rows: f32, top_row: f32) -> (
     };
     ((height - size).max(0.) * fraction, size)
 }
-/// The top row a thumb grabbed `grab` pixels below its top shows at `pointer`.
+
+/// Returns the top row shown when a thumb grabbed `grab` pixels below its top is at `pointer`.
 pub fn scroll_row(
     pointer: f32,
     grab: f32,
@@ -123,7 +138,8 @@ pub fn scroll_row(
     let fraction = ((pointer - grab) / (height - thumb_size).max(1.)).clamp(0., 1.);
     ((fraction * last_top(rows, visible_rows)).round() as u64).min(rows.saturating_sub(1))
 }
-/// The first top row at which the final row is on screen.
+
+/// Returns the first top row at which the final row is on screen.
 fn last_top(rows: u64, visible_rows: f32) -> f32 {
     (rows as f32 - visible_rows.max(0.)).max(0.).ceil()
 }

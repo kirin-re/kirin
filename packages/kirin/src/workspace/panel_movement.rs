@@ -1,4 +1,5 @@
-//! Keyboard shortcuts for moving panels between dock groups.
+//! Implements the Move panel… dialog, which moves a panel between dock groups without
+//! dragging.
 use super::*;
 use gpui_kit::component::{
     IndexPath, Placement, WindowExt,
@@ -31,6 +32,7 @@ const PLACEMENTS: [DockPlacement; 4] = [
     DockPlacement::Bottom,
 ];
 impl Workspace {
+    /// Returns the number of panels in the dock of this main window.
     pub(super) fn movable_panel_count(&self, cx: &App) -> usize {
         PLACEMENTS
             .iter()
@@ -38,6 +40,7 @@ impl Workspace {
             .map(|t| t.panels().count())
             .sum()
     }
+    /// Opens the Move panel… dialog with the focused panel preselected as the source.
     pub(super) fn open_panel_movement(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut panels = Vec::new();
         let mut focused = 0;

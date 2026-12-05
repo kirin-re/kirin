@@ -1,11 +1,11 @@
-//! Declarations as draft regions: the function's prototype and each local's
-//! declaration can be edited as text in the decompiler, types and names
-//! together, and saved as one change.
+//! Edits declarations in decompiled C as draft regions.
 //!
-//! The edited text is split with the output-language parser, which needs no
-//! type knowledge, so renaming a variable whose type only the engine knows
-//! (`struct_2 *v1`) still works. Only when the type text itself changed is it
-//! parsed as a Kirin type.
+//! The function prototype and each local declaration can be edited as text in the
+//! decompiler, changing types and names together and saving them as one change.
+//!
+//! The edited text is split with the output-language parser, which needs no type
+//! knowledge. Renaming a variable whose type only the engine knows (`struct_2 *v1`)
+//! therefore still works. The type text is parsed as a Kirin type only when it changed.
 use super::fields::LocalField;
 use crate::types::c;
 use kirin_core::{
@@ -16,37 +16,49 @@ use kirin_core::{
 use std::ops::Range;
 use tree_sitter::Node;
 
-/// An editable declaration in a result's text.
+/// Editable declaration in the code of a decompiler result.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Region {
-    /// The prototype, rather than a local's declaration.
+    /// If true, the region is the function prototype rather than a local declaration.
     pub prototype: bool,
-    /// From the first type word to the end of the declarator, excluding `;`.
+    /// Byte range from the first type word to the end of the declarator, excluding `;`.
     pub range: Range<usize>,
-    /// The names in it, in order: the function's then each parameter's for a
-    /// prototype, the variable's for a local. `None` for an unnamed parameter.
+    /// Byte ranges of the names in the region, in order.
+    ///
+    /// A prototype lists the function name, then each parameter name. A local lists its
+    /// variable name. Unnamed parameters are `None`.
     pub names: Vec<Option<Range<usize>>>,
-    /// The local each name is, where it is one, aligned with `names`.
+    /// Local variable for each entry of `names`, or `None` where the name is not a local.
     pub fields: Vec<Option<LocalField>>,
 }
 
-/// What an edited region changes.
+/// Changes that saving an edited declaration region makes.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Plan {
+    /// New function name, if the prototype renames the function.
     pub function_name: Option<String>,
+    /// New signature, if the prototype types changed.
+    ///
+    /// Parameters that are locals have empty names, because their names are saved as
+    /// local names.
     pub signature: Option<Signature>,
+    /// New type of a local, if a local declaration changed its type.
     pub retype: Option<(LocalField, TypeExpr)>,
+    /// Locals renamed by the edit, with their new names.
     pub renames: Vec<(LocalField, String)>,
 }
 
 impl Plan {
+    /// Returns `true` if the plan changes nothing.
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
     }
 }
 
-/// The editable declarations of a C result: its prototype and every local
-/// declared alone on one line (`long v1;`, not `int a, b;` or `int a = 0;`).
+/// Returns the editable declarations of a C result, ordered by position.
+///
+/// These are the prototype and every local declared alone on a single line, such as
+/// `long v1;` but not `int a, b;` or `int a = 0;`. Other languages have no regions.
 pub fn regions(result: &DecompilerOutput) -> Vec<Region> {
     if result.language != "c" {
         return Vec::new();
@@ -147,7 +159,7 @@ fn parameter_names(parameters: Node<'_>) -> Vec<Option<Node<'_>>> {
         .collect()
 }
 
-/// The names of an edited region's text, as `Region::names` has them.
+// Parses the names in edited region text, in the same layout as `Region::names`.
 fn names_in(
     text: &str,
     prototype: bool,
@@ -158,7 +170,7 @@ fn names_in(
     } else {
         "Write a declaration, such as struct Node *list"
     };
-    // A function label need not be a C identifier (`read_line.part.0`).
+    // A function label need not be a C identifier, as in `read_line.part.0`.
     let source = format!("{};", super::syntax::project_c_names(text, [function]));
     let mut parser = tree_sitter::Parser::new();
     parser
@@ -199,7 +211,7 @@ fn names_in(
     Ok(names)
 }
 
-/// Collapse spacing that C does not need, so `char*p` matches `char *p`.
+// Collapses spacing that C does not need, so `char*p` matches `char *p`.
 fn normalize(text: &str) -> String {
     let word = |c: char| c.is_alphanumeric() || c == '_';
     let mut out = String::with_capacity(text.len());
@@ -218,7 +230,12 @@ fn normalize(text: &str) -> String {
     out
 }
 
-/// What saving `text` in place of `region` of `result` changes.
+/// Computes the changes made by saving `text` in place of `region` in `result`.
+///
+/// # Errors
+///
+/// Returns a user-facing message if `text` is not a single declaration of the right
+/// kind, if its types cannot be parsed, or if the region is no longer in `result`.
 pub fn plan(
     result: &DecompilerOutput,
     region: &Region,
@@ -247,8 +264,8 @@ pub fn plan(
             plan.renames.push((field.clone(), new));
         }
     }
-    // The types are unchanged when the original with the new names in place
-    // reads the same as the text.
+    // The types are unchanged if the original, with the new names substituted, reads the
+    // same as the text.
     let same_shape = names.len() == region.names.len()
         && names
             .iter()
@@ -268,8 +285,7 @@ pub fn plan(
         return Ok(plan);
     }
     if region.prototype {
-        // The function's own name may not be a C identifier; parse with a
-        // stand-in.
+        // The function name may not be a C identifier, so it is parsed as a stand-in.
         let function = names[0].clone().ok_or("The function needs a name")?;
         let mut stand_in = text.to_owned();
         stand_in.replace_range(function, "__kirin_function");
@@ -277,8 +293,8 @@ pub fn plan(
         let TypeExpr::Function(mut signature) = ty else {
             return Err("Write a prototype, such as long walk(struct Node *list)".into());
         };
-        // Parameters that are variables keep their names as local names, so
-        // one name has one home.
+        // Parameters that are locals keep their names as local names, so each name is
+        // stored in one place.
         for (index, parameter) in signature.params.iter_mut().enumerate() {
             if region.fields.get(index + 1).is_some_and(Option::is_some) {
                 parameter.name.clear();

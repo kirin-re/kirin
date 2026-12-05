@@ -1,15 +1,20 @@
-//! Relocatable objects (ELF `.o`, COFF `.obj`), standalone or members of a
-//! static library. Their sections have no addresses; the engine loads them into a
-//! layout of its own and applies their relocations. Kirin mirrors that
-//! layout, checks it against where the engine reports each function on every
-//! load, and reads the relocated bytes from the engine.
+//! Lays out relocatable objects (ELF `.o`, COFF `.obj`), standalone or in a static library.
 //!
-//! The layout (Kuna 1.1007, every architecture it loads): loaded sections
-//! (ELF: allocated; COFF: all but discardable, removed and informational
-//! ones) with a size, in section order, each aligned to its own alignment,
-//! from `BASE`; zero-filled ones (`.bss`) take their space too. Mach-O
-//! objects load elsewhere and are refused. External symbols follow at the next 4 KiB boundary plus
-//! 4 KiB, 16 bytes apart; they have addresses but no bytes.
+//! The sections of a relocatable object have no addresses. The engine loads them into a
+//! layout of its own and applies their relocations. Kirin mirrors that layout, checks it
+//! against where the engine reports each function on every load, and reads the relocated
+//! bytes from the engine.
+//!
+//! The engine layout is the same on every architecture it loads:
+//!
+//! - Loaded sections with a nonzero size are placed from `BASE` in section order, each at
+//!   its own alignment. For ELF these are allocated sections. For COFF these are all
+//!   sections except discardable, removed and informational ones.
+//! - Zero-filled sections such as `.bss` take their space too.
+//! - External symbols follow at the next 4 KiB boundary plus 4 KiB, 16 bytes apart. They
+//!   have addresses but no bytes.
+//!
+//! Mach-O objects load at other addresses and are refused.
 use crate::{Error, Result};
 use kirin_core::{
     bytes::Bytes,
@@ -19,25 +24,30 @@ use kirin_core::{
 };
 use object::{Object, ObjectSection, ObjectSymbol, SectionFlags, SectionIndex, SymbolSection};
 
+/// Address at which the engine places the first section of a relocatable object.
 pub const BASE: u64 = 0x40_0000;
 
+/// Section placed by the engine, identified by its index in the object.
 #[derive(Clone, Debug)]
 pub(crate) struct Placed {
     pub index: usize,
     pub start: u64,
 }
 
-/// Where the engine places each allocated section.
+/// Addresses at which the engine places each loaded section of a relocatable object.
 #[derive(Clone, Debug)]
 pub(crate) struct Layout {
     pub sections: Vec<Placed>,
-    /// The end of the last section.
+    /// End address of the last section.
     pub end: u64,
-    /// The engine places a COFF object's externals without listing them:
-    /// Kirin gives them their addresses itself.
+    /// If true, the engine places externals without listing them, so Kirin assigns their
+    /// addresses itself.
+    ///
+    /// This holds for COFF objects, and for ELF objects when discovery lists no functions.
     pub unlisted_externals: bool,
 }
 impl Layout {
+    /// Returns the start address of the section with object index `index`, if it is placed.
     pub fn start_of(&self, index: usize) -> Option<u64> {
         self.sections
             .iter()
@@ -50,8 +60,7 @@ pub(crate) fn is_relocatable(object: &object::File) -> bool {
     object.kind() == object::ObjectKind::Relocatable
 }
 
-/// Whether the engine loads `section`, and if so whether it is writable
-/// and executable.
+// Returns `(writable, executable)` if the engine loads `section`, or `None` if it does not.
 fn placement(section: &object::Section) -> Option<(bool, bool)> {
     if section.size() == 0 {
         return None;
@@ -85,6 +94,12 @@ fn allocated(section: &object::Section) -> bool {
     placement(section).is_some()
 }
 
+/// Computes the layout the engine gives `object`.
+///
+/// # Errors
+///
+/// Returns `Error::Unsupported` for formats other than ELF and COFF, for objects without
+/// loaded sections, and for sections that overflow the address space.
 pub(crate) fn layout(object: &object::File) -> Result<Layout> {
     if !matches!(
         object.format(),
@@ -125,9 +140,10 @@ pub(crate) fn layout(object: &object::File) -> Result<Layout> {
     })
 }
 
-/// Regions, placeholder memory (the file's bytes, before relocation), data
-/// symbols and linkage of a relocatable object. `offset` is where `bytes`
-/// start in the source file (an archive member's offset).
+/// Returns the regions, placeholder memory, data symbols and linkage of a relocatable object.
+///
+/// The placeholder memory holds the file bytes before relocation. `offset` is where `bytes`
+/// start in the source file, which is nonzero for an archive member.
 pub(crate) fn inspect(
     object: &object::File,
     bytes: &Bytes,
@@ -162,7 +178,7 @@ pub(crate) fn inspect(
             writable,
             executable,
         });
-        // NOBITS (.bss) reads as zero: a block without bytes.
+        // NOBITS sections such as `.bss` read as zero, so their block has no bytes.
         let (file_offset, file_size) = match section.kind() {
             object::SectionKind::UninitializedData | object::SectionKind::UninitializedTls => {
                 (0, 0)
@@ -251,16 +267,21 @@ pub(crate) fn inspect(
     Ok((regions, memory, evidence, linkage))
 }
 
-/// Where the engine reported a function, in the object's own coordinates.
+/// Location of a function reported by the engine, as a section index and offset in the object.
 #[derive(Clone, Copy, Debug, serde::Deserialize)]
 pub(crate) struct ObjectLocation {
     pub section_index: usize,
     pub offset: u64,
 }
 
-/// Checks the layout against where the engine put each function, and gives
-/// each external symbol the engine placed its address. Disagreement means
-/// the engine lays objects out differently than Kirin expects.
+/// Checks `layout` against where the engine put each function and assigns external addresses.
+///
+/// Each import gets the address at which the engine placed its external symbol.
+///
+/// # Errors
+///
+/// Returns `Error::Protocol` if a function is not where the layout predicts, which means
+/// the engine lays out this object differently than Kirin expects.
 pub(crate) fn reconcile(
     layout: &Layout,
     thumb: bool,
@@ -303,7 +324,7 @@ pub(crate) fn reconcile(
     if layout.unlisted_externals
         && let Some(start) = externals_start(layout)
     {
-        // In symbol table order, as the engine places them.
+        // The engine places unlisted externals in symbol table order.
         for (index, import) in linkage
             .imports
             .iter_mut()
@@ -316,8 +337,8 @@ pub(crate) fn reconcile(
     Ok(())
 }
 
-/// Where the engine puts the first external symbol: past the sections, at
-/// the next 4 KiB boundary plus 4 KiB.
+// Returns the address of the first external symbol, which the engine places past the
+// sections at the next 4 KiB boundary plus 4 KiB.
 fn externals_start(layout: &Layout) -> Option<u64> {
     layout
         .end
@@ -325,8 +346,9 @@ fn externals_start(layout: &Layout) -> Option<u64> {
         .checked_add(0x1000)
 }
 
-/// A region without bytes where the engine placed external symbols, so
-/// references to them lead somewhere, as Ghidra's EXTERNAL block does.
+/// Adds a region without bytes that covers the external symbols the engine placed.
+///
+/// References to externals then lead somewhere, like the Ghidra EXTERNAL block.
 pub(crate) fn add_externals(program: &mut kirin_core::program::Program) {
     let addresses = program
         .linkage
@@ -345,11 +367,18 @@ pub(crate) fn add_externals(program: &mut kirin_core::program::Program) {
         executable: false,
     });
 }
-/// How far apart the engine places external symbols.
+
+/// Distance in bytes between consecutive external symbols placed by the engine.
 const EXTERNAL_STRIDE: u64 = 0x10;
 
-/// Replaces the placeholder bytes with the engine's relocated ones, read as
-/// one span from `BASE` to the layout's end.
+/// Replaces the placeholder bytes in `memory` with the bytes the engine relocated.
+///
+/// `hex` is a single span read from `BASE` to the end of the layout, starting at `start`.
+///
+/// # Errors
+///
+/// Returns `Error::Protocol` if the span does not start at `BASE` or does not cover the
+/// layout exactly.
 pub(crate) fn relocated(
     memory: &mut [MemoryBlock],
     layout: &Layout,

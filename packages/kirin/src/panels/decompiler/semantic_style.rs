@@ -1,4 +1,6 @@
-//! Styles resolved identifiers (including qualified labels) as single visual tokens.
+//! Colors resolved identifiers in decompiler output by what they name.
+//!
+//! Each identifier, including a qualified name, is styled as a single token.
 use super::*;
 use kirin_core::{decompiler::identifiers::Target, program::Program};
 use std::{collections::HashSet, ops::Range};
@@ -8,7 +10,9 @@ pub(super) struct Span {
     token: &'static str,
 }
 
-// Build on the result worker, before publishing to the editor.
+/// Computes the style spans for the identifiers in `result`.
+///
+/// Runs on the result worker before the output is published to the editor.
 pub(super) fn spans(result: &DecompilerOutput, program: Option<&Program>) -> Vec<Span> {
     let imports: HashSet<_> = program
         .into_iter()
@@ -79,12 +83,15 @@ pub(super) fn spans(result: &DecompilerOutput, program: Option<&Program>) -> Vec
     spans
 }
 
-/// Not a syntax-theme token: imports use the theme's base palette, as the
-/// Inventory's import icon does.
+/// Token name for imports.
+///
+/// It is not a syntax-theme token. Imports use the `magenta` color of the theme palette,
+/// matching the import icon in the Inventory.
 const IMPORT: &str = "import";
 
 const TOKENS: [&str; 4] = ["function", "variable", "label", IMPORT];
 
+/// Style inputs last installed in the editor, so decorations are rebuilt only on change.
 #[derive(Default)]
 pub(super) struct Cache {
     key: Option<StyleKey>,
@@ -92,12 +99,19 @@ pub(super) struct Cache {
 #[derive(PartialEq)]
 struct StyleKey {
     styles: [HighlightStyle; 4],
+    /// Draft range, original length of the drafted text, and whether the draft is a comment.
     edit: Option<(Range<usize>, usize, bool)>,
 }
 impl Cache {
+    /// Drops the cached decorations.
     pub fn invalidate(&mut self) {
         self.key = None;
     }
+    /// Returns the decorations for `spans` if the theme or the draft changed since the last
+    /// call.
+    ///
+    /// While a draft is open, the span of the drafted identifier follows the draft.
+    /// Other spans keep their place, and spans that the draft changed are dropped.
     pub fn update(
         &mut self,
         spans: &[Span],

@@ -1,18 +1,23 @@
-//! Keyboard shortcuts for commands: built-in defaults, the user's overrides,
-//! and the effective table every surface (keymap, menus, palette, shortcut
-//! sheet) reads. Overrides live in `keybindings.json` beside
-//! `preferences.json`; a command absent from it keeps its defaults.
+//! Manages keyboard shortcuts for commands.
 //!
-//! Keys use GPUI's keystroke syntax (`ctrl-shift-p`, `alt-left`, `*`),
-//! normalized so the same key always has one spelling. `secondary` is the
-//! platform's command key: Cmd on macOS, Ctrl elsewhere. Defaults use it
-//! where macOS has Cmd; normalizing spells it as that key. Keys of the program
-//! listing that are not commands (cursor motion, zoom, copy) stay fixed and
-//! are listed in [`crate::commands::listing_keys`].
+//! The module holds the built-in defaults, the user overrides, and the effective
+//! binding table that the keymap, menus, command palette and shortcut sheet all read.
+//! Overrides live in `keybindings.json` beside `preferences.json`. A command that has
+//! no override keeps its defaults.
+//!
+//! Keys use the GPUI keystroke syntax, such as `ctrl-shift-p`, `alt-left` or `*`, and
+//! are normalized so that each key has a single spelling. `secondary` stands for the
+//! platform command key, which is Cmd on macOS and Ctrl elsewhere. Defaults use
+//! `secondary` where macOS uses Cmd, and normalizing replaces it with the platform key.
+//!
+//! Program listing keys that are not commands, such as cursor motion, zoom and copy,
+//! cannot be rebound. They are listed in [`crate::commands::listing_keys`].
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::PathBuf};
 
-/// Where a binding applies. Hosts translate this into their focus contexts.
+/// Focus area in which a binding applies.
+///
+/// Hosts translate each scope into their own focus contexts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Scope {
     /// Anywhere in the application, text fields included.
@@ -23,7 +28,9 @@ pub enum Scope {
     Program,
 }
 
-/// Built-in bindings: command, key, scope. A command may have several.
+/// Built-in bindings as `(command, key, scope)` tuples.
+///
+/// A command may have several bindings.
 pub const DEFAULTS: &[(&str, &str, Scope)] = &[
     ("kirin.new-window", "secondary-shift-n", Scope::Global),
     ("kirin.close-window", "secondary-shift-w", Scope::Global),
@@ -92,7 +99,7 @@ pub const DEFAULTS: &[(&str, &str, Scope)] = &[
     ("kirin.toggle-graph", "space", Scope::Program),
 ];
 
-/// One effective binding.
+/// Binding in effect after applying the user overrides, with a normalized key.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Binding {
     pub command: String,
@@ -100,8 +107,10 @@ pub struct Binding {
     pub scope: Scope,
 }
 
-/// The user's changes to the defaults. A command listed here has exactly
-/// these keys (none, if the list is empty).
+/// User changes to the default bindings.
+///
+/// A command listed in `overrides` has exactly the listed keys. An empty list removes
+/// every key from the command.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Keybindings {
     #[serde(default = "version")]
@@ -124,7 +133,7 @@ impl Default for Keybindings {
 }
 
 impl Keybindings {
-    /// The command's keys, in order.
+    /// Returns the keys of `command` in order, taking overrides into account.
     pub fn keys(&self, command: &str) -> Vec<String> {
         match self.overrides.get(command) {
             Some(keys) => keys.clone(),
@@ -132,16 +141,20 @@ impl Keybindings {
         }
     }
 
-    /// The first key, for menus and the palette.
+    /// Returns the first key of `command`, which menus and the palette show.
     pub fn first(&self, command: &str) -> Option<String> {
         self.keys(command).into_iter().next()
     }
 
+    /// Returns `true` if `command` has no override.
     pub fn is_default(&self, command: &str) -> bool {
         !self.overrides.contains_key(command)
     }
 
-    /// Every binding in effect, defaults first in table order.
+    /// Returns every binding in effect.
+    ///
+    /// Commands with defaults come first, in [`DEFAULTS`] order, followed by commands that
+    /// exist only in the overrides. Keys that cannot be parsed are skipped.
     pub fn effective(&self) -> Vec<Binding> {
         let mut commands: Vec<&str> = DEFAULTS.iter().map(|(command, ..)| *command).collect();
         commands.extend(self.overrides.keys().map(String::as_str));
@@ -162,7 +175,7 @@ impl Keybindings {
             .collect()
     }
 
-    /// The commands other than `command` that `key` runs.
+    /// Returns the commands other than `except` that `key` runs.
     pub fn users(&self, key: &str, except: &str) -> Vec<String> {
         let Some(key) = normalize(key) else {
             return Vec::new();
@@ -177,8 +190,13 @@ impl Keybindings {
         users
     }
 
-    /// Give `key` to `command`, taking it from any other command so one key
-    /// runs one command. Returns the commands it was taken from.
+    /// Adds `key` to `command` and removes it from every other command.
+    ///
+    /// Returns the commands that lost the key, so that each key runs a single command.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message for the user if `key` cannot be parsed.
     pub fn assign(&mut self, command: &str, key: &str) -> Result<Vec<String>, String> {
         let key = normalize(key).ok_or_else(|| format!("“{key}” is not a key"))?;
         let taken = self.users(&key, command);
@@ -194,6 +212,7 @@ impl Keybindings {
         Ok(taken)
     }
 
+    /// Removes `key` from the keys of `command`.
     pub fn remove(&mut self, command: &str, key: &str) {
         let keys = self
             .keys(command)
@@ -203,12 +222,15 @@ impl Keybindings {
         self.set(command, keys);
     }
 
+    /// Restores the default keys of `command`.
     pub fn reset(&mut self, command: &str) {
         self.overrides.remove(command);
     }
 
-    /// Set a command's keys, dropping the override when they equal the
-    /// defaults so later changes to the defaults still reach it.
+    /// Sets the keys of `command`.
+    ///
+    /// If `keys` equals the defaults, the override is dropped so that later changes to the
+    /// defaults still apply to the command.
     pub fn set(&mut self, command: &str, keys: Vec<String>) {
         if keys == defaults(command) {
             self.overrides.remove(command);
@@ -217,7 +239,7 @@ impl Keybindings {
         }
     }
 
-    /// Overrides that cannot be used: unknown keys, as `(command, key)`.
+    /// Returns the override keys that are not valid normalized keys, as `(command, key)`.
     pub fn invalid(&self) -> Vec<(String, String)> {
         self.overrides
             .iter()
@@ -230,7 +252,8 @@ impl Keybindings {
     }
 }
 
-/// The command's built-in keys, normalized (`secondary` as this platform's key).
+// Returns the normalized built-in keys of `command`, with `secondary` replaced by the
+// platform key.
 fn defaults(command: &str) -> Vec<String> {
     DEFAULTS
         .iter()
@@ -239,10 +262,11 @@ fn defaults(command: &str) -> Vec<String> {
         .collect()
 }
 
-/// Where `key` applies for `command`: the command's built-in scope, or the
-/// workspace. A key that types a character without Ctrl, Alt or Super would
-/// otherwise steal typing from other panels, so it applies only in a program
-/// view.
+/// Returns the scope in which `key` runs `command`.
+///
+/// The scope is the built-in scope of the command, or [`Scope::Workspace`] for a command
+/// without defaults. A key that types a character without Ctrl, Alt or Super always
+/// gets [`Scope::Program`], because it would otherwise steal typing from other panels.
 pub fn scope(command: &str, key: &str) -> Scope {
     let base = DEFAULTS
         .iter()
@@ -263,22 +287,24 @@ pub fn scope(command: &str, key: &str) -> Scope {
 
 const MODIFIERS: [&str; 5] = ["ctrl", "alt", "shift", "super", "fn"];
 
-/// The platform's command key as text, before a key: `Ctrl+` or `⌘`, so
-/// `format!("{COMMAND_KEY}S")` reads as `display("secondary-s")` would.
+/// Display prefix of the platform command key: `⌘` on macOS and `Ctrl+` elsewhere.
+///
+/// `format!("{COMMAND_KEY}S")` reads the same as `display("secondary-s")`.
 pub const COMMAND_KEY: &str = if cfg!(target_os = "macos") {
     "⌘"
 } else {
     "Ctrl+"
 };
 
-/// The modifier `secondary` stands for on this platform.
+/// Modifier that `secondary` stands for on this platform.
 const SECONDARY: &str = if cfg!(target_os = "macos") {
     "super"
 } else {
     "ctrl"
 };
 
-/// `ctrl-shift-p` as modifiers and key; `ctrl--` is Ctrl and minus.
+// Splits a key such as `ctrl-shift-p` into sorted modifiers and a lowercase key.
+// `ctrl--` parses as Ctrl and minus.
 fn parse(key: &str) -> Option<(Vec<&'static str>, String)> {
     let key = key.trim();
     if key.is_empty() || key.contains(char::is_whitespace) {
@@ -288,7 +314,7 @@ fn parse(key: &str) -> Option<(Vec<&'static str>, String)> {
     let mut rest = key;
     while let Some((head, tail)) = rest.split_once('-') {
         if tail.is_empty() {
-            // `ctrl--`: the key is the minus after the separator.
+            // In `ctrl--` the key is the minus after the separator.
             break;
         }
         let name = match head.to_ascii_lowercase().as_str() {
@@ -313,7 +339,9 @@ fn parse(key: &str) -> Option<(Vec<&'static str>, String)> {
     Some((modifiers, key))
 }
 
-/// One spelling per key: modifiers in a fixed order, lower case.
+/// Returns the single canonical spelling of `key`, or `None` if it cannot be parsed.
+///
+/// The canonical spelling is lowercase with modifiers in a fixed order.
 pub fn normalize(key: &str) -> Option<String> {
     let (modifiers, key) = parse(key)?;
     let mut out = String::new();
@@ -325,8 +353,7 @@ pub fn normalize(key: &str) -> Option<String> {
     Some(out)
 }
 
-/// `ctrl-shift-p` as `Ctrl+Shift+P`, for text; on macOS as its menus
-/// write it, `⌃⇧P`.
+/// Formats `key` for display, such as `Ctrl+Shift+P`, or `⌃⇧P` on macOS.
 pub fn display(key: &str) -> String {
     display_for(key, cfg!(target_os = "macos"))
 }
@@ -336,7 +363,7 @@ fn display_for(key: &str, mac: bool) -> String {
         return key.to_owned();
     };
     if mac {
-        // Apple's order: Control, Option, Shift, Command.
+        // Apple orders modifiers as Control, Option, Shift, Command.
         let mut out = String::new();
         for (modifier, symbol) in [("ctrl", "⌃"), ("alt", "⌥"), ("shift", "⇧"), ("super", "⌘")]
         {
@@ -382,7 +409,7 @@ fn display_for(key: &str, mac: bool) -> String {
     parts.join("+")
 }
 
-/// A key without its modifiers, for text: `PageUp`, `P`, `F5`.
+// Formats a key without modifiers for display, such as `PageUp`, `P` or `F5`.
 fn named(key: &str) -> String {
     match key {
         "pageup" => "PageUp".to_owned(),
@@ -400,9 +427,10 @@ fn named(key: &str) -> String {
     }
 }
 
-/// Whether `key` takes Ctrl, Alt or the command key, or is a function key:
-/// one a text field does not type. macOS lets a menu take a key before the
-/// text field does, so its menus show only these.
+/// Returns `true` if `key` uses Ctrl, Alt or Super, or is a function key.
+///
+/// A text field never types such a key. macOS lets a menu take a key before the text
+/// field does, so macOS menus show only these keys.
 pub fn takes_modifier(key: &str) -> bool {
     parse(key).is_some_and(|(modifiers, key)| {
         modifiers
@@ -414,11 +442,16 @@ pub fn takes_modifier(key: &str) -> bool {
     })
 }
 
+/// Returns the path of the keybinding overrides file.
 pub fn path() -> PathBuf {
     crate::preferences::path().with_file_name("keybindings.json")
 }
 
-/// The saved overrides; none when the file does not exist.
+/// Loads the saved overrides, or returns no overrides if the file does not exist.
+///
+/// # Errors
+///
+/// Returns a message for the user if the file cannot be read or parsed.
 pub fn load() -> Result<Keybindings, String> {
     match std::fs::read(path()) {
         Ok(bytes) => serde_json::from_slice::<Keybindings>(&bytes)
@@ -428,6 +461,11 @@ pub fn load() -> Result<Keybindings, String> {
     }
 }
 
+/// Writes `bindings` atomically to the overrides file.
+///
+/// # Errors
+///
+/// Returns a message if the folder cannot be created or the file cannot be written.
 pub fn save(bindings: &Keybindings) -> Result<(), String> {
     let path = path();
     if let Some(parent) = path.parent() {

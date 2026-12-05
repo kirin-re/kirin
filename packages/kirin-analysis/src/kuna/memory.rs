@@ -1,19 +1,24 @@
-//! How much memory an engine may use: the user's policy, the cap each run
-//! gets from it, the watchdog that samples a process's resident memory, and
-//! how many background engines fit at once.
+//! Decides how much memory an engine may use.
+//!
+//! The module holds the user memory policy, the cap each run derives from it, the watchdog
+//! that samples the resident memory of a process, and the estimate of how many background
+//! engines fit at once.
 use std::time::{Duration, Instant};
 
-/// Per-process engine memory cap, in bytes; `None` is uncapped.
+/// Returns the memory cap in bytes for one engine process, or `None` if uncapped.
 ///
-/// Engine memory grows with the input far beyond its size, so an uncapped engine
-/// can push the system out of memory and get unrelated applications killed.
-/// Enforcement is portable: the runner samples the engine's resident memory and
-/// stops it past the cap. On Unix a data limit 50% above the cap also stops
-/// allocation bursts faster than sampling. Two foreground engines may run at
-/// once, so the automatic cap is 40% of the memory available when each
-/// starts; background engines running together divide one such cap
-/// (`background_parallelism`).
-/// `KIRIN_KUNA_MEMORY_MIB` overrides the preference; `0` removes the cap.
+/// Engine memory grows far beyond the size of the input, so an uncapped engine can push
+/// the system out of memory and get unrelated applications killed.
+///
+/// - The runner samples the resident memory of the engine and stops it past the cap. This
+///   works on every platform.
+/// - On Unix, a data limit 50% above the cap also stops allocation bursts that sampling
+///   would catch too late.
+/// - Two foreground engines may run at once, so the automatic cap is 40% of the memory
+///   available when each engine starts.
+/// - Background engines running together divide one such cap (`background_parallelism`).
+///
+/// `KIRIN_KUNA_MEMORY_MIB` overrides the preference, and `0` removes the cap.
 pub(crate) fn memory_limit() -> Option<u64> {
     if let Some(mebibytes) = std::env::var("KIRIN_KUNA_MEMORY_MIB")
         .ok()
@@ -28,28 +33,30 @@ pub(crate) fn memory_limit() -> Option<u64> {
     }
 }
 
-/// The smallest cap honoured; below this even small inputs fail.
+/// Smallest memory cap in bytes that is honoured, since even small inputs fail below it.
 pub const MINIMUM_LIMIT: u64 = 256 << 20;
 
-/// How much memory each engine process may use.
+/// User policy for how much memory each engine process may use.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MemoryPolicy {
     /// 40% of the memory available when the engine starts, at least 512 MiB.
     #[default]
     Automatic,
-    /// A fixed cap in bytes.
+    /// Fixed cap in bytes, raised to at least `MINIMUM_LIMIT`.
     Limit(u64),
     Unlimited,
 }
 
 static POLICY: std::sync::RwLock<MemoryPolicy> = std::sync::RwLock::new(MemoryPolicy::Automatic);
 
-/// Applies to engines started from now on.
+/// Sets the memory policy for engines started after this call.
 pub fn set_memory_policy(policy: MemoryPolicy) {
     *POLICY.write().unwrap() = policy;
 }
 
-/// The cap `Automatic` would choose now, for display.
+/// Returns the cap that `MemoryPolicy::Automatic` would choose at this moment.
+///
+/// Returns `None` if the platform does not report available memory.
 pub fn automatic_limit() -> Option<u64> {
     Some((available_memory()? / 5 * 2).max(512 << 20))
 }
@@ -60,16 +67,16 @@ fn available_memory() -> Option<u64> {
     Some(system.available_memory()).filter(|&bytes| bytes > 0)
 }
 
-/// The cap the user set, if any, rather than the automatic one.
+// Returns the cap set by the user or the environment, or `None` under the automatic policy.
 fn fixed_limit() -> Option<u64> {
     let automatic = std::env::var("KIRIN_KUNA_MEMORY_MIB").is_err()
         && *POLICY.read().unwrap() == MemoryPolicy::Automatic;
     if automatic { None } else { memory_limit() }
 }
 
-/// A background engine's cap while `share` engines split the budget, and
-/// whether it was divided: the automatic cap divided between them, or the
-/// user's cap.
+// Returns the cap for a background engine while `share` engines split the budget, and
+// whether the cap was divided. The automatic cap is divided between them, while a cap set
+// by the user applies to each engine unchanged.
 pub(super) fn background_limit(share: usize) -> (Option<u64>, bool) {
     if share > 1 && fixed_limit().is_none() && memory_limit().is_some() {
         (
@@ -81,16 +88,18 @@ pub(super) fn background_limit(share: usize) -> (Option<u64>, bool) {
     }
 }
 
-/// This process's resident memory and the system's available and total
-/// memory, in bytes, where the platform reports them.
+/// Memory figures in bytes for this process and the system.
+///
+/// Each field is `None` where the platform does not report it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Memory {
+    /// Resident memory of the current process.
     pub resident: Option<u64>,
     pub available: Option<u64>,
     pub total: Option<u64>,
 }
 
-/// Reads [`Memory`] now.
+/// Returns the current [`Memory`] figures.
 pub fn memory_now() -> Memory {
     let mut system = sysinfo::System::new();
     system.refresh_memory();
@@ -103,7 +112,7 @@ pub fn memory_now() -> Memory {
     }
 }
 
-/// Samples one process's resident memory on any supported platform.
+/// Watchdog sampler for the resident memory of a single process.
 pub(crate) struct MemoryWatch {
     system: sysinfo::System,
     pid: sysinfo::Pid,
@@ -119,14 +128,14 @@ impl MemoryWatch {
             sampled: Instant::now(),
         }
     }
-    /// Resident bytes, at most once per interval.
+    /// Returns the resident memory in bytes, or `None` if sampled less than an interval ago.
     pub(crate) fn resident(&mut self) -> Option<u64> {
         if self.sampled.elapsed() < Self::INTERVAL {
             return None;
         }
         self.sampled = Instant::now();
-        // Linux: the process's own status file. `sysinfo` lists every
-        // process in /proc to refresh one, a cost each sample would pay.
+        // On Linux, read the status file of the process directly. `sysinfo` lists every
+        // process in /proc to refresh a single process, and each sample would pay that cost.
         #[cfg(target_os = "linux")]
         if let Some(resident) = std::fs::read_to_string(format!("/proc/{}/status", self.pid))
             .ok()
@@ -154,12 +163,12 @@ impl MemoryWatch {
     }
 }
 
-/// Rust's allocation-failure message, printed before the engine aborts.
+/// Returns `true` if `stderr` holds the Rust allocation-failure message printed on abort.
 pub(crate) fn exhausted_memory(stderr: &[u8]) -> bool {
     String::from_utf8_lossy(stderr).contains("memory allocation of")
 }
 
-/// The most memory recent background engines used, newest last.
+// Peak memory of the most recent background engines, newest last.
 static PEAKS: std::sync::Mutex<std::collections::VecDeque<u64>> =
     std::sync::Mutex::new(std::collections::VecDeque::new());
 
@@ -171,11 +180,13 @@ pub(crate) fn record_peak(bytes: u64) {
     peaks.push_back(bytes);
 }
 
-/// How many background engines fit in memory: that many at twice the
-/// largest recent background peak in the background budget (40% of
-/// available memory, one engine's automatic cap); with a user-set cap, that
-/// many at the cap in 80% of it. One until a background engine was
-/// measured.
+// Returns how many background engines fit in memory.
+//
+// - Under the automatic policy, engines are counted at twice the largest recent background
+//   peak against 40% of available memory, which is the automatic cap of one engine.
+// - With a cap set by the user, engines are counted at that cap against 80% of available
+//   memory.
+// - Until a background engine has been measured, the answer is one.
 pub(super) fn memory_fit() -> usize {
     let Some(peak) = PEAKS.lock().unwrap().iter().copied().max() else {
         return 1;

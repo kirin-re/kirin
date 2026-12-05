@@ -1,4 +1,4 @@
-//! About dialog.
+//! Shows the About Kirin window.
 use gpui_kit::{
     component::{
         ActiveTheme, IconName, Sizable, TitleBar,
@@ -11,10 +11,12 @@ actions!(about, [CloseAbout]);
 #[derive(Default)]
 struct AboutWindow(Option<AnyWindowHandle>);
 impl Global for AboutWindow {}
+/// Installs the window state and its close key.
 pub fn init(cx: &mut App) {
     cx.set_global(AboutWindow::default());
     cx.bind_keys([KeyBinding::new("escape", CloseAbout, Some("AboutKirin"))]);
 }
+/// Opens the About window, or raises it when it is already open.
 pub fn open(cx: &mut App) {
     if let Some(handle) = cx.global::<AboutWindow>().0
         && handle

@@ -1,4 +1,7 @@
-//! Resolves editable call-site labels using output syntax and native direct-call targets.
+//! Resolves the callees of printed calls from output syntax and native direct-call targets.
+//!
+//! A call resolves only when its line maps to exactly one direct-call target whose name
+//! matches the printed callee, and the printed name is not a local binding.
 use kirin_core::{
     decompiler::DecompilerOutput,
     program::{Program, ReferenceKind},
@@ -8,12 +11,18 @@ use std::{
     ops::Range,
 };
 
+// Calls resolved in a decompiler output.
 #[derive(Default)]
 pub(super) struct Resolved {
+    // Byte range of each resolved callee name in the code, with the callee address.
     pub(super) calls: Vec<(Range<usize>, u64)>,
+    // Names the code binds locally, such as parameters, which shadow function names.
     pub(super) bindings: BTreeSet<String>,
 }
 
+// Resolves the calls printed in `result`. `known_name` gives saved names for functions,
+// which the printed code may use. Returns nothing if `result` is not for this program
+// revision or cannot be parsed.
 pub(super) fn resolve(
     result: &DecompilerOutput,
     program: &Program,

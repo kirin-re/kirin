@@ -1,4 +1,4 @@
-//! Components and helpers that panels, windows and forms share.
+//! Widgets shared by panels, windows and forms.
 pub(crate) mod alerts;
 pub(crate) mod assembly_style;
 pub(crate) mod dialog_window;

@@ -1,19 +1,22 @@
-//! A C declaration parser for the type editor, header import and engine
-//! suggestions. It reads what headers and the C view contain: records, enums,
-//! typedefs, function prototypes, pointers, arrays, function pointers and bit
-//! fields, `__attribute__((packed))` and `#pragma pack`. Kirin's own output
-//! round-trips: `/* 0x10 */` before a member fixes its offset, `_gap_…` byte
-//! arrays are undefined space, and `// comment` after a member is its comment.
+//! Parses C declarations for the type editor, header import and engine suggestions.
 //!
-//! It is not a preprocessor. Numeric `#define`s become constants; other
-//! directives are skipped with a warning (run a preprocessor first for headers
-//! that depend on them).
+//! The parser reads what headers and the C view contain: records, enums, typedefs,
+//! function prototypes, pointers, arrays, function pointers, bit fields,
+//! `__attribute__((packed))` and `#pragma pack`. The C that Kirin writes round-trips:
+//!
+//! - `/* 0x10 */` before a member fixes its offset;
+//! - `_gap_…` byte arrays are undefined space;
+//! - `// comment` after a member is its comment.
+//!
+//! It is not a preprocessor. Numeric `#define`s become constants, and other directives
+//! are skipped with a warning. Headers that depend on them need a preprocessor first.
 use kirin_core::{
     data::{DataLayout, Scalar},
     types::*,
 };
 use std::collections::{BTreeMap, HashMap};
 
+/// Error in C text, with the 1-based line and column of the offending token.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParseError {
     pub line: usize,
@@ -26,15 +29,18 @@ impl std::fmt::Display for ParseError {
     }
 }
 
-/// Types a text defines. Names already in the table keep their identity (the
-/// text replaces their definition); new names get new identities.
+/// Types defined by a C text.
+///
+/// Names already in the table keep their identity, and the text replaces their
+/// definition. New names get new identities.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Parsed {
     pub types: Vec<(TypeId, TypeDef)>,
+    /// User-facing notes about skipped directives, variables and undefined tags.
     pub warnings: Vec<String>,
 }
 impl Parsed {
-    /// The parsed types merged into `table`.
+    /// Returns a copy of `table` with the parsed types inserted.
     pub fn merged(&self, table: &TypeTable) -> TypeTable {
         let mut table = table.clone();
         for (id, def) in &self.types {
@@ -44,7 +50,14 @@ impl Parsed {
     }
 }
 
-/// Parse declarations against `table`. `provenance` marks the new types.
+/// Parses C declarations against the types in `table`.
+///
+/// New types get `provenance`. Redefined types keep the provenance they have in `table`.
+/// Tags used but never defined become opaque types.
+///
+/// # Errors
+///
+/// Returns the position and message of the first syntax or definition error.
 pub fn parse(
     text: &str,
     table: &TypeTable,
@@ -56,7 +69,11 @@ pub fn parse(
     Ok(parser.finish())
 }
 
-/// [`parse`], numbering the new types from `first` instead of after `table`'s.
+/// Parses C declarations like [`parse`], numbering new types from `first`.
+///
+/// # Errors
+///
+/// Returns the position and message of the first syntax or definition error.
 pub fn parse_numbered(
     text: &str,
     table: &TypeTable,
@@ -70,8 +87,14 @@ pub fn parse_numbered(
     Ok(parser.finish())
 }
 
-/// One type use, such as `struct Node *`, `u32[4]` or `int (*)(void *)`,
-/// for the editor's type column. Kirin's short names are accepted.
+/// Parses a single type use, such as `struct Node *`, `u32[4]` or `int (*)(void *)`.
+///
+/// The type columns of the editor use this. Kirin short names are accepted.
+///
+/// # Errors
+///
+/// Returns a message if the text is not a type, names a declarator, or uses an
+/// unknown type.
 pub fn parse_type(text: &str, table: &TypeTable, layout: DataLayout) -> Result<TypeExpr, String> {
     let mut parser = Parser::new(text, table, layout, Provenance::User).map_err(|e| e.message)?;
     let base = parser.specifiers(None).map_err(|e| e.message)?;
@@ -88,8 +111,13 @@ pub fn parse_type(text: &str, table: &TypeTable, layout: DataLayout) -> Result<T
     Ok(ty)
 }
 
-/// One declaration such as `struct Node *list` or `long walk(u32 n)`: its
-/// name and type. A trailing `;` is allowed.
+/// Parses a single declaration such as `struct Node *list` or `long walk(u32 n)`.
+///
+/// Returns the declared name and type. A trailing `;` is allowed.
+///
+/// # Errors
+///
+/// Returns a message if the text is not a declaration or uses an unknown type.
 pub fn parse_declaration(
     text: &str,
     table: &TypeTable,
@@ -113,7 +141,8 @@ enum Kind {
     Ident(String),
     Number(i128),
     Punct(&'static str),
-    /// `#pragma pack` state change: `Some(n)` caps alignment, `None` restores.
+    // `#pragma pack` change. `Some(cap)` pushes an alignment cap, where `Some(None)` pushes
+    // no cap. `None` pops the previous state.
     Pack(Option<Option<u64>>),
 }
 #[derive(Clone, Debug)]
@@ -132,7 +161,7 @@ impl Token {
         }
     }
 }
-/// A comment, placed after the token count it follows.
+// Comment in the source, positioned by the number of tokens before it.
 struct Comment {
     after: usize,
     line: usize,
@@ -210,7 +239,7 @@ fn lex(
                         warnings.push(format!("line {line}: macro {name} skipped"));
                     }
                 }
-                // Preprocessor line markers (`# 12 "file.h"`) carry nothing.
+                // Preprocessor line markers (`# 12 "file.h"`) carry no declarations.
                 Some(word) if word.chars().all(|c| c.is_ascii_digit()) => {}
                 Some("include") => warnings.push(format!(
                     "line {line}: #include not followed; import the included header too, or use a preprocessor"
@@ -354,8 +383,8 @@ fn number(word: &str) -> Option<i128> {
         word.parse().ok()
     }
 }
-/// A `#define` value that is a number, possibly parenthesized or negated, or
-/// another constant.
+// Evaluates a `#define` value that is a number or a known constant.
+// The value may be parenthesized or negated.
 fn simple_number(value: &str, constants: &HashMap<String, i64>) -> Option<i64> {
     let value = value.trim();
     let value = value
@@ -372,7 +401,7 @@ fn simple_number(value: &str, constants: &HashMap<String, i64>) -> Option<i64> {
         .or_else(|| number(value).and_then(|v| i64::try_from(v).ok()))
 }
 
-/// Partial specifier state: the base type and how bit fields may use it.
+// Recursive-descent parser over the tokens of a C text.
 struct Parser<'a> {
     tokens: Vec<Token>,
     comments: Vec<Comment>,
@@ -380,17 +409,17 @@ struct Parser<'a> {
     table: &'a TypeTable,
     layout: DataLayout,
     provenance: Provenance,
-    /// Every name visible: existing types, then those this text defines.
+    // Every visible type name: existing types, then those this text defines.
     names: HashMap<String, TypeId>,
     defs: BTreeMap<TypeId, TypeDef>,
-    /// Tags referenced before (or without) their definition, as opaque.
+    // Tags referenced before or without their definition, opaque until defined.
     created: BTreeMap<String, TypeId>,
     next: u32,
     constants: HashMap<String, i64>,
     pack: Vec<Option<u64>>,
     warnings: Vec<String>,
     anonymous: usize,
-    /// The type defined last: a declaration's own type once it is parsed.
+    // Type defined last, which receives the comment above its declaration.
     last: Option<TypeId>,
 }
 
@@ -457,7 +486,9 @@ impl<'a> Parser<'a> {
         }
     }
 
-    // --- tokens ---
+    //
+    // MARK: Tokens
+    //
     fn peek(&self) -> Option<&Kind> {
         self.tokens.get(self.pos).map(|t| &t.kind)
     }
@@ -510,8 +541,8 @@ impl<'a> Parser<'a> {
             _ => None,
         }
     }
-    /// Skip `__attribute__((…))`, `__declspec(…)` and calling conventions;
-    /// report whether one said `packed`.
+    // Skips attributes, `__declspec(…)`, storage classes, qualifiers and calling
+    // conventions. Returns true if an attribute said `packed`.
     fn attributes(&mut self) -> bool {
         let mut packed = false;
         loop {
@@ -575,7 +606,9 @@ impl<'a> Parser<'a> {
         }
     }
 
-    // --- declarations ---
+    //
+    // MARK: Declarations
+    //
     fn unit(&mut self) -> PResult<()> {
         while self.pos < self.tokens.len() {
             if let Some(Kind::Pack(change)) = self.peek().cloned() {
@@ -599,7 +632,7 @@ impl<'a> Parser<'a> {
         let comment = self.leading_comment();
         self.last = None;
         let result = self.declaration_body();
-        // `// text` lines directly above a definition are its comment.
+        // `// text` lines directly above a definition become its comment.
         if result.is_ok()
             && let Some(id) = self.last
             && let Some(def) = self.defs.get_mut(&id)
@@ -608,8 +641,8 @@ impl<'a> Parser<'a> {
         }
         result
     }
-    /// The comment lines directly above the next token, not trailing the
-    /// previous one.
+    // Returns the comment lines directly above the next token, excluding a comment that
+    // trails the previous token.
     fn leading_comment(&self) -> String {
         let previous = self.pos.checked_sub(1).map(|i| self.tokens[i].line);
         let mut lines: Vec<&Comment> = self
@@ -617,7 +650,7 @@ impl<'a> Parser<'a> {
             .iter()
             .filter(|c| c.after == self.pos && Some(c.line) != previous)
             .collect();
-        // Only the block touching the declaration: a blank line ends it.
+        // Only the block touching the declaration counts. A blank line ends it.
         let mut next = self.tokens.get(self.pos).map(|t| t.line);
         let mut kept = Vec::new();
         while let Some(comment) = lines.pop() {
@@ -635,7 +668,7 @@ impl<'a> Parser<'a> {
         let typedef = self.eat_word("typedef");
         self.attributes();
         let base = self.specifiers(None)?;
-        // `struct X;` or `struct X {…};` alone.
+        // A bare `struct X;` or `struct X {…};` declares no name.
         if self.eat(";") {
             return Ok(());
         }
@@ -648,7 +681,7 @@ impl<'a> Parser<'a> {
             if typedef {
                 self.typedef(name, ty)?;
             } else if let TypeExpr::Function(signature) = ty {
-                // A prototype: keep it as a signature named after the function.
+                // A prototype is kept as a signature named after the function.
                 self.define(name, TypeKind::Function(*signature), String::new())?;
             } else {
                 self.warnings
@@ -664,13 +697,13 @@ impl<'a> Parser<'a> {
         self.expect(";")
     }
     fn typedef(&mut self, name: String, ty: TypeExpr) -> PResult<()> {
-        // `typedef struct X X;` names the record itself: one type, not two.
+        // `typedef struct X X;` names the record itself, so it adds no second type.
         if let TypeExpr::Named(id) = &ty
             && self.name_of(*id).as_deref() == Some(name.as_str())
         {
             return Ok(());
         }
-        // `typedef struct {…} X;`: the anonymous record takes the name.
+        // In `typedef struct {…} X;` the anonymous record takes the name.
         if let TypeExpr::Named(id) = &ty
             && let Some(def) = self.defs.get(id)
             && def.name.starts_with("__anon_")
@@ -702,7 +735,7 @@ impl<'a> Parser<'a> {
                     .map(|(name, _)| name.clone())
             })
     }
-    /// The identity for `name`: the existing one, else a new one.
+    // Returns the existing identity for `name`, or allocates a new one.
     fn id_for(&mut self, name: &str) -> TypeId {
         if let Some(id) = self.names.get(name) {
             return *id;
@@ -734,7 +767,7 @@ impl<'a> Parser<'a> {
         );
         Ok(())
     }
-    /// A reference to tag `name` (`struct name`), opaque until defined.
+    // Resolves a reference to tag `name` (`struct name`), which stays opaque until defined.
     fn tag(&mut self, name: &str) -> TypeId {
         if let Some(id) = self.names.get(name) {
             return *id;
@@ -744,7 +777,7 @@ impl<'a> Parser<'a> {
         id
     }
 
-    /// Declaration specifiers: the base type of a declaration.
+    // Parses declaration specifiers into the base type of a declaration.
     fn specifiers(&mut self, parent: Option<&str>) -> PResult<TypeExpr> {
         self.attributes();
         let mut signed = None;
@@ -814,7 +847,8 @@ impl<'a> Parser<'a> {
             }),
         })
     }
-    /// A type named by one word: a user type, Kirin's or stdint's names.
+    // Resolves a single-word type name: a user type, a Kirin short name, or a stdint or
+    // Windows name.
     fn named(&mut self, word: &str) -> PResult<TypeExpr> {
         if let Some(id) = self.names.get(word) {
             return Ok(TypeExpr::Named(*id));
@@ -859,7 +893,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// `struct`/`union`/`enum` after the keyword: a reference or a definition.
+    // Parses the rest of a `struct`, `union` or `enum` specifier: a reference or a definition.
     fn record(&mut self, keyword: &str, parent: Option<&str>) -> PResult<TypeExpr> {
         let mut packed = self.attributes();
         let tag = self.ident();
@@ -875,7 +909,7 @@ impl<'a> Parser<'a> {
         }
         let comment_start = self.pos;
         self.expect("{")?;
-        // `// 0x48 bytes` on the opening line gives the size.
+        // `// 0x48 bytes` on the opening line states the size.
         let open_line = self.tokens[comment_start].line;
         let stated_size = self
             .comments
@@ -909,7 +943,7 @@ impl<'a> Parser<'a> {
                 continue;
             }
             let member_start = self.pos;
-            // `/* 0x10 */` right before a member places it.
+            // `/* 0x10 */` right before a member states its offset.
             let offset = self
                 .comments
                 .iter()
@@ -917,7 +951,7 @@ impl<'a> Parser<'a> {
                 .and_then(|c| number_text(&c.text));
             let base = self.specifiers(Some(&name))?;
             if self.eat(";") {
-                // An anonymous nested record: a member named after it.
+                // An anonymous nested record becomes a member with a generated name.
                 if let TypeExpr::Named(nested) = &base {
                     self.anonymous += 1;
                     fields.push(Field {
@@ -970,7 +1004,7 @@ impl<'a> Parser<'a> {
                 let more = self.eat(",");
                 if !more {
                     self.expect(";")?;
-                    // `// text` on the member's last line is its comment.
+                    // `// text` on the last line of the member becomes its comment.
                     if let Some(field) = fields.last_mut()
                         && let Some(comment) = self
                             .comments
@@ -984,7 +1018,7 @@ impl<'a> Parser<'a> {
             }
         }
         packed |= self.attributes();
-        // Place members: stated offsets win, the rest follow C rules.
+        // Stated offsets win. Members without one follow C placement rules.
         let max_align = if packed {
             Some(1)
         } else {
@@ -1030,8 +1064,8 @@ impl<'a> Parser<'a> {
         } else {
             fields = natural.1;
         }
-        // A stated size keeps tail space but never cuts a field off: adding
-        // a member in C grows the record, as the layout editor does.
+        // A stated size keeps tail space but never cuts a field off, so adding a member
+        // in C grows the record.
         let end = fields
             .iter()
             .map(|f| f.offset + table.size_of(&f.ty, self.layout).unwrap_or(1))
@@ -1117,7 +1151,8 @@ impl<'a> Parser<'a> {
                 member.comment = comment.text.clone();
             }
         }
-        // Unsigned once any member needs it; wider when values need it.
+        // A negative value forces a signed enum. Without an explicit type, values above
+        // `i32::MAX` make it unsigned, and values above `u32::MAX` widen it to 8 bytes.
         if members.iter().any(|m| m.value < 0) {
             signed = true;
         } else if size == 4 && members.iter().any(|m| m.value > i64::from(i32::MAX)) {
@@ -1156,7 +1191,7 @@ impl<'a> Parser<'a> {
         );
         Ok(TypeExpr::Named(id))
     }
-    /// The table with this text's definitions so far, for sizes.
+    // Returns the table with the definitions parsed so far, for computing sizes.
     fn table_so_far(&self) -> TypeTable {
         let mut table = self.table.clone();
         for (id, def) in &self.defs {
@@ -1168,9 +1203,9 @@ impl<'a> Parser<'a> {
         self.table_so_far().size_of(ty, self.layout)
     }
 
-    /// A declarator over `base`: its name (empty when abstract) and type.
+    // Parses a declarator over `base`. Returns its name, empty when abstract, and its type.
     fn declarator(&mut self, base: TypeExpr) -> PResult<(String, TypeExpr)> {
-        // Pointers bind to whatever the rest of the declarator builds.
+        // Leading pointers bind to the base before suffixes and inner declarators apply.
         let mut pointers = 0;
         loop {
             self.attributes();
@@ -1180,7 +1215,7 @@ impl<'a> Parser<'a> {
                 break;
             }
         }
-        // A parenthesized inner declarator (`(*name)`), not a parameter list.
+        // A parenthesized inner declarator such as `(*name)`, not a parameter list.
         let inner = if self.at("(")
             && matches!(
                 self.tokens.get(self.pos + 1).map(|t| &t.kind),
@@ -1209,7 +1244,7 @@ impl<'a> Parser<'a> {
         } else {
             String::new()
         };
-        // Suffixes apply before the pointers that precede them.
+        // Suffixes bind tighter than the pointers that precede them.
         let mut suffixes = Vec::new();
         loop {
             if self.eat("[") {
@@ -1242,7 +1277,7 @@ impl<'a> Parser<'a> {
         let Some((start, end)) = inner else {
             return Ok((name, ty));
         };
-        // Parse the inner declarator over the type built so far.
+        // The inner declarator wraps the type built so far.
         let resume = self.pos;
         let saved = std::mem::take(&mut self.tokens);
         self.tokens = saved[start..end].to_vec();
@@ -1257,8 +1292,8 @@ impl<'a> Parser<'a> {
         }
         Ok((name, ty))
     }
-    /// Whether the `(` at the cursor opens a parameter list: a type name or
-    /// `void` or `)` follows rather than a declarator.
+    // Returns true if the `(` at the cursor opens a parameter list rather than a
+    // declarator, because a type name, `void` or `)` follows.
     fn parameter_list_ahead(&self) -> bool {
         match self.tokens.get(self.pos + 1).map(|t| &t.kind) {
             Some(Kind::Punct(")")) => true,
@@ -1305,7 +1340,7 @@ impl<'a> Parser<'a> {
             _ => false,
         }
     }
-    /// After `(`: parameters through `)`.
+    // Parses the parameters after `(` up to and including `)`.
     fn parameters(&mut self) -> PResult<Signature> {
         let mut params = Vec::new();
         let mut variadic = false;
@@ -1337,7 +1372,7 @@ impl<'a> Parser<'a> {
             }
             let base = self.specifiers(None)?;
             let (name, ty) = self.declarator(base)?;
-            // Arrays and functions as parameters are pointers.
+            // Array and function parameters decay to pointers.
             let ty = match ty {
                 TypeExpr::Array(element, _) => TypeExpr::Pointer(element),
                 function @ TypeExpr::Function(_) => TypeExpr::Pointer(Box::new(function)),
@@ -1356,7 +1391,9 @@ impl<'a> Parser<'a> {
         })
     }
 
-    // --- constant expressions ---
+    //
+    // MARK: Constant expressions
+    //
     fn constant(&mut self) -> PResult<i64> {
         self.binary(0)
     }
@@ -1451,7 +1488,7 @@ fn number_text(text: &str) -> Option<u64> {
 fn capped(align: u64, max: Option<u64>) -> u64 {
     max.map_or(align, |max| align.min(max.max(1)))
 }
-/// C placement with alignment capped by packing; returns the size and fields.
+// Places fields by C rules with alignment capped by packing. Returns the size and fields.
 fn pack_capped(
     table: &TypeTable,
     fields: &mut [Field],
@@ -1462,7 +1499,7 @@ fn pack_capped(
     let size = match max_align {
         None => table.pack(fields, union, layout),
         Some(max) => {
-            // Packing only lowers alignment: place by hand with the cap.
+            // `TypeTable::pack` has no alignment cap, so packed records are placed here.
             let mut end = 0u64;
             let mut align_all = 1u64;
             let mut unit: Option<(u64, TypeExpr, u8, u64)> = None;
@@ -1600,9 +1637,8 @@ mod tests {
         }
     }
 
-    /// T5 acceptance: a 30-type header with forward declarations and
-    /// function pointers imports, round-trips through Kirin's C, and an edit
-    /// of one type in C updates only that type.
+    /// A 30-type header with forward declarations and function pointers imports and
+    /// round-trips through Kirin C, and editing one type in C updates only that type.
     #[test]
     fn thirty_type_header_round_trips() {
         let header = r#"

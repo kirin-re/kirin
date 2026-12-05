@@ -1,13 +1,12 @@
-//! The menubar: Kirin's command menus (`kirin_app::commands::MENUS`)
-//! as GPUI menus. The kit's in-window bar draws them on Linux and Windows.
-//! On macOS they go to the system's menubar, which takes an application
-//! menu (About, Preferences, Services, Hide, Quit) and a Window menu, and
-//! asks GPUI whether each item can run: a window listens only for the
-//! commands it can run (`command_actions::listen`), so the rest grey out.
+//! Builds the menubar from the Kirin command menus in `kirin_app::commands::MENUS`.
 //!
-//! The system menubar belongs to the app, not a window: the active window's
-//! workspace publishes its menus whenever they change or it becomes active
-//! ([`publish`]).
+//! On Linux and Windows, the in-window menubar of GPUI Kit draws the menus. On macOS, they
+//! go to the system menubar, which adds an application menu (About, Preferences, Services,
+//! Hide, Quit) and a Window menu. macOS asks GPUI whether each item can run, and a window
+//! listens only for the commands it can run (`command_actions::listen`), so the rest grey out.
+//!
+//! The system menubar belongs to the app, not to a window. The workspace of the active
+//! window publishes its menus with [`publish`] whenever they change or it becomes active.
 use crate::{command_actions, workspace::Workspace};
 use gpui_kit::*;
 use kirin_app::{
@@ -15,15 +14,15 @@ use kirin_app::{
     keybindings::{Scope, takes_modifier},
 };
 
-/// Whether the system draws the menubar (macOS).
+/// If true, the system draws the menubar, which is the case on macOS.
 pub const NATIVE: bool = cfg!(target_os = "macos");
 
-/// Commands macOS keeps in the application menu, not where `MENUS` puts them.
+/// Commands that macOS shows in the application menu instead of where `MENUS` puts them.
 const APPLICATION_MENU: &[&str] = &["kirin.about", "kirin.preferences", "kirin.quit"];
 
 actions!(menubar, [HideKirin, HideOthers, ShowAll, Minimize, Zoom]);
 
-/// The macOS menu items that are not commands, and their keys.
+/// Registers the actions and keys for macOS menu items that are not Kirin commands.
 pub fn init(cx: &mut App) {
     if !NATIVE {
         return;
@@ -49,7 +48,7 @@ pub fn init(cx: &mut App) {
 }
 
 impl Workspace {
-    /// The menus as this platform shows them.
+    /// Returns the menus in the form this platform shows them.
     pub(super) fn menus(&self, cx: &App) -> Vec<OwnedMenu> {
         let mut menus: Vec<OwnedMenu> = MENUS
             .iter()
@@ -65,7 +64,7 @@ impl Workspace {
             .collect();
         if NATIVE {
             menus.insert(0, self.application_menu(cx));
-            // Before Help, as macOS places it.
+            // macOS places the Window menu just before Help.
             let help = menus.len() - 1;
             menus.insert(help, window_menu());
             for menu in &mut menus {
@@ -128,8 +127,10 @@ fn item(name: &str, action: impl Action) -> OwnedMenuItem {
     }
 }
 
-/// Commands whose key a text field would type show none in the native
-/// menus: macOS lets a menu take a key before the text field does.
+/// Removes shortcuts that a text field could type from the native menu items.
+///
+/// macOS lets a menu take a key before the focused text field does, so such shortcuts
+/// would make the keys untypeable.
 fn keyless(items: &mut [OwnedMenuItem], cx: &App) {
     for item in items {
         match item {
@@ -147,9 +148,10 @@ fn keyless(items: &mut [OwnedMenuItem], cx: &App) {
     }
 }
 
-/// Whether macOS would show a key a text field cannot type for `id`. It
-/// shows the first binding that applies outside program views, else the
-/// first.
+/// Returns `true` if the key macOS would show for `id` cannot be typed into a text field.
+///
+/// macOS shows the first binding that applies outside program views, or otherwise the
+/// first binding. Also returns `true` for a command without bindings.
 fn shows_key(id: &str, cx: &App) -> bool {
     let bindings: Vec<_> = crate::keybindings::bindings(cx)
         .effective()
@@ -163,8 +165,9 @@ fn shows_key(id: &str, cx: &App) -> bool {
         .is_none_or(|binding| takes_modifier(&binding.key))
 }
 
-/// No separator first, last or after another, in a menu or its submenus,
-/// once items that do not apply are left out.
+/// Removes leading, trailing, and repeated separators from a menu and its submenus.
+///
+/// Separators become stray once commands that do not apply have been left out.
 fn tidy(items: &mut Vec<OwnedMenuItem>) {
     let mut kept: Vec<OwnedMenuItem> = Vec::with_capacity(items.len());
     for mut item in items.drain(..) {
@@ -187,10 +190,12 @@ fn tidy(items: &mut Vec<OwnedMenuItem>) {
     *items = kept;
 }
 
-/// What a menubar shows: every item's label, whether it is disabled and
-/// whether it is checked. A change reloads the menubar.
+/// Summary of what a menubar shows, as `(label, disabled, checked)` for every item.
+///
+/// A change in the signature reloads the system menubar.
 pub type Signature = Vec<(String, bool, bool)>;
 
+/// Computes the signature of `menus`, including menu titles, submenus and separators.
 pub fn signature(menus: &[OwnedMenu]) -> Signature {
     fn walk(items: &[OwnedMenuItem], out: &mut Signature) {
         for item in items {
@@ -218,7 +223,7 @@ pub fn signature(menus: &[OwnedMenu]) -> Signature {
     out
 }
 
-/// The menus the system menubar shows, and the window that published them.
+/// Menus shown by the system menubar and the window that published them.
 #[derive(Default)]
 struct Published {
     window: Option<WindowId>,
@@ -226,8 +231,7 @@ struct Published {
 }
 impl Global for Published {}
 
-/// On macOS, give the system menubar `menus` if `window` is the active one
-/// and they are not what it shows.
+/// Publishes `menus` to the macOS system menubar if `window` is active and they changed.
 pub fn publish(menus: &[OwnedMenu], signature: &Signature, window: &Window, cx: &mut App) {
     if !NATIVE || !window.is_window_active() {
         return;

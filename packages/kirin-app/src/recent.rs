@@ -1,14 +1,18 @@
-//! Recently saved or opened project files: workspace history, separate
-//! from the projects themselves. Only `.kirin` paths are kept.
+//! Keeps the history of recently saved or opened project files.
+//!
+//! The history belongs to the workspace, not to any project. Only `.kirin` paths are kept.
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+/// Maximum number of files kept in the history.
 const LIMIT: usize = 12;
 
+/// Recently used project files, most recent first, with a display label for each file.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RecentFiles {
     version: u32,
     files: Vec<PathBuf>,
+    // Title and detail line shown for each file. Only files still in `files` keep a label.
     #[serde(default)]
     labels: std::collections::BTreeMap<PathBuf, (String, String)>,
 }
@@ -22,6 +26,13 @@ impl Default for RecentFiles {
     }
 }
 impl RecentFiles {
+    /// Loads the history from `path`, or returns an empty history if the file does not exist.
+    ///
+    /// Duplicates, non-project paths and entries past the limit are dropped while loading.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the file cannot be read or parsed, or has an unsupported version.
     pub fn load(path: &Path) -> Result<Self, String> {
         let bytes = match std::fs::read(path) {
             Ok(bytes) => bytes,
@@ -44,15 +55,19 @@ impl RecentFiles {
             .retain(|path, _| normalized.files.contains(path));
         Ok(normalized)
     }
+    /// Returns the title and detail line recorded for `path`.
     pub fn label(&self, path: &Path) -> Option<&(String, String)> {
         self.labels.get(path)
     }
+    /// Records the title and detail line shown for `path`.
     pub fn set_label(&mut self, path: PathBuf, title: String, detail: String) {
         self.labels.insert(path, (title, detail));
     }
+    /// Returns the files in the history, most recent first.
     pub fn files(&self) -> &[PathBuf] {
         &self.files
     }
+    /// Moves `path` to the front of the history, ignoring paths that are not `.kirin` files.
     pub fn opened(&mut self, path: PathBuf) {
         if path.extension().is_none_or(|ext| ext != "kirin") {
             return;
@@ -62,11 +77,12 @@ impl RecentFiles {
         self.files.truncate(LIMIT);
         self.labels.retain(|path, _| self.files.contains(path));
     }
-    /// Forgets `path`; the file itself is kept.
+    /// Removes `path` and its label from the history without touching the file itself.
     pub fn remove(&mut self, path: &Path) {
         self.files.retain(|file| file != path);
         self.labels.remove(path);
     }
+    /// Removes every file and label from the history.
     pub fn clear(&mut self) {
         self.files.clear();
         self.labels.clear();

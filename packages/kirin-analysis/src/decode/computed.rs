@@ -1,11 +1,14 @@
-//! Computed calls and jumps: targets the constant propagator found, and
-//! jump tables read from the image.
+//! Resolves computed calls and jumps.
+//!
+//! Targets come from the constant propagator or from jump tables read from the image.
 use super::flow;
 use kirin_core::program::{Instruction, Program, ReferenceKind};
 use std::{collections::BTreeMap, ops::Range};
 
-/// Gives a call or jump through a register its target, where constants
-/// loaded just before it name an executable address (`constprop`).
+/// Gives a call or jump through a register its target when `constprop` resolved one.
+///
+/// The target must be an executable address. Constants loaded just before the instruction
+/// name it.
 pub(crate) fn resolve_computed(
     program: &Program,
     instruction: &mut Instruction,
@@ -16,7 +19,7 @@ pub(crate) fn resolve_computed(
     let Some(resolved) = resolved else {
         return;
     };
-    // An ARM address's bit 0 selects Thumb; the instruction is at the even one.
+    // Bit 0 of an ARM address selects Thumb, and the instruction sits at the even address.
     let thumb_bit = program.arm32();
     let address = |target: u64| if thumb_bit { target & !1 } else { target };
     let executable = |target: u64| program.mapped_end(target, true).is_some();
@@ -30,8 +33,8 @@ pub(crate) fn resolve_computed(
             *flow = flow::Flow::Call(target);
             instruction.reference_kind = ReferenceKind::Call;
         }
-        // A branch to the next instruction reads as a skip within it, or as
-        // a predicated branch.
+        // A linked branch to the next instruction lifts as a skip within the instruction or
+        // as a predicated branch, so it is turned into a call here.
         (Resolved::LinkedJump(target), flow::Flow::Next | flow::Flow::Conditional(_))
             if target == instruction.address + instruction.bytes.len() as u64 =>
         {
@@ -44,7 +47,7 @@ pub(crate) fn resolve_computed(
             instruction.target = Some(address(target));
             instruction.reference_kind = ReferenceKind::Branch;
         }
-        // A table is believed only when every entry names executable code.
+        // A table is trusted only when every entry names executable code.
         (Resolved::Table { targets, bytes }, flow::Flow::Indirect)
             if !targets.is_empty() && targets.iter().all(|t| executable(address(*t))) =>
         {
@@ -57,19 +60,23 @@ pub(crate) fn resolve_computed(
     }
 }
 
-/// A computed jump's table: its bytes and the targets it names.
+/// Jump table of a computed jump, with its bytes and the targets it names.
 pub(super) struct Table {
     pub(super) bytes: Range<u64>,
     pub(super) targets: Vec<u64>,
 }
 
-/// Targets of a computed jump through a table. Two forms need no data flow:
-/// absolute code addresses, named by the pointer-sized read at or just before
-/// the jump, whose entries run while they are decoded instruction starts in
-/// the function's extent; and byte or halfword offsets right after the jump
-/// that the jump itself reads, counted in halfwords from the table (Thumb
-/// `tbb`/`tbh`), which end where the first target begins. Other offset
-/// tables are not resolved.
+/// Finds the table of a computed jump at `jump` and the targets it names.
+///
+/// Two table forms need no data flow:
+///
+/// - Absolute code addresses, read by the pointer-sized load at or just before the jump.
+///   The table continues while its entries are decoded instruction starts in `extent`.
+/// - Byte or halfword offsets right after the jump, read by the jump itself and counted in
+///   halfwords from the table (Thumb `tbb` and `tbh`). The table ends where the first
+///   target begins.
+///
+/// Other offset tables are not resolved.
 pub(super) fn jump_table(
     program: &Program,
     decoded: &BTreeMap<u64, (Instruction, flow::Flow)>,

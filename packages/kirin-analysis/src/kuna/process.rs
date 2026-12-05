@@ -1,4 +1,6 @@
-//! Bounded, cancellable subprocess runner for Kuna (run on worker threads).
+//! Runs Kuna processes with a time limit, an output limit, a memory cap and cancellation.
+//!
+//! Every function here blocks until the engine exits, so callers run them on worker threads.
 use super::{
     gate::{Permit, acquire, acquire_slot},
     memory::{MemoryWatch, exhausted_memory, record_peak},
@@ -18,13 +20,18 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Shared flag that asks running engine work to stop.
+///
+/// Clones share the same flag. Cancelled runs return `Error::Cancelled`.
 #[derive(Clone, Default)]
 pub struct Cancellation(Arc<AtomicBool>);
 
 impl Cancellation {
+    /// Requests cancellation of every run that holds a clone of this flag.
     pub fn cancel(&self) {
         self.0.store(true, Ordering::Relaxed);
     }
+    /// Returns `true` if cancellation was requested.
     pub fn is_cancelled(&self) -> bool {
         self.0.load(Ordering::Relaxed)
     }
@@ -32,18 +39,18 @@ impl Cancellation {
 
 const OUTPUT_LIMIT: u64 = 64 * 1024 * 1024;
 
-/// A string inventory grows with its input and cannot be read in parts as
-/// a decoding window is (`decode::window::split_listing`): a 30 MB Rust program's
-/// prints 107 MB.
+// A string inventory grows with its input and cannot be read in parts the way a decoding
+// window is (`decode::window::split_listing`). A large Rust program prints several times
+// its own size.
 const STRINGS_OUTPUT_LIMIT: u64 = 1024 * 1024 * 1024;
 
-/// The error of a run stopped for taking longer than its limit.
+/// Error message for a run stopped for taking longer than its time limit.
 pub(crate) const TIMED_OUT: &str = "Kuna query timed out";
 
-/// The error of a run whose output passed its limit.
+/// Error message for a run whose output passed its size limit.
 pub(crate) const OUTPUT_OVERFLOW: &str = "Kuna output exceeded the query limit";
 
-/// How much a run of the engine with `args` may print.
+// Returns how many bytes a run of the engine with `args` may print.
 fn output_limit(args: &[&OsStr]) -> u64 {
     if args.first().is_some_and(|command| *command == "strings") {
         STRINGS_OUTPUT_LIMIT
@@ -91,12 +98,14 @@ pub(crate) fn run_output(
     run_output_with_priority(executable, args, cancel, timeout, false)
 }
 
-/// An engine command in its own process group, with the memory backstop and
-/// no core file. `limit` is the memory cap it runs under.
+/// Creates an engine command in its own process group, with a memory backstop and no core file.
 ///
-/// The backstop is a data rlimit, except on macOS: its allocator maps memory
-/// that `RLIMIT_DATA` does not count, and setting one there made every capped
-/// start fail with EINVAL. The resident-memory watchdog is the cap everywhere.
+/// `limit` is the memory cap the engine runs under. The resident-memory watchdog enforces
+/// the cap on every platform. On Unix other than macOS, a data rlimit 50% above the cap
+/// backs the watchdog up.
+///
+/// macOS gets no data rlimit. Its allocator maps memory that `RLIMIT_DATA` does not count,
+/// and setting the limit there fails every capped start with `EINVAL`.
 pub(crate) fn engine_command(executable: &Path, limit: Option<u64>) -> Command {
     #[cfg_attr(not(unix), allow(unused_mut))]
     let mut command = Command::new(executable);
@@ -133,8 +142,8 @@ pub(crate) fn engine_command(executable: &Path, limit: Option<u64>) -> Command {
     command
 }
 
-/// Background engines run at a lower scheduling priority, so the interface
-/// and foreground engines keep their cores while several decode at once.
+// Background engines run at a lower scheduling priority, so the interface and foreground
+// engines keep their cores while several engines decode at once.
 fn yield_to_foreground(command: &mut Command) {
     #[cfg(unix)]
     unsafe {
@@ -149,8 +158,9 @@ fn yield_to_foreground(command: &mut Command) {
     let _ = command;
 }
 
-/// Lowers the calling thread's scheduling priority, as background engines
-/// run (Linux schedules threads individually).
+/// Lowers the scheduling priority of the calling thread to that of background engines.
+///
+/// This only has an effect on Linux, which schedules threads individually.
 pub fn yield_thread_to_foreground() {
     #[cfg(target_os = "linux")]
     unsafe {
@@ -191,8 +201,8 @@ pub(crate) fn run_output_with_priority(
     let permit = acquire(cancel, background)?;
     let shared = permit.shared;
     let result = match run_permitted(executable, args, None, cancel, timeout, permit) {
-        // A background engine that outgrew its share of the budget runs
-        // again alone, under the whole of it.
+        // A background engine that outgrew its share of the budget runs again alone, under
+        // the whole budget.
         Err(Error::Memory { .. }) if shared => {
             let permit = acquire_slot(cancel, true, true)?;
             run_permitted(executable, args, None, cancel, timeout, permit)
@@ -203,9 +213,11 @@ pub(crate) fn run_output_with_priority(
     result
 }
 
-/// Logs engine runs that went wrong in a way worth knowing later: stopped
-/// for memory or time, too much output, or killed by a signal (a crash).
-/// Ordinary failures (bytes that do not decode) are left to their callers.
+// Logs engine runs that went wrong in a way worth knowing later.
+//
+// That covers runs stopped for memory or time, runs with too much output, and runs killed
+// by a signal, which usually means a crash. Ordinary failures, such as bytes that do not
+// decode, are left to their callers.
 fn log_outcome(args: &[&OsStr], result: &Result<std::process::Output>) {
     let command = args
         .first()
@@ -236,8 +248,10 @@ fn log_outcome(args: &[&OsStr], result: &Result<std::process::Output>) {
     }
 }
 
-/// `run`, with `input` on the engine's standard input (`kuna demangle`
-/// reads names there: a program's may not fit on a command line).
+/// Runs the engine like `run`, with `input` written to its standard input.
+///
+/// `kuna demangle` reads names there because the names of a program may not fit on a
+/// command line.
 pub(crate) fn run_with_input(
     executable: &Path,
     args: &[&OsStr],
@@ -277,9 +291,8 @@ fn run_permitted(
     let mut child = command
         .spawn()
         .map_err(|e| Error::Engine(format!("Cannot start {}: {e}", executable.display())))?;
-    // Written from a thread, so an engine that answers as it reads cannot
-    // fill its output pipe while this one waits to write. Dropping the pipe
-    // ends the input.
+    // Input is written from a thread, so an engine that answers as it reads cannot fill its
+    // output pipe while this thread waits to write. Dropping the pipe ends the input.
     if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
         thread::spawn(move || {
             use std::io::Write;
@@ -295,8 +308,8 @@ fn run_permitted(
     let stdout = thread::spawn(move || drain(out, output, stdout_flag));
     let stderr = thread::spawn(move || drain(err, OUTPUT_LIMIT, stderr_flag));
     let started = Instant::now();
-    // Background engines are measured even uncapped: how many run at once
-    // depends on how much they use.
+    // Background engines are measured even when uncapped, because how many run at once
+    // depends on how much memory they use.
     let mut watch = (limit.is_some() || background).then(|| MemoryWatch::new(child.id()));
     let mut peak = 0;
     let status = loop {

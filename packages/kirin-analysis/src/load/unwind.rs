@@ -1,13 +1,16 @@
-//! Function extents from a linked ELF's unwind table (`.eh_frame`), and
-//! the engine functions they join.
+//! Reads function extents from the unwind table (`.eh_frame`) of a linked ELF file.
+//!
+//! The extents join engine functions that belong to the same source function.
 
 use kirin_core::program::Program;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
-/// The address ranges `.eh_frame` describes, sorted by start: one per
-/// function or separately placed fragment of one. Empty for anything but
-/// a linked ELF with such a table (an object's addresses need relocation).
+/// Returns the address ranges that `.eh_frame` describes, sorted by start.
+///
+/// There is one range per function or per separately placed function fragment. The result
+/// is empty for anything but a linked ELF file with such a table. Object files are skipped
+/// because their addresses still need relocation.
 pub(crate) fn extents(bytes: &[u8]) -> Vec<Range<u64>> {
     use gimli::UnwindSection;
     use object::{Object, ObjectSection};
@@ -58,14 +61,16 @@ pub(crate) fn extents(bytes: &[u8]) -> Vec<Range<u64>> {
     found
 }
 
-/// Joins the engine's unnamed functions inside an unwind extent to the
-/// function at its start, which then reaches the extent's end. GCC moves a
-/// function's rarely run paths into a fragment of their own (`f.cold`,
-/// with its own unwind entry) that the hot code jumps into at several
-/// points; the engine starts a function at each jump target. The joined
-/// starts stay flow roots (`Program::inner_entries`): nothing in the
-/// fragment reaches them. Named functions inside an extent are kept, and
-/// bound the extended function.
+/// Joins unnamed engine functions inside an unwind extent to the function at its start.
+///
+/// GCC moves the rarely run paths of a function into a fragment of their own (`f.cold`),
+/// with its own unwind entry, and the hot code jumps into it at several points. The engine
+/// starts a function at each jump target.
+///
+/// - The function at the start of the extent is extended to the end of the extent.
+/// - The joined starts stay flow roots (`Program::inner_entries`), since nothing in the
+///   fragment reaches them.
+/// - Named functions inside an extent are kept, and they bound the extended function.
 pub(crate) fn join_fragments(program: &mut Program, extents: &[Range<u64>]) {
     if extents.is_empty() {
         return;
@@ -113,7 +118,7 @@ pub(crate) fn join_fragments(program: &mut Program, extents: &[Range<u64>]) {
             function.end = function.end.max(bound);
         }
     }
-    // Only starts the extended functions still hold.
+    // Only starts that an extended function still covers stay inner entries.
     program.inner_entries = inner
         .into_iter()
         .filter(|start| {
@@ -125,7 +130,7 @@ pub(crate) fn join_fragments(program: &mut Program, extents: &[Range<u64>]) {
         .collect();
 }
 
-/// The engine's name for a function no symbol names.
+// Returns `true` if `name` is the engine placeholder for the function at `start`.
 fn placeholder(name: &str, start: u64) -> bool {
     name.strip_prefix("sub_")
         .and_then(|hex| u64::from_str_radix(hex, 16).ok())

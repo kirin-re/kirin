@@ -395,9 +395,9 @@ fn recovered_records_adopt_and_rename_fields() {
     }
 }
 
-/// T6 acceptance on an installed binary (`KIRIN_INSTALLED_BINARY`, default
-/// `/usr/bin/ls`): adopt a recovered record, apply it where other functions
-/// read part of it, rename two fields and read the names in each.
+/// Adopts a recovered record on an installed binary (`KIRIN_INSTALLED_BINARY`, default
+/// `/usr/bin/ls`), applies it where other functions read part of it, renames two fields
+/// and reads the names in each.
 #[test]
 #[ignore = "requires pinned Kuna and an installed binary; decompiles many functions"]
 fn installed_binary_records_share_adopted_names() {
@@ -510,9 +510,9 @@ fn installed_binary_records_share_adopted_names() {
     );
 }
 
-/// T6 levels 2 and 3: create a structure from a loop walker's uses (the
-/// engine makes no record for a pointer through a phi), then auto fill it
-/// from another function that reads a field the first never touches.
+/// Creates a structure from a loop walker's uses, where the engine makes no record for a
+/// pointer through a phi, then auto-fills it from another function that reads a field the
+/// first never touches.
 #[test]
 #[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
 fn structures_from_uses_and_auto_fill() {

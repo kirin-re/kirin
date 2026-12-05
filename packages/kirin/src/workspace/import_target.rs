@@ -1,6 +1,8 @@
-//! Where an import goes. A window holds one project: importing into a
-//! window that has one asks whether to add the file to that project or to
-//! import it into a new window as a project of its own.
+//! Decides where an import goes.
+//!
+//! A window holds a single project. Importing into a window that already has a project asks
+//! whether to add the file to that project or to import it into a new window as a project
+//! of its own.
 use super::*;
 use gpui_kit::component::{
     WindowExt,
@@ -9,8 +11,9 @@ use gpui_kit::component::{
 use kirin_app::{analysis::open::PreparedProgram, project::ProjectProgram};
 
 impl Workspace {
-    /// Imports `path`, through the raw-import wizard when `raw`, asking
-    /// first where it goes when this window has a project.
+    /// Imports `path`, through the raw import wizard if `raw` is set.
+    ///
+    /// When this window already has a project, asks first where the import goes.
     pub(super) fn begin_import(
         &mut self,
         path: PathBuf,
@@ -92,9 +95,10 @@ impl Workspace {
         });
     }
 
-    /// Shows an imported program: in the project the import adds to, or in
-    /// a new untitled project. A program that is open already is shown
-    /// where it is instead.
+    /// Shows an imported program in the project that the import adds to.
+    ///
+    /// Without a target project, the program opens in a new untitled project. A program that
+    /// is already open is shown where it is instead.
     pub(super) fn finish_import(
         &mut self,
         prepared: PreparedProgram,
@@ -117,15 +121,18 @@ impl Workspace {
         }
     }
 
-    /// The project the import in progress adds to, while it is still this
-    /// window's.
+    /// Takes the project that the import in progress adds to.
+    ///
+    /// Returns `None` if the import creates a new project, or if the target project is no
+    /// longer the project of this window.
     pub(super) fn import_target(&mut self, cx: &App) -> Option<String> {
         let target = self.import_into.take()?;
         (self.project(cx).as_ref() == Some(&target)).then_some(target)
     }
 
-    /// Adds imported programs to the project holding `project`, then shows
-    /// them. The project is unsaved until the user saves it.
+    /// Adds imported programs to the project holding `project`, then shows them.
+    ///
+    /// The project stays modified until the user saves it.
     pub(super) fn add_to_project(
         &mut self,
         project: String,
@@ -217,7 +224,7 @@ impl Workspace {
     }
 }
 
-/// The program `prepared` describes, to analyze after import.
+/// Returns the analysis target for the program that `prepared` describes.
 pub(crate) fn imported(prepared: &PreparedProgram) -> crate::project::analysis::Target {
     crate::project::analysis::Target {
         image: prepared.view.program.image.clone(),

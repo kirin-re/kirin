@@ -1,5 +1,7 @@
-//! Rename or comment a field of a user type from the listing. The edit
-//! changes the type, so every item and decompilation using it follows.
+//! Renames or comments a field of a user type from the listing.
+//!
+//! The edit changes the type itself, so every item and decompilation that uses the type
+//! follows.
 use crate::{project::knowledge, widgets::alerts, windows::types};
 use gpui_kit::{
     component::{
@@ -12,6 +14,7 @@ use gpui_kit::{
 use kirin_app::{context::ProgramContext, knowledge::types::TypeEdit, types::FieldTarget};
 use kirin_core::types::TypeKind;
 
+/// Part of a field that the form edits.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Part {
     Name,
@@ -27,7 +30,7 @@ struct Form {
     error: Option<String>,
 }
 
-/// Open the editor for one field.
+/// Opens the editor for `part` of the field that `target` names.
 pub fn edit(
     context: ProgramContext,
     target: FieldTarget,

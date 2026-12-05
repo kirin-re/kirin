@@ -2,8 +2,10 @@
 use kirin_core::decompiler::DecompilerOutput;
 use std::ops::Range;
 
-/// A static reference path, excluding calls/indexing/dereferences as receivers.
-/// Return its root binding so a local receiver cannot become an external link.
+/// Returns the root binding of a static reference path.
+///
+/// Calls, indexing and dereferences are excluded as receivers. Resolving the root keeps a
+/// local receiver from becoming an external link.
 pub(super) fn reference_root<'a>(
     language: &str,
     node: tree_sitter::Node<'a>,

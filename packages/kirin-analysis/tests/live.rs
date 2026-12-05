@@ -709,7 +709,7 @@ fn user_types_are_accepted_and_name_fields() {
     );
 }
 
-/// Two C objects in a static library, one name twice.
+/// Returns two C objects in a static library, with one name used twice.
 fn archive() -> (Fixture, PathBuf) {
     let unique = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

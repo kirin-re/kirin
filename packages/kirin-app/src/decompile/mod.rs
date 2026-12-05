@@ -1,4 +1,6 @@
-//! Cancellable decompiler requests; callers should ignore results for superseded selections.
+//! Runs cancellable decompiler requests and layers user knowledge onto their output.
+//!
+//! Callers should ignore results that arrive for a superseded selection.
 mod annotations;
 mod calls;
 mod comments;
@@ -26,9 +28,11 @@ use kirin_core::{decompiler::DecompilerOutput, program::Program};
 use selection::unclassified_warning;
 use std::path::Path;
 
-/// A decompilation's prototype: the text before the body's opening brace,
-/// without comments or `__attribute__((…))` groups, on one line. `None` when
-/// there is no body.
+/// Returns the prototype of a decompilation as a single line.
+///
+/// The prototype is the text before the opening brace of the body, without comments,
+/// `__attribute__((…))` groups or Rust `#[…]` attributes. Returns `None` if there is no
+/// body or the prototype is empty.
 pub fn signature(code: &str) -> Option<String> {
     let head = &code[..code.find('{')?];
     let mut text = String::new();
@@ -44,7 +48,7 @@ pub fn signature(code: &str) -> Option<String> {
             rest = chars.as_str();
         }
     }
-    // Attributes (noinline, noreturn, …) crowd a one-line heading.
+    // Attributes such as noinline and noreturn crowd a one-line heading.
     while let Some(start) = text.find("__attribute__") {
         let mut depth = 0;
         let mut end = text.len();
@@ -63,7 +67,7 @@ pub fn signature(code: &str) -> Option<String> {
         }
         text.replace_range(start..end, " ");
     }
-    // Rust output opens with `#[allow(…)]` lines, attributes too.
+    // Rust output opens with `#[allow(…)]` attribute lines, which are dropped as well.
     while let Some(start) = text.find("#[") {
         let mut depth = 0;
         let mut end = text.len();
@@ -111,27 +115,33 @@ mod signature_tests {
     }
 }
 
+/// Decompiler output for a function, with and without user knowledge applied.
 pub struct Decompilation {
     /// Immutable result before user assertions, used to reconcile local identity.
     pub baseline: DecompilerOutput,
+    /// Result shown to the user, with saved annotations, labels and comments applied.
     pub display: DecompilerOutput,
 }
 
-/// What a decompilation reads from a program snapshot besides its source
-/// and the user's annotations. The engine analyzes the function itself, so
-/// background decoding elsewhere, which raises the program's revision, does
-/// not change the output; a result whose inputs are unchanged can be carried
-/// to the newer revision with [`rebase`] instead of decompiling again.
+/// Program state that a decompilation reads, besides the source file and user annotations.
+///
+/// The engine analyzes the function itself, so background decoding elsewhere does not
+/// change the output even though it raises the program revision. A result whose inputs
+/// are unchanged can be carried to the newer revision with [`rebase`] instead of
+/// decompiling again.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Inputs {
     image: String,
     address_space: String,
     function: u64,
-    /// The instruction set the engine is told, on targets with several.
+    // Instruction set passed to the engine, on targets with several.
     isa: Option<String>,
     exclusions: Vec<std::ops::Range<u64>>,
 }
 
+/// Returns the decompilation inputs for the function starting at `function`.
+///
+/// Returns `None` if no function starts there.
 pub fn inputs(program: &Program, function: u64) -> Option<Inputs> {
     program
         .functions
@@ -146,7 +156,9 @@ pub fn inputs(program: &Program, function: u64) -> Option<Inputs> {
         })
 }
 
-/// What decides a preview's text, as [`inputs`] does a function's.
+/// Returns the decompilation inputs for a preview of the code `run`.
+///
+/// This is the counterpart of [`inputs`] for code outside every function.
 pub fn preview_inputs(program: &Program, run: &std::ops::Range<u64>) -> Inputs {
     Inputs {
         image: program.image.clone(),
@@ -157,18 +169,25 @@ pub fn preview_inputs(program: &Program, run: &std::ops::Range<u64>) -> Inputs {
     }
 }
 
-/// The code a read-only preview decompiles at `address`, outside every
-/// function: the run of decoded instructions holding it, when the run
-/// starts where code is known to begin (a seed, or a label: the first label
-/// of an object's code section is decoded from at load). A label reached
-/// only partway through other code starts no run, so it is not previewed:
-/// the engine would print a fragment as a function.
+/// Returns the code that a read-only preview decompiles at `address`, outside every function.
+///
+/// The code is the run of contiguous decoded instructions that holds `address`. A run is
+/// previewed only if it starts where code is known to begin: at a seed, or at a label.
+/// The first label of the code section of an object is decoded from at load.
+///
+/// A label reached only partway through other code starts no run, so it is not
+/// previewed, because the engine would print that fragment as a function.
+///
+/// # Returns
+///
+/// Returns `None` inside a function, off decoded code, at an unmarked start, or when the
+/// walk back to the start of the run exceeds its limit. Forward, the run stops at the limit.
 pub fn preview(
     program: &Program,
     knowledge: Option<&crate::knowledge::Knowledge>,
     address: u64,
 ) -> Option<std::ops::Range<u64>> {
-    /// Runs longer than this are not walked to find their start.
+    // Runs longer than this many instructions are not walked to find their start.
     const LIMIT: usize = 65_536;
     if program.function_at(address).is_some() {
         return None;
@@ -215,36 +234,46 @@ pub fn preview(
     Some(start..end_of(&instructions[last]))
 }
 
-/// Carries a result to `revision` of a program with the same [`inputs`].
+/// Carries a result to `revision` of a program whose [`inputs`] are unchanged.
 pub fn rebase(result: &mut DecompilerOutput, revision: u64) {
     result.revision = revision;
 }
 
+/// Cancellable decompile request, optionally forcing an output language.
+///
+/// Clones share the cancellation, so cancelling one cancels them all.
 #[derive(Clone, Default)]
 pub struct DecompileRequest {
     cancellation: kirin_analysis::Cancellation,
-    /// Output language override (`None` lets Kuna pick based on the binary).
+    // Output language override. `None` lets Kuna pick based on the binary.
     language: Option<kirin_core::decompiler::OutputLanguage>,
 }
 impl DecompileRequest {
-    /// The same request (sharing its cancellation) in `language`.
+    /// Returns the same request, sharing its cancellation, in `language`.
     pub fn in_language(&self, language: Option<kirin_core::decompiler::OutputLanguage>) -> Self {
         Self {
             cancellation: self.cancellation.clone(),
             language,
         }
     }
-    /// The same request in the language `result` was printed in, so an edit
-    /// re-runs in the language the user is reading.
+    /// Returns the same request in the language that `result` was printed in.
+    ///
+    /// An edit then re-runs in the language the user is reading.
     pub fn like(&self, result: &DecompilerOutput) -> Self {
         self.in_language(kirin_core::decompiler::OutputLanguage::parse(
             &result.language,
         ))
     }
 
+    /// Cancels this request and every clone that shares its cancellation.
     pub fn cancel(&self) {
         self.cancellation.cancel();
     }
+    /// Decompiles `function` with only the debug-info baseline, without user knowledge.
+    ///
+    /// # Errors
+    ///
+    /// Returns a user-facing message if the engine fails or the request is cancelled.
     pub fn run(
         &self,
         source: &Path,
@@ -253,9 +282,14 @@ impl DecompileRequest {
     ) -> Result<DecompilerOutput, String> {
         self.run_split(source, program, function, &[])
     }
-    /// The baseline with `splits`: what the engine makes of the function with
-    /// the debug info and the variables the user split out. Local records
-    /// resolve against it, so a split-off variable is a local like any other.
+    /// Decompiles the baseline of `function` with the variables in `splits` split out.
+    ///
+    /// The baseline applies debug info but no other user knowledge. Local records resolve
+    /// against it, so a split-off variable is a local like any other.
+    ///
+    /// # Errors
+    ///
+    /// Returns a user-facing message if the engine fails or the request is cancelled.
     pub fn run_split(
         &self,
         source: &Path,
@@ -263,7 +297,7 @@ impl DecompileRequest {
         function: u64,
         splits: &[kirin_core::decompiler::Split],
     ) -> Result<DecompilerOutput, String> {
-        // What the engine makes of the function with the debug info alone.
+        // Starts from the annotations that debug info alone provides.
         let (mut annotations, notes) = debug_baseline(program, function);
         annotations.extend(
             splits
@@ -280,9 +314,15 @@ impl DecompileRequest {
         result.warnings.extend(notes);
         Ok(result)
     }
-    /// Decompiles with `types` installed in the engine's program (every type
-    /// its decompiles may use: they are loaded once, see `kirin_analysis::server`)
-    /// and the function's `annotations`.
+    /// Decompiles `function` with `types` loaded in the engine and `annotations` applied.
+    ///
+    /// `types` must hold every type that any decompile of the program may use, because the
+    /// resident engine loads them once (see `kirin_analysis::server`). The result gets its
+    /// identifier tables filled in, and directives the engine rejected become warnings.
+    ///
+    /// # Errors
+    ///
+    /// Returns a user-facing message if the engine fails or the request is cancelled.
     pub fn run_with_annotations(
         &self,
         source: &Path,
@@ -302,7 +342,7 @@ impl DecompileRequest {
                 &self.cancellation,
             )
             .map_err(|e| explain_engine_error(&e.to_string(), program, function))?;
-        // Declined type knowledge leaves a correct but less specific result.
+        // Declined directives leave a correct but less specific result, so they are warnings.
         let declined: Vec<_> = result
             .rejected
             .iter()
@@ -330,9 +370,14 @@ impl DecompileRequest {
         Ok(result)
     }
 
-    /// Decompiles the code `run` (see [`preview`]) as if a function began
-    /// there, for reading only: the program is unchanged and nothing is
-    /// saved, but the user's names and comments show as they would.
+    /// Decompiles the code `run` (see [`preview`]) as if a function began there.
+    ///
+    /// The preview is read-only. The program is unchanged and nothing is saved, but user
+    /// names and comments show as they would in a function.
+    ///
+    /// # Errors
+    ///
+    /// Returns a user-facing message if the engine fails or the request is cancelled.
     pub fn run_preview(
         &self,
         source: &Path,
@@ -356,6 +401,15 @@ impl DecompileRequest {
         self.run_with_knowledge(source, &program, run.start, knowledge)
     }
 
+    /// Decompiles `function` and applies the saved user knowledge to the display result.
+    ///
+    /// Annotations that the engine fails to apply become warnings on the display result
+    /// instead of errors.
+    ///
+    /// # Errors
+    ///
+    /// Returns a user-facing message if the baseline decompile fails, saved annotations
+    /// cannot be prepared, or the request is cancelled.
     pub fn run_with_knowledge(
         &self,
         source: &Path,
@@ -366,6 +420,8 @@ impl DecompileRequest {
         self.run_with_knowledge_inner(source, program, function, knowledge, None)
     }
 
+    // Decompiles like `run_with_knowledge`. `comment`, if set, is shown as the function
+    // comment in place of the saved comment.
     fn run_with_knowledge_inner(
         &self,
         source: &Path,
@@ -420,8 +476,9 @@ impl DecompileRequest {
     }
 }
 
-/// Stops the resident decompilers of closed programs, freeing the memory
-/// their loaded programs hold.
+/// Stops the resident decompilers for the closed program `images`.
+///
+/// This frees the memory that their loaded programs hold.
 pub fn release(images: &[String]) {
     kirin_analysis::server::stop_images(images);
 }
@@ -466,13 +523,10 @@ fn function_comment(
     }
 }
 
-/// Keep a decompilation's identity while navigating its detached body chunks.
-/// Explicit selection of another entry still opens that function. A selection
-/// published by the decompiler itself must not feed back into a different owner.
-/// Kuna's failure in words a user can act on, with its own last line kept
-/// for reference. Following a function's flow out of mapped memory usually
-/// means the function does not start at code, or is decoded in the wrong
-/// instruction set.
+// Rewrites a Kuna failure in words a user can act on, keeping its last line for reference.
+//
+// Flow that leaves mapped memory usually means the function does not start at code, or
+// is decoded in the wrong instruction set. Other errors are returned unchanged.
 fn explain_engine_error(error: &str, program: &Program, function: u64) -> String {
     let detail = error
         .lines()
@@ -513,7 +567,7 @@ mod engine_error_tests {
     #[test]
     fn previews_code_outside_functions_from_where_it_starts() {
         let mut program = sample();
-        // The first function's code, with no function: a run of contiguous
+        // The code of the first function, with the function removed: a run of contiguous
         // instructions.
         let main = program.functions.remove(0);
         let run: Vec<_> = program
@@ -524,14 +578,14 @@ mod engine_error_tests {
             .collect();
         let end = run.last().map(|(a, n)| a + n).unwrap();
         let inner = run[2].0;
-        // Nothing says where it begins: no preview.
+        // Nothing marks where the run begins, so there is no preview.
         assert_eq!(preview(&program, None, inner), None);
-        // A label at its start does; a label inside it does not.
+        // A label at its start marks it, but a label inside it does not.
         program.labels.insert(inner, "loop".into());
         assert_eq!(preview(&program, None, inner), None);
         program.labels.insert(main.start, "code".into());
         assert_eq!(preview(&program, None, inner), Some(main.start..end));
-        // So does a seed.
+        // A seed at its start marks it too.
         program.labels.remove(&main.start);
         program.seeds.insert(main.start, None);
         assert_eq!(preview(&program, None, main.start), Some(main.start..end));

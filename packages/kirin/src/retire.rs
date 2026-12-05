@@ -1,4 +1,4 @@
-//! Freeing large shared values off the GUI thread.
+//! Frees large shared values on a background thread instead of the GUI thread.
 use std::{
     collections::HashMap,
     sync::{Arc, OnceLock, mpsc},
@@ -10,10 +10,11 @@ type Pending = HashMap<usize, Shared>;
 
 static RETIRED: OnceLock<mpsc::Sender<Vec<Shared>>> = OnceLock::new();
 
-/// Frees shared values on a background thread once nothing else holds them.
-/// A stale element may retain a snapshot indefinitely, so retirement has no
-/// deadline. The worker keeps one reference per allocation until its last
-/// reader leaves. Queueing never waits for a sweep of older snapshots.
+/// Queues shared values to be freed on a background thread once nothing else holds them.
+///
+/// A stale element may retain a snapshot indefinitely, so retirement has no deadline.
+/// The worker keeps one reference per allocation and drops it after every other holder has
+/// released theirs. Queueing never waits for a sweep of older snapshots.
 pub fn retire(values: impl IntoIterator<Item = Shared>) {
     let values: Vec<_> = values.into_iter().collect();
     if values.is_empty() {
@@ -34,7 +35,7 @@ pub fn retire(values: impl IntoIterator<Item = Shared>) {
 
 fn retain(pending: &mut Pending, values: Vec<Shared>) {
     for value in values {
-        // Duplicate references are released here, on the worker too.
+        // Replacing a duplicate drops the extra reference here, which is also on the worker.
         pending.insert(Arc::as_ptr(&value).cast::<()>() as usize, value);
     }
 }
@@ -66,7 +67,7 @@ fn sweep(receiver: mpsc::Receiver<Vec<Shared>>) {
     }
 }
 
-/// A view's shared parts, to retire.
+/// Returns the shared parts of a program view, for passing to [`retire`].
 pub fn parts(view: kirin_app::program_view::ProgramView) -> [Shared; 6] {
     [
         view.program,

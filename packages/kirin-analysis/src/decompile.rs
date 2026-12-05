@@ -1,3 +1,9 @@
+//! Runs decompiler requests through the Kuna engine and parses its answers.
+//!
+//! A request carries the function entry, the user annotations and the output language.
+//! The answer holds the decompiled text, its line and token maps, and the directives the
+//! engine refused.
+
 use crate::{Cancellation, Error, Kuna, Result};
 use kirin_core::{
     Location,
@@ -129,8 +135,10 @@ impl EngineSplit {
     }
 }
 
-/// The tokens as byte ranges of `code`, or none at all unless every one reads
-/// its own text there: a map that does not match the text is worse than none.
+/// Returns the tokens as byte ranges of `code`, or none at all if one does not read its
+/// own text there.
+///
+/// A map that does not match the text is worse than no map.
 fn tokens(code: &str, tokens: Vec<EngineToken>) -> Vec<kirin_core::decompiler::Token> {
     let starts: Vec<usize> = std::iter::once(0)
         .chain(code.match_indices('\n').map(|(i, _)| i + 1))
@@ -252,9 +260,11 @@ fn directive(annotation: &Annotation) -> Result<String> {
     }
 }
 
-/// The type a refused type names: a record's name as given, or the name a
-/// declaration introduces (`typedef enum Color …` declares `Color`, `typedef
-/// int count_t;` declares `count_t`).
+/// Returns the type name a refused type declares.
+///
+/// This is a record name as given, or the name a declaration introduces:
+/// `typedef enum Color …` declares `Color`, and `typedef int count_t;` declares
+/// `count_t`.
 fn declared_name(text: &str) -> &str {
     let words: Vec<&str> = text
         .split(|c: char| !(c == '_' || c.is_alphanumeric()))
@@ -277,7 +287,7 @@ fn declared_name(text: &str) -> &str {
     words.last().copied().unwrap_or(text)
 }
 
-/// Declarations are one line of C without control characters.
+/// Checks that a declaration is one line of C without control characters.
 fn declaration(text: &str) -> Result<()> {
     if text.trim().is_empty() || text.len() > 65536 || text.chars().any(char::is_control) {
         return Err(Error::Unsupported("Invalid type declaration".into()));
@@ -285,10 +295,11 @@ fn declaration(text: &str) -> Result<()> {
     Ok(())
 }
 
-/// `structdefs` prints the definitions of the types a function names above it.
-/// Remove that preamble (forward declarations, opaque shells and record or
-/// enum bodies, with the blank lines between them) and move every line-based
-/// result up by the lines removed. The definitions themselves arrive in `types`.
+/// Removes the type definitions that `structdefs` prints above a function.
+///
+/// The preamble holds forward declarations, opaque shells and record or enum bodies,
+/// with the blank lines between them. Every line-based result moves up by the lines
+/// removed. The definitions themselves arrive in `types`.
 fn strip_preamble(function: &mut Function) {
     let Some(code) = &function.code else { return };
     let mut removed = 0usize;
@@ -346,9 +357,11 @@ fn comment_marker(address: u64, text: &str) -> String {
     )
 }
 
-/// Kuna counts inserted comments as one line even when their text has newlines.
-/// Request one-line placeholders, then expand their standalone comment lines and
-/// translate every line-based result through the same expansion map.
+/// Restores comments whose text spans several lines.
+///
+/// Kuna counts an inserted comment as one line even when its text has newlines. The
+/// request sends one-line placeholders, and this expands their standalone comment lines
+/// and translates every line-based result through the same expansion map.
 fn restore_comments(
     function: &mut Function,
     annotations: &[Annotation],
@@ -440,8 +453,10 @@ fn restore_comments(
     Ok(spans)
 }
 
-/// Confirm every requested directive was answered. A directive in `soft`
-/// may be declined: it is returned with its reason instead of failing.
+/// Confirms that every requested directive was answered.
+///
+/// A directive marked in `soft` may be declined, and its reason is returned instead of
+/// failing the request.
 fn check_assertions(
     requested: &[String],
     soft: &[bool],
@@ -510,6 +525,7 @@ struct Mapping {
 }
 
 impl Kuna {
+    /// Decompiles the function at `address` without annotations.
     pub fn decompile(
         &self,
         input: &Path,
@@ -520,6 +536,7 @@ impl Kuna {
         self.decompile_with_annotations(input, program, address, &[], cancel)
     }
 
+    /// Decompiles the function at `address` with `annotations`.
     pub fn decompile_with_annotations(
         &self,
         input: &Path,
@@ -539,9 +556,11 @@ impl Kuna {
         )
     }
 
-    /// The server that decompiles `program`'s functions of instruction set
-    /// `isa` with `types`; other requests about the program (signature
-    /// matching) use it too, so it is loaded once.
+    /// Returns the server key for decompiling `program` functions of instruction set
+    /// `isa` with `types`.
+    ///
+    /// Other requests about the program, such as signature matching, use the same key,
+    /// so the program is loaded once.
     pub(crate) fn server_key(
         &self,
         input: &Path,

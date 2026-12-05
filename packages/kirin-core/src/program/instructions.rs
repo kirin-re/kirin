@@ -7,6 +7,9 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
+/// Sorted instruction list shared between snapshots, copied on the first mutation.
+///
+/// Also caches the indices where consecutive instructions stop being contiguous.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Instructions(
@@ -15,7 +18,7 @@ pub struct Instructions(
 );
 
 impl Instructions {
-    /// Prepare contiguous-instruction boundaries before publishing a UI snapshot.
+    /// Computes the cached contiguity breaks, so a published UI snapshot does not pay for them.
     pub fn prepare_coverage(&self) {
         self.breaks();
     }
@@ -34,8 +37,10 @@ impl Instructions {
         })
     }
 
-    /// Whether sorted instructions tile the exact half-open range. Both ends
-    /// must be instruction boundaries; gaps and overlapping instructions fail.
+    /// Returns `true` if sorted instructions tile the exact half-open `range`.
+    ///
+    /// Both ends must be instruction boundaries. A gap or an overlap between instructions
+    /// inside `range` returns `false`. An empty range returns `true`.
     pub fn covers(&self, range: Range<u64>) -> bool {
         if range.start >= range.end {
             return range.start == range.end;
@@ -54,8 +59,14 @@ impl Instructions {
         breaks.get(next).is_none_or(|index| *index >= after)
     }
 
-    /// Reserve before mutation, copying shared storage only after allocation
-    /// succeeds. A failed reservation leaves every snapshot unchanged.
+    /// Reserves capacity for exactly `additional` more instructions before a mutation.
+    ///
+    /// Copies shared storage only after the allocation succeeds, so a failed reservation
+    /// leaves every snapshot unchanged.
+    ///
+    /// # Errors
+    ///
+    /// Returns the allocation error if the capacity cannot be reserved.
     pub fn try_reserve_exact(&mut self, additional: usize) -> Result<(), TryReserveError> {
         if let Some(instructions) = Arc::get_mut(&mut self.0) {
             return instructions.try_reserve_exact(additional);
@@ -67,7 +78,7 @@ impl Instructions {
         self.0 = Arc::new(instructions);
         Ok(())
     }
-    /// Whether the inventory can be edited without copying its backing.
+    /// Returns `true` if this list can be mutated without copying its shared backing.
     pub fn is_unique(&self) -> bool {
         Arc::strong_count(&self.0) == 1 && Arc::weak_count(&self.0) == 0
     }

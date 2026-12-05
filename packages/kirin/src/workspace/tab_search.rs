@@ -1,6 +1,7 @@
-//! The tab search of a tab group, like a browser's: a chevron at the end of
-//! the bar opens a search over the group's tabs, most recently used first,
-//! each closable from its row.
+//! Tab search for a tab group, like the tab search in a browser.
+//!
+//! A chevron at the end of the tab bar opens a search over the tabs of the group, most
+//! recently used first. Each tab can be closed from its row.
 use crate::widgets::search_popover::{self, Entry};
 use gpui_kit::{
     component::{
@@ -11,7 +12,7 @@ use gpui_kit::{
     *,
 };
 
-/// The chevron and its search, for a group of at least two tabs.
+/// Creates the chevron button and its tab search for a group of at least two tabs.
 pub fn button(group: &TabGroupContext, window: &mut Window, cx: &mut App) -> AnyElement {
     let shown: Vec<usize> = group
         .panels()
@@ -20,7 +21,7 @@ pub fn button(group: &TabGroupContext, window: &mut Window, cx: &mut App) -> Any
         .filter(|(_, p)| p.visible(cx))
         .map(|(ix, _)| ix)
         .collect();
-    // Recently used first, as a browser's tab search lists them.
+    // Lists recently used tabs first, like the tab search in a browser.
     let recent = super::tabs::recent(cx);
     let id_of = |ix: usize| group.panels()[ix].panel_id(cx);
     let mut order: Vec<usize> = recent

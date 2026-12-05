@@ -1,4 +1,6 @@
-//! Memory regions window: project edits compose over immutable loader facts.
+//! Shows the Memory regions window of a program.
+//!
+//! Project edits to the memory layout apply over the immutable layout from the loader.
 use crate::{
     panel_hub,
     project::knowledge,
@@ -18,12 +20,16 @@ actions!(memory, [CloseMemory]);
 #[derive(Default)]
 struct Windows(BTreeMap<String, (AnyWindowHandle, WeakEntity<Manager>)>);
 impl Global for Windows {}
+/// Installs the open-window state and its close key.
 pub fn init(cx: &mut App) {
     cx.set_global(Windows::default());
     cx.bind_keys([KeyBinding::new("escape", CloseMemory, Some("MemoryWindow"))]);
 }
-/// Open or raise the program's Memory regions window on the region containing
-/// the context address; `edit` also opens that region's edit page.
+
+/// Opens or raises the Memory regions window of a program.
+///
+/// The window selects the region containing the context address. If `edit` is true, it also
+/// opens the edit page of that region.
 pub fn open(context: ProgramContext, source: Option<PathBuf>, edit: bool, cx: &mut App) {
     let image = context.program.image.clone();
     let space = context.program.address_space.clone();
@@ -144,8 +150,8 @@ struct Manager {
     revision: u64,
     _subscription: Subscription,
 }
-/// The files regions can read: the program's own, then the others the
-/// project embeds.
+// Returns the files that regions can read: the program's own file first, then the other
+// files that the project embeds.
 fn files(
     document: &kirin_app::knowledge::Knowledge,
     program: &kirin_core::program::Program,
@@ -177,7 +183,7 @@ fn files(
     files
 }
 impl Manager {
-    /// Asks for a file and embeds it in the project, then offers it.
+    // Asks for a file, embeds it in the project and offers it in the region form.
     fn add_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy || !knowledge::ready(&self.image, cx) {
             return;
@@ -230,7 +236,7 @@ impl Manager {
                     }
                 };
                 let files = files(&document, &this.context.program);
-                // Adding a file is not a layout change the form must reload for.
+                // Adding a file does not change the layout, so the form need not reload.
                 if this.revision == before {
                     this.revision = document.revision();
                 }
@@ -259,7 +265,7 @@ impl Manager {
             .get(&self.image)
             .map(|entry| entry.0.program.clone())
     }
-    /// Show the project's current layout after another window or undo changed it.
+    // Shows the current project layout after another window or an undo changed it.
     fn refresh(&mut self, cx: &mut Context<Self>) {
         if self.busy || self.editor.read(cx).editing() {
             return;
@@ -283,7 +289,7 @@ impl Manager {
             Err(error) => editor.show_error(Some(error), cx),
         });
     }
-    /// Save a layout to the project, or `None` to restore the loader's.
+    // Saves `layout` to the project, or restores the loader layout for `None`.
     fn commit(&mut self, layout: Option<Layout>, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy {
             return;

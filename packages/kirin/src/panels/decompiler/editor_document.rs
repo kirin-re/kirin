@@ -1,17 +1,23 @@
-//! The last editor buffer whose text was accepted by the panel.
+//! Tracks the editor buffer whose text the decompiler panel last accepted.
 use gpui_kit::component::input::Rope;
 use ropey::extra::esoterica::ropes_are_instances;
 
+/// Rope instance that the panel last accepted as the editor text.
+///
+/// Comparison is by rope identity, not content, so an edit that keeps the
+/// text length still counts as a change.
 #[derive(Default)]
 pub(super) struct Accepted {
     text: Option<Rope>,
 }
 impl Accepted {
+    /// Returns `true` if `text` is the accepted rope, or if nothing was accepted yet.
     pub fn matches(&self, text: &Rope) -> bool {
         self.text
             .as_ref()
             .is_none_or(|accepted| ropes_are_instances(accepted, text))
     }
+    /// Records `text` as accepted and retires the previous rope off the GUI thread.
     pub fn record(&mut self, text: &Rope) {
         if self
             .text

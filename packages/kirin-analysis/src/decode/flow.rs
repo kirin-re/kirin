@@ -1,6 +1,8 @@
-//! Basic-block construction from Kuna's decoded p-code flow.
+//! Builds basic blocks from the control flow of decoded p-code.
 use kirin_core::program::{Block, Edge, Program};
 use std::collections::{BTreeMap, BTreeSet};
+
+/// Way control leaves a decoded instruction.
 #[derive(Clone, Debug)]
 pub enum Flow {
     Next,
@@ -8,26 +10,33 @@ pub enum Flow {
     Jump(u64),
     Conditional(u64),
     Stop,
-    /// A predicated return: it returns or continues to the next instruction.
+    /// Predicated return that either returns or continues to the next instruction.
     ConditionalReturn,
-    /// A computed jump such as a switch dispatch; its successors are unknown.
+    /// Computed jump with unknown successors, such as an unresolved switch dispatch.
     Indirect,
-    /// A computed jump through a table whose targets are known.
+    /// Computed jump through a table whose targets are known.
     Table(std::sync::Arc<Table>),
 }
 
-/// A switch's dispatch: every target, and the runs of bytes its tables
-/// occupy.
+/// Resolved switch dispatch.
 #[derive(Debug)]
 pub struct Table {
+    /// Every target of the dispatch.
     pub targets: Vec<u64>,
+    /// Byte ranges occupied by the dispatch tables.
     pub bytes: Vec<std::ops::Range<u64>>,
 }
-/// Blocks cover a function's decoded instructions, which may leave gaps such
-/// as literal pools no flow reaches. A function gets no blocks when its flow
-/// names a successor inside it that was not decoded, except after a call (one
-/// followed by data does not return) or into `data`, bytes code reads, which
-/// flow reaching them only shows is dead (padding after such a call).
+
+/// Builds the basic blocks of every function in `program` from `flows`.
+///
+/// Blocks cover the decoded instructions of a function, which may leave gaps such as
+/// literal pools that no flow reaches. A function gets no blocks when its flow falls
+/// through to an undecoded address inside it, with two exceptions:
+///
+/// - After a call, since a call followed by data does not return.
+/// - Into `data`, a map from start to end of bytes that code reads. Flow reaching such
+///   bytes only shows that the path is dead, such as padding after a call that does not
+///   return.
 pub fn blocks(program: &mut Program, flows: &BTreeMap<u64, Flow>, data: &BTreeMap<u64, u64>) {
     for function in &mut program.functions {
         let start = program
@@ -57,7 +66,8 @@ pub fn blocks(program: &mut Program, flows: &BTreeMap<u64, Flow>, data: &BTreeMa
                 .get(&instruction.address)
                 .cloned()
                 .unwrap_or(Flow::Next);
-            // A call followed by bytes that are not code does not return.
+            // Calls are excluded, since a call followed by bytes that are not code does not
+            // return.
             let falls_through = matches!(
                 flow,
                 Flow::Next | Flow::Conditional(_) | Flow::ConditionalReturn
@@ -92,7 +102,8 @@ pub fn blocks(program: &mut Program, flows: &BTreeMap<u64, Flow>, data: &BTreeMa
                 leaders.insert(following.address);
             }
         }
-        // A target into an instruction or an undecoded byte is not a block.
+        // A target in the middle of an instruction or at an undecoded byte cannot start a
+        // block, so the function gets no blocks.
         if !complete || leaders.iter().any(|address| !decoded(*address)) {
             continue;
         }

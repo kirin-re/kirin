@@ -21,7 +21,7 @@ fn run(command: &mut Command) {
     assert!(status.success(), "{command:?} failed");
 }
 
-/// `name` built from a program using the shared header, with `flags`.
+/// Returns `name` built from a program using the shared header, with `flags`.
 fn build(dir: &Path, name: &str, function: &str, flags: &[&str]) -> PathBuf {
     std::fs::write(dir.join("shape.h"), HEADER).unwrap();
     let source = dir.join(format!("{name}.c"));

@@ -1,13 +1,15 @@
-//! A record's layout from how one function uses a pointer: Ghidra's
-//! *Create structure from uses* and *Auto fill*.
+//! Recovers a record layout from how one function uses a pointer.
 //!
-//! The function is decompiled with the pointer retyped `void *`, which makes
-//! the decompiler spell every access through it as a cast at a constant
-//! offset (`((int *)a0)[4]`, `*(short *)&v1[5]`, `*(int *)((long)a0 + 1)`).
-//! Those spellings are a small closed set, read here: copies of the pointer
-//! (`v1 = a0;`) are the same base, a variable index is an array and is not a
-//! field, and a pointer loaded and stored back into the base is a link to the
-//! record itself.
+//! This implements the equivalents of Ghidra's *Create structure from uses* and
+//! *Auto fill*. The function is decompiled with the pointer retyped as `void *`, which
+//! makes the decompiler print every access through it as a cast at a constant offset,
+//! such as `((int *)a0)[4]`, `*(short *)&v1[5]` or `*(int *)((long)a0 + 1)`.
+//!
+//! Those spellings form a small closed set, parsed here:
+//!
+//! - copies of the pointer (`v1 = a0;`) count as the same base;
+//! - an access with a variable index is an array, not a field;
+//! - a pointer loaded and stored back into the base is a link to the record itself.
 use super::c;
 use crate::decompile::fields::local_fields;
 use kirin_core::{
@@ -17,25 +19,31 @@ use kirin_core::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-/// One constant-offset access through the pointer.
+/// Constant-offset access through the measured pointer.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Access {
+    /// Byte offset from the pointer.
     pub offset: u64,
+    /// Size of the accessed value in bytes.
     pub size: u64,
     pub ty: TypeExpr,
-    /// The loaded value is stored back into the pointer: a link to the
-    /// record itself (`n = n->next`).
+    /// If true, the loaded value is stored back into the pointer.
+    ///
+    /// That makes the field a link to the record itself, as in `n = n->next`.
     pub link: bool,
 }
 
-/// The accesses `result` makes through the local printed as `selector`.
+/// Returns the constant-offset accesses that `result` makes through the local `selector`.
+///
+/// `selector` is the local name as printed in the code. Copies of that local are
+/// followed as the same base.
 pub fn accesses(
     result: &DecompilerOutput,
     selector: &str,
     table: &TypeTable,
     layout: DataLayout,
 ) -> Vec<Access> {
-    // Printed locals and their element sizes (`char *v1` → 1).
+    // Printed locals with their declared types, used to find element sizes (`char *v1` → 1).
     let printed: BTreeMap<String, Option<String>> = local_fields(result)
         .unwrap_or_default()
         .into_iter()
@@ -56,7 +64,7 @@ pub fn accesses(
         size_of_text(pointee, table, layout)
     };
     let code = &result.code;
-    // The pointer and its copies.
+    // Collects the pointer and its copies until no new copy appears.
     let mut bases: BTreeSet<String> = BTreeSet::from([selector.to_owned()]);
     loop {
         let before = bases.len();
@@ -84,7 +92,8 @@ pub fn accesses(
                 }
                 if let Some(mut access) = access_at(line, start, end, element(base), table, layout)
                 {
-                    // `a0 = *(void **)a0;`: the whole right side is this load.
+                    // A link is a line like `a0 = *(void **)a0;`, where the whole right
+                    // side is this single load.
                     access.link = target.is_some_and(|t| bases.contains(t))
                         && matches!(access.ty, TypeExpr::Pointer(_))
                         && line.trim_end().ends_with(';')
@@ -99,9 +108,14 @@ pub fn accesses(
     found
 }
 
-/// Decompile `baseline`'s function with the local printed as `selector`
-/// typed `void *`, and read its accesses. The engine's own record for the
-/// local, if it made one, no longer hides the offsets.
+/// Decompiles the function of `baseline` with the local `selector` typed `void *`.
+///
+/// Returns the accesses read from that probe. Retyping replaces any record the engine
+/// made for the local, which would otherwise hide the raw offsets.
+///
+/// # Errors
+///
+/// Returns an error if the decompile fails or finds no constant-offset accesses.
 pub fn measure(
     request: &crate::decompile::DecompileRequest,
     source: &std::path::Path,
@@ -131,9 +145,14 @@ pub fn measure(
     Ok(found)
 }
 
-/// A new structure laid out from `accesses`: the widest access at an
-/// offset wins, an access overlapping a kept one is dropped, and links point
-/// at the structure itself (`id`).
+/// Creates a structure named `name` laid out from `accesses`.
+///
+/// - The widest access at an offset wins.
+/// - An access overlapping a kept one is dropped.
+/// - Links point at the structure itself (`id`).
+///
+/// The size is rounded up to the largest field alignment. Returns `None` if `accesses`
+/// yields no field.
 pub fn structure(
     name: &str,
     id: TypeId,
@@ -174,20 +193,25 @@ pub fn structure(
     Some(def)
 }
 
-/// What auto fill does to an existing structure.
+/// Result of auto-filling an existing structure.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Fill {
+    /// Updated structure, or `None` if nothing was added and the size did not grow.
     pub def: Option<TypeDef>,
-    /// Fields added in undefined bytes.
+    /// Number of fields added in undefined bytes.
     pub added: usize,
-    /// Accesses that disagree with an existing field, for the user to read.
+    /// User-facing descriptions of accesses that disagree with an existing field.
     pub conflicts: Vec<String>,
 }
 
-/// Merge `accesses` into structure `id`: new fields go into undefined
-/// bytes, an access matching a field is already known, anything else is a
-/// conflict and is listed, not forced. The structure grows to hold an access
-/// past its end.
+/// Merges `accesses` into the structure `id`.
+///
+/// - New fields go into undefined bytes.
+/// - An access that matches an existing field is already known.
+/// - Any other overlap is a conflict, which is listed and not forced.
+///
+/// The structure grows to hold an access past its end. A type that is not a structure
+/// yields a single conflict.
 pub fn fill(id: TypeId, accesses: &[Access], table: &TypeTable, layout: DataLayout) -> Fill {
     let Some(def) = table.get(id) else {
         return Fill::default();
@@ -255,8 +279,8 @@ fn merge(
             .iter()
             .find(|f| span(f).start < range.end && range.start < span(f).end)
         {
-            // Inside a field already found by this pass is a narrower read
-            // of it; only fields that were there before are conflicts.
+            // An access inside a field added by this pass is a narrower read of it.
+            // Only fields that existed before the merge produce conflicts.
             if existing
                 .iter()
                 .any(|e| e.offset == field.offset && e.name == field.name)
@@ -283,7 +307,7 @@ fn merge(
     (fields, conflicts)
 }
 
-/// `target = value;` for a simple assignment line.
+// Splits a simple assignment line `target = value;` into target and value.
 fn assignment(line: &str) -> Option<(&str, &str)> {
     let line = line.trim().strip_suffix(';')?;
     let (target, value) = line.split_once(" = ")?;
@@ -294,7 +318,7 @@ fn assignment(line: &str) -> Option<(&str, &str)> {
         .then_some((target, value.trim()))
 }
 
-/// `(char *)a0` → `a0`.
+// Strips leading casts, turning `(char *)a0` into `a0`.
 fn strip_casts(mut value: &str) -> &str {
     while let Some(rest) = value.strip_prefix('(') {
         let Some(close) = rest.find(')') else { break };
@@ -309,7 +333,7 @@ fn boundary(line: &str, start: usize, end: usize) -> bool {
         && !line[end..].chars().next().is_some_and(word)
 }
 
-/// The access through the base at `line[start..end]`, if it is one.
+// Parses the access through the base at `line[start..end]`, if there is an access.
 fn access_at(
     line: &str,
     start: usize,
@@ -364,8 +388,8 @@ fn access_at(
     None
 }
 
-/// The pointee of a pointer cast ending `before`: `*(int *)` and `((void **)`
-/// (with `opener` `*(` or `((`) give `int` and `void *`.
+// Returns the pointee of the pointer cast that ends `before`.
+// With `opener` `*(` or `((`, the casts `*(int *)` and `((void **)` give `int` and `void *`.
 fn cast<'a>(before: &'a str, opener: &str) -> Option<&'a str> {
     let inner = before.strip_suffix(')')?;
     let open = inner.rfind(opener)?;
@@ -377,7 +401,7 @@ fn cast<'a>(before: &'a str, opener: &str) -> Option<&'a str> {
     (!pointee.is_empty()).then_some(pointee)
 }
 
-/// `[k]` at the start of `text` with a constant `k`.
+// Parses a constant index `[k]` at the start of `text`.
 fn constant_index(text: &str) -> Option<u64> {
     let inner = text.strip_prefix('[')?;
     let (number, _) = inner.split_once(']')?;
@@ -392,8 +416,8 @@ fn number_literal(text: &str) -> Option<u64> {
     }
 }
 
-/// A type the decompiler printed, as a project type expression. The
-/// engine's `undefinedN` is N bytes.
+// Parses a type printed by the decompiler as a project type expression.
+// The engine type `undefinedN` becomes an unsigned scalar of N bytes.
 fn type_of_text(text: &str, table: &TypeTable, layout: DataLayout) -> Option<TypeExpr> {
     let text = text.trim();
     if let Some(width) = text
@@ -403,7 +427,8 @@ fn type_of_text(text: &str, table: &TypeTable, layout: DataLayout) -> Option<Typ
         return Some(TypeExpr::Scalar(Scalar::Unsigned(width)));
     }
     let ty = c::parse_type(text, table, layout).ok()?;
-    // Engine records unknown to the project are only bytes here.
+    // Engine-synthesized records (`struct_N`) are unknown to the project, so pointers
+    // to them become `void *`.
     Some(match ty {
         TypeExpr::Pointer(_) if text.contains("struct_") => {
             TypeExpr::Pointer(Box::new(TypeExpr::Void))

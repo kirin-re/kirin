@@ -2,6 +2,7 @@
 use gpui_kit::{component::ActiveTheme, *};
 use kirin_app::program_view::assembly::{Kind, Line};
 
+/// Returns the highlight ranges for the tokens of an assembly line.
 pub(crate) fn highlights(line: &Line, cx: &App) -> Vec<(std::ops::Range<usize>, HighlightStyle)> {
     line.tokens
         .iter()
@@ -9,7 +10,7 @@ pub(crate) fn highlights(line: &Line, cx: &App) -> Vec<(std::ops::Range<usize>, 
         .collect()
 }
 
-/// How tokens of `kind` are drawn.
+/// Returns the highlight style for tokens of `kind`, if the theme defines one.
 pub(crate) fn style(kind: Kind, cx: &App) -> Option<HighlightStyle> {
     let name = match kind {
         Kind::Mnemonic => "keyword",
@@ -28,12 +29,13 @@ pub(crate) fn style(kind: Kind, cx: &App) -> Option<HighlightStyle> {
         }
     };
     cx.theme().highlight_theme.style(name).map(|mut style| {
-        // Keep row selection authoritative; syntax only styles the glyphs.
+        // Row selection owns the background. Syntax highlighting only colors the glyphs.
         style.background_color = None;
         style
     })
 }
 
+/// Renders an assembly line as styled text.
 pub fn render(line: Line, cx: &App) -> StyledText {
     let highlights = highlights(&line, cx);
     StyledText::new(line.text).with_highlights(highlights)

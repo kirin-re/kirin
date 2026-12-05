@@ -1,6 +1,4 @@
 target/
-*.kirin-session.json
-
 __pycache__/
 
 /runtime/

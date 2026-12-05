@@ -1,24 +1,34 @@
-//! User-edited memory region definitions and permissions.
+//! Memory layout that the user edits: regions, their permissions, and their byte sources.
 use kirin_core::program::{MemoryBlock, MemoryOverlay, Program, Region};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, ops::Range, path::Path};
 
+/// Source of the bytes that a memory block maps.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Backing {
-    /// Bytes from a file: `source` is absent for the program's primary file,
-    /// else another file's content identity (`sha256:<hex>`) in the project.
+    /// Bytes read from a file, followed by zeros up to the block length.
     File {
+        /// Content identity (`sha256:<hex>`) of another file in the project.
+        ///
+        /// `None` refers to the primary file of the program.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         source: Option<String>,
+        /// File offset of the first block byte.
         offset: u64,
+        /// Number of bytes read from the file. The rest of the block reads as zero.
         initialized: u64,
     },
+    /// Bytes that read as zero.
     Zero,
+    /// Mapped addresses without known contents.
     Unavailable,
 }
+
+/// Memory region as the user edits it in the memory window.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Block {
     pub name: String,
+    /// Name of the address space holding the block.
     pub space: String,
     pub start: u64,
     pub length: u64,
@@ -28,6 +38,7 @@ pub struct Block {
     pub backing: Backing,
 }
 impl Block {
+    /// Returns the exclusive end address, or `None` if it overflows.
     pub fn end(&self) -> Option<u64> {
         self.start.checked_add(self.length)
     }
@@ -47,6 +58,14 @@ impl Block {
             Backing::Unavailable => ByteSource::Unavailable,
         })
     }
+    /// Splits the block at `address` into two blocks with the same permissions.
+    ///
+    /// The second block gets the name suffix ` (2)` and continues the file bytes of the
+    /// first block, if any.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `address` is not strictly inside the block.
     pub fn split(&self, address: u64) -> Result<(Self, Self), String> {
         let end = self.end().ok_or("Region address overflow")?;
         if address <= self.start || address >= end {
@@ -82,8 +101,14 @@ impl Block {
         }
         Ok((left, right))
     }
-    /// Join with the block that immediately follows, keeping this block's name
-    /// and permissions. Both must map one continuous byte source.
+    /// Joins this block with `next`, which must immediately follow it.
+    ///
+    /// The result keeps the name and permissions of this block.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the blocks are not adjacent in the same address space, or if
+    /// they do not map a single continuous byte source.
     pub fn merge(&self, next: &Self) -> Result<Self, String> {
         if next.space != self.space || self.end() != Some(next.start) {
             return Err("Only adjacent regions in one address space can be merged".into());
@@ -141,8 +166,11 @@ impl Block {
         })
     }
 }
+
+/// Complete memory layout of a program, across all address spaces.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Layout {
+    /// Format version. Only version 1 is valid.
     pub version: u32,
     pub blocks: Vec<Block>,
 }
@@ -153,6 +181,7 @@ enum ByteSource {
     Unavailable,
 }
 impl Layout {
+    /// Describes the regions and overlays of `program` as a sorted layout.
     pub fn from_program(program: &Program) -> Self {
         let mut blocks = describe(&program.address_space, &program.regions, &program.memory);
         for overlay in &program.overlays {
@@ -166,10 +195,18 @@ impl Layout {
         layout.sort();
         layout
     }
+    /// Sorts blocks by address space name, then by start address.
     pub fn sort(&mut self) {
         self.blocks
             .sort_by(|a, b| (&a.space, a.start).cmp(&(&b.space, b.start)));
     }
+    /// Checks that the layout can be applied to a program whose main space is `primary`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message for the user if the version is unsupported, the primary space has
+    /// no block, a name or space is invalid, a block is empty or overflows, blocks overlap
+    /// in a space, or file bytes do not fit their block.
     pub fn validate(&self, primary: &str) -> Result<(), String> {
         if self.version != 1 {
             return Err("Unsupported memory layout version".into());
@@ -220,8 +257,17 @@ impl Layout {
         }
         Ok(())
     }
-    /// Apply from the immutable loader/automatic baseline. Equivalent file mappings
-    /// reuse byte allocations; only remapped objects lose their analysis facts.
+    /// Returns `baseline` with its memory replaced by this layout.
+    ///
+    /// `baseline` must be the unedited loader baseline. File mappings that match the
+    /// baseline reuse its byte allocations. Instructions, data, and functions survive
+    /// unless they overlap a range whose bytes changed, which becomes an analysis exclusion.
+    /// `source` is the primary file, needed only when a new mapping reads from it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the baseline already has exclusions, the layout is invalid, or
+    /// a file cannot be read or does not hold the mapped range.
     pub fn apply(&self, baseline: &Program, source: Option<&Path>) -> Result<Program, String> {
         if !baseline.analysis_exclusions.is_empty() {
             return Err("Memory edits require the original loader baseline".into());

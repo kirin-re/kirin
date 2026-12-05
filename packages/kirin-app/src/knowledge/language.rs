@@ -1,13 +1,14 @@
-//! The decompiler output language chosen for a function. The engine picks
-//! one language for a whole image, so C++ with a little Rust linked in
-//! prints as Rust; this overrides it per function.
+//! Stores the decompiler output language chosen for a function.
+//!
+//! The engine picks one language for a whole image, so C++ with a little Rust linked in
+//! prints as Rust. This setting overrides the language per function.
 use super::*;
 use kirin_core::decompiler::OutputLanguage;
 
 const LANGUAGE: &str = "annotation.decompiler-language";
 
 impl Knowledge {
-    /// The language chosen for the function at `function`, if any.
+    /// Returns the output language the user chose for `function`.
     pub fn decompiler_language(&self, function: &Location) -> Option<OutputLanguage> {
         let key = AssertionKey {
             location: function.clone(),
@@ -16,7 +17,14 @@ impl Knowledge {
         OutputLanguage::parse(&self.project.assertion(&key)?.value)
     }
 
-    /// Choose (or with `None`, stop choosing) the function's language.
+    /// Sets the output language of the function at `function`.
+    ///
+    /// With `None`, the function uses the automatic language again.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message if no function starts at `function`, the revision is stale, or
+    /// the commit fails.
     pub fn edit_decompiler_language(
         &self,
         expected_revision: u64,

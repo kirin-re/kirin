@@ -1,8 +1,10 @@
-//! Help → Keyboard shortcuts: every command, by menu, with its keys, which
-//! can be changed here. Changes save to `keybindings.json` and apply at once.
+//! Shows the Help → Keyboard shortcuts window, which lists every command by menu with its keys.
 //!
-//! Recording uses a keystroke interceptor, which runs before key bindings,
-//! so the key being recorded never also runs its current command.
+//! Keys can be changed in the window. Changes are saved to `keybindings.json` and apply
+//! immediately.
+//!
+//! Recording uses a keystroke interceptor, which runs before key bindings, so the key being
+//! recorded never also runs its current command.
 use crate::keybindings;
 use gpui_kit::{
     component::{
@@ -16,6 +18,7 @@ use gpui_kit::{
 };
 use kirin_app::{commands, keybindings::display};
 
+/// Opens the Keyboard shortcuts window from `window`.
 pub fn open(window: &mut Window, cx: &mut App) {
     crate::widgets::dialog_window::open(
         "shortcuts",
@@ -71,10 +74,10 @@ pub fn open(window: &mut Window, cx: &mut App) {
 
 struct Editor {
     search: Entity<InputState>,
-    /// The command whose next key is being recorded.
+    /// ID of the command whose next key is being recorded.
     recording: Option<String>,
     _intercept: Option<Subscription>,
-    /// A note under one command's row after a change: (command, text).
+    /// Note shown under the row of a command after a change, as `(command, text)`.
     notice: Option<(String, String)>,
     _search: Subscription,
 }
@@ -104,7 +107,7 @@ impl Editor {
             ) {
                 return;
             }
-            // Consume the key so it does not also run what it is bound to.
+            // Consume the key so it does not also run the action it is bound to.
             cx.stop_propagation();
             let cancel = stroke.key == "escape" && !stroke.modifiers.modified();
             let key = stroke.unparse(cx.platform_info().os);
@@ -374,7 +377,7 @@ impl Render for Editor {
                         .gap_3()
                         .text_sm()
                         .child(
-                            // Narrows with the window, so descriptions keep room to wrap.
+                            // Narrow with the window so descriptions keep room to wrap.
                             div()
                                 .w(relative(0.4))
                                 .max_w(px(220.))
