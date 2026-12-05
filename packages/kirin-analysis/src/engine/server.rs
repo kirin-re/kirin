@@ -13,10 +13,11 @@
 //! Servers are pooled by everything their load depends on ([`Key`]): engine,
 //! input, load flags and types. A type edit therefore starts a new server and
 //! the old one is evicted. Requests take an engine slot like any other engine
-//! run (`process::acquire`), so the foreground/background gate still holds, and
+//! run (`gate::acquire`), so the foreground/background gate still holds, and
 //! a server's resident memory is held to the same cap.
 
-use crate::{Cancellation, Error, Result, process};
+use super::{gate, memory, process};
+use crate::{Cancellation, Error, Result};
 use kirin_model::types::EngineTypes;
 use serde_json::{Value, json};
 use std::{
@@ -249,7 +250,7 @@ fn server(
 }
 
 fn start(key: &Key, cancel: &Cancellation, timeout: Duration, background: bool) -> Result<Server> {
-    let limit = process::memory_limit();
+    let limit = memory::memory_limit();
     let mut command = process::engine_command(&key.executable, limit);
     command
         .arg("serve")
@@ -391,7 +392,7 @@ impl Server {
         timeout: Duration,
         background: bool,
     ) -> Result<(Value, Vec<u8>)> {
-        let _permit = process::acquire(cancel, background)?;
+        let _permit = gate::acquire(cancel, background)?;
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         request["id"] = json!(id);
         let (send, answers) = mpsc::channel();
@@ -410,7 +411,7 @@ impl Server {
         }
         let started = Instant::now();
         let pid = self.child.lock().unwrap().id();
-        let mut watch = self.limit.map(|_| process::MemoryWatch::new(pid));
+        let mut watch = self.limit.map(|_| memory::MemoryWatch::new(pid));
         loop {
             match answers.recv_timeout(Duration::from_millis(10)) {
                 Ok(Ok((answer, payload))) => {
@@ -427,7 +428,7 @@ impl Server {
                     if let Some(limit) = self.limit {
                         let tail = self.stderr.lock().unwrap();
                         if tail.len() > diagnostics
-                            && process::exhausted_memory(&tail[diagnostics..])
+                            && memory::exhausted_memory(&tail[diagnostics..])
                         {
                             return Err(Error::Memory { limit });
                         }
@@ -460,7 +461,7 @@ impl Server {
                 return Err(if cancel.is_cancelled() {
                     Error::Cancelled
                 } else {
-                    Error::Engine(crate::process::TIMED_OUT.into())
+                    Error::Engine(crate::engine::process::TIMED_OUT.into())
                 });
             }
         }
@@ -472,7 +473,7 @@ impl Server {
         let last = text.trim().lines().last().unwrap_or_default();
         log::warn!(target: "kirin::engine", "Decompile server: {what} ({last})");
         if let Some(limit) = self.limit
-            && process::exhausted_memory(&tail)
+            && memory::exhausted_memory(&tail)
         {
             return Error::Memory { limit };
         }
@@ -540,7 +541,7 @@ pub(crate) fn decode(
         args: vec![DECODE.into()],
         types: EngineTypes::default(),
     };
-    let request = json!({ "op": "run", "argv": argv, "memory": process::memory_limit() });
+    let request = json!({ "op": "run", "argv": argv, "memory": memory::memory_limit() });
     let mut answer = None;
     for attempt in 0..2 {
         let server = match server(&key, cancel, timeout, background) {
@@ -587,7 +588,7 @@ pub(crate) fn decode(
         return None;
     };
     if background && let Some(peak) = field("peak").filter(|&peak| peak > 0) {
-        process::record_peak(peak);
+        memory::record_peak(peak);
     }
     if length > output_limit {
         return Some(Err(Error::Engine(process::OUTPUT_OVERFLOW.into())));

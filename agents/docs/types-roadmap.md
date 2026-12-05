@@ -20,7 +20,7 @@ From the code and the pinned engine (Kuna 1.1007), with locations:
    nested arrays or records.
 2. **Kuna already accepts types.** Every decompile can take `--assert` directives,
    and Kirin already passes names and comments this way
-   (`kirin-analysis/src/decompiler.rs`, `check_assertions`). The engine also accepts:
+   (`kirin-analysis/src/decompile.rs`, `check_assertions`). The engine also accepts:
    - `typedef struct|union|enum …`, including forward declarations,
      self-reference and function-pointer fields;
    - `prototype FUNC decl` for functions, `callproto ADDR decl` for one call,

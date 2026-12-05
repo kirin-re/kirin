@@ -5,7 +5,8 @@
 //! discovery finds, and only with its full listing (several times an
 //! inventory); this way raw images, objects and functions background
 //! decoding finds later are matched too, and the server is the one
-//! decompiles use, so it is loaded once.
+//! decompiles use, so it is loaded once. `export` writes such files.
+pub mod export;
 use crate::{Cancellation, Kuna, Result};
 use kirin_model::{
     analysis::{LibraryMatch, SignatureKind},
@@ -125,7 +126,7 @@ impl Kuna {
             .chain(created.iter().copied())
         {
             by_isa
-                .entry(crate::isa::at(program, start))
+                .entry(crate::decode::isa::at(program, start))
                 .or_default()
                 .push(start);
         }
@@ -155,9 +156,10 @@ impl Kuna {
                 "functions": functions,
                 "flirt": flirt,
                 "fid": fid,
-                "lanes": lanes.unwrap_or_else(|| crate::process::engine_ceiling().max(1)),
+                "lanes": lanes.unwrap_or_else(|| crate::engine::gate::engine_ceiling().max(1)),
             });
-            let (answer, _) = crate::server::ask(&key, request, cancel, TIMEOUT, background)?;
+            let (answer, _) =
+                crate::engine::server::ask(&key, request, cancel, TIMEOUT, background)?;
             let answer: Answer = serde_json::from_value(answer)?;
             for report in answer.signatures.iter().chain(&answer.fid_databases) {
                 if report.status != "loaded" && reported.insert(report.path.clone()) {

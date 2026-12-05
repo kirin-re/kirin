@@ -69,7 +69,7 @@ impl Input {
         };
         // A decode server loads its input once, so a slice would only
         // load another program.
-        if crate::server::decodes() {
+        if crate::engine::server::decodes() {
             return Ok(whole());
         }
         let start = range.start - range.start % SLICE;
@@ -125,7 +125,7 @@ impl Input {
 
 /// The engine input for `program`, loaded from `source`. Objects are read as
 /// they are; a raw image is read through its container.
-pub(crate) fn input(
+pub(crate) fn for_program(
     source: &Path,
     program: &kirin_model::program::Program,
     cancel: &Cancellation,
@@ -166,7 +166,7 @@ pub(crate) fn raw_input(
     let path = directory.join(format!("{hash}.elf"));
     if !plan.matches(&path) {
         let source = crate::source::verified(source, &raw.source_identity, cancel)?;
-        let others = crate::raw_image::other_files(raw)?;
+        let others = crate::load::raw_image::other_files(raw)?;
         std::fs::create_dir_all(&directory)?;
         let mut file = tempfile::NamedTempFile::new_in(&directory)?;
         {
@@ -208,14 +208,14 @@ pub(crate) fn decode_input(
         // ARM's mapping symbols, which set ARM or Thumb, stay in the file.
         || program.arm32()
     {
-        return input(source, program, cancel);
+        return for_program(source, program, cancel);
     }
     let Some(header) = elf_header(source)?.or(pe_header(source)?) else {
-        return input(source, program, cancel);
+        return for_program(source, program, cancel);
     };
     let regions = executable_regions(program);
     if regions.is_empty() {
-        return input(source, program, cancel);
+        return for_program(source, program, cancel);
     }
     // Named by the file and the layout, so a different reading of the same
     // file gets its own container.
@@ -795,7 +795,7 @@ mod tests {
         let mut raw = raw("x86:LE:32:default:gcc", None, vec![]);
         raw.source_identity =
             crate::source::identity(&source_path, &Cancellation::default()).unwrap();
-        let image = crate::raw_image::identity(&raw).unwrap();
+        let image = crate::load::raw_image::identity(&raw).unwrap();
         // SAFETY: tests that read this variable run in this process only here.
         unsafe { std::env::set_var("KIRIN_ENGINE_INPUTS", dir.path().join("inputs")) };
         let input = raw_input(&source_path, &raw, &image, &Cancellation::default()).unwrap();

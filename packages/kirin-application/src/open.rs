@@ -558,7 +558,7 @@ pub(crate) fn identify(
     {
         Ok(identified) => {
             notes.extend(identified.notes.iter().cloned());
-            kirin_analysis::identify::apply(program, &identified);
+            kirin_analysis::signatures::apply(program, &identified);
         }
         Err(kirin_analysis::Error::Cancelled) => return Err("Analysis cancelled".into()),
         // Tried all the same: a failure is not retried until new functions
@@ -585,7 +585,7 @@ pub fn identification_owed(program: &Program, created: &BTreeSet<u64>) -> bool {
         .as_ref()
         .is_some_and(|options| !options.signatures.is_empty())
         && (program.functions.iter().any(|f| {
-            kirin_analysis::identify::is_placeholder(&f.name)
+            kirin_analysis::signatures::is_placeholder(&f.name)
                 && !program.identified.contains(&f.start)
         }) || created
             .iter()

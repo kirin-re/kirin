@@ -1,7 +1,7 @@
 //! Exporting a program's named functions as a signature file (File →
 //! Export → FLIRT signatures… / Function ID database…), so other
 //! programs built from the same code are named by it. The engine writes the
-//! file (`kirin_analysis::signature_export`); this decides what goes in.
+//! file (`kirin_analysis::signatures::export`); this decides what goes in.
 use crate::knowledge::Knowledge;
 use kirin_model::{
     analysis::SignatureKind,
@@ -9,7 +9,7 @@ use kirin_model::{
 };
 use std::{collections::BTreeSet, path::Path};
 
-pub use kirin_analysis::signature_export::Exported;
+pub use kirin_analysis::signatures::export::Exported;
 
 /// The functions an export writes, by start, with their names: every
 /// function whose name is its own, given by the user (any spelling) or by
@@ -123,7 +123,7 @@ mod tests {
         let mut labels = std::collections::BTreeMap::new();
         labels.insert(start, name.clone());
         program.functions[0].name_source =
-            kirin_analysis::identify::engine_name_source(&labels, start, &name);
+            kirin_analysis::signatures::engine_name_source(&labels, start, &name);
         assert!(exportable(&program, None).contains(&(start, name)));
     }
 

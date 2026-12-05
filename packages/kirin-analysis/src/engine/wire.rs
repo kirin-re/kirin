@@ -13,7 +13,7 @@ pub struct Function {
     pub size: u64,
     /// A relocatable object's section and offset; absent for an external.
     #[serde(default)]
-    pub object_location: Option<crate::relocatable::ObjectLocation>,
+    pub object_location: Option<crate::load::relocatable::ObjectLocation>,
 }
 /// `kuna read --json`: a contiguous span of bytes.
 #[derive(Clone, Deserialize)]
@@ -273,8 +273,8 @@ impl Instruction {
         accesses
     }
 
-    pub fn flow(&self) -> crate::flow::Flow {
-        use crate::flow::Flow;
+    pub fn flow(&self) -> crate::decode::flow::Flow {
+        use crate::decode::flow::Flow;
         // A p-code-local branch skips part of the instruction: a predicated
         // body (ARM condition codes, Thumb IT blocks) or a repeat loop. Either
         // way the instruction can continue to the next one, so a return or
@@ -367,7 +367,10 @@ mod tests {
             [(0x8108, false, 2), (0x20, true, 4)]
         );
         assert_eq!(instruction.constant_addresses(), [0x20, 0x80a3, 0x8108]);
-        assert!(matches!(instruction.flow(), crate::flow::Flow::Indirect));
+        assert!(matches!(
+            instruction.flow(),
+            crate::decode::flow::Flow::Indirect
+        ));
     }
     #[test]
     fn memory_references_use_ram_varnodes_not_constants_or_flow_targets() {
@@ -429,9 +432,9 @@ mod tests {
         })).unwrap();
         assert!(matches!(
             instruction.flow(),
-            crate::flow::Flow::ConditionalReturn
+            crate::decode::flow::Flow::ConditionalReturn
         ));
-        let predicated = |ops: serde_json::Value| -> crate::flow::Flow {
+        let predicated = |ops: serde_json::Value| -> crate::decode::flow::Flow {
             serde_json::from_value::<Instruction>(serde_json::json!({
                 "address":4096,"size":4,"bytes":"00000000","mnemonic":"predicated","operands":"",
                 "ops": ops
@@ -444,13 +447,13 @@ mod tests {
             predicated(
                 serde_json::json!([skip, {"opcode":"BRANCH","inputs":[{"space":"ram","offset":8192}]}])
             ),
-            crate::flow::Flow::Conditional(8192)
+            crate::decode::flow::Flow::Conditional(8192)
         ));
         assert!(matches!(
             predicated(
                 serde_json::json!([skip, {"opcode":"CALL","inputs":[{"space":"ram","offset":8192}]}])
             ),
-            crate::flow::Flow::Call(8192)
+            crate::decode::flow::Flow::Call(8192)
         ));
         // Skipping to the next instruction's address is the same predicate.
         assert!(matches!(
@@ -458,14 +461,14 @@ mod tests {
                 {"opcode":"CBRANCH","inputs":[{"space":"ram","offset":4100}]},
                 {"opcode":"RETURN","inputs":[{"space":"register","offset":0}]}
             ])),
-            crate::flow::Flow::ConditionalReturn
+            crate::decode::flow::Flow::ConditionalReturn
         ));
         // A repeat loop inside one instruction continues to the next.
         assert!(matches!(
             predicated(
                 serde_json::json!([{"opcode":"BRANCH","inputs":[{"space":"const","offset":0}]}])
             ),
-            crate::flow::Flow::Next
+            crate::decode::flow::Flow::Next
         ));
     }
 }

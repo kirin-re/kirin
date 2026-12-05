@@ -656,7 +656,7 @@ mod tests {
         for path in ["/usr/bin/ls", "/usr/bin/bash", "/usr/local/bin/keyd"] {
             let bytes = Bytes::from(std::fs::read(path).unwrap());
             let (program, _) =
-                crate::image::inspect_at(std::path::Path::new(path), &bytes, 0).unwrap();
+                crate::load::container::inspect_at(std::path::Path::new(path), &bytes, 0).unwrap();
             assert!(program.regions.iter().any(|r| r.name == ".text"), "{path}");
             assert!(program.regions.iter().any(|r| r.name == ".bss"), "{path}");
             assert!(

@@ -150,7 +150,7 @@ pub fn name_functions(program: &mut Program) {
     let mut used: std::collections::HashSet<String> =
         program.functions.iter().map(|f| f.name.clone()).collect();
     for function in program.functions.iter_mut() {
-        if !kirin_analysis::identify::is_placeholder(&function.name) {
+        if !kirin_analysis::signatures::is_placeholder(&function.name) {
             continue;
         }
         if let Some(name) = debug.names.get(&function.start)

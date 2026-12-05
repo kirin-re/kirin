@@ -1,5 +1,5 @@
 //! Signature files from a program's named functions, the reverse of
-//! [`crate::identify`]: the program's server (fork requests
+//! [`crate::signatures`]: the program's server (fork requests
 //! `signature-records` and `write-signatures`) fingerprints each function
 //! with the matcher's own code and writes a FLIRT `.sig` or a function-ID
 //! `.fid`, so the file names the same functions in other programs built
@@ -53,17 +53,17 @@ impl Kuna {
         let mut by_isa: BTreeMap<Option<String>, Vec<Value>> = BTreeMap::new();
         for (start, name) in functions {
             by_isa
-                .entry(crate::isa::at(program, *start))
+                .entry(crate::decode::isa::at(program, *start))
                 .or_default()
                 .push(json!({ "address": start, "name": name }));
         }
-        let lanes = crate::process::engine_ceiling().max(1);
+        let lanes = crate::engine::gate::engine_ceiling().max(1);
         let mut records: Vec<Value> = Vec::new();
         let mut last = None;
         for (isa, named) in by_isa {
             let key = self.server_key(input, program, isa.as_deref(), types, cancel)?;
             let request = json!({ "op": "signature-records", "functions": named, "lanes": lanes });
-            let (answer, _) = crate::server::ask(&key, request, cancel, TIMEOUT, false)?;
+            let (answer, _) = crate::engine::server::ask(&key, request, cancel, TIMEOUT, false)?;
             if let Some(Value::Array(found)) = answer.get("records") {
                 records.extend(found.iter().cloned());
             }
@@ -101,7 +101,7 @@ impl Kuna {
             destination: partial,
             "library": library,
         });
-        let written = crate::server::ask(&key, request, cancel, TIMEOUT, false)
+        let written = crate::engine::server::ask(&key, request, cancel, TIMEOUT, false)
             .and_then(|(answer, _)| {
                 std::fs::rename(&partial, path)?;
                 Ok(answer)

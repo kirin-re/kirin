@@ -9,16 +9,16 @@ use std::path::Path;
 pub fn inspect_at(path: &Path, bytes: &Bytes, offset: u64) -> Result<(Program, u64)> {
     let object = object::File::parse(&**bytes)
         .map_err(|e| Error::Unsupported(format!("Unsupported binary container: {e}")))?;
-    if crate::relocatable::is_relocatable(&object) {
+    if crate::load::relocatable::is_relocatable(&object) {
         return relocatable(path, bytes, offset, &object);
     }
     let mut regions = Vec::new();
     let mut overlays = Vec::new();
     let mut memory = Vec::new();
     if object.format() == object::BinaryFormat::Elf {
-        (regions, memory, overlays) = crate::segment_memory::elf(&object, bytes)?;
+        (regions, memory, overlays) = crate::load::segment_memory::elf(&object, bytes)?;
     } else if object.format() == object::BinaryFormat::MachO {
-        (regions, memory, overlays) = crate::segment_memory::macho(&object, bytes)?;
+        (regions, memory, overlays) = crate::load::segment_memory::macho(&object, bytes)?;
     } else {
         for (index, segment) in object.segments().enumerate() {
             if segment.size() == 0 {
@@ -84,8 +84,8 @@ pub fn inspect_at(path: &Path, bytes: &Bytes, offset: u64) -> Result<(Program, u
     }
     regions.sort_by_key(|r| r.start);
     let pointer_bytes = if object.is_64() { 8 } else { 4 };
-    let evidence = crate::data_evidence::collect(&object, bytes, pointer_bytes);
-    let linkage = crate::linkage::collect(&object);
+    let evidence = crate::load::data_evidence::collect(&object, bytes, pointer_bytes);
+    let linkage = crate::load::linkage::collect(&object);
     let program = Program {
         relocatable: false,
         labels: Default::default(),
@@ -140,14 +140,14 @@ fn relocatable(
     offset: u64,
     object: &object::File,
 ) -> Result<(Program, u64)> {
-    let layout = crate::relocatable::layout(object)?;
+    let layout = crate::load::relocatable::layout(object)?;
     let (regions, memory, evidence, linkage) =
-        crate::relocatable::inspect(object, bytes, offset, &layout)?;
+        crate::load::relocatable::inspect(object, bytes, offset, &layout)?;
     let pointer_bytes = if object.is_64() { 8 } else { 4 };
     let entry = regions
         .iter()
         .find(|region| region.executable)
-        .map_or(crate::relocatable::BASE, |region| region.start);
+        .map_or(crate::load::relocatable::BASE, |region| region.start);
     let program = Program {
         relocatable: false,
         labels: Default::default(),
@@ -191,7 +191,7 @@ fn relocatable(
 
 pub fn add_strings(
     program: &mut Program,
-    mut strings: Vec<crate::wire::StringEntry>,
+    mut strings: Vec<crate::engine::wire::StringEntry>,
 ) -> Result<()> {
     use kirin_model::{
         data::{Encoding, StringEvidence},
