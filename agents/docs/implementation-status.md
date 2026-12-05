@@ -25,7 +25,7 @@ Kuna's pinned C, Rust and Go printers have syntax adapters and reference-spellin
 
 Functions are still primarily represented in program inventory as contiguous extents. Decompilation now retains its reported body ranges: selecting a `keyd` cold error path no longer replaces its parent pseudocode. Shared range-set selections now preserve gaps in highlighting, copying and atomic classification. Inventory/graph ownership remains separate work. Cold symbols should retain their names; specialized `.constprop` functions must not be merged merely because their names share a prefix.
 
-The Cargo boundaries separate domain models (`kirin-domain`), durable storage (`kirin-project`), engine integration (`kirin-kuna`), application behavior (`kirin-application`), and GPUI rendering (`kirin`). Scheduling, query and project workflows belong in the application layer. Engine printer rules belong in the adapter. Desktop panels consume those APIs.
+The Cargo boundaries separate domain models (`kirin-model`), durable storage (`kirin-project`), engine integration (`kirin-analysis`), application behavior (`kirin-application`), and GPUI rendering (`kirin`). Scheduling, query and project workflows belong in the application layer. Engine printer rules belong in the adapter. Desktop panels consume those APIs.
 
 Project files intentionally have no legacy JSON migration, per the product decision. Layout and replaceable analysis-cache JSON remain separate from SQLite project storage.
 

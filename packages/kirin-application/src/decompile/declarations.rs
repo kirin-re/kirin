@@ -8,7 +8,7 @@
 //! parsed as a Kirin type.
 use super::fields::LocalField;
 use crate::types::c;
-use kirin_domain::{
+use kirin_model::{
     data::DataLayout,
     decompiler::DecompilerOutput,
     types::{Signature, TypeExpr, TypeTable},
@@ -298,7 +298,7 @@ pub fn plan(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kirin_domain::{decompiler::Variable, program::sample};
+    use kirin_model::{decompiler::Variable, program::sample};
 
     const LP64: DataLayout = DataLayout {
         pointer_bytes: 8,

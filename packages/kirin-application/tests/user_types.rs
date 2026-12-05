@@ -1,13 +1,13 @@
 //! End-to-end: a user type applied to a global reaches the decompiler.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use kirin_analysis::{Cancellation, Kuna};
 use kirin_application::{
     classification::ClassificationRequest,
     decompile::DecompileRequest,
     knowledge::{Knowledge, types::TypeEdit},
     types::{c, suggest},
 };
-use kirin_domain::{data::DataType, types::Provenance};
-use kirin_kuna::{Cancellation, Kuna};
+use kirin_model::{data::DataType, types::Provenance};
 use std::{path::PathBuf, process::Command};
 
 struct Fixture(PathBuf);
@@ -198,7 +198,7 @@ fn local_types_and_signatures_name_fields() {
         .unwrap()
         .clone();
     let pointer =
-        kirin_domain::types::TypeExpr::Pointer(Box::new(kirin_domain::types::TypeExpr::Named(id)));
+        kirin_model::types::TypeExpr::Pointer(Box::new(kirin_model::types::TypeExpr::Named(id)));
     let knowledge = knowledge
         .edit_local_type(
             knowledge.revision(),
@@ -231,7 +231,7 @@ fn local_types_and_signatures_name_fields() {
     .types
     .into_iter()
     .find_map(|(_, def)| match def.kind {
-        kirin_domain::types::TypeKind::Function(signature) => Some(signature),
+        kirin_model::types::TypeKind::Function(signature) => Some(signature),
         _ => None,
     }) {
         Some(signature) => signature,
@@ -327,7 +327,7 @@ fn recovered_records_adopt_and_rename_fields() {
         )
         .unwrap();
     // Naming a field reaches the decompiler through the adopted local type.
-    if let kirin_domain::types::TypeKind::Struct { fields, .. } = &mut def.kind {
+    if let kirin_model::types::TypeKind::Struct { fields, .. } = &mut def.kind {
         fields.iter_mut().find(|f| f.offset == 0).unwrap().name = "kind".into();
     }
     let knowledge = knowledge
@@ -378,7 +378,7 @@ fn recovered_records_adopt_and_rename_fields() {
     assert_eq!(knowledge.undo_label(), Some("Use type score_rec0"));
     // A second field renamed: both functions read both names.
     let mut def = knowledge.types(program).get(id).unwrap().clone();
-    if let kirin_domain::types::TypeKind::Struct { fields, .. } = &mut def.kind {
+    if let kirin_model::types::TypeKind::Struct { fields, .. } = &mut def.kind {
         fields.iter_mut().find(|f| f.offset == 0x10).unwrap().name = "size".into();
     }
     let knowledge = knowledge
@@ -464,7 +464,7 @@ fn installed_binary_records_share_adopted_names() {
     // Rename the first two fields every user reads.
     let mut def = knowledge.types(program).get(id).unwrap().clone();
     let renamed: Vec<(String, String)> = {
-        let kirin_domain::types::TypeKind::Struct { fields, .. } = &mut def.kind else {
+        let kirin_model::types::TypeKind::Struct { fields, .. } = &mut def.kind else {
             panic!("a structure")
         };
         let mut renamed = Vec::new();
@@ -575,7 +575,7 @@ fn structures_from_uses_and_auto_fill() {
         .unwrap()
         .clone();
     let pointer =
-        kirin_domain::types::TypeExpr::Pointer(Box::new(kirin_domain::types::TypeExpr::Named(id)));
+        kirin_model::types::TypeExpr::Pointer(Box::new(kirin_model::types::TypeExpr::Named(id)));
     let knowledge = knowledge
         .adopt_type(
             knowledge.revision(),
@@ -842,7 +842,7 @@ fn debug_info_types_are_edited_where_the_debug_info_uses_them() {
     let knowledge = Knowledge::load_at(baseline, Some(&binary), fixture.0.join("p.kirin")).unwrap();
     let table = knowledge.types(baseline);
     let node = table.by_name("node").expect("node from debug info");
-    assert!(node.0 >= kirin_domain::types::DERIVED_BASE);
+    assert!(node.0 >= kirin_model::types::DERIVED_BASE);
 
     let request = DecompileRequest::default();
     let decompile = |knowledge: &Knowledge| {
@@ -870,7 +870,7 @@ fn debug_info_types_are_edited_where_the_debug_info_uses_them() {
     // Renaming a field of the debug-info type reaches the prototype the
     // engine built from the same debug info.
     let mut def = table.get(node).unwrap().clone();
-    let kirin_domain::types::TypeKind::Struct { fields, .. } = &mut def.kind else {
+    let kirin_model::types::TypeKind::Struct { fields, .. } = &mut def.kind else {
         panic!("node is a structure");
     };
     fields[1].name = "value".into();
@@ -1236,7 +1236,7 @@ fn callee_signatures_type_their_callers() {
         .types
         .into_iter()
         .find_map(|(_, def)| match def.kind {
-            kirin_domain::types::TypeKind::Function(signature) => Some(signature),
+            kirin_model::types::TypeKind::Function(signature) => Some(signature),
             _ => None,
         })
         .unwrap();

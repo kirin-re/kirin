@@ -10,7 +10,7 @@
 //! state, so the engine reads their debug info itself and these types are
 //! reference only (`DebugInfo::engine_language`).
 use super::{c, dwarf};
-use kirin_domain::{
+use kirin_model::{
     program::Program,
     types::{DERIVED_BASE, DebugInfo, Provenance, TypeExpr, TypeId, TypeTable},
 };
@@ -117,7 +117,7 @@ pub fn layer(program: &Program, source: &Path) -> Result<DebugInfo, String> {
                     .filter_map(|(name, offset, declaration)| {
                         let (_, ty) =
                             c::parse_declaration(declaration, &info.types, program.layout).ok()?;
-                        Some(kirin_domain::types::DebugLocal {
+                        Some(kirin_model::types::DebugLocal {
                             name: name.clone(),
                             offset: cfa + offset,
                             ty,
@@ -150,14 +150,14 @@ pub fn name_functions(program: &mut Program) {
     let mut used: std::collections::HashSet<String> =
         program.functions.iter().map(|f| f.name.clone()).collect();
     for function in program.functions.iter_mut() {
-        if !kirin_kuna::identify::is_placeholder(&function.name) {
+        if !kirin_analysis::identify::is_placeholder(&function.name) {
             continue;
         }
         if let Some(name) = debug.names.get(&function.start)
             && used.insert(name.clone())
         {
             function.name = name.clone();
-            function.name_source = kirin_domain::program::NameSource::Debug;
+            function.name_source = kirin_model::program::NameSource::Debug;
         }
     }
 }
@@ -192,13 +192,13 @@ pub fn available(program: &Program, source: &Path) -> Available {
     if program.raw_image.is_some() {
         return Available::default();
     }
-    let cancel = kirin_kuna::Cancellation::default();
-    let Ok(file) = kirin_kuna::source::open(source, &cancel) else {
+    let cancel = kirin_analysis::Cancellation::default();
+    let Ok(file) = kirin_analysis::source::open(source, &cancel) else {
         return Available::default();
     };
     let member = program.member.as_ref().map(|m| m.selector.as_str());
     let bytes = match member {
-        Some(selector) => match kirin_kuna::archive::member_bytes(&file.bytes, selector) {
+        Some(selector) => match kirin_analysis::archive::member_bytes(&file.bytes, selector) {
             Ok((bytes, _)) => bytes,
             Err(_) => return Available::default(),
         },
@@ -242,16 +242,16 @@ pub fn available(program: &Program, source: &Path) -> Available {
 /// analysis reads, once it is checked to match
 /// ([`super::separate::choose`]).
 pub fn choose_debug_file(source: &Path, file: &Path) -> Result<(), String> {
-    let cancel = kirin_kuna::Cancellation::default();
-    let program = kirin_kuna::source::open(source, &cancel).map_err(|e| e.to_string())?;
+    let cancel = kirin_analysis::Cancellation::default();
+    let program = kirin_analysis::source::open(source, &cancel).map_err(|e| e.to_string())?;
     super::separate::choose(&program.bytes, file)
 }
 
 /// Makes `pdb`, chosen by the user, the PDB `source`'s analysis reads,
 /// once it is checked to match ([`super::pdb::choose`]).
 pub fn choose_pdb(source: &Path, pdb: &Path) -> Result<(), String> {
-    let cancel = kirin_kuna::Cancellation::default();
-    let file = kirin_kuna::source::open(source, &cancel).map_err(|e| e.to_string())?;
+    let cancel = kirin_analysis::Cancellation::default();
+    let file = kirin_analysis::source::open(source, &cancel).map_err(|e| e.to_string())?;
     super::pdb::choose(&file.bytes, pdb)
 }
 
@@ -295,8 +295,8 @@ fn read(
     if !pdb || member.is_some() {
         return Err(error);
     }
-    let cancel = kirin_kuna::Cancellation::default();
-    let object = kirin_kuna::source::open(source, &cancel).map_err(|e| e.to_string())?;
+    let cancel = kirin_analysis::Cancellation::default();
+    let object = kirin_analysis::source::open(source, &cancel).map_err(|e| e.to_string())?;
     let Some(record) = super::pdb::record(&object.bytes) else {
         return Err(error);
     };
@@ -312,16 +312,16 @@ fn read(
         ));
     };
     let declarations = super::pdb::declarations(&object.bytes, &bytes)?;
-    let identity = kirin_kuna::source::identity(&path, &cancel).map_err(|e| e.to_string())?;
-    kirin_kuna::source::register(&identity, &path);
+    let identity = kirin_analysis::source::identity(&path, &cancel).map_err(|e| e.to_string())?;
+    kirin_analysis::source::register(&identity, &path);
     Ok((declarations, vec![identity]))
 }
 
 /// The DWARF in `source` itself, with its dwz supplementary file when it
 /// names one (and that file's identity).
 fn own_dwarf(source: &Path) -> Result<(dwarf::Declarations, Vec<String>), String> {
-    let cancel = kirin_kuna::Cancellation::default();
-    let object = kirin_kuna::source::open(source, &cancel).map_err(|e| e.to_string())?;
+    let cancel = kirin_analysis::Cancellation::default();
+    let object = kirin_analysis::source::open(source, &cancel).map_err(|e| e.to_string())?;
     let sup = super::separate::supplementary(
         &object.bytes,
         source,
@@ -336,8 +336,9 @@ fn own_dwarf(source: &Path) -> Result<(dwarf::Declarations, Vec<String>), String
         dwarf::declarations_with(&object.bytes, sup.as_ref().map(|(_, bytes)| &bytes[..]))?;
     let mut files = Vec::new();
     if let Some((path, _)) = &sup {
-        let identity = kirin_kuna::source::identity(path, &cancel).map_err(|e| e.to_string())?;
-        kirin_kuna::source::register(&identity, path);
+        let identity =
+            kirin_analysis::source::identity(path, &cancel).map_err(|e| e.to_string())?;
+        kirin_analysis::source::register(&identity, path);
         files.push(identity);
     }
     Ok((declarations, files))
@@ -347,8 +348,8 @@ fn own_dwarf(source: &Path) -> Result<(dwarf::Declarations, Vec<String>), String
 /// file), with their identities; `None` when it names none. One named but
 /// not found is "no debug info here", as a PDB not found is.
 fn separate_dwarf(source: &Path) -> Result<Option<(dwarf::Declarations, Vec<String>)>, String> {
-    let cancel = kirin_kuna::Cancellation::default();
-    let object = kirin_kuna::source::open(source, &cancel).map_err(|e| e.to_string())?;
+    let cancel = kirin_analysis::Cancellation::default();
+    let object = kirin_analysis::source::open(source, &cancel).map_err(|e| e.to_string())?;
     let found = match super::separate::locate(&object.bytes, source) {
         None => return Ok(None),
         Some(super::separate::Located::Missing(name)) => {
@@ -364,8 +365,9 @@ fn separate_dwarf(source: &Path) -> Result<Option<(dwarf::Declarations, Vec<Stri
     )?;
     let mut files = Vec::new();
     for path in std::iter::once(&found.path).chain(found.sup.as_ref().map(|(path, _)| path)) {
-        let identity = kirin_kuna::source::identity(path, &cancel).map_err(|e| e.to_string())?;
-        kirin_kuna::source::register(&identity, path);
+        let identity =
+            kirin_analysis::source::identity(path, &cancel).map_err(|e| e.to_string())?;
+        kirin_analysis::source::register(&identity, path);
         files.push(identity);
     }
     Ok(Some((declarations, files)))

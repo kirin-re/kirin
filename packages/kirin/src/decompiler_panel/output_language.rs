@@ -3,7 +3,7 @@
 //! Rust; choosing one here is a project assertion, undone like any other.
 use super::*;
 use crate::knowledge_ui;
-use kirin_domain::decompiler::OutputLanguage;
+use kirin_model::decompiler::OutputLanguage;
 
 impl DecompilerPanel {
     pub(super) fn language_menu(&self, current: bool, cx: &App) -> AnyElement {

@@ -1,5 +1,5 @@
 //! Helpers for reading and committing durable user annotations to the project store.
-use kirin_domain::{Location, program::Program};
+use kirin_model::{Location, program::Program};
 use kirin_project::{
     Assertion, AssertionKey, Change, ImageIdentity, Origin, Project, Store, Transaction,
 };
@@ -105,7 +105,7 @@ impl Knowledge {
                 .unwrap_or("")
                 .into(),
             processor: program.architecture.clone(),
-            processor_version: kirin_kuna::TESTED_VERSION.into(),
+            processor_version: kirin_analysis::TESTED_VERSION.into(),
             abi: "unknown".into(),
             primary_source: None,
         };
@@ -285,7 +285,7 @@ mod tests {
     use super::*;
     #[test]
     fn annotations_survive_reload_reject_stale_edits_and_undo_durably() {
-        let program = kirin_domain::program::sample();
+        let program = kirin_model::program::sample();
         let path = std::env::temp_dir().join(format!(
             "kirin-knowledge-{}.kirin",
             crate::scratch::unique()

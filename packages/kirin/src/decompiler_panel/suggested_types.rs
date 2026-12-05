@@ -6,7 +6,7 @@ use kirin_application::types::suggest::{self, Suggestion};
 /// Suggestions for one result and project revision.
 #[derive(Default)]
 pub(super) struct Cache {
-    key: Option<(kirin_domain::Location, u64, u64)>,
+    key: Option<(kirin_model::Location, u64, u64)>,
     suggestions: Vec<Suggestion>,
 }
 

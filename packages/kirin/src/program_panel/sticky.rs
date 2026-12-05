@@ -3,7 +3,7 @@
 //! geometry as the rows in every frame, whatever caused the scroll.
 use gpui_kit::*;
 use kirin_application::branch_arrows::Arrow;
-use kirin_domain::program::{Listing, Program};
+use kirin_model::program::{Listing, Program};
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;

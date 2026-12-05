@@ -1,7 +1,7 @@
 //! The linear listing's sticky section heading (a function's, or an
 //! unclassified run's), which behaves like CSS `position: sticky` inside the
 //! section's rows.
-use kirin_domain::program::{Listing, Program};
+use kirin_model::program::{Listing, Program};
 
 /// The section (function, else headed unclassified run) containing
 /// `address`: its heading row and end address.
@@ -55,8 +55,8 @@ mod tests {
 
     #[test]
     fn restoring_a_final_collapsed_row_leaves_it_below_its_heading() {
-        use kirin_domain::program::{MemoryBlock, Region};
-        let mut program = kirin_domain::program::sample();
+        use kirin_model::program::{MemoryBlock, Region};
+        let mut program = kirin_model::program::sample();
         program.functions.clear();
         program.instructions.clear();
         program.data.clear();
@@ -85,8 +85,8 @@ mod tests {
 
     #[test]
     fn section_ending_in_a_hole_does_not_walk_the_rest_of_the_listing() {
-        use kirin_domain::program::Region;
-        let mut program = kirin_domain::program::sample();
+        use kirin_model::program::Region;
+        let mut program = kirin_model::program::sample();
         program.functions.clear();
         program.instructions.clear();
         program.data.clear();
@@ -109,7 +109,7 @@ mod tests {
 
     #[test]
     fn pins_inside_the_function_and_releases_after_it() {
-        let program = kirin_domain::program::sample();
+        let program = kirin_model::program::sample();
         let listing = program.listing().unwrap();
         let main = program.functions.iter().find(|f| f.name == "main").unwrap();
         let heading_row = listing.row_for_address(main.start).unwrap();
@@ -133,13 +133,13 @@ mod tests {
 
     #[test]
     fn unclassified_runs_pin_their_heading() {
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         program.instructions.clear();
         program.data.clear();
         program.functions.clear();
         let mut bytes = vec![0; 0x80];
         bytes.fill(0xaa);
-        program.memory = vec![kirin_domain::program::MemoryBlock {
+        program.memory = vec![kirin_model::program::MemoryBlock {
             start: 0x1000,
             length: 0x80,
             file_offset: 0,
@@ -150,7 +150,7 @@ mod tests {
         // Row 0 is the region's heading, row 1 the run's, rows 2..=9 its lines.
         assert!(matches!(
             listing.row(1),
-            Some(kirin_domain::program::Row::Gap { .. })
+            Some(kirin_model::program::Row::Gap { .. })
         ));
         assert_eq!(heading(&program, &listing, 3), Some((1, 10)));
         assert_eq!(heading(&program, &listing, 9), Some((1, 10)));

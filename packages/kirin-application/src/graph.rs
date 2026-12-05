@@ -1,5 +1,5 @@
 //! Control-flow graph layout and node/edge geometry.
-use kirin_domain::program::{Function, Program};
+use kirin_model::program::{Function, Program};
 use std::collections::BTreeMap;
 mod addresses;
 pub mod overview;
@@ -542,7 +542,7 @@ mod tests {
 
     #[test]
     fn hits_find_the_block_and_row_under_a_point() {
-        let program = kirin_domain::program::sample();
+        let program = kirin_model::program::sample();
         let graph = Graph::layout(&program, &program.functions[0]);
         for (index, node) in graph.nodes.iter().enumerate() {
             let x = node.origin[0] + 1.;
@@ -592,7 +592,7 @@ mod tests {
 
     #[test]
     fn fit_within_centres_the_graph_in_the_area() {
-        let program = kirin_domain::program::sample();
+        let program = kirin_model::program::sample();
         let graph = Graph::layout(&program, program.functions.iter().next().unwrap());
         let viewport = [800., 600.];
         let area = [0., 0., 600., 400.];
@@ -616,7 +616,7 @@ mod tests {
     #[test]
     fn annotations_expand_geometry_and_reveal_interior_instruction_bytes() {
         use crate::knowledge::{Knowledge, Property};
-        let program = kirin_domain::program::sample();
+        let program = kirin_model::program::sample();
         let path = std::env::temp_dir().join(format!("kirin-graph-{}.kirin", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let knowledge = Knowledge::load_at(&program, None, path.clone())
@@ -669,7 +669,7 @@ mod tests {
     }
     #[test]
     fn keyboard_reveal_keeps_visible_rows_still_and_reveals_offscreen_rows() {
-        let program = kirin_domain::program::sample();
+        let program = kirin_model::program::sample();
         let graph = Graph::layout(&program, &program.functions[0]);
         let (center, scale) = graph.fit([1000., 800.]);
         assert_eq!(
@@ -697,7 +697,7 @@ mod tests {
     }
     #[test]
     fn layout_preserves_every_block_and_routes_cycles_without_overlap() {
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         let function = &mut program.functions[0];
         let start = function.blocks[0].start;
         function
@@ -705,7 +705,7 @@ mod tests {
             .last_mut()
             .unwrap()
             .edges
-            .push(kirin_domain::program::Edge {
+            .push(kirin_model::program::Edge {
                 destination: start,
                 label: "loop".into(),
             });

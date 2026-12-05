@@ -8,7 +8,7 @@ use kirin_application::{
 fn automatic_queue_finishes_without_navigation_preserves_override_and_detects_mutation() {
     let path = std::env::temp_dir().join(format!("kirin-background-live-{}", std::process::id()));
     std::fs::copy("/usr/bin/ls", &path).unwrap();
-    let opened = kirin_kuna::Kuna::discover()
+    let opened = kirin_analysis::Kuna::discover()
         .analyze_initial(&path, &Default::default())
         .unwrap();
     let excluded = opened.program.functions.last().unwrap().clone();

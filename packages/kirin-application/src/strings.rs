@@ -1,7 +1,7 @@
 //! The Strings window's rows: every string the program defines, whether
 //! the engine reported it, analysis inferred it or the user classified it.
 use crate::{knowledge::Knowledge, references::Index};
-use kirin_domain::{
+use kirin_model::{
     data::{DataType, Encoding},
     program::Program,
 };
@@ -87,11 +87,11 @@ fn unquote(display: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kirin_domain::{program::DefinedData, types::TypeTable};
+    use kirin_model::{program::DefinedData, types::TypeTable};
 
     #[test]
     fn strings_are_listed_with_their_text_region_and_references() {
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         let region = program.regions[0].clone();
         let bytes = b"hello \"world\"\n\0".to_vec();
         let kind = DataType::String(Encoding::Ascii);

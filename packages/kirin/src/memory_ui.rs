@@ -147,7 +147,7 @@ struct Manager {
 /// project embeds.
 fn files(
     document: &kirin_application::knowledge::Knowledge,
-    program: &kirin_domain::program::Program,
+    program: &kirin_model::program::Program,
 ) -> Vec<FileChoice> {
     let primary = program.source_identity();
     let own = document
@@ -251,7 +251,7 @@ impl Manager {
             .values()
             .any(|context| context.program.image == self.image)
     }
-    fn baseline(&self, cx: &App) -> Option<Arc<kirin_domain::program::Program>> {
+    fn baseline(&self, cx: &App) -> Option<Arc<kirin_model::program::Program>> {
         panel_hub::hub(cx)
             .read(cx)
             .expanded

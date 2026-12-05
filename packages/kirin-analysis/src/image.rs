@@ -1,7 +1,7 @@
 //! Object container metadata (ELF, PE, Mach-O) before Kuna analysis.
 use crate::{Error, Result};
-use kirin_domain::bytes::Bytes;
-use kirin_domain::program::{MemoryBlock, Program, Region};
+use kirin_model::bytes::Bytes;
+use kirin_model::program::{MemoryBlock, Program, Region};
 use object::{Object, ObjectSegment, SegmentFlags};
 use sha2::{Digest, Sha256};
 use std::path::Path;
@@ -106,7 +106,7 @@ pub fn inspect_at(path: &Path, bytes: &Bytes, offset: u64) -> Result<(Program, u
             .into_owned(),
         address_space: "ram".into(),
         architecture: format!("{:?}", object.architecture()),
-        layout: kirin_domain::data::DataLayout {
+        layout: kirin_model::data::DataLayout {
             pointer_bytes: pointer_bytes as u8,
             big_endian: !object.is_little_endian(),
         },
@@ -168,7 +168,7 @@ fn relocatable(
             .into_owned(),
         address_space: "ram".into(),
         architecture: format!("{:?}", object.architecture()),
-        layout: kirin_domain::data::DataLayout {
+        layout: kirin_model::data::DataLayout {
             pointer_bytes: pointer_bytes as u8,
             big_endian: !object.is_little_endian(),
         },
@@ -193,7 +193,7 @@ pub fn add_strings(
     program: &mut Program,
     mut strings: Vec<crate::wire::StringEntry>,
 ) -> Result<()> {
-    use kirin_domain::{
+    use kirin_model::{
         data::{Encoding, StringEvidence},
         program::DefinedData,
     };
@@ -226,7 +226,7 @@ pub fn add_strings(
         // raw images' regions as well as segments.
         if let Some(raw) = program.read(string.address..end) {
             let raw = &raw[..];
-            let kind = kirin_domain::data::DataType::String(encoding);
+            let kind = kirin_model::data::DataType::String(encoding);
             program.data.push(DefinedData {
                 address: string.address,
                 bytes: raw.to_vec(),

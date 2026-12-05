@@ -4,7 +4,7 @@ use crate::{
     knowledge::{Knowledge, Property},
     symbols,
 };
-use kirin_domain::{
+use kirin_model::{
     Selection,
     program::{Listing, Program, Row},
 };
@@ -122,7 +122,7 @@ pub fn selected_rows(
 #[cfg(test)]
 mod tests {
     use super::selected_rows;
-    use kirin_domain::{Selection, program::sample};
+    use kirin_model::{Selection, program::sample};
     #[test]
     fn byte_copy_omits_gaps_and_rejects_unknown_foreign_or_oversized_ranges() {
         let program = sample();

@@ -1,4 +1,5 @@
-//! Adapter for Kuna, Kirin's headless analysis and decompilation engine.
+//! Turns a file into a `Program`: container loading, flow analysis and
+//! decompilation, through Kuna, Kirin's headless analysis engine.
 //!
 //! Kuna runs out-of-process for cancellation and crash isolation (not sandboxing);
 //! its CLI and server wire protocols are private to this crate.
@@ -25,7 +26,7 @@ pub mod signature_export;
 pub mod source;
 mod unwind;
 mod wire;
-use kirin_domain::program::{Function, Program};
+use kirin_model::program::{Function, Program};
 pub use process::{
     Cancellation, EngineCount, MINIMUM_LIMIT, Memory, MemoryPolicy, automatic_limit,
     background_parallelism, engine_ceiling, memory_now, set_engine_count, set_memory_policy,
@@ -279,7 +280,7 @@ impl Kuna {
         &self,
         input: &Path,
         member: Option<&str>,
-        options: &kirin_domain::analysis::AnalysisOptions,
+        options: &kirin_model::analysis::AnalysisOptions,
         cancel: &Cancellation,
     ) -> Result<Analysis> {
         self.analyze_impl(input, cancel, true, None, member, Some(options))
@@ -303,7 +304,7 @@ impl Kuna {
     }
     /// The identity a member of the archive at `archive` will have.
     pub fn member_identity(archive: &Path, selector: &str) -> Result<String> {
-        Ok(archive::identity(&kirin_domain::program::ArchiveMember {
+        Ok(archive::identity(&kirin_model::program::ArchiveMember {
             archive: source::identity(archive, &Cancellation::default())?,
             selector: selector.into(),
         }))
@@ -313,7 +314,7 @@ impl Kuna {
     pub fn analyze_initial(&self, input: &Path, cancel: &Cancellation) -> Result<Analysis> {
         self.analyze_impl(input, cancel, true, None, None, Some(&Default::default()))
     }
-    pub fn raw_image_identity(raw: &kirin_domain::raw_image::RawImage) -> Result<String> {
+    pub fn raw_image_identity(raw: &kirin_model::raw_image::RawImage) -> Result<String> {
         raw_image::identity(raw)
     }
     /// A raw image ready for analysis: loaded, with its entry as a function
@@ -322,8 +323,8 @@ impl Kuna {
     pub fn analyze_raw(
         &self,
         input: &Path,
-        raw: &kirin_domain::raw_image::RawImage,
-        options: &kirin_domain::analysis::AnalysisOptions,
+        raw: &kirin_model::raw_image::RawImage,
+        options: &kirin_model::analysis::AnalysisOptions,
         cancel: &Cancellation,
     ) -> Result<Analysis> {
         let mut analysis = self.load_raw(input, raw, cancel)?;
@@ -338,15 +339,15 @@ impl Kuna {
     pub fn load_raw(
         &self,
         input: &Path,
-        raw: &kirin_domain::raw_image::RawImage,
+        raw: &kirin_model::raw_image::RawImage,
         cancel: &Cancellation,
     ) -> Result<Analysis> {
         self.analyze_impl(input, cancel, true, Some(raw), None, None)
     }
     pub fn raw_memory(
         input: &Path,
-        raw: &kirin_domain::raw_image::RawImage,
-    ) -> Result<Vec<kirin_domain::program::MemoryBlock>> {
+        raw: &kirin_model::raw_image::RawImage,
+    ) -> Result<Vec<kirin_model::program::MemoryBlock>> {
         let source = source::verified(input, &raw.source_identity, &Cancellation::default())?;
         Ok(
             raw_image::inspect(input, &source.bytes, &source.identity, raw)?
@@ -358,7 +359,7 @@ impl Kuna {
     pub fn verified_image_bytes(
         input: &Path,
         expected_image: &str,
-    ) -> Result<kirin_domain::bytes::Bytes> {
+    ) -> Result<kirin_model::bytes::Bytes> {
         Ok(source::verified(input, expected_image, &Cancellation::default())?.bytes)
     }
     /// The mapped bytes of `program`, an object or archive member, loaded
@@ -366,7 +367,7 @@ impl Kuna {
     pub fn loaded_memory(
         input: &Path,
         program: &Program,
-    ) -> Result<Vec<kirin_domain::program::MemoryBlock>> {
+    ) -> Result<Vec<kirin_model::program::MemoryBlock>> {
         let cancel = Cancellation::default();
         let source = source::open(input, &cancel)?;
         let (mut loaded, _, layout) = load_object(
@@ -428,9 +429,9 @@ impl Kuna {
         input: &Path,
         cancel: &Cancellation,
         initial: bool,
-        raw: Option<&kirin_domain::raw_image::RawImage>,
+        raw: Option<&kirin_model::raw_image::RawImage>,
         member: Option<&str>,
-        options: Option<&kirin_domain::analysis::AnalysisOptions>,
+        options: Option<&kirin_model::analysis::AnalysisOptions>,
     ) -> Result<Analysis> {
         let input = input.canonicalize()?;
         let engine_version = self.version(cancel)?;
@@ -489,8 +490,8 @@ impl Kuna {
         // reads from metadata) it costs ~0.1 s. Lanes take memory; an
         // automatic run the watchdog stops goes again on one.
         let lanes = match options.lanes {
-            kirin_domain::analysis::Lanes::Automatic => None,
-            kirin_domain::analysis::Lanes::Fixed(count) => Some(count.max(1).to_string()),
+            kirin_model::analysis::Lanes::Automatic => None,
+            kirin_model::analysis::Lanes::Fixed(count) => Some(count.max(1).to_string()),
         };
         let jobs = lanes.as_deref().unwrap_or("auto");
         let inventory = |jobs: &str| {
@@ -865,7 +866,7 @@ fn load_object(
         .then(|| relocatable::layout(&object))
         .transpose()?;
     if let Some(selector) = member {
-        let member = kirin_domain::program::ArchiveMember {
+        let member = kirin_model::program::ArchiveMember {
             archive: source.identity.clone(),
             selector: selector.into(),
         };

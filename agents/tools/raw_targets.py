@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate packages/kirin-domain/src/raw_targets.rs from the pinned Kuna engine.
+"""Regenerate packages/kirin-model/src/raw_targets.rs from the pinned Kuna engine.
 
 Reads the Sleigh language definitions embedded in the executable, probes each
 language as a raw image, and keeps those that load and address bytes one to
@@ -19,7 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ENGINE = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "runtime/kuna/kuna")
-OUTPUT = os.path.join(ROOT, "packages/kirin-domain/src/raw_targets.rs")
+OUTPUT = os.path.join(ROOT, "packages/kirin-model/src/raw_targets.rs")
 
 
 def languages(engine):

@@ -11,7 +11,7 @@
 //! Kirin that stopped without closing it: [`orphans`] lists those with
 //! changes the file lacks, for the user to recover ([`recover`]) or discard.
 use crate::knowledge::Knowledge;
-use kirin_domain::{program::Program, raw_image::RawImage};
+use kirin_model::{program::Program, raw_image::RawImage};
 use kirin_project::{ImageIdentity, SourceFile, Store};
 use std::path::{Path, PathBuf};
 
@@ -33,14 +33,14 @@ pub fn is_project(path: &Path) -> bool {
 
 /// Where an open project's working copies live.
 pub fn working_directory() -> Result<PathBuf, String> {
-    Ok(kirin_kuna::paths::state()
+    Ok(kirin_analysis::paths::state()
         .ok_or("No home folder to keep working copies in")?
         .join("working"))
 }
 
 /// Embedded sources unpacked for the engine, which reads files by path.
 pub fn unpacked_directory() -> PathBuf {
-    kirin_kuna::paths::cache().join("sources")
+    kirin_analysis::paths::cache().join("sources")
 }
 
 /// Where working copies and unpacked sources go.
@@ -201,7 +201,7 @@ fn image_identity(program: &Program, source: Option<&Path>) -> ImageIdentity {
             .unwrap_or_default(),
         sha256: primary.strip_prefix("sha256:").unwrap_or("").into(),
         processor: program.architecture.clone(),
-        processor_version: kirin_kuna::TESTED_VERSION.into(),
+        processor_version: kirin_analysis::TESTED_VERSION.into(),
         abi: "unknown".into(),
         primary_source: primary.starts_with("sha256:").then(|| primary.to_owned()),
     }
@@ -218,10 +218,10 @@ pub fn create_in(
     program: &Program,
     source: Option<&Path>,
 ) -> Result<Knowledge, String> {
-    let cancel = kirin_kuna::Cancellation::default();
+    let cancel = kirin_analysis::Cancellation::default();
     let file = source
         .map(|source| {
-            kirin_kuna::source::verified(source, program.source_identity(), &cancel)
+            kirin_analysis::source::verified(source, program.source_identity(), &cancel)
                 .map_err(|e| format!("The imported file changed: {e}"))
                 .map(|file| (source, file))
         })
@@ -283,7 +283,7 @@ pub fn create_in(
     }
     drop(store);
     if let Some((path, file)) = &file {
-        kirin_kuna::source::register(&file.identity, path);
+        kirin_analysis::source::register(&file.identity, path);
     }
     let knowledge = Knowledge::open_working(&working)?;
     record_owner(
@@ -326,17 +326,17 @@ fn raws_of(
 /// read from (a PDB; a split DWARF file and its dwz supplementary file).
 fn other_files(
     program: &Program,
-    cancel: &kirin_kuna::Cancellation,
-) -> Result<Vec<(SourceFile, kirin_domain::bytes::Bytes)>, String> {
+    cancel: &kirin_analysis::Cancellation,
+) -> Result<Vec<(SourceFile, kirin_model::bytes::Bytes)>, String> {
     program
         .raw_image
         .iter()
         .flat_map(|raw| raw.other_sources())
         .chain(program.debug.files.iter().map(String::as_str))
         .map(|id| {
-            let path = kirin_kuna::source::location(id)
+            let path = kirin_analysis::source::location(id)
                 .ok_or_else(|| format!("A region reads a file that is unavailable ({id})"))?;
-            let file = kirin_kuna::source::verified(&path, id, cancel)
+            let file = kirin_analysis::source::verified(&path, id, cancel)
                 .map_err(|e| format!("{} changed: {e}", path.display()))?;
             Ok((
                 SourceFile {
@@ -381,7 +381,7 @@ const ANALYSIS: &str = "kirin.analysis";
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 struct Analyses {
     #[serde(default)]
-    images: std::collections::BTreeMap<String, kirin_domain::analysis::AnalysisOptions>,
+    images: std::collections::BTreeMap<String, kirin_model::analysis::AnalysisOptions>,
     #[serde(default)]
     manual: std::collections::BTreeSet<String>,
 }
@@ -430,7 +430,7 @@ pub fn record_analysis(knowledge: &Knowledge, program: &Program) -> Result<Knowl
     let Some(options) = &program.analysis else {
         return Ok(knowledge.clone());
     };
-    let cancel = kirin_kuna::Cancellation::default();
+    let cancel = kirin_analysis::Cancellation::default();
     let mut store = Store::open(knowledge.project_path()).map_err(|e| e.to_string())?;
     let snapshot = store.snapshot().map_err(|e| e.to_string())?;
     let mut analyses = analyses_of(&snapshot.extensions)?;
@@ -478,8 +478,8 @@ pub fn add_program(
     {
         return Ok(knowledge.clone());
     }
-    let cancel = kirin_kuna::Cancellation::default();
-    let file = kirin_kuna::source::verified(source, program.source_identity(), &cancel)
+    let cancel = kirin_analysis::Cancellation::default();
+    let file = kirin_analysis::source::verified(source, program.source_identity(), &cancel)
         .map_err(|e| format!("The imported file changed: {e}"))?;
     let embedded = SourceFile {
         id: file.identity.clone(),
@@ -523,7 +523,7 @@ pub fn add_program(
         )
         .map_err(|e| format!("The program could not be added to the project: {e}"))?;
     drop(store);
-    kirin_kuna::source::register(&file.identity, source);
+    kirin_analysis::source::register(&file.identity, source);
     Knowledge::open_working(knowledge.project_path())
 }
 
@@ -541,7 +541,7 @@ pub struct ProjectProgram {
     /// The static-library member it is, by the engine's selector.
     pub member: Option<String>,
     /// How it was analyzed; `None` while it is only loaded.
-    pub analysis: Option<kirin_domain::analysis::AnalysisOptions>,
+    pub analysis: Option<kirin_model::analysis::AnalysisOptions>,
     /// Labelled by hand: left unanalyzed on purpose.
     pub manual: bool,
 }
@@ -686,7 +686,7 @@ fn locate(
     unpacked: &Path,
 ) -> Result<PathBuf, String> {
     let path = find(store, sources, id, unpacked)?;
-    kirin_kuna::source::register(id, &path);
+    kirin_analysis::source::register(id, &path);
     Ok(path)
 }
 fn find(
@@ -695,7 +695,7 @@ fn find(
     id: &str,
     unpacked: &Path,
 ) -> Result<PathBuf, String> {
-    let cancel = kirin_kuna::Cancellation::default();
+    let cancel = kirin_analysis::Cancellation::default();
     let source = sources
         .iter()
         .find(|source| source.id == id)
@@ -703,7 +703,7 @@ fn find(
     let original = PathBuf::from(&source.original_path);
     if !source.original_path.is_empty()
         && original.is_file()
-        && kirin_kuna::source::verify(&original, id, &cancel).is_ok()
+        && kirin_analysis::source::verify(&original, id, &cancel).is_ok()
     {
         return Ok(original);
     }
@@ -713,7 +713,7 @@ fn find(
         .ok_or("The project's source identity is invalid")?;
     let directory = unpacked.join(hash);
     let unpacked = directory.join(&source.name);
-    if unpacked.is_file() && kirin_kuna::source::verify(&unpacked, id, &cancel).is_ok() {
+    if unpacked.is_file() && kirin_analysis::source::verify(&unpacked, id, &cancel).is_ok() {
         return Ok(unpacked);
     }
     std::fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
@@ -730,7 +730,7 @@ fn find(
             "The project's source could not be unpacked: {error}"
         ));
     }
-    kirin_kuna::source::verify(&unpacked, id, &cancel)
+    kirin_analysis::source::verify(&unpacked, id, &cancel)
         .map_err(|e| format!("The project's embedded source is damaged: {e}"))?;
     Ok(unpacked)
 }
@@ -739,12 +739,12 @@ fn find(
 /// import wizard): its content identity, name and length. Registered, so the
 /// import can read it and the new project embeds it.
 pub fn identify(path: &Path) -> Result<SourceFile, String> {
-    let file = kirin_kuna::source::open(path, &kirin_kuna::Cancellation::default())
+    let file = kirin_analysis::source::open(path, &kirin_analysis::Cancellation::default())
         .map_err(|e| format!("{} could not be read: {e}", path.display()))?;
     if file.bytes.is_empty() {
         return Err(format!("{} is empty", path.display()));
     }
-    kirin_kuna::source::register(&file.identity, path);
+    kirin_analysis::source::register(&file.identity, path);
     Ok(SourceFile {
         id: file.identity,
         name: file_name(path),
@@ -756,8 +756,8 @@ pub fn identify(path: &Path) -> Result<SourceFile, String> {
 /// Embeds the file at `path` in the project, so memory regions can read it.
 /// Adding a file already embedded changes nothing.
 pub fn add_source(knowledge: &Knowledge, path: &Path) -> Result<(Knowledge, SourceFile), String> {
-    let cancel = kirin_kuna::Cancellation::default();
-    let file = kirin_kuna::source::open(path, &cancel)
+    let cancel = kirin_analysis::Cancellation::default();
+    let file = kirin_analysis::source::open(path, &cancel)
         .map_err(|e| format!("{} could not be read: {e}", path.display()))?;
     if file.bytes.is_empty() {
         return Err(format!("{} is empty", path.display()));
@@ -769,7 +769,7 @@ pub fn add_source(knowledge: &Knowledge, path: &Path) -> Result<(Knowledge, Sour
         size: file.bytes.len() as u64,
     };
     if let Some(existing) = knowledge.sources().iter().find(|s| s.id == source.id) {
-        kirin_kuna::source::register(&existing.id, path);
+        kirin_analysis::source::register(&existing.id, path);
         return Ok((knowledge.clone(), existing.clone()));
     }
     let mut store = Store::open(knowledge.project_path()).map_err(|e| e.to_string())?;
@@ -777,7 +777,7 @@ pub fn add_source(knowledge: &Knowledge, path: &Path) -> Result<(Knowledge, Sour
         .add_source(knowledge.revision(), &source, &file.bytes)
         .map_err(|e| format!("The file could not be added: {e}"))?;
     drop(store);
-    kirin_kuna::source::register(&source.id, path);
+    kirin_analysis::source::register(&source.id, path);
     Ok((Knowledge::open_working(knowledge.project_path())?, source))
 }
 
@@ -966,8 +966,9 @@ mod tests {
         let bytes = b"\x7fELF pretend binary".to_vec();
         std::fs::write(path, &bytes).unwrap();
         let identity =
-            kirin_kuna::source::identity(path, &kirin_kuna::Cancellation::default()).unwrap();
-        let mut program = kirin_domain::program::sample();
+            kirin_analysis::source::identity(path, &kirin_analysis::Cancellation::default())
+                .unwrap();
+        let mut program = kirin_model::program::sample();
         program.image = identity;
         program
     }
@@ -1233,7 +1234,7 @@ mod tests {
         discard(&edited);
         std::fs::remove_file(&rom).unwrap();
         let opened = open_in(&dirs, &saved).unwrap();
-        let location = kirin_kuna::source::location(&file.id).unwrap();
+        let location = kirin_analysis::source::location(&file.id).unwrap();
         assert!(location.starts_with(&dirs.unpacked));
         assert_eq!(std::fs::read(&location).unwrap(), b"ROM-CONTENTS");
         let layout = opened.knowledge.memory_layout(&program).unwrap().unwrap();

@@ -26,7 +26,7 @@ Annotating is where it falls short. Findings from the code, with locations:
    start of a selection, or the target of Define data or Disassemble. Only the byte
    inspector (Ctrl+H) addresses single bytes, and it is a separate window.
 2. **Unclassified rows are not aligned.** They are cut every 16 bytes from wherever
-   the gap starts (`Span::row` in `kirin-domain/src/program.rs`). After a 3-byte item
+   the gap starts (`Span::row` in `kirin-model/src/program.rs`). After a 3-byte item
    the rows run 0x1003, 0x1013 and so on, so columns never line up with addresses.
    Because of item 1, data at a 16-byte boundary inside such a gap is unreachable.
 3. **Disassemble is linear and bounded by the selection.** C on one row decodes those

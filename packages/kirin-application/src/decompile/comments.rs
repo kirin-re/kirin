@@ -1,5 +1,5 @@
 //! Comments attached to a function independently of its instruction mappings.
-use kirin_domain::decompiler::{CommentKind, CommentSpan, DecompilerOutput};
+use kirin_model::decompiler::{CommentKind, CommentSpan, DecompilerOutput};
 
 pub(super) fn apply_locals(
     result: &mut DecompilerOutput,
@@ -156,10 +156,10 @@ pub(super) fn prepend_function(result: &mut DecompilerOutput, text: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kirin_domain::decompiler::{LineMapping, Variable};
+    use kirin_model::decompiler::{LineMapping, Variable};
     #[test]
     fn local_comments_follow_renames_and_translate_display_locations() {
-        let program = kirin_domain::program::sample();
+        let program = kirin_model::program::sample();
         let path = std::env::temp_dir().join(format!(
             "kirin-local-display-{}.kirin",
             crate::scratch::unique()
@@ -281,7 +281,7 @@ mod tests {
             types: Vec::new(),
             body: Vec::new(),
             identifiers: Default::default(),
-            function: kirin_domain::program::sample().location(0x1000),
+            function: kirin_model::program::sample().location(0x1000),
             revision: 0,
             name: "main".into(),
             language: "c".into(),

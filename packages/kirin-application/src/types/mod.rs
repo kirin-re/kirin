@@ -7,7 +7,7 @@ pub mod pdb;
 pub mod separate;
 pub mod suggest;
 
-use kirin_domain::{
+use kirin_model::{
     data::DataType,
     program::Program,
     types::{TypeExpr, TypeId, TypeTable},
@@ -27,7 +27,7 @@ pub struct FieldTarget {
 fn item_at(
     program: &Program,
     address: u64,
-) -> Option<(&kirin_domain::program::DefinedData, TypeExpr)> {
+) -> Option<(&kirin_model::program::DefinedData, TypeExpr)> {
     let index = program.data.partition_point(|d| d.address <= address);
     let item = program.data[..index].last()?;
     if address - item.address >= item.bytes.len() as u64 {

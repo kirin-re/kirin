@@ -4,7 +4,7 @@
 //! offered again.
 use super::c;
 use crate::decompile::fields::local_fields;
-use kirin_domain::{
+use kirin_model::{
     data::{DataLayout, Scalar},
     decompiler::{DecompilerOutput, Variable},
     types::{Field, Provenance, TypeDef, TypeExpr, TypeId, TypeKind, TypeTable},
@@ -195,7 +195,7 @@ fn adopted(
             ..field.clone()
         });
     }
-    let stem = if kirin_domain::types::identifier(&result.name) {
+    let stem = if kirin_model::types::identifier(&result.name) {
         format!("{}_rec", result.name)
     } else {
         format!("rec_{:x}", result.function.virtual_address)
@@ -322,7 +322,7 @@ fn contains(outer: &TypeDef, inner: &TypeDef, table: &TypeTable, layout: DataLay
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kirin_domain::{Location, decompiler::EngineType};
+    use kirin_model::{Location, decompiler::EngineType};
 
     fn result(types: Vec<EngineType>, variables: Vec<Variable>) -> DecompilerOutput {
         DecompilerOutput {

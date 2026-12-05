@@ -4,7 +4,7 @@
 //! same transaction; removing a type releases the data that used it.
 use super::classification::diff;
 use super::*;
-use kirin_domain::{
+use kirin_model::{
     data::DataType,
     types::{TypeDef, TypeId, TypeTable},
 };
@@ -200,7 +200,7 @@ impl Knowledge {
                 Some(def) => Some(Assertion {
                     value: serde_json::to_string(def).map_err(|e| e.to_string())?,
                     origin: match &def.provenance {
-                        kirin_domain::types::Provenance::Imported(file) => {
+                        kirin_model::types::Provenance::Imported(file) => {
                             Origin::Imported(file.clone())
                         }
                         _ => Origin::User,
@@ -289,7 +289,7 @@ impl Knowledge {
 #[allow(clippy::single_range_in_vec_init)]
 mod tests {
     use super::*;
-    use kirin_domain::{
+    use kirin_model::{
         data::Scalar,
         types::{Field, Provenance, TypeExpr, TypeKind},
     };
@@ -318,9 +318,9 @@ mod tests {
     }
     #[test]
     fn debug_info_types_are_a_layer_beneath_user_edits() {
-        let mut program = kirin_domain::program::sample();
-        let derived = TypeId(kirin_domain::types::DERIVED_BASE);
-        program.debug = std::sync::Arc::new(kirin_domain::types::DebugInfo {
+        let mut program = kirin_model::program::sample();
+        let derived = TypeId(kirin_model::types::DERIVED_BASE);
+        program.debug = std::sync::Arc::new(kirin_model::types::DebugInfo {
             types: TypeTable::new([(derived, header(4))].into_iter().collect()),
             ..Default::default()
         });
@@ -359,7 +359,7 @@ mod tests {
 
     #[test]
     fn types_persist_resize_their_data_refuse_dangling_uses_and_undo() {
-        let program = kirin_domain::program::sample();
+        let program = kirin_model::program::sample();
         let path = Database(
             std::env::temp_dir().join(format!("kirin-types-{}.kirin", crate::scratch::unique())),
         );

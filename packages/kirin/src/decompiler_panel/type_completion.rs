@@ -7,7 +7,7 @@
 use gpui_kit::component::input::{CompletionProvider, Rope, RopeExt};
 use gpui_kit::*;
 use kirin_application::types::complete;
-use kirin_domain::program::Program;
+use kirin_model::program::Program;
 use lsp_types::{
     CompletionContext, CompletionItem, CompletionItemKind, CompletionResponse, CompletionTextEdit,
     TextEdit,
@@ -32,7 +32,7 @@ impl Scope {
     pub(super) fn show(
         &mut self,
         program: Option<Arc<Program>>,
-        result: &kirin_domain::decompiler::DecompilerOutput,
+        result: &kirin_model::decompiler::DecompilerOutput,
     ) {
         self.program = program;
         self.regions = kirin_application::decompile::declarations::regions(result)

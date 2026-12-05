@@ -1,10 +1,10 @@
 //! Computes editable local-variable spans from syntax and engine variable evidence,
 //! leaving strings, comments, struct fields, and globals non-editable.
-use kirin_domain::decompiler::DecompilerOutput;
+use kirin_model::decompiler::DecompilerOutput;
 use std::{collections::BTreeMap, ops::Range};
 use tree_sitter::Node;
 
-pub use kirin_domain::decompiler::identifiers::LocalField;
+pub use kirin_model::decompiler::identifiers::LocalField;
 
 /// Map a printed field back to the original engine selector. Renaming can make
 /// Kuna renumber other generated names, so display spelling is not identity.
@@ -12,7 +12,7 @@ pub fn original_local(
     baseline: &DecompilerOutput,
     display: &DecompilerOutput,
     field: &LocalField,
-) -> Result<(kirin_domain::decompiler::Variable, String), &'static str> {
+) -> Result<(kirin_model::decompiler::Variable, String), &'static str> {
     if baseline.function != display.function || baseline.revision != display.revision {
         return Err("Local variable belongs to a different result");
     }
@@ -20,7 +20,7 @@ pub fn original_local(
         .variables
         .get(field.variable)
         .ok_or("Local variable is unavailable")?;
-    let identity = |variable: &kirin_domain::decompiler::Variable| {
+    let identity = |variable: &kirin_model::decompiler::Variable| {
         let mut evidence = crate::knowledge::locals::evidence(variable);
         evidence.name.clear();
         evidence
@@ -155,7 +155,7 @@ pub fn comment_field(result: &DecompilerOutput, cursor: usize) -> Option<Range<u
     let header = result
         .comments
         .iter()
-        .find(|comment| comment.kind == kirin_domain::decompiler::CommentKind::Function);
+        .find(|comment| comment.kind == kirin_model::decompiler::CommentKind::Function);
     let declaration_start = header.map_or(0, |comment| comment.range.end + " */\n".len());
     if cursor >= declaration_start && !result.code[declaration_start..cursor].contains('\n') {
         return Some(header.map_or(0..0, |comment| comment.range.clone()));
@@ -174,7 +174,7 @@ pub fn comment_field(result: &DecompilerOutput, cursor: usize) -> Option<Range<u
         if let Some(comment) = result.comments.iter().find(|comment| {
             matches!(
                 comment.kind,
-                kirin_domain::decompiler::CommentKind::Local { .. }
+                kirin_model::decompiler::CommentKind::Local { .. }
             ) && comment.range.start >= line_start
                 && (comment.range.start <= line_end
                     || result
@@ -199,7 +199,7 @@ pub fn comment_field(result: &DecompilerOutput, cursor: usize) -> Option<Range<u
             .iter()
             .find(|comment| {
                 comment.address == address
-                    && comment.kind == kirin_domain::decompiler::CommentKind::Statement
+                    && comment.kind == kirin_model::decompiler::CommentKind::Statement
             })
             .map_or(position..position, |comment| comment.range.clone()),
     )
@@ -252,7 +252,7 @@ pub fn new_comment_address(result: &DecompilerOutput, selection: Range<usize>) -
         }
         let following_line = result.line_range(line_number + offset)?;
         if let Some(comment) = result.comments.iter().find(|comment| {
-            comment.kind == kirin_domain::decompiler::CommentKind::Statement
+            comment.kind == kirin_model::decompiler::CommentKind::Statement
                 && comment.range.start <= following_line.end
                 && comment.range.end >= following_line.start
         }) {
@@ -521,11 +521,11 @@ pub(super) fn local_fields_with_names<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kirin_domain::{decompiler::Variable, program::sample};
+    use kirin_model::{decompiler::Variable, program::sample};
     #[test]
     fn new_comments_require_a_caret_at_a_mapped_line_end() {
         let mut result = code("long test(long a0) {\n  return a0;\n}\n");
-        result.mappings = vec![kirin_domain::decompiler::LineMapping {
+        result.mappings = vec![kirin_model::decompiler::LineMapping {
             line: 2,
             addresses: vec![0x1008, 0x1001],
         }];
@@ -563,7 +563,7 @@ mod tests {
     fn whitespace_comments_anchor_to_the_following_block_without_crossing_scopes() {
         let mut result =
             code("long test(long a0) {\n  \n\n  if (a0) {\n    return a0;\n  }\n  \n}\n");
-        result.mappings = vec![kirin_domain::decompiler::LineMapping {
+        result.mappings = vec![kirin_model::decompiler::LineMapping {
             line: 5,
             addresses: vec![0x1008, 0x1001],
         }];
@@ -603,12 +603,12 @@ mod tests {
     fn whitespace_comment_action_reopens_the_following_statement_comment() {
         let mut result = code("long test() {\n  \n  /* existing */\n  return 0;\n}\n");
         let start = result.code.find("existing").unwrap();
-        result.comments.push(kirin_domain::decompiler::CommentSpan {
+        result.comments.push(kirin_model::decompiler::CommentSpan {
             address: 0x1001,
             kind: Default::default(),
             range: start..start + 8,
         });
-        result.mappings = vec![kirin_domain::decompiler::LineMapping {
+        result.mappings = vec![kirin_model::decompiler::LineMapping {
             line: 4,
             addresses: vec![0x1001],
         }];
@@ -623,7 +623,7 @@ mod tests {
     fn comment_action_finds_existing_body_or_mapped_statement_end() {
         let mut result = code("/* α\nβ */\nreturn a0;\n}\n");
         let statement = result.line_range(3).unwrap();
-        result.mappings = vec![kirin_domain::decompiler::LineMapping {
+        result.mappings = vec![kirin_model::decompiler::LineMapping {
             line: 3,
             addresses: vec![0x1008, 0x1001],
         }];
@@ -634,7 +634,7 @@ mod tests {
         assert_eq!(comment_field(&result, 0), Some(0..0));
         assert_eq!(comment_field(&result, result.code.len()), None);
         assert_eq!(comment_field(&result, usize::MAX), None);
-        result.comments.push(kirin_domain::decompiler::CommentSpan {
+        result.comments.push(kirin_model::decompiler::CommentSpan {
             address: 0x1001,
             kind: Default::default(),
             range: 3..8,

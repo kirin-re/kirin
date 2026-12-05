@@ -1,6 +1,6 @@
 //! Builds rows for the References table while preserving native target addresses.
 use crate::{knowledge::Knowledge, references::Index, symbols};
-use kirin_domain::program::Program;
+use kirin_model::program::Program;
 
 #[derive(Clone)]
 pub struct Row {
@@ -8,7 +8,7 @@ pub struct Row {
     pub address: u64,
     pub kind: String,
     /// The native kind, for presentation such as colour.
-    pub reference: kirin_domain::program::ReferenceKind,
+    pub reference: kirin_model::program::ReferenceKind,
     pub symbol: String,
     pub instruction: String,
     /// Byte length of the leading mnemonic when `instruction` is assembly.
@@ -108,7 +108,7 @@ mod tests {
     use super::*;
     #[test]
     fn rows_preserve_direction_kind_and_interior_instruction_targets() {
-        let program = kirin_domain::program::sample();
+        let program = kirin_model::program::sample();
         let index = Index::new(&program);
         let incoming = rows(&program, &index, 0x1040, false, None);
         assert!(
@@ -126,8 +126,8 @@ mod tests {
 
     #[test]
     fn data_items_list_interior_references_as_offcut() {
-        use kirin_domain::program::{MemoryReference, ReferenceKind};
-        let mut program = kirin_domain::program::sample();
+        use kirin_model::program::{MemoryReference, ReferenceKind};
+        let mut program = kirin_model::program::sample();
         let access = |address, kind| MemoryReference {
             address,
             kind,
@@ -154,8 +154,8 @@ mod tests {
 
     #[test]
     fn reads_and_writes_to_one_destination_remain_distinct_and_unmapped_targets_remain_visible() {
-        use kirin_domain::program::{MemoryReference, ReferenceKind};
-        let mut program = kirin_domain::program::sample();
+        use kirin_model::program::{MemoryReference, ReferenceKind};
+        let mut program = kirin_model::program::sample();
         let instruction = &mut program.instructions[0];
         let address = instruction.address;
         instruction.target = None;

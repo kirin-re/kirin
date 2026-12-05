@@ -264,7 +264,7 @@ impl TableDelegate for Rows {
         _: &mut Window,
         cx: &mut Context<TableState<Self>>,
     ) -> impl IntoElement {
-        use kirin_domain::program::ReferenceKind;
+        use kirin_model::program::ReferenceKind;
         let data = &self.rows[self.visible[row]];
         let theme = cx.theme();
         let syntax = |name: &str| theme.highlight_theme.style(name).and_then(|s| s.color);

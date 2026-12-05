@@ -457,7 +457,7 @@ fn fonts_group(cx: &App) -> SettingGroup {
 
 fn decompiler_page(cx: &App) -> SettingPage {
     use kirin_application::preferences::EngineMemory;
-    let automatic = kirin_kuna_limit_text();
+    let automatic = automatic_limit_text();
     let mode = values(cx).engine_memory;
     let mut group = engines_group(cx).item(
         SettingItem::new(
@@ -719,7 +719,7 @@ fn engines_group(cx: &App) -> SettingGroup {
     }
     group
 }
-fn kirin_kuna_limit_text() -> String {
+fn automatic_limit_text() -> String {
     kirin_application::preferences::automatic_memory_limit()
         .map_or("40% of free memory".into(), |bytes| {
             format!("{:.1} GiB now", bytes as f64 / (1u64 << 30) as f64)

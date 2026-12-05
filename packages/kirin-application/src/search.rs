@@ -1,5 +1,5 @@
 //! Searches program symbols, strings, and addresses.
-use kirin_domain::{Location, program::Program};
+use kirin_model::{Location, program::Program};
 
 #[derive(Clone, Debug)]
 pub struct Match {
@@ -200,7 +200,7 @@ mod tests {
     use super::*;
     #[test]
     fn search_distinguishes_mapped_addresses_names_and_unmapped_space() {
-        let program = kirin_domain::program::sample();
+        let program = kirin_model::program::sample();
         assert_eq!(
             search(&program, "HELPER", 20).matches[0]
                 .destination

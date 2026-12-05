@@ -4,7 +4,7 @@
 //! An import is reached through code the engine names after it (an ELF PLT
 //! entry, a PE jump thunk) or, without one, through the slot the loader
 //! fills with its address.
-use kirin_domain::{
+use kirin_model::{
     linkage::{Export, Import},
     program::Program,
 };
@@ -50,7 +50,7 @@ pub fn resolve(program: &Program) -> Resolved {
                 // An object file's external, placed by the engine.
                 (None, None) => (
                     import.address?,
-                    import.kind != kirin_domain::linkage::SymbolKind::Data,
+                    import.kind != kirin_model::linkage::SymbolKind::Data,
                 ),
             };
             Some(Reached {
@@ -150,7 +150,7 @@ mod tests {
         assert_eq!(short_library("/usr/lib/libSystem.B.dylib"), "libSystem.B");
         assert_eq!(short_library("libsomething.socket"), "libsomething.socket");
     }
-    use kirin_domain::linkage::{Export, Import, Linkage, SymbolKind};
+    use kirin_model::linkage::{Export, Import, Linkage, SymbolKind};
 
     fn import(name: &str, slot: Option<u64>) -> Import {
         Import {
@@ -166,7 +166,7 @@ mod tests {
 
     #[test]
     fn imports_are_reached_through_their_stub_or_else_their_slot() {
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         let stub = program.functions[0].start;
         let name = program.functions[0].name.clone();
         program.linkage = Linkage {
@@ -206,7 +206,7 @@ mod tests {
     fn a_known_stub_wins_over_names() {
         // Mach-O names each stub's import; the engine names the stub
         // demangled, which no import name matches.
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         let stub = program.functions[0].start;
         program.linkage.imports = vec![Import {
             stub: Some(stub),

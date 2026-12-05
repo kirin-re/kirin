@@ -188,7 +188,7 @@ pub(super) fn edit_cell(
                     fields.push(Field {
                         offset,
                         name: format!("field_0x{offset:x}"),
-                        ty: TypeExpr::Scalar(kirin_domain::data::Scalar::Unsigned(1)),
+                        ty: TypeExpr::Scalar(kirin_model::data::Scalar::Unsigned(1)),
                         comment: String::new(),
                         bits: None,
                     });
@@ -1102,7 +1102,7 @@ mod tests {
                 fields: vec![Field {
                     offset: 4,
                     name: "b".into(),
-                    ty: TypeExpr::Scalar(kirin_domain::data::Scalar::Unsigned(4)),
+                    ty: TypeExpr::Scalar(kirin_model::data::Scalar::Unsigned(4)),
                     comment: String::new(),
                     bits: None,
                 }],

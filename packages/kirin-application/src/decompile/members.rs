@@ -8,7 +8,7 @@
 //! fails (an engine-only type part way along), a member name declared by
 //! exactly one user structure is taken as that one.
 use crate::types::c;
-use kirin_domain::{
+use kirin_model::{
     data::DataLayout,
     decompiler::DecompilerOutput,
     types::{TypeExpr, TypeId, TypeKind, TypeTable},
@@ -29,7 +29,7 @@ pub struct Member {
 /// engine's token map when it gave one (any output language), else from the
 /// C text.
 pub fn members(result: &DecompilerOutput, table: &TypeTable, layout: DataLayout) -> Vec<Member> {
-    use kirin_domain::decompiler::TokenKind;
+    use kirin_model::decompiler::TokenKind;
     if table.is_empty() {
         return Vec::new();
     }
@@ -99,7 +99,7 @@ fn from_text(result: &DecompilerOutput, table: &TypeTable, layout: DataLayout) -
 /// offset (a union's member position): the type of that name, followed
 /// through typedefs, and its field there.
 fn from_tokens(result: &DecompilerOutput, table: &TypeTable) -> Vec<Member> {
-    use kirin_domain::decompiler::TokenKind;
+    use kirin_model::decompiler::TokenKind;
     let owner = |name: &str| {
         let mut id = table.by_name(name)?;
         for _ in 0..8 {
@@ -147,7 +147,7 @@ pub fn validate_rename(
     index: usize,
     name: &str,
 ) -> Result<(), String> {
-    if !kirin_domain::types::identifier(name) {
+    if !kirin_model::types::identifier(name) {
         return Err("Field names are C identifiers, such as next or flags_2".into());
     }
     let def = table.get(owner).ok_or("The type no longer exists")?;
@@ -345,7 +345,7 @@ impl Resolver<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kirin_domain::{
+    use kirin_model::{
         data::Scalar,
         program::sample,
         types::{Field, Provenance, TypeDef},

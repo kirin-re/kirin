@@ -11,7 +11,7 @@ use gpui_kit::component::{
     tab::{Tab, TabBar},
 };
 use kirin_application::memory_layout::{Backing, Block, Layout};
-use kirin_domain::{
+use kirin_model::{
     load_address_guess::{Evidence, LoadAddressGuess},
     raw_image::{RawImage, RawRegion, TARGETS, instruction_sets},
 };
@@ -82,7 +82,7 @@ impl Workspace {
         let wizard = cx.new(|cx| ImportWizard {
             _search: cx.subscribe(&search, |this: &mut ImportWizard, search, event, cx| {
                 if matches!(event, InputEvent::Change) {
-                    this.matches = kirin_domain::raw_image::search(&search.read(cx).value());
+                    this.matches = kirin_model::raw_image::search(&search.read(cx).value());
                     // Searching selects the best match, so Enter takes it.
                     if !this.matches.contains(&this.target)
                         && let Some(&best) = this.matches.first()
@@ -96,7 +96,7 @@ impl Workspace {
             search,
             matches: (0..TARGETS.len()).collect(),
             // The catalog opens on the most common choice.
-            target: kirin_domain::raw_image::target_index("x86:LE:64:default:gcc").unwrap_or(0),
+            target: kirin_model::raw_image::target_index("x86:LE:64:default:gcc").unwrap_or(0),
             mode: 0,
             list: UniformListScrollHandle::new(),
             reveal: true,
@@ -251,13 +251,13 @@ impl ImportWizard {
         });
         bytes
             .and_then(|(bytes, address)| {
-                kirin_domain::raw_image::guess_arm_mode(
+                kirin_model::raw_image::guess_arm_mode(
                     &bytes,
                     address,
                     raw.target.starts_with("ARM:BE:"),
                 )
             })
-            .unwrap_or_else(|| kirin_domain::raw_image::default_arm_mode(&raw.target))
+            .unwrap_or_else(|| kirin_model::raw_image::default_arm_mode(&raw.target))
     }
     /// The memory map starts as the whole file in one readable, executable
     /// region at address zero, open with its start selected: typing the
@@ -424,10 +424,10 @@ impl ImportWizard {
             let mut bytes = Vec::new();
             std::fs::File::open(&path)
                 .ok()?
-                .take(kirin_domain::load_address_guess::READ_LIMIT as u64)
+                .take(kirin_model::load_address_guess::READ_LIMIT as u64)
                 .read_to_end(&mut bytes)
                 .ok()?;
-            kirin_domain::load_address_guess::guess(&bytes, id)
+            kirin_model::load_address_guess::guess(&bytes, id)
         });
         let task = cx.spawn_in(window, async move |this, cx| {
             let found = work.await;

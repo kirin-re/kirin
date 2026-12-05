@@ -62,7 +62,7 @@ Avoid repeated full verification without a new change or unresolved concern.
 Live engine tests are intentionally ignored by default:
 
 ```sh
-KIRIN_KUNA="$PWD/runtime/kuna/kuna" cargo test -p kirin-kuna --test live -- --ignored
+KIRIN_KUNA="$PWD/runtime/kuna/kuna" cargo test -p kirin-analysis --test live -- --ignored
 KIRIN_KUNA="$PWD/runtime/kuna/kuna" cargo test -p kirin-application --test raw_import -- --ignored
 KIRIN_KUNA="$PWD/runtime/kuna/kuna" cargo test -p kirin-application --test user_types -- --ignored
 ```
@@ -80,12 +80,12 @@ network probes explicit timeouts and clean up only processes you started.
 
 ## Package boundaries
 
-- **kirin-domain**: semantic locations, selections, immutable program snapshots,
+- **kirin-model**: semantic locations, selections, immutable program snapshots,
   backing bytes, functions, references, pseudocode metadata, loader interpretation.
   Keep it independent of GUI, filesystem, process, and runtime APIs.
-- **kirin-kuna**: the pinned engine protocol, process cancellation/budgets, loader
-  metadata, validation, instruction conversion, decoding and decompilation. Do not
-  make desktop widgets construct engine command lines.
+- **kirin-analysis**: the pinned engine protocol, process cancellation/budgets,
+  loader metadata, validation, instruction conversion, decoding and
+  decompilation. Do not make desktop widgets construct engine command lines.
 - **kirin-project**: SQLite persistence, assertions, revisions, undo/redo, durable
   extension data. Keep user knowledge separate from replaceable derived analysis.
 - **kirin-application**: headless workflows, commands, knowledge composition,
@@ -122,7 +122,7 @@ INTO`). The file embeds every backing file in the `sources` table
 (content-addressed, deduplicated; a project may hold several). The engine
 reads the original file while it still hashes the same, else a copy unpacked
 to `$XDG_CACHE_HOME/kirin/sources`. Every embedded file is registered by
-identity (`kirin_kuna::source::register`/`by_identity`) when a project opens
+identity (`kirin_analysis::source::register`/`by_identity`) when a project opens
 or a file is added, so anything can read a file by its hash.
 
 Memory regions may read any embedded file. `MemoryBlock::source`,
@@ -365,7 +365,7 @@ default output stays upstream's. Today there are twelve:
 (Branch `kirin`, PATCHLEVEL 2, holds the older grammar patch for
 `__attribute__((packed))`; the server replaced it.)
 
-Decompiles go through the server (`kirin-kuna/src/server.rs`). Servers are
+Decompiles go through the server (`kirin-analysis/src/server.rs`). Servers are
 pooled (two at most, ten idle minutes) by engine, input, load flags and
 `EngineTypes`, so a type edit loads a new one (about a second for a few MiB
 of code; a request after that costs only its function). Requests take an
@@ -450,13 +450,13 @@ live tests.
   function alone may be up to 1 MiB (`decode::LARGEST_FUNCTION`: Rust
   functions of 70-80 KiB were never decoded), read in one window whose
   output `split_listing` divides as needed.
-- Instructions clone without allocating (`kirin_domain::encoding`): bytes
+- Instructions clone without allocating (`kirin_model::encoding`): bytes
   inline (`InstructionBytes`, 22 bytes, heap past that) and memory
   references shared (`References`, none when empty), since every batch
   clones the program. On typst (6.1M instructions) that decoded 16% more in
   60 s and lowered the peak.
-- There is no input-size guard. Sources open through `kirin-kuna/src/source.rs`:
-  files of 64 MiB or more are memory-mapped and shared as zero-copy `Bytes`, and
+- There is no input-size guard. Sources open through
+  `kirin-analysis/src/source.rs`: files of 64 MiB or more are memory-mapped and shared as zero-copy `Bytes`, and
   identities are cached per file stamp. Engine memory is the real limit: every
   Kuna process runs under a portable resident-memory watchdog (plus a data rlimit
   backstop on Unix other than macOS, whose allocator it does not limit) set by Preferences → Analysis. Benchmark large inputs only
@@ -485,7 +485,7 @@ nonoverlapping primary blocks: section names take precedence for equivalent
 file-to-memory mappings, while containing load-segment permissions usually win.
 Segment remainders are legitimate mapped gaps, not duplicate copies. Conflicting
 or alternative mappings are preserved in separate overlay address spaces.
-Mach-O goes through the same resolver (`kirin-kuna/src/segment_memory.rs`),
+Mach-O goes through the same resolver (`kirin-analysis/src/segment_memory.rs`),
 except that a section narrows its segment's permissions: only sections that
 hold instructions are executable, as in Ghidra, so `__cstring` inside the
 r-x `__TEXT` is data and its strings are kept.
@@ -526,7 +526,7 @@ names (`State::names`).
 
 Relocatable objects, ELF `.o` and COFF `.obj` (standalone or members, so
 MSVC-style `.lib` static libraries too), load through
-`kirin-kuna/src/relocatable.rs`, which mirrors Kuna's layout: loaded
+`kirin-analysis/src/relocatable.rs`, which mirrors Kuna's layout: loaded
 sections with a size (ELF: allocated; COFF: all but discardable, removed
 and informational, so `.debug$S` takes no space; `.bss` does) in section
 order from 0x400000, each aligned to its own alignment; every load checks it
@@ -558,7 +558,7 @@ show `??` (no per-symbol labels there yet). Relocations are not read into
 data analysis. Mach-O objects are refused: Kuna 1.1007 loads them at their
 own section addresses but applies no relocations (every call and data
 reference points at the next instruction) and reports no `object_location`. GNU, BSD (long names) and COFF archives list through Kuna.
-Live tests: `kirin-kuna --test live` (archive layout) and
+Live tests: `kirin-analysis --test live` (archive layout) and
 `kirin-application --test archive` (one project, save, reopen without cache
 or library; thin archives; COFF object and `.lib`).
 
@@ -615,7 +615,7 @@ embeds a PDB the analysis read); a program it lacks reopens unanalyzed. On
 project open, `OpenRequest::load_program` restores a matching cache, else
 loads the program and analysis runs again in the background.
 
-Signatures (`kirin-kuna/src/identify.rs`): FLIRT (`.sig`) and function-ID
+Signatures (`kirin-analysis/src/identify.rs`): FLIRT (`.sig`) and function-ID
 (`.fid`) files are matched by the program's decompile server (the fork's
 `identify` request, same `server_key`, so it loads once), over a listing
 grown from Kirin's own function starts with the engine's unchanged
@@ -641,7 +641,7 @@ matches again once its queue drains with unmatched placeholders
 are named that way. On 32-bit ARM each instruction set gets its own request.
 Missing or unusable files become notes. File → Export →
 FLIRT signatures… and Function ID database… (`signature_export_ui.rs`,
-`kirin_application::signature_export`, `kirin_kuna::signature_export`)
+`kirin_application::signature_export`, `kirin_analysis::signature_export`)
 write the active program's functions to a file: those whose name is their
 own (`Function::name_source`: symbol, debug info or signature match, not
 `Generated`, so a symbol spelled `sub_401000` counts) and those the user
@@ -676,7 +676,7 @@ offset, file and backing until the user types their own value. The entry
 point is not part of the import: see the Analysis dialog above.
 
 The memory step guesses the load address on a worker
-(`kirin_domain::load_address_guess`, best effort, first 64 MiB): on 32-
+(`kirin_model::load_address_guess`, best effort, first 64 MiB): on 32-
 and 64-bit targets, the 0x100-aligned base where the most pointer-sized
 words point at string starts; on 8-bit targets with absolute calls (8051,
 6502, Z80/8085, 6809, 6805/HC08, HC12, MSP430), the base where the most
@@ -717,7 +717,7 @@ disassembled linearly as classified code. Disassembling is not creating a
 function (P, `kirin.create-function`), as in IDA and Ghidra: a seed inside
 a function's extent is decoded as part of that function (an extra flow
 root; `function_complete` waits for it), and a seed outside every function
-(`kirin_kuna::free_seeds`) is a background job of its own
+(`kirin_analysis::free_seeds`) is a background job of its own
 (`decode::seed_job`, `DecodeSession::decode_seed`, `Decoding::Seed`)
 whose code belongs to no function. Its calls still name functions and an
 analyzed raw image's crawl still goes on after it (a raw image only loaded
@@ -734,7 +734,7 @@ project closed unsaved) rebuilds the baseline from a fresh analysis
 (`OpenRequest::reanalyze`, `decode_ui::rebuild`) with a later revision. Raw
 call targets in the first page count (firmware based at zero).
 
-The processor list is `kirin-domain/src/raw_targets.rs`, generated by
+The processor list is `kirin-model/src/raw_targets.rs`, generated by
 `agents/tools/raw_targets.py` from the pinned engine: every byte-addressed Sleigh
 language that loads as a raw image (186 at Kuna 1.1007), one entry per language.
 Word-addressed targets, Toy processors and x86 real mode are excluded; they need
@@ -752,8 +752,8 @@ Cortex, v8-m and v8T). The resolved mode is stored, never "automatic". Persist
 stable target/ISA identifiers, not presentation labels; `target_index` also
 resolves an older compiler spec of the same language.
 
-The engine never sees the raw file directly. `kirin-kuna/src/container.rs` wraps
-it in a generated ELF (one PT_LOAD and section per region with its permissions,
+The engine never sees the raw file directly. `kirin-analysis/src/container.rs`
+wraps it in a generated ELF (one PT_LOAD and section per region with its permissions,
 NOBITS for zero fill, an ARM `$a`/`$t` mapping symbol at the first code, no
 ELF entry), cached under
 `$XDG_CACHE_HOME/kirin/engine-inputs-v1/<hash>.elf` (`KIRIN_ENGINE_INPUTS`
@@ -772,10 +772,10 @@ command on the container; pointers are typed by a relocation-free scan.
 
 ### Flow analysis (raw images and objects)
 
-`kirin-kuna/src/decode.rs::descend` decodes by recursive descent over one
+`kirin-analysis/src/decode.rs::descend` decodes by recursive descent over one
 windowed linear pass per job, resuming (16 calls / 2 s / 4 KiB windows per job)
 where reachable code was not decoded. Bytes reachable code reads are data. Shared
-across architectures; ARM specifics live in `kirin-kuna/src/isa.rs`.
+across architectures; ARM specifics live in `kirin-analysis/src/isa.rs`.
 
 - Objects keep symbol extents: unreachable bytes inside them stay linearly
   decoded only as filler runs (nop/int3/udf) ending at code or the extent end.
@@ -801,7 +801,7 @@ across architectures; ARM specifics live in `kirin-kuna/src/isa.rs`.
   stored in `Function::noreturn`; calls to such functions do not fall through.
   Flow never falls into a direct-call target.
 - Computed targets come from a symbolic p-code propagator
-  (`kirin-kuna/src/constprop.rs`, over `raw-pcode` ops, reset at gaps and
+  (`kirin-analysis/src/constprop.rs`, over `raw-pcode` ops, reset at gaps and
   transfers): constant `CALLIND`/`BRANCHIND` targets become calls/jumps
   (RISC-V `auipc`+`jalr`), a branch while a register holds the return address
   is a call (`LinkedJump`), and a jump bounded by remembered compare branches
@@ -819,7 +819,7 @@ across architectures; ARM specifics live in `kirin-kuna/src/isa.rs`.
   byte in `.rodata` and then a pointer in `.data.rel.ro`, and the span
   between them (all of `.text`) once made every function of a job data
   (ldconfig: 36 failed jobs, 28 s; now none, 3.6 s).
-- Cold fragments (all linked ELFs, `kirin-kuna/src/unwind.rs`): GCC moves
+- Cold fragments (all linked ELFs, `kirin-analysis/src/unwind.rs`): GCC moves
   rarely run paths into `f.cold`, its own `.eh_frame` entry, and the hot
   code jumps into it at several points; Kuna starts an unnamed function at
   each. Kirin reads the unwind table and joins those to the function at the
@@ -998,8 +998,8 @@ small (peak 1.46 GB against 1.39). What remains is mostly Kirin's
 per-batch whole-program work (clone, listing rows, minimap), during which
 no engine runs.
 
-Relevant files: `kirin-domain/src/raw_image.rs`, `kirin-kuna/src/raw_image.rs`,
-`kirin-application/src/open.rs`, `knowledge.rs`, `recent.rs`, and
+Relevant files: `kirin-model/src/raw_image.rs`,
+`kirin-analysis/src/raw_image.rs`, `kirin-application/src/open.rs`, `knowledge.rs`, `recent.rs`, and
 `kirin/src/raw_import_ui.rs` (all under `packages/`). Tests cover nine processor
 presets, rebasing identity isolation, source changes, background decoding,
 undecodable input, SQLite cache-loss recovery, and preserved memory edits.
@@ -1016,7 +1016,7 @@ ARM and Thumb stay distinguishable.
   to clear the selection or go back).
 - Command shortcuts have one table, `kirin_application::keybindings::DEFAULTS`
   (command, key in GPUI syntax, scope). User overrides live in
-  `keybindings.json` beside `preferences.json`; `desktop/keybindings.rs`
+  `keybindings.json` beside `preferences.json`; `kirin/src/keybindings.rs`
   rebuilds only command bindings in GPUI's keymap, and menus, the palette, the
   welcome screen and Help → Keyboard shortcuts (the editor, `shortcuts_ui.rs`)
   read the effective table. Never hard-code a shortcut string or bind a command
@@ -1026,7 +1026,7 @@ ARM and Thumb stay distinguishable.
   Keys say `secondary` for the platform's command key (Cmd on macOS, Ctrl
   elsewhere; `keybindings::display` spells it ⌘ there); only Ctrl+Tab and
   Ctrl+PgUp/PgDn stay Ctrl everywhere. Fixed panel keys use it too, bound
-  with `desktop/keybindings::fixed` (`KeyBinding::new` cannot read it), and
+  with `fixed` in `kirin/src/keybindings.rs` (`KeyBinding::new` cannot read it), and
   click-to-follow and wheel zoom check `command_only`/`command_held`.
   Tooltips naming such a key use `COMMAND_KEY`.
 - Every command has its own action type (`command_actions.rs`, one table:
@@ -1311,11 +1311,11 @@ ARM and Thumb stay distinguishable.
   function, data, string or label. Code lists functions and the labels in
   executable memory (the loader's and the user's names on addresses that
   start no function or data item), in address order; labels elsewhere are
-  listed under Data. Icons must be registered in `desktop/assets.rs`
+  listed under Data. Icons must be registered in `kirin/src/assets.rs`
   (`icon_assets!`), or they draw nothing. Imports and exports have no icon of their own,
   at the user's request, so linked functions and data stay distinct (a
   stub is a function, a slot data). Imports and exports
-  are loader facts (`Program::linkage`, read in `kirin-kuna/src/linkage.rs`:
+  are loader facts (`Program::linkage`, read in `kirin-analysis/src/linkage.rs`:
   ELF undefined dynamic symbols with `verneed` libraries and relocation
   slots; PE import and delay-load descriptors with IAT slots; Mach-O
   names with their `__got`/`__la_symbol_ptr` slots and `__stubs` entries

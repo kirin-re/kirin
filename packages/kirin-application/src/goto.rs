@@ -1,6 +1,6 @@
 //! Exact navigation expressions; all addresses and offsets are hexadecimal.
 use crate::knowledge::{Knowledge, Property};
-use kirin_domain::program::Program;
+use kirin_model::program::Program;
 use std::collections::BTreeSet;
 
 fn symbol(
@@ -109,7 +109,7 @@ mod tests {
     use super::*;
     #[test]
     fn resolves_exact_symbols_hex_offsets_relative_addresses_and_rejects_ambiguity() {
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         assert_eq!(resolve(&program, None, 0x1000, "helper"), Ok(0x1040));
         assert_eq!(resolve(&program, None, 0x1000, " main + 12 "), Ok(0x1012));
         assert_eq!(resolve(&program, None, 0x1000, "+40"), Ok(0x1040));

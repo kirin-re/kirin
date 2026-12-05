@@ -1,12 +1,12 @@
 //! Maps decompiler tokens to clickable native addresses using syntax and analysis evidence.
 use crate::{knowledge::Knowledge, symbols};
-use kirin_domain::{
+use kirin_model::{
     decompiler::DecompilerOutput,
     program::{Program, ReferenceKind},
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-pub use kirin_domain::decompiler::identifiers::{Reference, Target};
+pub use kirin_model::decompiler::identifiers::{Reference, Target};
 
 pub fn resolve(
     result: &DecompilerOutput,
@@ -43,7 +43,7 @@ pub fn resolve(
         let Some(printed) = result.code.get(token.range.clone()) else {
             continue;
         };
-        if kirin_domain::types::identifier(printed)
+        if kirin_model::types::identifier(printed)
             && program
                 .regions
                 .iter()
@@ -232,7 +232,7 @@ pub fn resolve(
                         .iter()
                         .any(|region| region.contains(*address))
                         && (symbols::name(program, None, *address).is_some_and(|name| {
-                            kirin_kuna::identifier::reference_matches(
+                            kirin_analysis::identifier::reference_matches(
                                 &result.language,
                                 name,
                                 &result.name,
@@ -293,7 +293,7 @@ pub(super) fn generated_address(name: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kirin_domain::{
+    use kirin_model::{
         decompiler::{LineMapping, Variable},
         program::MemoryReference,
     };
@@ -322,7 +322,7 @@ mod tests {
 
     #[test]
     fn native_references_require_matching_syntax_names_and_unambiguous_evidence() {
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         program
             .instructions
             .iter_mut()
@@ -409,7 +409,7 @@ mod tests {
 
     #[test]
     fn rust_and_go_globals_use_native_memory_evidence_and_ignore_members() {
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         program
             .instructions
             .iter_mut()
@@ -453,8 +453,8 @@ mod tests {
 
     #[test]
     fn tail_calls_link_by_the_engine_callee() {
-        use kirin_domain::decompiler::{Token, TokenKind};
-        let mut program = kirin_domain::program::sample();
+        use kirin_model::decompiler::{Token, TokenKind};
+        let mut program = kirin_model::program::sample();
         program.functions[0].name = "memset".into();
         // A jump, not a call: no native call target on this line.
         let mut result = output(&program, "void f(void) {\n  memset(0,0,8);\n}");
@@ -490,7 +490,7 @@ mod tests {
 
     #[test]
     fn local_uses_go_to_the_resolved_declaration_and_stale_results_do_not_navigate() {
-        let program = kirin_domain::program::sample();
+        let program = kirin_model::program::sample();
         let mut result = output(
             &program,
             "long main(long a0) {\nlong v1 = a0;\nreturn v1;\n}",
@@ -537,7 +537,7 @@ mod tests {
 
     #[test]
     fn goto_labels_resolve_to_instructions_in_this_function_and_rename_together() {
-        let program = kirin_domain::program::sample();
+        let program = kirin_model::program::sample();
         let code = "long main(long a0) {\n  if (a0) goto label_1004;\n  goto label_1003;\nlabel_1004:\n  goto label_1040;\n  return a0;\n}";
         let result = output(&program, code);
         let labels: Vec<_> = resolve(&result, &program, None)

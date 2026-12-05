@@ -12,7 +12,7 @@ use kirin_application::{
     context::ProgramContext,
     knowledge::{Knowledge, Property},
 };
-use kirin_domain::program::Program;
+use kirin_model::program::Program;
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 /// An open project: its knowledge, where it is saved and whether it changed.
 /// A project holds one program or several (members of a static library, or
@@ -31,7 +31,7 @@ pub struct State {
     pub names: BTreeMap<String, String>,
     /// How each analyzed program was analyzed, by image; a program it
     /// lacks is only loaded.
-    pub analyses: BTreeMap<String, kirin_domain::analysis::AnalysisOptions>,
+    pub analyses: BTreeMap<String, kirin_model::analysis::AnalysisOptions>,
     /// Programs labelled by hand, which do not ask to be analyzed.
     pub manual: std::collections::BTreeSet<String>,
     pub document: Option<Arc<Knowledge>>,

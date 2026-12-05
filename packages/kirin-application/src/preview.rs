@@ -4,7 +4,7 @@
 use crate::assembly::{self, Kind};
 use crate::knowledge::Knowledge;
 use crate::references::Index;
-use kirin_domain::program::{Listing, Program, Row};
+use kirin_model::program::{Listing, Program, Row};
 
 /// A preview's heading and lines.
 #[derive(Clone, Debug)]
@@ -263,7 +263,7 @@ mod tests {
 
     #[test]
     fn target_previews_stay_inside_the_function_and_name_it() {
-        let program = kirin_domain::program::sample();
+        let program = kirin_model::program::sample();
         let listing = program.listing().unwrap();
         let helper = program
             .functions
@@ -306,7 +306,7 @@ mod tests {
 
     #[test]
     fn reference_previews_list_sources_and_count_the_rest() {
-        let program = kirin_domain::program::sample();
+        let program = kirin_model::program::sample();
         let index = Index::new(&program);
         let listing = program.listing().unwrap();
         let helper = program

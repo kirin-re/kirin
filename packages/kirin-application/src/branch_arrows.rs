@@ -1,7 +1,7 @@
 //! Branch arrows for the linear listing, collected on the snapshot worker.
 mod index;
 pub use index::Index;
-use kirin_domain::program::{Function, Program, ReferenceKind};
+use kirin_model::program::{Function, Program, ReferenceKind};
 use std::collections::{BTreeMap, HashSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

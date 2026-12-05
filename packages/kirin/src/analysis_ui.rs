@@ -20,7 +20,7 @@ use gpui_kit::{
 };
 use kirin_application::open::OpenRequest;
 use kirin_application::types::debug::{self, Available, DebugFile};
-use kirin_domain::{
+use kirin_model::{
     analysis::{AnalysisOptions, Lanes, SignatureKind},
     program::Program,
 };

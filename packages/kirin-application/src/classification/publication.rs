@@ -5,7 +5,7 @@ use crate::{
     memory_layout::Layout,
     program_view::ProgramView,
 };
-use kirin_domain::{program::Program, types::TypeTable};
+use kirin_model::{program::Program, types::TypeTable};
 use std::{collections::BTreeMap, path::Path, sync::Arc};
 
 #[derive(PartialEq)]

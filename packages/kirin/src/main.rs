@@ -146,7 +146,7 @@ struct Banner {
     title: Option<String>,
     message: String,
     /// Import that can be retried from the banner.
-    retry: Option<(PathBuf, Option<kirin_domain::raw_image::RawImage>)>,
+    retry: Option<(PathBuf, Option<kirin_model::raw_image::RawImage>)>,
 }
 
 struct Workspace {
@@ -430,7 +430,7 @@ impl Workspace {
     fn open_with_raw(
         &mut self,
         path: PathBuf,
-        raw: Option<kirin_domain::raw_image::RawImage>,
+        raw: Option<kirin_model::raw_image::RawImage>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -1109,9 +1109,9 @@ fn main() {
 
 /// A raw import's interpretation, before its path so long paths truncate
 /// first: "Generic ARM/Thumb v7 little endian · Thumb at 0x8000000, /path".
-fn raw_label(raw: &kirin_domain::raw_image::RawImage, source: &std::path::Path) -> String {
-    let processor = kirin_domain::raw_image::target_index(&raw.target)
-        .map(|i| kirin_domain::raw_image::TARGETS[i].0)
+fn raw_label(raw: &kirin_model::raw_image::RawImage, source: &std::path::Path) -> String {
+    let processor = kirin_model::raw_image::target_index(&raw.target)
+        .map(|i| kirin_model::raw_image::TARGETS[i].0)
         .map_or(raw.target.as_str(), |label| {
             label.split_once(" — ").map_or(label, |(name, _)| name)
         });

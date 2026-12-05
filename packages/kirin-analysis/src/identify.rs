@@ -7,7 +7,7 @@
 //! decoding finds later are matched too, and the server is the one
 //! decompiles use, so it is loaded once.
 use crate::{Cancellation, Kuna, Result};
-use kirin_domain::{
+use kirin_model::{
     analysis::{LibraryMatch, SignatureKind},
     program::Program,
     types::EngineTypes,
@@ -130,8 +130,8 @@ impl Kuna {
                 .push(start);
         }
         let lanes = match options.lanes {
-            kirin_domain::analysis::Lanes::Automatic => None,
-            kirin_domain::analysis::Lanes::Fixed(count) => Some(count.max(1)),
+            kirin_model::analysis::Lanes::Automatic => None,
+            kirin_model::analysis::Lanes::Fixed(count) => Some(count.max(1)),
         };
         let mut found: BTreeMap<u64, LibraryMatch> = BTreeMap::new();
         let mut claimed: BTreeMap<String, BTreeSet<u64>> = BTreeMap::new();
@@ -231,7 +231,7 @@ pub fn apply(program: &mut Program, identified: &Identified) -> usize {
                 continue;
             }
             function.name = matched.name.clone();
-            function.name_source = kirin_domain::program::NameSource::Library;
+            function.name_source = kirin_model::program::NameSource::Library;
         }
         program.library_functions.insert(*start, matched.clone());
         applied += 1;
@@ -248,8 +248,8 @@ pub fn engine_name_source(
     labels: &std::collections::BTreeMap<u64, String>,
     start: u64,
     name: &str,
-) -> kirin_domain::program::NameSource {
-    use kirin_domain::program::NameSource;
+) -> kirin_model::program::NameSource {
+    use kirin_model::program::NameSource;
     if !is_placeholder(name) || labels.get(&start).is_some_and(|label| label == name) {
         NameSource::Symbol
     } else {

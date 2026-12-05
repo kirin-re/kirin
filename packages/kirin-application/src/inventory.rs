@@ -1,5 +1,5 @@
 //! Virtualizable sidebar inventory rows (functions, imports, exports, strings, labels).
-use kirin_domain::program::Program;
+use kirin_model::program::Program;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -90,7 +90,7 @@ pub fn rows_with_knowledge(
             .get(index)
             .filter(|data| data.address == address)
         {
-            Some(data) if matches!(data.kind, kirin_domain::data::DataType::String(_)) => {
+            Some(data) if matches!(data.kind, kirin_model::data::DataType::String(_)) => {
                 Symbol::String
             }
             _ => Symbol::Data,
@@ -308,7 +308,7 @@ pub fn rows_with_knowledge(
                 d.address,
                 Row {
                     symbol: Some(
-                        if matches!(d.kind, kirin_domain::data::DataType::String(_)) {
+                        if matches!(d.kind, kirin_model::data::DataType::String(_)) {
                             Symbol::String
                         } else {
                             Symbol::Data
@@ -417,7 +417,7 @@ mod tests {
     use super::*;
     #[test]
     fn labels_are_listed_with_code_or_data_where_they_are() {
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         let main = program.functions[0].start;
         let inner = program.instructions[1].address;
         let data = program.data[0].address;
@@ -451,7 +451,7 @@ mod tests {
     }
     #[test]
     fn selection_matches_overlapping_categories_and_groups_collapse_independently() {
-        let program = kirin_domain::program::sample();
+        let program = kirin_model::program::sample();
         let inventory = rows(&program, "");
         let at = |address| {
             inventory
@@ -501,8 +501,8 @@ mod tests {
     }
     #[test]
     fn imports_and_exports_read_demangled_and_filter_by_either_name() {
-        use kirin_domain::linkage::{Export, Import, Linkage, SymbolKind};
-        let mut program = kirin_domain::program::sample();
+        use kirin_model::linkage::{Export, Import, Linkage, SymbolKind};
+        let mut program = kirin_model::program::sample();
         let exported = program.functions[1].start;
         program.linkage = Linkage {
             imports: vec![Import {
@@ -544,8 +544,8 @@ mod tests {
 
     #[test]
     fn imports_and_exports_are_listed_and_marked_among_functions() {
-        use kirin_domain::linkage::{Export, Import, Linkage, SymbolKind};
-        let mut program = kirin_domain::program::sample();
+        use kirin_model::linkage::{Export, Import, Linkage, SymbolKind};
+        let mut program = kirin_model::program::sample();
         let stub = program.functions[0].clone();
         let exported = program.functions[1].start;
         program.linkage = Linkage {
@@ -600,7 +600,7 @@ mod tests {
     }
     #[test]
     fn filters_content_and_addresses_and_removes_empty_categories() {
-        let program = kirin_domain::program::sample();
+        let program = kirin_model::program::sample();
         let helper = rows(&program, "HELPER");
         assert_eq!(helper.len(), 2);
         assert_eq!(helper[1].address, Some(0x1040));

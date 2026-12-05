@@ -14,7 +14,7 @@ use gpui_kit::*;
 use kirin_application::context::ProgramContext;
 use kirin_application::navigation::{Navigation, Presentation};
 use kirin_application::program_view::ProgramView;
-use kirin_domain::program::Row;
+use kirin_model::program::Row;
 
 pub(super) const BYTE_PREVIEW_BYTES: u64 = 6;
 pub(super) const BYTE_PREVIEW_WIDTH: f32 = 140.;
@@ -256,7 +256,7 @@ impl ProgramPanel {
     }
     pub fn sample(cx: &mut Context<Self>) -> Self {
         Self::from_view(
-            ProgramView::new(kirin_domain::program::sample()).expect("valid fixture"),
+            ProgramView::new(kirin_model::program::sample()).expect("valid fixture"),
             vec![],
             cx,
         )
@@ -325,7 +325,7 @@ impl ProgramPanel {
                 }
             }
             Some("kirin.sample.v1") if std::env::args().any(|arg| arg == "--sample") => {
-                (kirin_domain::program::sample(), vec![], None)
+                (kirin_model::program::sample(), vec![], None)
             }
             _ => return Err("Import a binary to create a program view.".into()),
         };
@@ -917,7 +917,7 @@ impl ProgramPanel {
     /// A linked editor publishes the same semantic selection without changing focus/history.
     pub(crate) fn sync_selection(
         &mut self,
-        selection: kirin_domain::Selection,
+        selection: kirin_model::Selection,
         owner: u64,
         cx: &mut Context<Self>,
     ) {
@@ -1410,8 +1410,8 @@ impl Render for ProgramPanel {
                         && references.incoming(address).iter().any(|r| {
                             matches!(
                                 r.kind,
-                                kirin_domain::program::ReferenceKind::Branch
-                                    | kirin_domain::program::ReferenceKind::ConditionalBranch
+                                kirin_model::program::ReferenceKind::Branch
+                                    | kirin_model::program::ReferenceKind::ConditionalBranch
                             )
                         })
                         && program

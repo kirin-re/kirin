@@ -1,6 +1,6 @@
-//! Run with KIRIN_KUNA=/path/to/kuna cargo test -p kirin-kuna --test live -- --ignored.
+//! Run with KIRIN_KUNA=/path/to/kuna cargo test -p kirin-analysis --test live -- --ignored.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use kirin_kuna::{Cancellation, Error, Kuna};
+use kirin_analysis::{Cancellation, Error, Kuna};
 use std::{path::PathBuf, process::Command};
 struct Fixture(PathBuf);
 impl Drop for Fixture {
@@ -32,7 +32,7 @@ fn fixture() -> Fixture {
 #[test]
 #[ignore = "requires the pinned Kuna executable and an x86-64 C toolchain"]
 fn decompiler_annotations_round_trip_and_report_rejections() {
-    use kirin_domain::decompiler::Annotation;
+    use kirin_model::decompiler::Annotation;
     let fixture = fixture();
     let engine = Kuna::discover();
     let cancel = Cancellation::default();
@@ -144,7 +144,7 @@ fn real_binary_has_semantic_calls_cfg_strings_and_mapped_gaps() {
             .instructions
             .iter()
             .any(|instruction| instruction.target == Some(helper.start)
-                && instruction.reference_kind == kirin_domain::program::ReferenceKind::Call)
+                && instruction.reference_kind == kirin_model::program::ReferenceKind::Call)
     );
     assert!(
         program
@@ -153,7 +153,7 @@ fn real_binary_has_semantic_calls_cfg_strings_and_mapped_gaps() {
             .any(|instruction| instruction.address >= helper.start
                 && instruction.address < helper.end
                 && instruction.reference_kind
-                    == kirin_domain::program::ReferenceKind::ConditionalBranch)
+                    == kirin_model::program::ReferenceKind::ConditionalBranch)
     );
     let greeting = program
         .data
@@ -166,7 +166,7 @@ fn real_binary_has_semantic_calls_cfg_strings_and_mapped_gaps() {
             .iter()
             .flat_map(|instruction| &instruction.memory_references)
             .any(|reference| reference.address == greeting.address
-                && reference.kind == kirin_domain::program::ReferenceKind::Read)
+                && reference.kind == kirin_model::program::ReferenceKind::Read)
     );
     assert!(
         program
@@ -174,7 +174,7 @@ fn real_binary_has_semantic_calls_cfg_strings_and_mapped_gaps() {
             .iter()
             .flat_map(|instruction| &instruction.memory_references)
             .any(
-                |reference| reference.kind == kirin_domain::program::ReferenceKind::Write
+                |reference| reference.kind == kirin_model::program::ReferenceKind::Write
                     && program
                         .regions
                         .iter()
@@ -185,7 +185,7 @@ fn real_binary_has_semantic_calls_cfg_strings_and_mapped_gaps() {
         instruction.mnemonic.eq_ignore_ascii_case("lea")
             && instruction.memory_references.iter().any(|reference| {
                 reference.address == greeting.address
-                    && reference.kind == kirin_domain::program::ReferenceKind::Address
+                    && reference.kind == kirin_model::program::ReferenceKind::Address
             })
     }));
     assert_eq!(helper.blocks.len(), 3);
@@ -382,7 +382,7 @@ fn incremental_decode_reaches_beyond_startup_budget_and_preserves_existing_analy
 #[test]
 #[ignore = "requires the pinned Kuna executable"]
 fn raw_images_decode_decompile_and_keep_interpretations_separate() {
-    use kirin_domain::raw_image::{RawImage, TARGETS, target_index};
+    use kirin_model::raw_image::{RawImage, TARGETS, target_index};
     // The former presets, by catalog lookup rather than position.
     let presets = [
         ("x86:LE:64:default:gcc", None),
@@ -425,7 +425,7 @@ fn raw_images_decode_decompile_and_keep_interpretations_separate() {
             bytes.len() as u64,
         );
         raw.isa = presets[target].1.map(str::to_owned);
-        let at = |entry| kirin_domain::analysis::AnalysisOptions {
+        let at = |entry| kirin_model::analysis::AnalysisOptions {
             entry: Some(entry),
             ..Default::default()
         };
@@ -445,7 +445,8 @@ fn raw_images_decode_decompile_and_keep_interpretations_separate() {
             code.code
         );
         analysis.program.instructions.clear();
-        let session = kirin_kuna::DecodeSession::new(&input, &analysis.program, &cancel).unwrap();
+        let session =
+            kirin_analysis::DecodeSession::new(&input, &analysis.program, &cancel).unwrap();
         session
             .decode_function(&mut analysis.program, 0x4000, &cancel)
             .unwrap();
@@ -472,13 +473,13 @@ fn raw_images_decode_decompile_and_keep_interpretations_separate() {
 fn raw_import_keeps_bytes_when_entry_is_not_decodable() {
     let input = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(input.path(), [0x0f]).unwrap();
-    let raw = kirin_domain::raw_image::RawImage::whole_file(
+    let raw = kirin_model::raw_image::RawImage::whole_file(
         "x86:LE:64:default:gcc",
         &Kuna::image_identity(input.path()).unwrap(),
         0x4000,
         1,
     );
-    let options = kirin_domain::analysis::AnalysisOptions {
+    let options = kirin_model::analysis::AnalysisOptions {
         entry: Some(0x4000),
         ..Default::default()
     };
@@ -494,7 +495,7 @@ fn raw_import_keeps_bytes_when_entry_is_not_decodable() {
 #[test]
 #[ignore = "requires the pinned Kuna executable and an x86-64 C toolchain"]
 fn user_types_are_accepted_and_name_fields() {
-    use kirin_domain::{
+    use kirin_model::{
         data::{DataLayout, Scalar},
         decompiler::Annotation,
         types::*,
@@ -891,7 +892,7 @@ fn object_without_function_symbols_decodes_its_first_label() {
     assert!(program.relocatable);
     assert!(program.instructions.iter().any(|i| {
         i.memory_references.iter().any(|r| {
-            r.address == 0x400012 && r.kind == kirin_domain::program::ReferenceKind::Address
+            r.address == 0x400012 && r.kind == kirin_model::program::ReferenceKind::Address
         })
     }));
     let printf = program
@@ -904,7 +905,7 @@ fn object_without_function_symbols_decodes_its_first_label() {
     let call = program
         .instructions
         .iter()
-        .find(|i| i.reference_kind == kirin_domain::program::ReferenceKind::Call)
+        .find(|i| i.reference_kind == kirin_model::program::ReferenceKind::Call)
         .unwrap();
     assert_eq!(call.target, Some(printf));
 }

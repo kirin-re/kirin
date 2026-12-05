@@ -1,6 +1,6 @@
 //! Headless state and navigation logic for a program view.
 use crate::navigation::{Navigation, Presentation};
-use kirin_domain::{
+use kirin_model::{
     Selection,
     program::{Listing, Program, Row},
 };
@@ -430,11 +430,11 @@ mod tests {
     use super::*;
     #[test]
     fn expansion_restore_preserves_choices_and_drops_reclassified_items() {
-        use kirin_domain::{
+        use kirin_model::{
             data::{DataType, Scalar},
             program::{DefinedData, MemoryBlock},
         };
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         program.instructions.clear();
         program.functions.clear();
         program.data.clear();
@@ -494,7 +494,7 @@ mod tests {
     }
     #[test]
     fn disjoint_selection_roundtrips_and_rejects_invalid_ranges_atomically() {
-        let mut view = ProgramView::new(kirin_domain::program::sample()).unwrap();
+        let mut view = ProgramView::new(kirin_model::program::sample()).unwrap();
         let selection = Selection::from_ranges(
             view.program.location(0x1001),
             vec![0x1001..0x1004, 0x1045..0x1046],
@@ -514,7 +514,7 @@ mod tests {
     }
     #[test]
     fn block_selection_includes_the_last_instruction_and_preserves_history_and_camera() {
-        let mut view = ProgramView::new(kirin_domain::program::sample()).unwrap();
+        let mut view = ProgramView::new(kirin_model::program::sample()).unwrap();
         view.navigate(0x1040).unwrap();
         view.navigate(0x1000).unwrap();
         view.navigation.current.presentation = Presentation::Graph;
@@ -561,7 +561,7 @@ mod tests {
 
     #[test]
     fn range_selection_is_half_open_and_rejects_unmapped_spans() {
-        let mut view = ProgramView::new(kirin_domain::program::sample()).unwrap();
+        let mut view = ProgramView::new(kirin_model::program::sample()).unwrap();
         view.select_range(0x1000..0x1013).unwrap();
         assert!(view.selection_contains(0x1000));
         assert!(view.selection_contains(0x1012));
@@ -576,8 +576,8 @@ mod tests {
     }
     #[test]
     fn follows_memory_references_and_rejects_ambiguous_destinations() {
-        use kirin_domain::program::{MemoryReference, ReferenceKind};
-        let mut program = kirin_domain::program::sample();
+        use kirin_model::program::{MemoryReference, ReferenceKind};
+        let mut program = kirin_model::program::sample();
         program.instructions[1].memory_references = vec![
             MemoryReference {
                 address: 0x2000,
@@ -617,7 +617,7 @@ mod tests {
     }
     #[test]
     fn structural_navigation_handles_function_interiors_data_and_unmapped_targets() {
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         // Destination ordering must come from addresses, not engine vector order.
         program.functions.reverse();
         for function in &mut program.functions {
@@ -641,7 +641,7 @@ mod tests {
         assert_eq!(view.destination(Jump::PreviousFunction), Ok(0x1040));
         assert!(view.destination(Jump::FunctionStart).is_err());
         assert!(view.destination(Jump::NextBlock).is_err());
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         program
             .instructions
             .iter_mut()
@@ -658,7 +658,7 @@ mod tests {
     }
     #[test]
     fn following_reference_and_data_navigation_preserve_history() {
-        let mut view = ProgramView::new(kirin_domain::program::sample()).unwrap();
+        let mut view = ProgramView::new(kirin_model::program::sample()).unwrap();
         view.select(0x1009).unwrap();
         view.set_presentation(Presentation::Graph).unwrap();
         let linear_top = view.navigation.current.viewport.linear_top;
@@ -675,7 +675,7 @@ mod tests {
     }
     #[test]
     fn missing_control_flow_falls_back_to_linear_without_losing_the_destination() {
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         program
             .functions
             .iter_mut()
@@ -696,7 +696,7 @@ mod tests {
     }
     #[test]
     fn keyboard_selection_skips_headings_and_does_not_create_history() {
-        let mut view = ProgramView::new(kirin_domain::program::sample()).unwrap();
+        let mut view = ProgramView::new(kirin_model::program::sample()).unwrap();
         assert!(view.step(true).is_some());
         assert_eq!(view.selected_address(), 0x1001);
         assert!(view.step(false).is_some());
@@ -707,7 +707,7 @@ mod tests {
     }
     #[test]
     fn removed_mapping_reselects_surviving_memory_and_prunes_history() {
-        let baseline = kirin_domain::program::sample();
+        let baseline = kirin_model::program::sample();
         let mut old = ProgramView::new(baseline.clone()).unwrap();
         old.navigate(0x2000).unwrap();
         old.navigate(0x1040).unwrap();

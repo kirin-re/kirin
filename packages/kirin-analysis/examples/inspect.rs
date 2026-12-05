@@ -1,8 +1,8 @@
 fn main() {
     let path = std::env::args_os().nth(1).expect("binary path required");
-    match kirin_kuna::Kuna::discover().analyze(
+    match kirin_analysis::Kuna::discover().analyze(
         std::path::Path::new(&path),
-        &kirin_kuna::Cancellation::default(),
+        &kirin_analysis::Cancellation::default(),
     ) {
         Ok(analysis) => println!(
             "{}: {} regions, {} functions, {} instructions, {} graphs; {:?}",

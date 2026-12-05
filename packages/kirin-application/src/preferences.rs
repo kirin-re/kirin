@@ -17,7 +17,7 @@ pub struct Preferences {
     pub analysis_memory: AnalysisMemory,
     /// The analysis options a new import starts from (signature files
     /// chosen for one program are not remembered).
-    pub analysis: kirin_domain::analysis::AnalysisOptions,
+    pub analysis: kirin_model::analysis::AnalysisOptions,
 }
 /// A bundled face, the platform default, or an installed font family.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,10 +64,10 @@ pub enum BackgroundEngines {
     Fixed(usize),
 }
 impl BackgroundEngines {
-    pub fn count(self) -> kirin_kuna::EngineCount {
+    pub fn count(self) -> kirin_analysis::EngineCount {
         match self {
-            Self::Automatic => kirin_kuna::EngineCount::Automatic,
-            Self::Fixed(count) => kirin_kuna::EngineCount::Fixed(count.max(1)),
+            Self::Automatic => kirin_analysis::EngineCount::Automatic,
+            Self::Fixed(count) => kirin_analysis::EngineCount::Fixed(count.max(1)),
         }
     }
 }
@@ -82,13 +82,13 @@ pub enum EngineMemory {
     Unlimited,
 }
 impl EngineMemory {
-    pub fn policy(self) -> kirin_kuna::MemoryPolicy {
+    pub fn policy(self) -> kirin_analysis::MemoryPolicy {
         match self {
-            Self::Automatic => kirin_kuna::MemoryPolicy::Automatic,
+            Self::Automatic => kirin_analysis::MemoryPolicy::Automatic,
             Self::Limit(gib) => {
-                kirin_kuna::MemoryPolicy::Limit((gib.max(0.25) * (1u64 << 30) as f64) as u64)
+                kirin_analysis::MemoryPolicy::Limit((gib.max(0.25) * (1u64 << 30) as f64) as u64)
             }
-            Self::Unlimited => kirin_kuna::MemoryPolicy::Unlimited,
+            Self::Unlimited => kirin_analysis::MemoryPolicy::Unlimited,
         }
     }
 }
@@ -111,20 +111,20 @@ impl Default for Preferences {
 }
 /// The cap the automatic engine memory policy would choose now, in bytes.
 pub fn automatic_memory_limit() -> Option<u64> {
-    kirin_kuna::automatic_limit()
+    kirin_analysis::automatic_limit()
 }
 /// The most background engines automatic analysis uses.
 pub fn engine_ceiling() -> usize {
-    kirin_kuna::engine_ceiling()
+    kirin_analysis::engine_ceiling()
 }
 /// Push preferences that live outside the GUI, such as engine limits.
 pub fn apply(preferences: &Preferences) {
-    kirin_kuna::set_memory_policy(preferences.engine_memory.policy());
-    kirin_kuna::set_engine_count(preferences.background_engines.count());
+    kirin_analysis::set_memory_policy(preferences.engine_memory.policy());
+    kirin_analysis::set_engine_count(preferences.background_engines.count());
     crate::decode::background::set_allowance(preferences.analysis_memory.allowance());
 }
 pub fn path() -> PathBuf {
-    kirin_kuna::paths::config().join("preferences.json")
+    kirin_analysis::paths::config().join("preferences.json")
 }
 pub fn load() -> Result<Preferences, String> {
     match std::fs::read(path()) {
@@ -138,7 +138,7 @@ pub fn load() -> Result<Preferences, String> {
 /// Where signature files are kept: every analysis may match those in it
 /// and its subfolders, besides files chosen for one program.
 pub fn signature_folder() -> PathBuf {
-    kirin_kuna::paths::data().join("signatures")
+    kirin_analysis::paths::data().join("signatures")
 }
 
 /// The signature files in `folder` and its subfolders (four levels deep),
@@ -155,7 +155,7 @@ pub fn signature_files(folder: &std::path::Path) -> Vec<PathBuf> {
                 if depth < 4 {
                     walk(&path, depth + 1, found);
                 }
-            } else if kirin_domain::analysis::SignatureKind::of(&path).is_some() {
+            } else if kirin_model::analysis::SignatureKind::of(&path).is_some() {
                 found.push(path);
             }
         }

@@ -1,6 +1,6 @@
 //! A raw image's interpretation as a program: its regions, backing and identity.
 use crate::{Error, Result};
-use kirin_domain::{
+use kirin_model::{
     bytes::Bytes,
     program::{MemoryBlock, Program, Region},
     raw_image::{RawImage, RawRegion},
@@ -10,7 +10,7 @@ use std::{collections::BTreeMap, path::Path};
 
 pub(crate) fn inspect(
     path: &Path,
-    bytes: &kirin_domain::bytes::Bytes,
+    bytes: &kirin_model::bytes::Bytes,
     source_identity: &str,
     raw: &RawImage,
 ) -> Result<(Program, u64)> {
@@ -58,7 +58,7 @@ pub(crate) fn inspect(
         address_space: "ram".into(),
         architecture: architecture.into(),
         // Language identifiers are `processor:endian:bits:variant:compiler`.
-        layout: kirin_domain::data::DataLayout {
+        layout: kirin_model::data::DataLayout {
             pointer_bytes: match raw.address_bits() {
                 Some(bits) if bits > 32 => 8,
                 Some(bits) if bits <= 16 => 2,
@@ -106,7 +106,7 @@ pub(crate) fn add_entry(program: &mut Program, raw: &RawImage, entry: Option<u64
     if let Some(entry) = entry
         && let Some(end) = program.mapped_end(entry, true)
     {
-        program.functions.push(kirin_domain::program::Function {
+        program.functions.push(kirin_model::program::Function {
             name: "entry".into(),
             start: entry,
             end,

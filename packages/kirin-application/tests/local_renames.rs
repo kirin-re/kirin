@@ -1,10 +1,10 @@
 //! Regression coverage for engine alias collisions and variable identity after naming.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use kirin_analysis::{Cancellation, Kuna};
 use kirin_application::{
     decompile::{DecompileRequest, LocalRename, fields},
     knowledge::Knowledge,
 };
-use kirin_kuna::{Cancellation, Kuna};
 use kirin_project::{Assertion, AssertionKey, Change, Origin, Store, Transaction};
 use std::{path::PathBuf, process::Command};
 
@@ -120,7 +120,7 @@ fn argument_collisions_are_rejected_and_legacy_duplicates_can_be_repaired() {
     evidence.line_numbers.clear();
     evidence.addresses.sort_unstable();
     evidence.addresses.dedup();
-    Store::open(&legacy_path).unwrap().commit(0, Transaction { label: "Legacy duplicate argument".into(), changes: vec![Change { key: AssertionKey { location: baseline.function.clone(), property: "annotation.local-name.a0".into() }, before: None, after: Some(Assertion { origin: Origin::User, value: serde_json::json!({"version": 1, "engine": kirin_kuna::TESTED_VERSION, "selector": "a0", "name": "a1", "evidence": evidence}).to_string() }) }] }).unwrap();
+    Store::open(&legacy_path).unwrap().commit(0, Transaction { label: "Legacy duplicate argument".into(), changes: vec![Change { key: AssertionKey { location: baseline.function.clone(), property: "annotation.local-name.a0".into() }, before: None, after: Some(Assertion { origin: Origin::User, value: serde_json::json!({"version": 1, "engine": kirin_analysis::TESTED_VERSION, "selector": "a0", "name": "a1", "evidence": evidence}).to_string() }) }] }).unwrap();
     let legacy = Knowledge::load_at(&program, Some(&binary), legacy_path.clone()).unwrap();
     let output = request
         .run_with_knowledge(&binary, &program, function.start, Some(&legacy))

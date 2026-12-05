@@ -1,5 +1,5 @@
 //! Resolves editable call-site labels using output syntax and native direct-call targets.
-use kirin_domain::{
+use kirin_model::{
     decompiler::DecompilerOutput,
     program::{Program, ReferenceKind},
 };
@@ -90,7 +90,7 @@ pub(super) fn resolve(
             }
             let mut candidates = targets.get(&line)?.iter().copied().filter(|target| {
                 functions.get(target).is_some_and(|name| {
-                    kirin_kuna::identifier::reference_matches(
+                    kirin_analysis::identifier::reference_matches(
                         &result.language,
                         name,
                         &result.name,
@@ -111,7 +111,7 @@ pub(super) fn resolve(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kirin_domain::decompiler::LineMapping;
+    use kirin_model::decompiler::LineMapping;
 
     fn output(program: &Program, code: &str) -> DecompilerOutput {
         DecompilerOutput {
@@ -137,7 +137,7 @@ mod tests {
 
     #[test]
     fn calls_need_matching_native_targets_and_do_not_bind_local_function_pointers() {
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         let result = output(
             &program,
             "int main(void) {\n return helper(); /* helper */\n}",
@@ -164,7 +164,7 @@ mod tests {
 
     #[test]
     fn rust_and_go_calls_require_native_evidence_and_unshadowed_bindings() {
-        let program = kirin_domain::program::sample();
+        let program = kirin_model::program::sample();
         for (language, code, shadowed) in [
             (
                 "rust",
@@ -199,7 +199,7 @@ mod tests {
 
     #[test]
     fn qualified_calls_do_not_follow_local_receivers() {
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         program.functions[1].name = "pkg::helper".into();
         for (language, code, shadowed) in [
             (
@@ -231,7 +231,7 @@ mod tests {
         ] {
             let captured: serde_json::Value = serde_json::from_str(json).unwrap();
             let function = &captured["functions"][0];
-            let mut program = kirin_domain::program::sample();
+            let mut program = kirin_model::program::sample();
             let call = program
                 .instructions
                 .iter_mut()
@@ -296,7 +296,7 @@ mod tests {
 
     #[test]
     fn alias_collisions_and_unmapped_calls_remain_unresolved() {
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         let mut result = output(&program, "int main(void) {\n return shared();\n}");
         let mut other = program
             .instructions

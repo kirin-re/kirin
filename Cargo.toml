@@ -1,8 +1,8 @@
 [workspace]
 members = [
-    "packages/kirin-domain",
+    "packages/kirin-model",
     "packages/kirin-project",
-    "packages/kirin-kuna",
+    "packages/kirin-analysis",
     "packages/kirin-application",
     "packages/kirin",
 ]
@@ -16,9 +16,9 @@ edition = "2024"
 [workspace.dependencies]
 mimalloc = "0.1.52"
 dirs = "6"
-kirin-domain = { path = "packages/kirin-domain" }
+kirin-model = { path = "packages/kirin-model" }
 kirin-project = { path = "packages/kirin-project" }
-kirin-kuna = { path = "packages/kirin-kuna" }
+kirin-analysis = { path = "packages/kirin-analysis" }
 kirin-application = { path = "packages/kirin-application" }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"

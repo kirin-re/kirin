@@ -1,5 +1,5 @@
 //! Byte presentation shared by listings and raw-memory views.
-use kirin_domain::program::Program;
+use kirin_model::program::Program;
 
 pub struct ByteRow {
     pub hex: String,
@@ -46,11 +46,11 @@ pub fn row(program: &Program, address: u64, length: u64) -> ByteRow {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kirin_domain::program::MemoryBlock;
+    use kirin_model::program::MemoryBlock;
 
     #[test]
     fn boundary_and_page_moves_respect_relative_rows_partial_tails_and_selection() {
-        let region = kirin_domain::program::Region {
+        let region = kirin_model::program::Region {
             name: "unaligned".into(),
             start: 0x1003,
             length: 35,
@@ -78,7 +78,7 @@ mod tests {
     }
     #[test]
     fn utf8_copy_preserves_text_and_controls_without_replacement_characters() {
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         program.memory = vec![MemoryBlock {
             start: 0x1000,
             length: 8,
@@ -112,7 +112,7 @@ mod tests {
     }
     #[test]
     fn keyboard_ranges_clamp_to_region_and_preserve_the_anchor() {
-        let region = kirin_domain::program::Region {
+        let region = kirin_model::program::Region {
             name: "test".into(),
             start: 0x1000,
             length: 19,
@@ -127,7 +127,7 @@ mod tests {
         assert_eq!(selection.bounds(), (0x1000, 0x1009));
         selection.move_by(1, false, &region);
         assert_eq!(selection.bounds(), (0x1001, 0x1001));
-        let high = kirin_domain::program::Region {
+        let high = kirin_model::program::Region {
             start: u64::MAX - 3,
             length: 3,
             ..region
@@ -138,7 +138,7 @@ mod tests {
     }
     #[test]
     fn range_copy_is_exact_in_both_directions_and_rejects_unknown_contents() {
-        let program = kirin_domain::program::sample();
+        let program = kirin_model::program::sample();
         let mut selection = ByteSelection::new(0x100d);
         selection.select(0x1009, true);
         assert_eq!(selection.bounds(), (0x1009, 0x100d));
@@ -176,7 +176,7 @@ mod tests {
     }
     #[test]
     fn hex_and_ascii_preserve_spaces_zero_fill_unknowns_and_partial_rows() {
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         program.memory = vec![MemoryBlock {
             start: 0x1000,
             length: 5,
@@ -224,7 +224,7 @@ impl ByteSelection {
         }
         self.cursor = address;
     }
-    pub fn move_by(&mut self, delta: i64, extend: bool, region: &kirin_domain::program::Region) {
+    pub fn move_by(&mut self, delta: i64, extend: bool, region: &kirin_model::program::Region) {
         if let Some(end) = region.end().and_then(|end| end.checked_sub(1))
             && region.length > 0
         {
@@ -242,7 +242,7 @@ impl ByteSelection {
         columns: u64,
         visible_rows: u64,
         extend: bool,
-        region: &kirin_domain::program::Region,
+        region: &kirin_model::program::Region,
     ) {
         let Some(end) = region
             .end()

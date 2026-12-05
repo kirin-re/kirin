@@ -1,6 +1,6 @@
 //! Applies user-defined project labels as display overrides in decompiler output.
 use crate::knowledge::{Knowledge, Property};
-use kirin_domain::{decompiler::DecompilerOutput, program::Program};
+use kirin_model::{decompiler::DecompilerOutput, program::Program};
 use std::ops::Range;
 
 pub(super) fn apply(result: &mut DecompilerOutput, program: &Program, knowledge: &Knowledge) {
@@ -107,7 +107,7 @@ pub(super) fn rename_declaration(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kirin_domain::decompiler::{CommentSpan, LineMapping};
+    use kirin_model::decompiler::{CommentSpan, LineMapping};
 
     #[test]
     fn invalid_identifier_messages_match_for_labels_and_drafts() {
@@ -131,7 +131,7 @@ mod tests {
             types: Vec::new(),
             body: Vec::new(),
             identifiers: Default::default(),
-            function: kirin_domain::program::sample().location(0x1000),
+            function: kirin_model::program::sample().location(0x1000),
             revision: 0,
             name: "helper".into(),
             language: "c".into(),

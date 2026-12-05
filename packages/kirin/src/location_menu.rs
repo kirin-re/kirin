@@ -19,7 +19,7 @@ pub fn build(
     mut menu: PopupMenu,
     cx: &mut App,
 ) -> PopupMenu {
-    context.selection = kirin_domain::Selection::Object(context.program.location(address));
+    context.selection = kirin_model::Selection::Object(context.program.location(address));
     let source = crate::panel_hub::hub(cx)
         .read(cx)
         .views

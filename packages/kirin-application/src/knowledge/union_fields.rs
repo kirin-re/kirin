@@ -1,9 +1,9 @@
 //! Union fields forced where a function reads a union (Ghidra's "Force
 //! Union Field"). Each is the engine's data-flow anchor of the op and slot
-//! that read the union (`kirin_domain::decompiler::UnionField`), kept per
+//! that read the union (`kirin_model::decompiler::UnionField`), kept per
 //! function and sent with every annotated decompile of it.
 use super::*;
-use kirin_domain::decompiler::{UnionEdge, UnionField};
+use kirin_model::decompiler::{UnionEdge, UnionField};
 use serde::{Deserialize, Serialize};
 
 const PREFIX: &str = "annotation.union-field.";
@@ -62,7 +62,7 @@ impl Knowledge {
             .map(|field| {
                 let record = Record {
                     version: 1,
-                    engine: kirin_kuna::TESTED_VERSION.into(),
+                    engine: kirin_analysis::TESTED_VERSION.into(),
                     field,
                 };
                 serde_json::to_string(&record).map(|value| Assertion {

@@ -4,7 +4,7 @@
 use super::ProgramPanel;
 use gpui_kit::{component::ActiveTheme, prelude::FluentBuilder, *};
 use kirin_application::branch_arrows::{self, Arrow, Segment};
-use kirin_domain::program::{Listing, Row};
+use kirin_model::program::{Listing, Row};
 use std::{ops::Range, rc::Rc};
 
 pub(super) const LANES: usize = 6;

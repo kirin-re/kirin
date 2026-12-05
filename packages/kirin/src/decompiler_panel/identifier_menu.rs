@@ -66,7 +66,7 @@ pub(super) struct DisplayConstant {
     offset: usize,
     generation: u64,
     /// `None` prints the constant as the decompiler chooses.
-    display: Option<kirin_domain::decompiler::DisplayAs>,
+    display: Option<kirin_model::decompiler::DisplayAs>,
 }
 
 impl DecompilerPanel {
@@ -74,7 +74,7 @@ impl DecompilerPanel {
     pub(super) fn local_at(
         &self,
         offset: usize,
-    ) -> Option<(kirin_domain::decompiler::Variable, String)> {
+    ) -> Option<(kirin_model::decompiler::Variable, String)> {
         if !self.editable() || self.saving || self.edit_state.is_some() || self.state.source_closed
         {
             return None;
@@ -93,7 +93,7 @@ impl DecompilerPanel {
     /// The split of the value the variable token at `offset` prints, and
     /// the instruction it stands for, when its variable merged values that
     /// can stand apart.
-    fn split_at(&self, offset: usize) -> Option<(kirin_domain::decompiler::Split, u64)> {
+    fn split_at(&self, offset: usize) -> Option<(kirin_model::decompiler::Split, u64)> {
         if !self.can_edit_signature() || self.baseline.is_none() {
             return None;
         }
@@ -113,8 +113,8 @@ impl DecompilerPanel {
         offset: usize,
         cx: &App,
     ) -> Option<(
-        kirin_domain::decompiler::UnionEdge,
-        Option<kirin_domain::decompiler::UnionField>,
+        kirin_model::decompiler::UnionEdge,
+        Option<kirin_model::decompiler::UnionField>,
     )> {
         if !self.can_edit_signature() || self.baseline.is_none() {
             return None;
@@ -205,8 +205,8 @@ impl DecompilerPanel {
         offset: usize,
         cx: &App,
     ) -> Option<(
-        kirin_domain::decompiler::Constant,
-        Option<kirin_domain::decompiler::DisplayAs>,
+        kirin_model::decompiler::Constant,
+        Option<kirin_model::decompiler::DisplayAs>,
     )> {
         if !self.can_edit_signature() || self.baseline.is_none() {
             return None;
@@ -230,11 +230,11 @@ impl DecompilerPanel {
     fn display_menu(
         &self,
         offset: usize,
-        constant: kirin_domain::decompiler::Constant,
-        current: Option<kirin_domain::decompiler::DisplayAs>,
+        constant: kirin_model::decompiler::Constant,
+        current: Option<kirin_model::decompiler::DisplayAs>,
         cx: &App,
     ) -> NativeMenu {
-        use kirin_domain::decompiler::DisplayAs;
+        use kirin_model::decompiler::DisplayAs;
         let action = |display| {
             Box::new(DisplayConstant {
                 offset,
@@ -257,8 +257,8 @@ impl DecompilerPanel {
         let language = self
             .result
             .as_ref()
-            .and_then(|result| kirin_domain::decompiler::OutputLanguage::parse(&result.language))
-            .unwrap_or(kirin_domain::decompiler::OutputLanguage::C);
+            .and_then(|result| kirin_model::decompiler::OutputLanguage::parse(&result.language))
+            .unwrap_or(kirin_model::decompiler::OutputLanguage::C);
         let character = Some(DisplayAs::Character);
         menu = if constant.has_character(language) || current == character {
             menu.menu_with_check("Character", current == character, action(character))
@@ -560,7 +560,7 @@ impl DecompilerPanel {
     }
 
     /// The call whose expression holds the token at `offset`.
-    fn call_at(&self, offset: usize) -> Option<kirin_domain::decompiler::CallSite> {
+    fn call_at(&self, offset: usize) -> Option<kirin_model::decompiler::CallSite> {
         let result = self.result.as_ref()?;
         result
             .tokens

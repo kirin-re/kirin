@@ -1,5 +1,5 @@
 //! Downsampled listing overview for the scrollbar minimap.
-use kirin_domain::program::{Listing, ListingKind};
+use kirin_model::program::{Listing, ListingKind};
 #[derive(Clone, Copy, Default)]
 pub struct Bin {
     pub functions: bool,
@@ -15,7 +15,7 @@ pub struct Overview {
     label_priority: Vec<usize>,
 }
 impl Overview {
-    pub fn new(listing: &Listing, regions: &[kirin_domain::program::Region]) -> Self {
+    pub fn new(listing: &Listing, regions: &[kirin_model::program::Region]) -> Self {
         let rows = listing.len();
         let count = rows.min(2048) as usize;
         let mut bins = vec![Bin::default(); count];
@@ -132,7 +132,7 @@ mod tests {
     use super::*;
     #[test]
     fn major_region_labels_win_over_adjacent_tiny_fragments() {
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         program.instructions.clear();
         program.functions.clear();
         program.data.clear();
@@ -151,7 +151,7 @@ mod tests {
     }
     #[test]
     fn overview_retains_tiny_functions_and_sparse_ranges_in_bounded_storage() {
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         program.regions.last_mut().unwrap().length = 1 << 40;
         let listing = program.listing().unwrap();
         let map = Overview::new(&listing, &program.regions);

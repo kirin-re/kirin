@@ -31,9 +31,9 @@ struct SearchKey {
 enum Destination {
     Command(String),
     /// A search result: valid only for the query that produced it.
-    Address(kirin_domain::Location),
+    Address(kirin_model::Location),
     /// A Go to expression, resolved while typing; it needs no search.
-    Jump(kirin_domain::Location),
+    Jump(kirin_model::Location),
 }
 fn navigation_jump(id: &str) -> Option<kirin_application::program_view::Jump> {
     use kirin_application::program_view::Jump;
@@ -599,8 +599,8 @@ impl Workspace {
                                 }
                                 "kirin.define-string" => {
                                     Some(kirin_application::knowledge::Classification::Data(
-                                        kirin_domain::data::DataType::String(
-                                            kirin_domain::data::Encoding::Ascii,
+                                        kirin_model::data::DataType::String(
+                                            kirin_model::data::Encoding::Ascii,
                                         ),
                                     ))
                                 }
@@ -628,10 +628,10 @@ impl Workspace {
             "kirin.import" => self.choose_file(window, cx),
             "kirin.open-project" => self.choose_project(window, cx),
             "kirin.export-flirt" => {
-                self.export_signatures(kirin_domain::analysis::SignatureKind::Flirt, window, cx)
+                self.export_signatures(kirin_model::analysis::SignatureKind::Flirt, window, cx)
             }
             "kirin.export-fid" => {
-                self.export_signatures(kirin_domain::analysis::SignatureKind::Fid, window, cx)
+                self.export_signatures(kirin_model::analysis::SignatureKind::Fid, window, cx)
             }
             "kirin.save" | "kirin.save-as" => {
                 if let Some(image) = self.project(cx) {
@@ -791,7 +791,7 @@ impl Workspace {
                         "kirin.edit-function-comment" => {
                             if let Some(function) = context.program.function_at(context.address()) {
                                 let mut function_context = context.clone();
-                                function_context.selection = kirin_domain::Selection::Object(
+                                function_context.selection = kirin_model::Selection::Object(
                                     context.program.location(function.start),
                                 );
                                 crate::knowledge_ui::open_editor(

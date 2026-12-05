@@ -1,7 +1,7 @@
 //! Local-variable rename edits anchored to resolved engine variable identities.
 use super::{fields, labels, symbols};
 use crate::knowledge::Knowledge;
-use kirin_domain::{decompiler::DecompilerOutput, program::Program};
+use kirin_model::{decompiler::DecompilerOutput, program::Program};
 
 pub(super) fn apply(
     result: &mut DecompilerOutput,
@@ -177,7 +177,7 @@ mod tests {
     use super::*;
     #[test]
     fn language_specific_selector_changes_keep_the_same_durable_variable_record() {
-        let program = kirin_domain::program::sample();
+        let program = kirin_model::program::sample();
         let baseline = DecompilerOutput {
             tokens: Vec::new(),
             rejected: Vec::new(),
@@ -187,7 +187,7 @@ mod tests {
             name: "main".into(),
             language: "c".into(),
             code: "long main(long a0) { return a0; }".into(),
-            variables: vec![kirin_domain::decompiler::Variable {
+            variables: vec![kirin_model::decompiler::Variable {
                 ty: None,
                 name: "param_1".into(),
                 kind: "arg".into(),
@@ -274,7 +274,7 @@ mod tests {
         ] {
             let response: serde_json::Value = serde_json::from_str(json).unwrap();
             let function = &response["functions"][0];
-            let program = kirin_domain::program::sample();
+            let program = kirin_model::program::sample();
             let baseline = DecompilerOutput {
                 tokens: Vec::new(),
                 rejected: Vec::new(),

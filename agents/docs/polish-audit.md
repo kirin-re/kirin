@@ -1104,7 +1104,7 @@ snapshot fields still need further memory accounting; this is not full paging or
 an incremental snapshot implementation.
 
 Reproducible synthetic benchmark:
-`cargo run --release -p kirin-domain --example listing_benchmark -- 500000`.
+`cargo run --release -p kirin-model --example listing_benchmark -- 500000`.
 It constructs 500,000 four-byte instructions, builds the listing, and samples
 2,048 interior-byte address lookups across the entire listing. Single sequential
 runs on the same machine; timings are not end-to-end UI frame measurements.
@@ -1153,7 +1153,7 @@ confirm Alt+Down selects 0x1009 while remaining in Graph presentation.
 ELF section resolution increases the number of named memory blocks, exposing a
 region × instruction loop in listing construction. The benchmark now accepts a
 second argument for region count:
-`cargo run --release -p kirin-domain --example listing_benchmark -- 500000 1000`.
+`cargo run --release -p kirin-model --example listing_benchmark -- 500000 1000`.
 
 | Implementation | Build ms | Peak RSS KiB | Retained RSS KiB |
 | --- | ---: | ---: | ---: |
@@ -1928,7 +1928,7 @@ section lists what landed. These findings came from fakeland checks against
   and pushed up by the next (`SubgroupSticky`). Collapsing from the pinned
   header scrolls the subgroup's header back to the top. Captures:
   `target/ui/explorer-nesting/single/`.
-- **Real imports and exports (2026-11-28).** `kirin_domain::linkage::Linkage`
+- **Real imports and exports (2026-11-28).** `kirin_model::linkage::Linkage`
   on `Program` (analysis version 2) holds imports (name, library, kind, the
   slot the loader fills) and exports (name, address, kind), read with
   `object`: ELF from dynamic symbols, symbol versioning and dynamic

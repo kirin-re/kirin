@@ -7,8 +7,8 @@
 //!
 //! `KIRIN_PARITY_INPUT=PATH` compares an extra binary too.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use kirin_analysis::{Cancellation, Kuna};
 use kirin_application::decompile::DecompileRequest;
-use kirin_kuna::{Cancellation, Kuna};
 use std::{
     path::{Path, PathBuf},
     process::Command,

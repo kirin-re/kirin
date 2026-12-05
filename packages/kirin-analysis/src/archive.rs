@@ -3,7 +3,7 @@
 //! engine selects it: its name, or `name#K` for the K-th of several
 //! members with one name.
 use crate::{Cancellation, Error, Kuna, Result};
-use kirin_domain::{bytes::Bytes, program::ArchiveMember};
+use kirin_model::{bytes::Bytes, program::ArchiveMember};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{ffi::OsStr, path::Path};

@@ -5,7 +5,7 @@
 use crate::{Workspace, alerts, panel_hub};
 use gpui_kit::*;
 use kirin_application::signature_export;
-use kirin_domain::analysis::SignatureKind;
+use kirin_model::analysis::SignatureKind;
 use std::{
     path::Path,
     sync::atomic::{AtomicU64, Ordering},

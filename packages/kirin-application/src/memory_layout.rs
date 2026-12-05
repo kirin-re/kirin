@@ -1,5 +1,5 @@
 //! User-edited memory region definitions and permissions.
-use kirin_domain::program::{MemoryBlock, MemoryOverlay, Program, Region};
+use kirin_model::program::{MemoryBlock, MemoryOverlay, Program, Region};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, ops::Range, path::Path};
 
@@ -240,8 +240,8 @@ impl Layout {
             .iter()
             .map(|overlay| (overlay.address_space.as_str(), overlay.memory.as_slice()))
             .collect();
-        let mut primary: Option<kirin_domain::bytes::Bytes> = None;
-        let mut others: BTreeMap<String, kirin_domain::bytes::Bytes> = BTreeMap::new();
+        let mut primary: Option<kirin_model::bytes::Bytes> = None;
+        let mut others: BTreeMap<String, kirin_model::bytes::Bytes> = BTreeMap::new();
         let mut sorted = self.blocks.clone();
         sorted.sort_by(|a, b| (&a.space, a.start).cmp(&(&b.space, b.start)));
         for block in sorted {
@@ -291,7 +291,7 @@ impl Layout {
                             None => {
                                 if primary.is_none() {
                                     primary = Some(
-                                        kirin_kuna::Kuna::verified_image_bytes(
+                                        kirin_analysis::Kuna::verified_image_bytes(
                                             source.ok_or(
                                                 "The original binary is required for this file mapping",
                                             )?,
@@ -305,9 +305,9 @@ impl Layout {
                             Some(id) => match others.get(id) {
                                 Some(bytes) => bytes.clone(),
                                 None => {
-                                    let bytes = kirin_kuna::source::by_identity(
+                                    let bytes = kirin_analysis::source::by_identity(
                                         id,
-                                        &kirin_kuna::Cancellation::default(),
+                                        &kirin_analysis::Cancellation::default(),
                                     )
                                     .map_err(|e| e.to_string())?
                                     .bytes;
@@ -498,7 +498,7 @@ mod tests {
         assert!(block.merge(&zero).is_err());
     }
     fn backed() -> Program {
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         program.memory.push(MemoryBlock {
             start: 0x1000,
             length: 0x80,
@@ -539,7 +539,7 @@ mod tests {
             std::iter::once(0x1000..0x1080).collect::<Vec<_>>()
         );
         assert!(
-            kirin_kuna::Kuna::discover()
+            kirin_analysis::Kuna::discover()
                 .decode_range(
                     Path::new("missing"),
                     &changed,

@@ -11,7 +11,7 @@ pub mod members;
 pub mod references;
 pub mod symbols;
 mod syntax;
-use kirin_domain::{decompiler::DecompilerOutput, program::Program};
+use kirin_model::{decompiler::DecompilerOutput, program::Program};
 use std::path::Path;
 
 /// A decompilation's prototype: the text before the body's opening brace,
@@ -117,7 +117,7 @@ pub struct DeclarationEdit<'a> {
 
 pub struct LocalRename<'a> {
     pub baseline: &'a DecompilerOutput,
-    pub variable: &'a kirin_domain::decompiler::Variable,
+    pub variable: &'a kirin_model::decompiler::Variable,
     pub selector: &'a str,
     pub name: &'a str,
 }
@@ -126,7 +126,7 @@ pub struct LocalRename<'a> {
 pub struct LocalSplit<'a> {
     /// The baseline the panel shows; its function is the one split.
     pub baseline: &'a DecompilerOutput,
-    pub split: kirin_domain::decompiler::Split,
+    pub split: kirin_model::decompiler::Split,
     /// The instruction of the token split, which the new variable holds.
     pub at: u64,
 }
@@ -136,8 +136,8 @@ pub struct LocalSplit<'a> {
 pub struct ConstantDisplayEdit<'a> {
     /// The baseline the panel shows; its function is the one edited.
     pub baseline: &'a DecompilerOutput,
-    pub constant: kirin_domain::decompiler::Constant,
-    pub display: Option<kirin_domain::decompiler::DisplayAs>,
+    pub constant: kirin_model::decompiler::Constant,
+    pub display: Option<kirin_model::decompiler::DisplayAs>,
 }
 
 /// A union field to force where code reads the union, or `None` to let the
@@ -145,13 +145,13 @@ pub struct ConstantDisplayEdit<'a> {
 pub struct UnionFieldEdit<'a> {
     /// The baseline the panel shows; its function is the one edited.
     pub baseline: &'a DecompilerOutput,
-    pub edge: &'a kirin_domain::decompiler::UnionEdge,
+    pub edge: &'a kirin_model::decompiler::UnionEdge,
     pub field: Option<usize>,
 }
 
 pub struct LocalCommentEdit<'a> {
     pub baseline: &'a DecompilerOutput,
-    pub variable: &'a kirin_domain::decompiler::Variable,
+    pub variable: &'a kirin_model::decompiler::Variable,
     pub selector: &'a str,
     pub text: &'a str,
 }
@@ -167,7 +167,7 @@ pub struct MemberRename<'a> {
     pub baseline: &'a DecompilerOutput,
     /// The result as shown, kept should the engine fail after the save.
     pub display: &'a DecompilerOutput,
-    pub owner: kirin_domain::types::TypeId,
+    pub owner: kirin_model::types::TypeId,
     pub index: usize,
     pub name: &'a str,
 }
@@ -202,7 +202,7 @@ pub fn inputs(program: &Program, function: u64) -> Option<Inputs> {
             image: program.image.clone(),
             address_space: program.address_space.clone(),
             function,
-            isa: kirin_kuna::isa::at(program, function),
+            isa: kirin_analysis::isa::at(program, function),
             exclusions: program.analysis_exclusions.clone(),
         })
 }
@@ -213,7 +213,7 @@ pub fn preview_inputs(program: &Program, run: &std::ops::Range<u64>) -> Inputs {
         image: program.image.clone(),
         address_space: program.address_space.clone(),
         function: run.start,
-        isa: kirin_kuna::isa::at(program, run.start),
+        isa: kirin_analysis::isa::at(program, run.start),
         exclusions: program.analysis_exclusions.clone(),
     }
 }
@@ -239,12 +239,12 @@ pub fn preview(
         .partition_point(|i| i.address <= address)
         .checked_sub(1)?;
     let end_of =
-        |i: &kirin_domain::program::Instruction| i.address.saturating_add(i.bytes.len() as u64);
+        |i: &kirin_model::program::Instruction| i.address.saturating_add(i.bytes.len() as u64);
     if address >= end_of(&instructions[index]) {
         return None;
     }
-    let contiguous = |before: &kirin_domain::program::Instruction,
-                      after: &kirin_domain::program::Instruction| {
+    let contiguous = |before: &kirin_model::program::Instruction,
+                      after: &kirin_model::program::Instruction| {
         end_of(before) == after.address && program.function_at(after.address).is_none()
     };
     let mut steps = 0;
@@ -283,13 +283,13 @@ pub fn rebase(result: &mut DecompilerOutput, revision: u64) {
 
 #[derive(Clone, Default)]
 pub struct DecompileRequest {
-    cancellation: kirin_kuna::Cancellation,
+    cancellation: kirin_analysis::Cancellation,
     /// Output language override (`None` lets Kuna pick based on the binary).
-    language: Option<kirin_domain::decompiler::OutputLanguage>,
+    language: Option<kirin_model::decompiler::OutputLanguage>,
 }
 impl DecompileRequest {
     /// The same request (sharing its cancellation) in `language`.
-    pub fn in_language(&self, language: Option<kirin_domain::decompiler::OutputLanguage>) -> Self {
+    pub fn in_language(&self, language: Option<kirin_model::decompiler::OutputLanguage>) -> Self {
         Self {
             cancellation: self.cancellation.clone(),
             language,
@@ -298,7 +298,7 @@ impl DecompileRequest {
     /// The same request in the language `result` was printed in, so an edit
     /// re-runs in the language the user is reading.
     pub fn like(&self, result: &DecompilerOutput) -> Self {
-        self.in_language(kirin_domain::decompiler::OutputLanguage::parse(
+        self.in_language(kirin_model::decompiler::OutputLanguage::parse(
             &result.language,
         ))
     }
@@ -530,7 +530,7 @@ impl DecompileRequest {
         knowledge: &crate::knowledge::Knowledge,
         edit: CommentEdit<'_>,
     ) -> Result<(crate::knowledge::Knowledge, Decompilation), String> {
-        use kirin_domain::decompiler::Annotation;
+        use kirin_model::decompiler::Annotation;
         if edit.baseline.function.image != program.image
             || edit.baseline.function.address_space != program.address_space
             || edit.baseline.revision != program.revision
@@ -619,8 +619,8 @@ impl DecompileRequest {
             .get(owner)
             .cloned()
             .ok_or("The type no longer exists")?;
-        let (kirin_domain::types::TypeKind::Struct { fields, .. }
-        | kirin_domain::types::TypeKind::Union { fields, .. }) = &mut def.kind
+        let (kirin_model::types::TypeKind::Struct { fields, .. }
+        | kirin_model::types::TypeKind::Union { fields, .. }) = &mut def.kind
         else {
             return Err("The type is no longer a structure".into());
         };
@@ -691,7 +691,7 @@ impl DecompileRequest {
         knowledge: &crate::knowledge::Knowledge,
         edit: UnionFieldEdit<'_>,
     ) -> Result<(crate::knowledge::Knowledge, Decompilation), String> {
-        use kirin_domain::decompiler::Annotation;
+        use kirin_model::decompiler::Annotation;
         let this = self.like(edit.baseline);
         let location = &edit.baseline.function;
         let function = location.virtual_address;
@@ -740,7 +740,7 @@ impl DecompileRequest {
         knowledge: &crate::knowledge::Knowledge,
         edit: ConstantDisplayEdit<'_>,
     ) -> Result<(crate::knowledge::Knowledge, Decompilation), String> {
-        use kirin_domain::decompiler::Annotation;
+        use kirin_model::decompiler::Annotation;
         let this = self.like(edit.baseline);
         let location = &edit.baseline.function;
         let function = location.virtual_address;
@@ -930,14 +930,14 @@ impl DecompileRequest {
         source: &Path,
         program: &Program,
         function: u64,
-        splits: &[kirin_domain::decompiler::Split],
+        splits: &[kirin_model::decompiler::Split],
     ) -> Result<DecompilerOutput, String> {
         // What the engine makes of the function with the debug info alone.
         let (mut annotations, notes) = debug_baseline(program, function);
         annotations.extend(
             splits
                 .iter()
-                .map(|split| kirin_domain::decompiler::Annotation::Split(*split)),
+                .map(|split| kirin_model::decompiler::Annotation::Split(*split)),
         );
         let types = if program.debug.from_kirin() {
             engine_types(program, &program.debug.types)
@@ -950,17 +950,17 @@ impl DecompileRequest {
         Ok(result)
     }
     /// Decompiles with `types` installed in the engine's program (every type
-    /// its decompiles may use: they are loaded once, see `kirin_kuna::server`)
+    /// its decompiles may use: they are loaded once, see `kirin_analysis::server`)
     /// and the function's `annotations`.
     pub fn run_with_annotations(
         &self,
         source: &Path,
         program: &Program,
         function: u64,
-        types: &kirin_domain::types::EngineTypes,
-        annotations: &[kirin_domain::decompiler::Annotation],
+        types: &kirin_model::types::EngineTypes,
+        annotations: &[kirin_model::decompiler::Annotation],
     ) -> Result<DecompilerOutput, String> {
-        let mut result = kirin_kuna::Kuna::discover()
+        let mut result = kirin_analysis::Kuna::discover()
             .decompile_in(
                 source,
                 program,
@@ -1011,7 +1011,7 @@ impl DecompileRequest {
     ) -> Result<Decompilation, String> {
         let mut program = program.clone();
         let index = program.functions.partition_point(|f| f.start < run.start);
-        let function = kirin_domain::program::Function {
+        let function = kirin_model::program::Function {
             name: crate::symbols::label(&program, knowledge, run.start)
                 .map_or_else(|| format!("sub_{:x}", run.start), str::to_owned),
             start: run.start,
@@ -1092,7 +1092,7 @@ impl DecompileRequest {
 /// Stops the resident decompilers of closed programs, freeing the memory
 /// their loaded programs hold.
 pub fn release(images: &[String]) {
-    kirin_kuna::server::stop_images(images);
+    kirin_analysis::server::stop_images(images);
 }
 
 /// Whether `address` is in bytes the user marked unclassified.
@@ -1193,9 +1193,9 @@ fn prepare_annotations(
     program: &Program,
     knowledge: &crate::knowledge::Knowledge,
     baseline: &DecompilerOutput,
-) -> Result<(Vec<kirin_domain::decompiler::Annotation>, Vec<String>), String> {
+) -> Result<(Vec<kirin_model::decompiler::Annotation>, Vec<String>), String> {
     use crate::knowledge::Property;
-    use kirin_domain::decompiler::Annotation;
+    use kirin_model::decompiler::Annotation;
     let resolved = knowledge.resolve_local_names(baseline)?;
     let mut annotations = Vec::new();
     let mut warnings: Vec<_> = resolved.unresolved.iter().map(|name| {
@@ -1265,8 +1265,8 @@ fn type_annotations(
     program: &Program,
     knowledge: &crate::knowledge::Knowledge,
     baseline: &DecompilerOutput,
-) -> (Vec<kirin_domain::decompiler::Annotation>, Vec<String>) {
-    use kirin_domain::{
+) -> (Vec<kirin_model::decompiler::Annotation>, Vec<String>) {
+    use kirin_model::{
         data::DataType,
         decompiler::{Annotation, identifiers::Target},
         types::Spelling,
@@ -1355,18 +1355,18 @@ fn type_annotations(
             // record or array over it, and reads no array of pointers.
             let resolved = types.resolve(&local.ty);
             let aggregate = match resolved {
-                kirin_domain::types::TypeExpr::Array(element, count) => {
+                kirin_model::types::TypeExpr::Array(element, count) => {
                     *count > 0
                         && !matches!(
                             types.resolve(element),
-                            kirin_domain::types::TypeExpr::Pointer(_)
+                            kirin_model::types::TypeExpr::Pointer(_)
                         )
                 }
-                kirin_domain::types::TypeExpr::Named(id) => matches!(
+                kirin_model::types::TypeExpr::Named(id) => matches!(
                     types.get(*id).map(|d| &d.kind),
                     Some(
-                        kirin_domain::types::TypeKind::Struct { .. }
-                            | kirin_domain::types::TypeKind::Union { .. }
+                        kirin_model::types::TypeKind::Struct { .. }
+                            | kirin_model::types::TypeKind::Union { .. }
                     )
                 ),
                 _ => false,
@@ -1374,7 +1374,7 @@ fn type_annotations(
             if !aggregate && types.size_of(&local.ty, program.layout).ok() != Some(variable.size) {
                 continue;
             }
-            if matches!(resolved, kirin_domain::types::TypeExpr::Array(..)) && !aggregate {
+            if matches!(resolved, kirin_model::types::TypeExpr::Array(..)) && !aggregate {
                 continue;
             }
             let declaration = types.declare(&local.ty, "", Spelling::Engine);
@@ -1392,9 +1392,9 @@ fn type_annotations(
     }
     let own_signature = signature.is_some();
     if let Some(signature) = signature {
-        let ty = kirin_domain::types::TypeExpr::Function(Box::new(signature));
+        let ty = kirin_model::types::TypeExpr::Function(Box::new(signature));
         roots.extend(crate::knowledge::signatures::named_types(&ty));
-        let name = if kirin_domain::types::identifier(&baseline.name) {
+        let name = if kirin_model::types::identifier(&baseline.name) {
             baseline.name.clone()
         } else {
             format!("fun_{:x}", baseline.function.virtual_address)
@@ -1403,7 +1403,7 @@ fn type_annotations(
             declaration: types.declare(&ty, &name, Spelling::Engine),
         });
     }
-    let typed: std::collections::BTreeMap<u64, (kirin_domain::types::TypeId, u32)> = program
+    let typed: std::collections::BTreeMap<u64, (kirin_model::types::TypeId, u32)> = program
         .data
         .iter()
         .filter_map(|data| match data.kind {
@@ -1443,7 +1443,7 @@ fn type_annotations(
         let Some(signature) = knowledge.signature(&program.location(address)) else {
             continue;
         };
-        let ty = kirin_domain::types::TypeExpr::Function(Box::new(signature));
+        let ty = kirin_model::types::TypeExpr::Function(Box::new(signature));
         let named = crate::knowledge::signatures::named_types(&ty);
         // A signature naming a type since deleted would make the engine
         // refuse every annotation of this function, not only this one.
@@ -1470,7 +1470,7 @@ fn type_annotations(
     // Call signatures: the prototype one call is read with. The name in the
     // declaration is not the engine's concern.
     for (address, signature) in knowledge.call_signatures(&program.location(function)) {
-        let ty = kirin_domain::types::TypeExpr::Function(Box::new(signature));
+        let ty = kirin_model::types::TypeExpr::Function(Box::new(signature));
         let named = crate::knowledge::signatures::named_types(&ty);
         if !types
             .closure(&named)
@@ -1504,7 +1504,7 @@ fn type_annotations(
             },
             |address| {
                 crate::symbols::user_name(program, Some(knowledge), address)
-                    .filter(|name| kirin_domain::types::identifier(name))
+                    .filter(|name| kirin_model::types::identifier(name))
                     .map(str::to_owned)
             },
         )
@@ -1535,16 +1535,16 @@ fn type_annotations(
             // itself.
             if !matches!(
                 encoding,
-                kirin_domain::data::Encoding::Ascii | kirin_domain::data::Encoding::Utf8
+                kirin_model::data::Encoding::Ascii | kirin_model::data::Encoding::Utf8
             ) {
                 return None;
             }
-            let element = kirin_domain::types::TypeExpr::Char;
+            let element = kirin_model::types::TypeExpr::Char;
             let count = u32::try_from(data.bytes.len()).ok()?;
             (count > 0).then(|| {
                 (
                     *address,
-                    kirin_domain::types::TypeExpr::Array(Box::new(element), count),
+                    kirin_model::types::TypeExpr::Array(Box::new(element), count),
                 )
             })
         })
@@ -1559,11 +1559,11 @@ fn type_annotations(
     let mut annotations: Vec<_> = annotations.into_iter().chain(debug.0).collect();
     for (address, (id, count)) in globals {
         let name = crate::symbols::name(program, Some(knowledge), address)
-            .filter(|name| kirin_domain::types::identifier(name))
+            .filter(|name| kirin_model::types::identifier(name))
             .map_or_else(|| format!("dat_{address:x}"), str::to_owned);
-        let ty = kirin_domain::types::TypeExpr::Named(id);
+        let ty = kirin_model::types::TypeExpr::Named(id);
         let ty = if count > 1 {
-            kirin_domain::types::TypeExpr::Array(Box::new(ty), count)
+            kirin_model::types::TypeExpr::Array(Box::new(ty), count)
         } else {
             ty
         };
@@ -1575,7 +1575,7 @@ fn type_annotations(
     }
     for (address, ty) in strings {
         let name = crate::symbols::name(program, Some(knowledge), address)
-            .filter(|name| kirin_domain::types::identifier(name))
+            .filter(|name| kirin_model::types::identifier(name))
             .map_or_else(|| format!("str_{address:x}"), str::to_owned);
         annotations.push(Annotation::GlobalType {
             address,
@@ -1595,7 +1595,7 @@ fn type_annotations(
 /// a C identifier, else one made from its address.
 fn callee_name(program: &Program, knowledge: &crate::knowledge::Knowledge, address: u64) -> String {
     crate::symbols::name(program, Some(knowledge), address)
-        .filter(|name| kirin_domain::types::identifier(name))
+        .filter(|name| kirin_model::types::identifier(name))
         .map_or_else(|| format!("fun_{address:x}"), str::to_owned)
 }
 
@@ -1606,7 +1606,7 @@ fn callee_name(program: &Program, knowledge: &crate::knowledge::Knowledge, addre
 fn debug_baseline(
     program: &Program,
     function: u64,
-) -> (Vec<kirin_domain::decompiler::Annotation>, Vec<String>) {
+) -> (Vec<kirin_model::decompiler::Annotation>, Vec<String>) {
     if !program.debug.from_kirin() {
         return (Vec::new(), Vec::new());
     }
@@ -1633,9 +1633,9 @@ fn debug_baseline(
 /// since the engine reads other languages' debug info itself.
 pub fn engine_types(
     program: &Program,
-    table: &kirin_domain::types::TypeTable,
-) -> kirin_domain::types::EngineTypes {
-    use kirin_domain::types::{EngineTypes, TypeTable};
+    table: &kirin_model::types::TypeTable,
+) -> kirin_model::types::EngineTypes {
+    use kirin_model::types::{EngineTypes, TypeTable};
     use std::sync::Mutex;
     // Every decompile asks for these, for a table that rarely changes; the
     // comparison costs far less than writing out every record.
@@ -1671,7 +1671,7 @@ pub fn engine_types(
 fn display_types(
     program: &Program,
     knowledge: &crate::knowledge::Knowledge,
-) -> (kirin_domain::types::EngineTypes, bool) {
+) -> (kirin_model::types::EngineTypes, bool) {
     let types = engine_types(program, &knowledge.types(program));
     let same = if program.debug.from_kirin() {
         engine_types(program, &program.debug.types) == types
@@ -1684,10 +1684,10 @@ fn display_types(
 /// The debug info's stack local that `variable` is: a non-parameter that is
 /// alone at its stack offset among the engine's locals and the debug info's.
 fn debug_local<'a>(
-    locals: &'a [kirin_domain::types::DebugLocal],
+    locals: &'a [kirin_model::types::DebugLocal],
     output: &DecompilerOutput,
-    variable: &kirin_domain::decompiler::Variable,
-) -> Option<&'a kirin_domain::types::DebugLocal> {
+    variable: &kirin_model::decompiler::Variable,
+) -> Option<&'a kirin_model::types::DebugLocal> {
     let offset = variable.stack_offset?;
     if variable.arg_index.is_some()
         || output
@@ -1712,8 +1712,8 @@ fn debug_local<'a>(
 /// reads no PDB, so it holds none of a PDB's.
 fn engine_has<'a>(
     program: &'a Program,
-    table: &'a kirin_domain::types::TypeTable,
-) -> impl Fn(kirin_domain::types::TypeId) -> bool + 'a {
+    table: &'a kirin_model::types::TypeTable,
+) -> impl Fn(kirin_model::types::TypeId) -> bool + 'a {
     move |id| {
         program.debug.from_kirin()
             && program.debug.files.is_empty()
@@ -1758,16 +1758,16 @@ fn referenced(program: &Program, function: u64) -> std::collections::BTreeSet<u6
 /// type `table` no longer holds (one the user deleted) is left out.
 fn debug_directives(
     program: &Program,
-    table: &kirin_domain::types::TypeTable,
+    table: &kirin_model::types::TypeTable,
     function: u64,
     used: &std::collections::BTreeSet<u64>,
     taken: impl Fn(u64) -> bool,
     label: impl Fn(u64) -> Option<String>,
 ) -> (
-    Vec<kirin_domain::decompiler::Annotation>,
-    Vec<kirin_domain::types::TypeId>,
+    Vec<kirin_model::decompiler::Annotation>,
+    Vec<kirin_model::types::TypeId>,
 ) {
-    use kirin_domain::{
+    use kirin_model::{
         decompiler::Annotation,
         types::{Spelling, TypeExpr},
     };
@@ -1800,7 +1800,7 @@ fn debug_directives(
             .function_at(address)
             .filter(|f| f.start == address)
             .map(|f| f.name.as_str())
-            .filter(|name| kirin_domain::types::identifier(name))
+            .filter(|name| kirin_model::types::identifier(name))
         else {
             continue;
         };
@@ -1852,8 +1852,7 @@ fn debug_directives(
         }
         let index = program.data.partition_point(|d| d.address < address);
         if let Some(data) = program.data.get(index).filter(|d| d.address == address)
-            && data.kind
-                == kirin_domain::data::DataType::Scalar(kirin_domain::data::Scalar::Pointer)
+            && data.kind == kirin_model::data::DataType::Scalar(kirin_model::data::Scalar::Pointer)
             && data.bytes.len() == layout.pointer_bytes as usize
             && data.bytes.len() <= 8
         {
@@ -1895,8 +1894,8 @@ pub fn selection_for_text(
     result: &DecompilerOutput,
     program: &Program,
     text: std::ops::Range<usize>,
-) -> Option<kirin_domain::Selection> {
-    use kirin_domain::Selection;
+) -> Option<kirin_model::Selection> {
+    use kirin_model::Selection;
     if result.function.image != program.image
         || result.function.address_space != program.address_space
         || result.revision != program.revision
@@ -1994,7 +1993,7 @@ pub fn function_for_address(
 #[cfg(test)]
 mod engine_error_tests {
     use super::*;
-    use kirin_domain::program::sample;
+    use kirin_model::program::sample;
     #[test]
     fn previews_code_outside_functions_from_where_it_starts() {
         let mut program = sample();
@@ -2176,7 +2175,7 @@ mod selection_tests {
     #[test]
     fn comments_apply_only_to_mapped_statements_in_the_selected_function() {
         use crate::knowledge::{Knowledge, Property};
-        use kirin_domain::decompiler::Annotation;
+        use kirin_model::decompiler::Annotation;
         let program = sample();
         let path = std::env::temp_dir().join(format!(
             "kirin-comment-plan-{}.kirin",
@@ -2242,7 +2241,7 @@ mod selection_tests {
         }));
         let _ = std::fs::remove_file(path);
     }
-    use kirin_domain::{
+    use kirin_model::{
         Selection,
         decompiler::{DecompilerOutput, LineMapping},
         program::sample,
@@ -2300,7 +2299,7 @@ mod input_tests {
     use super::inputs;
     #[test]
     fn unrelated_analysis_keeps_inputs_but_backing_changes_do_not() {
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         let before = inputs(&program, 0x1000).expect("known function");
         // Background decoding elsewhere: a new revision and a new function.
         program.revision += 1;

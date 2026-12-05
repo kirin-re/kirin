@@ -1,5 +1,5 @@
 [package]
-name = "kirin-domain"
+name = "kirin-model"
 version.workspace = true
 edition.workspace = true
 description = "Semantic program data and analysis snapshots"

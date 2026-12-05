@@ -59,7 +59,7 @@ pub fn build(
     let byte_selection = if context.selection.is_range() {
         context.selection.clone()
     } else {
-        kirin_domain::Selection::Range {
+        kirin_model::Selection::Range {
             start: program.location(address),
             length,
         }
@@ -149,9 +149,9 @@ pub fn build(
             .iter()
             .find(|data| data.address == range.start)
             .and_then(|data| match data.kind {
-                kirin_domain::data::DataType::Typed { id, count: 1 } => {
+                kirin_model::data::DataType::Typed { id, count: 1 } => {
                     program.types.get(id).map(|def| match def.kind {
-                        kirin_domain::types::TypeKind::Union { .. } => "union",
+                        kirin_model::types::TypeKind::Union { .. } => "union",
                         _ => "structure",
                     })
                 }
@@ -407,7 +407,7 @@ pub fn build(
         window,
         cx,
         move |mut menu, _, _| {
-            use kirin_domain::data::{DataType, Encoding, Scalar};
+            use kirin_model::data::{DataType, Encoding, Scalar};
             for (label, kind, command) in [
                 ("Byte (u8)", DataType::Scalar(Scalar::Unsigned(1)), None),
                 ("Word (u16)", DataType::Scalar(Scalar::Unsigned(2)), None),
@@ -507,7 +507,7 @@ fn function_menu(
     let program = &context.program;
     let function_context = function_start.map(|start| {
         let mut function_context = context.clone();
-        function_context.selection = kirin_domain::Selection::Object(program.location(start));
+        function_context.selection = kirin_model::Selection::Object(program.location(start));
         function_context
     });
     let (context, view) = (context.clone(), view.clone());

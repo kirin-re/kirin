@@ -2,7 +2,7 @@
 //! Kuna's inference from mapping symbols; an ARM raw image has none beyond
 //! its entry, so analysis records each function's mode and every engine call
 //! names it.
-use kirin_domain::program::{Instruction, Program, ReferenceKind};
+use kirin_model::program::{Instruction, Program, ReferenceKind};
 
 /// Functions of this image carry an analysis-chosen mode.
 pub fn modal(program: &Program) -> bool {
@@ -51,7 +51,7 @@ fn guess(program: &Program, start: u64, end: u64) -> Option<String> {
     let bytes: Vec<u8> = (0..length)
         .map_while(|offset| program.byte_at(start + offset))
         .collect();
-    kirin_domain::raw_image::guess_arm_mode(&bytes, start, program.layout.big_endian)
+    kirin_model::raw_image::guess_arm_mode(&bytes, start, program.layout.big_endian)
         .map(str::to_owned)
 }
 
@@ -124,7 +124,7 @@ mod tests {
     use super::*;
     #[test]
     fn calls_keep_or_switch_the_callers_mode() {
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         let call = |mnemonic: &str| Instruction {
             address: 0x1000,
             bytes: vec![0; 4].into(),
@@ -137,7 +137,7 @@ mod tests {
         assert_eq!(call_target(&program, &call("blx")), None);
         program.architecture = "ARM:LE:32:v8:default".into();
         let mut raw =
-            kirin_domain::raw_image::RawImage::whole_file(&program.architecture, "", 0x1000, 0x100);
+            kirin_model::raw_image::RawImage::whole_file(&program.architecture, "", 0x1000, 0x100);
         raw.isa = Some("arm".into());
         program.raw_image = Some(raw);
         assert_eq!(call_target(&program, &call("bl")).as_deref(), Some("arm"));
@@ -160,7 +160,7 @@ mod tests {
                 .flat_map(|w| w.to_le_bytes())
                 .collect::<Vec<_>>()
         };
-        program.memory = vec![kirin_domain::program::MemoryBlock {
+        program.memory = vec![kirin_model::program::MemoryBlock {
             start: 0x4000,
             length: 32,
             file_offset: 0,

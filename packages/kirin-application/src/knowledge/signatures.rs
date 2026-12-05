@@ -4,7 +4,7 @@
 //! is, so it is never rebound by spelling alone.
 use super::locals::evidence;
 use super::*;
-use kirin_domain::{
+use kirin_model::{
     decompiler::{DecompilerOutput, Variable},
     types::{Signature, TypeExpr},
 };
@@ -16,7 +16,7 @@ const SIGNATURE: &str = "annotation.signature";
 /// Cancellable preparation of saved prototypes for listing headings.
 #[derive(Clone, Default)]
 pub struct DeclarationRequest {
-    cancellation: kirin_kuna::Cancellation,
+    cancellation: kirin_analysis::Cancellation,
 }
 impl DeclarationRequest {
     pub fn cancel(&self) {
@@ -59,7 +59,7 @@ impl Knowledge {
     fn signature_declarations(
         &self,
         program: &Program,
-        cancellation: &kirin_kuna::Cancellation,
+        cancellation: &kirin_analysis::Cancellation,
     ) -> Option<std::collections::BTreeMap<u64, String>> {
         if cancellation.is_cancelled() {
             return None;
@@ -79,7 +79,7 @@ impl Knowledge {
                 types.declare(
                     &TypeExpr::Function(Box::new(signature)),
                     &name,
-                    kirin_domain::types::Spelling::C,
+                    kirin_model::types::Spelling::C,
                 ),
             );
         }
@@ -147,7 +147,7 @@ impl Knowledge {
             if signature
                 .params
                 .iter()
-                .any(|p| !p.name.is_empty() && !kirin_domain::types::identifier(&p.name))
+                .any(|p| !p.name.is_empty() && !kirin_model::types::identifier(&p.name))
             {
                 return Err("Parameter names must be C identifiers".into());
             }
@@ -257,7 +257,7 @@ impl Knowledge {
         self.local_types(&baseline.function)
             .into_iter()
             .partition(|record| {
-                record.engine == kirin_kuna::TESTED_VERSION
+                record.engine == kirin_analysis::TESTED_VERSION
                     && baseline
                         .variables
                         .iter()
@@ -287,7 +287,7 @@ impl Knowledge {
         {
             return Err("Local type belongs to a different function".into());
         }
-        if !kirin_domain::types::identifier(selector) {
+        if !kirin_model::types::identifier(selector) {
             return Err("Invalid local selector".into());
         }
         if let Some(ty) = ty
@@ -339,7 +339,7 @@ impl Knowledge {
             Some(ty) => Some(Assertion {
                 value: serde_json::to_string(&LocalType {
                     version: 1,
-                    engine: kirin_kuna::TESTED_VERSION.into(),
+                    engine: kirin_analysis::TESTED_VERSION.into(),
                     selector: selector.clone(),
                     ty: ty.clone(),
                     evidence,
@@ -363,8 +363,8 @@ impl Knowledge {
         expected_revision: u64,
         program: &Program,
         baseline: &DecompilerOutput,
-        id: kirin_domain::types::TypeId,
-        def: kirin_domain::types::TypeDef,
+        id: kirin_model::types::TypeId,
+        def: kirin_model::types::TypeDef,
         locals: &[(Variable, String, TypeExpr)],
     ) -> Result<Self, String> {
         if expected_revision != self.revision() {
@@ -394,14 +394,14 @@ impl Knowledge {
 /// The message for a type expression naming a type the program lacks.
 /// Checked against the project's table: an edit reaches the project
 /// before the recomposed program does.
-fn missing_type(table: &kirin_domain::types::TypeTable, ty: &TypeExpr) -> Option<String> {
+fn missing_type(table: &kirin_model::types::TypeTable, ty: &TypeExpr) -> Option<String> {
     let mut ids = Vec::new();
     collect(ty, &mut ids);
     ids.into_iter()
         .find(|id| table.get(*id).is_none())
         .map(|id| format!("Type #{} no longer exists", id.0))
 }
-fn collect(ty: &TypeExpr, out: &mut Vec<kirin_domain::types::TypeId>) {
+fn collect(ty: &TypeExpr, out: &mut Vec<kirin_model::types::TypeId>) {
     match ty {
         TypeExpr::Named(id) => out.push(*id),
         TypeExpr::Pointer(inner) | TypeExpr::Array(inner, _) => collect(inner, out),
@@ -415,7 +415,7 @@ fn collect(ty: &TypeExpr, out: &mut Vec<kirin_domain::types::TypeId>) {
     }
 }
 /// Types a signature or local type names, for declarations.
-pub fn named_types(ty: &TypeExpr) -> Vec<kirin_domain::types::TypeId> {
+pub fn named_types(ty: &TypeExpr) -> Vec<kirin_model::types::TypeId> {
     let mut ids = Vec::new();
     collect(ty, &mut ids);
     ids
@@ -427,7 +427,7 @@ mod declaration_tests {
 
     #[test]
     fn declarations_follow_saved_signatures_and_cancellation() {
-        let program = kirin_domain::program::sample();
+        let program = kirin_model::program::sample();
         let path = std::env::temp_dir().join(format!(
             "kirin-declarations-{}.kirin",
             crate::scratch::unique()

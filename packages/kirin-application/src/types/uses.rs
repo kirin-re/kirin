@@ -10,7 +10,7 @@
 //! record itself.
 use super::c;
 use crate::decompile::fields::local_fields;
-use kirin_domain::{
+use kirin_model::{
     data::{DataLayout, Scalar},
     decompiler::DecompilerOutput,
     types::{Field, Provenance, TypeDef, TypeExpr, TypeId, TypeKind, TypeTable},
@@ -105,7 +105,7 @@ pub fn accesses(
 pub fn measure(
     request: &crate::decompile::DecompileRequest,
     source: &std::path::Path,
-    program: &kirin_domain::program::Program,
+    program: &kirin_model::program::Program,
     baseline: &DecompilerOutput,
     selector: &str,
     table: &TypeTable,
@@ -115,7 +115,7 @@ pub fn measure(
         program,
         baseline.function.virtual_address,
         &crate::decompile::engine_types(program, table),
-        &[kirin_domain::decompiler::Annotation::Retype {
+        &[kirin_model::decompiler::Annotation::Retype {
             selector: selector.to_owned(),
             declaration: "void *".into(),
             advisory: false,
@@ -264,9 +264,9 @@ fn merge(
                 conflicts.push(format!(
                     "0x{:x}: read as {} but {} is {}",
                     access.offset,
-                    table.declare(&ty, "", kirin_domain::types::Spelling::Short),
+                    table.declare(&ty, "", kirin_model::types::Spelling::Short),
                     field.name,
-                    table.declare(&field.ty, "", kirin_domain::types::Spelling::Short),
+                    table.declare(&field.ty, "", kirin_model::types::Spelling::Short),
                 ));
             }
             continue;
@@ -420,7 +420,7 @@ fn size_of_text(text: &str, table: &TypeTable, layout: DataLayout) -> Option<u64
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kirin_domain::{Location, decompiler::Variable};
+    use kirin_model::{Location, decompiler::Variable};
 
     const LP64: DataLayout = DataLayout {
         pointer_bytes: 8,

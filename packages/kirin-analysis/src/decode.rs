@@ -1,6 +1,6 @@
 //! Incremental instruction decoding, flow-following, and gap-crawling via Kuna.
 use crate::{Cancellation, Error, Kuna, Result, decode_listing, flow, process, wire};
-use kirin_domain::program::{Instruction, MemoryReference, Program, ReferenceKind};
+use kirin_model::program::{Instruction, MemoryReference, Program, ReferenceKind};
 use std::{
     collections::{BTreeMap, BTreeSet},
     ffi::{OsStr, OsString},
@@ -13,7 +13,7 @@ use std::{
 /// A batch starts from a tightly sized snapshot. Geometric growth for its
 /// first insertion would allocate twice the entire instruction inventory.
 fn reserve_instructions(
-    instructions: &mut kirin_domain::program::Instructions,
+    instructions: &mut kirin_model::program::Instructions,
     additional: usize,
 ) -> Result<()> {
     if instructions.is_unique() && additional <= instructions.capacity() - instructions.len() {
@@ -392,7 +392,7 @@ impl Kuna {
                             .find(|f| f.start < *start && *start < f.end)
                             .and_then(|f| f.isa.clone())
                     });
-                    functions.push(kirin_domain::program::Function {
+                    functions.push(kirin_model::program::Function {
                         name: format!("sub_{start:x}"),
                         start: *start,
                         end: *end,
@@ -1107,7 +1107,7 @@ pub(crate) fn memory_reader(program: &Program) -> impl Fn(u64, u64) -> Option<u6
         let bytes: Option<Vec<u8>> = (0..size)
             .map(|o| program.byte_at(address.checked_add(o)?))
             .collect();
-        kirin_domain::data::Scalar::Unsigned(size as u8).read(&bytes?, program.layout)
+        kirin_model::data::Scalar::Unsigned(size as u8).read(&bytes?, program.layout)
     }
 }
 
@@ -1192,7 +1192,7 @@ fn jump_table(
         let entry = table + index * width;
         let bytes: Option<Vec<u8>> = (0..width).map(|o| program.byte_at(entry + o)).collect();
         let Some(value) =
-            bytes.and_then(|b| kirin_domain::data::Scalar::Pointer.read(&b, program.layout))
+            bytes.and_then(|b| kirin_model::data::Scalar::Pointer.read(&b, program.layout))
         else {
             break;
         };
@@ -1222,7 +1222,7 @@ fn offset_table(
         .map(|r| u64::from(r.size))?;
     let read = |address: u64| -> Option<u64> {
         let bytes: Option<Vec<u8>> = (0..width).map(|o| program.byte_at(address + o)).collect();
-        kirin_domain::data::Scalar::Unsigned(width as u8).read(&bytes?, program.layout)
+        kirin_model::data::Scalar::Unsigned(width as u8).read(&bytes?, program.layout)
     };
     let mut targets = Vec::new();
     let mut end = u64::MAX;
@@ -1292,7 +1292,7 @@ struct Reach {
 /// Flow falling or branching conditionally into one continues the
 /// function; a jump or a call still enters it.
 fn weak_starts(program: &Program, linear: &[(Instruction, flow::Flow)]) -> BTreeSet<u64> {
-    use kirin_domain::data::{DataType, Scalar};
+    use kirin_model::data::{DataType, Scalar};
     if program.raw_image.is_none() {
         return BTreeSet::new();
     }
@@ -2189,7 +2189,7 @@ impl DecodeSession {
             let isa = crate::isa::seed(program, seeds, start);
             let name_source =
                 crate::identify::engine_name_source(&program.labels, start, &function.name);
-            program.functions.push(kirin_domain::program::Function {
+            program.functions.push(kirin_model::program::Function {
                 name: function.name,
                 start,
                 end,
@@ -2385,9 +2385,8 @@ mod tests {
     use super::*;
     #[test]
     fn instruction_growth_is_bounded_and_failure_preserves_the_inventory() {
-        let instruction = kirin_domain::program::sample().instructions.remove(0);
-        let mut instructions: kirin_domain::program::Instructions =
-            vec![instruction; 50_000].into();
+        let instruction = kirin_model::program::sample().instructions.remove(0);
+        let mut instructions: kirin_model::program::Instructions = vec![instruction; 50_000].into();
         let initial = instructions.capacity();
         let snapshot = instructions.clone();
         reserve_instructions(&mut instructions, 1).unwrap();
@@ -2481,19 +2480,19 @@ mod tests {
     #[test]
     fn raw_descent_crawls_gaps_infers_noreturn_and_reads_offset_tables() {
         use flow::Flow::*;
-        let mut program = kirin_domain::program::sample();
-        program.raw_image = Some(kirin_domain::raw_image::RawImage::whole_file(
+        let mut program = kirin_model::program::sample();
+        program.raw_image = Some(kirin_model::raw_image::RawImage::whole_file(
             "x86:LE:64:default:gcc",
             "",
             0x1000,
             0x100,
         ));
-        program.analysis = Some(kirin_domain::analysis::AnalysisOptions {
+        program.analysis = Some(kirin_model::analysis::AnalysisOptions {
             entry: Some(0x1000),
             ..Default::default()
         });
         // The engine's extent runs over the whole region.
-        program.functions = vec![kirin_domain::program::Function {
+        program.functions = vec![kirin_model::program::Function {
             name: "start".into(),
             start: 0x1000,
             end: 0x1080,
@@ -2560,7 +2559,7 @@ mod tests {
             kind: ReferenceKind::Read,
             size: 2,
         });
-        program.memory = vec![kirin_domain::program::MemoryBlock {
+        program.memory = vec![kirin_model::program::MemoryBlock {
             start: 0x1000,
             length: 0x80,
             file_offset: 0,
@@ -2579,8 +2578,8 @@ mod tests {
     #[test]
     fn descent_keeps_reachable_code_resumes_and_falls_back_to_linear() {
         use flow::Flow::*;
-        let mut program = kirin_domain::program::sample();
-        program.functions = vec![kirin_domain::program::Function {
+        let mut program = kirin_model::program::sample();
+        program.functions = vec![kirin_model::program::Function {
             name: "start".into(),
             start: 0x1000,
             end: 0x1040,
@@ -2670,7 +2669,7 @@ mod tests {
 
     #[test]
     fn ranges_cannot_destroy_defined_data_or_split_existing_instructions() {
-        let program = kirin_domain::program::sample();
+        let program = kirin_model::program::sample();
         let kuna = Kuna::new("/nonexistent-kirin-range-test");
         for range in [0x2000..0x2004, 0x1002..0x1004, 0x1001..0x1003] {
             let error = kuna

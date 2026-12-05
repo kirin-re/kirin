@@ -13,7 +13,7 @@ use gpui_kit::{
     *,
 };
 use kirin_application::{context::ProgramContext, knowledge::Knowledge, types::c};
-use kirin_domain::{
+use kirin_model::{
     decompiler::{DecompilerOutput, Variable},
     types::{Provenance, Signature, Spelling, TypeExpr, TypeKind},
 };
@@ -149,7 +149,7 @@ pub fn edit_function(
 pub fn override_call_signature(
     context: ProgramContext,
     function: u64,
-    call: kirin_domain::decompiler::CallSite,
+    call: kirin_model::decompiler::CallSite,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -376,8 +376,8 @@ impl Form {
 /// A prototype such as `long walk(struct Node *list)`; the name is ignored.
 fn parse_signature(
     text: &str,
-    types: &kirin_domain::types::TypeTable,
-    layout: kirin_domain::data::DataLayout,
+    types: &kirin_model::types::TypeTable,
+    layout: kirin_model::data::DataLayout,
 ) -> Result<Signature, String> {
     let text = text.trim().trim_end_matches(';');
     let parsed = c::parse(&format!("{text};"), types, layout, Provenance::User)

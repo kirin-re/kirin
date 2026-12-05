@@ -3,7 +3,7 @@ use kirin_application::{
     open::{self, OpenRequest},
     project,
 };
-use kirin_domain::raw_image::RawImage;
+use kirin_model::raw_image::RawImage;
 
 #[test]
 #[ignore = "requires the pinned Kuna executable"]
@@ -37,7 +37,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
         0x4000,
         6,
     );
-    let at_entry = kirin_domain::analysis::AnalysisOptions {
+    let at_entry = kirin_model::analysis::AnalysisOptions {
         entry: Some(0x4000),
         ..Default::default()
     };
@@ -148,7 +148,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
     let rom_file = project::identify(&rom).unwrap();
     let mut two = settings.clone();
     two.regions = vec![
-        kirin_domain::raw_image::RawRegion {
+        kirin_model::raw_image::RawRegion {
             name: "code".into(),
             offset: 0,
             length: 6,
@@ -159,7 +159,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
             initialized: None,
             source: None,
         },
-        kirin_domain::raw_image::RawRegion {
+        kirin_model::raw_image::RawRegion {
             name: "rom".into(),
             offset: 1,
             length: 6,
@@ -257,7 +257,7 @@ fn raw_import_without_entry_grows_from_seeds() {
         .unwrap();
     assert!(opened.program.functions.is_empty());
     assert!(opened.program.instructions.is_empty());
-    let grow = |program: kirin_domain::program::Program,
+    let grow = |program: kirin_model::program::Program,
                 seeds: &std::collections::BTreeMap<u64, Option<String>>| {
         let analysis = BackgroundAnalysis::default();
         let mut program = std::sync::Arc::new(program);
@@ -305,7 +305,7 @@ fn raw_import_without_entry_grows_from_seeds() {
     assert_eq!(starts, [0xc]);
     assert!(grown.instructions.iter().any(|i| i.address == 0));
     // An entry is where analysis starts on its own.
-    let at_entry = kirin_domain::analysis::AnalysisOptions {
+    let at_entry = kirin_model::analysis::AnalysisOptions {
         entry: Some(0x4000),
         ..Default::default()
     };

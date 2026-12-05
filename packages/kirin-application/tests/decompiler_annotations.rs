@@ -1,7 +1,7 @@
 //! End-to-end project knowledge → Kuna → displayed decompiler output.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use kirin_analysis::{Cancellation, Kuna};
 use kirin_application::{decompile::DecompileRequest, knowledge::Knowledge};
-use kirin_kuna::{Cancellation, Kuna};
 use std::{path::PathBuf, process::Command};
 
 struct Fixture(PathBuf);
@@ -23,7 +23,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
     let binary = fixture.0.join("example");
     std::fs::write(
         &source,
-        include_str!("../../kirin-kuna/tests/fixtures/example.S"),
+        include_str!("../../kirin-analysis/tests/fixtures/example.S"),
     )
     .unwrap();
     assert!(
@@ -351,7 +351,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
     assert_eq!(output.display.comments.len(), 2);
     assert_eq!(
         output.display.comments[0].kind,
-        kirin_domain::decompiler::CommentKind::Function
+        kirin_model::decompiler::CommentKind::Function
     );
     let mapped = output
         .display
@@ -505,7 +505,7 @@ fn call_and_global_edits_keep_caller_context_and_reapply_labels() {
     let binary = fixture.0.join("example");
     std::fs::write(
         &source,
-        include_str!("../../kirin-kuna/tests/fixtures/example.S"),
+        include_str!("../../kirin-analysis/tests/fixtures/example.S"),
     )
     .unwrap();
     assert!(

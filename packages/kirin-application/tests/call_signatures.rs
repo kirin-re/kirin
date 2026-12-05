@@ -2,9 +2,9 @@
 //! is decompiled with, here a variadic call whose format string the
 //! decompiler cannot see without it.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use kirin_analysis::{Cancellation, Kuna};
 use kirin_application::{decompile::DecompileRequest, knowledge::Knowledge, types::c};
-use kirin_domain::types::{Provenance, Signature, TypeKind};
-use kirin_kuna::{Cancellation, Kuna};
+use kirin_model::types::{Provenance, Signature, TypeKind};
 use std::{path::PathBuf, process::Command};
 
 struct Fixture(PathBuf);
@@ -17,7 +17,7 @@ impl Drop for Fixture {
 fn signature(
     text: &str,
     knowledge: &Knowledge,
-    program: &kirin_domain::program::Program,
+    program: &kirin_model::program::Program,
 ) -> Signature {
     let parsed = c::parse(
         &format!("{text};"),

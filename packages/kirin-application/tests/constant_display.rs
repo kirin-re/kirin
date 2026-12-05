@@ -2,12 +2,12 @@
 //! enumeration's member names (flags joined, a complement after `~`), and
 //! Default to let the decompiler choose again.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use kirin_analysis::{Cancellation, Kuna};
 use kirin_application::{
     decompile::{ConstantDisplayEdit, Decompilation, DecompileRequest},
     knowledge::Knowledge,
 };
-use kirin_domain::decompiler::DisplayAs;
-use kirin_kuna::{Cancellation, Kuna};
+use kirin_model::decompiler::DisplayAs;
 use std::{path::PathBuf, process::Command};
 
 struct Fixture(PathBuf);
@@ -66,11 +66,11 @@ fn constants_display_as_formats_and_enumerations() {
         "enum mode { READ = 1, WRITE = 2, EXEC = 4 };",
         &knowledge.types(&program),
         program.layout,
-        kirin_domain::types::Provenance::User,
+        kirin_model::types::Provenance::User,
     )
     .unwrap();
     let (mode, mut def) = parsed.types[0].clone();
-    if let kirin_domain::types::TypeKind::Enum { ref mut flags, .. } = def.kind {
+    if let kirin_model::types::TypeKind::Enum { ref mut flags, .. } = def.kind {
         *flags = true;
     }
     let knowledge = knowledge

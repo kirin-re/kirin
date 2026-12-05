@@ -13,7 +13,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kirin_application::keybindings::COMMAND_KEY;
 use kirin_application::{context::BoundContext, decompile::DecompileRequest, navigation::Binding};
-use kirin_domain::decompiler::DecompilerOutput;
+use kirin_model::decompiler::DecompilerOutput;
 mod editing;
 mod editor_document;
 mod identifier_menu;
@@ -104,9 +104,9 @@ pub struct DecompilerPanel {
     valid: bool,
     status: Option<Status>,
     /// Whether the selected bytes were undefined, by location and revisions.
-    unclassified: Option<(kirin_domain::Location, u64, u64, bool)>,
+    unclassified: Option<(kirin_model::Location, u64, u64, bool)>,
     warnings_open: bool,
-    synced_selection: Option<(u64, kirin_domain::Selection, Option<u64>)>,
+    synced_selection: Option<(u64, kirin_model::Selection, Option<u64>)>,
     last_text_selection: std::ops::Range<usize>,
     suggested: suggested_types::Cache,
     /// Code size as a factor of the theme's; saved with the layout.
@@ -227,7 +227,7 @@ impl DecompilerPanel {
                         text_selection,
                     )
                     .unwrap_or_else(|| {
-                        kirin_domain::Selection::Object(context.program.location(context.address()))
+                        kirin_model::Selection::Object(context.program.location(context.address()))
                     });
                     this.synced_selection =
                         Some((context.source, selection.clone(), Some(this.id)));

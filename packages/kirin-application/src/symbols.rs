@@ -1,6 +1,6 @@
 //! Resolves display names by layering user labels over analysis symbols.
 use crate::knowledge::{Knowledge, Property};
-use kirin_domain::program::Program;
+use kirin_model::program::Program;
 
 pub fn user_name<'a>(
     program: &Program,
@@ -116,7 +116,7 @@ fn named_operands(
     knowledge: Option<&Knowledge>,
     original: &str,
     target: Option<u64>,
-    references: &[kirin_domain::program::MemoryReference],
+    references: &[kirin_model::program::MemoryReference],
 ) -> (String, Vec<(std::ops::Range<usize>, u64)>) {
     if let Some(target) = target {
         let trimmed = original.trim();
@@ -215,7 +215,7 @@ pub fn data_reference_ranges(
 pub fn reference_ranges(
     program: &Program,
     knowledge: Option<&Knowledge>,
-    instruction: &kirin_domain::program::Instruction,
+    instruction: &kirin_model::program::Instruction,
     line: &crate::assembly::Line,
 ) -> Vec<(std::ops::Range<usize>, u64)> {
     let (displayed, named) = named_operands(
@@ -271,7 +271,7 @@ mod tests {
     use super::*;
     #[test]
     fn pointer_rows_link_their_value_and_destination_when_mapped() {
-        let program = kirin_domain::program::sample();
+        let program = kirin_model::program::sample();
         let line = crate::assembly::data("dat_10", "ptr 0x1000  ; → main");
         let ranges = data_reference_ranges(&program, &line, 0x1000);
         let texts: Vec<_> = ranges.iter().map(|(r, _)| &line.text[r.clone()]).collect();
@@ -282,15 +282,15 @@ mod tests {
     }
     #[test]
     fn clickable_ranges_follow_evidence_and_exclude_registers_comments_and_displacements() {
-        use kirin_domain::program::{MemoryReference, ReferenceKind};
-        let program = kirin_domain::program::sample();
+        use kirin_model::program::{MemoryReference, ReferenceKind};
+        let program = kirin_model::program::sample();
         let mut instruction = program
             .instructions
             .iter()
             .find(|instruction| instruction.target == Some(0x1040))
             .unwrap()
             .clone();
-        let render = |instruction: &kirin_domain::program::Instruction| {
+        let render = |instruction: &kirin_model::program::Instruction| {
             crate::assembly::instruction(
                 &program.architecture,
                 &instruction.mnemonic,
@@ -334,8 +334,8 @@ mod tests {
 
     #[test]
     fn referenced_literals_read_as_their_names_and_stay_links() {
-        use kirin_domain::program::{MemoryReference, ReferenceKind};
-        let program = kirin_domain::program::sample();
+        use kirin_model::program::{MemoryReference, ReferenceKind};
+        let program = kirin_model::program::sample();
         let reference = |address| MemoryReference {
             address,
             kind: ReferenceKind::Address,
@@ -361,7 +361,7 @@ mod tests {
     }
     #[test]
     fn symbolic_operands_require_an_exact_engine_target() {
-        let program = kirin_domain::program::sample();
+        let program = kirin_model::program::sample();
         assert_eq!(
             operands(&program, None, 0, "0x1040", Some(0x1040)),
             "helper"

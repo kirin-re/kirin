@@ -14,13 +14,13 @@ designed composite listing items and built their first step: collapsible arrays.
 
 From the code and the pinned engine (Kuna 1.1007), with locations:
 
-1. **Only built-in types exist.** `kirin_domain::data::DataType` is a `Copy` enum:
+1. **Only built-in types exist.** `kirin_model::data::DataType` is a `Copy` enum:
    scalars (`u8`–`u64`, `i8`–`i64`, `f32`/`f64`, pointer), ASCII/UTF-16 strings, and
    arrays of one scalar (`data.rs`). There are no named types, pointers to a type,
    nested arrays or records.
 2. **Kuna already accepts types.** Every decompile can take `--assert` directives,
    and Kirin already passes names and comments this way
-   (`kirin-kuna/src/decompiler.rs`, `check_assertions`). The engine also accepts:
+   (`kirin-analysis/src/decompiler.rs`, `check_assertions`). The engine also accepts:
    - `typedef struct|union|enum …`, including forward declarations,
      self-reference and function-pointer fields;
    - `prototype FUNC decl` for functions, `callproto ADDR decl` for one call,
@@ -53,7 +53,7 @@ From the code and the pinned engine (Kuna 1.1007), with locations:
 
 ## Principles
 
-- **One type model, many views.** A type is a structured object in `kirin-domain`.
+- **One type model, many views.** A type is a structured object in `kirin-model`.
   The table editor, the C text, the listing, the decompiler directives and the
   Explorer are all views of it. C is an interchange format, not the storage.
 - **Types are knowledge, not analysis.** User-defined and adopted types live in the
@@ -229,7 +229,7 @@ Each phase ends with unit tests and fakeland checks of the mouse and keyboard pa
 both themes, a narrow window and a polish-audit entry.
 
 **T1. Model, storage and C printer.**
-- `kirin-domain::types`: ids, kinds, layout and validation, the C printer, and
+- `kirin-model::types`: ids, kinds, layout and validation, the C printer, and
   `DataType::Typed`.
 - `kirin-project` and `kirin-application`: assertions, undo, provenance and a use
   index.

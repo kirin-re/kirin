@@ -2,7 +2,7 @@
 pub mod background;
 pub mod inputs;
 use crate::program_view::ProgramView;
-use kirin_domain::program::Program;
+use kirin_model::program::Program;
 use std::path::Path;
 
 pub fn undecoded_function(program: &Program, address: u64) -> Option<u64> {
@@ -13,7 +13,7 @@ pub fn undecoded_function(program: &Program, address: u64) -> Option<u64> {
 /// exist only when every successor inside the function was decoded, which
 /// leaves embedded data such as literal pools undecoded. A seed inside its
 /// extent must be decoded too, as part of it.
-fn function_complete(program: &Program, function: &kirin_domain::program::Function) -> bool {
+fn function_complete(program: &Program, function: &kirin_model::program::Function) -> bool {
     if program
         .seeds
         .range(function.start..function.end)
@@ -83,7 +83,7 @@ pub(crate) fn code_span(program: &Program, address: u64) -> bool {
 /// only when the image separates executable regions from data, since in a
 /// single executable region a pointer to a string would look like code too.
 pub(crate) fn pointer_seeds(program: &Program) -> Vec<u64> {
-    use kirin_domain::data::{DataType, Scalar};
+    use kirin_model::data::{DataType, Scalar};
     if program.raw_image.is_none() {
         return vec![];
     }
@@ -135,7 +135,7 @@ pub(crate) struct CallTargets {
     pub changed: Vec<u64>,
 }
 pub(crate) fn call_targets(program: &mut Program) -> CallTargets {
-    use kirin_domain::program::{Function, ReferenceKind};
+    use kirin_model::program::{Function, ReferenceKind};
     let mut targets = std::collections::BTreeMap::new();
     for instruction in &program.instructions {
         if instruction.reference_kind != ReferenceKind::Call {
@@ -144,7 +144,7 @@ pub(crate) fn call_targets(program: &mut Program) -> CallTargets {
         let Some(target) = instruction.target else {
             continue;
         };
-        let isa = kirin_kuna::isa::call_target(program, instruction);
+        let isa = kirin_analysis::isa::call_target(program, instruction);
         targets.entry(target).or_insert(isa);
     }
     let mut result = CallTargets {
@@ -274,7 +274,7 @@ pub(crate) fn seed_job(program: &mut Program, start: u64, isa: Option<&str>) -> 
 /// The first seed after `address` outside every function, whose code no
 /// function's extent may take.
 fn next_free_seed(program: &Program, address: u64) -> u64 {
-    kirin_kuna::free_seeds(program)
+    kirin_analysis::free_seeds(program)
         .into_iter()
         .find(|seed| *seed > address)
         .unwrap_or(u64::MAX)
@@ -286,7 +286,7 @@ pub(crate) fn seed_end(program: &Program, start: u64) -> u64 {
         .functions
         .iter()
         .map(|f| f.start)
-        .chain(kirin_kuna::free_seeds(program))
+        .chain(kirin_analysis::free_seeds(program))
         .filter(|next| *next > start)
         .min()
         .unwrap_or(u64::MAX)
@@ -308,8 +308,8 @@ pub(crate) fn undecoded_seed(program: &Program, address: u64) -> bool {
 /// image's entry. Returns the starts of the functions that grew, which
 /// must be decoded again.
 pub(crate) fn absorb_branch_targets(program: &mut Program) -> Vec<u64> {
-    use kirin_domain::data::{DataType, Scalar};
-    use kirin_domain::program::ReferenceKind;
+    use kirin_model::data::{DataType, Scalar};
+    use kirin_model::program::ReferenceKind;
     if program.raw_image.is_none() {
         return vec![];
     }
@@ -383,7 +383,7 @@ pub(crate) fn absorb_branch_targets(program: &mut Program) -> Vec<u64> {
 /// mode: then its decoded instructions are cleared to decode again.
 fn set_mode(program: &mut Program, start: u64, isa: &str) -> bool {
     let index = program.functions.partition_point(|f| f.start < start);
-    let previous = kirin_kuna::isa::at(program, start);
+    let previous = kirin_analysis::isa::at(program, start);
     let Some(function) = program
         .functions
         .get_mut(index)
@@ -420,8 +420,8 @@ fn set_mode(program: &mut Program, start: u64, isa: &str) -> bool {
 /// an image that separates code from data an even pointer is ARM code.
 /// Returns those decoded in the other mode, cleared to decode again.
 pub(crate) fn pointer_modes(program: &mut Program) -> Vec<u64> {
-    use kirin_domain::data::{DataType, Scalar};
-    if !kirin_kuna::isa::modal(program) {
+    use kirin_model::data::{DataType, Scalar};
+    if !kirin_analysis::isa::modal(program) {
         return vec![];
     }
     let partitioned = program.regions.iter().any(|r| !r.executable);
@@ -469,7 +469,7 @@ pub(crate) fn start_excluded(start: u64, ranges: &[crate::knowledge::ClassifiedR
 
 #[derive(Clone, Default)]
 pub struct DecodeRequest {
-    cancellation: kirin_kuna::Cancellation,
+    cancellation: kirin_analysis::Cancellation,
 }
 impl DecodeRequest {
     pub fn cancel(&self) {
@@ -481,7 +481,7 @@ impl DecodeRequest {
         program: &Program,
         function: u64,
     ) -> Result<(ProgramView, Vec<String>), String> {
-        let (program, mut notes) = kirin_kuna::Kuna::discover()
+        let (program, mut notes) = kirin_analysis::Kuna::discover()
             .decode_function(source, program, function, &self.cancellation)
             .map_err(|e| e.to_string())?;
         if self.cancellation.is_cancelled() {
@@ -516,7 +516,7 @@ mod tests {
     #[test]
     fn automatic_target_respects_manual_ranges_and_function_boundaries() {
         use crate::knowledge::{Classification, ClassifiedRange};
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         assert!(automatic_target(&program, 0x1000, &[]).is_err());
         program.instructions.retain(|i| i.address != 0x1006);
         assert_eq!(automatic_target(&program, 0x1009, &[]), Ok(0x1000));
@@ -556,7 +556,7 @@ mod tests {
 
     #[test]
     fn seeds_decode_as_their_functions_code_or_as_code_of_none() {
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         program.instructions.clear();
         for function in &mut program.functions {
             function.blocks.clear();
@@ -590,11 +590,11 @@ mod tests {
     }
     #[test]
     fn call_targets_split_engine_extents_and_switch_arm_modes() {
-        use kirin_domain::program::{Function, ReferenceKind};
-        let mut program = kirin_domain::program::sample();
+        use kirin_model::program::{Function, ReferenceKind};
+        let mut program = kirin_model::program::sample();
         program.architecture = "ARM:LE:32:v8:default".into();
         let mut raw =
-            kirin_domain::raw_image::RawImage::whole_file(&program.architecture, "", 0x1000, 0x100);
+            kirin_model::raw_image::RawImage::whole_file(&program.architecture, "", 0x1000, 0x100);
         raw.isa = Some("arm".into());
         program.raw_image = Some(raw);
         program.functions = vec![
@@ -655,7 +655,7 @@ mod tests {
 
     #[test]
     fn coverage_checks_the_whole_function_not_just_its_entry() {
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         assert_eq!(undecoded_function(&program, 0x1000), None);
         assert_eq!(undecoded_function(&program, 0x2000), None);
         program.instructions.retain(|i| i.address != 0x1006);

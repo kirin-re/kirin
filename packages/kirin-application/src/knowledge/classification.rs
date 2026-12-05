@@ -1,6 +1,6 @@
 //! Durable user code/data classifications layered over automatic analysis.
 use super::*;
-use kirin_domain::data::DataType;
+use kirin_model::data::DataType;
 use std::{collections::BTreeMap, ops::Range};
 
 const KIND: &str = "analysis.classification";
@@ -333,7 +333,7 @@ mod tests {
     #[test]
     fn classification_splits_merges_reopens_and_undoes_with_annotations() {
         use Classification::{Code, Undefined};
-        let program = kirin_domain::program::sample();
+        let program = kirin_model::program::sample();
         let database = database();
         let initial = Knowledge::load_at(&program, None, database.0.clone()).unwrap();
         let code = initial
@@ -389,7 +389,7 @@ mod tests {
     }
     #[test]
     fn saved_intent_survives_loader_section_refinement() {
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         let database = database();
         let initial = Knowledge::load_at(&program, None, database.0.clone()).unwrap();
         let saved = initial
@@ -415,7 +415,7 @@ mod tests {
     #[test]
     fn disjoint_edits_preserve_gaps_and_undo_atomically() {
         use Classification::{Code, Undefined};
-        let program = kirin_domain::program::sample();
+        let program = kirin_model::program::sample();
         let database = database();
         let initial = Knowledge::load_at(&program, None, database.0.clone()).unwrap();
         let code = initial
@@ -449,7 +449,7 @@ mod tests {
     }
     #[test]
     fn rejects_stale_or_invalid_edits_and_does_not_add_noop_history() {
-        let program = kirin_domain::program::sample();
+        let program = kirin_model::program::sample();
         let database = database();
         let initial = Knowledge::load_at(&program, None, database.0.clone()).unwrap();
         for range in [0..1, 0x1000..0x1000, 0x1000..u64::MAX] {

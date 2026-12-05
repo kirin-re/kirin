@@ -25,7 +25,7 @@ const RECENT: usize = 300;
 const REPORTS_KEPT: usize = 20;
 
 fn state_directory() -> Option<PathBuf> {
-    kirin_kuna::paths::state()
+    kirin_analysis::paths::state()
 }
 
 /// Where the log is written.
@@ -144,7 +144,7 @@ pub fn init(echo: bool) {
         target: "kirin",
         "Kirin {} started (engine {}, {})",
         env!("CARGO_PKG_VERSION"),
-        kirin_kuna::TESTED_VERSION,
+        kirin_analysis::TESTED_VERSION,
         system()
     );
 }
@@ -201,7 +201,7 @@ fn write_report(info: &std::panic::PanicHookInfo) -> Option<PathBuf> {
          Recent log:\n{}\n",
         timestamp(now),
         env!("CARGO_PKG_VERSION"),
-        kirin_kuna::TESTED_VERSION,
+        kirin_analysis::TESTED_VERSION,
         system(),
         std::env::consts::ARCH,
         thread.name().unwrap_or("unnamed"),

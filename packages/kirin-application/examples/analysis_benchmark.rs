@@ -19,7 +19,7 @@ fn main() {
             let (target, base) = spec.rsplit_once(':').expect("target:base");
             let path = Path::new(&args[1]);
             let base = u64::from_str_radix(base.trim_start_matches("0x"), 16).unwrap();
-            let mut raw = kirin_domain::raw_image::RawImage::whole_file(
+            let mut raw = kirin_model::raw_image::RawImage::whole_file(
                 target,
                 &kirin_application::open::source_identity(path).unwrap(),
                 base,
@@ -29,7 +29,7 @@ fn main() {
             if let Ok(json) = std::env::var("KIRIN_BENCH_REGIONS") {
                 raw.regions = serde_json::from_str(&json).expect("raw regions");
             }
-            let options = kirin_domain::analysis::AnalysisOptions {
+            let options = kirin_model::analysis::AnalysisOptions {
                 entry: std::env::var("KIRIN_BENCH_ENTRY")
                     .ok()
                     .and_then(|entry| u64::from_str_radix(entry.trim_start_matches("0x"), 16).ok())

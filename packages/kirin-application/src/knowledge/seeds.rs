@@ -82,7 +82,7 @@ mod tests {
     use super::*;
     #[test]
     fn seeds_are_undoable_assertions_in_executable_memory() {
-        let program = kirin_domain::program::sample();
+        let program = kirin_model::program::sample();
         let path =
             std::env::temp_dir().join(format!("kirin-seeds-{}.kirin", crate::scratch::unique()));
         let empty = Knowledge::load_at(&program, None, path.clone()).unwrap();

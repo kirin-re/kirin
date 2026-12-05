@@ -3,7 +3,7 @@
 //! value. Kept per function, by the instruction that reads the constant and
 //! its value, and sent with every annotated decompile of the function.
 use super::*;
-use kirin_domain::decompiler::{Constant, DisplayAs};
+use kirin_model::decompiler::{Constant, DisplayAs};
 use serde::{Deserialize, Serialize};
 
 const PREFIX: &str = "annotation.display-as.";

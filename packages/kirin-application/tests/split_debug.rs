@@ -2,11 +2,11 @@
 //! separate debug file (found by `.gnu_debuglink` or build ID, or chosen),
 //! and dwz's supplementary file. Needs gcc, objcopy, dwz and the pinned
 //! Kuna (`KIRIN_KUNA`).
+use kirin_analysis::{Cancellation, Kuna};
 use kirin_application::types::{
     debug::{Available, DebugFile, available, choose_debug_file, declarations, layer},
     separate::{self, Located},
 };
-use kirin_kuna::{Cancellation, Kuna};
 use std::{
     path::{Path, PathBuf},
     process::Command,
@@ -51,7 +51,7 @@ fn directory(name: &str) -> PathBuf {
     dir
 }
 
-fn program(path: &Path) -> kirin_domain::program::Program {
+fn program(path: &Path) -> kirin_model::program::Program {
     Kuna::discover()
         .load(path, None, &Cancellation::default())
         .unwrap()

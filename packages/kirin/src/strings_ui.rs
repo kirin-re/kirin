@@ -148,7 +148,7 @@ impl Rows {
             3 => row.length.to_string(),
             4 => row.references.to_string(),
             _ => match row.encoding {
-                kirin_domain::data::Encoding::Ascii => row.text.clone(),
+                kirin_model::data::Encoding::Ascii => row.text.clone(),
                 _ => format!("{} ({})", row.text, row.encoding_label()),
             },
         }
@@ -287,7 +287,7 @@ struct Strings {
     context: ProgramContext,
     view: WeakEntity<ProgramPanel>,
     /// What the rows were built from: program, references and knowledge revision.
-    built: Option<(Arc<kirin_domain::program::Program>, u64)>,
+    built: Option<(Arc<kirin_model::program::Program>, u64)>,
     closed: bool,
     query: Entity<InputState>,
     table: Entity<TableState<Rows>>,
@@ -544,7 +544,7 @@ impl Render for Strings {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kirin_domain::data::Encoding;
+    use kirin_model::data::Encoding;
 
     fn row(address: u64, text: &str, references: usize) -> Row {
         Row {

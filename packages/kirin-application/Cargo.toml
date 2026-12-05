@@ -9,9 +9,9 @@ log = "0.4"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 crc32fast = "1.5"
 flexi_logger = { version = "0.31", default-features = false, features = ["colors"] }
-kirin-domain.workspace = true
+kirin-model.workspace = true
 kirin-project.workspace = true
-kirin-kuna.workspace = true
+kirin-analysis.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 gimli = { version = "0.34", default-features = false, features = ["read", "std"] }

@@ -670,7 +670,7 @@ impl<'a> Writer<'a> {
             let Some(name) = chain
                 .iter()
                 .find_map(|o| self.dies[o].name.clone())
-                .filter(|name| kirin_domain::types::identifier(name))
+                .filter(|name| kirin_model::types::identifier(name))
             else {
                 continue;
             };
@@ -717,7 +717,7 @@ impl<'a> Writer<'a> {
                             .iter()
                             .find_map(|o| self.dies[o].name.clone())
                             .filter(|n| {
-                                kirin_domain::types::identifier(n) && known.insert(n.clone())
+                                kirin_model::types::identifier(n) && known.insert(n.clone())
                             })
                             .unwrap_or_default();
                         params.push((ty, name));
@@ -763,7 +763,7 @@ impl<'a> Writer<'a> {
                     };
                     Some((name, c.frame_offset?, c.ty?))
                 })
-                .filter(|(name, _, _)| kirin_domain::types::identifier(name))
+                .filter(|(name, _, _)| kirin_model::types::identifier(name))
                 .collect();
             let mut locals = Vec::new();
             for (local, frame, ty) in found {
@@ -855,17 +855,17 @@ impl<'a> Writer<'a> {
             }
             _ => return None,
         };
-        kirin_domain::types::identifier(&name).then_some(name)
+        kirin_model::types::identifier(&name).then_some(name)
     }
     /// The name a record is known by: its own, or the typedef naming it
     /// when it has none (`typedef struct { } T;`).
     fn record_name(&self, offset: usize) -> Option<String> {
         let die = &self.dies[&offset];
         if let Some(name) = &die.name {
-            return kirin_domain::types::identifier(name).then(|| name.clone());
+            return kirin_model::types::identifier(name).then(|| name.clone());
         }
         let name = self.named_by.get(&offset)?;
-        kirin_domain::types::identifier(name).then(|| name.clone())
+        kirin_model::types::identifier(name).then(|| name.clone())
     }
     /// Two definitions of one name with the same layout (one header seen by
     /// several units) are not conflicts.
@@ -1022,7 +1022,7 @@ impl<'a> Writer<'a> {
                         format!("_base_{unnamed}")
                     }
                 }
-                Some(n) if kirin_domain::types::identifier(n) => n.clone(),
+                Some(n) if kirin_model::types::identifier(n) => n.clone(),
                 _ => {
                     unnamed += 1;
                     format!("_field_{unnamed}")
@@ -1053,7 +1053,7 @@ impl<'a> Writer<'a> {
             .map(|c| &self.dies[c])
             .filter(|c| c.tag == Tag::Enumerator)
             .filter_map(|c| Some((c.name.clone()?, c.location?)))
-            .filter(|(n, _)| kirin_domain::types::identifier(n))
+            .filter(|(n, _)| kirin_model::types::identifier(n))
             .collect();
         let size = die.size.unwrap_or(4);
         let signed = values.iter().any(|(_, v)| *v < 0)
@@ -1249,7 +1249,7 @@ impl<'a> Writer<'a> {
                         && die
                             .name
                             .as_deref()
-                            .is_some_and(kirin_domain::types::identifier))
+                            .is_some_and(kirin_model::types::identifier))
                         || self.spellable(d, t, depth + 1)
                 }),
             // A pointer to bytes would read as an array of pointers.
@@ -1326,11 +1326,11 @@ fn base(die: &Die) -> Option<String> {
 /// The types of the program read from `path` (the member `member` of an
 /// archive there), as C. Reads the file; belongs on a worker.
 pub fn from_source(path: &std::path::Path, member: Option<&str>) -> Result<Declarations, String> {
-    let source = kirin_kuna::source::open(path, &kirin_kuna::Cancellation::default())
+    let source = kirin_analysis::source::open(path, &kirin_analysis::Cancellation::default())
         .map_err(|e| e.to_string())?;
     match member {
         Some(selector) => {
-            let (bytes, _) = kirin_kuna::archive::member_bytes(&source.bytes, selector)
+            let (bytes, _) = kirin_analysis::archive::member_bytes(&source.bytes, selector)
                 .map_err(|e| e.to_string())?;
             declarations(&bytes)
         }

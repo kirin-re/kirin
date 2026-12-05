@@ -22,7 +22,7 @@ pub(super) struct EditState {
 
 #[derive(Clone)]
 struct LocalCommentTarget {
-    variable: kirin_domain::decompiler::Variable,
+    variable: kirin_model::decompiler::Variable,
     selector: String,
 }
 
@@ -38,12 +38,12 @@ enum EditTarget {
         address: u64,
     },
     Local {
-        variable: kirin_domain::decompiler::Variable,
+        variable: kirin_model::decompiler::Variable,
         selector: String,
     },
     /// A field of a user structure, named by a member expression.
     Member {
-        owner: kirin_domain::types::TypeId,
+        owner: kirin_model::types::TypeId,
         index: usize,
         /// The type's name when the draft began, for the draft's title.
         owner_name: String,
@@ -352,7 +352,7 @@ impl DecompilerPanel {
             // Escaped delimiter text remains editable through the program comment
             // editor until a raw-text overlay can preserve its original spelling.
             let local_comment =
-                if let kirin_domain::decompiler::CommentKind::Local { selector } = &comment.kind {
+                if let kirin_model::decompiler::CommentKind::Local { selector } = &comment.kind {
                     let Ok(records) = knowledge.local_comments(&baseline.function) else {
                         return false;
                     };
@@ -373,7 +373,7 @@ impl DecompilerPanel {
                 } else {
                     if knowledge.value(
                         &context.program.location(comment.address),
-                        if comment.kind == kirin_domain::decompiler::CommentKind::Function {
+                        if comment.kind == kirin_model::decompiler::CommentKind::Function {
                             kirin_application::knowledge::Property::FunctionComment
                         } else {
                             kirin_application::knowledge::Property::Comment
@@ -389,7 +389,7 @@ impl DecompilerPanel {
                 introduced: false,
                 delimited: range != comment.range,
                 local: local_comment,
-                function: comment.kind == kirin_domain::decompiler::CommentKind::Function,
+                function: comment.kind == kirin_model::decompiler::CommentKind::Function,
             }
         } else if let Some(region) = region.clone() {
             EditTarget::Declaration {
@@ -624,13 +624,13 @@ impl DecompilerPanel {
         let comment_kind = match &target {
             EditTarget::Comment {
                 local: Some(local), ..
-            } => kirin_domain::decompiler::CommentKind::Local {
+            } => kirin_model::decompiler::CommentKind::Local {
                 selector: local.selector.clone(),
             },
             EditTarget::Comment { function: true, .. } => {
-                kirin_domain::decompiler::CommentKind::Function
+                kirin_model::decompiler::CommentKind::Function
             }
-            _ => kirin_domain::decompiler::CommentKind::Statement,
+            _ => kirin_model::decompiler::CommentKind::Statement,
         };
         let name = if matches!(
             target,

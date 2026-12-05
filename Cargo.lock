@@ -3777,13 +3777,31 @@ dependencies = [
  "dirs 6.0.0",
  "gpui-kit",
  "kirin-application",
- "kirin-domain",
+ "kirin-model",
  "log",
  "lsp-types",
  "mimalloc",
  "ropey",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "kirin-analysis"
+version = "0.1.0"
+dependencies = [
+ "dirs 6.0.0",
+ "gimli",
+ "kirin-model",
+ "libc",
+ "log",
+ "memmap2",
+ "object 0.39.1",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sysinfo",
+ "tempfile",
 ]
 
 [[package]]
@@ -3794,8 +3812,8 @@ dependencies = [
  "crc32fast",
  "flexi_logger",
  "gimli",
- "kirin-domain",
- "kirin-kuna",
+ "kirin-analysis",
+ "kirin-model",
  "kirin-project",
  "log",
  "object 0.39.1",
@@ -3810,36 +3828,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "kirin-domain"
+name = "kirin-model"
 version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
-]
-
-[[package]]
-name = "kirin-kuna"
-version = "0.1.0"
-dependencies = [
- "dirs 6.0.0",
- "gimli",
- "kirin-domain",
- "libc",
- "log",
- "memmap2",
- "object 0.39.1",
- "serde",
- "serde_json",
- "sha2",
- "sysinfo",
- "tempfile",
 ]
 
 [[package]]
 name = "kirin-project"
 version = "0.1.0"
 dependencies = [
- "kirin-domain",
+ "kirin-model",
  "rusqlite",
  "serde",
  "serde_json",

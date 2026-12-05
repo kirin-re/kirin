@@ -45,7 +45,7 @@ CREATE TABLE sources (
 - Engine access: Kuna needs a path. Each source is used from its original
   path when that file still hashes the same, otherwise materialized once to
   `$XDG_CACHE_HOME/kirin/sources/<hash>` (atomic write, verified). The raw
-  container generator (`kirin-kuna/src/container.rs`) already assembles an
+  container generator (`kirin-analysis/src/container.rs`) already assembles an
   ELF from regions; with several sources it reads each region's bytes from
   its own source.
 - The analysis cache stays outside the project (derived, rebuildable, keyed

@@ -241,7 +241,7 @@ mod tests {
 
     #[test]
     fn removing_classification_state_cancels_its_worker() {
-        let program = kirin_domain::program::sample();
+        let program = kirin_model::program::sample();
         let path = std::env::temp_dir().join(format!(
             "kirin-classification-cancel-{}-{}.kirin",
             std::process::id(),

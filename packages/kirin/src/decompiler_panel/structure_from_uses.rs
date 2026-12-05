@@ -3,7 +3,7 @@
 //! `void *`, and the offsets it reads and writes become fields.
 use super::*;
 use kirin_application::types::uses;
-use kirin_domain::types::{TypeExpr, TypeId, TypeKind};
+use kirin_model::types::{TypeExpr, TypeId, TypeKind};
 
 #[derive(Action, Clone, PartialEq, serde::Deserialize)]
 #[action(namespace = decompiler, no_json)]
@@ -24,7 +24,7 @@ impl DecompilerPanel {
     /// saved signature's parameter.
     pub(super) fn pointed_structure(
         &self,
-        variable: &kirin_domain::decompiler::Variable,
+        variable: &kirin_model::decompiler::Variable,
         cx: &App,
     ) -> Option<(TypeId, String)> {
         let context = self.state.retained.as_ref()?;
@@ -92,7 +92,7 @@ impl DecompilerPanel {
         let program = context.program.clone();
         let table = document.types(&program);
         let id = table.next_id();
-        let stem = if kirin_domain::types::identifier(&baseline.name) {
+        let stem = if kirin_model::types::identifier(&baseline.name) {
             format!("{}_{selector}", baseline.name)
         } else {
             format!("rec_{:x}_{selector}", baseline.function.virtual_address)

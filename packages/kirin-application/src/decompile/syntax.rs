@@ -1,5 +1,5 @@
 //! Tree-sitter parsing for decompiler output (C, Rust, Go).
-use kirin_domain::decompiler::DecompilerOutput;
+use kirin_model::decompiler::DecompilerOutput;
 use std::ops::Range;
 
 /// A static reference path, excluding calls/indexing/dereferences as receivers.
@@ -348,7 +348,7 @@ mod tests {
         ] {
             let response: serde_json::Value = serde_json::from_str(json).unwrap();
             let function = &response["functions"][0];
-            let program = kirin_domain::program::sample();
+            let program = kirin_model::program::sample();
             let mut result = DecompilerOutput {
                 tokens: Vec::new(),
                 rejected: Vec::new(),

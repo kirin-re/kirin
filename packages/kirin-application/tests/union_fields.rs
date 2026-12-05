@@ -2,11 +2,11 @@
 //! Field"): the decompiler reads it through the field chosen, Automatic
 //! lets it choose again, and undo restores what was there.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use kirin_analysis::{Cancellation, Kuna};
 use kirin_application::{
     decompile::{DecompileRequest, UnionFieldEdit},
     knowledge::Knowledge,
 };
-use kirin_kuna::{Cancellation, Kuna};
 use std::{path::PathBuf, process::Command};
 
 struct Fixture(PathBuf);

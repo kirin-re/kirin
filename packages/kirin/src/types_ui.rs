@@ -16,7 +16,7 @@ use gpui_kit::{
     *,
 };
 use kirin_application::{context::ProgramContext, knowledge::types::TypeEdit, types::c};
-use kirin_domain::{
+use kirin_model::{
     data::DataLayout,
     program::Program,
     types::{
@@ -936,7 +936,7 @@ impl TypesWindow {
                 members: Vec::new(),
             },
             NewKind::Typedef => {
-                TypeKind::Typedef(TypeExpr::Scalar(kirin_domain::data::Scalar::Unsigned(4)))
+                TypeKind::Typedef(TypeExpr::Scalar(kirin_model::data::Scalar::Unsigned(4)))
             }
         };
         let id = table.next_id();
@@ -1051,7 +1051,7 @@ fn count(n: usize, noun: &str) -> String {
 /// Indices of the fields that do not fit in `size` bytes, in order.
 fn overflowing(
     table: &TypeTable,
-    fields: &[kirin_domain::types::Field],
+    fields: &[kirin_model::types::Field],
     size: u64,
     layout: DataLayout,
 ) -> Vec<usize> {
@@ -1069,7 +1069,7 @@ fn overflowing(
 #[cfg(test)]
 mod truncate_tests {
     use super::*;
-    use kirin_domain::types::Field;
+    use kirin_model::types::Field;
 
     #[core::prelude::v1::test]
     fn fields_reaching_past_the_new_size_are_dropped() {

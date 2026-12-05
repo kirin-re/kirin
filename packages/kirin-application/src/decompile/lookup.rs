@@ -3,7 +3,7 @@
 //! Resolves symbols or globals discovered elsewhere in the program, or explains
 //! why a token can't be followed (unmapped, ambiguous, or missing).
 use crate::knowledge::{Knowledge, Property};
-use kirin_domain::{decompiler::DecompilerOutput, program::Program};
+use kirin_model::{decompiler::DecompilerOutput, program::Program};
 use std::{
     collections::{BTreeMap, BTreeSet},
     ops::Range,
@@ -271,7 +271,7 @@ impl Names {
         let mut found: BTreeSet<u64> = self.by_name.get(printed).cloned().unwrap_or_default();
         if found.is_empty() && language != "c" {
             for (name, addresses) in &self.by_name {
-                if kirin_kuna::identifier::reference_matches(language, name, current, printed) {
+                if kirin_analysis::identifier::reference_matches(language, name, current, printed) {
                     found.extend(addresses);
                 }
             }
@@ -306,7 +306,7 @@ fn generated(name: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kirin_domain::program::sample;
+    use kirin_model::program::sample;
 
     fn result(program: &Program, code: &str) -> DecompilerOutput {
         DecompilerOutput {
@@ -391,7 +391,7 @@ mod tests {
 
     #[test]
     fn imports_and_exports_resolve_where_the_inventory_shows_them() {
-        use kirin_domain::linkage::{Export, Import, Linkage, SymbolKind};
+        use kirin_model::linkage::{Export, Import, Linkage, SymbolKind};
         let mut program = sample();
         let own = program.functions[0].name.clone();
         let stub = program.functions[1].start;

@@ -1,5 +1,5 @@
 //! Compare repeated expansion changes with one batched restore on synthetic arrays.
-use kirin_domain::{
+use kirin_model::{
     data::{DataType, Scalar},
     program::{DefinedData, Region},
 };
@@ -7,7 +7,7 @@ use std::{collections::BTreeSet, time::Instant};
 
 fn main() {
     let count = 10_000u64;
-    let mut program = kirin_domain::program::sample();
+    let mut program = kirin_model::program::sample();
     program.instructions.clear();
     program.functions.clear();
     program.data.clear();

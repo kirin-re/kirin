@@ -1,6 +1,6 @@
 //! Immutable scheduler inputs prepared away from rendering.
 use crate::knowledge::{ClassifiedRange, Knowledge};
-use kirin_domain::program::Program;
+use kirin_model::program::Program;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -58,7 +58,7 @@ mod tests {
 
     #[test]
     fn inputs_reject_reopened_snapshots_and_track_seed_undo() {
-        let baseline = Arc::new(kirin_domain::program::sample());
+        let baseline = Arc::new(kirin_model::program::sample());
         let path = std::env::temp_dir().join(format!(
             "kirin-scheduler-inputs-{}.kirin",
             crate::scratch::unique()

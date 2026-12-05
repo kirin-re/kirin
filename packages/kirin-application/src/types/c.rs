@@ -8,7 +8,7 @@
 //! It is not a preprocessor. Numeric `#define`s become constants; other
 //! directives are skipped with a warning (run a preprocessor first for headers
 //! that depend on them).
-use kirin_domain::{
+use kirin_model::{
     data::{DataLayout, Scalar},
     types::*,
 };

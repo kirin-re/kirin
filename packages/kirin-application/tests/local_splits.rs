@@ -2,12 +2,12 @@
 //! As New Variable"): the split variable keeps its name, the new one can be
 //! named, and undo restores the merged variable.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use kirin_analysis::{Cancellation, Kuna};
 use kirin_application::{
     decompile::{DecompileRequest, LocalRename, LocalSplit, fields},
     knowledge::Knowledge,
 };
-use kirin_domain::decompiler::DecompilerOutput;
-use kirin_kuna::{Cancellation, Kuna};
+use kirin_model::decompiler::DecompilerOutput;
 use std::{path::PathBuf, process::Command};
 
 struct Fixture(PathBuf);

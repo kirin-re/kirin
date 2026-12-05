@@ -1,14 +1,14 @@
 [package]
-name = "kirin-kuna"
+name = "kirin-analysis"
 version.workspace = true
 edition.workspace = true
-description = "Kuna process adapter and conversion to Kirin domain data"
+description = "Container loading, flow analysis and decompilation through the Kuna engine"
 
 [dependencies]
 log = "0.4"
 memmap2 = "0.9"
 sysinfo = { version = "0.31", default-features = false, features = ["system"] }
-kirin-domain.workspace = true
+kirin-model.workspace = true
 dirs.workspace = true
 serde.workspace = true
 serde_json.workspace = true

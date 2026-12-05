@@ -1,5 +1,5 @@
 //! Cross-references from analysis and typed pointer data.
-use kirin_domain::{
+use kirin_model::{
     data::{DataType, Scalar},
     program::Program,
 };
@@ -11,7 +11,7 @@ pub struct Reference {
     pub origin: Origin,
     /// Bytes of the referring object starting at `source`.
     pub length: u64,
-    pub kind: kirin_domain::program::ReferenceKind,
+    pub kind: kirin_model::program::ReferenceKind,
 }
 /// Index of the referring object in its program inventory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,7 +22,7 @@ pub enum Origin {
 
 impl Reference {
     pub fn label(&self, program: &Program) -> String {
-        use kirin_domain::program::ReferenceKind;
+        use kirin_model::program::ReferenceKind;
         match self.kind {
             ReferenceKind::Read => "Read".into(),
             ReferenceKind::Write => "Write".into(),
@@ -115,7 +115,7 @@ impl Index {
                     target,
                     origin: Origin::Data(position),
                     length: size,
-                    kind: kirin_domain::program::ReferenceKind::Pointer,
+                    kind: kirin_model::program::ReferenceKind::Pointer,
                 });
             }
         }
@@ -205,8 +205,8 @@ mod tests {
     use super::*;
     #[test]
     fn memory_reads_and_writes_are_indexed_in_both_directions() {
-        use kirin_domain::program::{MemoryReference, ReferenceKind};
-        let mut program = kirin_domain::program::sample();
+        use kirin_model::program::{MemoryReference, ReferenceKind};
+        let mut program = kirin_model::program::sample();
         program.instructions[0].memory_references = vec![
             MemoryReference {
                 address: 0x2000,
@@ -233,7 +233,7 @@ mod tests {
     }
     #[test]
     fn snapshots_without_reference_kinds_stay_unknown() {
-        let mut value = serde_json::to_value(kirin_domain::program::sample()).unwrap();
+        let mut value = serde_json::to_value(kirin_model::program::sample()).unwrap();
         for instruction in value["instructions"].as_array_mut().unwrap() {
             instruction
                 .as_object_mut()
@@ -244,7 +244,7 @@ mod tests {
         let index = Index::new(&program);
         assert_eq!(
             index.outgoing(0x1009)[0].kind,
-            kirin_domain::program::ReferenceKind::Unknown
+            kirin_model::program::ReferenceKind::Unknown
         );
         assert_eq!(
             index.outgoing(0x1009)[0].label(&program),
@@ -253,7 +253,7 @@ mod tests {
     }
     #[test]
     fn direct_references_keep_direction_order_and_unmapped_destinations() {
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         let mut extra = program
             .instructions
             .iter()
@@ -280,7 +280,7 @@ mod tests {
         assert_eq!(index.incoming(0x1012)[0].source, 0x1007);
         assert!(index.incoming(0x2000).is_empty());
         program.instructions[0].target = Some(0xdeadbeef);
-        program.instructions[0].reference_kind = kirin_domain::program::ReferenceKind::Unknown;
+        program.instructions[0].reference_kind = kirin_model::program::ReferenceKind::Unknown;
         let index = Index::new(&program);
         assert_eq!(index.incoming(0xdeadbeef)[0].source, 0x1040);
         assert_eq!(

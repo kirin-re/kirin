@@ -1,7 +1,7 @@
 //! The listing cursor is an address. Inside unclassified bytes it moves byte by
 //! byte and keeps its column between rows, as in a hex editor; elsewhere it
 //! moves item by item. Selections snap outward to whole items.
-use kirin_domain::program::{Listing, Program, Row};
+use kirin_model::program::{Listing, Program, Row};
 use std::ops::Range;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -213,12 +213,12 @@ pub fn moved(listing: &Listing, program: &Program, from: u64, motion: Move) -> O
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kirin_domain::program::{DefinedData, Instruction, MemoryBlock, ReferenceKind};
+    use kirin_model::program::{DefinedData, Instruction, MemoryBlock, ReferenceKind};
 
     /// 0x1000: 3-byte instruction; 0x1003..0x1030 unclassified; 0x1030: u32;
     /// 0x1034..0x1040 unclassified.
     fn program() -> Program {
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         program.regions.truncate(1);
         program.regions[0].start = 0x1000;
         program.regions[0].length = 0x40;
@@ -291,7 +291,7 @@ mod tests {
     #[test]
     fn down_leaves_a_function_entry() {
         let mut program = program();
-        program.functions = vec![kirin_domain::program::Function {
+        program.functions = vec![kirin_model::program::Function {
             name: "f".into(),
             start: 0x1000,
             end: 0x1003,

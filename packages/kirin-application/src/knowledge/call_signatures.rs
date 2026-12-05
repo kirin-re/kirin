@@ -4,7 +4,7 @@
 //! per function, by the call instruction, and sent as `callproto`
 //! directives with every annotated decompile of the function.
 use super::*;
-use kirin_domain::types::Signature;
+use kirin_model::types::Signature;
 use serde::{Deserialize, Serialize};
 
 const PREFIX: &str = "annotation.call-signature.";

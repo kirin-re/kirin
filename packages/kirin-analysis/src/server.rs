@@ -17,7 +17,7 @@
 //! a server's resident memory is held to the same cap.
 
 use crate::{Cancellation, Error, Result, process};
-use kirin_domain::types::EngineTypes;
+use kirin_model::types::EngineTypes;
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, VecDeque},

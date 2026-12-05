@@ -19,13 +19,13 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub(super) struct GraphKey {
     start: u64,
-    program: std::sync::Weak<kirin_domain::program::Program>,
+    program: std::sync::Weak<kirin_model::program::Program>,
     knowledge: Option<std::sync::Weak<kirin_application::knowledge::Knowledge>>,
 }
 impl GraphKey {
     fn new(
         start: u64,
-        program: &Arc<kirin_domain::program::Program>,
+        program: &Arc<kirin_model::program::Program>,
         knowledge: Option<&Arc<kirin_application::knowledge::Knowledge>>,
     ) -> Self {
         Self {
@@ -480,7 +480,7 @@ impl ProgramPanel {
             // Include two screen pixels for device rounding at the boundary.
             let lines =
                 node.visible_lines((-p[1] - 2.) / scale, (dimensions[1] - p[1] + 2.) / scale);
-            let selected = |instruction: &kirin_domain::program::Instruction| {
+            let selected = |instruction: &kirin_model::program::Instruction| {
                 self.view.selection_contains(instruction.address)
                     || self
                         .view
@@ -1272,7 +1272,7 @@ mod tests {
     #[core::prelude::v1::test]
     fn layout_keys_distinguish_snapshots_with_the_same_revision() {
         use super::{Arc, GraphKey};
-        let first = Arc::new(kirin_domain::program::sample());
+        let first = Arc::new(kirin_model::program::sample());
         let second = Arc::new(first.as_ref().clone());
         assert_eq!(first.revision, second.revision);
         let key = GraphKey::new(0x1000, &first, None);

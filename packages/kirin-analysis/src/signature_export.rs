@@ -5,7 +5,7 @@
 //! `.fid`, so the file names the same functions in other programs built
 //! from the same code.
 use crate::{Cancellation, Error, Kuna, Result};
-use kirin_domain::{analysis::SignatureKind, program::Program, types::EngineTypes};
+use kirin_model::{analysis::SignatureKind, program::Program, types::EngineTypes};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::Path, time::Duration};
 

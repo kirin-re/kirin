@@ -2,7 +2,7 @@
 //! typedef targets, retyped locals and prototypes. Completes the identifier
 //! at the cursor when it stands where a type name goes, from the project's
 //! types and the built-in names the C parser accepts.
-use kirin_domain::{
+use kirin_model::{
     data::DataLayout,
     types::{TypeKind, TypeTable},
 };
@@ -265,7 +265,7 @@ pub fn apply(text: &str, completion: &Completion, candidate: &Candidate) -> (Str
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kirin_domain::types::{Field, Provenance, TypeDef, TypeExpr, TypeId};
+    use kirin_model::types::{Field, Provenance, TypeDef, TypeExpr, TypeId};
 
     const LP64: DataLayout = DataLayout {
         pointer_bytes: 8,

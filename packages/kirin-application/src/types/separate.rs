@@ -115,7 +115,7 @@ pub fn register(path: &Path) {
     if !elf {
         return;
     }
-    let Ok(bytes) = kirin_kuna::source::read(path) else {
+    let Ok(bytes) = kirin_analysis::source::read(path) else {
         return;
     };
     let Ok(file) = object::File::parse(&*bytes) else {
@@ -133,9 +133,9 @@ pub fn register(path: &Path) {
 /// A separate debug file, read.
 pub struct Found {
     pub path: PathBuf,
-    pub bytes: kirin_domain::bytes::Bytes,
+    pub bytes: kirin_model::bytes::Bytes,
     /// Its supplementary file, when it names one.
-    pub sup: Option<(PathBuf, kirin_domain::bytes::Bytes)>,
+    pub sup: Option<(PathBuf, kirin_model::bytes::Bytes)>,
 }
 
 /// What [`locate`] concluded about a program's separate debug file.
@@ -179,7 +179,7 @@ pub fn locate_in(object: &[u8], source: &Path, roots: &[PathBuf]) -> Option<Loca
         if path.as_path() == source {
             return None;
         }
-        let bytes = kirin_kuna::source::read(&path).ok()?;
+        let bytes = kirin_analysis::source::read(&path).ok()?;
         wanted.matches(&bytes).then_some((path, bytes))
     }) else {
         // Only a link says the program was split; a build ID alone (nearly
@@ -203,7 +203,7 @@ pub fn supplementary(
     bytes: &[u8],
     path: &Path,
     roots: &[PathBuf],
-) -> Result<Option<(PathBuf, kirin_domain::bytes::Bytes)>, String> {
+) -> Result<Option<(PathBuf, kirin_model::bytes::Bytes)>, String> {
     let Ok(file) = object::File::parse(bytes) else {
         return Ok(None);
     };
@@ -221,7 +221,7 @@ pub fn supplementary(
     candidates
         .into_iter()
         .find_map(|candidate| {
-            let bytes = kirin_kuna::source::read(&candidate).ok()?;
+            let bytes = kirin_analysis::source::read(&candidate).ok()?;
             wanted.matches(&bytes).then_some((candidate, bytes))
         })
         .map(Some)
@@ -244,7 +244,7 @@ pub fn choose(object: &[u8], path: &Path) -> Result<(), String> {
     let file = object::File::parse(object).map_err(|e| e.to_string())?;
     let wanted = Wanted::of(&file).ok_or("This program names no separate debug file.")?;
     let bytes =
-        kirin_kuna::source::read(path).map_err(|e| format!("{name} could not be read: {e}"))?;
+        kirin_analysis::source::read(path).map_err(|e| format!("{name} could not be read: {e}"))?;
     let Ok(chosen) = object::File::parse(&*bytes) else {
         return Err(format!("{name} is not a debug file."));
     };

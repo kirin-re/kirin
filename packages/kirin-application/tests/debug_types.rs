@@ -3,7 +3,7 @@
 //! object (whose DWARF needs its relocations).
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_application::types::{c, dwarf};
-use kirin_domain::{
+use kirin_model::{
     data::{DataLayout, Scalar},
     types::*,
 };
@@ -146,7 +146,7 @@ fn debug_info_types_import_with_their_layouts() {
     }
     // The same file as a program's derived layer: numbered above every user
     // type, marked as debug info.
-    let mut program = kirin_domain::program::sample();
+    let mut program = kirin_model::program::sample();
     program.raw_image = None;
     program.member = None;
     let layer = kirin_application::types::debug::layer(&program, &root.join("types")).unwrap();
@@ -164,7 +164,7 @@ fn debug_info_types_import_with_their_layouts() {
 
 #[test]
 fn files_without_debug_info_have_an_empty_layer() {
-    let mut program = kirin_domain::program::sample();
+    let mut program = kirin_model::program::sample();
     program.raw_image = None;
     program.member = None;
     let path = std::env::temp_dir().join(format!("kirin-no-debug-{}", std::process::id()));

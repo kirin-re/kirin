@@ -328,7 +328,7 @@ impl Workspace {
         let path = load.path();
         let label = load.label();
         cx.notify();
-        type Pending = Option<kirin_domain::analysis::AnalysisOptions>;
+        type Pending = Option<kirin_model::analysis::AnalysisOptions>;
         enum Outcome {
             Opened(
                 Box<(

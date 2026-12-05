@@ -5,7 +5,7 @@
 //! raw images map everything executable, but never over decoded instructions,
 //! known function extents or control-flow targets. Background decoding also
 //! discards automatic items it overlaps; the next inference rebuilds the rest.
-use kirin_domain::{
+use kirin_model::{
     data::{DataType, Encoding, Scalar, StringEvidence},
     program::{DefinedData, Program, ReferenceKind},
 };
@@ -835,12 +835,12 @@ mod tests {
     }
 
     use super::*;
-    use kirin_domain::{
+    use kirin_model::{
         data::{DataSymbol, Encoding, StringEvidence},
         program::{MemoryBlock, MemoryReference},
     };
     fn fixture() -> Program {
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         program.regions[1].length = 0x80;
         let mut bytes = vec![0u8; 0x80];
         let mut put = |at: usize, value: &[u8]| bytes[at..at + value.len()].copy_from_slice(value);
@@ -913,7 +913,7 @@ mod tests {
     }
     #[test]
     fn import_slots_are_separate_pointers_named_after_their_imports() {
-        use kirin_domain::linkage::{Import, SymbolKind};
+        use kirin_model::linkage::{Import, SymbolKind};
         let mut program = fixture();
         let (first, second) = (0x2000, 0x2008);
         // Relocated neighbours would otherwise form one table.
@@ -1008,7 +1008,7 @@ mod tests {
         // Decoded instructions, known functions, branch targets and remapped
         // ranges each keep their bytes free.
         let mut program = fixture();
-        program.functions.push(kirin_domain::program::Function {
+        program.functions.push(kirin_model::program::Function {
             name: "late".into(),
             start: 0x2058,
             end: 0x2060,

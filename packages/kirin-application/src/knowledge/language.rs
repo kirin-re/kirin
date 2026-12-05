@@ -2,7 +2,7 @@
 //! one language for a whole image, so C++ with a little Rust linked in
 //! prints as Rust; this overrides it per function.
 use super::*;
-use kirin_domain::decompiler::OutputLanguage;
+use kirin_model::decompiler::OutputLanguage;
 
 const LANGUAGE: &str = "annotation.decompiler-language";
 
@@ -57,7 +57,7 @@ mod tests {
 
     #[test]
     fn a_function_language_is_saved_undone_and_cleared() {
-        let program = kirin_domain::program::sample();
+        let program = kirin_model::program::sample();
         let function = program.functions[0].start;
         let location = program.location(function);
         let dir = std::env::temp_dir().join(format!("kirin-language-{}", std::process::id()));

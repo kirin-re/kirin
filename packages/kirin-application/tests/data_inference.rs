@@ -1,13 +1,13 @@
 //! Automatic data typing on installed binaries. Prints what was inferred so
 //! changes to the heuristics can be compared; asserts only structural facts.
-use kirin_domain::data::{DataType, Scalar};
+use kirin_model::data::{DataType, Scalar};
 
 #[test]
 #[ignore = "requires the pinned Kuna executable and installed binaries"]
 fn installed_binaries_gain_typed_data_without_breaking_the_listing() {
     let inputs = std::env::var("KIRIN_DATA_INPUTS").unwrap_or("/usr/bin/bash /usr/bin/ls".into());
     for input in inputs.split_whitespace() {
-        let analysis = kirin_kuna::Kuna::discover()
+        let analysis = kirin_analysis::Kuna::discover()
             .analyze(input.as_ref(), &Default::default())
             .unwrap();
         let mut program = analysis.program;
@@ -71,13 +71,13 @@ fn installed_binaries_gain_typed_data_without_breaking_the_listing() {
 fn raw_images_type_data_from_instruction_references() {
     let input = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/raw-data/x86_64-flat.bin");
-    let raw = kirin_domain::raw_image::RawImage {
+    let raw = kirin_model::raw_image::RawImage {
         target: "x86:LE:64:default:gcc".into(),
         isa: None,
         source_identity: kirin_application::open::source_identity(&input).unwrap(),
         // Partitioned as the import wizard would: code, then read-only data.
         regions: vec![
-            kirin_domain::raw_image::RawRegion {
+            kirin_model::raw_image::RawRegion {
                 name: "code".into(),
                 offset: 0,
                 length: 0xa0,
@@ -88,7 +88,7 @@ fn raw_images_type_data_from_instruction_references() {
                 initialized: None,
                 source: None,
             },
-            kirin_domain::raw_image::RawRegion {
+            kirin_model::raw_image::RawRegion {
                 name: "rodata".into(),
                 offset: 0xa0,
                 length: 0xa0,
@@ -101,9 +101,9 @@ fn raw_images_type_data_from_instruction_references() {
             },
         ],
     };
-    let kuna = kirin_kuna::Kuna::discover();
+    let kuna = kirin_analysis::Kuna::discover();
     let cancel = Default::default();
-    let options = kirin_domain::analysis::AnalysisOptions {
+    let options = kirin_model::analysis::AnalysisOptions {
         entry: Some(0x8053),
         ..Default::default()
     };

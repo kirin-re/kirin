@@ -1,5 +1,5 @@
 //! Synthetic dense-listing benchmark. No engine or GUI; reports its own Linux RSS.
-use kirin_domain::program::{Instruction, Region, sample};
+use kirin_model::program::{Instruction, Region, sample};
 use std::{hint::black_box, time::Instant};
 fn main() {
     let count: u64 = std::env::args()

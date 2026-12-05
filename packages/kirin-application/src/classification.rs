@@ -4,7 +4,7 @@
 //! composed result separate from the automatic baseline so undo can restore
 //! the original analysis.
 use crate::knowledge::{Classification, Knowledge};
-use kirin_domain::{
+use kirin_model::{
     data::DataType,
     program::{DefinedData, Program},
 };
@@ -13,15 +13,20 @@ mod publication;
 pub use publication::Prepared;
 
 pub fn validate_decode(source: &Path, program: &Program, range: Range<u64>) -> Result<(), String> {
-    kirin_kuna::Kuna::discover()
-        .decode_range(source, program, range, &kirin_kuna::Cancellation::default())
+    kirin_analysis::Kuna::discover()
+        .decode_range(
+            source,
+            program,
+            range,
+            &kirin_analysis::Cancellation::default(),
+        )
         .map(|_| ())
         .map_err(|e| e.to_string())
 }
 /// The integer type "define data" gives the item at `address` next: u8,
 /// u16, u32, u64 and around (`forward`) or back. Anything else starts the cycle.
 pub fn cycled_integer(program: &Program, address: u64, forward: bool) -> DataType {
-    use kirin_domain::data::Scalar;
+    use kirin_model::data::Scalar;
     const SIZES: [u8; 4] = [1, 2, 4, 8];
     let current = program
         .data
@@ -44,7 +49,7 @@ pub fn cycled_integer(program: &Program, address: u64, forward: bool) -> DataTyp
 /// (an integer, or u8 for unclassified bytes), the count fills `length` bytes
 /// or else runs to the next item, region end or 4 KiB.
 pub fn suggested_array(program: &Program, address: u64, length: Option<u64>) -> String {
-    use kirin_domain::data::Scalar;
+    use kirin_model::data::Scalar;
     let element = program
         .data
         .binary_search_by_key(&address, |d| d.address)
@@ -79,13 +84,13 @@ pub fn reachable_code(
     start: u64,
     into_code: bool,
 ) -> Result<Vec<Range<u64>>, String> {
-    kirin_kuna::Kuna::discover()
+    kirin_analysis::Kuna::discover()
         .reachable_code(
             source,
             program,
             start,
             into_code,
-            &kirin_kuna::Cancellation::default(),
+            &kirin_analysis::Cancellation::default(),
         )
         .map_err(|e| e.to_string())
 }
@@ -95,7 +100,7 @@ pub fn validate_undefine(program: &Program, range: Range<u64>) -> Result<(), Str
 
 #[derive(Clone, Default)]
 pub struct ClassificationRequest {
-    cancellation: kirin_kuna::Cancellation,
+    cancellation: kirin_analysis::Cancellation,
 }
 impl ClassificationRequest {
     pub fn cancel(&self) {
@@ -118,7 +123,7 @@ impl ClassificationRequest {
             knowledge,
             |program, range| {
                 let source = source.ok_or("Disassembly requires the original binary")?;
-                kirin_kuna::Kuna::discover()
+                kirin_analysis::Kuna::discover()
                     .decode_range(source, program, range, &self.cancellation)
                     .map_err(|error| error.to_string())
             },
@@ -256,7 +261,7 @@ pub fn item_range(program: &Program, address: u64, kind: DataType) -> Result<Ran
             let limit = program
                 .mapped_end(address, false)
                 .ok_or("Address is not mapped")?
-                .min(address.saturating_add(kirin_domain::data::STRING_SCAN_BYTES));
+                .min(address.saturating_add(kirin_model::data::STRING_SCAN_BYTES));
             let bytes = program
                 .read(address..limit)
                 .ok_or("Bytes are unavailable at this address")?;
@@ -343,11 +348,11 @@ fn clear(program: &mut Program, range: &Range<u64>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kirin_domain::program::MemoryBlock;
+    use kirin_model::program::MemoryBlock;
     #[test]
     fn define_cycles_integer_sizes_and_arrays_fill_to_the_next_item() {
-        use kirin_domain::data::Scalar;
-        let mut program = kirin_domain::program::sample();
+        use kirin_model::data::Scalar;
+        let mut program = kirin_model::program::sample();
         let unsigned = |size| DataType::Scalar(Scalar::Unsigned(size));
         assert_eq!(cycled_integer(&program, 0x2000, true), unsigned(1));
         assert_eq!(cycled_integer(&program, 0x2000, false), unsigned(8));
@@ -366,7 +371,7 @@ mod tests {
         }
     }
     fn fixture() -> (Program, Knowledge, Database) {
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         program.memory = program
             .instructions
             .iter()
@@ -391,7 +396,7 @@ mod tests {
     #[test]
     fn prepared_views_reuse_annotations_and_follow_classification_undo_redo() {
         use crate::{knowledge::Property, program_view::ProgramView};
-        use kirin_domain::data::Scalar;
+        use kirin_model::data::Scalar;
         use std::sync::Arc;
         let (program, knowledge, _database) = fixture();
         let baseline = ProgramView::new(program).unwrap();
@@ -447,7 +452,7 @@ mod tests {
             knowledge::{FunctionEdit, types::TypeEdit},
             program_view::ProgramView,
         };
-        use kirin_domain::types::{TypeDef, TypeId, TypeKind};
+        use kirin_model::types::{TypeDef, TypeId, TypeKind};
         use std::sync::Arc;
         let (program, knowledge, _database) = fixture();
         let baseline = ProgramView::new(program).unwrap();
@@ -856,7 +861,7 @@ mod tests {
     }
     #[test]
     fn typed_data_tiles_ranges_reads_backing_and_indexes_pointers() {
-        use kirin_domain::data::{DataType, Encoding, Scalar};
+        use kirin_model::data::{DataType, Encoding, Scalar};
         let (baseline, initial, _database) = typed();
         let u32 = DataType::Scalar(Scalar::Unsigned(4));
         let string = DataType::String(Encoding::Utf16);
@@ -907,7 +912,7 @@ mod tests {
             pointer
                 .iter()
                 .any(|r| r.source == 0x2010
-                    && r.kind == kirin_domain::program::ReferenceKind::Pointer)
+                    && r.kind == kirin_model::program::ReferenceKind::Pointer)
         );
         assert_eq!(index.targets(&program, 0x2014)[0].target, 0x1009);
         assert!(index.targets(&program, 0x2018).is_empty());
@@ -941,7 +946,7 @@ mod tests {
     }
     #[test]
     fn arrays_are_one_object_and_list_rows_of_elements() {
-        use kirin_domain::{
+        use kirin_model::{
             data::{DataType, Scalar},
             program::Row,
         };
@@ -1003,7 +1008,7 @@ mod tests {
     }
     #[test]
     fn pointer_arrays_list_one_element_per_row_with_targets() {
-        use kirin_domain::{
+        use kirin_model::{
             data::{DataType, Scalar},
             program::Row,
         };

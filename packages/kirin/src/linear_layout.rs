@@ -7,8 +7,8 @@ use kirin_application::linear::WidthRequest;
 // Weak anchors keep allocations reserved while their keys are cached.
 type Key = (usize, usize, Option<u64>, bool);
 type Anchors = (
-    std::sync::Weak<kirin_domain::program::Program>,
-    std::sync::Weak<kirin_domain::program::Listing>,
+    std::sync::Weak<kirin_model::program::Program>,
+    std::sync::Weak<kirin_model::program::Listing>,
 );
 
 #[derive(Default)]

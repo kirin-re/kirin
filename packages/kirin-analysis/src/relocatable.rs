@@ -11,7 +11,7 @@
 //! objects load elsewhere and are refused. External symbols follow at the next 4 KiB boundary plus
 //! 4 KiB, 16 bytes apart; they have addresses but no bytes.
 use crate::{Error, Result};
-use kirin_domain::{
+use kirin_model::{
     bytes::Bytes,
     data::{DataEvidence, DataSymbol},
     linkage::{Export, Import, Linkage, SymbolKind},
@@ -327,7 +327,7 @@ fn externals_start(layout: &Layout) -> Option<u64> {
 
 /// A region without bytes where the engine placed external symbols, so
 /// references to them lead somewhere, as Ghidra's EXTERNAL block does.
-pub(crate) fn add_externals(program: &mut kirin_domain::program::Program) {
+pub(crate) fn add_externals(program: &mut kirin_model::program::Program) {
     let addresses = program
         .linkage
         .imports

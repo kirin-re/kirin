@@ -1,5 +1,5 @@
 //! Loader-provided data hints: defined data symbols and relocated pointer words.
-use kirin_domain::data::{DataEvidence, DataSymbol};
+use kirin_model::data::{DataEvidence, DataSymbol};
 use object::{
     Endianness, Object, ObjectSymbol, SymbolKind,
     elf::{self, SHF_ALLOC, SHT_REL, SHT_RELA, SHT_RELR},

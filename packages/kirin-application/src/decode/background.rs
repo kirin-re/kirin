@@ -2,7 +2,7 @@
 //! updated program snapshots against the original baseline.
 use super::automatic_target;
 use crate::{knowledge::ClassifiedRange, program_view::ProgramView};
-use kirin_domain::program::Program;
+use kirin_model::program::Program;
 use std::{
     collections::BTreeSet,
     path::Path,
@@ -18,7 +18,7 @@ struct Queue {
     budget_pause: bool,
     /// Memory when the user last resumed past the allowance: analysis
     /// goes on from there by another step.
-    resumed: Option<kirin_kuna::Memory>,
+    resumed: Option<kirin_analysis::Memory>,
     pending: BTreeSet<u64>,
     attempted: BTreeSet<u64>,
     priority: Option<u64>,
@@ -78,8 +78,8 @@ impl InitialQueue {
 #[derive(Clone, Default)]
 pub struct BackgroundAnalysis {
     queue: Arc<Mutex<Queue>>,
-    session: Arc<Mutex<Option<kirin_kuna::DecodeSession>>>,
-    cancel: kirin_kuna::Cancellation,
+    session: Arc<Mutex<Option<kirin_analysis::DecodeSession>>>,
+    cancel: kirin_analysis::Cancellation,
     /// When data inference last ran and how long it took: it rescans every
     /// instruction reference, so how often it runs is bounded.
     inferred: Arc<Mutex<Option<(Instant, Duration)>>>,
@@ -120,7 +120,7 @@ impl BackgroundAnalysis {
     pub fn toggle_pause(&self) {
         let mut q = self.queue.lock().unwrap();
         if q.budget_pause {
-            q.resumed = Some(kirin_kuna::memory_now());
+            q.resumed = Some(kirin_analysis::memory_now());
             q.budget_pause = false;
         }
         q.paused = !q.paused;
@@ -217,7 +217,7 @@ impl BackgroundAnalysis {
     /// window fetched for it.
     fn upcoming(
         &self,
-        program: &kirin_domain::program::Program,
+        program: &kirin_model::program::Program,
         ranges: &[crate::knowledge::ClassifiedRange],
         count: usize,
     ) -> Vec<std::ops::Range<u64>> {
@@ -366,7 +366,7 @@ impl BackgroundAnalysis {
             }
             q.unseeded = false;
         }
-        let memory = kirin_kuna::memory_now();
+        let memory = kirin_analysis::memory_now();
         {
             let mut q = self.queue.lock().unwrap();
             if !q.pending.is_empty() && !q.paused && over_allowance(allowance(), memory, q.resumed)
@@ -391,7 +391,7 @@ impl BackgroundAnalysis {
         let initializing = session.is_none();
         if session.is_none() {
             *session = Some(
-                kirin_kuna::DecodeSession::new(source, baseline, &self.cancel)
+                kirin_analysis::DecodeSession::new(source, baseline, &self.cancel)
                     .map_err(|e| e.to_string())?,
             );
         }
@@ -500,7 +500,7 @@ impl BackgroundAnalysis {
             } else {
                 session.decode_functions(&mut program, function..end, &self.cancel)
             };
-            if let Err(kirin_kuna::Error::Io(error)) = &result
+            if let Err(kirin_analysis::Error::Io(error)) = &result
                 && error.kind() == std::io::ErrorKind::OutOfMemory
             {
                 self.pause_for_allocation(&attempted, &group);
@@ -633,7 +633,9 @@ impl BackgroundAnalysis {
                         q.pending.extend(added);
                     }
                     Ok(_) => {}
-                    Err(kirin_kuna::Error::Cancelled) => return Err("Analysis cancelled".into()),
+                    Err(kirin_analysis::Error::Cancelled) => {
+                        return Err("Analysis cancelled".into());
+                    }
                     Err(error) => {
                         notes.push(format!("Function discovery from code pointers: {error}"))
                     }
@@ -691,7 +693,7 @@ pub fn checkpoint(
         program,
         source,
         entry,
-        engine_version: kirin_kuna::TESTED_VERSION.into(),
+        engine_version: kirin_analysis::TESTED_VERSION.into(),
         analysis_version: crate::open::ANALYSIS_VERSION,
         notes,
     })
@@ -703,7 +705,7 @@ pub fn checkpoint(
 /// claims each next function the group may take (false ends the group);
 /// `crawl` claims the gap after a raw image's group.
 fn job_range(
-    program: &kirin_domain::program::Program,
+    program: &kirin_model::program::Program,
     ranges: &[crate::knowledge::ClassifiedRange],
     function: u64,
     seed: bool,
@@ -742,7 +744,7 @@ fn job_range(
             .functions
             .iter()
             .map(|f| f.start)
-            .chain(kirin_kuna::free_seeds(program))
+            .chain(kirin_analysis::free_seeds(program))
             .filter(|start| *start >= end)
             .min()
             .unwrap_or(u64::MAX);
@@ -781,15 +783,17 @@ fn allowance() -> Allowance {
 }
 /// Kirin's automatic allowance on this machine, in bytes, for display.
 pub fn automatic_allowance() -> Option<u64> {
-    kirin_kuna::memory_now().total.map(|total| total / 10 * 6)
+    kirin_analysis::memory_now()
+        .total
+        .map(|total| total / 10 * 6)
 }
 /// Whether analysis holding `memory` is past `allowance`. After the user
 /// resumed past it (`resumed`), it goes on for another step (a twentieth
 /// of the machine, at least 1 GiB) beyond the memory then.
 fn over_allowance(
     allowance: Allowance,
-    memory: kirin_kuna::Memory,
-    resumed: Option<kirin_kuna::Memory>,
+    memory: kirin_analysis::Memory,
+    resumed: Option<kirin_analysis::Memory>,
 ) -> bool {
     const GIB: u64 = 1 << 30;
     let total = memory.total.unwrap_or(0);
@@ -824,7 +828,7 @@ mod tests {
     #[test]
     fn initial_queue_preserves_navigation_and_pause_during_preparation() {
         let analysis = BackgroundAnalysis::default();
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         program.instructions.clear();
         let initial = InitialQueue::new(&program, &[]);
         let priority = *initial.all.last().unwrap();
@@ -839,7 +843,7 @@ mod tests {
     #[test]
     fn initial_queue_does_not_install_superseded_exclusions() {
         let analysis = BackgroundAnalysis::default();
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         program.instructions.clear();
         let ranges = [ClassifiedRange {
             range: 0..u64::MAX,
@@ -858,7 +862,7 @@ mod tests {
     #[test]
     fn prefetch_does_not_consume_jobs_and_obeys_pause() {
         let analysis = BackgroundAnalysis::default();
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         program.instructions.clear();
         analysis.install_initial(InitialQueue::new(&program, &[]), &[]);
         let priority = *analysis.queue.lock().unwrap().pending.last().unwrap();
@@ -906,7 +910,7 @@ mod tests {
     #[test]
     fn memory_allowance_pauses_before_the_machine_runs_short() {
         const GIB: u64 = 1 << 30;
-        let at = |resident: u64, available: u64| kirin_kuna::Memory {
+        let at = |resident: u64, available: u64| kirin_analysis::Memory {
             resident: Some(resident * GIB),
             available: Some(available * GIB),
             total: Some(32 * GIB),
@@ -927,7 +931,7 @@ mod tests {
         // Nothing reported, nothing paused.
         assert!(!over_allowance(
             Allowance::Automatic,
-            kirin_kuna::Memory::default(),
+            kirin_analysis::Memory::default(),
             None
         ));
     }
@@ -986,7 +990,7 @@ mod tests {
         }
         assert_eq!(a.take().map(|(job, _)| job), Some(0x1000));
         let batch = Batch {
-            view: ProgramView::new(kirin_domain::program::sample()).unwrap(),
+            view: ProgramView::new(kirin_model::program::sample()).unwrap(),
             notes: vec![],
             attempted: vec![0x1000],
             changed: false,

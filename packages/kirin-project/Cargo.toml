@@ -5,7 +5,7 @@ edition.workspace = true
 description = "Durable knowledge and transactional project storage"
 
 [dependencies]
-kirin-domain.workspace = true
+kirin-model.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

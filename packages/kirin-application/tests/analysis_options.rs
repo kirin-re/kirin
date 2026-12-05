@@ -8,7 +8,7 @@ use kirin_application::{
     open::{self, OpenRequest},
     project, signature_export,
 };
-use kirin_domain::analysis::{AnalysisOptions, SignatureKind};
+use kirin_model::analysis::{AnalysisOptions, SignatureKind};
 use std::{path::Path, process::Command};
 
 const LIBRARY: &str = r#"
@@ -173,7 +173,7 @@ fn programs_load_then_analyze_with_their_options() {
         .expect("a function at helper_sum");
     assert_eq!(function.name, "helper_sum");
     let matched = &identified.program.library_functions[&helper];
-    assert_eq!(matched.by, kirin_domain::analysis::SignatureKind::Flirt);
+    assert_eq!(matched.by, kirin_model::analysis::SignatureKind::Flirt);
     assert_eq!(
         matched.file.as_deref(),
         Some(root.join("library.sig").as_path())
@@ -292,7 +292,7 @@ fn programs_load_then_analyze_with_their_options() {
     );
     let text = section_address(&root, ".text");
     let input = root.join("text.bin");
-    let raw = kirin_domain::raw_image::RawImage::whole_file(
+    let raw = kirin_model::raw_image::RawImage::whole_file(
         "x86:LE:64:default:gcc",
         &open::source_identity(&input).unwrap(),
         text,

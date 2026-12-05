@@ -1,4 +1,4 @@
-use kirin_domain::{Location, Selection};
+use kirin_model::{Location, Selection};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 

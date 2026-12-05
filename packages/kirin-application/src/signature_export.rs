@@ -1,15 +1,15 @@
 //! Exporting a program's named functions as a signature file (File →
 //! Export → FLIRT signatures… / Function ID database…), so other
 //! programs built from the same code are named by it. The engine writes the
-//! file (`kirin_kuna::signature_export`); this decides what goes in.
+//! file (`kirin_analysis::signature_export`); this decides what goes in.
 use crate::knowledge::Knowledge;
-use kirin_domain::{
+use kirin_model::{
     analysis::SignatureKind,
     program::{NameSource, Program},
 };
 use std::{collections::BTreeSet, path::Path};
 
-pub use kirin_kuna::signature_export::Exported;
+pub use kirin_analysis::signature_export::Exported;
 
 /// The functions an export writes, by start, with their names: every
 /// function whose name is its own, given by the user (any spelling) or by
@@ -50,7 +50,7 @@ pub fn export(
         .file_stem()
         .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
     let types = crate::decompile::engine_types(program, &program.debug.types);
-    kirin_kuna::Kuna::discover()
+    kirin_analysis::Kuna::discover()
         .export_signatures(
             source,
             program,
@@ -70,7 +70,7 @@ mod tests {
 
     #[test]
     fn placeholders_and_import_stubs_are_not_exported() {
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         let last = program.functions.iter().map(|f| f.end).max().unwrap();
         for start in [last + 0x10, last + 0x20] {
             let mut function = program.functions[0].clone();
@@ -86,7 +86,7 @@ mod tests {
         program.functions[0].name_source = NameSource::Symbol;
         program.functions[count - 1].name = "puts".into();
         program.functions[count - 1].name_source = NameSource::Symbol;
-        program.linkage.imports.push(kirin_domain::linkage::Import {
+        program.linkage.imports.push(kirin_model::linkage::Import {
             name: "puts".into(),
             library: None,
             kind: Default::default(),
@@ -115,7 +115,7 @@ mod tests {
 
     #[test]
     fn a_symbol_spelled_as_a_placeholder_is_exported() {
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         let start = program.functions[0].start;
         let name = format!("sub_{start:x}");
         program.functions[0].name = name.clone();
@@ -123,13 +123,13 @@ mod tests {
         let mut labels = std::collections::BTreeMap::new();
         labels.insert(start, name.clone());
         program.functions[0].name_source =
-            kirin_kuna::identify::engine_name_source(&labels, start, &name);
+            kirin_analysis::identify::engine_name_source(&labels, start, &name);
         assert!(exportable(&program, None).contains(&(start, name)));
     }
 
     #[test]
     fn a_generated_function_is_exported_once_the_user_names_it() {
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         let start = program.functions[0].start;
         let name = format!("sub_{start:x}");
         program.functions[0].name = name.clone();
@@ -154,8 +154,8 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         let (knowledge, path) = fresh(&program);
         // A signature alone names nothing: the files hold names only.
-        let signature = kirin_domain::types::Signature {
-            ret: kirin_domain::types::TypeExpr::Bool,
+        let signature = kirin_model::types::Signature {
+            ret: kirin_model::types::TypeExpr::Bool,
             params: vec![],
             variadic: false,
         };

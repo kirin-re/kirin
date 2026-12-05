@@ -1,6 +1,6 @@
 //! Tracks which program/location dependent panels (decompiler, references, etc.) follow.
 use crate::navigation::{Binding, PanelId, Sources, WindowId};
-use kirin_domain::{Selection, program::Program};
+use kirin_model::{Selection, program::Program};
 use std::{collections::BTreeMap, sync::Arc};
 
 #[derive(Clone)]
@@ -95,7 +95,7 @@ mod tests {
     use super::*;
     #[test]
     fn linking_follows_active_program_and_unlinking_freezes_the_snapshot() {
-        let program = Arc::new(kirin_domain::program::sample());
+        let program = Arc::new(kirin_model::program::sample());
         let context = |source, address| ProgramContext {
             references: Arc::new(crate::references::Index::new(&program)),
             source,
@@ -133,7 +133,7 @@ mod tests {
     }
     #[test]
     fn restored_pin_requires_its_original_revision() {
-        let program = Arc::new(kirin_domain::program::sample());
+        let program = Arc::new(kirin_model::program::sample());
         let selection = Selection::Object(program.location(0x1000));
         let mut bound = BoundContext {
             binding: Binding::Pinned {
@@ -161,7 +161,7 @@ mod tests {
     }
     #[test]
     fn pinned_source_closure_is_reported_without_rebinding_or_losing_snapshot() {
-        let program = Arc::new(kirin_domain::program::sample());
+        let program = Arc::new(kirin_model::program::sample());
         let mut sources = Sources::default();
         sources.programs.insert(1, 1);
         sources.activate_program(1);
@@ -211,7 +211,7 @@ mod tests {
     }
     #[test]
     fn pinned_and_closed_source_content_is_retained() {
-        let program = Arc::new(kirin_domain::program::sample());
+        let program = Arc::new(kirin_model::program::sample());
         let mut sources = Sources::default();
         sources.programs.insert(1, 1);
         sources.activate_program(1);

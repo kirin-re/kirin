@@ -1,11 +1,11 @@
 //! Values split out of merged decompiler variables (Ghidra's "Split Out As
 //! New Variable"). A split is the engine's data-flow anchor of one value
-//! (`kirin_domain::decompiler::Split`), kept per function. Every decompile
+//! (`kirin_model::decompiler::Split`), kept per function. Every decompile
 //! of the function sends its splits, the unannotated baseline included, so a
 //! variable split out is a local like any other: names, types and comments
 //! find it by evidence in the baseline.
 use super::*;
-use kirin_domain::decompiler::{DecompilerOutput, Split, Variable};
+use kirin_model::decompiler::{DecompilerOutput, Split, Variable};
 use serde::{Deserialize, Serialize};
 
 const PREFIX: &str = "annotation.local-split.";
@@ -75,7 +75,7 @@ impl Knowledge {
         }
         let record = Record {
             version: 1,
-            engine: kirin_kuna::TESTED_VERSION.into(),
+            engine: kirin_analysis::TESTED_VERSION.into(),
             split,
         };
         let mut changes = vec![Change {
@@ -178,7 +178,7 @@ impl Knowledge {
             };
             current.push(key.clone());
             let engine = value.get("engine").and_then(|e| e.as_str());
-            if engine != Some(kirin_kuna::TESTED_VERSION)
+            if engine != Some(kirin_analysis::TESTED_VERSION)
                 || unique(after, &evidence).is_some()
                 || unique(before, &evidence).is_none()
             {

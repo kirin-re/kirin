@@ -153,8 +153,8 @@ impl Instruction {
     pub fn memory_references(
         &self,
         architecture: &str,
-    ) -> Vec<kirin_domain::program::MemoryReference> {
-        use kirin_domain::program::{MemoryReference, ReferenceKind};
+    ) -> Vec<kirin_model::program::MemoryReference> {
+        use kirin_model::program::{MemoryReference, ReferenceKind};
         let mut references: Vec<MemoryReference> = Vec::new();
         let mut push = |address: u64, kind: ReferenceKind, size: u64| {
             let size = u8::try_from(size).unwrap_or(0);
@@ -371,7 +371,7 @@ mod tests {
     }
     #[test]
     fn memory_references_use_ram_varnodes_not_constants_or_flow_targets() {
-        use kirin_domain::program::{MemoryReference, ReferenceKind};
+        use kirin_model::program::{MemoryReference, ReferenceKind};
         let instruction: Instruction = serde_json::from_value(serde_json::json!({
             "address":4096,"size":4,"bytes":"00000000","mnemonic":"fixture","operands":"",
             "ops":[
@@ -406,7 +406,7 @@ mod tests {
         let refs = instruction.memory_references("X86_64");
         assert_eq!(refs.len(), 1);
         assert_eq!(refs[0].address, 12133);
-        assert_eq!(refs[0].kind, kirin_domain::program::ReferenceKind::Address);
+        assert_eq!(refs[0].kind, kirin_model::program::ReferenceKind::Address);
         assert!(instruction.memory_references("Unknown").is_empty());
         instruction.mnemonic = "MOV".into();
         assert!(instruction.memory_references("X86_64").is_empty());

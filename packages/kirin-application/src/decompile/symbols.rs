@@ -1,6 +1,6 @@
 //! Resolves editable external symbols in decompiled code to their native addresses.
 use crate::knowledge::{Knowledge, Property};
-use kirin_domain::{decompiler::DecompilerOutput, program::Program};
+use kirin_model::{decompiler::DecompilerOutput, program::Program};
 use std::ops::Range;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -222,7 +222,7 @@ pub(super) fn placeholder(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kirin_domain::{
+    use kirin_model::{
         decompiler::{CommentKind, CommentSpan, LineMapping},
         program::{MemoryReference, ReferenceKind},
     };
@@ -231,11 +231,11 @@ mod tests {
     fn a_call_through_an_import_slot_reads_as_the_slot() {
         // A Mach-O stub jumps through its slot, and the engine names the
         // slot after the import: the stub read as calling itself.
-        use kirin_domain::{
+        use kirin_model::{
             decompiler::{Token, TokenKind},
             linkage::{Import, SymbolKind},
         };
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         program.linkage.imports.push(Import {
             name: "_write".into(),
             library: None,
@@ -246,7 +246,7 @@ mod tests {
             address: None,
         });
         program.data.retain(|data| data.address != 0x2000);
-        program.data.push(kirin_domain::program::DefinedData {
+        program.data.push(kirin_model::program::DefinedData {
             address: 0x2000,
             bytes: vec![0; 8],
             label: "__imp_write".into(),
@@ -298,7 +298,7 @@ mod tests {
 
     #[test]
     fn call_and_global_labels_keep_native_identity_and_comment_offsets() {
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         let instruction = program
             .instructions
             .iter_mut()
@@ -391,7 +391,7 @@ mod tests {
         // Without a saved name, a real label analysis gave the data replaces
         // the engine's placeholder; Kirin's own placeholders do not.
         let mut named = program.clone();
-        let data = |label: &str| kirin_domain::program::DefinedData {
+        let data = |label: &str| kirin_model::program::DefinedData {
             address: 0x2000,
             bytes: vec![0; 8],
             label: label.into(),

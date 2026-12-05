@@ -1,5 +1,5 @@
 //! Opens binaries and manages the cached automatic-analysis snapshots.
-use kirin_domain::program::Program;
+use kirin_model::program::Program;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeSet,
@@ -7,11 +7,11 @@ use std::{
 };
 
 pub fn source_identity(path: &Path) -> Result<String, String> {
-    kirin_kuna::Kuna::image_identity(path).map_err(|e| e.to_string())
+    kirin_analysis::Kuna::image_identity(path).map_err(|e| e.to_string())
 }
 /// A member of a static library, as the engine lists it.
-pub use kirin_kuna::archive::Member;
-pub const SUPPORTED_ENGINE_VERSION: &str = kirin_kuna::TESTED_VERSION;
+pub use kirin_analysis::archive::Member;
+pub const SUPPORTED_ENGINE_VERSION: &str = kirin_analysis::TESTED_VERSION;
 /// Version of what Kirin's own analysis produces (function discovery,
 /// decoding, crawling, data inference), stored with every analysis cache.
 /// Raise it whenever a change would make a fresh analysis differ: a cache
@@ -55,7 +55,7 @@ impl OpenedProgram {
 }
 #[derive(Clone, Default)]
 pub struct OpenRequest {
-    cancellation: kirin_kuna::Cancellation,
+    cancellation: kirin_analysis::Cancellation,
 }
 /// Whether importing `path` first needs a raw-image interpretation: the file
 /// has no container header for the loader to read. Reads only the file's
@@ -65,7 +65,7 @@ pub fn needs_raw_import(path: &Path) -> Result<bool, String> {
     if crate::project::is_project(path) {
         return Err("This is a Kirin project. Open it with File → Open project…".into());
     }
-    kirin_kuna::Kuna::has_container_header(path)
+    kirin_analysis::Kuna::has_container_header(path)
         .map(|header| !header)
         .map_err(|e| e.to_string())
 }
@@ -83,18 +83,18 @@ impl OpenRequest {
     pub fn run_raw(
         &self,
         path: &Path,
-        raw: &kirin_domain::raw_image::RawImage,
-        options: Option<&kirin_domain::analysis::AnalysisOptions>,
+        raw: &kirin_model::raw_image::RawImage,
+        options: Option<&kirin_model::analysis::AnalysisOptions>,
     ) -> Result<OpenedProgram, String> {
         let Some(options) = options else {
             return self.loaded_raw(path, raw);
         };
-        let image = kirin_kuna::Kuna::raw_image_identity(raw).map_err(|e| e.to_string())?;
+        let image = kirin_analysis::Kuna::raw_image_identity(raw).map_err(|e| e.to_string())?;
         if let Ok(cached) = restore_at(&image, Some(path))
             && cached.program.raw_image.as_ref() == Some(raw)
             && cached.program.analysis.as_ref() == Some(options)
         {
-            kirin_kuna::Kuna::discover()
+            kirin_analysis::Kuna::discover()
                 .version(&self.cancellation)
                 .map_err(|e| e.to_string())?;
             return Ok(cached);
@@ -105,9 +105,9 @@ impl OpenRequest {
     fn loaded_raw(
         &self,
         path: &Path,
-        raw: &kirin_domain::raw_image::RawImage,
+        raw: &kirin_model::raw_image::RawImage,
     ) -> Result<OpenedProgram, String> {
-        let result = kirin_kuna::Kuna::discover()
+        let result = kirin_analysis::Kuna::discover()
             .load_raw(path, raw, &self.cancellation)
             .map_err(|e| e.to_string())?;
         self.opened(result)
@@ -115,10 +115,10 @@ impl OpenRequest {
     fn fresh_raw(
         &self,
         path: &Path,
-        raw: &kirin_domain::raw_image::RawImage,
-        options: &kirin_domain::analysis::AnalysisOptions,
+        raw: &kirin_model::raw_image::RawImage,
+        options: &kirin_model::analysis::AnalysisOptions,
     ) -> Result<OpenedProgram, String> {
-        let mut result = kirin_kuna::Kuna::discover()
+        let mut result = kirin_analysis::Kuna::discover()
             .analyze_raw(path, raw, options, &self.cancellation)
             .map_err(|e| e.to_string())?;
         result.program.analysis = Some(options.clone());
@@ -127,7 +127,7 @@ impl OpenRequest {
         crate::data_analysis::infer(&mut result.program);
         self.opened(result)
     }
-    fn opened(&self, result: kirin_kuna::Analysis) -> Result<OpenedProgram, String> {
+    fn opened(&self, result: kirin_analysis::Analysis) -> Result<OpenedProgram, String> {
         if self.cancellation.is_cancelled() {
             return Err("Analysis cancelled".into());
         }
@@ -169,7 +169,7 @@ impl OpenRequest {
         &self,
         program: &Program,
         source: &Path,
-        options: &kirin_domain::analysis::AnalysisOptions,
+        options: &kirin_model::analysis::AnalysisOptions,
     ) -> Result<OpenedProgram, String> {
         let started = std::time::Instant::now();
         let mut opened = match &program.raw_image {
@@ -204,7 +204,7 @@ impl OpenRequest {
         &self,
         image: &str,
         source: &Path,
-        options: Option<&kirin_domain::analysis::AnalysisOptions>,
+        options: Option<&kirin_model::analysis::AnalysisOptions>,
     ) -> Result<Option<OpenedProgram>, String> {
         let Ok(mut cached) = restore_at(image, Some(source)) else {
             return Ok(None);
@@ -212,7 +212,7 @@ impl OpenRequest {
         if cached.program.analysis.as_ref() != options {
             return Ok(None);
         }
-        kirin_kuna::Kuna::discover()
+        kirin_analysis::Kuna::discover()
             .version(&self.cancellation)
             .map_err(|e| e.to_string())?;
         cached.source = source.canonicalize().map_err(|e| e.to_string())?;
@@ -222,15 +222,15 @@ impl OpenRequest {
         &self,
         source: &Path,
         member: Option<&str>,
-        options: &kirin_domain::analysis::AnalysisOptions,
+        options: &kirin_model::analysis::AnalysisOptions,
     ) -> Result<OpenedProgram, String> {
-        let result = kirin_kuna::Kuna::discover()
+        let result = kirin_analysis::Kuna::discover()
             .analyze_with(source, member, options, &self.cancellation)
             .map_err(|e| e.to_string())?;
         self.derived(result)
     }
     fn loaded(&self, source: &Path, member: Option<&str>) -> Result<OpenedProgram, String> {
-        let result = kirin_kuna::Kuna::discover()
+        let result = kirin_analysis::Kuna::discover()
             .load(source, member, &self.cancellation)
             .map_err(|e| e.to_string())?;
         self.opened(result)
@@ -247,9 +247,9 @@ impl OpenRequest {
         &self,
         path: &Path,
         selector: &str,
-        options: Option<&kirin_domain::analysis::AnalysisOptions>,
+        options: Option<&kirin_model::analysis::AnalysisOptions>,
     ) -> Result<OpenedProgram, String> {
-        match kirin_kuna::archive::thin_member(path, selector).map_err(|e| e.to_string())? {
+        match kirin_analysis::archive::thin_member(path, selector).map_err(|e| e.to_string())? {
             Some(file) => self.open(&file, options),
             None => self.open_member(path, selector, options),
         }
@@ -265,9 +265,10 @@ impl OpenRequest {
         &self,
         path: &Path,
         selector: &str,
-        options: Option<&kirin_domain::analysis::AnalysisOptions>,
+        options: Option<&kirin_model::analysis::AnalysisOptions>,
     ) -> Result<OpenedProgram, String> {
-        let image = kirin_kuna::Kuna::member_identity(path, selector).map_err(|e| e.to_string())?;
+        let image =
+            kirin_analysis::Kuna::member_identity(path, selector).map_err(|e| e.to_string())?;
         self.open_image(&image, path, Some(selector), options)
     }
     fn open_image(
@@ -275,7 +276,7 @@ impl OpenRequest {
         image: &str,
         path: &Path,
         member: Option<&str>,
-        options: Option<&kirin_domain::analysis::AnalysisOptions>,
+        options: Option<&kirin_model::analysis::AnalysisOptions>,
     ) -> Result<OpenedProgram, String> {
         let Some(options) = options else {
             return self.loaded(path, member);
@@ -313,7 +314,7 @@ impl OpenRequest {
     ) -> Result<
         (
             OpenedProgram,
-            Option<kirin_domain::analysis::AnalysisOptions>,
+            Option<kirin_model::analysis::AnalysisOptions>,
         ),
         String,
     > {
@@ -335,13 +336,13 @@ impl OpenRequest {
         Ok((opened, pending))
     }
     /// The members of the static library at `path`, in archive order.
-    pub fn members(&self, path: &Path) -> Result<Vec<kirin_kuna::archive::Member>, String> {
-        kirin_kuna::Kuna::discover()
+    pub fn members(&self, path: &Path) -> Result<Vec<kirin_analysis::archive::Member>, String> {
+        kirin_analysis::Kuna::discover()
             .archive_members(path, &self.cancellation)
             .map_err(|e| e.to_string())
     }
     /// The engine's analysis with Kirin's data inference and debug layer.
-    fn derived(&self, mut result: kirin_kuna::Analysis) -> Result<OpenedProgram, String> {
+    fn derived(&self, mut result: kirin_analysis::Analysis) -> Result<OpenedProgram, String> {
         let wide = crate::data_analysis::scan_utf32(&result.program);
         let strings = &mut result.program.evidence.strings;
         strings.extend(wide);
@@ -375,10 +376,10 @@ impl OpenRequest {
     pub fn open(
         &self,
         path: &Path,
-        options: Option<&kirin_domain::analysis::AnalysisOptions>,
+        options: Option<&kirin_model::analysis::AnalysisOptions>,
     ) -> Result<OpenedProgram, String> {
         let started = std::time::Instant::now();
-        let image = kirin_kuna::Kuna::image_identity(path).map_err(|e| e.to_string())?;
+        let image = kirin_analysis::Kuna::image_identity(path).map_err(|e| e.to_string())?;
         let result = self.open_image(&image, path, None, options);
         match &result {
             Ok(_) => log::info!(
@@ -408,14 +409,14 @@ pub fn is_archive(path: &Path) -> bool {
     let mut header = [0u8; 8];
     std::fs::File::open(path)
         .and_then(|mut file| file.read_exact(&mut header))
-        .is_ok_and(|_| kirin_kuna::archive::is_archive(&header))
+        .is_ok_and(|_| kirin_analysis::archive::is_archive(&header))
 }
 fn cache_path(image: &str) -> Result<PathBuf, String> {
     let hash = image
         .strip_prefix("sha256:")
         .filter(|hash| hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
         .ok_or("Invalid image identity")?;
-    Ok(kirin_kuna::paths::cache()
+    Ok(kirin_analysis::paths::cache()
         .join("analysis-v5")
         .join(format!("{hash}.json")))
 }
@@ -434,7 +435,7 @@ fn restore_at(image: &str, source: Option<&Path>) -> Result<OpenedProgram, Strin
     let mut opened: OpenedProgram =
         serde_json::from_slice(&data).map_err(|e| format!("Invalid analysis cache: {e}"))?;
     if opened.program.image != image
-        || opened.engine_version != kirin_kuna::TESTED_VERSION
+        || opened.engine_version != kirin_analysis::TESTED_VERSION
         || opened.analysis_version != ANALYSIS_VERSION
     {
         return Err("Cached analysis is incompatible; reopen the binary to rebuild it".into());
@@ -444,8 +445,8 @@ fn restore_at(image: &str, source: Option<&Path>) -> Result<OpenedProgram, Strin
     }
     if opened.program.memory.is_empty() {
         let memory = match &opened.program.raw_image {
-            Some(raw) => kirin_kuna::Kuna::raw_memory(&opened.source, raw),
-            None => kirin_kuna::Kuna::loaded_memory(&opened.source, &opened.program),
+            Some(raw) => kirin_analysis::Kuna::raw_memory(&opened.source, raw),
+            None => kirin_analysis::Kuna::loaded_memory(&opened.source, &opened.program),
         };
         if let Ok(memory) = memory {
             opened.program.memory = memory;
@@ -541,7 +542,7 @@ pub(crate) fn identify(
     created: &BTreeSet<u64>,
     source: &Path,
     notes: &mut Vec<String>,
-    cancel: &kirin_kuna::Cancellation,
+    cancel: &kirin_analysis::Cancellation,
     background: bool,
 ) -> Result<(), String> {
     if program
@@ -552,14 +553,14 @@ pub(crate) fn identify(
         return Ok(());
     }
     let types = crate::decompile::engine_types(program, &program.debug.types);
-    match kirin_kuna::Kuna::discover()
+    match kirin_analysis::Kuna::discover()
         .identify(source, program, created, &types, cancel, background)
     {
         Ok(identified) => {
             notes.extend(identified.notes.iter().cloned());
-            kirin_kuna::identify::apply(program, &identified);
+            kirin_analysis::identify::apply(program, &identified);
         }
-        Err(kirin_kuna::Error::Cancelled) => return Err("Analysis cancelled".into()),
+        Err(kirin_analysis::Error::Cancelled) => return Err("Analysis cancelled".into()),
         // Tried all the same: a failure is not retried until new functions
         // are found.
         Err(error) => notes.push(format!("Signature matching failed: {error}")),
@@ -584,7 +585,8 @@ pub fn identification_owed(program: &Program, created: &BTreeSet<u64>) -> bool {
         .as_ref()
         .is_some_and(|options| !options.signatures.is_empty())
         && (program.functions.iter().any(|f| {
-            kirin_kuna::identify::is_placeholder(&f.name) && !program.identified.contains(&f.start)
+            kirin_analysis::identify::is_placeholder(&f.name)
+                && !program.identified.contains(&f.start)
         }) || created
             .iter()
             .any(|start| !program.identified.contains(start)))
@@ -597,10 +599,10 @@ mod tests {
     fn caches_from_other_analysis_versions_are_not_reused() {
         // A cache written before analysis versions existed has none.
         let mut value = serde_json::to_value(OpenedProgram {
-            program: kirin_domain::program::sample(),
+            program: kirin_model::program::sample(),
             source: PathBuf::from("unused"),
             entry: 0x1000,
-            engine_version: kirin_kuna::TESTED_VERSION.into(),
+            engine_version: kirin_analysis::TESTED_VERSION.into(),
             analysis_version: ANALYSIS_VERSION,
             notes: vec![],
         })
@@ -616,10 +618,10 @@ mod tests {
             std::process::id()
         ));
         let mut opened = OpenedProgram {
-            program: kirin_domain::program::sample(),
+            program: kirin_model::program::sample(),
             source: PathBuf::from("unused"),
             entry: 0x1000,
-            engine_version: kirin_kuna::TESTED_VERSION.into(),
+            engine_version: kirin_analysis::TESTED_VERSION.into(),
             analysis_version: ANALYSIS_VERSION,
             notes: vec![],
         };

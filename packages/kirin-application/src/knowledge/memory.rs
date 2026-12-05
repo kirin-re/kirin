@@ -31,7 +31,7 @@ impl Knowledge {
             return Err("Project changed; reopen the memory editor".into());
         }
         if let Some(source) = source
-            && kirin_kuna::Kuna::image_identity(source).map_err(|e| e.to_string())?
+            && kirin_analysis::Kuna::image_identity(source).map_err(|e| e.to_string())?
                 != baseline.source_identity()
         {
             return Err("Original binary changed; reopen it before editing memory".into());
@@ -72,8 +72,8 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         let source = root.join("source.bin");
         std::fs::write(&source, [1_u8, 2, 3, 4]).unwrap();
-        let mut program = kirin_domain::program::sample();
-        program.image = kirin_kuna::Kuna::image_identity(&source).unwrap();
+        let mut program = kirin_model::program::sample();
+        program.image = kirin_analysis::Kuna::image_identity(&source).unwrap();
         let database = root.join("project.kirin");
         let knowledge = Knowledge::load_at(&program, None, database).unwrap();
         let mut layout = Layout::from_program(&program);
@@ -104,7 +104,7 @@ mod tests {
     }
     #[test]
     fn layout_is_atomic_durable_undoable_and_resettable() {
-        let program = kirin_domain::program::sample();
+        let program = kirin_model::program::sample();
         let path =
             std::env::temp_dir().join(format!("kirin-memory-{}.kirin", crate::scratch::unique()));
         let initial = Knowledge::load_at(&program, None, path.clone()).unwrap();

@@ -17,7 +17,7 @@ use kirin_application::{
     context::ProgramContext,
     knowledge::{Classification, Knowledge},
 };
-use kirin_domain::{data::DataType, program::Program};
+use kirin_model::{data::DataType, program::Program};
 use std::{ops::Range, sync::Arc};
 
 /// The ranges an edit applies to: the selection, or the item at the cursor.
@@ -270,7 +270,7 @@ pub fn open_type(
     let address = context.address();
     let types = context.program.types.clone();
     let existing = context.program.data_at(address).map_or(
-        DataType::Scalar(kirin_domain::data::Scalar::Unsigned(4)),
+        DataType::Scalar(kirin_model::data::Scalar::Unsigned(4)),
         |d| d.kind,
     );
     let initial = initial.unwrap_or_else(|| existing.spelled(&types));
@@ -337,7 +337,7 @@ pub fn open_type(
 
 /// The project's types as they stand, including ones added since the
 /// program was composed.
-fn current_types(image: &str, program: &Program, cx: &App) -> kirin_domain::types::TypeTable {
+fn current_types(image: &str, program: &Program, cx: &App) -> kirin_model::types::TypeTable {
     knowledge_ui::snapshot(image, cx)
         .map(|d| d.types(program))
         .unwrap_or_else(|| (*program.types).clone())
@@ -439,14 +439,14 @@ impl TypeForm {
             .find(|name| types.by_name(name).is_none())
             .unwrap();
         let id = types.next_id();
-        let def = kirin_domain::types::TypeDef {
+        let def = kirin_model::types::TypeDef {
             name: name.clone(),
-            kind: kirin_domain::types::TypeKind::Struct {
+            kind: kirin_model::types::TypeKind::Struct {
                 size: length,
                 fields: Vec::new(),
             },
             comment: String::new(),
-            provenance: kirin_domain::types::Provenance::User,
+            provenance: kirin_model::types::Provenance::User,
         };
         self.busy = true;
         self.error = None;
@@ -496,8 +496,8 @@ impl TypeForm {
         let fields = match kind {
             DataType::Typed { id, .. } => match types.get(id).map(|d| &d.kind) {
                 Some(
-                    kirin_domain::types::TypeKind::Struct { fields, .. }
-                    | kirin_domain::types::TypeKind::Union { fields, .. },
+                    kirin_model::types::TypeKind::Struct { fields, .. }
+                    | kirin_model::types::TypeKind::Union { fields, .. },
                 ) => format!(" · {} fields", fields.len()),
                 _ => String::new(),
             },

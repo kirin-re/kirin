@@ -135,7 +135,7 @@ pub fn apply(program: &mut Program, edits: &BTreeMap<u64, FunctionEdit>) {
             Ok(index) => index,
             Err(index) => {
                 let end = edit.end.unwrap_or_else(|| default_end(program, *start));
-                use kirin_domain::program::NameSource;
+                use kirin_model::program::NameSource;
                 // A loader label there names it, as a symbol names the
                 // functions analysis finds; else a signature match
                 // background analysis made there.
@@ -158,7 +158,7 @@ pub fn apply(program: &mut Program, edits: &BTreeMap<u64, FunctionEdit>) {
                     .unwrap_or_else(|| (format!("sub_{start:x}"), NameSource::Generated));
                 program.functions.insert(
                     index,
-                    kirin_domain::program::Function {
+                    kirin_model::program::Function {
                         name,
                         start: *start,
                         end,
@@ -215,7 +215,7 @@ mod tests {
 
     #[test]
     fn function_edits_create_delete_and_correct_functions() {
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         let first = program.functions[0].clone();
         let mut edits = BTreeMap::new();
         edits.insert(

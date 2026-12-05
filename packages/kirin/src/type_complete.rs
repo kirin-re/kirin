@@ -14,7 +14,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::*;
 use kirin_application::types::complete::{self, Completion, Vocabulary};
-use kirin_domain::{data::DataLayout, types::TypeTable};
+use kirin_model::{data::DataLayout, types::TypeTable};
 use std::rc::Rc;
 
 /// The types a field offers: read when the user types, so edits made

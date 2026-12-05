@@ -2,8 +2,8 @@
 //! sections; Mach-O segments and sections) into virtual memory, keeping
 //! conflicting section views as overlays.
 use crate::{Error, Result};
-use kirin_domain::bytes::Bytes;
-use kirin_domain::program::{MemoryBlock, MemoryOverlay, Region};
+use kirin_model::bytes::Bytes;
+use kirin_model::program::{MemoryBlock, MemoryOverlay, Region};
 use object::{Object, ObjectSection, ObjectSegment, SectionFlags, SegmentFlags};
 use std::collections::{BTreeMap, BTreeSet};
 

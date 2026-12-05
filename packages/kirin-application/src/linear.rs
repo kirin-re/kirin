@@ -2,7 +2,7 @@
 pub mod scroll;
 
 use crate::knowledge::{Knowledge, Property, annotation_preview};
-use kirin_domain::program::{Listing, ListingKind, Program};
+use kirin_model::program::{Listing, ListingKind, Program};
 
 #[derive(Clone, Copy, Default)]
 pub struct WidthHint {
@@ -19,7 +19,7 @@ pub(crate) fn columns(text: &str) -> usize {
 /// Cancellable listing-width estimation. Run on a worker.
 #[derive(Clone, Default)]
 pub struct WidthRequest {
-    cancellation: kirin_kuna::Cancellation,
+    cancellation: kirin_analysis::Cancellation,
 }
 impl WidthRequest {
     pub fn cancel(&self) {
@@ -52,7 +52,7 @@ fn estimate_width(
     listing: &Listing,
     knowledge: Option<&Knowledge>,
     comments: bool,
-    cancellation: &kirin_kuna::Cancellation,
+    cancellation: &kirin_analysis::Cancellation,
 ) -> WidthHint {
     let mut symbol = program
         .functions
@@ -111,10 +111,10 @@ fn estimate_width(
             symbol
                 + 2
                 + match d.kind {
-                    kirin_domain::data::DataType::Array { element, .. } => {
+                    kirin_model::data::DataType::Array { element, .. } => {
                         array_row_columns(element, program.layout)
                     }
-                    kirin_domain::data::DataType::Scalar(kirin_domain::data::Scalar::Pointer) => {
+                    kirin_model::data::DataType::Scalar(kirin_model::data::Scalar::Pointer) => {
                         columns(&d.display) + symbol + 4
                     }
                     _ => columns(&d.display),
@@ -149,10 +149,10 @@ fn estimate_width(
 
 /// Widest text of one array row, without rendering every element.
 fn array_row_columns(
-    element: kirin_domain::data::Scalar,
-    layout: kirin_domain::data::DataLayout,
+    element: kirin_model::data::Scalar,
+    layout: kirin_model::data::DataLayout,
 ) -> usize {
-    use kirin_domain::data::Scalar;
+    use kirin_model::data::Scalar;
     let size = element.size(layout) as usize;
     let value = match element {
         Scalar::Unsigned(_) | Scalar::Pointer => 2 + 2 * size,
@@ -183,14 +183,14 @@ pub fn data_text(
 /// Function headings and their entry instructions have distinct comment anchors.
 pub fn row_comment<'a>(
     program: &Program,
-    row: &'a kirin_domain::program::Row,
+    row: &'a kirin_model::program::Row,
     knowledge: Option<&'a Knowledge>,
 ) -> Option<&'a str> {
     // A field's comment belongs to its type, not to the address.
-    if let kirin_domain::program::Row::Field { comment, .. } = row {
+    if let kirin_model::program::Row::Field { comment, .. } = row {
         return (!comment.is_empty()).then_some(comment.as_str());
     }
-    let property = if matches!(row, kirin_domain::program::Row::Function { .. }) {
+    let property = if matches!(row, kirin_model::program::Row::Function { .. }) {
         Property::FunctionComment
     } else {
         Property::Comment
@@ -203,9 +203,9 @@ pub fn row_comment<'a>(
 pub fn field_text(
     program: &Program,
     knowledge: Option<&Knowledge>,
-    row: &kirin_domain::program::Row,
+    row: &kirin_model::program::Row,
 ) -> String {
-    let kirin_domain::program::Row::Field {
+    let kirin_model::program::Row::Field {
         path,
         type_text,
         value,
@@ -251,8 +251,8 @@ pub fn gap_text(start: u64, end: u64) -> String {
     )
 }
 /// A collapsed padding row.
-pub fn padding_text(start: u64, end: u64, fill: &kirin_domain::program::Fill) -> String {
-    use kirin_domain::program::Fill;
+pub fn padding_text(start: u64, end: u64, fill: &kirin_model::program::Fill) -> String {
+    use kirin_model::program::Fill;
     match fill {
         Fill::Byte(byte) => format!("Padding: {byte:02x} × {}", size_text(end - start)),
         Fill::Code { mnemonic, count } => {
@@ -265,11 +265,11 @@ pub fn padding_text(start: u64, end: u64, fill: &kirin_domain::program::Fill) ->
 /// Shared with virtualized character copying so unpainted rows remain copyable.
 pub fn selection_parts(
     program: &Program,
-    row: &kirin_domain::program::Row,
+    row: &kirin_model::program::Row,
     knowledge: Option<&Knowledge>,
     comments: bool,
 ) -> [Option<String>; 3] {
-    use kirin_domain::program::Row;
+    use kirin_model::program::Row;
     let address = row.address();
     let name = crate::symbols::name(program, knowledge, address);
     let label = crate::symbols::label(program, knowledge, address)
@@ -332,7 +332,7 @@ mod tests {
     use super::{columns, width_hint};
     #[test]
     fn cancelled_width_requests_publish_no_partial_estimate() {
-        let program = kirin_domain::program::sample();
+        let program = kirin_model::program::sample();
         let listing = program.listing().unwrap();
         let expected = width_hint(&program, &listing, None, true);
         let request = super::WidthRequest::default();
@@ -355,8 +355,8 @@ mod tests {
     #[test]
     fn function_comments_stay_on_headings_and_copy_with_the_function() {
         use super::*;
-        use kirin_domain::{Selection, program::Row};
-        let program = kirin_domain::program::sample();
+        use kirin_model::{Selection, program::Row};
+        let program = kirin_model::program::sample();
         let listing = program.listing().unwrap();
         let path = std::env::temp_dir().join(format!(
             "kirin-function-heading-{}.kirin",
@@ -465,7 +465,7 @@ mod tests {
 
     #[test]
     fn long_labels_and_sparse_memory_have_bounded_width_work() {
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         program.functions[1].name = "関数".repeat(200);
         program.regions.last_mut().unwrap().length = 1 << 40;
         let listing = program.listing().unwrap();

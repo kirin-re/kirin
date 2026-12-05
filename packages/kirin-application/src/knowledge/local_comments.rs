@@ -1,6 +1,6 @@
 //! User comments attached to local variables.
 use super::*;
-use kirin_domain::decompiler::{DecompilerOutput, Variable};
+use kirin_model::decompiler::{DecompilerOutput, Variable};
 use serde::{Deserialize, Serialize};
 
 const PREFIX: &str = "annotation.local-comment.";
@@ -18,7 +18,7 @@ impl LocalComment {
     /// Resolve only against the unannotated inventory. Printed names and lines
     /// can change after applying the user's other annotations.
     pub fn resolve(&self, baseline: &DecompilerOutput) -> Option<usize> {
-        if self.engine != kirin_kuna::TESTED_VERSION {
+        if self.engine != kirin_analysis::TESTED_VERSION {
             return None;
         }
         let mut matches = baseline
@@ -83,7 +83,7 @@ impl Knowledge {
         }
         let record = LocalComment {
             version: 1,
-            engine: kirin_kuna::TESTED_VERSION.into(),
+            engine: kirin_analysis::TESTED_VERSION.into(),
             selector: selector.into(),
             text: text.into(),
             evidence: locals::evidence(variable),
@@ -139,7 +139,7 @@ mod tests {
 
     #[test]
     fn comments_reopen_and_undo_without_rebinding_to_changed_variables() {
-        let program = kirin_domain::program::sample();
+        let program = kirin_model::program::sample();
         let path = std::env::temp_dir().join(format!(
             "kirin-local-comment-{}.kirin",
             crate::scratch::unique()

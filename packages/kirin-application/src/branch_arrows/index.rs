@@ -133,7 +133,7 @@ mod tests {
     }
     #[test]
     fn collected_branches_match_function_ownership_without_duplicates() {
-        let mut program = kirin_domain::program::sample();
+        let mut program = kirin_model::program::sample();
         let outer = program.functions[0].clone();
         program.functions.push(outer.clone());
         program.functions.reverse();

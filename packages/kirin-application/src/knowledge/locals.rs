@@ -1,7 +1,7 @@
 //! Function-scoped names with evidence from the unannotated decompiler result.
 //! An unresolved record remains durable and is never rebound by spelling alone.
 use super::*;
-use kirin_domain::decompiler::{DecompilerOutput, Variable};
+use kirin_model::decompiler::{DecompilerOutput, Variable};
 use serde::{Deserialize, Serialize};
 
 const PREFIX: &str = "annotation.local-name.";
@@ -76,7 +76,7 @@ impl Knowledge {
                 .iter()
                 .filter(|v| evidence(v) == record.evidence)
                 .count();
-            if record.engine == kirin_kuna::TESTED_VERSION && matches == 1 {
+            if record.engine == kirin_analysis::TESTED_VERSION && matches == 1 {
                 result.names.push(record);
             } else {
                 result.unresolved.push(record);
@@ -129,7 +129,7 @@ impl Knowledge {
             let effective = records
                 .iter()
                 .find(|record| {
-                    record.engine == kirin_kuna::TESTED_VERSION
+                    record.engine == kirin_analysis::TESTED_VERSION
                         && record.evidence == original
                         && crate::decompile::labels::validate_local_label(&record.name).is_ok()
                 })
@@ -208,7 +208,7 @@ impl Knowledge {
         if let Some(before) = &before {
             let previous: LocalName = serde_json::from_str(&before.value)
                 .map_err(|_| "Invalid saved local-name annotation")?;
-            if previous.engine != kirin_kuna::TESTED_VERSION
+            if previous.engine != kirin_analysis::TESTED_VERSION
                 || self::evidence(&previous.evidence) != evidence
             {
                 return Err("Saved local name needs reconciliation before editing".into());
@@ -219,7 +219,7 @@ impl Knowledge {
         } else {
             let record = LocalName {
                 version: 1,
-                engine: kirin_kuna::TESTED_VERSION.into(),
+                engine: kirin_analysis::TESTED_VERSION.into(),
                 selector: selector.into(),
                 name: name.into(),
                 evidence,
@@ -246,7 +246,7 @@ mod tests {
     use super::*;
     #[test]
     fn conflicting_argument_and_local_names_never_commit() {
-        let program = kirin_domain::program::sample();
+        let program = kirin_model::program::sample();
         let path = std::env::temp_dir().join(format!(
             "kirin-local-collisions-{}.kirin",
             crate::scratch::unique()
@@ -372,7 +372,7 @@ mod tests {
 
     #[test]
     fn names_reopen_undo_and_resolve_only_the_original_variable() {
-        let program = kirin_domain::program::sample();
+        let program = kirin_model::program::sample();
         let path = std::env::temp_dir().join(format!(
             "kirin-local-name-{}.kirin",
             crate::scratch::unique()

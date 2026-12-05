@@ -367,7 +367,7 @@ impl CompanionPanel {
             return;
         };
         if let Some(address) = edit {
-            context.selection = kirin_domain::Selection::Object(context.program.location(address));
+            context.selection = kirin_model::Selection::Object(context.program.location(address));
         }
         let Some(view) = hub.views.get(&context.source).cloned() else {
             return;
@@ -382,7 +382,7 @@ impl CompanionPanel {
         if let Some(context) = &self.state.retained {
             let select = select
                 .and_then(|id| u32::try_from(id).ok())
-                .map(kirin_domain::types::TypeId);
+                .map(kirin_model::types::TypeId);
             crate::types_ui::open(context.clone(), select, cx);
         }
     }
@@ -975,12 +975,12 @@ impl CompanionPanel {
 
         // Location
         let selection = match &context.selection {
-            kirin_domain::Selection::Range { start, length } => Some(format!(
+            kirin_model::Selection::Range { start, length } => Some(format!(
                 "0x{:x}..0x{:x}, {length} bytes",
                 start.virtual_address,
                 start.virtual_address.saturating_add(*length)
             )),
-            kirin_domain::Selection::Ranges { ranges, .. } => Some(format!(
+            kirin_model::Selection::Ranges { ranges, .. } => Some(format!(
                 "{} ranges, {} bytes",
                 ranges.len(),
                 context.selection.byte_len().unwrap_or(0)
@@ -1243,7 +1243,7 @@ impl CompanionPanel {
                 ));
             }
         } else if let Some(data) = data {
-            let value_color = if matches!(data.kind, kirin_domain::data::DataType::String(_)) {
+            let value_color = if matches!(data.kind, kirin_model::data::DataType::String(_)) {
                 syntax("string", cx)
             } else {
                 number
@@ -1760,7 +1760,7 @@ fn types_menu(
     id: u64,
     kind: &str,
 ) -> PopupMenu {
-    let type_id = kirin_domain::types::TypeId(id as u32);
+    let type_id = kirin_model::types::TypeId(id as u32);
     let edit = view.clone();
     let mut menu = menu.item(PopupMenuItem::new(format!("Edit {kind}…")).on_click(
         move |_, _, cx| {
