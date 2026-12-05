@@ -1,0 +1,312 @@
+#!/bin/sh
+# Runs Kirin in a private headless Wayland session (fakeland) and drives it.
+#
+#   agents/tools/ui start [--size WxH] [--scale N] [--memory SIZE|none]
+#                         [--renderer NAME] [--no-build] [--app PATH]
+#                         [-- KIRIN_ARGS...]
+#   agents/tools/ui shot [FILE] [fakeland shot options]
+#   agents/tools/ui log [LINES]
+#   agents/tools/ui stop
+#   agents/tools/ui setup
+#   agents/tools/ui COMMAND...      any other `fakeland ctl` command
+#
+# `-n NAME` before the command picks a session (default: `default`), so
+# several can run side by side. See agents/README.md.
+#
+# fakeland is a Wayland compositor, so this tool runs on Linux only.
+set -eu
+
+root=$(cd "$(dirname "$0")/../.." && pwd)
+fakeland_dir=${FAKELAND_DIR:-$root/target/tools/fakeland}
+fakeland=${FAKELAND:-$fakeland_dir/target/release/fakeland}
+fakeland_repo=https://github.com/zortax/fakeland
+fakeland_commit=e374fc0ad1190f081cddf498bbe8fe96fdb94902
+
+die() {
+    echo "ui: $*" >&2
+    exit 1
+}
+
+name=${UI_SESSION:-default}
+if [ "${1:-}" = -n ]; then
+    name=${2:?-n needs a session name}
+    shift 2
+fi
+case $name in
+*[!A-Za-z0-9_-]*) die "session names use letters, digits, - and _" ;;
+esac
+
+dir=$root/target/ui/$name
+# Two checkouts may each run a session of the same name.
+checkout=$(printf %s "$root" | cksum | cut -d ' ' -f 1)
+unit=kirin-ui-$checkout-$name
+# A Unix socket path holds about 100 bytes. A checkout in a deep folder
+# keeps its socket in a short temporary path instead.
+socket=$dir/ctl.sock
+if [ ${#socket} -gt 96 ]; then
+    socket=${TMPDIR:-/tmp}/$unit.sock
+fi
+
+need_linux() {
+    [ "$(uname -s)" = Linux ] || die "fakeland runs on Linux only; this host is $(uname -s)"
+}
+
+ctl() {
+    "$fakeland" ctl --socket "$socket" "$@"
+}
+
+running() {
+    [ -S "$socket" ] && ctl info >/dev/null 2>&1
+}
+
+need_fakeland() {
+    need_linux
+    [ -x "$fakeland" ] || die "fakeland is not built; run: agents/tools/ui setup"
+}
+
+need_session() {
+    need_fakeland
+    running || die "no session '$name' is running; run: agents/tools/ui start -- BINARY"
+}
+
+# Prints the path of an installed shared library, such as libgbm.so.1.
+installed_library() {
+    if command -v ldconfig >/dev/null 2>&1; then
+        found=$(ldconfig -p 2>/dev/null | sed -n "s|.*lib$1\\.so\\.[0-9][^ ]* .*=> ||p" | head -n 1)
+        [ -n "$found" ] && { echo "$found"; return; }
+    fi
+    for found in /usr/lib64/lib"$1".so.[0-9]* /usr/lib/lib"$1".so.[0-9]* \
+        /usr/lib/*/lib"$1".so.[0-9]* /usr/local/lib/lib"$1".so.[0-9]*; do
+        [ -e "$found" ] && { echo "$found"; return; }
+    done
+    return 1
+}
+
+setup() {
+    need_linux
+    if [ -x "$fakeland" ]; then
+        echo "$fakeland"
+        return
+    fi
+    for tool in git cargo cc; do
+        command -v $tool >/dev/null 2>&1 || die "setup needs $tool"
+    done
+    if [ ! -d "$fakeland_dir/.git" ]; then
+        mkdir -p "$(dirname "$fakeland_dir")"
+        git clone --quiet "$fakeland_repo" "$fakeland_dir"
+    fi
+    git -C "$fakeland_dir" checkout --quiet "$fakeland_commit"
+    # fakeland links these system libraries. Some distributions install the
+    # library without the unversioned name the linker looks for (that name
+    # comes with the development package), so a link to the installed
+    # library stands in for it.
+    linklib=$(dirname "$fakeland_dir")/linklib
+    missing=
+    for library in gbm drm pixman-1 xkbcommon; do
+        if echo 'int main(void){return 0;}' | cc -x c - -l$library -o /dev/null 2>/dev/null; then
+            continue
+        fi
+        if installed=$(installed_library $library); then
+            mkdir -p "$linklib"
+            ln -sf "$installed" "$linklib/lib$library.so"
+        else
+            missing="$missing lib$library"
+        fi
+    done
+    [ -z "$missing" ] || die "install these libraries (with their development packages):$missing"
+    if ! (
+        cd "$fakeland_dir"
+        unset CARGO_TARGET_DIR
+        LIBRARY_PATH=$linklib${LIBRARY_PATH:+:$LIBRARY_PATH} \
+            cargo build --quiet --release -p fakeland-cli
+    ); then
+        die "fakeland did not build; it needs the development packages of libgbm, libdrm, pixman and libxkbcommon"
+    fi
+    [ -x "$fakeland" ] || die "the build did not produce $fakeland"
+    echo "$fakeland"
+}
+
+# Prints the systemd-run prefix that holds the session to a memory limit,
+# or nothing where the host cannot enforce one.
+memory_scope() {
+    [ "$1" = none ] && return
+    command -v systemd-run >/dev/null 2>&1 || return 0
+    # Not every host has a user manager (containers, some remote shells),
+    # and not every one delegates the swap controller.
+    for swap in "-p MemorySwapMax=0" ""; do
+        prefix="systemd-run --user --scope --quiet --collect -p MemoryMax=$1 $swap"
+        if $prefix true >/dev/null 2>&1; then
+            echo "$prefix --unit $unit"
+            return
+        fi
+    done
+}
+
+start() {
+    size=1600x1000
+    scale=
+    memory=6G
+    build=1
+    app=
+    renderer=
+    while [ $# -gt 0 ]; do
+        case $1 in
+        --size) size=$2; shift 2 ;;
+        --scale) scale=$2; shift 2 ;;
+        --memory) memory=$2; shift 2 ;;
+        --renderer) renderer=$2; shift 2 ;;
+        --no-build) build=0; shift ;;
+        --app) app=$2; build=0; shift 2 ;;
+        --) shift; break ;;
+        *) die "unknown start option $1" ;;
+        esac
+    done
+    need_fakeland
+    running && die "session '$name' is already running; stop it first"
+    if [ -z "$app" ]; then
+        # Cargo knows where it builds, whatever configures the folder.
+        target=$(cd "$root" && cargo metadata --format-version 1 --no-deps 2>/dev/null |
+            sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p')
+        app=${target:-$root/target}/debug/kirin
+        # A stale binary is the usual cause of a screenshot that does not
+        # show the change under test.
+        if [ $build = 1 ]; then
+            (cd "$root" && cargo build --quiet -p kirin) || die "cargo build -p kirin failed"
+        fi
+    fi
+    [ -x "$app" ] || die "$app is not an executable"
+
+    mkdir -p "$dir"
+    rm -f "$socket"
+    for d in config cache data state; do mkdir -p "$dir/$d"; done
+    : >"$dir/app.log"
+
+    # The session shares the machine with the user's desktop. A scope with a
+    # hard memory limit keeps a runaway engine or scenario from exhausting it.
+    cap=$(memory_scope "$memory")
+    if [ -n "$cap" ]; then
+        systemctl --user stop "$unit.scope" >/dev/null 2>&1 || true
+    elif [ "$memory" != none ]; then
+        echo "ui: this host cannot limit the session's memory (no systemd user scope); watch its use" >&2
+    fi
+
+    # Wayland needs a private runtime folder. A login session provides one;
+    # a container or a bare remote shell may not.
+    if [ -z "${XDG_RUNTIME_DIR:-}" ] || [ ! -w "$XDG_RUNTIME_DIR" ]; then
+        XDG_RUNTIME_DIR=$(mktemp -d "${TMPDIR:-/tmp}/kirin-ui-XXXXXX")
+        chmod 700 "$XDG_RUNTIME_DIR"
+        export XDG_RUNTIME_DIR
+        echo "$XDG_RUNTIME_DIR" >"$dir/runtime-dir"
+    fi
+
+    # The private XDG directories keep the session away from the user's
+    # preferences, saved layout, recent files and caches. The inner shell
+    # sends the app's own output to app.log, which outlives the session.
+    # shellcheck disable=SC2086
+    nohup $cap "$fakeland" serve --socket "$socket" --output "$size@60" \
+        ${scale:+--scale "$scale"} ${renderer:+--renderer "$renderer"} \
+        --window-policy kiosk --exit-with-app --wait-window 30s \
+        --env "XDG_CONFIG_HOME=$dir/config" --env "XDG_CACHE_HOME=$dir/cache" \
+        --env "XDG_DATA_HOME=$dir/data" --env "XDG_STATE_HOME=$dir/state" \
+        --env RUST_BACKTRACE=1 \
+        -- sh -c 'log=$1; shift; exec "$@" >>"$log" 2>&1' sh "$dir/app.log" "$app" "$@" \
+        >"$dir/serve.log" 2>&1 &
+    server=$!
+
+    i=0
+    until [ -S "$socket" ]; do
+        i=$((i + 1))
+        if [ $i -gt 150 ] || ! kill -0 $server 2>/dev/null; then
+            tail -n 20 "$dir/serve.log" "$dir/app.log" >&2
+            die "the session did not start"
+        fi
+        sleep 0.2
+    done
+    if ! { ctl wait window && ctl wait settled; } >/dev/null 2>&1; then
+        tail -n 20 "$dir/serve.log" "$dir/app.log" >&2
+        die "the app did not show a window"
+    fi
+    echo "session '$name' is running; files are in $dir"
+}
+
+stop() {
+    if running; then
+        ctl stop >/dev/null 2>&1 || true
+        i=0
+        while [ -S "$socket" ] && [ $i -lt 25 ]; do
+            i=$((i + 1))
+            sleep 0.2
+        done
+    fi
+    # Stops whatever the session left behind, such as engine processes.
+    if command -v systemctl >/dev/null 2>&1; then
+        systemctl --user stop "$unit.scope" >/dev/null 2>&1 || true
+    fi
+    rm -f "$socket"
+    if [ -f "$dir/runtime-dir" ]; then
+        runtime=$(cat "$dir/runtime-dir")
+        case $runtime in
+        "${TMPDIR:-/tmp}"/kirin-ui-*) rm -rf "$runtime" ;;
+        esac
+        rm -f "$dir/runtime-dir"
+    fi
+    # A panic during shutdown would otherwise look like a clean exit.
+    if grep -n -m 1 -E 'panicked at' "$dir/app.log" 2>/dev/null; then
+        echo "ui: the app panicked; see $dir/app.log" >&2
+        exit 1
+    fi
+    echo "session '$name' stopped"
+}
+
+command=${1:-}
+[ -n "$command" ] || die "usage: agents/tools/ui [-n NAME] start|shot|log|stop|setup|COMMAND..."
+shift
+case $command in
+setup)
+    setup
+    ;;
+start)
+    start "$@"
+    ;;
+stop)
+    stop
+    ;;
+log)
+    tail -n "${1:-60}" "$dir/app.log"
+    ;;
+shot)
+    need_session
+    case ${1:-} in
+    '' | -*)
+        n=1
+        while [ -e "$dir/shot-$n.png" ]; do n=$((n + 1)); done
+        file=$dir/shot-$n.png
+        ;;
+    /*) file=$1; shift ;;
+    *) file=$PWD/$1; shift ;;
+    esac
+    ctl wait settled >/dev/null 2>&1 || true
+    ctl shot "$file" "$@" >/dev/null
+    echo "$file"
+    ;;
+run)
+    need_session
+    # fakeland reads a bare number as milliseconds and expands a whole glide
+    # in memory before it runs, so a mistyped duration can allocate gigabytes.
+    for arg in "$@"; do
+        if [ -f "$arg" ] && grep -n -E '"(duration|after|for|delay)"[[:space:]]*:[[:space:]]*[0-9]' "$arg" >&2; then
+            die "write scenario durations as strings with units, such as \"800ms\""
+        fi
+    done
+    ctl run "$@"
+    ;;
+help | --help | -h)
+    need_fakeland
+    sed -n '2,16p' "$0" | cut -c 3-
+    "$fakeland" ctl --help | sed -n '/^Commands:/,/^$/p'
+    ;;
+*)
+    need_session
+    ctl "$command" "$@"
+    ;;
+esac

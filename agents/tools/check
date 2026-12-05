@@ -1,0 +1,94 @@
+#!/bin/sh
+# Runs the workspace checks and prints one line for each, with the full
+# output only for a check that fails.
+#
+#   agents/tools/check                 fmt, clippy, test and doc
+#   agents/tools/check fmt clippy      only the named checks
+#   agents/tools/check live [ARGS...]  the ignored tests that need the Kuna
+#                                      engine; ARGS go to `cargo test`, such
+#                                      as `-p kirin-app --test raw_import`
+#
+# Complete logs are kept in target/check/.
+#
+# Needs a POSIX shell, awk and cargo. On Windows, run it from Git Bash.
+set -u
+
+root=$(cd "$(dirname "$0")/../.." && pwd)
+cd "$root" || exit 1
+command -v cargo >/dev/null 2>&1 || { echo "check: cargo is not installed" >&2; exit 2; }
+logs=$root/target/check
+mkdir -p "$logs"
+failed=0
+
+# Prints the totals of a `cargo test` log as "N passed, N failed, N ignored".
+totals() {
+    awk '/^test result:/ { p += $4; f += $6; i += $8 }
+         END { printf "%d passed, %d failed, %d ignored", p, f, i }' "$1"
+}
+
+report() {
+    step=$1 status=$2 seconds=$3 detail=$4
+    if [ "$status" = 0 ]; then
+        echo "ok    $step  ${detail:+$detail, }${seconds}s"
+        return
+    fi
+    failed=1
+    echo "FAIL  $step  ${detail:+$detail, }${seconds}s  (log: $logs/$step.log)"
+    if [ -n "$detail" ]; then
+        # For tests, the failing names and their panic messages say more
+        # than the end of the log does.
+        grep -E '^test .* FAILED$|panicked at|^error' "$logs/$step.log" | head -n 40
+    else
+        grep -v -E '^[[:space:]]*(Compiling|Checking|Documenting|Finished|Running|Blocking) ' "$logs/$step.log" | tail -n 60
+    fi
+}
+
+run() {
+    step=$1
+    shift
+    began=$(date +%s)
+    "$@" >"$logs/$step.log" 2>&1
+    status=$?
+    seconds=$(($(date +%s) - began))
+    detail=
+    case $step in
+    test | live) detail=$(totals "$logs/$step.log") ;;
+    esac
+    report "$step" $status $seconds "$detail"
+}
+
+live() {
+    if [ -z "${KIRIN_KUNA:-}" ]; then
+        KIRIN_KUNA=$root/runtime/kuna/kuna
+        [ -f "$KIRIN_KUNA.exe" ] && KIRIN_KUNA=$KIRIN_KUNA.exe
+    fi
+    if [ ! -f "$KIRIN_KUNA" ]; then
+        failed=1
+        echo "FAIL  live  no engine at $KIRIN_KUNA; set KIRIN_KUNA to the Kuna executable"
+        return
+    fi
+    export KIRIN_KUNA
+    [ $# -gt 0 ] || set -- --workspace
+    run live cargo test "$@" -- --ignored
+}
+
+[ $# -gt 0 ] || set -- fmt clippy test doc
+while [ $# -gt 0 ]; do
+    step=$1
+    shift
+    case $step in
+    fmt) run fmt cargo fmt --all -- --check ;;
+    clippy) run clippy cargo clippy --workspace --all-targets -- -D warnings ;;
+    test) run test cargo test --workspace ;;
+    doc) RUSTDOCFLAGS="-D warnings" run doc cargo doc --workspace --no-deps ;;
+    live)
+        live "$@"
+        break
+        ;;
+    *)
+        echo "check: unknown check '$step' (fmt, clippy, test, doc, live)" >&2
+        exit 2
+        ;;
+    esac
+done
+exit $failed

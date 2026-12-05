@@ -10,7 +10,7 @@
 //! crash or allocation failure takes only that request, and cancelling one
 //! kills only its copy.
 //!
-//! Servers are pooled by everything their load depends on ([`Key`]): engine,
+//! Servers are pooled by everything their load depends on (`Key`): engine,
 //! input, load flags and types. A type edit therefore starts a new server and
 //! the old one is evicted. Requests take an engine slot like any other engine
 //! run (`gate::acquire`), so the foreground/background gate still holds, and
