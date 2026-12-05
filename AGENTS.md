@@ -166,6 +166,14 @@ Avoid affected, telegraphic, or "literary" phrasing:
   - Never write a single `///` block above a pair of `const`, `static`, or `type` declarations; document each item individually.
   - Never attach `///` doc comments to `impl` blocks when you mean to document a nearby type or alias.
 
+
+## Guidelines for Using Git
+
+1. Do not push to remote or create commits without explicit user approval.
+2. Do not, under ANY circumstances open a Pull Request on the user's behalf, or write a PR description yourself. These are the responsibility of the user. All PR descriptions should be human-written (this is a policy of the project).
+3. Do not ever attach yourself as a co-author to commits.
+4. If the user has asked you to make commits, do not automatically write commit descriptions unless the name of the commit isn't already self-documenting or obvious (unless the user explicitly asks). Commit descriptions are intended for large changes that actually need a description. When writing them, follow the same sentiment as the "Documentation & Comment Guidelines".
+
 ## Available Tools
 
 `agents/README.md` documents the scripts in `agents/tools`.
