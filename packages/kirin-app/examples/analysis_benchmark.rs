@@ -1,4 +1,5 @@
 //! Reproducible startup/background benchmark, with the real adapter and view indexes.
+
 use kirin_app::analysis::{decode::background::BackgroundAnalysis, open::OpenRequest};
 use std::{
     path::Path,

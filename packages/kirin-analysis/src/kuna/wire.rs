@@ -1,4 +1,5 @@
 //! Defines the JSON types that Kuna prints from its CLI commands and servers.
+
 use crate::{Error, Result};
 use serde::Deserialize;
 

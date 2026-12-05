@@ -1,4 +1,5 @@
 //! Builds the context menu for a right-clicked Inventory or Context entry.
+
 use gpui_kit::{
     component::menu::{PopupMenu, PopupMenuItem},
     *,

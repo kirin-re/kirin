@@ -1,4 +1,5 @@
 //! Shows the Preferences window and holds the preferences as observable app state.
+
 use gpui_kit::{
     component::{
         ActiveTheme, IconName, Sizable, TitleBar,
@@ -24,6 +25,7 @@ struct Shared {
     window: Option<AnyWindowHandle>,
 }
 impl Global for Shared {}
+
 /// Loads the preferences, applies them and installs the window state.
 pub fn init(cx: &mut App) {
     cx.bind_keys([KeyBinding::new(
@@ -48,18 +50,22 @@ pub fn init(cx: &mut App) {
         window: None,
     });
 }
+
 /// Returns the observable preferences state.
 pub fn state(cx: &App) -> Entity<State> {
     cx.global::<Shared>().state.clone()
 }
+
 /// Returns a copy of the current preferences.
 pub fn values(cx: &App) -> Preferences {
     state(cx).read(cx).values.clone()
 }
+
 /// Shows or hides the listing minimap.
 pub fn set_minimap_visible(visible: bool, cx: &mut App) {
     update(cx, |values| values.linear_minimap = visible);
 }
+
 fn change(field: usize, value: bool, cx: &mut App) {
     update(cx, |values| match field {
         0 => values.linear_bytes = value,
@@ -75,6 +81,7 @@ fn change(field: usize, value: bool, cx: &mut App) {
 pub fn edit(cx: &mut App, edit: impl FnOnce(&mut Preferences)) {
     update(cx, edit);
 }
+
 fn update(cx: &mut App, edit: impl FnOnce(&mut Preferences)) {
     state(cx).update(cx, |state, cx| {
         edit(&mut state.values);
@@ -100,6 +107,7 @@ fn update(cx: &mut App, edit: impl FnOnce(&mut Preferences)) {
         cx.notify();
     });
 }
+
 /// Opens the Preferences window, or raises it when it is already open.
 pub fn open(cx: &mut App) {
     if let Some(window) = cx.global::<Shared>().window
@@ -738,6 +746,7 @@ fn engines_group(cx: &App) -> SettingGroup {
     }
     group
 }
+
 fn automatic_limit_text() -> String {
     kirin_app::preferences::automatic_memory_limit().map_or("40% of free memory".into(), |bytes| {
         format!("{:.1} GiB now", bytes as f64 / (1u64 << 30) as f64)

@@ -1,6 +1,7 @@
 //! Recursive descent: the code reachable from each function start or seed
 //! of a range, resuming where a linear pass stopped, and on raw images the
 //! crawl that proposes functions in the gaps between them.
+
 use super::{computed::jump_table, flow, free_seeds};
 use crate::{Error, Result};
 use kirin_core::program::{Instruction, Program, ReferenceKind};

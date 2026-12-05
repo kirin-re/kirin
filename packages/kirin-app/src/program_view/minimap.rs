@@ -1,4 +1,5 @@
 //! Downsampled listing overview for the scrollbar minimap.
+
 use kirin_core::program::{Listing, ListingKind};
 
 /// Kinds of listing rows that fall into a minimap bin.

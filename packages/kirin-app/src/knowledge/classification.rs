@@ -2,6 +2,7 @@
 //!
 //! Classifications are layered over automatic analysis. Each range is stored as two
 //! assertions at its start: the classification and the exclusive end address.
+
 use super::*;
 use kirin_core::data::DataType;
 use std::{collections::BTreeMap, ops::Range};

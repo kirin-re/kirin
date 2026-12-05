@@ -1,5 +1,6 @@
 //! Computes editable local-variable spans from syntax and engine variable evidence,
 //! leaving strings, comments, struct fields, and globals non-editable.
+
 use kirin_core::decompiler::DecompilerOutput;
 use std::{collections::BTreeMap, ops::Range};
 use tree_sitter::Node;

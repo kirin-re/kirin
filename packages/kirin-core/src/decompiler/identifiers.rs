@@ -1,4 +1,5 @@
 //! Identifier resolution anchored to a single decompiler output.
+
 use std::ops::Range;
 
 /// Target of a resolved identifier reference in decompiler output.

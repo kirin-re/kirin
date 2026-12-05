@@ -2,6 +2,7 @@
 //!
 //! A comment is bound to its variable by evidence from the unannotated baseline, in the
 //! same way as local names in [`super::locals`].
+
 use super::*;
 use kirin_core::decompiler::{DecompilerOutput, Variable};
 use serde::{Deserialize, Serialize};

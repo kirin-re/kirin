@@ -240,6 +240,7 @@ pub enum Companion {
     Inventory,
     Context,
 }
+
 /// Panel listing an inventory or the context of the active program.
 pub struct CompanionPanel {
     id: u64,
@@ -278,6 +279,7 @@ impl CompanionPanel {
             "Context"
         }
     }
+
     /// Creates the panel for `role`.
     pub fn new(role: Companion, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe(&panel_hub::hub(cx), |_, _, cx| cx.notify())
@@ -323,6 +325,7 @@ impl CompanionPanel {
             focus: cx.focus_handle(),
         }
     }
+
     /// Rebuilds a saved panel from its session state.
     pub fn restore(value: &serde_json::Value, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let role = if value["role"] == "inventory" {
@@ -345,6 +348,7 @@ impl CompanionPanel {
         }
         panel
     }
+
     fn active_collapsed(&self) -> &BTreeSet<Category> {
         if self
             .inventory_key
@@ -356,6 +360,7 @@ impl CompanionPanel {
             &self.collapsed
         }
     }
+
     fn toggle_group(&mut self, category: Category) {
         let groups = if self
             .inventory_key
@@ -373,6 +378,7 @@ impl CompanionPanel {
         self.group_motion
             .insert(category, (std::time::Instant::now(), opening));
     }
+
     /// Opens the Memory regions window, editing the region at `edit` if given.
     fn manage_memory(&self, edit: Option<u64>, cx: &mut Context<Self>) {
         let Some(retained) = &self.state.retained else {
@@ -399,6 +405,7 @@ impl CompanionPanel {
             .and_then(|panel| panel.read(cx).source().cloned());
         crate::windows::memory::open(context, source, edit.is_some(), cx);
     }
+
     /// Opens the Types window, selecting the type `select` if given.
     fn manage_types(&self, select: Option<u64>, cx: &mut Context<Self>) {
         if let Some(context) = &self.state.retained {
@@ -553,6 +560,7 @@ impl CompanionPanel {
         }
         sections
     }
+
     /// Scrolls the Symbols list so the header of `category` is at its top.
     fn reveal_subgroup(&mut self, category: Category) {
         let mut position = 0;
@@ -571,12 +579,14 @@ impl CompanionPanel {
             .or_default()
             .scroll_to_item(position, ScrollStrategy::Top);
     }
+
     fn group_entries(&self, category: Category) -> &[usize] {
         self.grouped
             .entries
             .get(&category)
             .map_or(&[], Vec::as_slice)
     }
+
     /// Returns whether `category` is collapsed, and its openness while it animates.
     ///
     /// Openness runs from 0 (closed) to 1 (open). It is `None` when the group is not animating.
@@ -589,6 +599,7 @@ impl CompanionPanel {
         });
         (closed, openness)
     }
+
     /// Renders a group header and its list, if any, at the heights given by `place`.
     ///
     /// Content beyond the group height is clipped.
@@ -1433,6 +1444,7 @@ impl CompanionPanel {
                 cx,
             ))
     }
+
     fn reference_table(
         &mut self,
         window: &mut Window,
@@ -1458,6 +1470,7 @@ impl CompanionPanel {
         self.reference_table = Some(table.clone());
         table
     }
+
     fn navigate(&self, address: u64, function: bool, cx: &mut Context<Self>) {
         let Some(context) = &self.state.retained else {
             return;
@@ -1491,6 +1504,7 @@ impl BasePanel for CompanionPanel {
     fn panel_name(&self) -> &'static str {
         "kirin.companion"
     }
+
     fn dump(&self, cx: &App) -> PanelState {
         let mut state = PanelState::new("kirin.companion");
         state.info = PanelInfo::panel(
@@ -1508,6 +1522,7 @@ impl Panel for CompanionPanel {
     fn title_suffix(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         crate::workspace::tabs::take_search(cx.entity_id(), cx)
     }
+
     fn dropdown_menu(
         &mut self,
         menu: PopupMenu,
@@ -1924,6 +1939,7 @@ impl Grouped {
             first,
         }
     }
+
     /// Returns the address of the first entry in a visible group, and whether it is a function.
     ///
     /// Collapsing Symbols also hides its subgroups.

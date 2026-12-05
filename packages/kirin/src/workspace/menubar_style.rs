@@ -1,6 +1,7 @@
 //! Sizes and styles the in-window menubar used on Linux and Windows.
 //!
 //! When the title bar has no room for the menus, they collapse into a single button.
+
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     component::{

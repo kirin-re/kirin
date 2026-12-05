@@ -1,6 +1,7 @@
 //! Imports a static library after the user chooses its members.
 //!
 //! The chosen members become the programs of a single project, each in its own program view.
+
 use super::*;
 use gpui_kit::component::{
     Icon, IconName, WindowExt,
@@ -247,6 +248,7 @@ impl MemberPicker {
             })
             .collect()
     }
+
     /// Imports the chosen members and returns `true` if the dialog should close.
     fn import(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let selectors: Vec<String> = self
@@ -265,6 +267,7 @@ impl MemberPicker {
         });
         true
     }
+
     /// Chooses every shown object, or clears the shown members.
     fn choose_shown(&mut self, choose: bool, cx: &mut Context<Self>) {
         for i in self.shown() {
@@ -278,6 +281,7 @@ impl MemberPicker {
         cx.notify();
     }
 }
+
 fn size(bytes: u64) -> String {
     match bytes {
         0..1024 => format!("{bytes} B"),

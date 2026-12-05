@@ -6,6 +6,7 @@
 //! The dock tells only its tab bar renderer which group holds a panel. The dock skin
 //! therefore records each group as its bar renders (`record`), and the commands here act
 //! on those records.
+
 use super::Workspace;
 use gpui_kit::{component::dock::*, *};
 use std::collections::HashMap;

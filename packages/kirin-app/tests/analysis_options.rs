@@ -3,6 +3,7 @@
 //! stripped library function), and its project remembers how, so a
 //! reopened project restores the analysis or asks for it again. A raw
 //! image names the library functions background decoding finds.
+
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_app::{
     analysis::{

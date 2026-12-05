@@ -3,6 +3,7 @@
 //! The file is first read as its loader sees it (`load`). When analysis is requested, the
 //! engine function inventory follows, and then a first listing decoded along the flow of
 //! the entry function. Background decoding continues from there (`decode`).
+
 use crate::{
     Cancellation, Error, Kuna, Result,
     decode::{self, constprop, decode_listing, flow},

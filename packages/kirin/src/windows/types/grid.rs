@@ -6,6 +6,7 @@
 //!
 //! The last row is always blank, and typing into it adds a field or member. Typing into a
 //! row of undefined bytes places a field at that offset.
+
 use super::*;
 use gpui_kit::component::input::{Escape, IndentInline, MoveDown, MoveUp, OutdentInline};
 
@@ -62,6 +63,7 @@ pub(super) fn columns(def: &TypeDef) -> &'static [Column] {
         _ => &[],
     }
 }
+
 fn editable(def: &TypeDef) -> Vec<Column> {
     columns(def)
         .iter()
@@ -394,6 +396,7 @@ impl TypesWindow {
             self.marked.clone()
         }
     }
+
     fn selected(&self, key: Key) -> bool {
         match key {
             Key::Item(index) => self.selection().contains(&index),
@@ -459,6 +462,7 @@ impl TypesWindow {
             cx.notify();
         }
     }
+
     /// Copies the selected rows as C declarations, with offsets in comments.
     pub(super) fn copy_rows(&self, cx: &mut Context<Self>) {
         let (Some((_, def)), selection) = (self.current(cx), self.selection()) else {

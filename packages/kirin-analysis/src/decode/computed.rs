@@ -1,6 +1,7 @@
 //! Resolves computed calls and jumps.
 //!
 //! Targets come from the constant propagator or from jump tables read from the image.
+
 use super::flow;
 use kirin_core::program::{Instruction, Program, ReferenceKind};
 use std::{collections::BTreeMap, ops::Range};

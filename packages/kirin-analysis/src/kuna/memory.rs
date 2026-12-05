@@ -3,6 +3,7 @@
 //! The module holds the user memory policy, the cap each run derives from it, the watchdog
 //! that samples the resident memory of a process, and the estimate of how many background
 //! engines fit at once.
+
 use std::time::{Duration, Instant};
 
 /// Returns the memory cap in bytes for one engine process, or `None` if uncapped.

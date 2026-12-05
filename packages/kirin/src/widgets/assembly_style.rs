@@ -1,4 +1,5 @@
 //! Maps assembly token kinds to theme colors for both linear and graph views.
+
 use gpui_kit::{component::ActiveTheme, *};
 use kirin_app::program_view::assembly::{Kind, Line};
 

@@ -1,6 +1,7 @@
 //! Preparation of decode scheduler inputs, with at most one worker per image.
 //!
 //! Frames where nothing changed only compare snapshot identities.
+
 use crate::panel_hub;
 use gpui_kit::*;
 use kirin_app::analysis::decode::inputs::Prepared;

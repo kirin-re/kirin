@@ -3,6 +3,7 @@
 //! The decompiler applies both as `prototype` and `type` directives. A local type is
 //! bound to the variable evidence in the unannotated output, just like a local name, so
 //! it is never rebound to another variable by spelling alone.
+
 use super::locals::evidence;
 use super::*;
 use kirin_core::{

@@ -1,4 +1,5 @@
 //! Searches program names, data values, annotations and addresses.
+
 use kirin_core::{Location, program::Program};
 
 /// Search result that navigates to `destination`.

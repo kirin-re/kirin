@@ -1,5 +1,6 @@
 //! Shared immutable bytes: an owned buffer, or a window into a larger backing such
 //! as a memory-mapped source file. Cloning and slicing never copy.
+
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::{fmt, ops::Range, sync::Arc};
 

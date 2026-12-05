@@ -1,4 +1,5 @@
 //! SQLite-backed [`Store`] implementation.
+
 use super::*;
 use kirin_core::Location;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};

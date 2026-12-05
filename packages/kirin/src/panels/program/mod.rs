@@ -250,16 +250,19 @@ impl ProgramPanel {
         panel.restore_scroll();
         panel
     }
+
     /// Sets the source file that the view was opened from.
     pub fn set_source(&mut self, source: std::path::PathBuf) {
         self.source = Some(source);
     }
+
     /// Returns the state needed to open a duplicate panel.
     pub fn prepare_duplicate(&self) -> (ProgramView, Vec<String>, Option<std::path::PathBuf>) {
         let mut view = self.view.clone();
         view.navigation = self.snapshot();
         (view, self.notes.clone(), self.source.clone())
     }
+
     fn record_decode_notes(&mut self, notes: Vec<String>) {
         let previous = self.notes.len();
 
@@ -273,14 +276,17 @@ impl ProgramPanel {
                 .splice(previous..previous, self.notes.len() - previous);
         }
     }
+
     fn record_decode_error(&mut self, address: u64, error: String, cx: &mut Context<Self>) {
         self.record_decode_notes(vec![format!("Decoding at 0x{address:x} failed: {error}")]);
         cx.notify();
     }
+
     /// Returns the source file that the view was opened from.
     pub fn source(&self) -> Option<&std::path::PathBuf> {
         self.source.as_ref()
     }
+
     /// Rebuilds a saved program view from its session state.
     ///
     /// Reopens the project of the view unless another view already did, and restores the
@@ -363,6 +369,7 @@ impl ProgramPanel {
         }
         Ok((view, notes, source))
     }
+
     /// Rebuilds a saved panel from its session state and `view`.
     pub fn restore(
         value: &serde_json::Value,
@@ -380,9 +387,11 @@ impl ProgramPanel {
         panel.restore_scroll();
         panel
     }
+
     fn publish(&self, active: bool, cx: &mut Context<Self>) {
         self.publish_context(active, active, cx);
     }
+
     fn publish_context(&self, active: bool, claim_selection: bool, cx: &mut Context<Self>) {
         // Wait until the view is placed in a window before registering.
         let Some(window) = self.window else {
@@ -437,12 +446,14 @@ impl ProgramPanel {
             .linear_scale
             .clamp(0.6, 3.)
     }
+
     fn linear_row_height(&self) -> f32 {
         // `uniform_list` lays out rows on whole device pixels. The requested height and the
         // pixel-to-row conversions must agree, because fractional error accumulates into many
         // rows deep in a zoomed listing.
         linear_row_height_for_scale(self.linear_scale(), self.device_scale)
     }
+
     /// Follows a change of the window scale factor, keeping the same row at the top.
     ///
     /// The scale factor changes when the window moves to another monitor or a display
@@ -460,6 +471,7 @@ impl ProgramPanel {
     fn zoom(&mut self, zoom_in: bool, cx: &mut Context<Self>) {
         self.zoom_by(if zoom_in { Some(1.2) } else { Some(1. / 1.2) }, None, cx);
     }
+
     /// Scales the current presentation by `factor`, or resets it to 100% for `None`.
     ///
     /// The linear listing keeps a single point still. In order of preference:
@@ -517,6 +529,7 @@ impl ProgramPanel {
         panel_hub::notify_session(cx);
         cx.notify();
     }
+
     fn snapshot(&self) -> Navigation {
         let mut navigation = self.view.navigation.clone();
         if navigation.current.presentation == Presentation::Linear {
@@ -641,6 +654,7 @@ impl ProgramPanel {
         }
         cx.notify();
     }
+
     fn begin_row_drag(
         &mut self,
         position: Point<Pixels>,
@@ -756,6 +770,7 @@ impl ProgramPanel {
             self.select_span(function.start..function.end, cx);
         }
     }
+
     /// Selects all bytes covered by a heading or padding row.
     fn select_span(&mut self, range: std::ops::Range<u64>, cx: &mut Context<Self>) {
         self.cancel_scroll_restore();
@@ -766,14 +781,17 @@ impl ProgramPanel {
             cx.notify();
         }
     }
+
     /// Expands or collapses the array containing `address`.
     fn toggle_array(&mut self, address: u64, cx: &mut Context<Self>) {
         self.toggle_expansion(true, address, cx);
     }
+
     /// Expands or collapses the padding run containing `address`.
     fn toggle_padding(&mut self, address: u64, cx: &mut Context<Self>) {
         self.toggle_expansion(false, address, cx);
     }
+
     fn extend_selection(&mut self, address: u64, cx: &mut Context<Self>) {
         self.cancel_scroll_restore();
         let anchor = self
@@ -796,6 +814,7 @@ impl ProgramPanel {
             self.view.navigation = self.snapshot();
         }
     }
+
     fn restore_scroll(&self) {
         self.linear_left_pending.set(true);
         if let Some(row) = self
@@ -814,6 +833,7 @@ impl ProgramPanel {
             self.scroll.wait_for_row();
         }
     }
+
     /// Scrolls the navigation target to the top of the listing.
     ///
     /// - If the target starts a region, the region heading goes to the top instead.
@@ -842,6 +862,7 @@ impl ProgramPanel {
             ScrollStrategy::Top,
         );
     }
+
     fn restore_horizontal(&self) {
         let left = self.view.navigation.current.viewport.linear_left;
         let left = if left.is_finite() { left.max(0.) } else { 0. };
@@ -854,6 +875,7 @@ impl ProgramPanel {
             self.navigate(destination, cx);
         }
     }
+
     /// Moves the view to `address` and shows it.
     pub fn navigate(&mut self, address: u64, cx: &mut Context<Self>) {
         self.selection_anchor = None;
@@ -870,6 +892,7 @@ impl ProgramPanel {
         panel_hub::notify_session(cx);
         cx.notify();
     }
+
     /// Returns a mouse-up handler that gives focus back to the view after a toolbar click.
     ///
     /// The click leaves focus on the toolbar control. Taking it back keeps the view keys
@@ -968,6 +991,7 @@ impl ProgramPanel {
             selection: self.view.navigation.current.selection.clone(),
         }
     }
+
     fn select_address(&mut self, address: u64, cx: &mut Context<Self>) {
         self.cancel_scroll_restore();
         self.selection_anchor = None;
@@ -979,6 +1003,7 @@ impl ProgramPanel {
         panel_hub::notify_session(cx);
         cx.notify();
     }
+
     /// Applies a selection published by a linked editor.
     ///
     /// The selection is applied without changing focus or navigation history.
@@ -1010,6 +1035,7 @@ impl ProgramPanel {
         panel_hub::notify_session(cx);
         cx.notify();
     }
+
     fn selected_address(&self) -> u64 {
         self.view.selected_address()
     }
@@ -1041,10 +1067,12 @@ impl BasePanel for ProgramPanel {
             this.publish(true, cx)
         }));
     }
+
     fn set_active(&mut self, active: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.window = Some(crate::workspace::workspaces::id(window));
         self.publish_context(active, false, cx);
     }
+
     fn on_removed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // The panel is moving to another window, not closing.
         if crate::workspace::detached::moving() {
@@ -1070,6 +1098,7 @@ impl BasePanel for ProgramPanel {
     fn panel_name(&self) -> &'static str {
         "kirin.program"
     }
+
     fn dump(&self, cx: &App) -> PanelState {
         let mut state = PanelState::new("kirin.program");
 
@@ -1122,9 +1151,11 @@ impl Panel for ProgramPanel {
     ) -> gpui_kit::component::menu::PopupMenu {
         crate::workspace::detached::menu_item(menu, cx.entity_id(), window)
     }
+
     fn title_suffix(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         crate::workspace::tabs::take_search(cx.entity_id(), cx)
     }
+
     fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (label, tooltip) = self.tab_label(cx);
         let modified = panel_hub::hub(cx)

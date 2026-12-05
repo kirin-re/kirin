@@ -8,6 +8,7 @@
 //! Analysis → Cancel analysis. When it finishes, it replaces the loaded baseline in every view.
 //! A program left unanalyzed says so in its view and can be analyzed later with
 //! Analysis → Analyze program….
+
 use crate::{panel_hub, project::knowledge, widgets::alerts, windows::preferences};
 use gpui_kit::{
     component::{
@@ -756,6 +757,7 @@ impl Form {
         })
         .detach();
     }
+
     fn scan(&mut self, cx: &mut Context<Self>) {
         let work = cx.background_executor().spawn(async move {
             use kirin_app::preferences::*;
@@ -770,6 +772,7 @@ impl Form {
         })
         .detach();
     }
+
     fn choice(&self, cx: &App) -> Result<Choice, String> {
         let mut options = self.options.clone();
         if let Lanes::Fixed(_) = options.lanes {
@@ -861,6 +864,7 @@ impl Form {
         start(self.targets.clone(), choice, cx);
         true
     }
+
     fn add_files(&mut self, cx: &mut Context<Self>) {
         let selection = cx.prompt_for_paths(PathPromptOptions {
             files: true,
@@ -936,12 +940,14 @@ fn row(
         )
         .child(div().flex_shrink_0().child(control))
 }
+
 fn hint(text: impl Into<SharedString>, cx: &App) -> Div {
     div()
         .text_sm()
         .text_color(cx.theme().muted_foreground)
         .child(text.into())
 }
+
 fn file_name(path: &std::path::Path) -> String {
     path.file_name()
         .unwrap_or(path.as_os_str())
@@ -958,6 +964,7 @@ pub(crate) fn tilde(path: &std::path::Path) -> String {
         _ => path.display().to_string(),
     }
 }
+
 fn count(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }

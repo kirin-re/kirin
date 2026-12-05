@@ -1,4 +1,5 @@
 //! Discards project working copies off the GUI thread and delays quitting until they finish.
+
 use gpui_kit::*;
 use kirin_app::knowledge::Knowledge;
 use std::sync::Arc;

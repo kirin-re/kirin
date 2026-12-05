@@ -1,4 +1,5 @@
 //! Tree-sitter parsing for decompiler output (C, Rust, Go).
+
 use kirin_core::decompiler::DecompilerOutput;
 use std::ops::Range;
 

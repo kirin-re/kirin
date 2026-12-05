@@ -1,4 +1,5 @@
 //! Loads and applies the user preferences for display, fonts and analysis resources.
+
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 

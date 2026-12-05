@@ -1,6 +1,7 @@
 //! Colors resolved identifiers in decompiler output by what they name.
 //!
 //! Each identifier, including a qualified name, is styled as a single token.
+
 use super::*;
 use kirin_core::{decompiler::identifiers::Target, program::Program};
 use std::{collections::HashSet, ops::Range};
@@ -108,6 +109,7 @@ impl Cache {
     pub fn invalidate(&mut self) {
         self.key = None;
     }
+
     /// Returns the decorations for `spans` if the theme or the draft changed since the last
     /// call.
     ///
@@ -169,6 +171,7 @@ impl Cache {
                 .collect(),
         )
     }
+
     fn replace(&mut self, key: StyleKey) -> bool {
         if self.key.as_ref() == Some(&key) {
             return false;

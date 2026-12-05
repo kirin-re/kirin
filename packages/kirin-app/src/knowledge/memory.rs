@@ -1,6 +1,7 @@
 //! Stores the user memory layout of an image, which replaces the loader layout.
 //!
 //! The whole layout is stored as a single assertion, so each edit is atomic and undoable.
+
 use super::*;
 use crate::memory::layout::Layout;
 const PROPERTY: &str = "analysis.memory-layout";

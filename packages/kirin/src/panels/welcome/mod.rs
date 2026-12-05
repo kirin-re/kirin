@@ -44,6 +44,7 @@ impl WelcomePanel {
             sky: art::Sky::new(),
         }
     }
+
     /// Replaces the recent projects shown.
     pub fn set_recent(&mut self, recent: &kirin_app::recent::RecentFiles, cx: &mut Context<Self>) {
         self.recent = recent.clone();
@@ -60,9 +61,11 @@ impl BasePanel for WelcomePanel {
     fn closable(&self, _: &App) -> bool {
         false
     }
+
     fn panel_name(&self) -> &'static str {
         "kirin.welcome"
     }
+
     fn dump(&self, _: &App) -> PanelState {
         let mut state = PanelState::new("kirin.welcome");
         state.info = PanelInfo::panel(serde_json::json!({"version":1,"id":self.id}));
@@ -73,6 +76,7 @@ impl Panel for WelcomePanel {
     fn title_suffix(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         crate::workspace::tabs::take_search(cx.entity_id(), cx)
     }
+
     fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::workspace::dock_skin::tab_title(
             cx.entity_id(),

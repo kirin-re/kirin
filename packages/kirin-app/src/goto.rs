@@ -2,6 +2,7 @@
 //!
 //! An expression is an exact symbol name or an address, followed by offsets. All
 //! addresses and offsets are hexadecimal.
+
 use crate::knowledge::{Knowledge, Property};
 use kirin_core::program::Program;
 use std::collections::BTreeSet;

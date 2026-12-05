@@ -9,6 +9,7 @@
 //! A single dialog over the first window shows both. The crash section offers Copy report and
 //! Show report. Each project offers Recover, which opens it with its changes still unsaved,
 //! and Discard. Projects the user leaves untouched are offered again at the next start.
+
 use crate::workspace::workspaces;
 use gpui_kit::{
     component::{
@@ -148,6 +149,7 @@ impl Startup {
         });
         cx.notify();
     }
+
     fn discard(&mut self, index: usize, cx: &mut Context<Self>) {
         let Some(row) = self.rows.get_mut(index) else {
             return;

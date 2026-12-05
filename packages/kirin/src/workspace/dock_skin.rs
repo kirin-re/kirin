@@ -2,6 +2,7 @@
 //!
 //! Kirin draws its own tab titles and close buttons, adds headers to tab groups that hold a
 //! single panel, and turns the tab bars of detached windows into their title bars.
+
 use gpui_kit::{
     component::{
         ActiveTheme, IconName, Sizable,
@@ -286,9 +287,11 @@ impl DockAreaRenderer for RecoverySkin {
     fn frame(&self, window: &mut Window, cx: &mut App) -> Stateful<Div> {
         self.0.frame(window, cx)
     }
+
     fn center_frame(&self, window: &mut Window, cx: &mut App) -> Stateful<Div> {
         self.0.center_frame(window, cx)
     }
+
     fn split_frame(
         &self,
         node: NodeId,
@@ -298,6 +301,7 @@ impl DockAreaRenderer for RecoverySkin {
     ) -> Stateful<Div> {
         self.0.split_frame(node, axis, window, cx)
     }
+
     fn render_split_handle(
         &self,
         handle: &gpui_kit::base::ResizeHandleContext,
@@ -306,9 +310,11 @@ impl DockAreaRenderer for RecoverySkin {
     ) -> Option<AnyElement> {
         self.0.render_split_handle(handle, window, cx)
     }
+
     fn closed_dock_extent(&self, placement: DockPlacement) -> Pixels {
         self.0.closed_dock_extent(placement)
     }
+
     fn render_dock(
         &self,
         dock: &DockContext,
@@ -318,6 +324,7 @@ impl DockAreaRenderer for RecoverySkin {
     ) -> AnyElement {
         self.0.render_dock(dock, content, window, cx)
     }
+
     fn build_placeholder(
         &self,
         state: &PanelState,
@@ -330,6 +337,7 @@ impl DockAreaRenderer for RecoverySkin {
             })))
         })
     }
+
     fn tab_group_renderer(&self) -> Rc<dyn TabGroupRenderer> {
         Rc::new(PanelHeaders {
             stock: self.0.tab_group_renderer(),
@@ -353,6 +361,7 @@ impl TabGroupRenderer for PanelHeaders {
             .frame(group, window, cx)
             .child(super::detached::record_group(group.node(), window))
     }
+
     fn content_frame(
         &self,
         group: &TabGroupContext,
@@ -361,6 +370,7 @@ impl TabGroupRenderer for PanelHeaders {
     ) -> Stateful<Div> {
         self.stock.content_frame(group, window, cx)
     }
+
     fn render_tab_bar(
         &self,
         group: &TabGroupContext,
@@ -399,6 +409,7 @@ impl TabGroupRenderer for PanelHeaders {
             })
             .into_any_element()
     }
+
     fn render_active_panel(
         &self,
         panel: AnyView,
@@ -408,6 +419,7 @@ impl TabGroupRenderer for PanelHeaders {
     ) -> AnyElement {
         self.stock.render_active_panel(panel, group, window, cx)
     }
+
     fn render_drop_indicator(
         &self,
         indicator: DropIndicator,
@@ -416,6 +428,7 @@ impl TabGroupRenderer for PanelHeaders {
     ) -> Option<AnyElement> {
         self.stock.render_drop_indicator(indicator, window, cx)
     }
+
     fn render_empty(
         &self,
         group: &TabGroupContext,

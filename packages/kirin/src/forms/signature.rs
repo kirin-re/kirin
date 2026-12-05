@@ -3,6 +3,7 @@
 //!
 //! The forms open over the decompiler. Each edit is saved as project knowledge, which the next
 //! decompile applies.
+
 use crate::{panel_hub, project::knowledge};
 use gpui_kit::{
     component::{
@@ -376,6 +377,7 @@ impl Form {
         .detach();
         cx.notify();
     }
+
     fn fail(&mut self, error: String, cx: &mut Context<Self>) {
         self.error = Some(error);
         cx.notify();

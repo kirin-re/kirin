@@ -2,6 +2,7 @@
 //!
 //! Fields are painted spans, undefined bytes stay blank and the selected field is outlined.
 //! The line below the bar names what the pointer is over.
+
 use super::*;
 
 impl TypesWindow {

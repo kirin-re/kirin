@@ -2,6 +2,7 @@
 //!
 //! These comments attach to the function or to its locals rather than to instruction
 //! mappings, so they are placed by Kirin instead of the engine.
+
 use kirin_core::decompiler::{CommentKind, CommentSpan, DecompilerOutput};
 
 // Inserts saved local comments after the declarations of their locals in `result`.

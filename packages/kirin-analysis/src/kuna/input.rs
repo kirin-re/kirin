@@ -17,6 +17,7 @@
 //!
 //! Containers are derived data. A raw image container is keyed by the raw image identity,
 //! which covers the source hash and every setting. Containers are rebuilt when missing.
+
 use crate::{Cancellation, Error, Result};
 use kirin_core::raw_image::{RawImage, RawRegion};
 use object::{

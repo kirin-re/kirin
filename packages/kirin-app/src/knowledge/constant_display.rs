@@ -4,6 +4,7 @@
 //! as members of an enumeration that spell its value. Choices are kept per function,
 //! keyed by the instruction that reads the constant and by its value, and are sent with
 //! every annotated decompile of the function.
+
 use super::*;
 use kirin_core::decompiler::{Constant, DisplayAs};
 use serde::{Deserialize, Serialize};

@@ -1,4 +1,5 @@
 //! Tracks the open projects and applies UI annotation edits to their knowledge stores.
+
 use crate::panel_hub;
 use gpui_kit::{
     component::{
@@ -56,6 +57,7 @@ impl State {
             .as_ref()
             .is_some_and(|document| document.revision() != self.saved)
     }
+
     /// Returns the name shown in tabs, titles and prompts.
     ///
     /// Uses the file stem of the project file, or the project name while untitled.
@@ -80,16 +82,19 @@ impl Projects {
             .iter()
             .find(|state| state.images.iter().any(|i| i == image))
     }
+
     /// Returns the project holding `image` for editing.
     pub fn get_mut(&mut self, image: &str) -> Option<&mut State> {
         self.0
             .iter_mut()
             .find(|state| state.images.iter().any(|i| i == image))
     }
+
     /// Returns `true` if a project holds `image`.
     pub fn contains_key(&self, image: &str) -> bool {
         self.get(image).is_some()
     }
+
     /// Adds a project for `image` and the other images in `state`.
     ///
     /// Replaces any existing project that holds one of those images.
@@ -101,6 +106,7 @@ impl Projects {
             .retain(|old| !old.images.iter().any(|i| state.images.contains(i)));
         self.0.push(state);
     }
+
     /// Removes and returns the whole project that holds `image`.
     pub fn remove(&mut self, image: &str) -> Option<State> {
         let index = self
@@ -109,6 +115,7 @@ impl Projects {
             .position(|state| state.images.iter().any(|i| i == image))?;
         Some(self.0.remove(index))
     }
+
     /// Returns the project that holds `image`, creating an empty project if none holds it.
     pub fn get_or_default(&mut self, image: &str) -> &mut State {
         if !self.contains_key(image) {
@@ -116,20 +123,24 @@ impl Projects {
         }
         self.get_mut(image).unwrap()
     }
+
     /// Returns the project of the main window `window`, together with its first image.
     pub fn of_window(&self, window: u64) -> Option<(&String, &State)> {
         self.iter().find(|(_, state)| state.window == window)
     }
+
     /// Iterates over each project once, together with its first image.
     pub fn iter(&self) -> impl Iterator<Item = (&String, &State)> {
         self.0
             .iter()
             .filter_map(|state| Some((state.images.first()?, state)))
     }
+
     /// Iterates over the images of all open programs.
     pub fn keys(&self) -> impl Iterator<Item = &String> {
         self.0.iter().flat_map(|state| &state.images)
     }
+
     /// Iterates over the open projects.
     pub fn values(&self) -> impl Iterator<Item = &State> {
         self.0.iter()
@@ -365,14 +376,17 @@ pub(crate) fn finish(
     });
     error
 }
+
 /// Undoes the last change in the project of `context`.
 pub fn undo(context: ProgramContext, cx: &mut App) {
     change_history(context, Knowledge::undo, cx);
 }
+
 /// Redoes the last undone change in the project of `context`.
 pub fn redo(context: ProgramContext, cx: &mut App) {
     change_history(context, Knowledge::redo, cx);
 }
+
 fn change_history(
     context: ProgramContext,
     operation: fn(&Knowledge, u64) -> Result<Knowledge, String>,
@@ -423,6 +437,7 @@ impl Field {
             Self::Comment(s) => s.read(cx).value().to_string(),
         }
     }
+
     fn focus(&self, window: &mut Window, cx: &mut App) {
         let focus = match self {
             Self::Name(s) => s.focus_handle(cx),

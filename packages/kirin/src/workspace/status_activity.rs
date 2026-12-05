@@ -3,6 +3,7 @@
 //! Background analysis shows on the left, and running tasks show with a spinner on the
 //! right. The task slot is blank when nothing runs. Errors and confirmations never appear
 //! here, because they are banners or toasts (see `alerts`).
+
 use crate::panel_hub;
 use gpui_kit::{
     component::{

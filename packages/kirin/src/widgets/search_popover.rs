@@ -8,6 +8,7 @@
 //! - A row may offer a close button that shows on hover.
 //!
 //! The tab search in the tab bar and the file picker in the status bar use it.
+
 use gpui_kit::{
     component::{
         ActiveTheme, Icon, IconName, IndexPath, Sizable,
@@ -53,16 +54,19 @@ impl Entry {
             close: None,
         }
     }
+
     /// Sets the secondary text shown beside the label.
     pub fn detail(mut self, detail: Option<SharedString>) -> Self {
         self.detail = detail;
         self
     }
+
     /// Marks the entry as the current choice.
     pub fn checked(mut self, checked: bool) -> Self {
         self.checked = checked;
         self
     }
+
     /// Sets the callback that runs after the entry is picked and the popover closes.
     pub fn close(mut self, close: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.close = Some(Rc::new(close));

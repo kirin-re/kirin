@@ -8,6 +8,7 @@
 //! them immune to later changes to the file. A mapping cannot defend against a file that is
 //! truncated in place while open. Replacing the file, which is how most tools write output,
 //! leaves the mapping intact.
+
 use crate::{Cancellation, Error, Result};
 use kirin_core::bytes::Bytes;
 use sha2::{Digest, Sha256};

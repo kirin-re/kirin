@@ -2,6 +2,7 @@
 //!
 //! An edit covers the selected ranges, or the item under the cursor when nothing is selected.
 //! Each edit captures the program and project revision it started from, and can be undone.
+
 use crate::{panel_hub, project::knowledge};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{

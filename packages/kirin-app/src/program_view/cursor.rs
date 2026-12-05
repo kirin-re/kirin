@@ -3,6 +3,7 @@
 //! The cursor is an address. Inside unclassified bytes it moves byte by byte and keeps
 //! its column between rows, like a hex editor cursor. Elsewhere it moves item by item.
 //! Selections snap outward to whole items.
+
 use kirin_core::program::{Listing, Program, Row};
 use std::ops::Range;
 

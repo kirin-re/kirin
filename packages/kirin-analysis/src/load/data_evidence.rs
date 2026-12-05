@@ -1,4 +1,5 @@
 //! Collects loader data hints: defined data symbols and relocated pointer words.
+
 use kirin_core::data::{DataEvidence, DataSymbol};
 use object::{
     Endianness, Object, ObjectSymbol, SymbolKind,

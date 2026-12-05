@@ -21,6 +21,7 @@
 //! only within a run of instructions flow passes in order: a gap in the
 //! listing, an unconditional transfer or a call starts over. A conditional
 //! branch keeps them, since its fall-through continues the run.
+
 use crate::kuna::wire::{Instruction, Varnode};
 use std::{collections::HashMap, ops::Range, rc::Rc};
 

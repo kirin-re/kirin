@@ -2,6 +2,7 @@
 //!
 //! Each batch starts from the published baseline, decodes queued functions, runs the
 //! whole-program passes, and returns a new `ProgramView` for the caller to publish.
+
 use super::automatic_target;
 use crate::{knowledge::ClassifiedRange, program_view::ProgramView};
 use kirin_core::program::Program;

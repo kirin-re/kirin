@@ -3,6 +3,7 @@
 //! Each name is bound to its variable by evidence from the unannotated decompiler
 //! output. A record that no longer resolves stays in the project and is never rebound
 //! to a variable by spelling alone.
+
 use super::*;
 use kirin_core::decompiler::{DecompilerOutput, Variable};
 use serde::{Deserialize, Serialize};

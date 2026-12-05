@@ -1,6 +1,7 @@
 //! Flat row positions over the visible Inventory groups.
 //!
 //! Rows resolve into the shared `Grouped` index on demand, so a frame never copies the entries.
+
 use super::{Category, Grouped, Item};
 use std::sync::Arc;
 
@@ -30,6 +31,7 @@ impl Items {
             end_shift: 0.,
         }
     }
+
     /// Appends a run of `shown` entries from `category`, after `header` if given.
     pub fn push(&mut self, category: Category, header: Option<Item>, shown: usize, shift: f32) {
         self.runs.push(Run {
@@ -40,14 +42,17 @@ impl Items {
         });
         self.len += shown + usize::from(self.runs.last().unwrap().header.is_some());
     }
+
     /// Sets the shift for the position one past the last row.
     pub fn finish(&mut self, shift: f32) {
         self.end_shift = shift;
     }
+
     /// Returns the number of rows, including headers.
     pub fn len(&self) -> usize {
         self.len
     }
+
     /// Returns the row at `position`.
     pub fn row(&self, position: usize) -> Item {
         assert!(position < self.len);
@@ -61,6 +66,7 @@ impl Items {
         }
         Item::Entry(self.grouped.entries[&run.category][offset - usize::from(run.header.is_some())])
     }
+
     /// Returns how far in pixels the row at `position` is drawn above its slot.
     pub fn shift(&self, position: usize) -> f32 {
         if position >= self.len {
@@ -71,6 +77,7 @@ impl Items {
             .checked_sub(1)
             .map_or(0., |index| self.runs[index].shift)
     }
+
     /// Returns the start and end positions of the run containing `position`.
     ///
     /// The start is the header row of the run. Returns `None` if the run has no header.

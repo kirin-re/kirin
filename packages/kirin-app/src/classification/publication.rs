@@ -1,4 +1,5 @@
 //! Prepares classified views on a worker, including knowledge comparison and indexes.
+
 use super::ClassificationRequest;
 use crate::{
     knowledge::{ClassifiedRange, FunctionEdit, Knowledge},

@@ -1,4 +1,5 @@
 //! Source-binding selector for panels that follow a program view.
+
 use gpui_kit::component::{
     ActiveTheme, Disableable, Sizable,
     button::{Button, ButtonVariants},
@@ -60,9 +61,11 @@ impl SourceMode {
             Self::Unlinked => "Unfollow program view",
         }
     }
+
     fn available(self, state: &BoundContext) -> bool {
         matches!(self, Self::Linked) || state.retained.is_some()
     }
+
     /// Switches the context to this mode.
     pub fn apply(self, context: &mut BoundContext) {
         match self {

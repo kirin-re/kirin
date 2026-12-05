@@ -1,4 +1,5 @@
 //! Maps headless panel bindings to live GPUI panel handles.
+
 use crate::panels::program::ProgramPanel;
 use gpui_kit::*;
 use kirin_app::{
@@ -39,11 +40,13 @@ pub struct PanelHub {
 }
 struct SharedHub(Entity<PanelHub>);
 impl Global for SharedHub {}
+
 /// Creates the shared hub and installs it as application state.
 pub fn init(cx: &mut App) {
     let hub = cx.new(|_| PanelHub::default());
     cx.set_global(SharedHub(hub));
 }
+
 /// Returns the shared hub.
 pub fn hub(cx: &App) -> Entity<PanelHub> {
     cx.global::<SharedHub>().0.clone()

@@ -1,4 +1,5 @@
 //! Resolves display names by layering user labels over analysis symbols.
+
 use crate::knowledge::{Knowledge, Property};
 use kirin_core::program::Program;
 

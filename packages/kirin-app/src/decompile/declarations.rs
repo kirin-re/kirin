@@ -6,6 +6,7 @@
 //! The edited text is split with the output-language parser, which needs no type
 //! knowledge. Renaming a variable whose type only the engine knows (`struct_2 *v1`)
 //! therefore still works. The type text is parsed as a Kirin type only when it changed.
+
 use super::fields::LocalField;
 use crate::types::c;
 use kirin_core::{

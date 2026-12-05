@@ -10,6 +10,7 @@
 //!
 //! The list completes the word at the caret, where a type name goes, so a pointer, array or
 //! parameter list around the word is kept.
+
 use gpui_kit::base::IndexPath;
 use gpui_kit::component::{
     ActiveTheme,

@@ -1,4 +1,5 @@
 //! Frees large shared values on a background thread instead of the GUI thread.
+
 use std::{
     collections::HashMap,
     sync::{Arc, OnceLock, mpsc},

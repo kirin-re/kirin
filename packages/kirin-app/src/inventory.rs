@@ -2,6 +2,7 @@
 //!
 //! The rows cover imports, exports, code, data, types, annotations and regions. Each
 //! group starts with a title row, and the list is flat so that the panel can virtualize it.
+
 use kirin_core::program::Program;
 use serde::{Deserialize, Serialize};
 

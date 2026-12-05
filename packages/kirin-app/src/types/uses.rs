@@ -10,6 +10,7 @@
 //! - copies of the pointer (`v1 = a0;`) count as the same base;
 //! - an access with a variable index is an array, not a field;
 //! - a pointer loaded and stored back into the base is a link to the record itself.
+
 use super::c;
 use crate::decompile::fields::local_fields;
 use kirin_core::{

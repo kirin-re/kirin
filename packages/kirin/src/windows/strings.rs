@@ -3,6 +3,7 @@
 //! The table can be filtered and sorted. Each program view has at most one nonmodal Strings
 //! window. Selecting a row navigates that view, and the table rebuilds when analysis or
 //! knowledge changes.
+
 use crate::{panel_hub, panels::program::ProgramPanel, project::knowledge};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
@@ -171,9 +172,11 @@ impl TableDelegate for Rows {
     fn columns_count(&self, _: &App) -> usize {
         COLUMNS.len()
     }
+
     fn rows_count(&self, _: &App) -> usize {
         self.visible.len()
     }
+
     fn column(&self, i: usize, _: &App) -> Column {
         let (key, label, width) = COLUMNS[i];
         Column::new(key, label)
@@ -185,6 +188,7 @@ impl TableDelegate for Rows {
                     .map_or(ColumnSort::Default, |(_, direction)| direction),
             )
     }
+
     fn perform_sort(
         &mut self,
         column: usize,
@@ -204,6 +208,7 @@ impl TableDelegate for Rows {
             cx.notify();
         });
     }
+
     fn render_empty(
         &mut self,
         _: &mut Window,
@@ -227,6 +232,7 @@ impl TableDelegate for Rows {
             )
         }
     }
+
     fn render_th(
         &mut self,
         col: usize,
@@ -238,6 +244,7 @@ impl TableDelegate for Rows {
             .text_color(cx.theme().muted_foreground)
             .child(self.column(col, cx).name)
     }
+
     fn context_menu(
         &mut self,
         row: usize,
@@ -258,9 +265,11 @@ impl TableDelegate for Rows {
             _ => menu,
         }
     }
+
     fn cell_label(&self, row: usize, col: usize, _: &App) -> Option<SharedString> {
         Some(self.cell(row, col).into())
     }
+
     fn render_td(
         &mut self,
         row: usize,

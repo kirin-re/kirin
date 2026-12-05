@@ -1,4 +1,5 @@
 //! Tracks text selection state across virtualized listing rows.
+
 use gpui_kit::{
     base::{
         TextSelectionCoverage, TextSelectionHandle, TextSelectionRegistration, TextSelectionRun,
@@ -89,6 +90,7 @@ fn occurrences(text: &str, token: &str) -> Vec<std::ops::Range<usize>> {
         })
         .collect()
 }
+
 /// Selection and clipboard state shared by the listing runs of a program view.
 #[derive(Clone, Default)]
 pub struct ListingSelection(Rc<RefCell<State>>);
@@ -279,6 +281,7 @@ impl ListingSelection {
                 .size_full(),
             )
     }
+
     /// Forgets runs that were not drawn this frame, unless they hold the selection.
     ///
     /// Views that draw rows at arbitrary positions use this instead of `retain`, which
@@ -408,9 +411,11 @@ impl Element for SelectionText {
     fn id(&self) -> Option<ElementId> {
         Some(("listing-selection-text", self.order).into())
     }
+
     fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
         None
     }
+
     fn request_layout(
         &mut self,
         id: Option<&GlobalElementId>,
@@ -426,6 +431,7 @@ impl Element for SelectionText {
         }
         (layout, ())
     }
+
     fn prepaint(
         &mut self,
         id: Option<&GlobalElementId>,
@@ -445,6 +451,7 @@ impl Element for SelectionText {
             .with_rendered_element(&self.handle, window, cx);
         self.handle.register(registration, window, cx);
     }
+
     fn paint(
         &mut self,
         id: Option<&GlobalElementId>,

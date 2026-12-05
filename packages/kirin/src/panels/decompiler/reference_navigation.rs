@@ -1,4 +1,5 @@
 //! Follows Ctrl+clicked tokens in the decompiler to addresses and local declarations.
+
 use super::*;
 use kirin_app::decompile::{
     lookup::{self, Outcome},

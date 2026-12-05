@@ -2,6 +2,7 @@
 //!
 //! The keymap is rebuilt whenever the user changes a shortcut. Only command bindings are
 //! replaced. GPUI Kit keybindings and fixed panel keybindings stay in place.
+
 use gpui_kit::*;
 use kirin_app::keybindings::{self as model, Keybindings, Scope};
 use std::rc::Rc;

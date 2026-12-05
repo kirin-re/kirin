@@ -1,4 +1,5 @@
 //! Applies user-defined project labels as display overrides in decompiler output.
+
 use crate::knowledge::{Knowledge, Property};
 use kirin_core::{decompiler::DecompilerOutput, program::Program};
 use std::ops::Range;

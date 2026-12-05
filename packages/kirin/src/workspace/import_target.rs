@@ -3,6 +3,7 @@
 //! A window holds a single project. Importing into a window that already has a project asks
 //! whether to add the file to that project or to import it into a new window as a project
 //! of its own.
+
 use super::*;
 use gpui_kit::component::{
     WindowExt,

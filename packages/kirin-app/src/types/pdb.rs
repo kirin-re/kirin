@@ -19,6 +19,7 @@
 //! Only a PDB whose GUID and age match the record is read. A project embeds the PDB its
 //! program read. When the project opens, embedded PDBs are registered by GUID and age
 //! ([`register`]), so they are still found after the program moves.
+
 use super::dwarf::{Declarations, Die, Tag};
 use object::{Object, ObjectKind};
 use pdb::{FallibleIterator, PrimitiveKind, SymbolData, TypeData, TypeIndex};

@@ -1,4 +1,5 @@
 //! Saves and restores open windows, panel layouts, and workspace state.
+
 use std::{fs, io, path::Path};
 
 /// Saves `state` as pretty JSON, writing it atomically to `path`.

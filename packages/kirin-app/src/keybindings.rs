@@ -12,6 +12,7 @@
 //!
 //! Program listing keys that are not commands, such as cursor motion, zoom and copy,
 //! cannot be rebound. They are listed in [`crate::commands::listing_keys`].
+
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::PathBuf};
 

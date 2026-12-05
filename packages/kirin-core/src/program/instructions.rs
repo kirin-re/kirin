@@ -1,4 +1,5 @@
 //! Shared instruction inventories with isolated mutation.
+
 use super::Instruction;
 use serde::{Deserialize, Serialize};
 use std::{

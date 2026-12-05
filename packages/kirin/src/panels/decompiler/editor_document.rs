@@ -1,4 +1,5 @@
 //! Tracks the editor buffer whose text the decompiler panel last accepted.
+
 use gpui_kit::component::input::Rope;
 use ropey::extra::esoterica::ropes_are_instances;
 
@@ -17,6 +18,7 @@ impl Accepted {
             .as_ref()
             .is_none_or(|accepted| ropes_are_instances(accepted, text))
     }
+
     /// Records `text` as accepted and retires the previous rope off the GUI thread.
     pub fn record(&mut self, text: &Rope) {
         if self

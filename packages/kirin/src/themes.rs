@@ -1,4 +1,5 @@
 //! Loads and catalogs GPUI Kit themes.
+
 use gpui_kit::{
     component::{Theme, ThemeConfig, ThemeRegistry, ThemeSet, theme::try_parse_color},
     *,
@@ -63,6 +64,7 @@ impl Global for Catalog {}
 pub fn directory() -> PathBuf {
     kirin_app::preferences::path().with_file_name("themes")
 }
+
 fn parse(content: &str) -> Result<ThemeSet, String> {
     let value: serde_json::Value = serde_json::from_str(content).map_err(|e| e.to_string())?;
     let set: ThemeSet = serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
@@ -92,6 +94,7 @@ fn parse(content: &str) -> Result<ThemeSet, String> {
     }
     Ok(set)
 }
+
 fn add(catalog: &mut Catalog, set: ThemeSet, source: &str) {
     for theme in set.themes {
         let name = theme.name.to_string();
@@ -106,6 +109,7 @@ fn add(catalog: &mut Catalog, set: ThemeSet, source: &str) {
         }
     }
 }
+
 fn load_files(catalog: &mut Catalog, directory: &Path) {
     let entries = match std::fs::read_dir(directory) {
         Ok(entries) => entries,
@@ -175,6 +179,7 @@ pub fn reload(cx: &mut App) {
     apply(None, cx);
     cx.refresh_windows();
 }
+
 fn overlay(base: &mut serde_json::Value, patch: serde_json::Value) {
     if patch.is_null() {
         return;
@@ -190,6 +195,7 @@ fn overlay(base: &mut serde_json::Value, patch: serde_json::Value) {
         *base = patch;
     }
 }
+
 fn resolve(config: &ThemeConfig, defaults: &ThemeConfig) -> ThemeConfig {
     let mut value = serde_json::to_value(defaults).expect("theme serialization");
     overlay(

@@ -3,6 +3,7 @@
 //! The wizard asks for the processor, then the memory map that says where each part of the
 //! file is loaded. Both are stored as the loader interpretation of the image. The Analysis
 //! dialog asks where analysis starts.
+
 use super::*;
 use crate::widgets::region_editor::{FileChoice, Options, RegionEditor, RegionEvent};
 use gpui_kit::component::{
@@ -235,6 +236,7 @@ impl ImportWizard {
         })?;
         Ok(raw)
     }
+
     /// Returns the instruction set that the first code in the imported file looks like.
     ///
     /// Falls back to the usual instruction set of the processor. Reads at most 64 bytes of
@@ -267,6 +269,7 @@ impl ImportWizard {
             })
             .unwrap_or_else(|| kirin_core::raw_image::default_arm_mode(&raw.target))
     }
+
     /// Creates the memory map draft, once.
     ///
     /// The map starts as the whole file in one readable, executable region at address zero.
@@ -343,6 +346,7 @@ impl ImportWizard {
         );
         self.regions = Some((editor, subscription));
     }
+
     /// Asks for another file for regions to read and identifies it on a background thread.
     fn add_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let selection = cx.prompt_for_paths(PathPromptOptions {
@@ -403,6 +407,7 @@ impl ImportWizard {
         })
         .detach();
     }
+
     fn next(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // While a region form is open, Enter belongs to that form.
         if self.editing(cx) {
@@ -418,6 +423,7 @@ impl ImportWizard {
         self.start_guess(window, cx);
         cx.notify();
     }
+
     /// Guesses the load address for the chosen processor on a background thread.
     ///
     /// The guess runs once per processor. It fills in the map start only while the map is
@@ -462,6 +468,7 @@ impl ImportWizard {
         });
         self.guessing = Some((target, task));
     }
+
     /// Returns `true` if the map is still a single region holding the file at address zero.
     fn untouched(&self, cx: &App) -> bool {
         self.regions.as_ref().is_some_and(|(editor, _)| {
@@ -479,6 +486,7 @@ impl ImportWizard {
             )
         })
     }
+
     /// Returns `true` if every region from the imported file starts where `address` puts it.
     fn placed_at(&self, address: u64, cx: &App) -> bool {
         self.regions.as_ref().is_some_and(|(editor, _)| {
@@ -497,6 +505,7 @@ impl ImportWizard {
                 })
         })
     }
+
     /// Moves every region from the imported file so that the file loads at `address`.
     fn use_guess(&mut self, address: u64, cx: &mut Context<Self>) {
         let Some((editor, _)) = &self.regions else {
@@ -521,11 +530,13 @@ impl ImportWizard {
         self.error = None;
         cx.notify();
     }
+
     fn editing(&self, cx: &App) -> bool {
         self.regions
             .as_ref()
             .is_some_and(|(editor, _)| editor.read(cx).editing())
     }
+
     fn back(&mut self, cx: &mut Context<Self>) {
         if self.editing(cx) {
             return;
@@ -534,6 +545,7 @@ impl ImportWizard {
         self.error = None;
         cx.notify();
     }
+
     fn import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.settings(cx) {
             Ok(raw) => {
@@ -549,6 +561,7 @@ impl ImportWizard {
             }
         }
     }
+
     fn render_targets(&mut self, cx: &mut Context<Self>) -> AnyElement {
         if self.matches.is_empty() {
             return div()
@@ -632,6 +645,7 @@ impl ImportWizard {
             )
             .into_any_element()
     }
+
     /// Renders the guessed load address as a banner with a button to use it.
     ///
     /// Returns `None` while guessing or when no address stands out.
@@ -673,6 +687,7 @@ impl ImportWizard {
             }),
         )
     }
+
     fn render_steps(&self, cx: &App) -> Div {
         let mut row = div().flex().items_center().gap_2();
 

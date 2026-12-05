@@ -5,6 +5,7 @@
 //! per function. Every decompile of the function sends its splits, including the
 //! unannotated baseline. A split-out variable is therefore a local like any other, and
 //! names, types and comments find it by its evidence in the baseline.
+
 use super::*;
 use kirin_core::decompiler::{DecompilerOutput, Split, Variable};
 use serde::{Deserialize, Serialize};

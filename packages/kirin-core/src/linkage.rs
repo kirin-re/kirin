@@ -2,6 +2,7 @@
 //!
 //! This module captures only what the headers of the binary declare. Mapping imports
 //! to PLT stubs or thunks happens later, during analysis.
+
 use serde::{Deserialize, Serialize};
 
 /// Imported and exported symbols declared in loader metadata.

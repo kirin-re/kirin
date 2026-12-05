@@ -1,6 +1,7 @@
 //! Keeps undo and redo transactions for an annotation field, independent of the UI buffer.
 //!
 //! Consecutive single-character typing within a short pause is grouped into one change.
+
 use std::{
     collections::VecDeque,
     ops::Range,

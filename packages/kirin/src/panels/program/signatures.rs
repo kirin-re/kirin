@@ -1,6 +1,7 @@
 //! Formatting of saved function prototypes for the listing.
 //!
 //! Requests are coalesced so that each program panel runs at most one formatting worker.
+
 use super::ProgramPanel;
 use gpui_kit::*;
 use kirin_app::knowledge::{Knowledge, signatures::DeclarationRequest};

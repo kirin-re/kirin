@@ -1,6 +1,7 @@
 //! Provides the decoding session that background jobs use over a single verified source.
 //!
 //! The module also runs the threads that fetch the windows of upcoming jobs ahead of them.
+
 use super::{
     Decoding, LARGEST_FUNCTION, free_seeds,
     window::{cache, lifts_past, run_window, window_args},

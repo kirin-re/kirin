@@ -1,4 +1,5 @@
 //! Preserves the caret or selection inside an identifier when the decompiler text refreshes.
+
 use std::ops::Range;
 
 /// Selection endpoint inside an identifier, counted in characters from its start.

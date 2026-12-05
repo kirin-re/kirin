@@ -1,4 +1,5 @@
 //! Block ownership resolved once so rendering never scans block extents.
+
 use std::collections::BTreeSet;
 
 #[derive(Clone, Debug, Default)]

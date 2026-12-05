@@ -1,6 +1,7 @@
 //! Decompiled text and the addresses it stands for: the selection a span of
 //! text maps to, the function an address is decompiled as, and the bytes
 //! of a function the user marked unclassified.
+
 use kirin_core::{decompiler::DecompilerOutput, program::Program};
 
 /// Returns `true` if `address` is in bytes the user marked unclassified.

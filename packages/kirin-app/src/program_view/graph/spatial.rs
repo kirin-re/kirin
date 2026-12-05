@@ -1,4 +1,5 @@
 //! Immutable rectangle index built with the graph, off the GUI thread.
+
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Rect(pub [f32; 2], pub [f32; 2]);
 impl Rect {

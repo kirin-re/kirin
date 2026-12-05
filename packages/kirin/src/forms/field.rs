@@ -2,6 +2,7 @@
 //!
 //! The edit changes the type itself, so every item and decompilation that uses the type
 //! follows.
+
 use crate::{project::knowledge, widgets::alerts, windows::types};
 use gpui_kit::{
     component::{

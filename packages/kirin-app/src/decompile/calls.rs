@@ -2,6 +2,7 @@
 //!
 //! A call resolves only when its line maps to exactly one direct-call target whose name
 //! matches the printed callee, and the printed name is not a local binding.
+
 use kirin_core::{
     decompiler::DecompilerOutput,
     program::{Program, ReferenceKind},

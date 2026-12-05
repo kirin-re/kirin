@@ -3,6 +3,7 @@
 //! Objects rely on the mode the engine infers from mapping symbols. An ARM raw image has
 //! no mapping symbol beyond its entry, so analysis records the mode of each function and
 //! every engine call names it.
+
 use kirin_core::program::{Instruction, Program, ReferenceKind};
 
 /// Returns `true` if the functions of `program` carry a mode chosen by analysis.

@@ -1,4 +1,5 @@
 //! Interval index of inclusive branch extents, built while a program snapshot is prepared.
+
 use super::{Branch, Program, ReferenceKind};
 
 /// Interval index over the branches of a program.

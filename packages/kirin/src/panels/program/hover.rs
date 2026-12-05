@@ -7,6 +7,7 @@
 //!   reaches the card first.
 //! - Card rows are syntax-highlighted and navigate on click.
 //! - Once entered, the card closes when the pointer leaves it.
+
 use super::ProgramPanel;
 use gpui_kit::component::{ActiveTheme, ElementExt as _};
 use gpui_kit::*;

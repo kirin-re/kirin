@@ -1,4 +1,5 @@
 //! Resolves editable external symbols in decompiled code to their native addresses.
+
 use crate::knowledge::{Knowledge, Property};
 use kirin_core::{decompiler::DecompilerOutput, program::Program};
 use std::ops::Range;

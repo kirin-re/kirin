@@ -3,6 +3,7 @@
 //! Other programs built from the same code can then be named from the file. This module
 //! decides which functions go in, and the engine writes the file
 //! (`kirin_analysis::signatures::export`).
+
 use crate::knowledge::Knowledge;
 use kirin_core::{
     analysis::SignatureKind,

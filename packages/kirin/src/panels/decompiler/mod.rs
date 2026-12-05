@@ -148,6 +148,7 @@ impl DecompilerPanel {
             None => "Decompiler".into(),
         }
     }
+
     /// Subscribes to edits and selection changes of the editor in `window`.
     ///
     /// The handlers read the focus of the window, so `on_added_to` subscribes again
@@ -263,6 +264,7 @@ impl DecompilerPanel {
         });
         vec![changes, selections]
     }
+
     /// Creates the panel with `binding` to the active program.
     pub fn new(binding: Binding, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe(&panel_hub::hub(cx), |_, _, cx| cx.notify())
@@ -342,6 +344,7 @@ impl DecompilerPanel {
             unclassified: None,
         }
     }
+
     /// Rebuilds a saved panel from its session state.
     pub fn restore(value: &serde_json::Value, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let binding =
@@ -360,12 +363,14 @@ impl DecompilerPanel {
     fn text_size(&self, zoom: f32, cx: &App) -> f32 {
         f32::from(cx.theme().mono_font_size) * zoom
     }
+
     /// Returns the editor line height at `zoom`.
     ///
     /// GPUI Kit rounds 1.5 × text size to whole pixels.
     fn line_height(zoom: f32, cx: &App) -> f32 {
         (EDITOR_LINE_HEIGHT * f32::from(cx.theme().mono_font_size) * zoom).round()
     }
+
     /// Returns the window x of the first text column in the last editor layout.
     ///
     /// The position is after the gutter and includes the horizontal scroll.
@@ -375,6 +380,7 @@ impl DecompilerPanel {
         let start = gpui_kit::component::input::RopeExt::line_start_offset(editor.text(), line);
         editor.range_to_bounds(&(start..start)).map(|b| b.left())
     }
+
     /// Moves the column that was under the pointer back under it after a zoom layout.
     fn correct_zoom_anchor(&mut self, cx: &mut Context<Self>) {
         let Some((anchor, column)) = self.zoom_anchor_x else {
@@ -396,6 +402,7 @@ impl DecompilerPanel {
             }
         }
     }
+
     /// Returns the horizontal scroll that puts `column` at window x `anchor`.
     ///
     /// `column` is measured in text sizes from the first column, at the current zoom.
@@ -406,6 +413,7 @@ impl DecompilerPanel {
         let want = anchor - px(column * self.text_size(self.zoom, cx));
         Some(self.editor.read(cx).scroll_offset().x + (want - left))
     }
+
     /// Scales the code by `factor`, or resets it to 100% for `None`.
     ///
     /// The code under the window point `anchor` stays still. Without an anchor, the
@@ -754,18 +762,21 @@ impl DecompilerPanel {
         })
         .detach();
     }
+
     fn function_name(&self) -> Option<String> {
         let context = self.state.retained.as_ref()?;
         let (_, _, address) = self.key.as_ref()?;
         let function = context.program.function_at(*address)?;
         Some(function.name.clone())
     }
+
     /// Returns `true` if the text may be edited.
     ///
     /// Only the current result for a function is editable, not a preview.
     fn editable(&self) -> bool {
         self.is_current() && self.preview.is_none()
     }
+
     fn is_current(&self) -> bool {
         self.valid
             && self.baseline.as_ref().is_some_and(|baseline| {
@@ -804,12 +815,15 @@ impl BasePanel for DecompilerPanel {
         // The panel may have moved to another window, so watch the editor there.
         self.editor_watch = Self::watch_editor(&self.editor, window, cx);
     }
+
     fn closable(&self, _: &App) -> bool {
         self.edit_state.is_none()
     }
+
     fn panel_name(&self) -> &'static str {
         "kirin.decompiler"
     }
+
     fn dump(&self, _: &App) -> PanelState {
         let mut state = PanelState::new("kirin.decompiler");
         state.info = PanelInfo::panel(serde_json::json!({
@@ -825,6 +839,7 @@ impl Panel for DecompilerPanel {
     fn title_suffix(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         crate::workspace::tabs::take_search(cx.entity_id(), cx)
     }
+
     fn dropdown_menu(
         &mut self,
         menu: gpui_kit::component::menu::PopupMenu,
@@ -1691,6 +1706,7 @@ impl Status {
             Self::Failed(_) => "Decompilation failed",
         }
     }
+
     fn detail(&self) -> Option<String> {
         match self {
             Self::NoFunction => Some("Select an address inside a function to decompile it.".into()),
@@ -1712,6 +1728,7 @@ impl Status {
             Self::Failed(error) => Some(error.clone()),
         }
     }
+
     fn icon(&self) -> IconName {
         match self {
             Self::NoFunction | Self::Unclassified(_) | Self::OutsideFunction(_) => {
@@ -1721,6 +1738,7 @@ impl Status {
             Self::Failed(_) => IconName::TriangleAlert,
         }
     }
+
     fn tone(&self) -> Tone {
         match self {
             Self::NoFunction | Self::Unclassified(_) | Self::OutsideFunction(_) => Tone::Neutral,

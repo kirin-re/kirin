@@ -1,4 +1,5 @@
 //! Rendering and mouse and keyboard handling for the control-flow graph view.
+
 use super::ProgramPanel;
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder;
@@ -379,6 +380,7 @@ impl ProgramPanel {
             self.graph_camera_pending = Some(CameraAction::Reveal);
         }
     }
+
     /// Scales the graph by `factor`, keeping the point under `position` still.
     fn zoom_graph_at(&mut self, factor: f32, position: Point<Pixels>, cx: &mut Context<Self>) {
         let viewport = &mut self.view.navigation.current.viewport;
@@ -391,6 +393,7 @@ impl ProgramPanel {
             f32::from(anchor.y) * (1. / previous_scale - 1. / viewport.graph_scale);
         self.graph_changed(cx);
     }
+
     /// Redraws this view after a camera move and saves the camera with the session.
     ///
     /// Nothing else shows the camera, so the hub is not notified. Notifying it would redraw

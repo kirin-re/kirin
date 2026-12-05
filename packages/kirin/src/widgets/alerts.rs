@@ -7,6 +7,7 @@
 //!   tones, icons and colors, and hide themselves.
 //! - **The status bar** shows ambient state only, such as background analysis and running
 //!   tasks. It never shows errors, because they would be easy to miss there.
+
 use gpui_kit::{
     component::{
         ActiveTheme, Icon, IconName, Sizable, WindowExt,
@@ -49,6 +50,7 @@ impl Tone {
             Self::Error => icon(IconName::CircleX, theme.danger),
         }
     }
+
     fn tint(self, cx: &App) -> Option<Hsla> {
         match self {
             Self::Warning => Some(cx.theme().warning.opacity(0.08)),

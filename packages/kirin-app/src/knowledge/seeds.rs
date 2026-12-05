@@ -3,6 +3,7 @@
 //! Automatic analysis grows from a seed in the same way it grows from an entry point.
 //! The seed is user knowledge, while the code, functions and calls found from it are
 //! derived and rebuilt with the analysis.
+
 use super::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

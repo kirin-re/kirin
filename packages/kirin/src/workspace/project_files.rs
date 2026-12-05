@@ -4,6 +4,7 @@
 //! `project::knowledge::Projects`. The members of a static library, and files added to a
 //! project, share a single project. Each main window holds at most one project.
 //! Edits land in a private working copy immediately, and Save writes the project file.
+
 use crate::{
     panel_hub, panels::program::ProgramPanel, project::knowledge, widgets::alerts,
     workspace::Workspace,
@@ -100,6 +101,7 @@ impl Load {
             Load::Recovered(orphan) => orphan.file.clone(),
         }
     }
+
     /// Returns the file to read: the project file or the recovered working copy.
     fn path(&self) -> PathBuf {
         match self {
@@ -107,6 +109,7 @@ impl Load {
             Load::Recovered(orphan) => orphan.working.clone(),
         }
     }
+
     fn label(&self) -> String {
         match self {
             Load::File(file) => file

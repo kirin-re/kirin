@@ -4,6 +4,7 @@
 //! (`new - previous`, starting from 1), not as a ratio. Multiplying the zoom by `1 + delta`
 //! would therefore overshoot over a long pinch. [`Pinch`] tracks the gesture scale and yields
 //! the ratio for each event instead, so a pinch to twice the size zooms by exactly 2.
+
 use gpui_kit::*;
 
 /// Tracks the scale of the pinch gesture in progress.

@@ -1,6 +1,7 @@
 //! Display As on decompiled constants (Binary Ninja's terms): a format, an
 //! enumeration's member names (flags joined, a complement after `~`), and
 //! Default to let the decompiler choose again.
+
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::{Cancellation, Kuna};
 use kirin_app::{

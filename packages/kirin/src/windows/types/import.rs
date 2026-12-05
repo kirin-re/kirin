@@ -1,4 +1,5 @@
 //! Provides the Import C page, where a header is pasted or opened and its types previewed.
+
 use super::*;
 
 impl TypesWindow {
@@ -23,6 +24,7 @@ impl TypesWindow {
         self.error = None;
         cx.notify();
     }
+
     fn preview_import(&mut self, cx: &mut Context<Self>) {
         let table = self.table(cx);
         let layout = self.layout();
@@ -38,6 +40,7 @@ impl TypesWindow {
         )
         .map_err(|error| error.to_string());
     }
+
     fn open_header(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let selection = cx.prompt_for_paths(PathPromptOptions {
             files: true,
@@ -135,6 +138,7 @@ impl TypesWindow {
         })
         .detach();
     }
+
     fn finish_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Import {
             preview: Ok(parsed),

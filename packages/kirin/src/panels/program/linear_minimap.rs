@@ -1,4 +1,5 @@
 //! Scrollbar minimap for the linear listing.
+
 use crate::{panel_hub, panels::program::ProgramPanel};
 use gpui_kit::{
     component::{

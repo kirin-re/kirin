@@ -1,4 +1,5 @@
 //! Background decoding inputs derived from project knowledge, prepared on a worker.
+
 use crate::knowledge::{ClassifiedRange, Knowledge};
 use kirin_core::program::Program;
 use std::{

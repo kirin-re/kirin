@@ -2,6 +2,7 @@
 //!
 //! The heading is drawn as a decoration of the listing `uniform_list`. It therefore uses the
 //! same scroll offset and row geometry as the rows in every frame, whatever caused the scroll.
+
 use gpui_kit::*;
 use kirin_app::program_view::branch_arrows::Arrow;
 use kirin_core::program::{Listing, Program};
@@ -92,9 +93,11 @@ impl Element for Pinned {
     fn id(&self) -> Option<ElementId> {
         None
     }
+
     fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
         None
     }
+
     fn request_layout(
         &mut self,
         _: Option<&GlobalElementId>,
@@ -104,6 +107,7 @@ impl Element for Pinned {
     ) -> (LayoutId, ()) {
         (self.child.request_layout(window, cx), ())
     }
+
     fn prepaint(
         &mut self,
         _: Option<&GlobalElementId>,
@@ -115,6 +119,7 @@ impl Element for Pinned {
     ) {
         self.child.prepaint_at(self.origin, window, cx);
     }
+
     fn paint(
         &mut self,
         _: Option<&GlobalElementId>,

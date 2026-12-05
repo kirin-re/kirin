@@ -14,6 +14,7 @@
 //! program has no build ID. A project embeds the debug files its analysis read and
 //! registers them by build ID when it opens ([`register`]), so a moved program still
 //! finds them. A debug file chosen by the user is registered the same way.
+
 use object::{Object, ObjectSection};
 use std::{
     collections::HashMap,

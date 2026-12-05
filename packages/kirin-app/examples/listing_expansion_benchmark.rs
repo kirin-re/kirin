@@ -1,4 +1,5 @@
 //! Compare repeated expansion changes with one batched restore on synthetic arrays.
+
 use kirin_core::{
     data::{DataType, Scalar},
     program::{DefinedData, Region},

@@ -2,6 +2,7 @@
 //!
 //! This module does not decode instructions or infer references. Identifiers of an
 //! unknown architecture remain ordinary symbols.
+
 use std::ops::Range;
 
 /// Syntax category of an assembly token.

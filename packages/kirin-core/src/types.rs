@@ -6,6 +6,7 @@
 //! decompiler receives `kuna_types`. Offsets are explicit, because reverse
 //! engineering usually knows where a field is before it knows the whole type.
 //! C packing is therefore an operation (`pack`), not the only way to place fields.
+
 use crate::data::{DataLayout, Scalar};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fmt::Write as _};

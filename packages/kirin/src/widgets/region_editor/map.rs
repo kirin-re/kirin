@@ -1,4 +1,5 @@
 //! Draws a permission-colored map of the address space that holds the selected region.
+
 use super::RegionEditor;
 use gpui_kit::{
     component::{ActiveTheme, tooltip::Tooltip},

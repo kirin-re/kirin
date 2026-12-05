@@ -151,6 +151,7 @@ impl RegionEditor {
             error: None,
         }
     }
+
     /// Replaces the files that regions can read, with the program's own file first.
     ///
     /// An open form keeps its chosen file, or switches to `select` if given. An empty list is
@@ -183,6 +184,7 @@ impl RegionEditor {
         self.refill(window, cx);
         cx.notify();
     }
+
     /// Opens the edit page of the selected region with its start address selected.
     ///
     /// Typing then replaces the start address.
@@ -200,6 +202,7 @@ impl RegionEditor {
             });
         }
     }
+
     /// Writes `start` into the start field of the open edit page.
     ///
     /// The field is only written while it still holds the current start of the region, unless
@@ -272,6 +275,7 @@ impl RegionEditor {
         }
         cx.notify();
     }
+
     fn file_name(&self, id: &Option<String>) -> String {
         self.files.iter().find(|file| &file.id == id).map_or_else(
             || match id {
@@ -281,18 +285,22 @@ impl RegionEditor {
             |file| file.name.clone(),
         )
     }
+
     /// Returns the source files the regions can come from.
     pub fn files(&self) -> &[FileChoice] {
         &self.files
     }
+
     /// Returns the regions the editor shows.
     pub fn layout(&self) -> &Arc<Layout> {
         &self.layout
     }
+
     /// Returns `true` while the region form is open.
     pub fn editing(&self) -> bool {
         self.form.is_some()
     }
+
     /// Replaces the regions shown and keeps the selected region if it still exists.
     ///
     /// After a commit, the selection saved for the committed edit is restored instead.
@@ -315,6 +323,7 @@ impl RegionEditor {
         self.reveal_selection = true;
         cx.notify();
     }
+
     /// Updates the host state.
     ///
     /// While the project is not ready or is busy, every change is disabled.
@@ -325,6 +334,7 @@ impl RegionEditor {
             cx.notify();
         }
     }
+
     /// Applies the host result for a commit.
     ///
     /// Success closes the open page. An error is shown on the page.
@@ -347,11 +357,13 @@ impl RegionEditor {
         }
         cx.notify();
     }
+
     /// Shows `error` below the form, or clears it.
     pub fn show_error(&mut self, error: Option<String>, cx: &mut Context<Self>) {
         self.error = error;
         cx.notify();
     }
+
     /// Closes the form without committing it.
     pub fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy || self.form.take().is_none() {
@@ -361,6 +373,7 @@ impl RegionEditor {
         window.focus(&self.focus, cx);
         cx.notify();
     }
+
     /// Selects the region containing `address` and opens its edit page if `edit` is true.
     pub fn reveal(
         &mut self,
@@ -382,6 +395,7 @@ impl RegionEditor {
             }
         }
     }
+
     fn select(&mut self, index: usize, cx: &mut Context<Self>) {
         if self.busy || self.form.is_some() {
             return;

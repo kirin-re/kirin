@@ -3,6 +3,7 @@
 //! Both export the named functions of the active program as a signature file, see
 //! `kirin_app::analysis::signatures`. The file is saved by default in the signatures
 //! folder, where later analyses find it.
+
 use crate::{panel_hub, widgets::alerts, workspace::Workspace};
 use gpui_kit::*;
 use kirin_app::analysis::signatures;

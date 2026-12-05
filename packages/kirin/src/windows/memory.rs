@@ -1,6 +1,7 @@
 //! Shows the Memory regions window of a program.
 //!
 //! Project edits to the memory layout apply over the immutable layout from the loader.
+
 use crate::{
     panel_hub,
     project::knowledge,
@@ -20,6 +21,7 @@ actions!(memory, [CloseMemory]);
 #[derive(Default)]
 struct Windows(BTreeMap<String, (AnyWindowHandle, WeakEntity<Manager>)>);
 impl Global for Windows {}
+
 /// Installs the open-window state and its close key.
 pub fn init(cx: &mut App) {
     cx.set_global(Windows::default());
@@ -209,6 +211,7 @@ impl Manager {
         })
         .detach();
     }
+
     fn embed(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let Some(document) = knowledge::snapshot(&self.image, cx) else {
             return;
@@ -257,6 +260,7 @@ impl Manager {
         .detach();
         cx.notify();
     }
+
     fn source_open(&self, cx: &App) -> bool {
         panel_hub::hub(cx)
             .read(cx)
@@ -264,6 +268,7 @@ impl Manager {
             .values()
             .any(|context| context.program.image == self.image)
     }
+
     fn baseline(&self, cx: &App) -> Option<Arc<kirin_core::program::Program>> {
         panel_hub::hub(cx)
             .read(cx)

@@ -7,6 +7,7 @@
 //! executable. It is never typed over decoded instructions, known function extents, or
 //! control-flow targets. Background decoding discards automatic items that it overlaps,
 //! and the next inference rebuilds the rest.
+
 use kirin_core::{
     data::{DataType, Encoding, Scalar, StringEvidence},
     program::{DefinedData, Program, ReferenceKind},

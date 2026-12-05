@@ -1,4 +1,5 @@
 //! Measures the snapshot lookups used while drawing annotated listings.
+
 use kirin_project::Store;
 use std::{hint::black_box, path::Path, time::Instant};
 

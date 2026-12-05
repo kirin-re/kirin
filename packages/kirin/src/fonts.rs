@@ -1,4 +1,5 @@
 //! Registers the bundled fonts and resolves font preferences for all windows.
+
 use gpui_kit::{
     component::{ActiveTheme, Theme},
     *,

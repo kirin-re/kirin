@@ -1,5 +1,6 @@
 //! Automatic data typing on installed binaries. Prints what was inferred so
 //! changes to the heuristics can be compared; asserts only structural facts.
+
 use kirin_core::data::{DataType, Scalar};
 
 #[test]

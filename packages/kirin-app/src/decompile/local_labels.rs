@@ -1,4 +1,5 @@
 //! Local-variable rename edits anchored to resolved engine variable identities.
+
 use super::{fields, labels, symbols};
 use crate::knowledge::Knowledge;
 use kirin_core::{decompiler::DecompilerOutput, program::Program};

@@ -1,4 +1,5 @@
 //! Formats listing selections into plain text for copying.
+
 use crate::{
     knowledge::{Knowledge, Property},
     program_view::bytes,

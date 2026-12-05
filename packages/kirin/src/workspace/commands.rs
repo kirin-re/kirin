@@ -1,5 +1,6 @@
 //! Command palette: the command list, search results and navigation that act on the
 //! focused window.
+
 use super::*;
 use gpui_kit::component::{
     ActiveTheme, Icon, IndexPath, Sizable,
@@ -37,6 +38,7 @@ enum Destination {
     /// Go to expression resolved while typing, without a search.
     Jump(kirin_core::Location),
 }
+
 fn navigation_jump(id: &str) -> Option<kirin_app::program_view::Jump> {
     use kirin_app::program_view::Jump;
 
@@ -135,6 +137,7 @@ impl Workspace {
                 .collect(),
         }
     }
+
     /// Returns a filter for the commands the window listens for in `command_actions::listen`.
     ///
     /// On macOS, the filter accepts only commands that can run now, so the system menus grey
@@ -157,6 +160,7 @@ impl Workspace {
                 .is_none_or(|available| available.contains(id))
         }
     }
+
     /// Returns `true` if the active program view shows a graph.
     fn graph_shown(&self, cx: &App) -> bool {
         let hub = panel_hub::hub(cx).read(cx);
@@ -170,6 +174,7 @@ impl Workspace {
                     == kirin_app::navigation::Presentation::Graph
             })
     }
+
     /// Returns `true` if command `id` can apply to the active program at all.
     ///
     /// Menus and the palette leave out commands that cannot apply instead of disabling them.
@@ -916,6 +921,7 @@ impl Workspace {
             search_task: None,
         });
     }
+
     /// Returns the palette state shown in `window`, if any.
     ///
     /// A detached window observes it to redraw when the palette changes.
@@ -925,6 +931,7 @@ impl Workspace {
             .filter(|palette| palette.window == window.window_handle())
             .map(|palette| palette.state.clone())
     }
+
     fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(palette) = self.palette.take()
             && let Some(focus) = palette.previous_focus
@@ -933,6 +940,7 @@ impl Workspace {
         }
         cx.notify();
     }
+
     fn refresh_palette_search(&mut self, cx: &mut Context<Self>) {
         let Some(palette) = self.palette.as_mut().filter(|palette| palette.find) else {
             return;

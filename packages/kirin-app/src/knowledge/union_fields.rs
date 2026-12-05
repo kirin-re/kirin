@@ -4,6 +4,7 @@
 //! `kirin_core::decompiler::UnionField`, the engine data-flow anchor of the operation
 //! and slot that read the union. Entries are kept per function and sent with every
 //! annotated decompile of that function.
+
 use super::*;
 use kirin_core::decompiler::{UnionEdge, UnionField};
 use serde::{Deserialize, Serialize};

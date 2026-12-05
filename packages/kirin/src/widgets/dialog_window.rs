@@ -5,6 +5,7 @@
 //! the window cannot be closed, so a save always finishes in a live window.
 //!
 //! Each key has at most one window. Opening the same form again raises the existing window.
+
 use gpui_kit::{
     component::{
         ActiveTheme, Disableable, IconName, Sizable, TitleBar,
@@ -51,6 +52,7 @@ impl Content {
             busy: None,
         }
     }
+
     /// Sets the element drawn below the view.
     pub fn footer(
         mut self,
@@ -59,6 +61,7 @@ impl Content {
         self.footer = Some(Box::new(footer));
         self
     }
+
     /// Sets why the form is busy, which disables its close controls.
     pub fn busy(mut self, busy: impl Fn(&App) -> bool + 'static) -> Self {
         self.busy = Some(Box::new(busy));

@@ -5,6 +5,7 @@
 //! holds ([`Owner`]). A copy that no process holds was left by a Kirin that stopped
 //! without closing its project. [`orphans`] lists those with changes that the project
 //! file lacks, for the user to recover ([`recover`]) or discard ([`discard_orphan`]).
+
 use super::{Directories, EXTENSION, Opened, open_in};
 use crate::knowledge::Knowledge;
 use kirin_project::Store;

@@ -1,4 +1,5 @@
 //! Unclassified rows as hex-editor cells, painted one column at a time.
+
 use super::ProgramPanel;
 use gpui_kit::{component::ActiveTheme, *};
 use kirin_core::{Selection, program::Program};
@@ -20,6 +21,7 @@ impl Cells<'_> {
             None => "??".into(),
         })
     }
+
     /// Renders the row as text, with a dot for bytes outside printable ASCII.
     pub fn text(&self, cell: Pixels, _cx: &App) -> impl IntoElement + use<> {
         self.column(cell, |byte| match byte {
@@ -30,6 +32,7 @@ impl Cells<'_> {
             None => "?".into(),
         })
     }
+
     fn column(&self, width: Pixels, text: impl Fn(Option<u8>) -> SharedString) -> Column {
         let first = self.start & !15;
         let cells = (self.start..self.end)
@@ -97,9 +100,11 @@ impl Element for Column {
     fn id(&self) -> Option<ElementId> {
         None
     }
+
     fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
         None
     }
+
     fn request_layout(
         &mut self,
         _: Option<&GlobalElementId>,
@@ -113,6 +118,7 @@ impl Element for Column {
         style.flex_shrink = 0.;
         (window.request_layout(style, [], cx), ())
     }
+
     fn prepaint(
         &mut self,
         _: Option<&GlobalElementId>,
@@ -124,6 +130,7 @@ impl Element for Column {
     ) -> Hitbox {
         window.insert_hitbox(bounds, HitboxBehavior::Normal)
     }
+
     fn paint(
         &mut self,
         _: Option<&GlobalElementId>,

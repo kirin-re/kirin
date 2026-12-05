@@ -2,6 +2,7 @@
 //!
 //! A chevron at the end of the tab bar opens a search over the tabs of the group, most
 //! recently used first. Each tab can be closed from its row.
+
 use crate::widgets::search_popover::{self, Entry};
 use gpui_kit::{
     component::{

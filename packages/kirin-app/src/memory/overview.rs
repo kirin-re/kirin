@@ -1,4 +1,5 @@
 //! Downsampled address-space overview for the memory map.
+
 use crate::memory::layout::Layout;
 use std::{collections::BTreeMap, sync::Arc};
 

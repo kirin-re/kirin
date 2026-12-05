@@ -2,6 +2,7 @@
 //!
 //! This covers operands and references, the addresses that instructions form, and
 //! delay-slot branches split from their slots.
+
 use super::{computed::resolve_computed, flow};
 use crate::{Cancellation, Error, Kuna, Result, kuna::wire};
 use kirin_core::program::{Instruction, MemoryReference, Program, ReferenceKind};

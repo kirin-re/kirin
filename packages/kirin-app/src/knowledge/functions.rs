@@ -2,6 +2,7 @@
 //!
 //! Each edit is an assertion at the function start. Edits apply over every analysis
 //! result, so reanalysis never undoes them.
+
 use super::*;
 use crate::knowledge::Classification;
 use serde::{Deserialize, Serialize};

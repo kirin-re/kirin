@@ -3,6 +3,7 @@
 //! This covers field types, typedef targets, retyped locals, prototypes and data
 //! definitions. The identifier at the cursor is completed only where a type name can
 //! stand, from the project types and the built-in names that the parser accepts.
+
 use kirin_core::{
     data::DataLayout,
     types::{TypeKind, TypeTable},

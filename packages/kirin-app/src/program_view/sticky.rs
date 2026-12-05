@@ -2,6 +2,7 @@
 //!
 //! The heading of a function or unclassified run behaves like CSS `position: sticky`
 //! inside the rows of its section.
+
 use kirin_core::program::{Listing, Program};
 
 /// Returns the heading row and end address of the section containing `address`.

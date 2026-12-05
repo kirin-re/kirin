@@ -9,6 +9,7 @@
 //! - Closing it closes its panels, and the session saves it with its main window.
 //!
 //! It has its own dock, so panels tab and split in it like in any other window.
+
 use crate::{
     panels::companion::{Companion, CompanionPanel},
     workspace::{Workspace, workspaces},

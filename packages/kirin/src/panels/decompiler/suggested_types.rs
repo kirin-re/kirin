@@ -1,6 +1,7 @@
 //! Offers records recovered by the decompiler (`struct_N`) for adoption as project types.
 //!
 //! Adopting a record also sets the type of the locals that used it.
+
 use super::*;
 use kirin_app::types::suggest::{self, Suggestion};
 

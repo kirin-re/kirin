@@ -1,4 +1,5 @@
 //! Serves the default GPUI Kit assets plus the extra icons used by Kirin toolbars.
+
 use gpui_kit::{AssetSource, Result, SharedString};
 
 gpui_kit::assets::icon_assets!(

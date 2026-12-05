@@ -4,6 +4,7 @@
 //! by type ID, so renames keep history and references intact. An edit that changes the
 //! size of a type resizes the data typed with it in the same transaction. Removing a type
 //! releases the data that used it.
+
 use super::classification::diff;
 use super::*;
 use kirin_core::{

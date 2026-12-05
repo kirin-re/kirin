@@ -1,4 +1,5 @@
 //! End-to-end project knowledge → Kuna → displayed decompiler output.
+
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::{Cancellation, Kuna};
 use kirin_app::{decompile::DecompileRequest, knowledge::Knowledge};

@@ -7,6 +7,7 @@
 //! casts, followed through members, dereferences and subscripts. Where that
 //! fails (an engine-only type part way along), a member name declared by
 //! exactly one user structure is taken as that one.
+
 use crate::types::c;
 use kirin_core::{
     data::DataLayout,
@@ -227,6 +228,7 @@ fn declarations(
             }
         }
     }
+
     locals
 }
 

@@ -5,6 +5,7 @@
 //!   restored.
 //!
 //! Both write back the saved state they replace, so a later session can still restore it.
+
 use gpui_kit::{
     component::{
         IconName,
@@ -23,6 +24,7 @@ impl UnavailablePanel {
     pub fn tab_label(&self) -> String {
         format!("{} (unavailable)", self.state.panel_name)
     }
+
     /// Creates the placeholder for `state`.
     pub fn new(state: PanelState, cx: &mut Context<Self>) -> Self {
         Self {
@@ -41,6 +43,7 @@ impl BasePanel for UnavailablePanel {
     fn panel_name(&self) -> &'static str {
         "kirin.unavailable"
     }
+
     fn dump(&self, _: &App) -> PanelState {
         self.state.clone()
     }
@@ -49,6 +52,7 @@ impl Panel for UnavailablePanel {
     fn title_suffix(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         crate::workspace::tabs::take_search(cx.entity_id(), cx)
     }
+
     fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::workspace::dock_skin::tab_title(
             cx.entity_id(),
@@ -113,6 +117,7 @@ impl BasePanel for WorkingPanel {
     fn panel_name(&self) -> &'static str {
         "kirin.working-panel"
     }
+
     fn dump(&self, _: &App) -> PanelState {
         if let Some(state) = &self.saved {
             return state.clone();
@@ -128,6 +133,7 @@ impl Panel for WorkingPanel {
     fn title_suffix(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         crate::workspace::tabs::take_search(cx.entity_id(), cx)
     }
+
     fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         self.title.clone()
     }

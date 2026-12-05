@@ -1,6 +1,7 @@
 //! Decoding windows: one linear run of the engine over a range, its
 //! arguments, its listing read in pieces when it prints too much, and the
 //! cache where windows fetched ahead wait for the job that reads them.
+
 use super::{convert::convert_instructions, flow};
 use crate::{
     Cancellation, Error, Kuna, Result,

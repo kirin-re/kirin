@@ -73,6 +73,7 @@ impl EditState {
     pub(super) fn is_comment(&self) -> bool {
         matches!(self.target, EditTarget::Comment { .. })
     }
+
     /// Returns the name of the type that declares the drafted structure member.
     pub(super) fn member_owner(&self) -> Option<String> {
         match &self.target {
@@ -80,6 +81,7 @@ impl EditState {
             _ => None,
         }
     }
+
     /// Returns whether a declaration draft edits the prototype.
     ///
     /// Returns `None` if the draft is not a declaration.

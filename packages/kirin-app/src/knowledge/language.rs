@@ -2,6 +2,7 @@
 //!
 //! The engine picks one language for a whole image, so C++ with a little Rust linked in
 //! prints as Rust. This setting overrides the language per function.
+
 use super::*;
 use kirin_core::decompiler::OutputLanguage;
 

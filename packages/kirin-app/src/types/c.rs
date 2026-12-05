@@ -10,6 +10,7 @@
 //!
 //! It is not a preprocessor. Numeric `#define`s become constants, and other directives
 //! are skipped with a warning. Headers that depend on them need a preprocessor first.
+
 use kirin_core::{
     data::{DataLayout, Scalar},
     types::*,
@@ -473,6 +474,7 @@ impl<'a> Parser<'a> {
             last: None,
         })
     }
+
     fn finish(mut self) -> Parsed {
         for (tag, id) in std::mem::take(&mut self.created) {
             if !self.defs.contains_key(&id) {
@@ -502,12 +504,15 @@ impl<'a> Parser<'a> {
     fn peek(&self) -> Option<&Kind> {
         self.tokens.get(self.pos).map(|t| &t.kind)
     }
+
     fn at(&self, punct: &str) -> bool {
         matches!(self.peek(), Some(Kind::Punct(p)) if *p == punct)
     }
+
     fn at_word(&self, word: &str) -> bool {
         matches!(self.peek(), Some(Kind::Ident(w)) if w == word)
     }
+
     fn eat(&mut self, punct: &str) -> bool {
         let found = self.at(punct);
         if found {
@@ -515,6 +520,7 @@ impl<'a> Parser<'a> {
         }
         found
     }
+
     fn eat_word(&mut self, word: &str) -> bool {
         let found = self.at_word(word);
         if found {
@@ -522,6 +528,7 @@ impl<'a> Parser<'a> {
         }
         found
     }
+
     fn error<T>(&self, message: impl Into<String>) -> PResult<T> {
         let token = self.tokens.get(self.pos).or_else(|| self.tokens.last());
         Err(ParseError {
@@ -530,6 +537,7 @@ impl<'a> Parser<'a> {
             message: message.into(),
         })
     }
+
     fn expect(&mut self, punct: &str) -> PResult<()> {
         if self.eat(punct) {
             Ok(())
@@ -541,6 +549,7 @@ impl<'a> Parser<'a> {
             self.error(format!("Expected “{punct}”, found {found}"))
         }
     }
+
     fn ident(&mut self) -> Option<String> {
         match self.peek() {
             Some(Kind::Ident(word)) => {
@@ -642,6 +651,7 @@ impl<'a> Parser<'a> {
         }
         Ok(())
     }
+
     fn declaration(&mut self) -> PResult<()> {
         let comment = self.leading_comment();
         self.last = None;
@@ -681,6 +691,7 @@ impl<'a> Parser<'a> {
         kept.reverse();
         kept.join("\n")
     }
+
     fn declaration_body(&mut self) -> PResult<()> {
         let typedef = self.eat_word("typedef");
         self.attributes();
@@ -714,6 +725,7 @@ impl<'a> Parser<'a> {
         }
         self.expect(";")
     }
+
     fn typedef(&mut self, name: String, ty: TypeExpr) -> PResult<()> {
         // `typedef struct X X;` names the record itself, so it adds no second type.
         if let TypeExpr::Named(id) = &ty
@@ -742,6 +754,7 @@ impl<'a> Parser<'a> {
             other => self.define(name, TypeKind::Typedef(other), String::new()),
         }
     }
+
     fn name_of(&self, id: TypeId) -> Option<String> {
         self.defs
             .get(&id)
@@ -765,6 +778,7 @@ impl<'a> Parser<'a> {
         self.names.insert(name.to_owned(), id);
         id
     }
+
     fn define(&mut self, name: String, kind: TypeKind, comment: String) -> PResult<()> {
         let id = self.id_for(&name);
         self.created.remove(&name);
@@ -1135,6 +1149,7 @@ impl<'a> Parser<'a> {
         );
         Ok(TypeExpr::Named(id))
     }
+
     fn enumeration(&mut self, tag: Option<String>) -> PResult<TypeExpr> {
         let mut size = 4u8;
         let mut signed = true;
@@ -1237,6 +1252,7 @@ impl<'a> Parser<'a> {
         }
         table
     }
+
     fn size(&self, ty: &TypeExpr) -> std::result::Result<u64, String> {
         self.table_so_far().size_of(ty, self.layout)
     }
@@ -1445,6 +1461,7 @@ impl<'a> Parser<'a> {
     fn constant(&mut self) -> PResult<i64> {
         self.binary(0)
     }
+
     fn binary(&mut self, level: usize) -> PResult<i64> {
         const LEVELS: &[&[&str]] = &[
             &["|"],
@@ -1483,6 +1500,7 @@ impl<'a> Parser<'a> {
             };
         }
     }
+
     fn unary(&mut self) -> PResult<i64> {
         if self.eat("-") {
             return Ok(self.unary()?.wrapping_neg());
@@ -1535,6 +1553,7 @@ enum Suffix {
 fn number_text(text: &str) -> Option<u64> {
     number(text.trim()).and_then(|v| u64::try_from(v).ok())
 }
+
 fn capped(align: u64, max: Option<u64>) -> u64 {
     max.map_or(align, |max| align.min(max.max(1)))
 }
@@ -1602,6 +1621,7 @@ mod tests {
         let parsed = parse(text, &TypeTable::default(), LP64, Provenance::User).unwrap();
         (parsed.merged(&TypeTable::default()), parsed)
     }
+
     fn by_name<'a>(table: &'a TypeTable, name: &str) -> &'a TypeDef {
         table.get(table.by_name(name).unwrap()).unwrap()
     }

@@ -1,4 +1,5 @@
 //! Builds the decompiler context menu for the token under the cursor and runs its actions.
+
 use super::*;
 use gpui_kit::component::{input, native_menu::NativeMenu};
 use std::ops::Range;
@@ -95,6 +96,7 @@ impl DecompilerPanel {
         )
         .ok()
     }
+
     /// Returns the split for the variable token at `offset` and the address it stands for.
     ///
     /// A split exists only when the variable merged values that can stand apart.
@@ -111,6 +113,7 @@ impl DecompilerPanel {
         let split = token.split?;
         Some((split, token.address.unwrap_or(split.address)))
     }
+
     /// Returns the union edge of the field token at `offset` and the field forced there,
     /// if any.
     fn union_edge_at(
@@ -205,6 +208,7 @@ impl DecompilerPanel {
         .detach();
         cx.notify();
     }
+
     /// Returns the constant printed by the token at `offset` and its saved display format,
     /// if any.
     fn constant_at(
@@ -233,6 +237,7 @@ impl DecompilerPanel {
             .map(|(_, display)| display);
         Some((constant, display))
     }
+
     /// Builds the Display as submenu for the constant at `offset`.
     fn display_menu(
         &self,
@@ -444,6 +449,7 @@ impl DecompilerPanel {
         .detach();
         cx.notify();
     }
+
     fn can_edit_signature(&self) -> bool {
         self.editable()
             && !self.saving

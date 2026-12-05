@@ -1,4 +1,5 @@
 //! Defines the built-in commands, the context each command requires, and the menu layout.
+
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 

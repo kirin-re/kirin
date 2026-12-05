@@ -1,4 +1,5 @@
 //! Publishes code and data classification changes from the program panel.
+
 use crate::{panel_hub, panels::program::ProgramPanel, project::knowledge};
 use gpui_kit::*;
 use kirin_app::classification::{ClassificationRequest, Prepared};

@@ -2,6 +2,7 @@
 //!
 //! Toggles are coalesced into a single background rebuild of the listing. The visible listing
 //! stays usable while the rebuild runs.
+
 use super::ProgramPanel;
 use gpui_kit::*;
 use std::{collections::BTreeMap, sync::Arc};

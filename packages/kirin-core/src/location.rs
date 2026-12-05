@@ -1,4 +1,5 @@
 //! Addresses qualified by program image, and selections built from them.
+
 use serde::{Deserialize, Serialize};
 
 /// Address within a specific program image and address space.

@@ -3,6 +3,7 @@
 //! Each edit saves to the project in one undo step and decompiles again, in the language
 //! of the result being edited. Every edit method returns the saved knowledge and the
 //! decompilation rendered with it.
+
 use super::{
     Decompilation, DecompileRequest,
     annotations::{display_types, prepare_annotations},

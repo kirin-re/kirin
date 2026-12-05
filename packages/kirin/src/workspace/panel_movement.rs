@@ -1,5 +1,6 @@
 //! Implements the Move panel… dialog, which moves a panel between dock groups without
 //! dragging.
+
 use super::*;
 use gpui_kit::component::{
     IndexPath, Placement, WindowExt,
@@ -40,6 +41,7 @@ impl Workspace {
             .map(|t| t.panels().count())
             .sum()
     }
+
     /// Opens the Move panel… dialog with the focused panel preselected as the source.
     pub(super) fn open_panel_movement(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut panels = Vec::new();

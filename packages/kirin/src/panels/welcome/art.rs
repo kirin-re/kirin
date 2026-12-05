@@ -1,4 +1,5 @@
 //! Decorative night sky painted behind the welcome screen.
+
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::*;
 use std::cell::Cell;

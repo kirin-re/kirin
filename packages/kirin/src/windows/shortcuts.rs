@@ -5,6 +5,7 @@
 //!
 //! Recording uses a keystroke interceptor, which runs before key bindings, so the key being
 //! recorded never also runs its current command.
+
 use crate::keybindings;
 use gpui_kit::{
     component::{

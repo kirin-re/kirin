@@ -3,6 +3,7 @@
 //! The engine prints a whole image in one language, so a C++ binary with some
 //! Rust linked in comes out as Rust. A choice made here is stored as a project
 //! assertion and can be undone like any other edit.
+
 use super::*;
 use crate::project::knowledge;
 use kirin_core::decompiler::OutputLanguage;

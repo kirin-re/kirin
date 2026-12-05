@@ -8,6 +8,7 @@
 //! Only types with C names are written, so C++ templates and similar names are skipped.
 //! A member of such a type becomes a byte array of its size, and a pointer to such a
 //! type becomes `void *`. Each type name is written once, and the first definition wins.
+
 use gimli::{AttributeValue, EndianSlice, Reader as _, RunTimeEndian};
 use object::{Object, ObjectSection};
 use std::{

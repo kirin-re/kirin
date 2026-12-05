@@ -2,6 +2,7 @@
 //!
 //! Dependent panels are panels such as the decompiler and references that show
 //! information about the selection in a program panel.
+
 use crate::navigation::{Binding, PanelId, Sources, WindowId};
 use kirin_core::{Selection, program::Program};
 use std::{collections::BTreeMap, sync::Arc};

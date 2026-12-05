@@ -4,6 +4,7 @@
 //! The provider runs inside the update of the editor, so it cannot read the panel.
 //! Instead, the panel keeps a [`Scope`] current with the declarations of the shown
 //! code or the draft being edited, and the provider reads only that.
+
 use gpui_kit::component::input::{CompletionProvider, Rope, RopeExt};
 use gpui_kit::*;
 use kirin_app::types::complete;

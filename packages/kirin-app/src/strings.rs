@@ -2,6 +2,7 @@
 //!
 //! The window lists every string the program defines, whether the engine reported it,
 //! analysis inferred it or the user classified it.
+
 use crate::{knowledge::Knowledge, references::Index};
 use kirin_core::{
     data::{DataType, Encoding},

@@ -1,4 +1,5 @@
 //! A bounded drawing for the graph's fixed-size overview, prepared off-thread.
+
 use super::Node;
 
 /// Width of the overview in pixels.

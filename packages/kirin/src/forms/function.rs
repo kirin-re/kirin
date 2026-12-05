@@ -2,6 +2,7 @@
 //!
 //! Each edit is a single project assertion that can be undone and that applies over the
 //! analysis results.
+
 use crate::{panel_hub, project::knowledge};
 use gpui_kit::{
     component::{

@@ -2,6 +2,7 @@
 //!
 //! The program segment searches the programs of the project, such as the members of a
 //! static library. The address segment opens Go to.
+
 use crate::{
     keybindings, panel_hub,
     widgets::{alerts, search_popover},

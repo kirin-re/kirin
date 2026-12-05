@@ -7,6 +7,7 @@
 //! holds the panic message and location, a backtrace, the versions and the latest log
 //! lines of the crashing process. The next launch shows reports that the user has not
 //! seen yet, through [`unseen_crashes`]. Nothing leaves the machine.
+
 use std::{
     path::{Path, PathBuf},
     sync::OnceLock,

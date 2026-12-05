@@ -2,6 +2,7 @@
 //!
 //! A Kirin project opens like Open project does. Any other file imports like Import binary
 //! does, which asks where the import goes when the window already has a project.
+
 use crate::{widgets::alerts, workspace::Workspace};
 use gpui_kit::{
     component::{ActiveTheme, WindowExt},

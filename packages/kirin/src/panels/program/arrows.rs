@@ -2,6 +2,7 @@
 //!
 //! Each visible row paints its own piece of every arrow crossing it, so the gutter stays
 //! virtualized with the listing. Arrows whose far end is off screen run off the gutter edge.
+
 use super::ProgramPanel;
 use gpui_kit::{component::ActiveTheme, prelude::FluentBuilder, *};
 use kirin_app::program_view::branch_arrows::{self, Arrow, Segment};

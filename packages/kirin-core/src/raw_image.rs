@@ -1,4 +1,5 @@
 //! Loader configuration and memory map for headerless (raw) binaries.
+
 use serde::{Deserialize, Serialize};
 
 /// Loader configuration and memory map for a headerless (raw) binary.

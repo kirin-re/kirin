@@ -1,4 +1,5 @@
 //! Holds per-panel navigation history and the bindings that tie panels to a program view.
+
 use kirin_core::{Location, Selection};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

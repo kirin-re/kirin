@@ -1,4 +1,5 @@
 //! Translates listing row identities to a bounded GPUI list window.
+
 use gpui_kit::{component::scroll::ScrollbarHandle, *};
 use kirin_app::program_view::linear::scroll::{Position, Window as RowWindow};
 use std::{cell::Cell, rc::Rc};
@@ -31,10 +32,12 @@ impl Scroll {
             state: Rc::default(),
         }
     }
+
     /// Returns the first address shown in the window.
     pub fn origin(&self) -> u64 {
         self.state.get().window.origin()
     }
+
     /// Returns the current row position of the window.
     pub fn position(&self) -> Position {
         let state = self.state.get();
@@ -49,11 +52,13 @@ impl Scroll {
             )
             .unwrap_or_default()
     }
+
     /// Returns `true` while a restore or scroll is waiting for layout.
     pub fn pending(&self) -> bool {
         let state = self.state.get();
         state.pending.is_some() || state.position.is_some() || state.waiting_for_row
     }
+
     /// Keeps the saved address until an asynchronously composed row map can resolve it.
     ///
     /// A temporary row-zero viewport is not a new saved position.
@@ -64,6 +69,7 @@ impl Scroll {
         state.position = None;
         self.state.set(state);
     }
+
     /// Cancels a restore that is waiting for a row, returning whether one was waiting.
     pub fn cancel_restore(&self) -> bool {
         let mut state = self.state.get();
@@ -72,14 +78,17 @@ impl Scroll {
         self.state.set(state);
         waiting
     }
+
     /// Queues a scroll to `row`.
     pub fn scroll_to_item(&self, row: usize, strategy: ScrollStrategy) {
         self.queue(row as u64, strategy, false);
     }
+
     /// Queues a scroll to `row` that also stops an in-progress restore.
     pub fn scroll_to_item_strict(&self, row: usize, strategy: ScrollStrategy) {
         self.queue(row as u64, strategy, true);
     }
+
     fn queue(&self, row: u64, strategy: ScrollStrategy, strict: bool) {
         let mut state = self.state.get();
         state.pending = Some((row, strategy, strict));
@@ -87,6 +96,7 @@ impl Scroll {
         state.waiting_for_row = false;
         self.state.set(state);
     }
+
     /// Restores `position` and cancels any pending scroll.
     pub fn set_position(&self, position: Position) {
         let mut state = self.state.get();
@@ -95,6 +105,7 @@ impl Scroll {
         state.waiting_for_row = false;
         self.state.set(state);
     }
+
     /// Handles a wheel event that would run past the local window.
     ///
     /// Returns `true` if the event was consumed. Ordinary events stay with GPUI, which keeps
@@ -124,6 +135,7 @@ impl Scroll {
         });
         true
     }
+
     /// Applies pending navigation and geometry, and returns the local row count.
     pub fn configure(&self, rows: u64, height: f32, viewport: f32) -> usize {
         let mut top = self.position();
@@ -166,6 +178,7 @@ impl ScrollbarHandle for Scroll {
     fn viewport_bounds(&self) -> Bounds<Pixels> {
         self.local.viewport_bounds()
     }
+
     fn offset(&self) -> Point<Pixels> {
         let mut offset = self.local.offset();
         let state = self.state.get();
@@ -173,6 +186,7 @@ impl ScrollbarHandle for Scroll {
         offset.y = px(-((top.row() as f64 + top.fraction()) * f64::from(state.height)) as f32);
         offset
     }
+
     fn set_offset(&self, offset: Point<Pixels>) {
         let handle = &self.local.0.borrow().base_handle;
         handle.set_offset(point(offset.x, handle.offset().y));
@@ -184,6 +198,7 @@ impl ScrollbarHandle for Scroll {
             self.queue(row, ScrollStrategy::Top, true);
         }
     }
+
     fn content_size(&self) -> Size<Pixels> {
         let mut size = self.local.content_size();
         let state = self.state.get();

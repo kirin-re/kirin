@@ -1,4 +1,5 @@
 //! Builds basic blocks from the control flow of decoded p-code.
+
 use kirin_core::program::{Block, Edge, Program};
 use std::collections::{BTreeMap, BTreeSet};
 

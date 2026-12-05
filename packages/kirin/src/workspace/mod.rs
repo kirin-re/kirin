@@ -287,6 +287,7 @@ impl Workspace {
         window.focus(&this.focus, cx);
         this
     }
+
     fn choose_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let selection = cx.prompt_for_paths(PathPromptOptions {
             files: true,
@@ -317,6 +318,7 @@ impl Workspace {
         })
         .detach();
     }
+
     fn cancel_analysis(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         if self.pending.is_none() {
             // Without a pending import, cancels the analysis of the current program.
@@ -332,6 +334,7 @@ impl Workspace {
         self.opening_name = None;
         cx.notify();
     }
+
     /// Returns the image of the active program view in this window.
     fn active_image(&self, cx: &App) -> Option<String> {
         let hub = panel_hub::hub(cx).read(cx);
@@ -341,9 +344,11 @@ impl Workspace {
             .and_then(|id| hub.contexts.get(id))
             .map(|context| context.program.image.clone())
     }
+
     fn open_path(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         self.open_with_raw(path, None, window, cx);
     }
+
     fn open_with_raw(
         &mut self,
         path: PathBuf,
@@ -430,6 +435,7 @@ impl Workspace {
         })
         .detach();
     }
+
     fn open_analyzed(
         &mut self,
         opened: PreparedProgram,
@@ -464,6 +470,7 @@ impl Workspace {
         self.save(cx);
         cx.notify();
     }
+
     fn default_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let inventory = cx.new(|cx| CompanionPanel::new(Companion::Inventory, window, cx));
         let program = panel_handle(cx.new(|cx| welcome::WelcomePanel::new(None, cx)));
@@ -495,6 +502,7 @@ impl Workspace {
             dock.set_dock_size(DockPlacement::Right, px(400.), window, cx);
         });
     }
+
     fn show_banner(&mut self, banner: Banner) {
         let title = banner.title.as_deref().unwrap_or_default();
 
@@ -506,6 +514,7 @@ impl Workspace {
         self.banners.retain(|shown| shown.key != banner.key);
         self.banners.push(banner);
     }
+
     fn dismiss_banner(&mut self, key: &str) {
         self.banners.retain(|shown| shown.key != key);
     }
@@ -518,6 +527,7 @@ impl Workspace {
             retry: None,
         });
     }
+
     /// Renders import progress and workspace problems as alert strips.
     fn banners(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let mut strips = div().flex().flex_col().flex_shrink_0();
@@ -577,6 +587,7 @@ impl Workspace {
         }
         strips
     }
+
     fn adapt_docks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let width = f32::from(window.viewport_size().width);
         let level = if width < 720. {
@@ -613,6 +624,7 @@ impl Workspace {
         }
         self.compact_level = level;
     }
+
     fn save(&mut self, cx: &mut Context<Self>) {
         workspaces::save_session(cx);
     }

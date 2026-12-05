@@ -4,6 +4,7 @@
 //! Importing into a window that already has a project adds to it or opens another window.
 //! The session, which holds the layout of every window, and the recent files belong to the
 //! application and are shared by all windows.
+
 use super::Workspace;
 use gpui_kit::{
     component::{TitleBar, dock::DockAreaState},

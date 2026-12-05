@@ -1,6 +1,7 @@
 //! Call signatures (Ghidra's "Override Signature"): the prototype one call
 //! is decompiled with, here a variadic call whose format string the
 //! decompiler cannot see without it.
+
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::{Cancellation, Kuna};
 use kirin_app::{decompile::DecompileRequest, knowledge::Knowledge, types::c};

@@ -1,5 +1,6 @@
 //! Opens binaries, static library members, and raw images, and manages the
 //! on-disk cache of automatic analysis results.
+
 use kirin_core::program::Program;
 use serde::{Deserialize, Serialize};
 use std::{

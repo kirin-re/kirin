@@ -1,6 +1,7 @@
 //! Keeps the history of recently saved or opened project files.
 //!
 //! The history belongs to the workspace, not to any project. Only `.kirin` paths are kept.
+
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 

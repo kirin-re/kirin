@@ -1,4 +1,5 @@
 //! Byte presentation shared by listings and raw-memory views.
+
 use kirin_core::program::Program;
 
 /// Hex and ASCII text for a row of up to 16 bytes.

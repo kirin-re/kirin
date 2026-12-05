@@ -2,6 +2,7 @@
 //!
 //! A row has an optional colored icon, an optional muted kind column, the name, and a muted
 //! trailing value such as an address or a size.
+
 use gpui_kit::{
     component::{ActiveTheme, Icon, Sizable},
     prelude::FluentBuilder,

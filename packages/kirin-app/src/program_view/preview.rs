@@ -3,6 +3,7 @@
 //! A preview shows either the first lines at the target of an operand, or the sources
 //! that refer to an item. Each line carries its address, so the preview card can
 //! navigate there, and assembly tokens, so it reads like the listing.
+
 use crate::knowledge::Knowledge;
 use crate::program_view::assembly::{self, Kind};
 use crate::references::Index;

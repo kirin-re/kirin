@@ -1,5 +1,6 @@
 //! Renders the type list, the selected type's header, its layout or C body, and the
 //! window frame.
+
 use super::*;
 use kirin_app::keybindings::COMMAND_KEY;
 

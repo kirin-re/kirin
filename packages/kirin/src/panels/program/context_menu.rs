@@ -1,4 +1,5 @@
 //! Context menu for the program listing, anchored to the clicked address.
+
 use crate::{panels::program::ProgramPanel, project::knowledge};
 use gpui_kit::{
     component::menu::{PopupMenu, PopupMenuItem},

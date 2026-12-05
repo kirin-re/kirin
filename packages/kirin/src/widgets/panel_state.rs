@@ -3,6 +3,7 @@
 //! - [`loading`] and [`empty`] replace a panel's content while it has nothing to show.
 //! - [`notice`] is a slim strip above content that is still shown, such as stale or
 //!   refreshing text.
+
 use gpui_kit::{
     component::{
         ActiveTheme, Icon, Sizable,

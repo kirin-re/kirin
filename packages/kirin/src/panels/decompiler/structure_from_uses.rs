@@ -3,6 +3,7 @@
 //! These are the equivalents of Ghidra's *Auto Create Structure* and *Auto Fill in Structure*.
 //! The function is decompiled again with the local typed as `void *`, and the offsets
 //! that the local reads and writes become fields.
+
 use super::*;
 use kirin_app::types::uses;
 use kirin_core::types::{TypeExpr, TypeId, TypeKind};

@@ -8,6 +8,7 @@
 //! This greys out native menu items, because the system asks GPUI whether anything in the
 //! focused window listens for the action of an item. On other platforms, every command is
 //! listened for, so a key whose command cannot run explains why in a toast.
+
 use gpui_kit::*;
 use std::rc::Rc;
 

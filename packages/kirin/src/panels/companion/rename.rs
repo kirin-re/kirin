@@ -3,6 +3,7 @@
 //! The name is saved through project history, like the annotation form, but without a modal.
 //! Enter or leaving the field saves, and Escape cancels. Clearing the field restores the
 //! analysis name.
+
 use super::CompanionPanel;
 use crate::{panel_hub, project::knowledge};
 use gpui_kit::{

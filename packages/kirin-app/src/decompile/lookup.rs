@@ -2,6 +2,7 @@
 //!
 //! Resolves symbols or globals discovered elsewhere in the program, or explains
 //! why a token can't be followed (unmapped, ambiguous, or missing).
+
 use crate::knowledge::{Knowledge, Property};
 use kirin_core::{decompiler::DecompilerOutput, program::Program};
 use std::{

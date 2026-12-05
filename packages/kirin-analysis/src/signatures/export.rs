@@ -5,6 +5,7 @@
 //! `signature-records` and `write-signatures`. It writes a FLIRT `.sig` or a function-ID
 //! `.fid` file, which then names the same functions in other programs built from the same
 //! code.
+
 use crate::{Cancellation, Error, Kuna, Result};
 use kirin_core::{analysis::SignatureKind, program::Program, types::EngineTypes};
 use serde_json::{Value, json};

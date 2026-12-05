@@ -42,6 +42,7 @@ actions!(types_window, [CloseTypes, ApplyCode]);
 #[derive(Default)]
 struct Windows(BTreeMap<String, (AnyWindowHandle, WeakEntity<TypesWindow>)>);
 impl Global for Windows {}
+
 /// Installs the open-window state and its keys.
 pub fn init(cx: &mut App) {
     cx.set_global(Windows::default());
@@ -109,6 +110,7 @@ pub fn copy_as_c(program: &Program, id: TypeId, cx: &mut App) {
         cx.write_to_clipboard(ClipboardItem::new_string(text));
     }
 }
+
 fn c_text(program: &Program, id: TypeId, cx: &App) -> Option<String> {
     let document = knowledge::snapshot(&program.image, cx)?;
     let table = document.types(program);
@@ -452,15 +454,18 @@ impl TypesWindow {
             .get(&self.image)
             .map(|entry| entry.0.program.clone())
     }
+
     fn layout(&self) -> DataLayout {
         self.context.program.layout
     }
+
     fn table(&self, cx: &App) -> TypeTable {
         match (knowledge::snapshot(&self.image, cx), self.program(cx)) {
             (Some(document), Some(program)) => document.types(&program),
             _ => (*self.context.program.types).clone(),
         }
     }
+
     fn sorted(&self, cx: &App) -> Vec<(TypeId, TypeDef)> {
         let mut types: Vec<_> = self
             .table(cx)
@@ -470,9 +475,11 @@ impl TypesWindow {
         types.sort_by_key(|(_, def)| def.name.to_lowercase());
         types
     }
+
     fn ready(&self, cx: &App) -> bool {
         knowledge::ready(&self.image, cx) && self.program(cx).is_some() && !self.busy
     }
+
     fn current(&self, cx: &App) -> Option<(TypeId, TypeDef)> {
         let id = self.selected?;
         self.table(cx).get(id).map(|def| (id, def.clone()))
@@ -485,6 +492,7 @@ impl TypesWindow {
             self.stale = true;
         }
     }
+
     fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.revision = knowledge::snapshot(&self.image, cx).map_or(0, |d| d.revision());
         let current = self.current(cx);
@@ -754,6 +762,7 @@ impl TypesWindow {
         };
         self.save(label, vec![TypeEdit::Set(id, def)], Some(id), window, cx);
     }
+
     fn confirm_truncate(
         &mut self,
         id: TypeId,
@@ -826,6 +835,7 @@ impl TypesWindow {
                 })
         });
     }
+
     fn save_target(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((id, mut def)) = self.current(cx) else {
             return;
@@ -845,6 +855,7 @@ impl TypesWindow {
             Err(message) => self.fail(message, cx),
         }
     }
+
     fn fail(&mut self, message: String, cx: &mut Context<Self>) {
         self.error = Some(message);
         cx.notify();
@@ -901,6 +912,7 @@ impl TypesWindow {
         }
         self.save(label, vec![TypeEdit::Set(id, def)], Some(id), window, cx);
     }
+
     fn move_item(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
         let (Some((id, mut def)), Some(index)) = (self.current(cx), self.item()) else {
             return;
@@ -929,6 +941,7 @@ impl TypesWindow {
         let label = format!("Pack {}", def.name);
         self.repack(id, def, label, window, cx);
     }
+
     fn repack(
         &mut self,
         id: TypeId,
@@ -946,6 +959,7 @@ impl TypesWindow {
         }
         self.save(label, vec![TypeEdit::Set(id, def)], Some(id), window, cx);
     }
+
     fn set_flags(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some((id, mut def)) = self.current(cx) else {
             return;
@@ -961,6 +975,7 @@ impl TypesWindow {
             cx,
         );
     }
+
     fn create(&mut self, kind: NewKind, window: &mut Window, cx: &mut Context<Self>) {
         let table = self.table(cx);
         let stem = match kind {
@@ -1012,6 +1027,7 @@ impl TypesWindow {
         // Select the name for typing once the type exists. The blank row then takes fields.
         self.name_next = true;
     }
+
     fn duplicate(&mut self, id: TypeId, window: &mut Window, cx: &mut Context<Self>) {
         let table = self.table(cx);
         let Some(mut def) = table.get(id).cloned() else {
@@ -1080,6 +1096,7 @@ fn parse_number(text: &str) -> Option<u64> {
         text.parse().ok()
     }
 }
+
 fn parse_signed(text: &str) -> Option<i64> {
     let text = text.trim();
 
@@ -1090,6 +1107,7 @@ fn parse_signed(text: &str) -> Option<i64> {
         None => parse_number(text).map(|v| v as i64),
     }
 }
+
 fn kind_label(def: &TypeDef) -> &'static str {
     match def.kind {
         TypeKind::Struct { .. } => "struct",
@@ -1100,6 +1118,7 @@ fn kind_label(def: &TypeDef) -> &'static str {
         TypeKind::Opaque { .. } => "opaque",
     }
 }
+
 fn count(n: usize, noun: &str) -> String {
     if n == 1 {
         format!("1 {noun}")

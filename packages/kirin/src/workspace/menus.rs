@@ -7,6 +7,7 @@
 //!
 //! The system menubar belongs to the app, not to a window. The workspace of the active
 //! window publishes its menus with [`publish`] whenever they change or it becomes active.
+
 use crate::{command_actions, workspace::Workspace};
 use gpui_kit::*;
 use kirin_app::{

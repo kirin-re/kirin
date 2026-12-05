@@ -4,6 +4,7 @@
 //! It serves indirect calls and variadic calls whose arguments differ from call to call.
 //! Overrides are kept per function, keyed by the call instruction, and are sent as
 //! `callproto` directives with every annotated decompile of the function.
+
 use super::*;
 use kirin_core::types::Signature;
 use serde::{Deserialize, Serialize};

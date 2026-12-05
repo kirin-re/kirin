@@ -1,4 +1,5 @@
 //! Resets dock layouts while keeping existing panel instances alive.
+
 use super::*;
 use gpui_kit::component::dock::InsertTarget;
 
@@ -205,6 +206,7 @@ enum PanelKey {
     /// Unavailable plugins own their payload schema, so Kirin must not inject an id into it.
     Opaque(String),
 }
+
 fn panel_key(state: &PanelState) -> Option<PanelKey> {
     match &state.info {
         PanelInfo::Panel(value) => Some(match value["id"].as_u64() {

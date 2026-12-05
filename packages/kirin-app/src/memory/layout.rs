@@ -1,4 +1,5 @@
 //! Memory layout that the user edits: regions, their permissions, and their byte sources.
+
 use kirin_core::program::{MemoryBlock, MemoryOverlay, Program, Region};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, ops::Range, path::Path};

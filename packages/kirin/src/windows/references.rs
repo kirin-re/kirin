@@ -3,6 +3,7 @@
 //!
 //! Each nonmodal References window is bound to its source program view and survives
 //! navigation in that view.
+
 use crate::{panel_hub, panels::program::ProgramPanel, project::knowledge};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
@@ -26,6 +27,7 @@ actions!(references_window, [CloseReferences]);
 #[derive(Default)]
 struct Windows(BTreeMap<(u64, bool), (AnyWindowHandle, WeakEntity<References>)>);
 impl Global for Windows {}
+
 /// Installs the open-window state and its close key.
 pub fn init(cx: &mut App) {
     cx.set_global(Windows::default());
@@ -35,6 +37,7 @@ pub fn init(cx: &mut App) {
         Some("ReferencesWindow"),
     )]);
 }
+
 /// Opens or retargets the References window of `view`.
 ///
 /// `targets_only` restricts the table to the references of the selected targets.
@@ -114,6 +117,7 @@ impl Rows {
             .collect();
         self.sort_visible();
     }
+
     fn sort_visible(&mut self) {
         let rows = &self.rows;
         let sort = self.sort;
@@ -142,6 +146,7 @@ impl Rows {
             order.then(a.cmp(&b))
         });
     }
+
     fn cell(&self, row: usize, col: usize) -> String {
         let row = &self.rows[self.visible[row]];
 
@@ -162,9 +167,11 @@ impl TableDelegate for Rows {
     fn columns_count(&self, _: &App) -> usize {
         5
     }
+
     fn rows_count(&self, _: &App) -> usize {
         self.visible.len()
     }
+
     fn column(&self, i: usize, _: &App) -> Column {
         let (key, label, width, compact) = [
             ("direction", "Direction", 85., 84.),
@@ -188,6 +195,7 @@ impl TableDelegate for Rows {
                     .map_or(ColumnSort::Default, |(_, direction)| direction),
             )
     }
+
     fn perform_sort(
         &mut self,
         column: usize,
@@ -210,6 +218,7 @@ impl TableDelegate for Rows {
             cx.notify();
         });
     }
+
     fn render_empty(
         &mut self,
         _: &mut Window,
@@ -233,6 +242,7 @@ impl TableDelegate for Rows {
             )
         }
     }
+
     fn render_th(
         &mut self,
         col: usize,
@@ -244,6 +254,7 @@ impl TableDelegate for Rows {
             .text_color(cx.theme().muted_foreground)
             .child(self.column(col, cx).name)
     }
+
     fn context_menu(
         &mut self,
         row: usize,
@@ -264,9 +275,11 @@ impl TableDelegate for Rows {
             _ => menu,
         }
     }
+
     fn cell_label(&self, row: usize, col: usize, _: &App) -> Option<SharedString> {
         Some(self.cell(row, col).into())
     }
+
     fn render_td(
         &mut self,
         row: usize,
@@ -411,6 +424,7 @@ impl ReferenceTable {
             table,
         }
     }
+
     fn activate(&mut self, visible: usize, cx: &mut Context<Self>) {
         let rows = self.table.read(cx).delegate();
         if let Some(row) = rows.visible.get(visible).and_then(|i| rows.rows.get(*i))
@@ -419,14 +433,17 @@ impl ReferenceTable {
             cx.emit(Activate(row.address));
         }
     }
+
     /// Returns the address of the selected reference.
     pub fn address(&self) -> u64 {
         self.address
     }
+
     /// Returns the focus handle of the table.
     pub fn focus_handle(&self, cx: &App) -> FocusHandle {
         self.table.focus_handle(cx)
     }
+
     /// Shows the references at `address`.
     ///
     /// The rows are rebuilt only when the program, its references, its knowledge revision or
@@ -446,6 +463,7 @@ impl ReferenceTable {
             self.rebuild(cx);
         }
     }
+
     fn rebuild(&mut self, cx: &mut Context<Self>) {
         let Some(context) = self.context.clone() else {
             return;
@@ -480,6 +498,7 @@ impl ReferenceTable {
         });
         cx.notify();
     }
+
     /// Returns a toolbar row with the address, the filter and any `trailing` owner controls.
     pub fn toolbar(&self, trailing: Option<AnyElement>, cx: &App) -> Div {
         div()
@@ -503,6 +522,7 @@ impl ReferenceTable {
             .children(trailing)
             .text_color(cx.theme().foreground)
     }
+
     /// Returns the table with a count footer, with `note` appended to the count.
     pub fn body(&self, note: &str, cx: &App) -> Div {
         let rows = self.table.read(cx).delegate();
@@ -632,6 +652,7 @@ impl References {
         self.table
             .update(cx, |table, cx| table.show(context, address, cx));
     }
+
     fn sync(&mut self, cx: &mut Context<Self>) {
         let current = panel_hub::hub(cx)
             .read(cx)

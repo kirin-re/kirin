@@ -1,4 +1,5 @@
 //! Indexes cross-references from decoded instructions and typed pointer data.
+
 use kirin_core::{
     data::{DataType, Scalar},
     program::Program,
