@@ -6,7 +6,7 @@ use gpui_kit::{
     component::{ActiveTheme, WindowExt},
     *,
 };
-use kirin_application::project;
+use kirin_core::project;
 use std::path::PathBuf;
 
 /// The group the drop overlay follows.

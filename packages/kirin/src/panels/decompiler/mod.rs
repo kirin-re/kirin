@@ -11,8 +11,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use kirin_application::keybindings::COMMAND_KEY;
-use kirin_application::{context::BoundContext, decompile::DecompileRequest, navigation::Binding};
+use kirin_core::keybindings::COMMAND_KEY;
+use kirin_core::{context::BoundContext, decompile::DecompileRequest, navigation::Binding};
 use kirin_model::decompiler::DecompilerOutput;
 mod editing;
 mod editor_document;
@@ -51,7 +51,7 @@ const ZOOM: std::ops::RangeInclusive<f32> = 0.6..=3.0;
 
 /// Give the listing's function heading this result's prototype.
 fn publish_signature(result: &DecompilerOutput, cx: &mut App) {
-    let Some(signature) = kirin_application::decompile::signature(&result.code) else {
+    let Some(signature) = kirin_core::decompile::signature(&result.code) else {
         return;
     };
     let key = (
@@ -82,7 +82,7 @@ pub struct DecompilerPanel {
     semantic_spans: Vec<semantic_style::Span>,
     accepted_document: editor_document::Accepted,
     reference_navigation: reference_navigation::State,
-    fields: Vec<kirin_application::decompile::fields::LocalField>,
+    fields: Vec<kirin_core::decompile::fields::LocalField>,
     edit_state: Option<editing::EditState>,
     edit_error: Option<String>,
     saving: bool,
@@ -98,7 +98,7 @@ pub struct DecompilerPanel {
     annotation_revision: Option<u64>,
     key: Option<(String, u64, u64)>,
     /// What the shown (or pending) decompilation read from its program.
-    inputs: Option<kirin_application::decompile::Inputs>,
+    inputs: Option<kirin_core::decompile::Inputs>,
     pending: Option<DecompileRequest>,
     generation: u64,
     valid: bool,
@@ -213,7 +213,7 @@ impl DecompilerPanel {
                 if let (Some(result), Some(context)) = (&this.result, &this.state.retained)
                     && result.function.image == context.program.image
                     && result.revision == context.program.revision
-                    && kirin_application::decompile::function_for_address(
+                    && kirin_core::decompile::function_for_address(
                         &context.program,
                         context.address(),
                         Some(result),
@@ -224,7 +224,7 @@ impl DecompilerPanel {
                         .get(&context.source)
                         .and_then(|view| view.upgrade())
                 {
-                    let selection = kirin_application::decompile::selection_for_text(
+                    let selection = kirin_core::decompile::selection_for_text(
                         result,
                         &context.program,
                         text_selection,
@@ -292,7 +292,7 @@ impl DecompilerPanel {
             edit_state: None,
             edit_error: None,
             saving: false,
-            id: kirin_application::identity::allocate(),
+            id: kirin_core::identity::allocate(),
             state: BoundContext {
                 binding,
                 ..Default::default()
@@ -321,7 +321,7 @@ impl DecompilerPanel {
         let binding =
             serde_json::from_value(value["binding"].clone()).unwrap_or(Binding::FollowActive);
         let mut panel = Self::new(binding, window, cx);
-        panel.id = kirin_application::identity::restore(value["id"].as_u64());
+        panel.id = kirin_core::identity::restore(value["id"].as_u64());
         panel.zoom = value["zoom"]
             .as_f64()
             .map_or(1., |zoom| (zoom as f32).clamp(*ZOOM.start(), *ZOOM.end()));
@@ -474,7 +474,7 @@ impl DecompilerPanel {
         });
         let annotation_revision = knowledge.as_ref().map(|knowledge| knowledge.revision());
         let key = context.as_ref().and_then(|c| {
-            kirin_application::decompile::function_for_address(
+            kirin_core::decompile::function_for_address(
                 &c.program,
                 c.address(),
                 self.result
@@ -486,7 +486,7 @@ impl DecompilerPanel {
         });
         // Code outside every function is previewed from where it starts.
         let preview = context.as_ref().filter(|_| key.is_none()).and_then(|c| {
-            kirin_application::decompile::preview(&c.program, knowledge.as_deref(), c.address())
+            kirin_core::decompile::preview(&c.program, knowledge.as_deref(), c.address())
         });
         let key = key.or_else(|| {
             let c = context.as_ref()?;
@@ -510,11 +510,8 @@ impl DecompilerPanel {
                     {
                         return *value;
                     }
-                    let value = kirin_application::decompile::manually_unclassified(
-                        &c.program,
-                        k,
-                        c.address(),
-                    );
+                    let value =
+                        kirin_core::decompile::manually_unclassified(&c.program, k, c.address());
                     self.unclassified = Some((location, revision, k.revision(), value));
                     value
                 });
@@ -533,10 +530,8 @@ impl DecompilerPanel {
                 .as_ref()
                 .zip(key.as_ref())
                 .and_then(|(c, (_, _, entry))| match &preview {
-                    Some(run) => Some(kirin_application::decompile::preview_inputs(
-                        &c.program, run,
-                    )),
-                    None => kirin_application::decompile::inputs(&c.program, *entry),
+                    Some(run) => Some(kirin_core::decompile::preview_inputs(&c.program, run)),
+                    None => kirin_core::decompile::inputs(&c.program, *entry),
                 });
         // Only the revision moved, as background analysis does elsewhere in
         // the program: keep the result (or the pending one) and carry it to
@@ -554,7 +549,7 @@ impl DecompilerPanel {
             self.key = key;
             if self.valid {
                 for result in self.result.iter_mut().chain(self.baseline.iter_mut()) {
-                    kirin_application::decompile::rebase(result, revision);
+                    kirin_core::decompile::rebase(result, revision);
                 }
                 cx.notify();
             }
@@ -639,12 +634,12 @@ impl DecompilerPanel {
                         // The program may have moved on while this ran, with
                         // the same inputs; the key holds its revision.
                         if let Some((_, revision, _)) = &this.key {
-                            kirin_application::decompile::rebase(&mut result.baseline, *revision);
-                            kirin_application::decompile::rebase(&mut result.display, *revision);
+                            kirin_core::decompile::rebase(&mut result.baseline, *revision);
+                            kirin_core::decompile::rebase(&mut result.display, *revision);
                         }
                         this.baseline = Some(result.baseline);
                         let result = result.display;
-                        this.fields = kirin_application::decompile::fields::local_fields(&result)
+                        this.fields = kirin_core::decompile::fields::local_fields(&result)
                             .unwrap_or_default();
                         let retained_viewport = this
                             .result
@@ -1155,7 +1150,7 @@ impl Render for DecompilerPanel {
                                         .result
                                         .as_ref()
                                         .and_then(|result| {
-                                            kirin_application::decompile::fields::comment_field(
+                                            kirin_core::decompile::fields::comment_field(
                                                 result,
                                                 self.editor.read(cx).cursor(),
                                             )
@@ -1566,7 +1561,7 @@ impl Render for DecompilerPanel {
 
 /// Why there is nothing to decompile at the selection.
 fn empty_status(
-    context: Option<&kirin_application::context::ProgramContext>,
+    context: Option<&kirin_core::context::ProgramContext>,
     unclassified: bool,
     cx: &App,
 ) -> Status {

@@ -19,7 +19,7 @@ use gpui_kit::{
     },
     *,
 };
-use kirin_application::{context::ProgramContext, knowledge::types::TypeEdit, types::c};
+use kirin_core::{context::ProgramContext, knowledge::types::TypeEdit, types::c};
 use kirin_model::{
     data::DataLayout,
     program::Program,

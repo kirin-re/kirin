@@ -89,7 +89,7 @@ pub(crate) struct WorkingPanel {
 impl WorkingPanel {
     pub(super) fn new(title: String, content: String, cx: &mut Context<Self>) -> Self {
         Self {
-            id: kirin_application::identity::allocate(),
+            id: kirin_core::identity::allocate(),
             saved: None,
             title,
             content,

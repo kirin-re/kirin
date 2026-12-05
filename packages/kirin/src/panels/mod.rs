@@ -85,7 +85,7 @@ pub fn register(cx: &mut App) {
         panel_handle(cx.new(|cx| {
             let mut panel = WorkingPanel::new(title, content, cx);
             if let PanelInfo::Panel(value) = build.info() {
-                panel.id = kirin_application::identity::restore(value["id"].as_u64());
+                panel.id = kirin_core::identity::restore(value["id"].as_u64());
             }
             panel
         }))

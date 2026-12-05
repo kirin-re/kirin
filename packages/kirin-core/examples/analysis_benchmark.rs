@@ -1,5 +1,5 @@
 //! Reproducible startup/background benchmark, with the real adapter and view indexes.
-use kirin_application::analysis::{decode::background::BackgroundAnalysis, open::OpenRequest};
+use kirin_core::analysis::{decode::background::BackgroundAnalysis, open::OpenRequest};
 use std::{
     path::Path,
     time::{Duration, Instant},
@@ -21,7 +21,7 @@ fn main() {
             let base = u64::from_str_radix(base.trim_start_matches("0x"), 16).unwrap();
             let mut raw = kirin_model::raw_image::RawImage::whole_file(
                 target,
-                &kirin_application::analysis::open::source_identity(path).unwrap(),
+                &kirin_core::analysis::open::source_identity(path).unwrap(),
                 base,
                 std::fs::metadata(path).unwrap().len(),
             );

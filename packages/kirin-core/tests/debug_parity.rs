@@ -8,7 +8,7 @@
 //! `KIRIN_PARITY_INPUT=PATH` compares an extra binary too.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::{Cancellation, Kuna};
-use kirin_application::decompile::DecompileRequest;
+use kirin_core::decompile::DecompileRequest;
 use std::{
     path::{Path, PathBuf},
     process::Command,
@@ -202,9 +202,8 @@ struct Tally {
 fn compare(name: &str, binary: &Path, report: &Path) -> Tally {
     let cancel = Cancellation::default();
     let mut analysis = Kuna::discover().analyze(binary, &cancel).unwrap();
-    analysis.program.debug = std::sync::Arc::new(
-        kirin_application::types::debug::layer(&analysis.program, binary).unwrap(),
-    );
+    analysis.program.debug =
+        std::sync::Arc::new(kirin_core::types::debug::layer(&analysis.program, binary).unwrap());
     let program = analysis.program;
     assert!(
         program.debug.from_kirin(),
@@ -224,8 +223,7 @@ fn compare(name: &str, binary: &Path, report: &Path) -> Tally {
     let project = report.with_extension("kirin");
     let _ = std::fs::remove_file(&project);
     let knowledge =
-        kirin_application::knowledge::Knowledge::load_at(&program, Some(binary), project.clone())
-            .unwrap();
+        kirin_core::knowledge::Knowledge::load_at(&program, Some(binary), project.clone()).unwrap();
     for function in &program.functions {
         if !program.debug.functions.contains_key(&function.start) {
             continue;
@@ -374,7 +372,7 @@ fn other_languages_debug_info_is_the_engines() {
     let cancel = Cancellation::default();
     for (language, binary) in &inputs {
         let mut analysis = Kuna::discover().analyze(binary, &cancel).unwrap();
-        let debug = kirin_application::types::debug::layer(&analysis.program, binary).unwrap();
+        let debug = kirin_core::types::debug::layer(&analysis.program, binary).unwrap();
         assert_eq!(
             debug.engine_language.as_deref(),
             Some(*language),
@@ -390,7 +388,7 @@ fn other_languages_debug_info_is_the_engines() {
             .unwrap_or_else(|| panic!("{language}: no Shape among {:?}", debug.types.len()));
         analysis.program.debug = std::sync::Arc::new(debug);
         let program = analysis.program;
-        let knowledge = kirin_application::knowledge::Knowledge::load_at(
+        let knowledge = kirin_core::knowledge::Knowledge::load_at(
             &program,
             Some(binary),
             dir.join(format!("{language}.kirin")),
@@ -403,9 +401,7 @@ fn other_languages_debug_info_is_the_engines() {
                 knowledge.revision(),
                 &program,
                 "Rename Shape",
-                &[kirin_application::knowledge::types::TypeEdit::Set(
-                    id, renamed,
-                )],
+                &[kirin_core::knowledge::types::TypeEdit::Set(id, renamed)],
             )
             .err()
             .unwrap_or_else(|| panic!("{language}: a debug type was edited"));
@@ -431,7 +427,7 @@ fn other_languages_debug_info_is_the_engines() {
 #[test]
 #[ignore = "requires pinned Kuna, clang-cl and rust-lld"]
 fn a_pdb_travels_with_its_project() {
-    use kirin_application::{project, types::debug::layer};
+    use kirin_core::{project, types::debug::layer};
     let dir = std::env::temp_dir().join(format!("kirin-pdb-project-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let Some((_, binary)) = builds(&dir)
@@ -492,7 +488,7 @@ fn a_pdb_travels_with_its_project() {
 #[test]
 #[ignore = "requires pinned Kuna, clang-cl and rust-lld"]
 fn a_chosen_pdb_must_match_its_program() {
-    use kirin_application::types::debug::{Available, DebugFile, available, choose_pdb, layer};
+    use kirin_core::types::debug::{Available, DebugFile, available, choose_pdb, layer};
     let dir = std::env::temp_dir().join(format!("kirin-pdb-choose-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let built = builds(&dir);
@@ -548,7 +544,7 @@ fn a_chosen_pdb_must_match_its_program() {
         function.name = format!("sub_{:x}", function.start);
     }
     named.debug = std::sync::Arc::new(read);
-    kirin_application::types::debug::name_functions(&mut named);
+    kirin_core::types::debug::name_functions(&mut named);
     assert!(named.functions.iter().any(|f| f.name == "sum"));
     // An ELF with DWARF offers DWARF and no PDB; stripped, nothing.
     let elf = exe("gcc-x86_64-O0");

@@ -2,7 +2,7 @@
 //! with the compiler's layouts, from an executable and from a relocatable
 //! object (whose DWARF needs its relocations).
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use kirin_application::types::{c, dwarf};
+use kirin_core::types::{c, dwarf};
 use kirin_model::{
     data::{DataLayout, Scalar},
     types::*,
@@ -149,7 +149,7 @@ fn debug_info_types_import_with_their_layouts() {
     let mut program = kirin_model::program::sample();
     program.raw_image = None;
     program.member = None;
-    let layer = kirin_application::types::debug::layer(&program, &root.join("types")).unwrap();
+    let layer = kirin_core::types::debug::layer(&program, &root.join("types")).unwrap();
     let node = layer
         .types
         .by_name("node")
@@ -157,7 +157,7 @@ fn debug_info_types_import_with_their_layouts() {
     assert!(node.0 >= DERIVED_BASE);
     assert_eq!(
         layer.types.get(node).unwrap().provenance,
-        Provenance::Imported(kirin_application::types::debug::PROVENANCE.into())
+        Provenance::Imported(kirin_core::types::debug::PROVENANCE.into())
     );
     std::fs::remove_dir_all(&root).unwrap();
 }
@@ -169,7 +169,7 @@ fn files_without_debug_info_have_an_empty_layer() {
     program.member = None;
     let path = std::env::temp_dir().join(format!("kirin-no-debug-{}", std::process::id()));
     std::fs::copy("/bin/sh", &path).unwrap();
-    let layer = kirin_application::types::debug::layer(&program, &path);
+    let layer = kirin_core::types::debug::layer(&program, &path);
     std::fs::remove_file(&path).unwrap();
     assert!(layer.unwrap().is_empty());
 }

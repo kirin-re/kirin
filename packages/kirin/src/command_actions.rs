@@ -217,7 +217,7 @@ pub const APPLICATION: &[&str] = &[
 mod tests {
     #[core::prelude::v1::test]
     fn every_command_has_one_action() {
-        let registry = kirin_application::commands::builtins();
+        let registry = kirin_core::commands::builtins();
         for id in registry.commands.keys() {
             assert!(super::action(id).is_some(), "{id} has no action");
         }

@@ -15,8 +15,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use kirin_application::inventory::Category;
-use kirin_application::{context::BoundContext, navigation::Binding};
+use kirin_core::inventory::Category;
+use kirin_core::{context::BoundContext, navigation::Binding};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -41,11 +41,11 @@ const SYMBOLS: [(Category, &str); 4] = [
 /// from the theme's base palette, whose hues stay distinct in every theme
 /// (syntax colours often coincide, such as keyword and function).
 fn symbol_icon(
-    symbol: kirin_application::inventory::Symbol,
+    symbol: kirin_core::inventory::Symbol,
     cx: &App,
 ) -> (gpui_kit::assets::IconName, Hsla) {
     use gpui_kit::assets::IconName as I;
-    use kirin_application::inventory::Symbol;
+    use kirin_core::inventory::Symbol;
     let theme = cx.theme();
     match symbol {
         Symbol::Function => (I::SquareFunction, theme.blue),
@@ -228,7 +228,7 @@ pub struct CompanionPanel {
     state: BoundContext,
     focus: FocusHandle,
     query: Entity<InputState>,
-    rows: Arc<Vec<kirin_application::inventory::Row>>,
+    rows: Arc<Vec<kirin_core::inventory::Row>>,
     /// `rows` by group, computed once per rebuild: a large program lists
     /// hundreds of thousands, too many to scan each frame.
     grouped: Arc<Grouped>,
@@ -279,7 +279,7 @@ impl CompanionPanel {
         })
         .detach();
         Self {
-            id: kirin_application::identity::allocate(),
+            id: kirin_core::identity::allocate(),
             query,
             rows: Arc::new(vec![]),
             grouped: Arc::default(),
@@ -308,7 +308,7 @@ impl CompanionPanel {
             Companion::Context
         };
         let mut panel = Self::new(role, window, cx);
-        panel.id = kirin_application::identity::restore(value["id"].as_u64());
+        panel.id = kirin_core::identity::restore(value["id"].as_u64());
         panel.collapsed =
             serde_json::from_value(value["collapsed_groups"].clone()).unwrap_or_default();
         panel.references_tab = value["context_tab"] == "references";
@@ -960,11 +960,11 @@ impl CompanionPanel {
     /// The Details tab: what is selected, then what it is, then the program.
     fn details(
         &self,
-        context: &kirin_application::context::ProgramContext,
+        context: &kirin_core::context::ProgramContext,
         address: u64,
         cx: &mut Context<Self>,
     ) -> Div {
-        use kirin_application::knowledge::Property;
+        use kirin_core::knowledge::Property;
         let program = &context.program;
         let knowledge = crate::project::knowledge::snapshot(&program.image, cx);
         let number = syntax("number", cx);
@@ -1022,10 +1022,9 @@ impl CompanionPanel {
                 }),
         );
         if let Some(function) = program.function_at(address) {
-            let name =
-                kirin_application::symbols::name(program, knowledge.as_deref(), function.start)
-                    .unwrap_or(&function.name)
-                    .to_owned();
+            let name = kirin_core::symbols::name(program, knowledge.as_deref(), function.start)
+                .unwrap_or(&function.name)
+                .to_owned();
             let offset = address - function.start;
             let start = function.start;
             details = details.child(detail(
@@ -1053,10 +1052,10 @@ impl CompanionPanel {
         // address itself.
         let link = program
             .function_at(address)
-            .and_then(|function| kirin_application::linkage::at(program, function.start))
-            .or_else(|| kirin_application::linkage::at(program, address));
+            .and_then(|function| kirin_core::linkage::at(program, function.start))
+            .or_else(|| kirin_core::linkage::at(program, address));
         if let Some(link) = link {
-            use kirin_application::inventory::Symbol;
+            use kirin_core::inventory::Symbol;
             let (icon, color) = symbol_icon(
                 // What it is, as the Inventory shows imports and exports.
                 if program.function_at(address).is_some() {
@@ -1104,7 +1103,7 @@ impl CompanionPanel {
                 .file
                 .as_ref()
                 .map(|file| SharedString::from(file.display().to_string()));
-            let (icon, color) = symbol_icon(kirin_application::inventory::Symbol::Library, cx);
+            let (icon, color) = symbol_icon(kirin_core::inventory::Symbol::Library, cx);
             details = details.child(detail(
                 "Library",
                 div()
@@ -1177,7 +1176,7 @@ impl CompanionPanel {
             .map(|index| &program.data[index])
             .filter(|data| address < data.address.saturating_add(data.bytes.len().max(1) as u64));
         if let Some(instruction) = instruction {
-            let operands = kirin_application::symbols::operands(
+            let operands = kirin_core::symbols::operands(
                 program,
                 knowledge.as_deref(),
                 instruction.address,
@@ -1191,7 +1190,7 @@ impl CompanionPanel {
                         .font_family(cx.theme().mono_font_family.clone())
                         .text_ellipsis()
                         .child(crate::widgets::assembly_style::render(
-                            kirin_application::program_view::assembly::instruction(
+                            kirin_core::program_view::assembly::instruction(
                                 &program.architecture,
                                 &instruction.mnemonic,
                                 &operands,
@@ -1222,7 +1221,7 @@ impl CompanionPanel {
                     ))
                 });
             if let Some(target) = instruction.target {
-                let name = kirin_application::symbols::name(program, knowledge.as_deref(), target)
+                let name = kirin_core::symbols::name(program, knowledge.as_deref(), target)
                     .map(str::to_owned);
                 details = details.child(detail(
                     "Target",
@@ -1247,10 +1246,9 @@ impl CompanionPanel {
             } else {
                 number
             };
-            let name =
-                kirin_application::symbols::name(program, knowledge.as_deref(), data.address)
-                    .unwrap_or(&data.label)
-                    .to_owned();
+            let name = kirin_core::symbols::name(program, knowledge.as_deref(), data.address)
+                .unwrap_or(&data.label)
+                .to_owned();
             details = details
                 .child(section_title("Data", cx))
                 .child(detail("Name", mono(name, syntax("variable", cx), cx), cx))
@@ -1586,7 +1584,7 @@ impl Render for CompanionPanel {
                 let published = (context.program.image.clone(), query.clone());
                 let program = context.program.clone();
                 let work = cx.background_executor().spawn(async move {
-                    let rows = kirin_application::inventory::rows_with_knowledge(
+                    let rows = kirin_core::inventory::rows_with_knowledge(
                         &program,
                         knowledge.as_deref(),
                         &query,
@@ -1762,7 +1760,7 @@ fn mono(text: impl Into<SharedString>, color: Hsla, cx: &App) -> Div {
 fn types_menu(
     menu: PopupMenu,
     view: WeakEntity<CompanionPanel>,
-    context: Option<kirin_application::context::ProgramContext>,
+    context: Option<kirin_core::context::ProgramContext>,
     id: u64,
     kind: &str,
 ) -> PopupMenu {
@@ -1800,7 +1798,7 @@ struct Grouped {
     first: Vec<(Category, usize, u64, bool)>,
 }
 impl Grouped {
-    fn new(rows: &[kirin_application::inventory::Row]) -> Self {
+    fn new(rows: &[kirin_core::inventory::Row]) -> Self {
         let mut entries = std::collections::BTreeMap::<Category, Vec<usize>>::new();
         for (index, row) in rows.iter().enumerate() {
             if row.address.is_some() {

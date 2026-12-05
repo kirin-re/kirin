@@ -3,7 +3,7 @@
 //! named, and undo restores the merged variable.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::{Cancellation, Kuna};
-use kirin_application::{
+use kirin_core::{
     decompile::{DecompileRequest, LocalRename, LocalSplit, fields},
     knowledge::Knowledge,
 };
@@ -50,7 +50,7 @@ fn stale(output: &DecompilerOutput) -> Vec<&String> {
 fn a_split_variable_keeps_its_name_and_the_new_one_takes_another() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
         "kirin-local-splits-{}",
-        kirin_application::scratch::unique()
+        kirin_core::scratch::unique()
     )));
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("fixture.c");

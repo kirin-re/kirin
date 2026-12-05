@@ -1,5 +1,5 @@
 //! Make sparse and zero-filled regions for scrolling and expansion UI checks.
-use kirin_application::{
+use kirin_core::{
     analysis::open::OpenRequest,
     memory::layout::{Backing, Block, Layout},
     project,

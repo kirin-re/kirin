@@ -1649,7 +1649,7 @@ section lists what landed. These findings came from fakeland checks against
   Shift/Ctrl+click share the keyboard path's code but were not driven there.
 - **Type-name completion (2026-11-27).** Typing a type meant guessing what the
   parser accepts. Every type entry now completes (`type_complete.rs` over
-  `kirin_application::types::complete`): Type cells, a typedef's target,
+  `kirin_core::types::complete`): Type cells, a typedef's target,
   Retype and Edit signature. The list shows the project's types and the
   built-in names with kind and size, ranked by exact, prefix, word-start
   (`kind` finds `node_kind`) and substring match; after `struct`/`union`/

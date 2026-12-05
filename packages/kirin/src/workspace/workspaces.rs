@@ -7,7 +7,7 @@ use gpui_kit::{
     component::{TitleBar, dock::DockAreaState},
     *,
 };
-use kirin_application::{recent::RecentFiles, session::Writer};
+use kirin_core::{recent::RecentFiles, session::Writer};
 use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, sync::Arc};
 
@@ -91,7 +91,7 @@ pub struct Startup {
 }
 
 fn state_path() -> PathBuf {
-    kirin_application::paths::state()
+    kirin_core::paths::state()
         .unwrap_or_else(|| std::env::temp_dir().join("kirin"))
         .join("workspace.json")
 }
@@ -498,7 +498,7 @@ fn reserve_panel_ids(value: &serde_json::Value) -> Result<(), &'static str> {
     let mut ids = std::collections::BTreeSet::new();
     visit(value, &mut ids)?;
     for id in ids {
-        kirin_application::identity::reserve(id);
+        kirin_core::identity::reserve(id);
     }
     Ok(())
 }

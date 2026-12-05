@@ -3,7 +3,7 @@
 //! lets it choose again, and undo restores what was there.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::{Cancellation, Kuna};
-use kirin_application::{
+use kirin_core::{
     decompile::{DecompileRequest, UnionFieldEdit},
     knowledge::Knowledge,
 };
@@ -21,7 +21,7 @@ impl Drop for Fixture {
 fn a_forced_union_field_is_read_until_automatic_or_undo() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
         "kirin-union-fields-{}",
-        kirin_application::scratch::unique()
+        kirin_core::scratch::unique()
     )));
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("fixture.c");

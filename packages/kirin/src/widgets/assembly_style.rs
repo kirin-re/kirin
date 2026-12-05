@@ -1,6 +1,6 @@
 //! Maps assembly token kinds to theme colors for both linear and graph views.
 use gpui_kit::{component::ActiveTheme, *};
-use kirin_application::program_view::assembly::{Kind, Line};
+use kirin_core::program_view::assembly::{Kind, Line};
 
 pub(crate) fn highlights(line: &Line, cx: &App) -> Vec<(std::ops::Range<usize>, HighlightStyle)> {
     line.tokens

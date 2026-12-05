@@ -13,7 +13,7 @@ use gpui_kit::{
     },
     *,
 };
-use kirin_application::{
+use kirin_core::{
     context::ProgramContext,
     strings::{self, Row},
 };

@@ -231,7 +231,7 @@ both themes, a narrow window and a polish-audit entry.
 **T1. Model, storage and C printer.**
 - `kirin-model::types`: ids, kinds, layout and validation, the C printer, and
   `DataType::Typed`.
-- `kirin-project` and `kirin-application`: assertions, undo, provenance and a use
+- `kirin-project` and `kirin-core`: assertions, undo, provenance and a use
   index.
 - No UI. Acceptance: a struct with a nested array, a pointer to itself and a
   bitfield round-trips through storage. It prints C that Kuna accepts as a
@@ -258,7 +258,7 @@ both themes, a narrow window and a polish-audit entry.
   shows `n->next->val`, and Undo restores `*(long *)(a0 + 8)`.
 
 **T5. C view and header import.**
-- A Rust C declaration parser in `kirin-application::types::c` covering:
+- A Rust C declaration parser in `kirin-core::types::c` covering:
   - structs, unions and enums; typedefs; pointers, arrays and function pointers;
   - bitfields, `__attribute__((packed, aligned))` and `#pragma pack`.
 - Two-way sync with the Layout view, and the header import sheet with conflicts.
@@ -355,7 +355,7 @@ and fakeland checks under `target/ui/types-window/`, `types-decompile/` and
   Decompiler context menu: **Retype {local}…** and **Edit signature…**
   (`signature_ui.rs`); both offer "Use the decompiler's …" to clear. Local types
   bind to the variable's evidence, like local names.
-- **T5.** `kirin-application::types::c` parses structs, unions, enums,
+- **T5.** `kirin-core::types::c` parses structs, unions, enums,
   typedefs, pointers, arrays, function pointers, numeric `#define`,
   `#pragma pack`, `__attribute__((packed))`, and Kirin's own printed offsets
   and gaps. The Types window's **C** tab round-trips a type; **Import C…** takes
@@ -410,7 +410,7 @@ Since then (all checked in fakeland with `target/debug/kirin`, under
   560×480 in Default Dark. Explorer rows use the same row layout
   (`sidebar_row.rs`).
 
-- T6 levels 2 and 3 (`kirin-application/src/types/uses.rs`,
+- T6 levels 2 and 3 (`kirin-core/src/types/uses.rs`,
   `decompiler_panel/structure_from_uses.rs`): right-clicking a decompiler local
   offers *Create structure from vN's uses*; a local already pointing at a user
   structure offers *Auto fill S from vN's uses* instead. Both decompile the

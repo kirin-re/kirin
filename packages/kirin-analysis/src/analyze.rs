@@ -74,7 +74,7 @@ impl Kuna {
     }
     /// A raw image ready for analysis: loaded, with its entry as a function
     /// for background decoding to grow from. Kirin's own analysis (strings,
-    /// data inference) follows in `kirin-application`.
+    /// data inference) follows in `kirin-core`.
     pub fn analyze_raw(
         &self,
         input: &Path,

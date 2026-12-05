@@ -1,5 +1,5 @@
 //! At startup: a crash report not yet shown
-//! (`kirin_application::diagnostics`), and projects whose working copies a
+//! (`kirin_core::diagnostics`), and projects whose working copies a
 //! Kirin that stopped without closing them left with unsaved changes
 //! (`project::orphans`). One dialog shows both over the first window:
 //! the crash (Copy report, Show report), and each project with Recover,
@@ -15,7 +15,7 @@ use gpui_kit::{
     prelude::FluentBuilder,
     *,
 };
-use kirin_application::{
+use kirin_core::{
     diagnostics::{self, CrashReport},
     project::{self, Orphan},
 };

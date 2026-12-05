@@ -1,6 +1,6 @@
 //! Working-copy cleanup without filesystem operations on the GUI thread.
 use gpui_kit::*;
-use kirin_application::knowledge::Knowledge;
+use kirin_core::knowledge::Knowledge;
 use std::sync::Arc;
 
 #[derive(Default)]
@@ -16,7 +16,7 @@ pub fn init(cx: &mut App) {
 
 pub fn discard(document: Arc<Knowledge>, cx: &mut App) {
     let task = cx.background_executor().spawn(async move {
-        kirin_application::project::discard(&document);
+        kirin_core::project::discard(&document);
     });
     let state = cx.global_mut::<Cleanup>();
     state.pending.retain(|task| !task.is_ready());

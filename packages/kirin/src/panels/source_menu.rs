@@ -5,7 +5,7 @@ use gpui_kit::component::{
     menu::{PopupMenu, PopupMenuItem},
 };
 use gpui_kit::*;
-use kirin_application::{context::BoundContext, navigation::Binding};
+use kirin_core::{context::BoundContext, navigation::Binding};
 
 /// A header action, with status icon and a tooltip naming its next action.
 pub fn binding_toggle<T: 'static>(

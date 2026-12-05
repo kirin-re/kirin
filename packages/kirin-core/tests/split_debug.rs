@@ -3,7 +3,7 @@
 //! and dwz's supplementary file. Needs gcc, objcopy, dwz and the pinned
 //! Kuna (`KIRIN_KUNA`).
 use kirin_analysis::{Cancellation, Kuna};
-use kirin_application::types::{
+use kirin_core::types::{
     debug::{Available, DebugFile, available, choose_debug_file, declarations, layer},
     separate::{self, Located},
 };
@@ -220,7 +220,7 @@ fn dwz_supplementary_files_are_followed() {
 #[test]
 #[ignore = "requires gcc, objcopy and the pinned Kuna"]
 fn a_separate_debug_file_travels_with_its_project() {
-    use kirin_application::project;
+    use kirin_core::project;
     let dir = directory("project");
     let full = build(&dir, "a", "area_of", &[]);
     let debug = dir.join("a.debug");

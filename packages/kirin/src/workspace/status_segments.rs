@@ -15,7 +15,7 @@ use gpui_kit::{
     prelude::FluentBuilder,
     *,
 };
-use kirin_application::analysis::open::OpenRequest;
+use kirin_core::analysis::open::OpenRequest;
 
 impl Workspace {
     /// The active program's name; a search over the project's programs
@@ -184,7 +184,7 @@ impl Workspace {
                 .get(&image)
                 .and_then(|project| {
                     Some((
-                        kirin_application::project::ProjectProgram {
+                        kirin_core::project::ProjectProgram {
                             image: image.clone(),
                             name: project.names.get(&image).cloned().unwrap_or_default(),
                             source: project.sources.get(&image)?.clone(),

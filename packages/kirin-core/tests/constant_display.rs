@@ -3,7 +3,7 @@
 //! Default to let the decompiler choose again.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::{Cancellation, Kuna};
-use kirin_application::{
+use kirin_core::{
     decompile::{ConstantDisplayEdit, Decompilation, DecompileRequest},
     knowledge::Knowledge,
 };
@@ -22,7 +22,7 @@ impl Drop for Fixture {
 fn constants_display_as_formats_and_enumerations() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
         "kirin-constant-display-{}",
-        kirin_application::scratch::unique()
+        kirin_core::scratch::unique()
     )));
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("fixture.c");
@@ -62,7 +62,7 @@ fn constants_display_as_formats_and_enumerations() {
     let knowledge =
         Knowledge::load_at(&program, Some(&binary), fixture.0.join("project.kirin")).unwrap();
     // A user enumeration, as the Types window would define it.
-    let parsed = kirin_application::types::c::parse(
+    let parsed = kirin_core::types::c::parse(
         "enum mode { READ = 1, WRITE = 2, EXEC = 4 };",
         &knowledge.types(&program),
         program.layout,
@@ -78,9 +78,7 @@ fn constants_display_as_formats_and_enumerations() {
             knowledge.revision(),
             &program,
             "Define mode",
-            &[kirin_application::knowledge::types::TypeEdit::Set(
-                mode, def,
-            )],
+            &[kirin_core::knowledge::types::TypeEdit::Set(mode, def)],
         )
         .unwrap();
     let request = DecompileRequest::default();

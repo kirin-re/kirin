@@ -6,7 +6,7 @@ use gpui_kit::component::{
     WindowExt,
     button::{Button, ButtonVariants},
 };
-use kirin_application::{analysis::open::PreparedProgram, project::ProjectProgram};
+use kirin_core::{analysis::open::PreparedProgram, project::ProjectProgram};
 
 impl Workspace {
     /// Imports `path`, through the raw-import wizard when `raw`, asking
@@ -175,9 +175,9 @@ impl Workspace {
             .map(|p| (p.view.program.clone(), p.source.clone()))
             .collect();
         let work = cx.background_executor().spawn(async move {
-            let mut knowledge: Option<kirin_application::knowledge::Knowledge> = None;
+            let mut knowledge: Option<kirin_core::knowledge::Knowledge> = None;
             for (program, source) in &added {
-                let next = kirin_application::project::add_program(
+                let next = kirin_core::project::add_program(
                     knowledge.as_ref().unwrap_or(&document),
                     program,
                     source,

@@ -138,7 +138,7 @@ impl Render for About {
                             .text_color(cx.theme().muted_foreground)
                             .child(format!(
                                 "Powered by Kuna {}",
-                                kirin_application::analysis::open::SUPPORTED_ENGINE_VERSION
+                                kirin_core::analysis::open::SUPPORTED_ENGINE_VERSION
                             )),
                     ),
             )

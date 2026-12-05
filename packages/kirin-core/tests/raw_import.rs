@@ -1,5 +1,5 @@
 //! Exercise durable import provenance with isolated project/cache directories.
-use kirin_application::{
+use kirin_core::{
     analysis::open::{self, OpenRequest},
     project,
 };
@@ -81,7 +81,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
             [0]["address"],
         0x4000
     );
-    let mut layout = kirin_application::memory::layout::Layout::from_program(&opened.program);
+    let mut layout = kirin_core::memory::layout::Layout::from_program(&opened.program);
     layout.blocks[0].name = "Code".into();
     let updated = knowledge
         .edit_memory_layout(
@@ -239,7 +239,7 @@ fn raw_import_without_entry_grows_from_seeds() {
         assert!(result.success());
         return;
     };
-    use kirin_application::analysis::decode::background::BackgroundAnalysis;
+    use kirin_core::analysis::decode::background::BackgroundAnalysis;
     let input = std::path::PathBuf::from(root).join("firmware.bin");
     // 0x4000: call 0x400c; ret. 0x4006: six bytes of data. 0x400c: mov eax, 42; ret.
     let mut bytes = vec![0xe8, 0x07, 0, 0, 0, 0xc3];

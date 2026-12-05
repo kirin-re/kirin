@@ -3,7 +3,7 @@
 //! decompiler cannot see without it.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::{Cancellation, Kuna};
-use kirin_application::{decompile::DecompileRequest, knowledge::Knowledge, types::c};
+use kirin_core::{decompile::DecompileRequest, knowledge::Knowledge, types::c};
 use kirin_model::types::{Provenance, Signature, TypeKind};
 use std::{path::PathBuf, process::Command};
 
@@ -41,7 +41,7 @@ fn signature(
 fn a_call_signature_types_one_call() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
         "kirin-call-signatures-{}",
-        kirin_application::scratch::unique()
+        kirin_core::scratch::unique()
     )));
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("fixture.c");

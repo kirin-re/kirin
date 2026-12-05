@@ -13,7 +13,7 @@ fn installed_binaries_gain_typed_data_without_breaking_the_listing() {
         let mut program = analysis.program;
         let strings_only = program.data.len();
         let started = std::time::Instant::now();
-        kirin_application::analysis::data::infer(&mut program);
+        kirin_core::analysis::data::infer(&mut program);
         let seconds = started.elapsed().as_secs_f64();
         program.listing().unwrap();
         let mut kinds = std::collections::BTreeMap::<String, usize>::new();
@@ -74,7 +74,7 @@ fn raw_images_type_data_from_instruction_references() {
     let raw = kirin_model::raw_image::RawImage {
         target: "x86:LE:64:default:gcc".into(),
         isa: None,
-        source_identity: kirin_application::analysis::open::source_identity(&input).unwrap(),
+        source_identity: kirin_core::analysis::open::source_identity(&input).unwrap(),
         // Partitioned as the import wizard would: code, then read-only data.
         regions: vec![
             kirin_model::raw_image::RawRegion {
@@ -121,8 +121,8 @@ fn raw_images_type_data_from_instruction_references() {
             .0;
     }
     // As raw open does: Kuna has no string inventory without object metadata.
-    program.evidence.strings = kirin_application::analysis::data::scan_strings(&program);
-    kirin_application::analysis::data::infer(&mut program);
+    program.evidence.strings = kirin_core::analysis::data::scan_strings(&program);
+    kirin_core::analysis::data::infer(&mut program);
     program.listing().unwrap();
     let data: Vec<_> = program
         .data

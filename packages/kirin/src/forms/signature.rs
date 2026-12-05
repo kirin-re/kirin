@@ -12,7 +12,7 @@ use gpui_kit::{
     prelude::FluentBuilder,
     *,
 };
-use kirin_application::{context::ProgramContext, knowledge::Knowledge, types::c};
+use kirin_core::{context::ProgramContext, knowledge::Knowledge, types::c};
 use kirin_model::{
     decompiler::{DecompilerOutput, Variable},
     types::{Provenance, Signature, Spelling, TypeExpr, TypeKind},
@@ -133,7 +133,7 @@ pub fn edit_function(
     cx: &mut App,
 ) {
     let knowledge = knowledge::snapshot(&context.program.image, cx);
-    let name = kirin_application::symbols::name(&context.program, knowledge.as_deref(), function)
+    let name = kirin_core::symbols::name(&context.program, knowledge.as_deref(), function)
         .map_or_else(|| format!("sub_{function:x}"), str::to_owned);
     let current = panel_hub::hub(cx)
         .read(cx)

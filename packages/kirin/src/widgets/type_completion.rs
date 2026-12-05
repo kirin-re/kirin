@@ -13,7 +13,7 @@ use gpui_kit::component::{
     list::{ListDelegate, ListItem, ListState},
 };
 use gpui_kit::*;
-use kirin_application::types::complete::{self, Completion, Vocabulary};
+use kirin_core::types::complete::{self, Completion, Vocabulary};
 use kirin_model::{data::DataLayout, types::TypeTable};
 use std::rc::Rc;
 

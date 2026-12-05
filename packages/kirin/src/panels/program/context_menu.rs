@@ -4,7 +4,7 @@ use gpui_kit::{
     component::menu::{PopupMenu, PopupMenuItem},
     *,
 };
-use kirin_application::knowledge::Property;
+use kirin_core::knowledge::Property;
 
 pub fn build(
     view: &WeakEntity<ProgramPanel>,
@@ -64,7 +64,7 @@ pub fn build(
             length,
         }
     };
-    let bytes = kirin_application::program_view::copy::selected_bytes(program, &byte_selection);
+    let bytes = kirin_core::program_view::copy::selected_bytes(program, &byte_selection);
     let byte_text = bytes.map(|bytes| {
         bytes
             .iter()
@@ -77,7 +77,7 @@ pub fn build(
             format!(
                 "{} {}",
                 instruction.mnemonic,
-                kirin_application::symbols::operands(
+                kirin_core::symbols::operands(
                     program,
                     knowledge.as_deref(),
                     instruction.address,
@@ -92,7 +92,7 @@ pub fn build(
     let is_range = context.selection.is_range();
     let text = if is_range {
         view.update(cx, |panel, _| {
-            kirin_application::program_view::copy::selected_rows(
+            kirin_core::program_view::copy::selected_rows(
                 program,
                 &panel.view.listing,
                 &context.selection,
@@ -123,7 +123,7 @@ pub fn build(
         .flatten();
     if let Some((range, expanded)) = padding {
         let view = view.clone();
-        let size = kirin_application::program_view::linear::size_text(range.end - range.start);
+        let size = kirin_core::program_view::linear::size_text(range.end - range.start);
         menu = menu
             .item(
                 PopupMenuItem::new(if expanded {
@@ -302,8 +302,8 @@ pub fn build(
     } else {
         " (annotations unavailable)"
     };
-    let starts_here = function_start
-        == Some(kirin_application::program_view::cursor::item_span(program, address).start);
+    let starts_here =
+        function_start == Some(kirin_core::program_view::cursor::item_span(program, address).start);
     // Classification acts on the selection, or the item under the cursor.
     menu = menu.separator();
     let targets = crate::forms::classification::target_ranges(&context, None).unwrap_or_default();
@@ -324,7 +324,7 @@ pub fn build(
     });
     let overridden = crate::forms::classification::has_override(&context, &targets, cx);
     let selected = context.selection.is_range();
-    use kirin_application::knowledge::Classification;
+    use kirin_core::knowledge::Classification;
     // ARM raw images choose the mode analysis starts in, after Disassemble.
     let modes = program
         .raw_image
@@ -446,7 +446,7 @@ pub fn build(
                         .disabled(!ready)
                         .on_click(move |_, window, cx| {
                             let context = array_context.clone();
-                            let initial = kirin_application::classification::suggested_array(
+                            let initial = kirin_core::classification::suggested_array(
                                 &context.program,
                                 context.address(),
                                 context.selection.byte_len(),
@@ -494,7 +494,7 @@ fn function_menu(
     view: &WeakEntity<ProgramPanel>,
     address: u64,
     function_start: Option<u64>,
-    context: &kirin_application::context::ProgramContext,
+    context: &kirin_core::context::ProgramContext,
     ready: bool,
     menu: PopupMenu,
     window: &mut Window,
@@ -613,7 +613,7 @@ pub fn field_items(
     let Some(document) = knowledge::snapshot(&context.program.image, cx) else {
         return menu;
     };
-    let Some(target) = kirin_application::types::field_by_path(
+    let Some(target) = kirin_core::types::field_by_path(
         &context.program,
         &document.types(&context.program),
         address,
@@ -645,7 +645,7 @@ pub fn field_items(
 /// "Disassemble as ARM" and "as Thumb": a seed in the chosen mode.
 fn seed_modes(
     mut menu: PopupMenu,
-    context: &kirin_application::context::ProgramContext,
+    context: &kirin_core::context::ProgramContext,
     disabled: bool,
 ) -> PopupMenu {
     for (label, isa, command) in [

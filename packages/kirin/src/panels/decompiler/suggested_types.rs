@@ -1,7 +1,7 @@
 //! Records the decompiler recovered (`struct_N`), offered for adoption as
 //! project types. Adopting one also types the locals that used it.
 use super::*;
-use kirin_application::types::suggest::{self, Suggestion};
+use kirin_core::types::suggest::{self, Suggestion};
 
 /// Suggestions for one result and project revision.
 #[derive(Default)]

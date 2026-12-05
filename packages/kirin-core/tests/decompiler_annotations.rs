@@ -1,7 +1,7 @@
 //! End-to-end project knowledge → Kuna → displayed decompiler output.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::{Cancellation, Kuna};
-use kirin_application::{decompile::DecompileRequest, knowledge::Knowledge};
+use kirin_core::{decompile::DecompileRequest, knowledge::Knowledge};
 use std::{path::PathBuf, process::Command};
 
 struct Fixture(PathBuf);
@@ -16,7 +16,7 @@ impl Drop for Fixture {
 fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
         "kirin-annotations-{}",
-        kirin_application::scratch::unique()
+        kirin_core::scratch::unique()
     )));
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("source.S");
@@ -59,7 +59,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
             &binary,
             program,
             &knowledge,
-            kirin_application::decompile::LocalRename {
+            kirin_core::decompile::LocalRename {
                 baseline: &baseline,
                 variable,
                 selector: "a0",
@@ -74,7 +74,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
                 &binary,
                 program,
                 &knowledge,
-                kirin_application::decompile::LocalRename {
+                kirin_core::decompile::LocalRename {
                     baseline: &baseline,
                     variable,
                     selector: "a0",
@@ -95,7 +95,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
             &binary,
             program,
             &knowledge,
-            kirin_application::decompile::CommentEdit {
+            kirin_core::decompile::CommentEdit {
                 baseline: &baseline,
                 address: function.start,
                 text: "Check input\nKeep both paths",
@@ -136,7 +136,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
         "multiline comments must not leave instruction mappings on comment text"
     );
     for (code, selector) in [(&output.baseline, "a0"), (&output.display, "input_value")] {
-        let fields = kirin_application::decompile::fields::local_fields(code).unwrap();
+        let fields = kirin_core::decompile::fields::local_fields(code).unwrap();
         assert_eq!(
             fields.len(),
             2,
@@ -214,7 +214,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
             &binary,
             program,
             &clean,
-            kirin_application::decompile::CommentEdit {
+            kirin_core::decompile::CommentEdit {
                 baseline: &baseline,
                 address: function.start,
                 text: "Transient note",
@@ -226,7 +226,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
             &binary,
             program,
             &commented,
-            kirin_application::decompile::CommentEdit {
+            kirin_core::decompile::CommentEdit {
                 baseline: &baseline,
                 address: function.start,
                 text: "",
@@ -239,7 +239,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
         removed
             .value(
                 &program.location(function.start),
-                kirin_application::knowledge::Property::Comment
+                kirin_core::knowledge::Property::Comment
             )
             .is_none()
     );
@@ -247,7 +247,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
     assert_eq!(
         restored.value(
             &program.location(function.start),
-            kirin_application::knowledge::Property::Comment
+            kirin_core::knowledge::Property::Comment
         ),
         Some("Transient note")
     );
@@ -273,10 +273,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
     let unchanged = Knowledge::load_at(program, Some(&binary), path.clone()).unwrap();
     assert_eq!(unchanged.revision(), labeled.revision());
     assert_eq!(
-        unchanged.value(
-            &baseline.function,
-            kirin_application::knowledge::Property::Name
-        ),
+        unchanged.value(&baseline.function, kirin_core::knowledge::Property::Name),
         Some("read_line.part.0")
     );
     let output = request
@@ -307,7 +304,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
         "Transient note"
     );
     assert_eq!(
-        kirin_application::decompile::fields::local_fields(&output.display)
+        kirin_core::decompile::fields::local_fields(&output.display)
             .unwrap()
             .len(),
         2
@@ -317,7 +314,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
             labeled.revision(),
             program,
             baseline.function.clone(),
-            kirin_application::knowledge::Property::Name,
+            kirin_core::knowledge::Property::Name,
             "a0".into(),
         )
         .unwrap();
@@ -366,7 +363,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
     assert_eq!(
         reopened.value(
             &baseline.function,
-            kirin_application::knowledge::Property::FunctionComment
+            kirin_core::knowledge::Property::FunctionComment
         ),
         Some("Function overview\nSecond line")
     );
@@ -379,7 +376,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
     assert_eq!(
         restored.value(
             &baseline.function,
-            kirin_application::knowledge::Property::FunctionComment
+            kirin_core::knowledge::Property::FunctionComment
         ),
         Some("Function overview\nSecond line")
     );
@@ -390,7 +387,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
 fn local_comments_survive_engine_renames_and_reopen() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
         "kirin-local-comments-{}",
-        kirin_application::scratch::unique()
+        kirin_core::scratch::unique()
     )));
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("source.c");
@@ -417,7 +414,7 @@ fn local_comments_survive_engine_renames_and_reopen() {
         .unwrap();
     let request = DecompileRequest::default();
     let baseline = request.run(&binary, program, function.start).unwrap();
-    let field = kirin_application::decompile::fields::local_comment_fields(&baseline)
+    let field = kirin_core::decompile::fields::local_comment_fields(&baseline)
         .unwrap()
         .remove(0);
     let variable = &baseline.variables[field.variable];
@@ -428,7 +425,7 @@ fn local_comments_survive_engine_renames_and_reopen() {
             &binary,
             program,
             &knowledge,
-            kirin_application::decompile::LocalCommentEdit {
+            kirin_core::decompile::LocalCommentEdit {
                 baseline: &baseline,
                 variable,
                 selector: &field.selector,
@@ -441,7 +438,7 @@ fn local_comments_survive_engine_renames_and_reopen() {
         "Loop index\nCounts iterations"
     );
     assert!(
-        !kirin_application::decompile::fields::local_fields(&output.display)
+        !kirin_core::decompile::fields::local_fields(&output.display)
             .unwrap()
             .is_empty()
     );
@@ -450,7 +447,7 @@ fn local_comments_survive_engine_renames_and_reopen() {
             &binary,
             program,
             &knowledge,
-            kirin_application::decompile::LocalRename {
+            kirin_core::decompile::LocalRename {
                 baseline: &baseline,
                 variable,
                 selector: &field.selector,
@@ -476,7 +473,7 @@ fn local_comments_survive_engine_renames_and_reopen() {
             &binary,
             program,
             &knowledge,
-            kirin_application::decompile::LocalCommentEdit {
+            kirin_core::decompile::LocalCommentEdit {
                 baseline: &baseline,
                 variable,
                 selector: &field.selector,
@@ -498,7 +495,7 @@ fn local_comments_survive_engine_renames_and_reopen() {
 fn call_and_global_edits_keep_caller_context_and_reapply_labels() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
         "kirin-external-labels-{}",
-        kirin_application::scratch::unique()
+        kirin_core::scratch::unique()
     )));
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("source.S");
@@ -538,7 +535,7 @@ fn call_and_global_edits_keep_caller_context_and_reapply_labels() {
     let baseline = request.run(&binary, program, caller).unwrap();
     let path = fixture.0.join("project.kirin");
     let knowledge = Knowledge::load_at(program, Some(&binary), path.clone()).unwrap();
-    let fields = kirin_application::decompile::symbols::fields(&baseline, program, &knowledge);
+    let fields = kirin_core::decompile::symbols::fields(&baseline, program, &knowledge);
     let global = fields
         .iter()
         .find(|field| baseline.code[field.range.clone()].starts_with("dat_"))
@@ -554,7 +551,7 @@ fn call_and_global_edits_keep_caller_context_and_reapply_labels() {
             &binary,
             program,
             knowledge,
-            kirin_application::decompile::SymbolRename {
+            kirin_core::decompile::SymbolRename {
                 baseline: &baseline,
                 address,
                 name,
@@ -571,7 +568,7 @@ fn call_and_global_edits_keep_caller_context_and_reapply_labels() {
     let (knowledge, output) = rename(&knowledge, string, "message_text").unwrap();
     assert!(output.display.code.contains("message_text[0]"));
     assert!(
-        kirin_application::decompile::symbols::fields(&output.display, program, &knowledge)
+        kirin_core::decompile::symbols::fields(&output.display, program, &knowledge)
             .iter()
             .any(|field| field.address == string
                 && &output.display.code[field.range.clone()] == "message_text")
@@ -603,7 +600,7 @@ fn call_and_global_edits_keep_caller_context_and_reapply_labels() {
     assert_eq!(
         undone.value(
             &program.location(global),
-            kirin_application::knowledge::Property::Name
+            kirin_core::knowledge::Property::Name
         ),
         Some("output_buffer")
     );
@@ -614,7 +611,7 @@ fn call_and_global_edits_keep_caller_context_and_reapply_labels() {
 fn compiler_suffixes_resolve_in_original_output_and_remain_editable() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
         "kirin-native-identifiers-{}",
-        kirin_application::scratch::unique()
+        kirin_core::scratch::unique()
     )));
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("source.S");
@@ -650,13 +647,12 @@ fn compiler_suffixes_resolve_in_original_output_and_remain_editable() {
     let knowledge =
         Knowledge::load_at(&program, Some(&binary), fixture.0.join("project.kirin")).unwrap();
     let baseline = request.run(&binary, &program, callee).unwrap();
-    let declaration = kirin_application::decompile::labels::declaration_name(&baseline).unwrap();
+    let declaration = kirin_core::decompile::labels::declaration_name(&baseline).unwrap();
     assert_eq!(&baseline.code[declaration], "read_line.part.0");
-    let locals = kirin_application::decompile::fields::local_fields(&baseline).unwrap();
+    let locals = kirin_core::decompile::fields::local_fields(&baseline).unwrap();
     assert_eq!(locals.len(), 2);
     let caller_baseline = request.run(&binary, &program, caller).unwrap();
-    let fields =
-        kirin_application::decompile::symbols::fields(&caller_baseline, &program, &knowledge);
+    let fields = kirin_core::decompile::symbols::fields(&caller_baseline, &program, &knowledge);
     assert_eq!(fields.len(), 1);
     assert_eq!(fields[0].address, callee);
     assert_eq!(
@@ -668,7 +664,7 @@ fn compiler_suffixes_resolve_in_original_output_and_remain_editable() {
             &binary,
             &program,
             &knowledge,
-            kirin_application::decompile::SymbolRename {
+            kirin_core::decompile::SymbolRename {
                 baseline: &caller_baseline,
                 address: callee,
                 name: "module::読み込み.cold",
@@ -676,8 +672,7 @@ fn compiler_suffixes_resolve_in_original_output_and_remain_editable() {
         )
         .unwrap();
     assert_eq!(output.display.function.virtual_address, caller);
-    let fields =
-        kirin_application::decompile::symbols::fields(&output.display, &program, &knowledge);
+    let fields = kirin_core::decompile::symbols::fields(&output.display, &program, &knowledge);
     assert_eq!(
         &output.display.code[fields[0].range.clone()],
         "module::読み込み.cold"
@@ -687,7 +682,7 @@ fn compiler_suffixes_resolve_in_original_output_and_remain_editable() {
         .unwrap();
     assert_eq!(reopened.display.name, "module::読み込み.cold");
     assert_eq!(
-        kirin_application::decompile::fields::local_fields(&reopened.display)
+        kirin_core::decompile::fields::local_fields(&reopened.display)
             .unwrap()
             .len(),
         2
@@ -698,7 +693,7 @@ fn compiler_suffixes_resolve_in_original_output_and_remain_editable() {
             &binary,
             &program,
             &knowledge,
-            kirin_application::decompile::LocalRename {
+            kirin_core::decompile::LocalRename {
                 baseline: &baseline,
                 variable: &baseline.variables[field.variable],
                 selector: &field.selector,
@@ -708,7 +703,7 @@ fn compiler_suffixes_resolve_in_original_output_and_remain_editable() {
         .unwrap();
     assert_eq!(renamed_local.display.name, "module::読み込み.cold");
     assert!(
-        kirin_application::decompile::fields::local_fields(&renamed_local.display)
+        kirin_core::decompile::fields::local_fields(&renamed_local.display)
             .unwrap()
             .iter()
             .all(|field| &renamed_local.display.code[field.range.clone()] == "input.part.0::値")
@@ -719,7 +714,7 @@ fn compiler_suffixes_resolve_in_original_output_and_remain_editable() {
             &binary,
             &program,
             &knowledge,
-            kirin_application::decompile::LocalRename {
+            kirin_core::decompile::LocalRename {
                 baseline: &renamed_local.baseline,
                 variable: &baseline.variables[field.variable],
                 selector: &field.selector,
@@ -727,7 +722,7 @@ fn compiler_suffixes_resolve_in_original_output_and_remain_editable() {
             },
         )
         .unwrap();
-    let fields = kirin_application::decompile::fields::local_fields(&reedited.display).unwrap();
+    let fields = kirin_core::decompile::fields::local_fields(&reedited.display).unwrap();
     assert_eq!(fields.len(), 2);
     assert!(fields.iter().all(|local| local.selector == field.selector
         && &reedited.display.code[local.range.clone()] == "input::改訂"));

@@ -2,7 +2,7 @@
 mod inputs;
 use crate::{panel_hub, panels::program::ProgramPanel};
 use gpui_kit::*;
-use kirin_application::analysis::decode::{automatic_target, background::BackgroundAnalysis};
+use kirin_core::analysis::decode::{automatic_target, background::BackgroundAnalysis};
 use std::{
     path::PathBuf,
     time::{Duration, Instant},
@@ -306,7 +306,7 @@ fn start(image: String, source: PathBuf, cx: &mut App) {
                         let saved = cx
                             .background_executor()
                             .spawn(async move {
-                                kirin_application::analysis::decode::background::checkpoint(
+                                kirin_core::analysis::decode::background::checkpoint(
                                     &view.program,
                                     path,
                                     notes.as_ref().clone(),
@@ -367,7 +367,7 @@ fn rebuild(image: String, source: PathBuf, cx: &mut App) {
     };
     let path = source.clone();
     let work = cx.background_executor().spawn(async move {
-        kirin_application::analysis::open::OpenRequest::default()
+        kirin_core::analysis::open::OpenRequest::default()
             .reanalyze(&program, &path)
             .and_then(|opened| opened.prepare())
     });
@@ -416,7 +416,7 @@ fn rebuild(image: String, source: PathBuf, cx: &mut App) {
 pub fn replace_baseline(
     hub: &mut panel_hub::PanelHub,
     image: &str,
-    view: kirin_application::program_view::ProgramView,
+    view: kirin_core::program_view::ProgramView,
     notes: Vec<String>,
     source: PathBuf,
     _cx: &mut Context<panel_hub::PanelHub>,
@@ -463,7 +463,7 @@ pub fn cancel_unused(image: &str, cx: &mut App) {
             .spawn(async move {
                 drop(classification);
                 if let (Some((view, notes)), Some(source)) = (&expanded, source) {
-                    let _ = kirin_application::analysis::decode::background::checkpoint(
+                    let _ = kirin_core::analysis::decode::background::checkpoint(
                         &view.program,
                         source,
                         notes.as_ref().clone(),
@@ -495,7 +495,7 @@ pub fn shutdown(cx: &mut App) -> Task<()> {
     });
     cx.background_executor().spawn(async move {
         for (program, source, notes) in snapshots {
-            if let Err(error) = kirin_application::analysis::decode::background::checkpoint(
+            if let Err(error) = kirin_core::analysis::decode::background::checkpoint(
                 &program,
                 source,
                 notes.as_ref().clone(),

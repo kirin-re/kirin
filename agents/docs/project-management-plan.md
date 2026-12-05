@@ -92,7 +92,7 @@ projects of one binary must be open at once).
 1. `kirin-project`: schema 2 with `sources`; create with sources, add and
    read sources, atomic save-to; tests for dedup, atomic save and schema 1
    refusal.
-2. `kirin-application::project`: working copies, create from import, open
+2. `kirin-core::project`: working copies, create from import, open
    from file, save, modified state, source materialization, recovery index.
    `Knowledge` is given its working path; `Knowledge::storage_path` and the
    hidden-project fallbacks in `open.rs` go away. Raw-import settings move

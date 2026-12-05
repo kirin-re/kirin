@@ -7,7 +7,7 @@ description = "Kirin native reverse-engineering workbench"
 [dependencies]
 log = "0.4"
 kirin-model.workspace = true
-kirin-application.workspace = true
+kirin-core.workspace = true
 dirs.workspace = true
 gpui-kit.workspace = true
 # The editor reexports Rope; its constant-time snapshot comparison is here.

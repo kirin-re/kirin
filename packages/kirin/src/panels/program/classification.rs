@@ -1,7 +1,7 @@
 //! UI wiring for publishing code/data classification changes.
 use crate::{panel_hub, panels::program::ProgramPanel, project::knowledge};
 use gpui_kit::*;
-use kirin_application::classification::{ClassificationRequest, Prepared};
+use kirin_core::classification::{ClassificationRequest, Prepared};
 use std::sync::Arc;
 
 #[derive(Default)]
@@ -34,7 +34,7 @@ impl State {
 impl ProgramPanel {
     fn publish_classification(
         &mut self,
-        mut view: kirin_application::program_view::ProgramView,
+        mut view: kirin_core::program_view::ProgramView,
         notes: Vec<String>,
         cx: &mut Context<Self>,
     ) {
@@ -128,7 +128,7 @@ impl ProgramPanel {
             }
         }
         let request = ClassificationRequest::default();
-        let request_id = kirin_application::identity::allocate();
+        let request_id = kirin_core::identity::allocate();
         let revision = hub.update(cx, |hub, cx| {
             let state = hub.classifications.entry(image.clone()).or_default();
             state.running = true;
@@ -229,8 +229,8 @@ mod tests {
     #[test]
     fn reopening_at_the_same_revisions_does_not_own_the_previous_request() {
         let key = (7, 12);
-        let old_id = kirin_application::identity::allocate();
-        let new_id = kirin_application::identity::allocate();
+        let old_id = kirin_core::identity::allocate();
+        let new_id = kirin_core::identity::allocate();
         let mut state = State::default();
         state.pending = Some((new_id, key, Default::default()));
         assert!(!state.owns_request(old_id));
@@ -245,11 +245,11 @@ mod tests {
         let path = std::env::temp_dir().join(format!(
             "kirin-classification-cancel-{}-{}.kirin",
             std::process::id(),
-            kirin_application::identity::allocate()
+            kirin_core::identity::allocate()
         ));
         let document =
-            kirin_application::knowledge::Knowledge::load_at(&program, None, path.clone()).unwrap();
-        let request = kirin_application::classification::ClassificationRequest::default();
+            kirin_core::knowledge::Knowledge::load_at(&program, None, path.clone()).unwrap();
+        let request = kirin_core::classification::ClassificationRequest::default();
         let mut state = State::default();
         state.pending = Some((1, (0, 0), request.clone()));
         drop(state);

@@ -83,7 +83,7 @@ impl DecompilerPanel {
             .fields
             .iter()
             .find(|field| field.range.contains(&offset))?;
-        kirin_application::decompile::fields::original_local(
+        kirin_core::decompile::fields::original_local(
             self.baseline.as_ref()?,
             self.result.as_ref()?,
             field,
@@ -170,7 +170,7 @@ impl DecompilerPanel {
                     &source,
                     &program,
                     &knowledge,
-                    kirin_application::decompile::UnionFieldEdit {
+                    kirin_core::decompile::UnionFieldEdit {
                         baseline: &baseline,
                         edge: &edge,
                         field,
@@ -338,7 +338,7 @@ impl DecompilerPanel {
                     &source,
                     &program,
                     &knowledge,
-                    kirin_application::decompile::ConstantDisplayEdit {
+                    kirin_core::decompile::ConstantDisplayEdit {
                         baseline: &baseline,
                         constant,
                         display,
@@ -401,7 +401,7 @@ impl DecompilerPanel {
                     &source,
                     &program,
                     &knowledge,
-                    kirin_application::decompile::LocalSplit {
+                    kirin_core::decompile::LocalSplit {
                         baseline: &baseline,
                         split,
                         at,
@@ -478,7 +478,7 @@ impl DecompilerPanel {
             }
             None => {
                 let name = result.name.clone();
-                let current = kirin_application::decompile::signature(&result.code);
+                let current = kirin_core::decompile::signature(&result.code);
                 crate::forms::signature::edit_signature(
                     context, function, name, current, window, cx,
                 );
@@ -491,8 +491,8 @@ impl DecompilerPanel {
         &self,
         offset: usize,
         cx: &App,
-    ) -> Option<kirin_application::decompile::references::Reference> {
-        use kirin_application::decompile::{lookup, references};
+    ) -> Option<kirin_core::decompile::references::Reference> {
+        use kirin_core::decompile::{lookup, references};
         if self.edit_state.is_some()
             || self.saving
             || !self.is_current()
@@ -525,7 +525,7 @@ impl DecompilerPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        use kirin_application::decompile::references::Target;
+        use kirin_core::decompile::references::Target;
         if action.generation != self.generation {
             return;
         }
@@ -606,14 +606,14 @@ impl DecompilerPanel {
             .find(|field| field.range.contains(&offset))
             .map(|field| field.range.clone())
             .or_else(|| {
-                kirin_application::decompile::labels::declaration_name(result)
+                kirin_core::decompile::labels::declaration_name(result)
                     .ok()
                     .filter(|range| range.contains(&offset))
             })
             .or_else(|| {
                 let context = self.state.retained.as_ref()?;
                 let knowledge = crate::project::knowledge::snapshot(&context.program.image, cx)?;
-                kirin_application::decompile::symbols::fields(result, &context.program, &knowledge)
+                kirin_core::decompile::symbols::fields(result, &context.program, &knowledge)
                     .into_iter()
                     .find(|field| field.range.contains(&offset))
                     .map(|field| field.range)
@@ -621,7 +621,7 @@ impl DecompilerPanel {
             .or_else(|| {
                 let context = self.state.retained.as_ref()?;
                 let knowledge = crate::project::knowledge::snapshot(&context.program.image, cx)?;
-                kirin_application::decompile::members::members(
+                kirin_core::decompile::members::members(
                     result,
                     &knowledge.types(&context.program),
                     context.program.layout,
@@ -764,11 +764,8 @@ impl DecompilerPanel {
             })
         };
         let mut menu = match (self.link_at(offset, cx).map(|link| link.target), context) {
-            (
-                Some(kirin_application::decompile::references::Target::Address(address)),
-                Some(context),
-            ) => {
-                let name = kirin_application::symbols::destination(
+            (Some(kirin_core::decompile::references::Target::Address(address)), Some(context)) => {
+                let name = kirin_core::symbols::destination(
                     &context.program,
                     knowledge.as_deref(),
                     address,
@@ -777,7 +774,7 @@ impl DecompilerPanel {
                     .menu(format!("Show references to {name}…"), follow(true))
                     .separator()
             }
-            (Some(kirin_application::decompile::references::Target::Declaration(_)), _) => {
+            (Some(kirin_core::decompile::references::Target::Declaration(_)), _) => {
                 menu.menu("Go to declaration", follow(false)).separator()
             }
             _ => menu,
@@ -794,11 +791,7 @@ impl DecompilerPanel {
         });
         if self.can_edit_signature() {
             let callee_name = callee.zip(context).map(|(callee, context)| {
-                kirin_application::symbols::destination(
-                    &context.program,
-                    knowledge.as_deref(),
-                    callee,
-                )
+                kirin_core::symbols::destination(&context.program, knowledge.as_deref(), callee)
             });
             menu = menu.menu(
                 match &callee_name {

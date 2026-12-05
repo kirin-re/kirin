@@ -1,7 +1,7 @@
 //! Regression coverage for engine alias collisions and variable identity after naming.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::{Cancellation, Kuna};
-use kirin_application::{
+use kirin_core::{
     decompile::{DecompileRequest, LocalRename, fields},
     knowledge::Knowledge,
 };
@@ -20,7 +20,7 @@ impl Drop for Fixture {
 fn argument_collisions_are_rejected_and_legacy_duplicates_can_be_repaired() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
         "kirin-local-renames-{}",
-        kirin_application::scratch::unique()
+        kirin_core::scratch::unique()
     )));
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("fixture.c");

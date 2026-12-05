@@ -41,7 +41,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use kirin_application::analysis::open::{OpenRequest, PreparedProgram};
+use kirin_core::analysis::open::{OpenRequest, PreparedProgram};
 use std::{path::PathBuf, rc::Rc};
 
 /// A workspace problem shown as a strip until resolved or dismissed. One banner
@@ -66,7 +66,7 @@ pub(crate) struct Workspace {
     palette: Option<commands::Palette>,
     /// Commands run from the palette this session, most recent first.
     recent_commands: Vec<String>,
-    registry: kirin_application::commands::Registry,
+    registry: kirin_core::commands::Registry,
     dock: Entity<DockArea>,
     welcome: Entity<welcome::WelcomePanel>,
     showing_welcome: bool,
@@ -142,7 +142,7 @@ impl Workspace {
             focus: cx.focus_handle(),
             palette: None,
             recent_commands: Vec::new(),
-            registry: kirin_application::commands::builtins(),
+            registry: kirin_core::commands::builtins(),
             dock,
             welcome,
             showing_welcome: false,
@@ -362,21 +362,18 @@ impl Workspace {
             /// No header to load from: ask how to interpret the bytes.
             Raw,
             /// A static library: ask which members to import.
-            Archive(Vec<kirin_application::analysis::open::Member>),
+            Archive(Vec<kirin_core::analysis::open::Member>),
         }
         let work = cx.background_executor().spawn(async move {
             match raw {
                 Some(mut raw) => {
-                    raw.source_identity =
-                        kirin_application::analysis::open::source_identity(&path)?;
+                    raw.source_identity = kirin_core::analysis::open::source_identity(&path)?;
                     // Analysis follows once the view is open, as below.
                     let prepared = request.run_raw(&path, &raw, None)?.prepare()?;
                     Ok(Imported::Program(Box::new(prepared)))
                 }
-                None if kirin_application::analysis::open::needs_raw_import(&path)? => {
-                    Ok(Imported::Raw)
-                }
-                None if kirin_application::analysis::open::is_archive(&path) => {
+                None if kirin_core::analysis::open::needs_raw_import(&path)? => Ok(Imported::Raw),
+                None if kirin_core::analysis::open::is_archive(&path) => {
                     Ok(Imported::Archive(request.members(&path)?))
                 }
                 // Analysis follows once the view is open (`project::analysis`).
@@ -459,7 +456,7 @@ impl Workspace {
         let context = cx.new(|cx| CompanionPanel::new(Companion::Context, window, cx));
         let decompiler = cx.new(|cx| {
             decompiler::DecompilerPanel::new(
-                kirin_application::navigation::Binding::FollowActive,
+                kirin_core::navigation::Binding::FollowActive,
                 window,
                 cx,
             )

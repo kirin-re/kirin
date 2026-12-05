@@ -149,7 +149,7 @@ mod tests {
 #[cfg(test)]
 mod navigation_tests {
     use super::*;
-    use kirin_application::inventory::Row;
+    use kirin_core::inventory::Row;
     use std::collections::BTreeSet;
 
     #[test]

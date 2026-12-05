@@ -63,8 +63,8 @@ Live engine tests are intentionally ignored by default:
 
 ```sh
 KIRIN_KUNA="$PWD/runtime/kuna/kuna" cargo test -p kirin-analysis --test live -- --ignored
-KIRIN_KUNA="$PWD/runtime/kuna/kuna" cargo test -p kirin-application --test raw_import -- --ignored
-KIRIN_KUNA="$PWD/runtime/kuna/kuna" cargo test -p kirin-application --test user_types -- --ignored
+KIRIN_KUNA="$PWD/runtime/kuna/kuna" cargo test -p kirin-core --test raw_import -- --ignored
+KIRIN_KUNA="$PWD/runtime/kuna/kuna" cargo test -p kirin-core --test user_types -- --ignored
 ```
 
 Inspect other integration tests for their fixture/tool requirements. Do not claim
@@ -115,7 +115,7 @@ network probes explicit timeouts and clean up only processes you started.
   moving an item between groups does not change their paths.
 - **kirin-project**: SQLite persistence, assertions, revisions, undo/redo, durable
   extension data. Keep user knowledge separate from replaceable derived analysis.
-- **kirin-application**: headless workflows, commands, knowledge composition,
+- **kirin-core**: headless workflows, commands, knowledge composition,
   selection/navigation behavior, caching, background scheduling, projections.
   Its modules are grouped by subject:
   - At the top level: what the application itself keeps (`commands`,
@@ -142,8 +142,8 @@ network probes explicit timeouts and clean up only processes you started.
     engine, `selection` the addresses text stands for and `draft/` the
     text being typed; its other modules read or rewrite the output.
 
-  Paths follow the folders (`kirin_application::analysis::open`,
-  `kirin_application::program_view::linear`). A module split across
+  Paths follow the folders (`kirin_core::analysis::open`,
+  `kirin_core::program_view::linear`). A module split across
   files keeps its API at the module (`project::recover`,
   `decompile::engine_types`).
 - **kirin** (the desktop application): GPUI entities, windows, focus, rendering and interaction.
@@ -168,7 +168,7 @@ network probes explicit timeouts and clean up only processes you started.
 
   A module's folder says what kind of thing it is, so names carry no `_ui`,
   `_panel` or `_form` suffix. Several share a name with the
-  `kirin_application` module they present (`project::knowledge`,
+  `kirin_core` module they present (`project::knowledge`,
   `windows::types`, `panels::program::decode`): where both are in scope,
   write the desktop one by its `crate::` path. Below, such a module is
   named with its group (`project::analysis::start`); the rest by file name
@@ -207,7 +207,7 @@ project (see one project per window below); Open project
 (`kirin.open-project`, Ctrl+O) opens a file; Save / Save As / Close project and
 Quit act on it, asking Save / Don't save / Cancel when it changed. Each open
 project edits a private working copy under `$XDG_STATE_HOME/kirin/working`
-(`kirin_application::project`), so edits and undo history are durable at once
+(`kirin_core::project`), so edits and undo history are durable at once
 while the project file changes only on Save (`Store::save_to`, atomic `VACUUM
 INTO`). The file embeds every backing file in the `sources` table
 (content-addressed, deduplicated; a project may hold several). The engine
@@ -238,7 +238,7 @@ and `project/recovery.rs` offers Recover (`project::recover`: opened as its
 project, changes still unsaved; untitled stays untitled) or Discard (two
 clicks). Copies left as they are are offered again.
 
-Diagnostics (`kirin_application::diagnostics`, initialised first in `main`):
+Diagnostics (`kirin_core::diagnostics`, initialised first in `main`):
 a `flexi_logger` logger writing `$XDG_STATE_HOME/kirin/logs/kirin.log`
 (Kirin's targets at info, GPUI and others at warn; rotated past 4 MiB, the
 previous file kept as `kirin_<time>…log`; echoed to stderr when it is a
@@ -650,7 +650,7 @@ data analysis. Mach-O objects are refused: Kuna 1.1007 loads them at their
 own section addresses but applies no relocations (every call and data
 reference points at the next instruction) and reports no `object_location`. GNU, BSD (long names) and COFF archives list through Kuna.
 Live tests: `kirin-analysis --test live` (archive layout) and
-`kirin-application --test archive` (one project, save, reopen without cache
+`kirin-core --test archive` (one project, save, reopen without cache
 or library; thin archives; COFF object and `.lib`).
 
 ## Import, then analysis
@@ -732,13 +732,13 @@ matches again once its queue drains with unmatched placeholders
 are named that way. On 32-bit ARM each instruction set gets its own request.
 Missing or unusable files become notes. File → Export →
 FLIRT signatures… and Function ID database… (`workspace/signature_export.rs`,
-`kirin_application::analysis::signatures`, `kirin_analysis::signatures::export`)
+`kirin_core::analysis::signatures`, `kirin_analysis::signatures::export`)
 write the active program's functions to a file: those whose name is their
 own (`Function::name_source`: symbol, debug info or signature match, not
 `Generated`, so a symbol spelled `sub_401000` counts) and those the user
 named, in any spelling (the files hold names only), never import stubs, by default in the signatures folder; a FLIRT file's
 library is its file name. Not yet: Rust signature-bank manifests. Test:
-`kirin-application --test analysis_options` (ignored; needs cc, c++ and
+`kirin-core --test analysis_options` (ignored; needs cc, c++ and
 Kuna).
 
 ## Raw import: implemented at this handoff
@@ -921,7 +921,7 @@ across architectures; ARM specifics live in `kirin-analysis/src/decode/isa.rs`.
 - Delay-slot ISAs (MIPS, SPARC, PA-RISC, SuperH): Kuna bundles branch and slot
   into one instruction; `unbundle` splits them using `disassemble --as code`,
   the branch falling through and the slot carrying the bundle's flow.
-- Background (`kirin-application/src/analysis/decode/background.rs`) adds functions at direct-call targets,
+- Background (`kirin-core/src/analysis/decode/background.rs`) adds functions at direct-call targets,
   splitting engine-named or raw extents (`call_targets`), and asks discovery
   about code pointers in data (`pointer_seeds`, `discover_functions`).
 - ARM raw images record each function's mode in `Function::isa`: `blx imm`
@@ -1090,7 +1090,7 @@ per-batch whole-program work (clone, listing rows, minimap), during which
 no engine runs.
 
 Relevant files: `kirin-model/src/raw_image.rs`,
-`kirin-analysis/src/load/raw_image.rs`, `kirin-application/src/analysis/open.rs`, `knowledge/mod.rs`, `recent.rs`, and
+`kirin-analysis/src/load/raw_image.rs`, `kirin-core/src/analysis/open.rs`, `knowledge/mod.rs`, `recent.rs`, and
 `kirin/src/workspace/raw_import.rs` (all under `packages/`). Tests cover nine processor
 presets, rebasing identity isolation, source changes, background decoding,
 undecodable input, SQLite cache-loss recovery, and preserved memory edits.
@@ -1105,7 +1105,7 @@ ARM and Thumb stay distinguishable.
   byte cells, so commands act on the cursor byte. Keys follow IDA/Binja (N ; D A *
   Y P C U; C on unclassified bytes seeds analysis there, see raw import), Alt+P to edit a function, Ctrl+U for the next unclassified byte, Escape
   to clear the selection or go back).
-- Command shortcuts have one table, `kirin_application::keybindings::DEFAULTS`
+- Command shortcuts have one table, `kirin_core::keybindings::DEFAULTS`
   (command, key in GPUI syntax, scope). User overrides live in
   `keybindings.json` beside `preferences.json`; `kirin/src/keybindings.rs`
   rebuilds only command bindings in GPUI's keymap, and menus, the palette, the
@@ -1204,7 +1204,7 @@ ARM and Thumb stay distinguishable.
   suggestions match by layout and are applied only through Adopt.
 - Types from debug info: the Types window's Import C page has From debug
   info…, which writes the program's DWARF (its file, or its archive member;
-  not raw images) as C (`kirin_application::types::dwarf`, gimli with
+  not raw images) as C (`kirin_core::types::dwarf`, gimli with
   object relocations so `.o` files read right) into the import editor, so
   the usual preview, replace-by-name and single undo step apply. Layouts are
   stated (`/* 0x10 */` offsets, `// 0x48 bytes` sizes), not recomputed.
@@ -1213,7 +1213,7 @@ ARM and Thumb stay distinguishable.
   members; names the parser already knows (`uint32_t`) are not redefined and
   reserved names (`__x`, `_X`) appear only when used. Compressed
   sections (zlib, zstd) are read (`object`'s `compression` feature). Test:
-  `kirin-application --test debug_types` (ignored; needs cc).
+  `kirin-core --test debug_types` (ignored; needs cc).
 - Separate debug files (`types::separate`): an ELF without DWARF is read
   from its debug file, found as GDB finds it (`/usr/lib/debug/.build-id/
   xx/yyyy.debug`, then the `.gnu_debuglink` name beside the program, in its
@@ -1229,7 +1229,7 @@ ARM and Thumb stay distinguishable.
   Choose…, `separate::choose`); a build ID alone is looked up quietly.
   The engine does not read these files (its own C++/Rust DWARF reading
   sees only the program). Not yet: debuginfod. Test:
-  `kirin-application --test split_debug` (ignored; needs gcc, objcopy,
+  `kirin-core --test split_debug` (ignored; needs gcc, objcopy,
   dwz).
 - The same reader runs automatically when a program is analysed
   (`types::debug::layer`, in `open::finish`) into `Program::debug`
@@ -1308,7 +1308,7 @@ ARM and Thumb stay distinguishable.
     first (`references::resolve`), so a debug-info global is renamable
     wherever the code reads inside it; a saved label names it in the `data`
     directive.
-  - Parity harness: `kirin-application --test debug_parity` (ignored; needs
+  - Parity harness: `kirin-core --test debug_parity` (ignored; needs
     gcc, clang and rust-lld from the Rust sysroot, and for the second test
     g++ and rustc). It builds `tests/fixtures/debug_parity*.c` eight ways
     (gcc x86-64 O0/O2, i386, a `.o`; clang Thumb, AArch64, MIPS BE, RV64;
@@ -1422,7 +1422,7 @@ ARM and Thumb stay distinguishable.
   a function's or external's analysis name replaces the engine's `sub_…`
   placeholder (callees found by the token map's `callee`), and the
   declaration takes its function's name when no label is saved.
-  `kirin_application::linkage::resolve` shows each import at the function the
+  `kirin_core::linkage::resolve` shows each import at the function the
   engine names after it (PLT entry, PE jump thunk), else at its slot; an
   import with neither is not listed. `linkage::at` says what one address is
   (stub, slot or export): listing function headings and hover titles add
@@ -1556,7 +1556,7 @@ ARM and Thumb stay distinguishable.
   character while at least half the run is ASCII.
 - Strings are listed in a nonmodal window per program view
   (`windows/strings.rs`, `kirin.strings`, Shift+F12), built from the composed
-  program's string data items (`kirin_application::strings`), so user
+  program's string data items (`kirin_core::strings`), so user
   classifications appear and the table rebuilds when analysis or knowledge
   change, keeping sort, filter and the selected string. Selecting a row
   navigates. Strings are not an Inventory group, at the user's request.

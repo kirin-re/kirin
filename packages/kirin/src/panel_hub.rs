@@ -1,7 +1,7 @@
 //! Maps headless panel bindings to live GPUI panel handles.
 use crate::panels::program::ProgramPanel;
 use gpui_kit::*;
-use kirin_application::{
+use kirin_core::{
     context::ProgramContext,
     navigation::{PanelId, Sources},
 };
@@ -17,7 +17,7 @@ pub struct PanelHub {
     pub expanded: BTreeMap<
         String,
         (
-            kirin_application::program_view::ProgramView,
+            kirin_core::program_view::ProgramView,
             std::sync::Arc<Vec<String>>,
         ),
     >,

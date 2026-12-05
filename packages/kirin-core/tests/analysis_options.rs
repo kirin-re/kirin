@@ -4,7 +4,7 @@
 //! reopened project restores the analysis or asks for it again. A raw
 //! image names the library functions background decoding finds.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use kirin_application::{
+use kirin_core::{
     analysis::{
         open::{self, OpenRequest},
         signatures,
@@ -200,7 +200,7 @@ fn programs_load_then_analyze_with_their_options() {
     let created: std::collections::BTreeSet<u64> = [helper].into();
     assert!(!open::identification_owed(&unfound, &Default::default()));
     assert!(open::identification_owed(&unfound, &created));
-    let analysis = kirin_application::analysis::decode::background::BackgroundAnalysis::default();
+    let analysis = kirin_core::analysis::decode::background::BackgroundAnalysis::default();
     analysis.reconcile_unmatched(true);
     let mut program = std::sync::Arc::new(unfound);
     let started = std::time::Instant::now();
@@ -215,7 +215,7 @@ fn programs_load_then_analyze_with_their_options() {
     assert_eq!(program.library_functions[&helper].name, "helper_sum");
     assert!(!open::identification_owed(&program, &created));
     let mut composed = (*program).clone();
-    kirin_application::knowledge::apply_function_edits(
+    kirin_core::knowledge::apply_function_edits(
         &mut composed,
         &[(helper, Default::default())].into(),
     );
@@ -309,7 +309,7 @@ fn programs_load_then_analyze_with_their_options() {
     let imported = request.run_raw(&input, &raw, Some(&signed)).unwrap();
     assert_eq!(imported.program.analysis.as_ref(), Some(&signed));
     assert!(imported.program.library_functions.is_empty());
-    let analysis = kirin_application::analysis::decode::background::BackgroundAnalysis::default();
+    let analysis = kirin_core::analysis::decode::background::BackgroundAnalysis::default();
     let mut program = std::sync::Arc::new(imported.program);
     let started = std::time::Instant::now();
     while !analysis.idle() {

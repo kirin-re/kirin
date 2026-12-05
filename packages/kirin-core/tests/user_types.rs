@@ -1,7 +1,7 @@
 //! End-to-end: a user type applied to a global reaches the decompiler.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::{Cancellation, Kuna};
-use kirin_application::{
+use kirin_core::{
     classification::ClassificationRequest,
     decompile::DecompileRequest,
     knowledge::{Knowledge, types::TypeEdit},
@@ -22,7 +22,7 @@ impl Drop for Fixture {
 fn typed_globals_decompile_with_their_field_names() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
         "kirin-user-types-{}",
-        kirin_application::scratch::unique()
+        kirin_core::scratch::unique()
     )));
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("config.c");
@@ -132,7 +132,7 @@ fn typed_globals_decompile_with_their_field_names() {
 fn local_types_and_signatures_name_fields() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
         "kirin-signatures-{}",
-        kirin_application::scratch::unique()
+        kirin_core::scratch::unique()
     )));
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("walk.c");
@@ -264,10 +264,9 @@ fn local_types_and_signatures_name_fields() {
 #[test]
 #[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
 fn recovered_records_adopt_and_rename_fields() {
-    let fixture = Fixture(std::env::temp_dir().join(format!(
-        "kirin-adopt-{}",
-        kirin_application::scratch::unique()
-    )));
+    let fixture = Fixture(
+        std::env::temp_dir().join(format!("kirin-adopt-{}", kirin_core::scratch::unique())),
+    );
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("rec.c");
     // Straight-line reads: the engine declines a pointer that reaches a phi.
@@ -408,10 +407,9 @@ fn installed_binary_records_share_adopted_names() {
     let binary = PathBuf::from(
         std::env::var("KIRIN_INSTALLED_BINARY").unwrap_or_else(|_| "/usr/bin/ls".into()),
     );
-    let fixture = Fixture(std::env::temp_dir().join(format!(
-        "kirin-installed-{}",
-        kirin_application::scratch::unique()
-    )));
+    let fixture = Fixture(
+        std::env::temp_dir().join(format!("kirin-installed-{}", kirin_core::scratch::unique())),
+    );
     std::fs::create_dir(&fixture.0).unwrap();
     let analysis = Kuna::discover()
         .analyze(&binary, &Cancellation::default())
@@ -521,11 +519,9 @@ fn installed_binary_records_share_adopted_names() {
 #[test]
 #[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
 fn structures_from_uses_and_auto_fill() {
-    use kirin_application::types::uses;
-    let fixture = Fixture(std::env::temp_dir().join(format!(
-        "kirin-uses-{}",
-        kirin_application::scratch::unique()
-    )));
+    use kirin_core::types::uses;
+    let fixture =
+        Fixture(std::env::temp_dir().join(format!("kirin-uses-{}", kirin_core::scratch::unique())));
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("walk.c");
     std::fs::write(
@@ -640,10 +636,10 @@ fn structures_from_uses_and_auto_fill() {
 #[test]
 #[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
 fn prototype_drafts_save_and_undo_as_one_change() {
-    use kirin_application::decompile::{DeclarationEdit, declarations};
+    use kirin_core::decompile::{DeclarationEdit, declarations};
     let fixture = Fixture(std::env::temp_dir().join(format!(
         "kirin-declarations-{}",
-        kirin_application::scratch::unique()
+        kirin_core::scratch::unique()
     )));
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("walk.c");
@@ -729,7 +725,7 @@ fn prototype_drafts_save_and_undo_as_one_change() {
 
     // A member read in the body renames the structure's field.
     let saved = {
-        use kirin_application::decompile::{MemberRename, members};
+        use kirin_core::decompile::{MemberRename, members};
         let table = saved.types(&program);
         let found = members::members(&output.display, &table, program.layout);
         let val = found
@@ -799,7 +795,7 @@ fn prototype_drafts_save_and_undo_as_one_change() {
 fn debug_info_types_are_edited_where_the_debug_info_uses_them() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
         "kirin-debug-layer-{}",
-        kirin_application::scratch::unique()
+        kirin_core::scratch::unique()
     )));
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("list.c");
@@ -829,9 +825,8 @@ fn debug_info_types_are_edited_where_the_debug_info_uses_them() {
         .analyze(&binary, &Cancellation::default())
         .unwrap();
     // What opening the program does: the debug info becomes a type layer.
-    analysis.program.debug = std::sync::Arc::new(
-        kirin_application::types::debug::layer(&analysis.program, &binary).unwrap(),
-    );
+    analysis.program.debug =
+        std::sync::Arc::new(kirin_core::types::debug::layer(&analysis.program, &binary).unwrap());
     let baseline = &analysis.program;
     let sum = baseline
         .functions
@@ -858,8 +853,7 @@ fn debug_info_types_are_edited_where_the_debug_info_uses_them() {
     let code = &before.display.code;
     assert!(code.contains("->val") && code.contains("->next"), "{code}");
     // The engine's token map names the debug type's fields.
-    let members =
-        kirin_application::decompile::members::members(&before.display, &table, baseline.layout);
+    let members = kirin_core::decompile::members::members(&before.display, &table, baseline.layout);
     assert!(
         members
             .iter()
@@ -916,8 +910,7 @@ fn debug_info_types_are_edited_where_the_debug_info_uses_them() {
         after.display.warnings
     );
     let table = renamed.types(baseline);
-    let members =
-        kirin_application::decompile::members::members(&after.display, &table, baseline.layout);
+    let members = kirin_core::decompile::members::members(&after.display, &table, baseline.layout);
     assert!(
         members
             .iter()
@@ -931,7 +924,7 @@ fn debug_info_types_are_edited_where_the_debug_info_uses_them() {
 fn debug_info_bit_fields_resolve_without_an_engine_owner() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
         "kirin-debug-bits-{}",
-        kirin_application::scratch::unique()
+        kirin_core::scratch::unique()
     )));
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("bits.c");
@@ -956,9 +949,8 @@ fn debug_info_bit_fields_resolve_without_an_engine_owner() {
     let mut analysis = Kuna::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap();
-    analysis.program.debug = std::sync::Arc::new(
-        kirin_application::types::debug::layer(&analysis.program, &binary).unwrap(),
-    );
+    analysis.program.debug =
+        std::sync::Arc::new(kirin_core::types::debug::layer(&analysis.program, &binary).unwrap());
     let baseline = &analysis.program;
     let probe = baseline
         .functions
@@ -977,7 +969,7 @@ fn debug_info_bit_fields_resolve_without_an_engine_owner() {
     let code = &output.display.code;
     let table = knowledge.types(baseline);
     let found: Vec<_> =
-        kirin_application::decompile::members::members(&output.display, &table, baseline.layout)
+        kirin_core::decompile::members::members(&output.display, &table, baseline.layout)
             .into_iter()
             .map(|m| (code[m.range].to_owned(), m.index))
             .collect();
@@ -995,7 +987,7 @@ fn debug_info_bit_fields_resolve_without_an_engine_owner() {
 fn unnamed_records_of_one_shape_keep_their_own_fields() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
         "kirin-debug-anon-{}",
-        kirin_application::scratch::unique()
+        kirin_core::scratch::unique()
     )));
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("regs.c");
@@ -1022,9 +1014,8 @@ fn unnamed_records_of_one_shape_keep_their_own_fields() {
     let mut analysis = Kuna::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap();
-    analysis.program.debug = std::sync::Arc::new(
-        kirin_application::types::debug::layer(&analysis.program, &binary).unwrap(),
-    );
+    analysis.program.debug =
+        std::sync::Arc::new(kirin_core::types::debug::layer(&analysis.program, &binary).unwrap());
     let baseline = &analysis.program;
     let probe = baseline
         .functions
@@ -1060,7 +1051,7 @@ fn unnamed_records_of_one_shape_keep_their_own_fields() {
 fn debug_info_globals_are_renamed_in_the_decompiler() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
         "kirin-debug-global-{}",
-        kirin_application::scratch::unique()
+        kirin_core::scratch::unique()
     )));
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("settings.c");
@@ -1086,9 +1077,8 @@ fn debug_info_globals_are_renamed_in_the_decompiler() {
     let mut analysis = Kuna::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap();
-    analysis.program.debug = std::sync::Arc::new(
-        kirin_application::types::debug::layer(&analysis.program, &binary).unwrap(),
-    );
+    analysis.program.debug =
+        std::sync::Arc::new(kirin_core::types::debug::layer(&analysis.program, &binary).unwrap());
     let program = &analysis.program;
     let current = program
         .functions
@@ -1110,8 +1100,7 @@ fn debug_info_globals_are_renamed_in_the_decompiler() {
     let code = &before.display.code;
     assert!(code.contains("settings.mode"), "{code}");
     // Every use of the global is editable, though the code reads its fields.
-    let fields =
-        kirin_application::decompile::symbols::fields(&before.display, program, &knowledge);
+    let fields = kirin_core::decompile::symbols::fields(&before.display, program, &knowledge);
     let uses: Vec<_> = fields
         .iter()
         .filter(|f| &code[f.range.clone()] == "settings")
@@ -1125,7 +1114,7 @@ fn debug_info_globals_are_renamed_in_the_decompiler() {
             &binary,
             program,
             &knowledge,
-            kirin_application::decompile::SymbolRename {
+            kirin_core::decompile::SymbolRename {
                 baseline: &before.display,
                 address: settings,
                 name: "prefs",
@@ -1154,7 +1143,7 @@ fn debug_info_globals_are_renamed_in_the_decompiler() {
 fn callee_signatures_type_their_callers() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
         "kirin-callee-signatures-{}",
-        kirin_application::scratch::unique()
+        kirin_core::scratch::unique()
     )));
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("pair.c");

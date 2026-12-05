@@ -16,7 +16,7 @@ use gpui_kit::{
     },
     *,
 };
-use kirin_application::project;
+use kirin_core::project;
 use std::{cell::Cell, path::PathBuf, rc::Rc};
 
 /// The last view of a project was closed; the workspace of its window
@@ -316,7 +316,7 @@ impl Workspace {
         if let Some(request) = self.pending.take() {
             request.cancel();
         }
-        let request = kirin_application::analysis::open::OpenRequest::default();
+        let request = kirin_core::analysis::open::OpenRequest::default();
         self.pending = Some(request.clone());
         self.generation += 1;
         let generation = self.generation;
@@ -336,7 +336,7 @@ impl Workspace {
             Opened(
                 Box<(
                     project::Opened,
-                    Vec<(kirin_application::analysis::open::PreparedProgram, Pending)>,
+                    Vec<(kirin_core::analysis::open::PreparedProgram, Pending)>,
                 )>,
             ),
             AlreadyOpen(String),
@@ -533,7 +533,7 @@ impl Workspace {
     fn write_project(
         &mut self,
         image: String,
-        document: std::sync::Arc<kirin_application::knowledge::Knowledge>,
+        document: std::sync::Arc<kirin_core::knowledge::Knowledge>,
         file: PathBuf,
         then: impl FnOnce(&mut Self, bool, &mut Window, &mut Context<Self>) + 'static,
         window: &mut Window,

@@ -1,7 +1,7 @@
 //! Static libraries: members imported into one project, saved and reopened,
 //! with isolated project and cache directories.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use kirin_application::{
+use kirin_core::{
     analysis::open::{self, OpenRequest},
     knowledge::Property,
     project,

@@ -25,7 +25,7 @@ Kuna's pinned C, Rust and Go printers have syntax adapters and reference-spellin
 
 Functions are still primarily represented in program inventory as contiguous extents. Decompilation now retains its reported body ranges: selecting a `keyd` cold error path no longer replaces its parent pseudocode. Shared range-set selections now preserve gaps in highlighting, copying and atomic classification. Inventory/graph ownership remains separate work. Cold symbols should retain their names; specialized `.constprop` functions must not be merged merely because their names share a prefix.
 
-The Cargo boundaries separate domain models (`kirin-model`), durable storage (`kirin-project`), engine integration (`kirin-analysis`), application behavior (`kirin-application`), and GPUI rendering (`kirin`). Scheduling, query and project workflows belong in the application layer. Engine printer rules belong in the adapter. Desktop panels consume those APIs.
+The Cargo boundaries separate domain models (`kirin-model`), durable storage (`kirin-project`), engine integration (`kirin-analysis`), application behavior (`kirin-core`), and GPUI rendering (`kirin`). Scheduling, query and project workflows belong in the application layer. Engine printer rules belong in the adapter. Desktop panels consume those APIs.
 
 Project files intentionally have no legacy JSON migration, per the product decision. Layout and replaceable analysis-cache JSON remain separate from SQLite project storage.
 
@@ -57,7 +57,7 @@ See `agents/docs/types-roadmap.md` (Progress) for detail and remaining gaps.
   Types group and edited in a per-program **Types window** (`types_ui.rs`):
   layout table with gaps, layout bar, Pack, a C tab, and **Import C…** for
   pasted declarations or a header file.
-- `kirin-application::types::c` is Kirin's C declaration parser. It validates
+- `kirin-core::types::c` is Kirin's C declaration parser. It validates
   while typing, reads Kirin's printed C and headers, and parses the engine's
   synthesized records. Kuna remains the final judge when decompiling.
 - The Y form applies user types (`DataType::Typed`), and creates a structure
@@ -68,7 +68,7 @@ See `agents/docs/types-roadmap.md` (Progress) for detail and remaining gaps.
 - Engine-recovered `struct_N` records appear in the decompiler toolbar's `{} N`
   menu; **Adopt** creates the type and retypes the locals that used it.
 - Live tests: `KIRIN_KUNA="$PWD/runtime/kuna/kuna" cargo test -p
-  kirin-application --test user_types -- --ignored`.
+  kirin-core --test user_types -- --ignored`.
 
 ## Decoding speed (2026-11-30)
 
@@ -170,7 +170,7 @@ See `agents/docs/types-roadmap.md` (Progress) for detail and remaining gaps.
   title add the same phrase, and Context shows a **Library** row such as
   "rust-std-1.99 · std.sig" with the file's path as tooltip.
 - Live test: `KIRIN_KUNA="$PWD/runtime/kuna/kuna" cargo test -p
-  kirin-application --test analysis_options -- --ignored` (needs cc and c++).
+  kirin-core --test analysis_options -- --ignored` (needs cc and c++).
 - Analysis → Analyze program… on an analyzed program opens with its options
   and offers **Apply** (names from now on, no reanalysis; DWARF/PDB need
   **Reanalyze**). Closing the "Not analyzed yet" notice labels the program

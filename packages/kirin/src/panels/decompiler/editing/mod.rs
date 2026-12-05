@@ -1,6 +1,6 @@
 use super::*;
 mod caret;
-use kirin_application::{
+use kirin_core::{
     decompile::{
         CommentEdit, DeclarationEdit, LocalCommentEdit, LocalRename, MemberRename, SymbolRename,
         declarations::Region,
@@ -15,7 +15,7 @@ pub(super) struct EditState {
     pub occurrences: Vec<std::ops::Range<usize>>,
     target: EditTarget,
     baseline: DecompilerOutput,
-    context: kirin_application::context::ProgramContext,
+    context: kirin_core::context::ProgramContext,
     knowledge: Arc<Knowledge>,
     source: PathBuf,
 }
@@ -168,10 +168,9 @@ impl DecompilerPanel {
         let Some(result) = &self.result else {
             return;
         };
-        let Some(field) = kirin_application::decompile::fields::comment_field(
-            result,
-            self.editor.read(cx).cursor(),
-        ) else {
+        let Some(field) =
+            kirin_core::decompile::fields::comment_field(result, self.editor.read(cx).cursor())
+        else {
             return;
         };
         let mut text = result.code.clone();
@@ -232,10 +231,8 @@ impl DecompilerPanel {
         };
         let selected = &self.last_text_selection;
         let comment = result.comments.iter().find(|field| {
-            let range = kirin_application::decompile::fields::comment_edit_range(
-                result,
-                field.range.clone(),
-            );
+            let range =
+                kirin_core::decompile::fields::comment_edit_range(result, field.range.clone());
             range.start <= selected.start && selected.end <= range.end
         });
         let local = self
@@ -243,14 +240,14 @@ impl DecompilerPanel {
             .iter()
             .find(|field| field.range.start <= selected.start && selected.end <= field.range.end);
         let function = if comment.is_none() && local.is_none() {
-            kirin_application::decompile::labels::declaration_name(result)
+            kirin_core::decompile::labels::declaration_name(result)
                 .ok()
                 .filter(|range| range.start <= selected.start && selected.end <= range.end)
         } else {
             None
         };
         let symbol_fields = if comment.is_none() && local.is_none() && function.is_none() {
-            kirin_application::decompile::symbols::fields(result, &context.program, &knowledge)
+            kirin_core::decompile::symbols::fields(result, &context.program, &knowledge)
         } else {
             Vec::new()
         };
@@ -259,32 +256,23 @@ impl DecompilerPanel {
             .find(|field| field.range.start <= selected.start && selected.end <= field.range.end);
         // `list->next`: the member name, when a user structure declares it.
         let types = knowledge.types(&context.program);
-        let members = if comment.is_none()
-            && local.is_none()
-            && function.is_none()
-            && symbol.is_none()
-        {
-            kirin_application::decompile::members::members(result, &types, context.program.layout)
-        } else {
-            Vec::new()
-        };
+        let members =
+            if comment.is_none() && local.is_none() && function.is_none() && symbol.is_none() {
+                kirin_core::decompile::members::members(result, &types, context.program.layout)
+            } else {
+                Vec::new()
+            };
         let member = members.iter().find(|member| {
             member.range.start <= selected.start && selected.end <= member.range.end
         });
-        let new_function = kirin_application::decompile::fields::starts_function_comment(
-            result,
-            selected.clone(),
-            text,
-        );
-        let new_local = kirin_application::decompile::fields::starts_local_comment(
-            result,
-            selected.clone(),
-            text,
-        );
+        let new_function =
+            kirin_core::decompile::fields::starts_function_comment(result, selected.clone(), text);
+        let new_local =
+            kirin_core::decompile::fields::starts_local_comment(result, selected.clone(), text);
         // A declaration region takes typing anywhere in it, unless the
         // typing starts a comment.
         let regions = if comment.is_none() {
-            kirin_application::decompile::declarations::regions(result)
+            kirin_core::decompile::declarations::regions(result)
         } else {
             Vec::new()
         };
@@ -294,26 +282,19 @@ impl DecompilerPanel {
             .filter(|_| {
                 !new_function
                     && new_local.is_none()
-                    && kirin_application::decompile::fields::starts_comment(
-                        result,
-                        selected.clone(),
-                        text,
-                    )
-                    .is_none()
+                    && kirin_core::decompile::fields::starts_comment(result, selected.clone(), text)
+                        .is_none()
             });
         let new_address = if new_function || new_local.is_some() {
             Some(result.function.virtual_address)
         } else if comment.is_none() && local.is_none() {
-            kirin_application::decompile::fields::starts_comment(result, selected.clone(), text)
+            kirin_core::decompile::fields::starts_comment(result, selected.clone(), text)
         } else {
             None
         };
         let (range, kind) = if let Some(comment) = comment {
             (
-                kirin_application::decompile::fields::comment_edit_range(
-                    result,
-                    comment.range.clone(),
-                ),
+                kirin_core::decompile::fields::comment_edit_range(result, comment.range.clone()),
                 FieldKind::Comment,
             )
         } else if let Some(region) = &region {
@@ -375,9 +356,9 @@ impl DecompilerPanel {
                     if knowledge.value(
                         &context.program.location(comment.address),
                         if comment.kind == kirin_model::decompiler::CommentKind::Function {
-                            kirin_application::knowledge::Property::FunctionComment
+                            kirin_core::knowledge::Property::FunctionComment
                         } else {
-                            kirin_application::knowledge::Property::Comment
+                            kirin_core::knowledge::Property::Comment
                         },
                     ) != Some(&result.code[comment.range.clone()])
                     {
@@ -406,7 +387,7 @@ impl DecompilerPanel {
                 return false;
             };
             let Ok((variable, selector)) =
-                kirin_application::decompile::fields::original_local(&baseline, result, displayed)
+                kirin_core::decompile::fields::original_local(&baseline, result, displayed)
             else {
                 return false;
             };
@@ -432,9 +413,9 @@ impl DecompilerPanel {
                 .value(
                     &context.program.location(address),
                     if new_function {
-                        kirin_application::knowledge::Property::FunctionComment
+                        kirin_core::knowledge::Property::FunctionComment
                     } else {
-                        kirin_application::knowledge::Property::Comment
+                        kirin_core::knowledge::Property::Comment
                     },
                 )
                 .is_some()
@@ -467,7 +448,7 @@ impl DecompilerPanel {
         } else {
             let field = local.expect("local field was resolved");
             let Ok((variable, selector)) =
-                kirin_application::decompile::fields::original_local(&baseline, result, field)
+                kirin_core::decompile::fields::original_local(&baseline, result, field)
             else {
                 return false;
             };
@@ -640,7 +621,7 @@ impl DecompilerPanel {
                 ..
             }
         ) {
-            kirin_application::decompile::fields::new_comment_text(edit.draft.value()).to_owned()
+            kirin_core::decompile::fields::new_comment_text(edit.draft.value()).to_owned()
         } else if matches!(
             target,
             EditTarget::Comment {
@@ -648,7 +629,7 @@ impl DecompilerPanel {
                 ..
             }
         ) {
-            kirin_application::decompile::fields::block_comment_text(edit.draft.value()).to_owned()
+            kirin_core::decompile::fields::block_comment_text(edit.draft.value()).to_owned()
         } else {
             edit.draft.value().to_owned()
         };
@@ -783,11 +764,11 @@ impl DecompilerPanel {
                     Ok((knowledge, output, spans)) => {
                         let local_range =
                             local_identity.as_ref().and_then(|(variable, selector)| {
-                                kirin_application::decompile::fields::local_fields(&output.display)
+                                kirin_core::decompile::fields::local_fields(&output.display)
                                     .ok()?
                                     .into_iter()
                                     .filter(|field| {
-                                        kirin_application::decompile::fields::original_local(
+                                        kirin_core::decompile::fields::original_local(
                                             &output.baseline,
                                             &output.display,
                                             field,
@@ -804,7 +785,7 @@ impl DecompilerPanel {
                             });
                         let symbol_range = symbol_address.and_then(|address| {
                             let program = &this.state.retained.as_ref()?.program;
-                            kirin_application::decompile::symbols::fields(
+                            kirin_core::decompile::symbols::fields(
                                 &output.display,
                                 program,
                                 &knowledge,
@@ -816,7 +797,7 @@ impl DecompilerPanel {
                         });
                         let member_range = member_field.and_then(|(owner, index)| {
                             let program = &this.state.retained.as_ref()?.program;
-                            kirin_application::decompile::members::members(
+                            kirin_core::decompile::members::members(
                                 &output.display,
                                 &knowledge.types(program),
                                 program.layout,
@@ -828,15 +809,12 @@ impl DecompilerPanel {
                         });
                         this.annotation_revision = Some(knowledge.revision());
                         crate::project::knowledge::finish(&image, Ok(knowledge), false, cx);
-                        this.fields =
-                            kirin_application::decompile::fields::local_fields(&output.display)
-                                .unwrap_or_default();
+                        this.fields = kirin_core::decompile::fields::local_fields(&output.display)
+                            .unwrap_or_default();
                         let function_range = function_name
                             .then(|| {
-                                kirin_application::decompile::labels::declaration_name(
-                                    &output.display,
-                                )
-                                .ok()
+                                kirin_core::decompile::labels::declaration_name(&output.display)
+                                    .ok()
                             })
                             .flatten();
                         let name_range = function_range

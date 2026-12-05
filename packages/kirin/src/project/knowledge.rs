@@ -8,7 +8,7 @@ use gpui_kit::{
     },
     *,
 };
-use kirin_application::{
+use kirin_core::{
     context::ProgramContext,
     knowledge::{Knowledge, Property},
 };
@@ -165,14 +165,14 @@ pub fn ensure(program: Arc<Program>, source: Option<PathBuf>, window: u64, cx: &
         );
         let work = cx
             .background_executor()
-            .spawn(async move { kirin_application::project::create(&program, source.as_deref()) });
+            .spawn(async move { kirin_core::project::create(&program, source.as_deref()) });
         cx.spawn(async move |this, cx| {
             let result = work.await;
             let _ = this.update(cx, |hub, cx| {
                 let Some(state) = hub.knowledge.get_mut(&image) else {
                     // Closed while it was created.
                     if let Ok(document) = &result {
-                        kirin_application::project::discard(document);
+                        kirin_core::project::discard(document);
                     }
                     return;
                 };
@@ -195,7 +195,7 @@ pub fn ensure(program: Arc<Program>, source: Option<PathBuf>, window: u64, cx: &
 /// library's members just imported into one project). `programs` are its
 /// images, each with the path its source is read from.
 pub fn install(
-    programs: Vec<kirin_application::project::ProjectProgram>,
+    programs: Vec<kirin_core::project::ProjectProgram>,
     name: String,
     document: Knowledge,
     file: Option<PathBuf>,
@@ -206,7 +206,7 @@ pub fn install(
         .first()
         .map(|program| (program.image.clone(), program.source.clone()))
     else {
-        kirin_application::project::discard(&document);
+        kirin_core::project::discard(&document);
         return;
     };
     panel_hub::hub(cx).update(cx, |hub, cx| {
@@ -216,7 +216,7 @@ pub fn install(
                 .get(&program.image)
                 .and_then(|s| s.document.clone())
             {
-                kirin_application::project::discard(&old);
+                kirin_core::project::discard(&old);
             }
         }
         hub.knowledge.insert(
@@ -260,13 +260,13 @@ pub fn install(
 /// `document` now describes them. It stays unsaved until the user saves.
 pub fn add_programs(
     project: &str,
-    programs: Vec<kirin_application::project::ProjectProgram>,
+    programs: Vec<kirin_core::project::ProjectProgram>,
     document: Knowledge,
     cx: &mut App,
 ) {
     panel_hub::hub(cx).update(cx, |hub, cx| {
         let Some(state) = hub.knowledge.get_mut(project) else {
-            kirin_application::project::discard(&document);
+            kirin_core::project::discard(&document);
             return;
         };
         for program in programs {
@@ -298,7 +298,7 @@ pub fn add_programs(
 pub fn close(image: &str, cx: &mut App) {
     panel_hub::hub(cx).update(cx, |hub, cx| {
         if let Some(state) = hub.knowledge.remove(image) {
-            kirin_application::decompile::release(&state.images);
+            kirin_core::decompile::release(&state.images);
             if let Some(document) = state.document {
                 crate::project::cleanup::discard(document, cx);
             }
@@ -415,7 +415,7 @@ pub fn open_editor(context: ProgramContext, property: Property, window: &mut Win
     };
     // Inside a typed item, a name or comment belongs to the field there.
     if matches!(property, Property::Name | Property::Comment)
-        && let Some(target) = kirin_application::types::field_at(
+        && let Some(target) = kirin_core::types::field_at(
             &context.program,
             &document.types(&context.program),
             context.address(),
@@ -433,7 +433,7 @@ pub fn open_editor(context: ProgramContext, property: Property, window: &mut Win
     let value = document.value(&location, property).unwrap_or("").to_owned();
     let title = {
         let address = context.address();
-        let item = kirin_application::symbols::name(&context.program, Some(&document), address)
+        let item = kirin_core::symbols::name(&context.program, Some(&document), address)
             .map_or_else(|| format!("0x{address:x}"), str::to_owned);
         format!("Edit {}: {item}", property.label())
     };

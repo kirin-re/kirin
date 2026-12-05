@@ -1,8 +1,8 @@
 //! Command shortcuts in GPUI's keymap, rebuilt from
-//! `kirin_application::keybindings` whenever the user changes one. Only
+//! `kirin_core::keybindings` whenever the user changes one. Only
 //! command bindings are replaced; the kit's and the panels' own keys stay.
 use gpui_kit::*;
-use kirin_application::keybindings::{self as model, Keybindings, Scope};
+use kirin_core::keybindings::{self as model, Keybindings, Scope};
 use std::rc::Rc;
 
 struct State {

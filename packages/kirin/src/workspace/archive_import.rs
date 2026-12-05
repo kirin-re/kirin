@@ -7,7 +7,7 @@ use gpui_kit::component::{
     checkbox::Checkbox,
     input::{Input, InputEvent, InputState},
 };
-use kirin_application::analysis::open::Member;
+use kirin_core::analysis::open::Member;
 use std::collections::BTreeSet;
 
 impl Workspace {
@@ -113,16 +113,16 @@ impl Workspace {
                 return Err("Those members are open already".to_owned());
             };
             let mut knowledge =
-                kirin_application::project::create(&first.view.program, Some(&first.source))?;
+                kirin_core::project::create(&first.view.program, Some(&first.source))?;
             for program in rest {
-                match kirin_application::project::add_program(
+                match kirin_core::project::add_program(
                     &knowledge,
                     &program.view.program,
                     &program.source,
                 ) {
                     Ok(added) => knowledge = added,
                     Err(error) => {
-                        kirin_application::project::discard(&knowledge);
+                        kirin_core::project::discard(&knowledge);
                         return Err(error);
                     }
                 }
@@ -134,7 +134,7 @@ impl Workspace {
             let _ = this.update_in(cx, |this, window, cx| {
                 if this.generation != generation {
                     if let Ok((Some(knowledge), _)) = &result {
-                        kirin_application::project::discard(knowledge);
+                        kirin_core::project::discard(knowledge);
                     }
                     return;
                 }
@@ -158,7 +158,7 @@ impl Workspace {
                             .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
                         // A thin archive's members are files, which may
                         // share a name in different directories.
-                        let names = kirin_application::project::distinct_names(
+                        let names = kirin_core::project::distinct_names(
                             &opened
                                 .iter()
                                 .map(|p| p.source.as_path())
@@ -168,7 +168,7 @@ impl Workspace {
                             opened
                                 .iter()
                                 .zip(names)
-                                .map(|(p, name)| kirin_application::project::ProjectProgram {
+                                .map(|(p, name)| kirin_core::project::ProjectProgram {
                                     image: p.view.program.image.clone(),
                                     name: match &p.view.program.member {
                                         Some(_) => p.view.program.name.clone(),

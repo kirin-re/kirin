@@ -6,7 +6,7 @@
 //! code, or the draft being edited) and the provider reads only that.
 use gpui_kit::component::input::{CompletionProvider, Rope, RopeExt};
 use gpui_kit::*;
-use kirin_application::types::complete;
+use kirin_core::types::complete;
 use kirin_model::program::Program;
 use lsp_types::{
     CompletionContext, CompletionItem, CompletionItemKind, CompletionResponse, CompletionTextEdit,
@@ -35,7 +35,7 @@ impl Scope {
         result: &kirin_model::decompiler::DecompilerOutput,
     ) {
         self.program = program;
-        self.regions = kirin_application::decompile::declarations::regions(result)
+        self.regions = kirin_core::decompile::declarations::regions(result)
             .into_iter()
             .map(|region| region.range)
             .collect();

@@ -3,7 +3,7 @@ use gpui_kit::{
     component::{ActiveTheme, Theme},
     *,
 };
-use kirin_application::preferences::FontChoice;
+use kirin_core::preferences::FontChoice;
 use std::borrow::Cow;
 
 const SYSTEM_UI: &str = ".SystemUIFont";

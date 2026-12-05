@@ -1,5 +1,5 @@
 //! Temporary: what Kirin's analysis finds in a program, after background decoding.
-use kirin_application::analysis::{decode::background::BackgroundAnalysis, open::OpenRequest};
+use kirin_core::analysis::{decode::background::BackgroundAnalysis, open::OpenRequest};
 use kirin_model::data::DataType;
 use std::{
     path::Path,
@@ -132,7 +132,7 @@ fn main() {
         println!("demangled export {} = {:?}", e.name, e.demangled);
     }
     println!("linkage notes {:?}", p.linkage.notes);
-    let resolved = kirin_application::linkage::resolve(p);
+    let resolved = kirin_core::linkage::resolve(p);
     println!(
         "placed imports {} (at stubs {}, at slots {})",
         resolved.imports.len(),

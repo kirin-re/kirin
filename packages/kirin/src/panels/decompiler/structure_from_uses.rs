@@ -2,7 +2,7 @@
 //! local: the function is decompiled once more with the local typed
 //! `void *`, and the offsets it reads and writes become fields.
 use super::*;
-use kirin_application::types::uses;
+use kirin_core::types::uses;
 use kirin_model::types::{TypeExpr, TypeId, TypeKind};
 
 #[derive(Action, Clone, PartialEq, serde::Deserialize)]
@@ -180,10 +180,7 @@ impl DecompilerPanel {
                     document.revision(),
                     &program,
                     &format!("Auto fill {name} from {function}"),
-                    &[kirin_application::knowledge::types::TypeEdit::Set(
-                        id,
-                        def.clone(),
-                    )],
+                    &[kirin_core::knowledge::types::TypeEdit::Set(id, def.clone())],
                 )?,
                 None => (*document).clone(),
             };

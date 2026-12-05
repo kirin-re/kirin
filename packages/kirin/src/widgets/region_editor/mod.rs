@@ -13,7 +13,7 @@ use gpui_kit::{
     },
     *,
 };
-use kirin_application::memory::{
+use kirin_core::memory::{
     layout::{Backing, Block, Layout},
     overview::Overview,
 };

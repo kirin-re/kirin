@@ -232,7 +232,7 @@ Implemented 2026-11-27. Checked in fakeland against `target/debug/kirin` (with
 **Phase 1.** Unclassified rows are aligned to 16 bytes (`Span::row`). Each byte cell
 is a hit target, with a byte cursor and byte-granular Shift/drag selection that snaps
 outward over items. Left/Right, Home/End, Ctrl+Home/End, PageUp/PageDown and Shift
-variants come from `kirin_application::program_view::cursor`. Commands act on the cursor byte.
+variants come from `kirin_core::program_view::cursor`. Commands act on the cursor byte.
 Holding a drag at the listing's top or bottom edge auto-scrolls: within 24 px of an
 edge, byte cells stop extending under the pointer and the scroll tick extends instead.
 
@@ -262,7 +262,7 @@ function.
   carry a muted label after the row. Clicking a token highlights the same token in
   view.
 - **Sticky heading.** The function heading is drawn by the list itself
-  (`kirin_application::program_view::sticky`), so it pins like CSS `position: sticky` and the next
+  (`kirin_core::program_view::sticky`), so it pins like CSS `position: sticky` and the next
   heading pushes it out. Navigation and keyboard movement keep their target below it
   (`reveal_top`).
 - **Region headings.** Each memory region starts with a heading row: name,
@@ -291,7 +291,7 @@ function.
 - **Hover previews.** Resting on an operand link (450 ms), in Linear or Graph,
   shows the target's first lines within its function or data item. Resting on an Xrefs count lists the first
   eight sources as `function+offset · kind`. The text comes from
-  `kirin_application::program_view::preview`, and `program_panel/hover.rs` draws the card.
+  `kirin_core::program_view::preview`, and `program_panel/hover.rs` draws the card.
 - **Zoom.** Ctrl+0 resets to 100%, in Linear and Graph.
 - **Key repeat.** Pressing Shift while an arrow key repeats starts extending the
   selection, and releasing it stops. A held key repeats its original keystroke,

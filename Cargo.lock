@@ -3776,7 +3776,7 @@ dependencies = [
  "anyhow",
  "dirs 6.0.0",
  "gpui-kit",
- "kirin-application",
+ "kirin-core",
  "kirin-model",
  "log",
  "lsp-types",
@@ -3805,7 +3805,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "kirin-application"
+name = "kirin-core"
 version = "0.1.0"
 dependencies = [
  "chrono",

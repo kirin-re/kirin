@@ -12,8 +12,8 @@ use gpui_kit::{
     },
     *,
 };
-use kirin_application::types::complete::Vocabulary;
-use kirin_application::{
+use kirin_core::types::complete::Vocabulary;
+use kirin_core::{
     context::ProgramContext,
     knowledge::{Classification, Knowledge},
 };
@@ -33,10 +33,10 @@ pub fn target_ranges(
     let address = context.address();
     match kind {
         Some(Classification::Data(data)) => {
-            kirin_application::classification::item_range(&context.program, address, data)
+            kirin_core::classification::item_range(&context.program, address, data)
                 .map(|range| vec![range])
         }
-        _ => Ok(vec![kirin_application::program_view::cursor::item_span(
+        _ => Ok(vec![kirin_core::program_view::cursor::item_span(
             &context.program,
             address,
         )]),
@@ -86,7 +86,7 @@ pub fn apply_to_selection(
     // disassembled linearly, as selected.
     if kind == Some(Classification::Code)
         && !context.selection.is_range()
-        && kirin_application::program_view::cursor::item_at(&context.program, address).is_none()
+        && kirin_core::program_view::cursor::item_at(&context.program, address).is_none()
     {
         return seed(context, document, None, window, cx);
     }
@@ -246,10 +246,10 @@ fn apply(
         match kind {
             Some(Classification::Code) => {
                 let source = source.ok_or("Disassembly requires the original binary")?;
-                kirin_application::classification::validate_decode(source, program, range.clone())?;
+                kirin_core::classification::validate_decode(source, program, range.clone())?;
             }
             Some(Classification::Undefined | Classification::Data(_)) => {
-                kirin_application::classification::validate_undefine(program, range.clone())?;
+                kirin_core::classification::validate_undefine(program, range.clone())?;
             }
             None => {}
         }
@@ -466,8 +466,8 @@ impl TypeForm {
             context.clone(),
             format!("Create structure {name}"),
             vec![
-                kirin_application::knowledge::types::TypeEdit::Set(id, def),
-                kirin_application::knowledge::types::TypeEdit::Apply(
+                kirin_core::knowledge::types::TypeEdit::Set(id, def),
+                kirin_core::knowledge::types::TypeEdit::Apply(
                     range,
                     DataType::Typed { id, count: 1 },
                 ),

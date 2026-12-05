@@ -8,7 +8,7 @@ use gpui_kit::component::{
     input::{Input, InputEvent, InputState},
     tab::{Tab, TabBar},
 };
-use kirin_application::memory::layout::{Backing, Block, Layout};
+use kirin_core::memory::layout::{Backing, Block, Layout};
 use kirin_model::{
     load_address_guess::{Evidence, LoadAddressGuess},
     raw_image::{RawImage, RawRegion, TARGETS, instruction_sets},
@@ -347,8 +347,7 @@ impl ImportWizard {
             };
             let Ok(work) = this.update(cx, |_, cx| {
                 cx.background_executor().spawn(async move {
-                    kirin_application::project::identify(&path)
-                        .map(|file| (file.id, file.name, file.size))
+                    kirin_core::project::identify(&path).map(|file| (file.id, file.name, file.size))
                 })
             }) else {
                 return;

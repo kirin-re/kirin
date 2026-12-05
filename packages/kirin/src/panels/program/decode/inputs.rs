@@ -1,7 +1,7 @@
 //! One scheduler-input worker per image; unchanged frames only compare identities.
 use crate::panel_hub;
 use gpui_kit::*;
-use kirin_application::analysis::decode::inputs::Prepared;
+use kirin_core::analysis::decode::inputs::Prepared;
 use std::sync::Arc;
 
 #[derive(Default)]
@@ -37,7 +37,7 @@ pub(super) fn request(image: &str, cx: &mut App) -> Option<Arc<Prepared>> {
     }
     let baseline = hub.expanded.get(image)?.0.program.clone();
     let document = hub.knowledge.get(image)?.document.clone()?;
-    let id = kirin_application::identity::allocate();
+    let id = kirin_core::identity::allocate();
     let image = image.to_owned();
     entity.update(cx, |hub, _| {
         hub.analysis.get_mut(&image).unwrap().inputs.pending = Some(id)

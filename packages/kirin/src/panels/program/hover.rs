@@ -177,14 +177,14 @@ impl ProgramPanel {
         let program = &self.view.program;
         let knowledge = crate::project::knowledge::snapshot(&program.image, cx);
         let preview = match hover.kind {
-            Kind::Target => kirin_application::program_view::preview::target(
+            Kind::Target => kirin_core::program_view::preview::target(
                 program,
                 knowledge.as_deref(),
                 &self.view.listing,
                 hover.address,
                 LINES,
             ),
-            Kind::References => kirin_application::program_view::preview::references(
+            Kind::References => kirin_core::program_view::preview::references(
                 program,
                 knowledge.as_deref(),
                 &self.view.listing,
