@@ -579,7 +579,9 @@ impl TypesWindow {
             Move::Down => {}
             _ => self.tab_origin = None,
         }
+
         self.cursor = stepped(self.cursor, rows, def, step);
+
         if step == Move::Down
             && let (Some(cursor), Some(column)) = (&mut self.cursor, self.tab_origin.take())
         {
@@ -600,10 +602,10 @@ impl TypesWindow {
         let (Some(cursor), Some((def, rows))) = (self.cursor, self.current_rows(cx)) else {
             return;
         };
-
         if !editable(&def).contains(&cursor.column) {
             return;
         }
+
         let text = initial.unwrap_or_else(|| {
             let row = rows.iter().find(|r| r.key == cursor.key);
 
@@ -627,10 +629,12 @@ impl TypesWindow {
                 _ => String::new(),
             }
         });
+
         self.editing = Some(cursor);
         self.marked.clear();
         self.anchor = None;
         self.error = None;
+
         let end = text.encode_utf16().count() as u32;
         self.cell.update(cx, |input, cx| {
             input.set_value(text, window, cx);
@@ -640,6 +644,7 @@ impl TypesWindow {
                 cx,
             );
         });
+
         cx.notify();
     }
 
@@ -843,6 +848,7 @@ impl TypesWindow {
         .track_scroll(&self.grid_scroll)
         .flex_1()
         .min_h_0();
+
         div()
             .key_context("TypesGrid")
             .track_focus(&self.grid_focus)
@@ -912,6 +918,7 @@ impl TypesWindow {
             .when(!on_row, |row| {
                 row.hover(|row| row.bg(theme.muted.opacity(0.4)))
             });
+
         for (position, (column, width)) in widths.iter().enumerate() {
             let column = *column;
             let text = row
