@@ -440,7 +440,7 @@ fn fonts_group(cx: &App) -> SettingGroup {
                                 .child("00401000"),
                         )
                         .child(crate::widgets::assembly_style::render(
-                            kirin_application::assembly::instruction(
+                            kirin_application::program_view::assembly::instruction(
                                 "x86_64",
                                 "mov",
                                 "rax, [rbp + 0x10]  // 0O 1Il",

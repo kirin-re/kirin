@@ -35,7 +35,7 @@ impl Prepared {
                     .iter()
                     .any(|(address, isa)| seeds.get(address) != Some(isa)),
                 unseeded: baseline.seeds != seeds,
-                unmatched: crate::open::identification_owed(&baseline, &created),
+                unmatched: crate::analysis::open::identification_owed(&baseline, &created),
                 ranges,
                 seeds,
                 created,

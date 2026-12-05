@@ -30,7 +30,7 @@ pub struct InstructionLine {
     /// Vertical offset of the instruction, after its optional label.
     pub offset: f32,
     pub label: Option<String>,
-    pub assembly: crate::assembly::Line,
+    pub assembly: crate::program_view::assembly::Line,
     /// Byte ranges of `assembly` that name an address, and that address.
     pub links: Vec<(std::ops::Range<usize>, u64)>,
 }
@@ -173,7 +173,7 @@ impl Graph {
                         }
                         let offset = height;
                         height += INSTRUCTION_HEIGHT;
-                        let mut assembly = crate::assembly::instruction(
+                        let mut assembly = crate::program_view::assembly::instruction(
                             &program.architecture,
                             &instruction.mnemonic,
                             &crate::symbols::operands(
@@ -196,9 +196,10 @@ impl Graph {
                                 "  ; {}",
                                 crate::knowledge::annotation_preview(comment)
                             ));
-                            assembly
-                                .tokens
-                                .push((start..assembly.text.len(), crate::assembly::Kind::Comment));
+                            assembly.tokens.push((
+                                start..assembly.text.len(),
+                                crate::program_view::assembly::Kind::Comment,
+                            ));
                         }
                         let links = crate::symbols::reference_ranges(
                             program,
@@ -229,7 +230,7 @@ impl Graph {
                     .chain(
                         function_comment
                             .as_ref()
-                            .map(|text| crate::linear::columns(text)),
+                            .map(|text| crate::program_view::linear::columns(text)),
                     )
                     .max()
                     .unwrap_or(30) as f32
@@ -495,7 +496,7 @@ mod tests {
                     index,
                     offset,
                     label: (index == 1).then(|| "label".into()),
-                    assembly: crate::assembly::Line {
+                    assembly: crate::program_view::assembly::Line {
                         text: String::new(),
                         tokens: vec![],
                     },
@@ -573,7 +574,7 @@ mod tests {
                     index,
                     offset: BLOCK_HEADER_HEIGHT + index as f32 * INSTRUCTION_HEIGHT,
                     label: None,
-                    assembly: crate::assembly::Line {
+                    assembly: crate::program_view::assembly::Line {
                         text: String::new(),
                         tokens: vec![],
                     },
@@ -655,7 +656,7 @@ mod tests {
             line.assembly
                 .tokens
                 .iter()
-                .any(|(_, kind)| *kind == crate::assembly::Kind::Comment)
+                .any(|(_, kind)| *kind == crate::program_view::assembly::Kind::Comment)
         );
         let center = graph.reveal_instruction(&program, 0x1002, [2000., 2000.], 1., [200., 100.]);
         let y = node.origin[1] + line.offset;

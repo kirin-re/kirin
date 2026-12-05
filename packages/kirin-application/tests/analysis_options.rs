@@ -5,8 +5,11 @@
 //! image names the library functions background decoding finds.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_application::{
-    open::{self, OpenRequest},
-    project, signature_export,
+    analysis::{
+        open::{self, OpenRequest},
+        signatures,
+    },
+    project,
 };
 use kirin_model::analysis::{AnalysisOptions, SignatureKind};
 use std::{path::Path, process::Command};
@@ -197,7 +200,7 @@ fn programs_load_then_analyze_with_their_options() {
     let created: std::collections::BTreeSet<u64> = [helper].into();
     assert!(!open::identification_owed(&unfound, &Default::default()));
     assert!(open::identification_owed(&unfound, &created));
-    let analysis = kirin_application::decode::background::BackgroundAnalysis::default();
+    let analysis = kirin_application::analysis::decode::background::BackgroundAnalysis::default();
     analysis.reconcile_unmatched(true);
     let mut program = std::sync::Arc::new(unfound);
     let started = std::time::Instant::now();
@@ -306,7 +309,7 @@ fn programs_load_then_analyze_with_their_options() {
     let imported = request.run_raw(&input, &raw, Some(&signed)).unwrap();
     assert_eq!(imported.program.analysis.as_ref(), Some(&signed));
     assert!(imported.program.library_functions.is_empty());
-    let analysis = kirin_application::decode::background::BackgroundAnalysis::default();
+    let analysis = kirin_application::analysis::decode::background::BackgroundAnalysis::default();
     let mut program = std::sync::Arc::new(imported.program);
     let started = std::time::Instant::now();
     while !analysis.idle() {
@@ -436,7 +439,7 @@ fn exported_signatures_name_another_programs_functions() {
         .analyze(&loaded.program, &first, &defaults)
         .unwrap()
         .program;
-    let functions = signature_export::exportable(&program, None);
+    let functions = signatures::exportable(&program, None);
     assert!(
         functions.contains(&(first_at, "helper_sum".to_owned())),
         "{functions:?}"
@@ -449,7 +452,7 @@ fn exported_signatures_name_another_programs_functions() {
         (SignatureKind::Fid, "mine.fid"),
     ] {
         let path = root.join(file);
-        let exported = signature_export::export(&program, &functions, &first, kind, &path).unwrap();
+        let exported = signatures::export(&program, &functions, &first, kind, &path).unwrap();
         assert!(exported.written >= 1, "{kind:?}: {exported:?}");
         let options = AnalysisOptions {
             signatures: vec![path.clone()],

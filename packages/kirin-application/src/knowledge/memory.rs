@@ -1,6 +1,6 @@
 //! Atomic, undoable memory-layout overrides per image.
 use super::*;
-use crate::memory_layout::Layout;
+use crate::memory::layout::Layout;
 const PROPERTY: &str = "analysis.memory-layout";
 impl Knowledge {
     fn memory_key(program: &Program) -> AssertionKey {
@@ -77,7 +77,7 @@ mod tests {
         let database = root.join("project.kirin");
         let knowledge = Knowledge::load_at(&program, None, database).unwrap();
         let mut layout = Layout::from_program(&program);
-        layout.blocks[0].backing = crate::memory_layout::Backing::File {
+        layout.blocks[0].backing = crate::memory::layout::Backing::File {
             source: None,
             offset: 3,
             initialized: 2,

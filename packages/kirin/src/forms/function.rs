@@ -68,7 +68,8 @@ fn commit(
 /// instruction, before the next function.
 pub fn create(context: ProgramContext, source: Option<PathBuf>, window: &mut Window, cx: &mut App) {
     let program = context.program.clone();
-    let start = kirin_application::cursor::item_span(&program, context.address()).start;
+    let start =
+        kirin_application::program_view::cursor::item_span(&program, context.address()).start;
     if program.functions.starting_at(start).is_some() {
         crate::widgets::alerts::toast(
             window,

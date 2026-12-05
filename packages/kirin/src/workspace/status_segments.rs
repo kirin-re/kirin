@@ -15,7 +15,7 @@ use gpui_kit::{
     prelude::FluentBuilder,
     *,
 };
-use kirin_application::open::OpenRequest;
+use kirin_application::analysis::open::OpenRequest;
 
 impl Workspace {
     /// The active program's name; a search over the project's programs

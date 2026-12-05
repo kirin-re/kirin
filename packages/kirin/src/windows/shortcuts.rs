@@ -152,7 +152,7 @@ impl Editor {
 
     fn row(
         &self,
-        command: &kirin_application::registry::Command,
+        command: &kirin_application::commands::Command,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme().clone();
@@ -282,7 +282,7 @@ impl Render for Editor {
         let theme = cx.theme().clone();
         let query = self.search.read(cx).value().to_lowercase();
         let registry = commands::builtins();
-        let matches = |command: &kirin_application::registry::Command, cx: &App| {
+        let matches = |command: &kirin_application::commands::Command, cx: &App| {
             query.is_empty()
                 || command.label.to_lowercase().contains(&query)
                 || command.description.to_lowercase().contains(&query)

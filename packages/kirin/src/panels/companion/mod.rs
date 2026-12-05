@@ -1191,7 +1191,7 @@ impl CompanionPanel {
                         .font_family(cx.theme().mono_font_family.clone())
                         .text_ellipsis()
                         .child(crate::widgets::assembly_style::render(
-                            kirin_application::assembly::instruction(
+                            kirin_application::program_view::assembly::instruction(
                                 &program.architecture,
                                 &instruction.mnemonic,
                                 &operands,

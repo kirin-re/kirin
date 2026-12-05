@@ -506,9 +506,9 @@ mod tests {
                 .unwrap()
                 .noreturn
         );
-        let mut layout = crate::memory_layout::Layout::from_program(&baseline.program);
+        let mut layout = crate::memory::layout::Layout::from_program(&baseline.program);
         for block in &mut layout.blocks {
-            block.backing = crate::memory_layout::Backing::Unavailable;
+            block.backing = crate::memory::layout::Backing::Unavailable;
         }
         layout.blocks[0].name = "Renamed region".into();
         let mapped = edited
@@ -778,7 +778,7 @@ mod tests {
         let code = knowledge
             .classify(0, &baseline, 0x1000..0x1001, Some(Classification::Code))
             .unwrap();
-        let mut layout = crate::memory_layout::Layout::from_program(&baseline);
+        let mut layout = crate::memory::layout::Layout::from_program(&baseline);
         layout.blocks.retain(|b| b.start >= 0x2000);
         let edited = code
             .edit_memory_layout(1, &baseline, None, Some(layout.clone()))
@@ -1037,8 +1037,12 @@ mod tests {
         let index = crate::references::Index::new(&program);
         assert!(index.targets(&program, 0x2018).is_empty());
         assert_eq!(index.targets(&program, 0x2010)[0].target, 0x1009);
-        let text =
-            crate::linear::selection_parts(&program, &listing.row(first).unwrap(), None, false);
+        let text = crate::program_view::linear::selection_parts(
+            &program,
+            &listing.row(first).unwrap(),
+            None,
+            false,
+        );
         assert!(
             text[1].as_ref().unwrap().contains("; → loc_1009"),
             "{text:?}"

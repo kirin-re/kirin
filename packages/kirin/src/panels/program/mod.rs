@@ -163,13 +163,13 @@ pub struct ProgramPanel {
     /// The window's device pixels per logical pixel, as of the last render.
     /// Rows are laid out on whole device pixels, so row height depends on it.
     device_scale: f32,
-    linear_width_hint: kirin_application::linear::WidthHint,
+    linear_width_hint: kirin_application::program_view::linear::WidthHint,
     linear_width_cache: linear_layout::WidthCache,
     pub(crate) focus: FocusHandle,
     /// Makes the view its window's active program whenever it takes focus,
     /// so keys pressed in it act on it.
     focus_in: Option<Subscription>,
-    graph: Option<std::sync::Arc<kirin_application::graph::Graph>>,
+    graph: Option<std::sync::Arc<kirin_application::program_view::graph::Graph>>,
     graph_key: Option<graph_view::GraphKey>,
     graph_fit_pending: bool,
     graph_task: Option<Task<()>>,
@@ -308,7 +308,7 @@ impl ProgramPanel {
                         (source, true)
                     }
                 };
-                match kirin_application::open::restore_from(image, &source) {
+                match kirin_application::analysis::open::restore_from(image, &source) {
                     Ok(opened) => (opened.program, opened.notes, Some(source)),
                     Err(error) => {
                         if installed {
@@ -450,7 +450,8 @@ impl ProgramPanel {
                 .listing
                 .row_for_address(self.view.selected_address())
                 .map(|row| {
-                    kirin_application::linear::scroll::Position::at(row).distance_from(top)
+                    kirin_application::program_view::linear::scroll::Position::at(row)
+                        .distance_from(top)
                         * old_height
                 })
                 .filter(|y| *y >= 0. && *y + old_height <= view_height)
@@ -518,7 +519,7 @@ impl ProgramPanel {
     /// arrow repeats its original keystroke, so pressing or releasing Shift
     /// mid-repeat must still start or stop extending.
     fn move_cursor(&mut self, action: &MoveCursor, extend: bool, cx: &mut Context<Self>) {
-        use kirin_application::cursor::{Move, moved};
+        use kirin_application::program_view::cursor::{Move, moved};
         let selected = self.selected_address();
         let (anchor, head) = self.selection_anchor.unwrap_or((selected, selected));
         let page = ((f32::from(self.linear_bounds.size.height) / self.linear_row_height()).floor()
@@ -574,11 +575,15 @@ impl ProgramPanel {
             // The sticky heading covers the top row's band: a cursor moving
             // into it scrolls so it lands just below the heading.
             let top = self.scroll.position();
-            let under_heading = kirin_application::linear::scroll::Position::at(row)
+            let under_heading = kirin_application::program_view::linear::scroll::Position::at(row)
                 .distance_from(top)
                 < 1.
-                && kirin_application::sticky::heading(&self.view.program, &self.view.listing, row)
-                    .is_some_and(|(heading, _)| heading < row);
+                && kirin_application::program_view::sticky::heading(
+                    &self.view.program,
+                    &self.view.listing,
+                    row,
+                )
+                .is_some_and(|(heading, _)| heading < row);
             if under_heading {
                 self.scroll
                     .scroll_to_item_strict(row as usize - 1, ScrollStrategy::Top);
@@ -719,7 +724,8 @@ impl ProgramPanel {
         let anchor = self
             .selection_anchor
             .map_or(self.view.selected_address(), |(anchor, _)| anchor);
-        let range = kirin_application::cursor::span(&self.view.program, anchor, address);
+        let range =
+            kirin_application::program_view::cursor::span(&self.view.program, anchor, address);
         if self.view.select_range(range).is_ok() {
             self.selection_anchor = Some((anchor, address));
             self.publish(true, cx);
@@ -739,7 +745,7 @@ impl ProgramPanel {
             .listing
             .row_for_address(self.view.navigation.current.viewport.linear_top)
         {
-            let row = kirin_application::sticky::restored_top(
+            let row = kirin_application::program_view::sticky::restored_top(
                 &self.view.program,
                 &self.view.listing,
                 row,
@@ -766,9 +772,12 @@ impl ProgramPanel {
                 .scroll_to_item_strict(heading as usize, ScrollStrategy::Top);
             return;
         }
-        let covered =
-            kirin_application::sticky::heading(&self.view.program, &self.view.listing, row)
-                .is_some_and(|(heading, _)| heading < row);
+        let covered = kirin_application::program_view::sticky::heading(
+            &self.view.program,
+            &self.view.listing,
+            row,
+        )
+        .is_some_and(|(heading, _)| heading < row);
         self.linear_left_pending.set(true);
         self.scroll.scroll_to_item_strict(
             row.saturating_sub(covered as u64) as usize,
@@ -1316,7 +1325,7 @@ impl Render for ProgramPanel {
             let render_row = std::rc::Rc::new(
                 move |index: usize,
                       visible_arrows: &std::rc::Rc<
-                    Vec<kirin_application::branch_arrows::Arrow>,
+                    Vec<kirin_application::program_view::branch_arrows::Arrow>,
                 >,
                       sticky: bool,
                       cx: &mut App|
@@ -1355,7 +1364,7 @@ impl Render for ProgramPanel {
                             .w_full()
                             .into_any_element();
                     };
-                    let selection_parts = kirin_application::linear::selection_parts(
+                    let selection_parts = kirin_application::program_view::linear::selection_parts(
                         &program,
                         &row,
                         knowledge.as_deref(),
@@ -1369,7 +1378,7 @@ impl Render for ProgramPanel {
                         _ => None,
                     };
                     let byte_limit = if raw { 16 } else { BYTE_PREVIEW_BYTES };
-                    let bytes = kirin_application::bytes::row(
+                    let bytes = kirin_application::program_view::bytes::row(
                         &program,
                         address,
                         byte_count.min(byte_limit),
@@ -1428,7 +1437,7 @@ impl Render for ProgramPanel {
                             operands,
                             target,
                             ..
-                        } => Some(kirin_application::assembly::instruction(
+                        } => Some(kirin_application::program_view::assembly::instruction(
                             &program.architecture,
                             mnemonic,
                             &kirin_application::symbols::operands(
@@ -1440,17 +1449,19 @@ impl Render for ProgramPanel {
                             ),
                             true,
                         )),
-                        Row::Function { name, .. } => Some(kirin_application::assembly::label(
-                            effective_name.unwrap_or(name),
-                        )),
+                        Row::Function { name, .. } => {
+                            Some(kirin_application::program_view::assembly::label(
+                                effective_name.unwrap_or(name),
+                            ))
+                        }
                         Row::Data {
                             label,
                             display,
                             target,
                             ..
-                        } => Some(kirin_application::assembly::data(
+                        } => Some(kirin_application::program_view::assembly::data(
                             effective_name.unwrap_or(label),
-                            &kirin_application::linear::data_text(
+                            &kirin_application::program_view::linear::data_text(
                                 &program,
                                 knowledge.as_deref(),
                                 display,
@@ -1469,9 +1480,9 @@ impl Render for ProgramPanel {
                             } else {
                                 format!("{type_text} {value}")
                             };
-                            Some(kirin_application::assembly::data(
+                            Some(kirin_application::program_view::assembly::data(
                                 path,
-                                &kirin_application::linear::data_text(
+                                &kirin_application::program_view::linear::data_text(
                                     &program,
                                     knowledge.as_deref(),
                                     &display,
@@ -1482,7 +1493,7 @@ impl Render for ProgramPanel {
                         // Bytes no field covers: the type and bytes, muted.
                         Row::Field {
                             type_text, value, ..
-                        } => Some(kirin_application::assembly::instruction(
+                        } => Some(kirin_application::program_view::assembly::instruction(
                             "", type_text, value, false,
                         )),
                         _ => None,
@@ -1518,7 +1529,7 @@ impl Render for ProgramPanel {
                         .flatten()
                         .map(|index| {
                             let function = &program.functions[index];
-                            let mut facts = kirin_application::linear::size_text(
+                            let mut facts = kirin_application::program_view::linear::size_text(
                                 function.end.saturating_sub(function.start),
                             );
                             // Look up only this visible heading. Copying every
@@ -1556,7 +1567,7 @@ impl Render for ProgramPanel {
                     let span = match &row {
                         Row::Gap { start, end } => Some((
                             *start..*end,
-                            kirin_application::linear::gap_text(*start, *end),
+                            kirin_application::program_view::linear::gap_text(*start, *end),
                         )),
                         Row::Region {
                             start,
@@ -1565,13 +1576,20 @@ impl Render for ProgramPanel {
                             permissions,
                         } => Some((
                             *start..*end,
-                            kirin_application::linear::region_text(name, permissions, *start, *end),
+                            kirin_application::program_view::linear::region_text(
+                                name,
+                                permissions,
+                                *start,
+                                *end,
+                            ),
                         )),
                         Row::Padding { start, end, fill } => Some((
                             *start..*end,
                             format!(
                                 "▸ {}",
-                                kirin_application::linear::padding_text(*start, *end, fill)
+                                kirin_application::program_view::linear::padding_text(
+                                    *start, *end, fill
+                                )
                             ),
                         )),
                         _ => None,
@@ -1592,10 +1610,10 @@ impl Render for ProgramPanel {
                             listing.row(index as u64 + 1),
                             Some(Row::Function { .. } | Row::Gap { .. } | Row::Region { .. })
                         )
-                        && kirin_application::sticky::section(&program, &listing, address)
-                            .is_some_and(|(_, end)| {
-                                address.saturating_add(byte_count.max(1)) >= end
-                            });
+                        && kirin_application::program_view::sticky::section(
+                            &program, &listing, address,
+                        )
+                        .is_some_and(|(_, end)| address.saturating_add(byte_count.max(1)) >= end);
                     // Collapsed padding stands for all its bytes.
                     let padding_selected = match &row {
                         Row::Padding { start, end, .. } => match selected_range.byte_ranges() {
@@ -1808,7 +1826,8 @@ impl Render for ProgramPanel {
                                     body.child(cells.text(px(8. * scale), cx))
                                 })
                                 .when_some(inline_label, |body, label| {
-                                    let line = kirin_application::assembly::label(&label);
+                                    let line =
+                                        kirin_application::program_view::assembly::label(&label);
                                     let styles =
                                         crate::widgets::assembly_style::highlights(&line, cx);
                                     body.child(run(
@@ -2294,7 +2313,7 @@ impl Render for ProgramPanel {
                 let comments = this.listing_selection_key.as_ref().is_none_or(|key| key.3);
                 match this.listing_selection.copy_text(|order| {
                     let row = this.view.listing.row(order / 3)?;
-                    kirin_application::linear::selection_parts(&this.view.program, &row, knowledge.as_deref(), comments)[(order % 3) as usize].clone()
+                    kirin_application::program_view::linear::selection_parts(&this.view.program, &row, knowledge.as_deref(), comments)[(order % 3) as usize].clone()
                 }, cx) {
                     Ok(Some(text)) if !text.is_empty() => {
                         cx.write_to_clipboard(ClipboardItem::new_string(text));
@@ -2315,7 +2334,7 @@ impl Render for ProgramPanel {
                 };
                 let text = if text.is_empty() {
                     let knowledge = crate::project::knowledge::snapshot(&this.view.program.image, cx);
-                    kirin_application::listing_copy::selected_rows(
+                    kirin_application::program_view::copy::selected_rows(
                         &this.view.program,
                         &this.view.listing,
                         &this.view.navigation.current.selection,

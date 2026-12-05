@@ -2,8 +2,8 @@
 //! with isolated project and cache directories.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_application::{
+    analysis::open::{self, OpenRequest},
     knowledge::Property,
-    open::{self, OpenRequest},
     project,
 };
 use std::process::Command;

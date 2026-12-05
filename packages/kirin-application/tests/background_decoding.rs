@@ -1,6 +1,6 @@
 //! Live worker checks. Requires the pinned Kuna executable and a system ELF.
 use kirin_application::{
-    decode::{background::BackgroundAnalysis, undecoded_function},
+    analysis::decode::{background::BackgroundAnalysis, undecoded_function},
     knowledge::{Classification, ClassifiedRange},
 };
 #[test]

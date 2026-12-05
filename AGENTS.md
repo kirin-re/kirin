@@ -117,6 +117,35 @@ network probes explicit timeouts and clean up only processes you started.
   extension data. Keep user knowledge separate from replaceable derived analysis.
 - **kirin-application**: headless workflows, commands, knowledge composition,
   selection/navigation behavior, caching, background scheduling, projections.
+  Its modules are grouped by subject:
+  - At the top level: what the application itself keeps (`commands`,
+    `keybindings`, `preferences`, `session`, `recent`, `diagnostics`),
+    which view each panel follows (`navigation`, `context`, `identity`),
+    what an address is called and refers to (`symbols`, `references`,
+    `linkage`, `search`, `goto`) and the rows of other panels and windows
+    (`inventory`, `strings`, `reference_listing`).
+  - `analysis/`: derived facts. `open` imports and analyzes a program and
+    keeps the analysis cache, `decode/` decodes in the background, `data`
+    infers data and scans strings, `signatures` exports signature files.
+  - `project/` (the `.kirin` file; `working` holds working copies, their
+    locks and recovery), `knowledge/` (the user's assertions) and `types/`
+    are the user's facts. `classification/` composes them over the
+    analysis.
+  - `program_view/`: the program view's model, as the desktop's
+    `panels/program`. `mod.rs` holds `ProgramView`; `linear/`, `cursor`,
+    `sticky`, `branch_arrows/`, `minimap`, `preview` and `copy` are the
+    listing, `graph/` the graph, `assembly` and `bytes` the text of rows.
+  - `memory/`: the memory map (`layout`, `overview`, block captions in
+    `mod.rs`).
+  - `decompile/`: `mod.rs` holds `DecompileRequest` and its runs, `edits`
+    the edits a request saves, `annotations` what a request tells the
+    engine, `selection` the addresses text stands for and `draft/` the
+    text being typed; its other modules read or rewrite the output.
+
+  Paths follow the folders (`kirin_application::analysis::open`,
+  `kirin_application::program_view::linear`). A module split across
+  files keeps its API at the module (`project::recover`,
+  `decompile::engine_types`).
 - **kirin** (the desktop application): GPUI entities, windows, focus, rendering and interaction.
   Its modules are grouped by kind:
   - At the top level, what the process shares: `assets`, `fonts`, `themes`,
@@ -188,7 +217,7 @@ identity (`kirin_analysis::source::register`/`by_identity`) when a project opens
 or a file is added, so anything can read a file by its hash.
 
 Memory regions may read any embedded file. `MemoryBlock::source`,
-`RawRegion::source` and `memory_layout::Backing::File::source` name the file
+`RawRegion::source` and `memory::layout::Backing::File::source` name the file
 by identity; absent means the program's own file (keep that the default so
 plain layouts are unchanged). A raw image's identity hashes its settings, so
 the files its regions read are part of it. The raw-import ELF wrapper and
@@ -482,7 +511,7 @@ live tests.
   clamped to 250 ms - 2 s and at most 16 jobs; a prioritized job (the
   function the user is viewing) ends its batch at once. Data inference runs
   at most every 2 s and never more than an eighth of the time.
-  `data_analysis::text_at` reads one window and scans each encoding once.
+  `analysis::data::text_at` reads one window and scans each encoding once.
   At 1.1007-kirin.3 / `ANALYSIS_VERSION` 17, warm cache, 60 s headless
   (`analysis_benchmark`, engine plus Kirin): dockerd decodes ~9,100 of
   109,046 functions (700k instructions), 0 failed, batches median 3.1 s,
@@ -703,7 +732,7 @@ matches again once its queue drains with unmatched placeholders
 are named that way. On 32-bit ARM each instruction set gets its own request.
 Missing or unusable files become notes. File → Export →
 FLIRT signatures… and Function ID database… (`workspace/signature_export.rs`,
-`kirin_application::signature_export`, `kirin_analysis::signatures::export`)
+`kirin_application::analysis::signatures`, `kirin_analysis::signatures::export`)
 write the active program's functions to a file: those whose name is their
 own (`Function::name_source`: symbol, debug info or signature match, not
 `Generated`, so a symbol spelled `sub_401000` counts) and those the user
@@ -892,7 +921,7 @@ across architectures; ARM specifics live in `kirin-analysis/src/decode/isa.rs`.
 - Delay-slot ISAs (MIPS, SPARC, PA-RISC, SuperH): Kuna bundles branch and slot
   into one instruction; `unbundle` splits them using `disassemble --as code`,
   the branch falling through and the slot carrying the bundle's flow.
-- Background (`decode/background.rs`) adds functions at direct-call targets,
+- Background (`kirin-application/src/analysis/decode/background.rs`) adds functions at direct-call targets,
   splitting engine-named or raw extents (`call_targets`), and asks discovery
   about code pointers in data (`pointer_seeds`, `discover_functions`).
 - ARM raw images record each function's mode in `Function::isa`: `blx imm`
@@ -1061,7 +1090,7 @@ per-batch whole-program work (clone, listing rows, minimap), during which
 no engine runs.
 
 Relevant files: `kirin-model/src/raw_image.rs`,
-`kirin-analysis/src/load/raw_image.rs`, `kirin-application/src/open.rs`, `knowledge/mod.rs`, `recent.rs`, and
+`kirin-analysis/src/load/raw_image.rs`, `kirin-application/src/analysis/open.rs`, `knowledge/mod.rs`, `recent.rs`, and
 `kirin/src/workspace/raw_import.rs` (all under `packages/`). Tests cover nine processor
 presets, rebasing identity isolation, source changes, background decoding,
 undecodable input, SQLite cache-loss recovery, and preserved memory edits.
@@ -1521,7 +1550,7 @@ ARM and Thumb stay distinguishable.
   `u"…"`/`utf16`, `U"…"`/`utf32`; Kuna reports UTF-8 for any non-ASCII run,
   kept as ASCII when it is pure ASCII). Kuna's inventory has no UTF-32, so
   Kirin scans non-executable memory of other programs for it
-  (`data_analysis::scan_utf32`, in `open::derived`). Raw images' own scan
+  (`analysis::data::scan_utf32`, in `open::derived`). Raw images' own scan
   (`scan_strings`) and the check at referenced addresses read all four.
   Wide units are printable ASCII; UTF-32 also takes any other non-control
   character while at least half the run is ASCII.

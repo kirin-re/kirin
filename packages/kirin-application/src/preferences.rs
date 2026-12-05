@@ -40,8 +40,8 @@ pub enum AnalysisMemory {
     Unlimited,
 }
 impl AnalysisMemory {
-    pub fn allowance(self) -> crate::decode::background::Allowance {
-        use crate::decode::background::Allowance;
+    pub fn allowance(self) -> crate::analysis::decode::background::Allowance {
+        use crate::analysis::decode::background::Allowance;
         match self {
             Self::Automatic => Allowance::Automatic,
             Self::Limit(gib) => Allowance::Limit((gib.max(0.5) * (1u64 << 30) as f64) as u64),
@@ -51,7 +51,7 @@ impl AnalysisMemory {
 }
 /// Kirin's automatic analysis allowance on this machine, in bytes.
 pub fn automatic_analysis_memory() -> Option<u64> {
-    crate::decode::background::automatic_allowance()
+    crate::analysis::decode::background::automatic_allowance()
 }
 /// How many analysis engines decode in the background at once.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,7 +121,7 @@ pub fn engine_ceiling() -> usize {
 pub fn apply(preferences: &Preferences) {
     kirin_analysis::set_memory_policy(preferences.engine_memory.policy());
     kirin_analysis::set_engine_count(preferences.background_engines.count());
-    crate::decode::background::set_allowance(preferences.analysis_memory.allowance());
+    crate::analysis::decode::background::set_allowance(preferences.analysis_memory.allowance());
 }
 pub fn path() -> PathBuf {
     kirin_analysis::paths::config().join("preferences.json")

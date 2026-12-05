@@ -1,4 +1,17 @@
-//! Headless state and navigation logic for a program view.
+//! Headless state and navigation logic for a program view, and what its
+//! two modes show: the listing (`linear`, `cursor`, `sticky`,
+//! `branch_arrows`, `minimap`, `preview`, `copy`, with rows' text in
+//! `assembly` and `bytes`) and the graph (`graph`).
+pub mod assembly;
+pub mod branch_arrows;
+pub mod bytes;
+pub mod copy;
+pub mod cursor;
+pub mod graph;
+pub mod linear;
+pub mod minimap;
+pub mod preview;
+pub mod sticky;
 use crate::navigation::{Navigation, Presentation};
 use kirin_model::{
     Selection,
@@ -29,7 +42,7 @@ pub struct ProgramView {
     pub address_digits: usize,
     pub references: Arc<crate::references::Index>,
     pub listing: Arc<Listing>,
-    pub overview: Arc<crate::minimap::Overview>,
+    pub overview: Arc<crate::program_view::minimap::Overview>,
     pub navigation: Navigation,
     /// Starts of the padding runs the user expanded; view state only.
     pub expanded_padding: Arc<std::collections::BTreeSet<u64>>,
@@ -67,7 +80,10 @@ impl ProgramView {
             .ok_or("Program has no mapped content")?
             .address();
         let navigation = Navigation::new(program.location(first));
-        let overview = Arc::new(crate::minimap::Overview::new(&listing, &program.regions));
+        let overview = Arc::new(crate::program_view::minimap::Overview::new(
+            &listing,
+            &program.regions,
+        ));
         let address_digits = if program
             .regions
             .iter()
@@ -103,7 +119,7 @@ impl ProgramView {
         } else {
             Arc::make_mut(&mut self.collapsed_arrays).insert(range.start);
         }
-        self.overview = Arc::new(crate::minimap::Overview::new(
+        self.overview = Arc::new(crate::program_view::minimap::Overview::new(
             &self.listing,
             &self.program.regions,
         ));
@@ -123,7 +139,7 @@ impl ProgramView {
         } else {
             Arc::make_mut(&mut self.expanded_padding).remove(&range.start);
         }
-        self.overview = Arc::new(crate::minimap::Overview::new(
+        self.overview = Arc::new(crate::program_view::minimap::Overview::new(
             &self.listing,
             &self.program.regions,
         ));
@@ -155,7 +171,7 @@ impl ProgramView {
         if Arc::make_mut(&mut self.listing)
             .restore_expansion(&self.expanded_padding, &self.collapsed_arrays)
         {
-            self.overview = Arc::new(crate::minimap::Overview::new(
+            self.overview = Arc::new(crate::program_view::minimap::Overview::new(
                 &self.listing,
                 &self.program.regions,
             ));
@@ -193,7 +209,7 @@ impl ProgramView {
                 })
                 .collect(),
         );
-        self.overview = Arc::new(crate::minimap::Overview::new(
+        self.overview = Arc::new(crate::program_view::minimap::Overview::new(
             &self.listing,
             &self.program.regions,
         ));
@@ -364,9 +380,9 @@ impl ProgramView {
                     Some(&(_, _, found)) => found,
                     None => {
                         let found = if jump == Jump::NextCode {
-                            crate::cursor::next_code(&self.program, address)
+                            crate::program_view::cursor::next_code(&self.program, address)
                         } else {
-                            crate::cursor::next_unclassified(&self.program, address)
+                            crate::program_view::cursor::next_unclassified(&self.program, address)
                         };
                         if walks.len() >= 8 {
                             walks.remove(0);
@@ -376,7 +392,7 @@ impl ProgramView {
                     }
                 }
             }
-            Jump::NextData => crate::cursor::next_data(&self.program, address),
+            Jump::NextData => crate::program_view::cursor::next_data(&self.program, address),
             Jump::Target => {
                 let targets = self.references.targets(&self.program, address);
                 if targets.len() > 1 {
@@ -708,7 +724,7 @@ mod tests {
         let mut old = ProgramView::new(baseline.clone()).unwrap();
         old.navigate(0x2000).unwrap();
         old.navigate(0x1040).unwrap();
-        let mut layout = crate::memory_layout::Layout::from_program(&baseline);
+        let mut layout = crate::memory::layout::Layout::from_program(&baseline);
         layout.blocks.retain(|b| b.start >= 0x2000);
         let mut view = ProgramView::new(layout.apply(&baseline, None).unwrap()).unwrap();
         view.restore_navigation(old.navigation);

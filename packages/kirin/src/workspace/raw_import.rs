@@ -8,7 +8,7 @@ use gpui_kit::component::{
     input::{Input, InputEvent, InputState},
     tab::{Tab, TabBar},
 };
-use kirin_application::memory_layout::{Backing, Block, Layout};
+use kirin_application::memory::layout::{Backing, Block, Layout};
 use kirin_model::{
     load_address_guess::{Evidence, LoadAddressGuess},
     raw_image::{RawImage, RawRegion, TARGETS, instruction_sets},

@@ -373,7 +373,7 @@ pub fn rows_with_knowledge(
                 .collect(),
         );
     }
-    let region_labels = crate::memory_labels::labels(
+    let region_labels = crate::memory::labels(
         program
             .regions
             .iter()

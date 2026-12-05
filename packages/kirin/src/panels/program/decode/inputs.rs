@@ -1,7 +1,7 @@
 //! One scheduler-input worker per image; unchanged frames only compare identities.
 use crate::panel_hub;
 use gpui_kit::*;
-use kirin_application::decode::inputs::Prepared;
+use kirin_application::analysis::decode::inputs::Prepared;
 use std::sync::Arc;
 
 #[derive(Default)]

@@ -11,8 +11,8 @@ use gpui_kit::{
     },
     *,
 };
-use kirin_application::graph::{BLOCK_HEADER_HEIGHT, Graph, Hit, INSTRUCTION_HEIGHT};
 use kirin_application::keybindings::COMMAND_KEY;
+use kirin_application::program_view::graph::{BLOCK_HEADER_HEIGHT, Graph, Hit, INSTRUCTION_HEIGHT};
 use std::sync::Arc;
 
 /// Weak anchors prevent allocation-address reuse while a key is cached.
@@ -72,8 +72,8 @@ impl Default for Overview {
     }
 }
 const OVERVIEW_SIZE: [f32; 2] = [
-    kirin_application::graph::overview::WIDTH as f32 + 16.,
-    kirin_application::graph::overview::HEIGHT as f32 + 16. + OVERVIEW_HEADER,
+    kirin_application::program_view::graph::overview::WIDTH as f32 + 16.,
+    kirin_application::program_view::graph::overview::HEIGHT as f32 + 16. + OVERVIEW_HEADER,
 ];
 const OVERVIEW_HEADER: f32 = 24.;
 /// Below this zoom (text under about 4 pixels) blocks are drawn as outlines, with
@@ -443,14 +443,14 @@ impl ProgramPanel {
             address: muted.opacity(0.4),
             selected_address: theme.primary.opacity(0.8),
             label: crate::widgets::assembly_style::style(
-                kirin_application::assembly::Kind::Symbol,
+                kirin_application::program_view::assembly::Kind::Symbol,
                 cx,
             )
             .and_then(|style| style.color)
             .unwrap_or(theme.foreground)
             .opacity(0.5),
             comment: crate::widgets::assembly_style::style(
-                kirin_application::assembly::Kind::Comment,
+                kirin_application::program_view::assembly::Kind::Comment,
                 cx,
             )
             .and_then(|style| style.color)
@@ -629,7 +629,7 @@ impl ProgramPanel {
                         at(div(), slot(line.offset - INSTRUCTION_HEIGHT, line.offset))
                             .px(px(8. * scale))
                             .child(crate::widgets::assembly_style::render(
-                                kirin_application::assembly::label(label),
+                                kirin_application::program_view::assembly::label(label),
                                 cx,
                             )),
                     );
@@ -759,7 +759,7 @@ impl ProgramPanel {
                         paint_edges(
                             &drawing,
                             &painted_edges,
-                            &|edge: &kirin_application::graph::Edge| {
+                            &|edge: &kirin_application::program_view::graph::Edge| {
                                 let active = selected_block == Some(edge.source)
                                     || selected_block == Some(edge.destination);
                                 let color = match edge.label.as_str() {
@@ -925,8 +925,9 @@ impl ProgramPanel {
         let map_graph = graph.clone();
         let map_scale = ((map_size[0] - 16.) / graph.size[0])
             .min((map_size[1] - OVERVIEW_HEADER - 16.) / graph.size[1]);
-        let selected_overview = selected_node
-            .map(|node| kirin_application::graph::overview::Rect::node(node, map_scale));
+        let selected_overview = selected_node.map(|node| {
+            kirin_application::program_view::graph::overview::Rect::node(node, map_scale)
+        });
         let weak = cx.entity().downgrade();
         let minimap = div()
             .id("graph-minimap")
@@ -1130,7 +1131,7 @@ impl ProgramPanel {
 fn paint_edges(
     graph: &Graph,
     edges: &[usize],
-    style: &dyn Fn(&kirin_application::graph::Edge) -> (Hsla, f32),
+    style: &dyn Fn(&kirin_application::program_view::graph::Edge) -> (Hsla, f32),
     place: impl Fn([f32; 2]) -> Point<Pixels>,
     arrow: f32,
     device: f32,
@@ -1210,8 +1211,8 @@ struct Palette {
     /// By `Kind as usize`.
     kinds: [Option<Hsla>; KINDS.len()],
 }
-const KINDS: [kirin_application::assembly::Kind; 9] = {
-    use kirin_application::assembly::Kind::*;
+const KINDS: [kirin_application::program_view::assembly::Kind; 9] = {
+    use kirin_application::program_view::assembly::Kind::*;
     [
         Mnemonic,
         Register,
@@ -1228,11 +1229,11 @@ const KINDS: [kirin_application::assembly::Kind; 9] = {
 /// The words of a line (runs of characters other than spaces), by column,
 /// with the kind of token each starts in.
 fn words(
-    line: &kirin_application::assembly::Line,
+    line: &kirin_application::program_view::assembly::Line,
 ) -> impl Iterator<
     Item = (
         std::ops::Range<usize>,
-        Option<kirin_application::assembly::Kind>,
+        Option<kirin_application::program_view::assembly::Kind>,
     ),
 > + '_ {
     let mut tokens = line.tokens.iter().peekable();
@@ -1295,7 +1296,7 @@ mod tests {
 
     #[core::prelude::v1::test]
     fn words_carry_the_kind_of_token_they_start_in() {
-        use kirin_application::assembly::{Kind, Line};
+        use kirin_application::program_view::assembly::{Kind, Line};
         let line = Line {
             text: "mov  eax, [rbx+0x8]  ; é note".into(),
             tokens: vec![

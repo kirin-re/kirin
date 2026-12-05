@@ -1,5 +1,5 @@
 //! Downsampled address-space overview for the memory map.
-use crate::memory_layout::Layout;
+use crate::memory::layout::Layout;
 use std::{collections::BTreeMap, sync::Arc};
 const BIN_COUNT: usize = 512;
 #[derive(Default)]
@@ -27,7 +27,7 @@ impl Overview {
             }
         }
         Self {
-            labels: Arc::new(crate::memory_labels::labels(
+            labels: Arc::new(crate::memory::labels(
                 layout
                     .blocks
                     .iter()
@@ -98,7 +98,7 @@ impl Space {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::memory_layout::{Backing, Block};
+    use crate::memory::layout::{Backing, Block};
     fn block(space: &str, start: u64, length: u64) -> Block {
         Block {
             name: "block".into(),

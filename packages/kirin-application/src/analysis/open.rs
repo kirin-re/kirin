@@ -123,8 +123,8 @@ impl OpenRequest {
             .map_err(|e| e.to_string())?;
         result.program.analysis = Some(options.clone());
         // Kuna's string inventory needs object metadata; scan raw bytes instead.
-        result.program.evidence.strings = crate::data_analysis::scan_strings(&result.program);
-        crate::data_analysis::infer(&mut result.program);
+        result.program.evidence.strings = crate::analysis::data::scan_strings(&result.program);
+        crate::analysis::data::infer(&mut result.program);
         self.opened(result)
     }
     fn opened(&self, result: kirin_analysis::Analysis) -> Result<OpenedProgram, String> {
@@ -343,11 +343,11 @@ impl OpenRequest {
     }
     /// The engine's analysis with Kirin's data inference and debug layer.
     fn derived(&self, mut result: kirin_analysis::Analysis) -> Result<OpenedProgram, String> {
-        let wide = crate::data_analysis::scan_utf32(&result.program);
+        let wide = crate::analysis::data::scan_utf32(&result.program);
         let strings = &mut result.program.evidence.strings;
         strings.extend(wide);
         strings.sort_by_key(|string| string.address);
-        crate::data_analysis::infer(&mut result.program);
+        crate::analysis::data::infer(&mut result.program);
         match crate::types::debug::layer(&result.program, &result.input) {
             Ok(debug) => {
                 result.program.debug = std::sync::Arc::new(debug);

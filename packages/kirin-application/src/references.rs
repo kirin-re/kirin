@@ -59,14 +59,14 @@ impl Reference {
 /// program has about a million references, and a snapshot builds this anew.
 #[derive(Default)]
 pub struct Index {
-    pub branches: crate::branch_arrows::Index,
+    pub branches: crate::program_view::branch_arrows::Index,
     incoming: Vec<Reference>,
     outgoing: Vec<Reference>,
 }
 impl Index {
     pub fn new(program: &Program) -> Self {
         let mut index = Self {
-            branches: crate::branch_arrows::Index::new(program),
+            branches: crate::program_view::branch_arrows::Index::new(program),
             incoming: Vec::new(),
             outgoing: Vec::with_capacity(program.instructions.len()),
         };

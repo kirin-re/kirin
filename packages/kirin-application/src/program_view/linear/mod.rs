@@ -224,7 +224,7 @@ pub fn field_text(
     if path.is_empty() {
         display
     } else {
-        crate::assembly::data(path, &display).text
+        crate::program_view::assembly::data(path, &display).text
     }
 }
 
@@ -280,10 +280,10 @@ pub fn selection_parts(
             )
         })
         .filter(|_| !program.functions.starting_at(address).is_some())
-        .map(|label| crate::assembly::label(label).text);
+        .map(|label| crate::program_view::assembly::label(label).text);
     let body = match row {
         Row::Function { name: original, .. } => {
-            crate::assembly::label(name.unwrap_or(original)).text
+            crate::program_view::assembly::label(name.unwrap_or(original)).text
         }
         Row::Instruction {
             mnemonic,
@@ -300,7 +300,7 @@ pub fn selection_parts(
             target,
             ..
         } => {
-            crate::assembly::data(
+            crate::program_view::assembly::data(
                 name.unwrap_or(label),
                 &data_text(program, knowledge, display, *target),
             )
@@ -308,7 +308,7 @@ pub fn selection_parts(
         }
         // Its bytes are cells of their own; the text is only a warning.
         Row::Undefined { start, end } => {
-            let bytes = crate::bytes::row(program, *start, end - start);
+            let bytes = crate::program_view::bytes::row(program, *start, end - start);
             if bytes.unavailable == 0 {
                 String::new()
             } else {
@@ -416,7 +416,7 @@ mod tests {
             width_hint(&program, &listing, Some(&knowledge), true).text_columns
                 > width_hint(&program, &listing, Some(&knowledge), false).text_columns
         );
-        let copied = crate::listing_copy::selected_rows(
+        let copied = crate::program_view::copy::selected_rows(
             &program,
             &listing,
             &Selection::Range {
@@ -430,12 +430,12 @@ mod tests {
         assert!(lines[0].contains("FUNCTION main  ; Describe the whole function"));
         assert!(!lines[0].contains("Save the frame"));
         assert!(lines[1].contains("; Save the frame"));
-        let graph = crate::graph::Graph::layout_with_knowledge(
+        let graph = crate::program_view::graph::Graph::layout_with_knowledge(
             &program,
             &program.functions[0],
             Some(&knowledge),
         );
-        let plain = crate::graph::Graph::layout(&program, &program.functions[0]);
+        let plain = crate::program_view::graph::Graph::layout(&program, &program.functions[0]);
         let entry = graph.node_at(0x1000).unwrap();
         assert!(
             entry
@@ -446,11 +446,12 @@ mod tests {
         );
         assert_eq!(
             entry.lines[0].offset,
-            crate::graph::BLOCK_HEADER_HEIGHT + crate::graph::INSTRUCTION_HEIGHT
+            crate::program_view::graph::BLOCK_HEADER_HEIGHT
+                + crate::program_view::graph::INSTRUCTION_HEIGHT
         );
         assert_eq!(
             entry.size[1],
-            plain.node_at(0x1000).unwrap().size[1] + crate::graph::INSTRUCTION_HEIGHT
+            plain.node_at(0x1000).unwrap().size[1] + crate::program_view::graph::INSTRUCTION_HEIGHT
         );
         assert!(entry.lines[0].assembly.text.contains("Save the frame"));
         assert!(

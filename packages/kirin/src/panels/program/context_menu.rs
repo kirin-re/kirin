@@ -64,7 +64,7 @@ pub fn build(
             length,
         }
     };
-    let bytes = kirin_application::listing_copy::selected_bytes(program, &byte_selection);
+    let bytes = kirin_application::program_view::copy::selected_bytes(program, &byte_selection);
     let byte_text = bytes.map(|bytes| {
         bytes
             .iter()
@@ -92,7 +92,7 @@ pub fn build(
     let is_range = context.selection.is_range();
     let text = if is_range {
         view.update(cx, |panel, _| {
-            kirin_application::listing_copy::selected_rows(
+            kirin_application::program_view::copy::selected_rows(
                 program,
                 &panel.view.listing,
                 &context.selection,
@@ -123,7 +123,7 @@ pub fn build(
         .flatten();
     if let Some((range, expanded)) = padding {
         let view = view.clone();
-        let size = kirin_application::linear::size_text(range.end - range.start);
+        let size = kirin_application::program_view::linear::size_text(range.end - range.start);
         menu = menu
             .item(
                 PopupMenuItem::new(if expanded {
@@ -302,8 +302,8 @@ pub fn build(
     } else {
         " (annotations unavailable)"
     };
-    let starts_here =
-        function_start == Some(kirin_application::cursor::item_span(program, address).start);
+    let starts_here = function_start
+        == Some(kirin_application::program_view::cursor::item_span(program, address).start);
     // Classification acts on the selection, or the item under the cursor.
     menu = menu.separator();
     let targets = crate::forms::classification::target_ranges(&context, None).unwrap_or_default();

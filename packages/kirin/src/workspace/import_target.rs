@@ -6,7 +6,7 @@ use gpui_kit::component::{
     WindowExt,
     button::{Button, ButtonVariants},
 };
-use kirin_application::{open::PreparedProgram, project::ProjectProgram};
+use kirin_application::{analysis::open::PreparedProgram, project::ProjectProgram};
 
 impl Workspace {
     /// Imports `path`, through the raw-import wizard when `raw`, asking

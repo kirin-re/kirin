@@ -13,9 +13,9 @@ use gpui_kit::{
     },
     *,
 };
-use kirin_application::{
-    memory_layout::{Backing, Block, Layout},
-    memory_overview::Overview,
+use kirin_application::memory::{
+    layout::{Backing, Block, Layout},
+    overview::Overview,
 };
 use std::sync::Arc;
 

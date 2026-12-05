@@ -1,5 +1,5 @@
 //! Temporary: what Kirin's analysis finds in a program, after background decoding.
-use kirin_application::{decode::background::BackgroundAnalysis, open::OpenRequest};
+use kirin_application::analysis::{decode::background::BackgroundAnalysis, open::OpenRequest};
 use kirin_model::data::DataType;
 use std::{
     path::Path,

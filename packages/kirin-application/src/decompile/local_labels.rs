@@ -41,7 +41,7 @@ pub(super) fn apply(
                 .iter()
                 .enumerate()
                 .filter_map(|(index, variable)| {
-                    super::debug_local(locals, result, variable)
+                    super::annotations::debug_local(locals, result, variable)
                         .map(|local| (index, local.name.clone()))
                 })
                 .collect()

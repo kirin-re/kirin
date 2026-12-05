@@ -18,7 +18,7 @@ use gpui_kit::{
     prelude::FluentBuilder,
     *,
 };
-use kirin_application::open::OpenRequest;
+use kirin_application::analysis::open::OpenRequest;
 use kirin_application::types::debug::{self, Available, DebugFile};
 use kirin_model::{
     analysis::{AnalysisOptions, Lanes, SignatureKind},
@@ -249,7 +249,7 @@ pub fn apply(targets: Vec<Target>, choice: Choice, cx: &mut App) {
             program.analysis = Some(options);
             program.revision += 1;
             // A reopened project finds the cache with the options it records.
-            let _ = kirin_application::decode::background::checkpoint(
+            let _ = kirin_application::analysis::decode::background::checkpoint(
                 &program,
                 source,
                 notes.as_ref().clone(),

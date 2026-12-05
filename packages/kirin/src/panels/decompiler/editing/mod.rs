@@ -4,7 +4,7 @@ use kirin_application::{
     decompile::{
         CommentEdit, DeclarationEdit, LocalCommentEdit, LocalRename, MemberRename, SymbolRename,
         declarations::Region,
-        edit::{Draft, FieldKind},
+        draft::{Draft, FieldKind},
     },
     knowledge::Knowledge,
 };

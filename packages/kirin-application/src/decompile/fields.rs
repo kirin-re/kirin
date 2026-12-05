@@ -845,7 +845,7 @@ mod tests {
 #[cfg(test)]
 mod comment_delimiter_tests {
     use super::*;
-    use crate::decompile::edit::{Draft, FieldKind};
+    use crate::decompile::draft::{Draft, FieldKind};
 
     #[test]
     fn deleting_delimiters_and_whole_comments_preserves_comment_body() {

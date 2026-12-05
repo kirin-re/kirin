@@ -1,10 +1,10 @@
 //! File → Export → FLIRT signatures… and Function ID database…: the
 //! active program's named functions as a signature file
-//! (`kirin_application::signature_export`), saved by default in the
+//! (`kirin_application::analysis::signatures`), saved by default in the
 //! signatures folder, where later analyses find it.
 use crate::{panel_hub, widgets::alerts, workspace::Workspace};
 use gpui_kit::*;
-use kirin_application::signature_export;
+use kirin_application::analysis::signatures;
 use kirin_model::analysis::SignatureKind;
 use std::{
     path::Path,
@@ -41,7 +41,7 @@ impl Workspace {
         let Some((program, source, knowledge)) = target else {
             return;
         };
-        let functions = signature_export::exportable(&program, knowledge.as_deref());
+        let functions = signatures::exportable(&program, knowledge.as_deref());
         if functions.is_empty() {
             alerts::toast(
                 window,
@@ -89,12 +89,12 @@ impl Workspace {
             let _ = cx
                 .update(|_, cx| panel_hub::activity(owner, Some(format!("Exporting {file}…")), cx));
             let written = path.clone();
-            let result = cx
-                .background_executor()
-                .spawn(async move {
-                    signature_export::export(&program, &functions, &source, kind, &written)
-                })
-                .await;
+            let result =
+                cx.background_executor()
+                    .spawn(async move {
+                        signatures::export(&program, &functions, &source, kind, &written)
+                    })
+                    .await;
             let in_folder = path
                 .parent()
                 .is_some_and(|parent| parent.starts_with(&folder));
@@ -123,7 +123,7 @@ impl Workspace {
 /// "Exported 212 functions to libfoo.sig · 9 too short · later analyses use
 /// it".
 fn summary(
-    exported: &signature_export::Exported,
+    exported: &signatures::Exported,
     kind: SignatureKind,
     file: &str,
     in_folder: bool,
@@ -156,7 +156,7 @@ mod tests {
 
     #[core::prelude::v1::test]
     fn summary_says_what_was_left_out() {
-        let exported = signature_export::Exported {
+        let exported = signatures::Exported {
             written: 1,
             skipped: vec!["tiny".into(), "stub".into()],
             collisions: vec![vec!["a".into(), "b".into()]],

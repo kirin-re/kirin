@@ -2,7 +2,7 @@
 //! uniform list so it is computed from the same scroll offset and row
 //! geometry as the rows in every frame, whatever caused the scroll.
 use gpui_kit::*;
-use kirin_application::branch_arrows::Arrow;
+use kirin_application::program_view::branch_arrows::Arrow;
 use kirin_model::program::{Listing, Program};
 use std::ops::Range;
 use std::rc::Rc;
@@ -35,7 +35,7 @@ impl UniformListDecoration for Heading {
         let scroll_top = -f64::from(f32::from(scroll_offset.y));
         let pinned = ((self.origin > 0 || scroll_top > 0.) && height > 0.)
             .then(|| {
-                kirin_application::sticky::heading(
+                kirin_application::program_view::sticky::heading(
                     &self.program,
                     &self.listing,
                     self.origin + visible.start as u64,

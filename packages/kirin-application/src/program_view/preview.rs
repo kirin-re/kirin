@@ -1,8 +1,8 @@
 //! Hover previews in the linear listing: the first lines at an operand's
 //! target, or who refers to an item. Each line carries its address, so the
 //! card can navigate there, and assembly tokens, so it reads like the listing.
-use crate::assembly::{self, Kind};
 use crate::knowledge::Knowledge;
+use crate::program_view::assembly::{self, Kind};
 use crate::references::Index;
 use kirin_model::program::{Listing, Program, Row};
 
@@ -55,7 +55,8 @@ fn push_kind(out: &mut assembly::Line, text: &str, kind: Kind) {
 
 /// A listing row as the listing colours it, without its address.
 fn row_text(program: &Program, knowledge: Option<&Knowledge>, row: &Row) -> assembly::Line {
-    let [label, _, comment] = crate::linear::selection_parts(program, row, knowledge, true);
+    let [label, _, comment] =
+        crate::program_view::linear::selection_parts(program, row, knowledge, true);
     let name = crate::symbols::name(program, knowledge, row.address());
     let mut out = assembly::Line {
         text: String::new(),
@@ -85,18 +86,19 @@ fn row_text(program: &Program, knowledge: Option<&Knowledge>, row: &Row) -> asse
             ..
         } => assembly::data(
             name.unwrap_or(label),
-            &crate::linear::data_text(program, knowledge, display, *target),
+            &crate::program_view::linear::data_text(program, knowledge, display, *target),
         ),
         Row::Undefined { start, end } => {
-            let bytes = crate::bytes::row(program, *start, end - start);
+            let bytes = crate::program_view::bytes::row(program, *start, end - start);
             assembly::instruction("", "", &bytes.hex, false)
         }
         Row::Padding { start, end, fill } => assembly::Line {
-            text: crate::linear::padding_text(*start, *end, fill),
+            text: crate::program_view::linear::padding_text(*start, *end, fill),
             tokens: Vec::new(),
         },
         other => {
-            let [_, body, _] = crate::linear::selection_parts(program, other, knowledge, false);
+            let [_, body, _] =
+                crate::program_view::linear::selection_parts(program, other, knowledge, false);
             assembly::Line {
                 text: body.unwrap_or_default(),
                 tokens: Vec::new(),

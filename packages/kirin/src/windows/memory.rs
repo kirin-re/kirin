@@ -12,7 +12,7 @@ use gpui_kit::{
     },
     *,
 };
-use kirin_application::{context::ProgramContext, memory_layout::Layout};
+use kirin_application::{context::ProgramContext, memory::layout::Layout};
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 actions!(memory, [CloseMemory]);
 #[derive(Default)]

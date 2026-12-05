@@ -7,7 +7,7 @@ use gpui_kit::component::{
     checkbox::Checkbox,
     input::{Input, InputEvent, InputState},
 };
-use kirin_application::open::Member;
+use kirin_application::analysis::open::Member;
 use std::collections::BTreeSet;
 
 impl Workspace {

@@ -36,7 +36,7 @@ pub fn target_ranges(
             kirin_application::classification::item_range(&context.program, address, data)
                 .map(|range| vec![range])
         }
-        _ => Ok(vec![kirin_application::cursor::item_span(
+        _ => Ok(vec![kirin_application::program_view::cursor::item_span(
             &context.program,
             address,
         )]),
@@ -86,7 +86,7 @@ pub fn apply_to_selection(
     // disassembled linearly, as selected.
     if kind == Some(Classification::Code)
         && !context.selection.is_range()
-        && kirin_application::cursor::item_at(&context.program, address).is_none()
+        && kirin_application::program_view::cursor::item_at(&context.program, address).is_none()
     {
         return seed(context, document, None, window, cx);
     }

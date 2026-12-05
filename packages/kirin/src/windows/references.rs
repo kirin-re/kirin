@@ -294,7 +294,7 @@ impl TableDelegate for Rows {
             Some(length) if data.instruction.is_char_boundary(length) => {
                 let (mnemonic, operands) = data.instruction.split_at(length);
                 cell.child(crate::widgets::assembly_style::render(
-                    kirin_application::assembly::instruction(
+                    kirin_application::program_view::assembly::instruction(
                         &self.architecture,
                         mnemonic,
                         operands.trim_start(),

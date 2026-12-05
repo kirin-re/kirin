@@ -1,7 +1,7 @@
 //! Make sparse and zero-filled regions for scrolling and expansion UI checks.
 use kirin_application::{
-    memory_layout::{Backing, Block, Layout},
-    open::OpenRequest,
+    analysis::open::OpenRequest,
+    memory::layout::{Backing, Block, Layout},
     project,
 };
 use std::path::Path;

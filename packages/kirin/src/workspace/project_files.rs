@@ -316,7 +316,7 @@ impl Workspace {
         if let Some(request) = self.pending.take() {
             request.cancel();
         }
-        let request = kirin_application::open::OpenRequest::default();
+        let request = kirin_application::analysis::open::OpenRequest::default();
         self.pending = Some(request.clone());
         self.generation += 1;
         let generation = self.generation;
@@ -336,7 +336,7 @@ impl Workspace {
             Opened(
                 Box<(
                     project::Opened,
-                    Vec<(kirin_application::open::PreparedProgram, Pending)>,
+                    Vec<(kirin_application::analysis::open::PreparedProgram, Pending)>,
                 )>,
             ),
             AlreadyOpen(String),

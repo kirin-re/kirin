@@ -1,7 +1,7 @@
 //! Formats listing selections into plain text for copying.
 use crate::{
-    bytes,
     knowledge::{Knowledge, Property},
+    program_view::bytes,
     symbols,
 };
 use kirin_model::{
@@ -67,7 +67,7 @@ pub fn selected_rows(
                 address
             };
             let name = knowledge.and_then(|k| k.value(&program.location(address), Property::Name));
-            let comment = crate::linear::row_comment(program, &row, knowledge)
+            let comment = crate::program_view::linear::row_comment(program, &row, knowledge)
                 .map(crate::knowledge::annotation_preview);
             let text = match row {
                 Row::Function { name: original, .. } => {
@@ -96,15 +96,19 @@ pub fn selected_rows(
                     format!("{}  |{}|", bytes.hex, bytes.ascii)
                 }
                 Row::Unmapped { .. } => "unmapped".into(),
-                field @ Row::Field { .. } => crate::linear::field_text(program, knowledge, &field),
-                Row::Gap { start, end } => crate::linear::gap_text(start, end),
+                field @ Row::Field { .. } => {
+                    crate::program_view::linear::field_text(program, knowledge, &field)
+                }
+                Row::Gap { start, end } => crate::program_view::linear::gap_text(start, end),
                 Row::Region {
                     start,
                     end,
                     name,
                     permissions,
-                } => crate::linear::region_text(&name, &permissions, start, end),
-                Row::Padding { start, end, fill } => crate::linear::padding_text(start, end, &fill),
+                } => crate::program_view::linear::region_text(&name, &permissions, start, end),
+                Row::Padding { start, end, fill } => {
+                    crate::program_view::linear::padding_text(start, end, &fill)
+                }
             };
             let line = match comment {
                 Some(comment) => format!("{output_address:x}  {text}  ; {comment}\n"),

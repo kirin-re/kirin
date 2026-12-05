@@ -2,7 +2,7 @@
 use super::ClassificationRequest;
 use crate::{
     knowledge::{ClassifiedRange, FunctionEdit, Knowledge},
-    memory_layout::Layout,
+    memory::layout::Layout,
     program_view::ProgramView,
 };
 use kirin_model::{program::Program, types::TypeTable};

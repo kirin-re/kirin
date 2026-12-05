@@ -3,67 +3,42 @@
 //! Owns navigation, panel bindings, commands, project/knowledge editing,
 //! decompiler interaction, and workspace persistence, keeping GUI toolkit
 //! details and Kuna engine internals out of the public API.
-pub mod data_analysis;
-pub mod navigation;
-pub mod recent;
-pub mod registry;
-pub mod session;
-
-pub mod branch_arrows;
-pub mod cursor;
-pub mod preview;
-pub mod program_view;
-pub mod sticky;
-
-pub mod context;
-
+//!
+//! At the top level: what the application itself keeps (`commands`,
+//! `keybindings`, `preferences`, `session`, `recent`, `diagnostics`), which
+//! view each panel follows (`navigation`, `context`, `identity`), what an
+//! address is called and refers to (`symbols`, `references`, `linkage`,
+//! `search`, `goto`) and the rows of other panels and windows (`inventory`,
+//! `strings`, `reference_listing`). Each folder holds one subject:
+//! `analysis` (derived facts: opening, background decoding, data
+//! inference), `project`, `knowledge` and `types` (the user's facts),
+//! `classification` (the user's classifications over the analysis),
+//! `program_view` (the listing and the graph), `decompile` and `memory`.
+pub mod analysis;
 pub mod classification;
-pub mod decode;
+pub mod commands;
+pub mod context;
 pub mod decompile;
 pub mod diagnostics;
-pub mod open;
-
-pub mod graph;
-
-pub mod commands;
-pub mod search;
-pub mod signature_export;
-pub mod strings;
-
-pub mod inventory;
-pub mod linkage;
-
+pub mod goto;
 pub mod identity;
-
+pub mod inventory;
+pub mod keybindings;
 pub mod knowledge;
+pub mod linkage;
+pub mod memory;
+pub mod navigation;
+pub mod preferences;
+pub mod program_view;
 pub mod project;
-
-pub mod assembly;
-
-pub mod bytes;
-
-pub mod symbols;
-pub mod types;
-
+pub mod recent;
 pub mod reference_listing;
 pub mod references;
-
-pub mod goto;
-
-pub mod minimap;
 pub mod scratch;
+pub mod search;
+pub mod session;
+pub mod strings;
+pub mod symbols;
+pub mod types;
 /// Where Kirin keeps its files.
 pub use kirin_analysis::paths;
-
-pub mod keybindings;
-pub mod preferences;
-
-pub mod linear;
-
-pub mod listing_copy;
-
-pub mod memory_layout;
-
-pub mod memory_overview;
-
-pub mod memory_labels;

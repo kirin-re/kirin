@@ -597,7 +597,7 @@ impl BackgroundAnalysis {
                     }))
             {
                 let started = Instant::now();
-                crate::data_analysis::infer(&mut program);
+                crate::analysis::data::infer(&mut program);
                 *inferred = Some((Instant::now(), started.elapsed()));
                 // Pointers inference just typed may decide functions' modes.
                 let remoded = super::pointer_modes(&mut program);
@@ -650,8 +650,8 @@ impl BackgroundAnalysis {
             q.pending.is_empty() && q.in_flight.is_empty()
         };
         let mut changed = changed;
-        if drained && crate::open::identification_owed(&program, created) {
-            crate::open::identify(
+        if drained && crate::analysis::open::identification_owed(&program, created) {
+            crate::analysis::open::identify(
                 &mut program,
                 created,
                 source,
@@ -683,18 +683,18 @@ pub fn checkpoint(
     source: std::path::PathBuf,
     notes: Vec<String>,
 ) -> Result<(), String> {
-    let entry = crate::open::cached_entry(&program.image)
+    let entry = crate::analysis::open::cached_entry(&program.image)
         .unwrap_or_else(|| program.functions.first().map_or(0, |f| f.start));
     // This checkpoint already owns a snapshot; remove backing here so the
     // cache writer can serialize it without cloning the inventory again.
     let mut program = program.clone();
     program.memory.clear();
-    crate::open::save_cache(&crate::open::OpenedProgram {
+    crate::analysis::open::save_cache(&crate::analysis::open::OpenedProgram {
         program,
         source,
         entry,
         engine_version: kirin_analysis::TESTED_VERSION.into(),
-        analysis_version: crate::open::ANALYSIS_VERSION,
+        analysis_version: crate::analysis::open::ANALYSIS_VERSION,
         notes,
     })
 }

@@ -487,7 +487,7 @@ impl DecodeRequest {
         if self.cancellation.is_cancelled() {
             return Err("Decoding cancelled".into());
         }
-        match crate::open::restore(&program.image) {
+        match crate::analysis::open::restore(&program.image) {
             Ok(mut opened) => {
                 opened.program = program.clone();
                 for note in &notes {
@@ -495,7 +495,7 @@ impl DecodeRequest {
                         opened.notes.push(note.clone());
                     }
                 }
-                if let Err(error) = crate::open::save_cache(&opened) {
+                if let Err(error) = crate::analysis::open::save_cache(&opened) {
                     notes.push(format!(
                         "Updated analysis cache could not be saved: {error}"
                     ));
