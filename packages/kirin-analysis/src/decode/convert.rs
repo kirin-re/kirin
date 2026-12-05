@@ -3,7 +3,7 @@
 //! split from their slots.
 use super::{computed::resolve_computed, flow};
 use crate::{Cancellation, Error, Kuna, Result, kuna::wire};
-use kirin_model::program::{Instruction, MemoryReference, Program, ReferenceKind};
+use kirin_core::program::{Instruction, MemoryReference, Program, ReferenceKind};
 use std::{ffi::OsStr, ops::Range};
 
 /// Constants below this are offsets and small integers far more often than
@@ -270,6 +270,6 @@ pub(crate) fn memory_reader(program: &Program) -> impl Fn(u64, u64) -> Option<u6
         let bytes: Option<Vec<u8>> = (0..size)
             .map(|o| program.byte_at(address.checked_add(o)?))
             .collect();
-        kirin_model::data::Scalar::Unsigned(size as u8).read(&bytes?, program.layout)
+        kirin_core::data::Scalar::Unsigned(size as u8).read(&bytes?, program.layout)
     }
 }

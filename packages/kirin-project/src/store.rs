@@ -1,6 +1,6 @@
 //! SQLite-backed [`Store`] implementation.
 use super::*;
-use kirin_model::Location;
+use kirin_core::Location;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use std::{fmt, path::Path, time::Duration};
 const APPLICATION_ID: i64 = 0x4b49524e;

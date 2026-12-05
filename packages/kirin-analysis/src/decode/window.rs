@@ -6,7 +6,7 @@ use crate::{
     Cancellation, Error, Kuna, Result,
     kuna::{process, wire},
 };
-use kirin_model::program::{Instruction, MemoryReference, Program};
+use kirin_core::program::{Instruction, MemoryReference, Program};
 use std::{
     collections::BTreeSet,
     ffi::{OsStr, OsString},

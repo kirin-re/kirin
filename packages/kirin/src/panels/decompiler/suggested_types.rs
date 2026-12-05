@@ -1,12 +1,12 @@
 //! Records the decompiler recovered (`struct_N`), offered for adoption as
 //! project types. Adopting one also types the locals that used it.
 use super::*;
-use kirin_core::types::suggest::{self, Suggestion};
+use kirin_app::types::suggest::{self, Suggestion};
 
 /// Suggestions for one result and project revision.
 #[derive(Default)]
 pub(super) struct Cache {
-    key: Option<(kirin_model::Location, u64, u64)>,
+    key: Option<(kirin_core::Location, u64, u64)>,
     suggestions: Vec<Suggestion>,
 }
 

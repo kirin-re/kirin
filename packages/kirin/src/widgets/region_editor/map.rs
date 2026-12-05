@@ -4,7 +4,7 @@ use gpui_kit::{
     component::{ActiveTheme, tooltip::Tooltip},
     *,
 };
-use kirin_core::memory::layout::{Backing, Block};
+use kirin_app::memory::layout::{Backing, Block};
 fn color(block: &Block, cx: &App) -> Hsla {
     if matches!(block.backing, Backing::Unavailable) {
         cx.theme().muted_foreground.opacity(0.28)

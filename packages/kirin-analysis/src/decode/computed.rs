@@ -1,7 +1,7 @@
 //! Computed calls and jumps: targets the constant propagator found, and
 //! jump tables read from the image.
 use super::flow;
-use kirin_model::program::{Instruction, Program, ReferenceKind};
+use kirin_core::program::{Instruction, Program, ReferenceKind};
 use std::{collections::BTreeMap, ops::Range};
 
 /// Gives a call or jump through a register its target, where constants
@@ -106,7 +106,7 @@ pub(super) fn jump_table(
         let entry = table + index * width;
         let bytes: Option<Vec<u8>> = (0..width).map(|o| program.byte_at(entry + o)).collect();
         let Some(value) =
-            bytes.and_then(|b| kirin_model::data::Scalar::Pointer.read(&b, program.layout))
+            bytes.and_then(|b| kirin_core::data::Scalar::Pointer.read(&b, program.layout))
         else {
             break;
         };
@@ -136,7 +136,7 @@ fn offset_table(
         .map(|r| u64::from(r.size))?;
     let read = |address: u64| -> Option<u64> {
         let bytes: Option<Vec<u8>> = (0..width).map(|o| program.byte_at(address + o)).collect();
-        kirin_model::data::Scalar::Unsigned(width as u8).read(&bytes?, program.layout)
+        kirin_core::data::Scalar::Unsigned(width as u8).read(&bytes?, program.layout)
     };
     let mut targets = Vec::new();
     let mut end = u64::MAX;

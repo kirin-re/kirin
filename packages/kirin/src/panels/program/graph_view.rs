@@ -11,22 +11,22 @@ use gpui_kit::{
     },
     *,
 };
-use kirin_core::keybindings::COMMAND_KEY;
-use kirin_core::program_view::graph::{BLOCK_HEADER_HEIGHT, Graph, Hit, INSTRUCTION_HEIGHT};
+use kirin_app::keybindings::COMMAND_KEY;
+use kirin_app::program_view::graph::{BLOCK_HEADER_HEIGHT, Graph, Hit, INSTRUCTION_HEIGHT};
 use std::sync::Arc;
 
 /// Weak anchors prevent allocation-address reuse while a key is cached.
 #[derive(Clone)]
 pub(super) struct GraphKey {
     start: u64,
-    program: std::sync::Weak<kirin_model::program::Program>,
-    knowledge: Option<std::sync::Weak<kirin_core::knowledge::Knowledge>>,
+    program: std::sync::Weak<kirin_core::program::Program>,
+    knowledge: Option<std::sync::Weak<kirin_app::knowledge::Knowledge>>,
 }
 impl GraphKey {
     fn new(
         start: u64,
-        program: &Arc<kirin_model::program::Program>,
-        knowledge: Option<&Arc<kirin_core::knowledge::Knowledge>>,
+        program: &Arc<kirin_core::program::Program>,
+        knowledge: Option<&Arc<kirin_app::knowledge::Knowledge>>,
     ) -> Self {
         Self {
             start,
@@ -72,8 +72,8 @@ impl Default for Overview {
     }
 }
 const OVERVIEW_SIZE: [f32; 2] = [
-    kirin_core::program_view::graph::overview::WIDTH as f32 + 16.,
-    kirin_core::program_view::graph::overview::HEIGHT as f32 + 16. + OVERVIEW_HEADER,
+    kirin_app::program_view::graph::overview::WIDTH as f32 + 16.,
+    kirin_app::program_view::graph::overview::HEIGHT as f32 + 16. + OVERVIEW_HEADER,
 ];
 const OVERVIEW_HEADER: f32 = 24.;
 /// Below this zoom (text under about 4 pixels) blocks are drawn as outlines, with
@@ -310,7 +310,7 @@ impl ProgramPanel {
                     this.graph = Some(graph);
                     let camera = this.graph_camera_pending.take();
                     if this.view.navigation.current.presentation
-                        == kirin_core::navigation::Presentation::Graph
+                        == kirin_app::navigation::Presentation::Graph
                     {
                         match camera {
                             Some(CameraAction::Center) => this.center_graph(cx),
@@ -443,14 +443,14 @@ impl ProgramPanel {
             address: muted.opacity(0.4),
             selected_address: theme.primary.opacity(0.8),
             label: crate::widgets::assembly_style::style(
-                kirin_core::program_view::assembly::Kind::Symbol,
+                kirin_app::program_view::assembly::Kind::Symbol,
                 cx,
             )
             .and_then(|style| style.color)
             .unwrap_or(theme.foreground)
             .opacity(0.5),
             comment: crate::widgets::assembly_style::style(
-                kirin_core::program_view::assembly::Kind::Comment,
+                kirin_app::program_view::assembly::Kind::Comment,
                 cx,
             )
             .and_then(|style| style.color)
@@ -488,7 +488,7 @@ impl ProgramPanel {
             // Include two screen pixels for device rounding at the boundary.
             let lines =
                 node.visible_lines((-p[1] - 2.) / scale, (dimensions[1] - p[1] + 2.) / scale);
-            let selected = |instruction: &kirin_model::program::Instruction| {
+            let selected = |instruction: &kirin_core::program::Instruction| {
                 self.view.selection_contains(instruction.address)
                     || self
                         .view
@@ -629,7 +629,7 @@ impl ProgramPanel {
                         at(div(), slot(line.offset - INSTRUCTION_HEIGHT, line.offset))
                             .px(px(8. * scale))
                             .child(crate::widgets::assembly_style::render(
-                                kirin_core::program_view::assembly::label(label),
+                                kirin_app::program_view::assembly::label(label),
                                 cx,
                             )),
                     );
@@ -759,7 +759,7 @@ impl ProgramPanel {
                         paint_edges(
                             &drawing,
                             &painted_edges,
-                            &|edge: &kirin_core::program_view::graph::Edge| {
+                            &|edge: &kirin_app::program_view::graph::Edge| {
                                 let active = selected_block == Some(edge.source)
                                     || selected_block == Some(edge.destination);
                                 let color = match edge.label.as_str() {
@@ -926,7 +926,7 @@ impl ProgramPanel {
         let map_scale = ((map_size[0] - 16.) / graph.size[0])
             .min((map_size[1] - OVERVIEW_HEADER - 16.) / graph.size[1]);
         let selected_overview = selected_node
-            .map(|node| kirin_core::program_view::graph::overview::Rect::node(node, map_scale));
+            .map(|node| kirin_app::program_view::graph::overview::Rect::node(node, map_scale));
         let weak = cx.entity().downgrade();
         let minimap = div()
             .id("graph-minimap")
@@ -1130,7 +1130,7 @@ impl ProgramPanel {
 fn paint_edges(
     graph: &Graph,
     edges: &[usize],
-    style: &dyn Fn(&kirin_core::program_view::graph::Edge) -> (Hsla, f32),
+    style: &dyn Fn(&kirin_app::program_view::graph::Edge) -> (Hsla, f32),
     place: impl Fn([f32; 2]) -> Point<Pixels>,
     arrow: f32,
     device: f32,
@@ -1210,8 +1210,8 @@ struct Palette {
     /// By `Kind as usize`.
     kinds: [Option<Hsla>; KINDS.len()],
 }
-const KINDS: [kirin_core::program_view::assembly::Kind; 9] = {
-    use kirin_core::program_view::assembly::Kind::*;
+const KINDS: [kirin_app::program_view::assembly::Kind; 9] = {
+    use kirin_app::program_view::assembly::Kind::*;
     [
         Mnemonic,
         Register,
@@ -1228,11 +1228,11 @@ const KINDS: [kirin_core::program_view::assembly::Kind; 9] = {
 /// The words of a line (runs of characters other than spaces), by column,
 /// with the kind of token each starts in.
 fn words(
-    line: &kirin_core::program_view::assembly::Line,
+    line: &kirin_app::program_view::assembly::Line,
 ) -> impl Iterator<
     Item = (
         std::ops::Range<usize>,
-        Option<kirin_core::program_view::assembly::Kind>,
+        Option<kirin_app::program_view::assembly::Kind>,
     ),
 > + '_ {
     let mut tokens = line.tokens.iter().peekable();
@@ -1280,7 +1280,7 @@ mod tests {
     #[core::prelude::v1::test]
     fn layout_keys_distinguish_snapshots_with_the_same_revision() {
         use super::{Arc, GraphKey};
-        let first = Arc::new(kirin_model::program::sample());
+        let first = Arc::new(kirin_core::program::sample());
         let second = Arc::new(first.as_ref().clone());
         assert_eq!(first.revision, second.revision);
         let key = GraphKey::new(0x1000, &first, None);
@@ -1295,7 +1295,7 @@ mod tests {
 
     #[core::prelude::v1::test]
     fn words_carry_the_kind_of_token_they_start_in() {
-        use kirin_core::program_view::assembly::{Kind, Line};
+        use kirin_app::program_view::assembly::{Kind, Line};
         let line = Line {
             text: "mov  eax, [rbx+0x8]  ; é note".into(),
             tokens: vec![

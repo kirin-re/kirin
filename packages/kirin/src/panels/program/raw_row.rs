@@ -1,7 +1,7 @@
 //! Unclassified rows as hex-editor cells, painted one column at a time.
 use super::ProgramPanel;
 use gpui_kit::{component::ActiveTheme, *};
-use kirin_model::{Selection, program::Program};
+use kirin_core::{Selection, program::Program};
 
 pub(super) struct Cells<'a> {
     pub program: &'a Program,

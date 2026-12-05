@@ -3,7 +3,7 @@
 //! crawl that proposes functions in the gaps between them.
 use super::{computed::jump_table, flow, free_seeds};
 use crate::{Error, Result};
-use kirin_model::program::{Instruction, Program, ReferenceKind};
+use kirin_core::program::{Instruction, Program, ReferenceKind};
 use std::{
     collections::{BTreeMap, BTreeSet},
     ops::Range,
@@ -50,7 +50,7 @@ pub(super) struct Reach {
 /// Flow falling or branching conditionally into one continues the
 /// function; a jump or a call still enters it.
 fn weak_starts(program: &Program, linear: &[(Instruction, flow::Flow)]) -> BTreeSet<u64> {
-    use kirin_model::data::{DataType, Scalar};
+    use kirin_core::data::{DataType, Scalar};
     if program.raw_image.is_none() {
         return BTreeSet::new();
     }
@@ -746,7 +746,7 @@ pub(super) fn reachable(linear: &[(Instruction, flow::Flow)], start: u64) -> Vec
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kirin_model::program::MemoryReference;
+    use kirin_core::program::MemoryReference;
     #[test]
     fn reachable_code_follows_fallthrough_and_jumps_but_not_past_stops() {
         use flow::Flow;
@@ -783,19 +783,19 @@ mod tests {
     #[test]
     fn raw_descent_crawls_gaps_infers_noreturn_and_reads_offset_tables() {
         use flow::Flow::*;
-        let mut program = kirin_model::program::sample();
-        program.raw_image = Some(kirin_model::raw_image::RawImage::whole_file(
+        let mut program = kirin_core::program::sample();
+        program.raw_image = Some(kirin_core::raw_image::RawImage::whole_file(
             "x86:LE:64:default:gcc",
             "",
             0x1000,
             0x100,
         ));
-        program.analysis = Some(kirin_model::analysis::AnalysisOptions {
+        program.analysis = Some(kirin_core::analysis::AnalysisOptions {
             entry: Some(0x1000),
             ..Default::default()
         });
         // The engine's extent runs over the whole region.
-        program.functions = vec![kirin_model::program::Function {
+        program.functions = vec![kirin_core::program::Function {
             name: "start".into(),
             start: 0x1000,
             end: 0x1080,
@@ -862,7 +862,7 @@ mod tests {
             kind: ReferenceKind::Read,
             size: 2,
         });
-        program.memory = vec![kirin_model::program::MemoryBlock {
+        program.memory = vec![kirin_core::program::MemoryBlock {
             start: 0x1000,
             length: 0x80,
             file_offset: 0,
@@ -881,8 +881,8 @@ mod tests {
     #[test]
     fn descent_keeps_reachable_code_resumes_and_falls_back_to_linear() {
         use flow::Flow::*;
-        let mut program = kirin_model::program::sample();
-        program.functions = vec![kirin_model::program::Function {
+        let mut program = kirin_core::program::sample();
+        program.functions = vec![kirin_core::program::Function {
             name: "start".into(),
             start: 0x1000,
             end: 0x1040,

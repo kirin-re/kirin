@@ -11,14 +11,14 @@ use gpui_kit::{
     },
     *,
 };
-use kirin_core::{context::ProgramContext, knowledge::FunctionEdit};
+use kirin_app::{context::ProgramContext, knowledge::FunctionEdit};
 use std::{path::PathBuf, sync::Arc};
 
 fn document(
     context: &ProgramContext,
     window: &mut Window,
     cx: &mut App,
-) -> Option<Arc<kirin_core::knowledge::Knowledge>> {
+) -> Option<Arc<kirin_app::knowledge::Knowledge>> {
     let image = &context.program.image;
     let document = knowledge::snapshot(image, cx).filter(|_| knowledge::ready(image, cx));
     if document.is_none() {
@@ -37,7 +37,7 @@ fn commit(
     image: String,
     window: &mut Window,
     cx: &mut App,
-    work: impl FnOnce() -> Result<kirin_core::knowledge::Knowledge, String> + Send + 'static,
+    work: impl FnOnce() -> Result<kirin_app::knowledge::Knowledge, String> + Send + 'static,
 ) {
     panel_hub::hub(cx).update(cx, |hub, cx| {
         if let Some(state) = hub.knowledge.get_mut(&image) {
@@ -68,7 +68,7 @@ fn commit(
 /// instruction, before the next function.
 pub fn create(context: ProgramContext, source: Option<PathBuf>, window: &mut Window, cx: &mut App) {
     let program = context.program.clone();
-    let start = kirin_core::program_view::cursor::item_span(&program, context.address()).start;
+    let start = kirin_app::program_view::cursor::item_span(&program, context.address()).start;
     if program.functions.starting_at(start).is_some() {
         crate::widgets::alerts::toast(
             window,
@@ -106,11 +106,11 @@ pub fn create(context: ProgramContext, source: Option<PathBuf>, window: &mut Win
         .binary_search_by_key(&start, |i| i.address)
         .is_ok();
     commit(program.image.clone(), window, cx, move || {
-        let reach = kirin_core::classification::reachable_code(&source, &program, start, decoded)?;
+        let reach = kirin_app::classification::reachable_code(&source, &program, start, decoded)?;
         let end = reach.iter().map(|r| r.end).max().unwrap_or(start + 1);
         let code = if decoded { vec![] } else { reach };
         for range in &code {
-            kirin_core::classification::validate_decode(&source, &program, range.clone())?;
+            kirin_app::classification::validate_decode(&source, &program, range.clone())?;
         }
         document.edit_function(
             document.revision(),
@@ -192,7 +192,7 @@ pub fn open_edit(
     }
     let knowledge = knowledge::snapshot(&context.program.image, cx);
     let display_name =
-        kirin_core::symbols::name(&context.program, knowledge.as_deref(), function.start)
+        kirin_app::symbols::name(&context.program, knowledge.as_deref(), function.start)
             .unwrap_or(&function.name)
             .to_owned();
     let title = format!("Edit function: {display_name}");
@@ -339,7 +339,7 @@ impl EditForm {
             edit.isa = self.isa.clone();
         }
         let name = self.name.read(cx).value().to_string();
-        let known = kirin_core::symbols::name(&program, Some(&document), start).map(str::to_owned);
+        let known = kirin_app::symbols::name(&program, Some(&document), start).map(str::to_owned);
         let name = (known.as_deref() != Some(name.trim())).then_some(name);
         self.busy = true;
         self.error = None;
@@ -382,7 +382,7 @@ impl EditForm {
         let program = self.context.program.clone();
         let start = self.start;
         let work = cx.background_executor().spawn(async move {
-            kirin_core::classification::reachable_code(&source, &program, start, true)
+            kirin_app::classification::reachable_code(&source, &program, start, true)
         });
         self.busy = true;
         cx.spawn_in(window, async move |this, cx| {

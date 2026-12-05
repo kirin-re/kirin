@@ -18,7 +18,7 @@
 
 use super::{gate, memory, process};
 use crate::{Cancellation, Error, Result};
-use kirin_model::types::EngineTypes;
+use kirin_core::types::EngineTypes;
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, VecDeque},

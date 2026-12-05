@@ -3,8 +3,8 @@
 //! the listing; arrows whose far end is off screen simply run off its edge.
 use super::ProgramPanel;
 use gpui_kit::{component::ActiveTheme, prelude::FluentBuilder, *};
-use kirin_core::program_view::branch_arrows::{self, Arrow, Segment};
-use kirin_model::program::{Listing, Row};
+use kirin_app::program_view::branch_arrows::{self, Arrow, Segment};
+use kirin_core::program::{Listing, Row};
 use std::{ops::Range, rc::Rc};
 
 pub(super) const LANES: usize = 6;
@@ -19,7 +19,7 @@ pub(super) fn width(scale: f32) -> Pixels {
 
 /// The arrows crossing the rows `range` of `listing`.
 pub(super) fn visible(
-    index: &kirin_core::program_view::branch_arrows::Index,
+    index: &kirin_app::program_view::branch_arrows::Index,
     listing: &Listing,
     range: &Range<usize>,
     cursor: u64,

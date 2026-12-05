@@ -8,7 +8,7 @@ use crate::{
     Cancellation, Error, Kuna, Result,
     kuna::{gate, process, wire},
 };
-use kirin_model::program::Program;
+use kirin_core::program::Program;
 use std::{
     ffi::{OsStr, OsString},
     io::Write,
@@ -221,7 +221,7 @@ impl DecodeSession {
             let isa = crate::decode::isa::seed(program, seeds, start);
             let name_source =
                 crate::signatures::engine_name_source(&program.labels, start, &function.name);
-            program.functions.push(kirin_model::program::Function {
+            program.functions.push(kirin_core::program::Function {
                 name: function.name,
                 start,
                 end,

@@ -9,7 +9,7 @@
 //! Containers are derived data, keyed by the raw image's identity (which
 //! covers the source hash and every setting) and rebuilt when missing.
 use crate::{Cancellation, Error, Result};
-use kirin_model::raw_image::{RawImage, RawRegion};
+use kirin_core::raw_image::{RawImage, RawRegion};
 use object::{
     Endianness,
     write::{
@@ -127,7 +127,7 @@ impl Input {
 /// they are; a raw image is read through its container.
 pub(crate) fn for_program(
     source: &Path,
-    program: &kirin_model::program::Program,
+    program: &kirin_core::program::Program,
     cancel: &Cancellation,
 ) -> Result<Input> {
     match &program.raw_image {
@@ -199,7 +199,7 @@ pub(crate) fn raw_input(
 /// that load-time discovery sets from the file's mapping symbols.
 pub(crate) fn decode_input(
     source: &Path,
-    program: &kirin_model::program::Program,
+    program: &kirin_core::program::Program,
     cancel: &Cancellation,
 ) -> Result<Input> {
     if program.raw_image.is_some()
@@ -330,7 +330,7 @@ fn elf_header(path: &Path) -> Result<Option<Header>> {
 
 /// The file-backed executable memory of a program read from its own file,
 /// as regions at their addresses with their file offsets.
-fn executable_regions(program: &kirin_model::program::Program) -> Vec<RawRegion> {
+fn executable_regions(program: &kirin_core::program::Program) -> Vec<RawRegion> {
     let mut regions = Vec::new();
     for block in program.memory.iter().filter(|block| block.source.is_none()) {
         let loaded_end = block.start.saturating_add(block.bytes.len() as u64);
@@ -601,7 +601,7 @@ impl Plan {
     fn write(
         &self,
         primary: &[u8],
-        others: &std::collections::BTreeMap<String, kirin_model::bytes::Bytes>,
+        others: &std::collections::BTreeMap<String, kirin_core::bytes::Bytes>,
         out: &mut impl Write,
     ) -> Result<()> {
         let mut buffer = object::write::StreamingBuffer::new(out);

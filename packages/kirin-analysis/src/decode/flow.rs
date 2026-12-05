@@ -1,5 +1,5 @@
 //! Basic-block construction from Kuna's decoded p-code flow.
-use kirin_model::program::{Block, Edge, Program};
+use kirin_core::program::{Block, Edge, Program};
 use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Debug)]
 pub enum Flow {

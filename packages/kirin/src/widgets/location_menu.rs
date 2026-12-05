@@ -3,7 +3,7 @@ use gpui_kit::{
     component::menu::{PopupMenu, PopupMenuItem},
     *,
 };
-use kirin_core::{context::ProgramContext, knowledge::Property};
+use kirin_app::{context::ProgramContext, knowledge::Property};
 
 /// A panel-provided action, such as renaming in place.
 pub type InlineRename = std::rc::Rc<dyn Fn(&mut Window, &mut App)>;
@@ -19,7 +19,7 @@ pub fn build(
     mut menu: PopupMenu,
     cx: &mut App,
 ) -> PopupMenu {
-    context.selection = kirin_model::Selection::Object(context.program.location(address));
+    context.selection = kirin_core::Selection::Object(context.program.location(address));
     let source = crate::panel_hub::hub(cx)
         .read(cx)
         .views
@@ -62,7 +62,7 @@ pub fn build(
     }
     menu = menu.separator();
     let knowledge = crate::project::knowledge::snapshot(&context.program.image, cx);
-    let name = kirin_core::symbols::name(&context.program, knowledge.as_deref(), address)
+    let name = kirin_app::symbols::name(&context.program, knowledge.as_deref(), address)
         .map(str::to_owned)
         .or_else(|| {
             context

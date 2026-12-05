@@ -16,7 +16,7 @@ pub struct Catalog {
 }
 impl Global for Catalog {}
 pub fn directory() -> PathBuf {
-    kirin_core::preferences::path().with_file_name("themes")
+    kirin_app::preferences::path().with_file_name("themes")
 }
 fn parse(content: &str) -> Result<ThemeSet, String> {
     let value: serde_json::Value = serde_json::from_str(content).map_err(|e| e.to_string())?;
@@ -215,7 +215,7 @@ mod tests {
     #[test]
     fn reload_is_deterministic_and_removes_deleted_custom_themes() {
         let path =
-            std::env::temp_dir().join(format!("kirin-themes-{}", kirin_core::scratch::unique()));
+            std::env::temp_dir().join(format!("kirin-themes-{}", kirin_app::scratch::unique()));
         std::fs::create_dir(&path).unwrap();
         std::fs::write(
             path.join("a.json"),

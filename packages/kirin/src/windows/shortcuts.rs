@@ -14,7 +14,7 @@ use gpui_kit::{
     prelude::FluentBuilder,
     *,
 };
-use kirin_core::{commands, keybindings::display};
+use kirin_app::{commands, keybindings::display};
 
 pub fn open(window: &mut Window, cx: &mut App) {
     crate::widgets::dialog_window::open(
@@ -45,7 +45,7 @@ pub fn open(window: &mut Window, cx: &mut App) {
                             .text_ellipsis()
                             .child(format!(
                                 "Saved to {}",
-                                kirin_core::keybindings::path().display()
+                                kirin_app::keybindings::path().display()
                             )),
                     )
                     .child(
@@ -127,7 +127,7 @@ impl Editor {
         match result {
             Ok(taken) => {
                 let registry = commands::builtins();
-                let shown = kirin_core::keybindings::normalize(&key)
+                let shown = kirin_app::keybindings::normalize(&key)
                     .map_or_else(|| key.clone(), |key| display(&key));
                 for other in taken {
                     let label = registry
@@ -150,7 +150,7 @@ impl Editor {
         cx.notify();
     }
 
-    fn row(&self, command: &kirin_core::commands::Command, cx: &mut Context<Self>) -> AnyElement {
+    fn row(&self, command: &kirin_app::commands::Command, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let id = command.id.clone();
         let bindings = keybindings::bindings(cx);
@@ -278,7 +278,7 @@ impl Render for Editor {
         let theme = cx.theme().clone();
         let query = self.search.read(cx).value().to_lowercase();
         let registry = commands::builtins();
-        let matches = |command: &kirin_core::commands::Command, cx: &App| {
+        let matches = |command: &kirin_app::commands::Command, cx: &App| {
             query.is_empty()
                 || command.label.to_lowercase().contains(&query)
                 || command.description.to_lowercase().contains(&query)

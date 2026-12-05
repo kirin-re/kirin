@@ -3776,8 +3776,8 @@ dependencies = [
  "anyhow",
  "dirs 6.0.0",
  "gpui-kit",
+ "kirin-app",
  "kirin-core",
- "kirin-model",
  "log",
  "lsp-types",
  "mimalloc",
@@ -3792,7 +3792,7 @@ version = "0.1.0"
 dependencies = [
  "dirs 6.0.0",
  "gimli",
- "kirin-model",
+ "kirin-core",
  "libc",
  "log",
  "memmap2",
@@ -3805,7 +3805,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "kirin-core"
+name = "kirin-app"
 version = "0.1.0"
 dependencies = [
  "chrono",
@@ -3813,7 +3813,7 @@ dependencies = [
  "flexi_logger",
  "gimli",
  "kirin-analysis",
- "kirin-model",
+ "kirin-core",
  "kirin-project",
  "log",
  "object 0.39.1",
@@ -3828,7 +3828,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "kirin-model"
+name = "kirin-core"
 version = "0.1.0"
 dependencies = [
  "serde",
@@ -3839,7 +3839,7 @@ dependencies = [
 name = "kirin-project"
 version = "0.1.0"
 dependencies = [
- "kirin-model",
+ "kirin-core",
  "rusqlite",
  "serde",
  "serde_json",

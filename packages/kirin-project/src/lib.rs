@@ -5,7 +5,7 @@
 //! (renames, comments, types, and embedded source files) with undo/redo
 //! transactions, separate from replaceable analysis snapshots and UI layouts.
 //! [`Project`] is an in-memory snapshot materialized from a store.
-use kirin_model::Location;
+use kirin_core::Location;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 mod store;

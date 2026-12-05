@@ -1,4 +1,4 @@
-//! The menubar: Kirin's command menus (`kirin_core::commands::MENUS`)
+//! The menubar: Kirin's command menus (`kirin_app::commands::MENUS`)
 //! as GPUI menus. The kit's in-window bar draws them on Linux and Windows.
 //! On macOS they go to the system's menubar, which takes an application
 //! menu (About, Preferences, Services, Hide, Quit) and a Window menu, and
@@ -10,7 +10,7 @@
 //! ([`publish`]).
 use crate::{command_actions, workspace::Workspace};
 use gpui_kit::*;
-use kirin_core::{
+use kirin_app::{
     commands::MENUS,
     keybindings::{Scope, takes_modifier},
 };

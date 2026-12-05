@@ -4,7 +4,7 @@ use gpui_kit::{
     component::menu::{PopupMenu, PopupMenuItem},
     *,
 };
-use kirin_core::knowledge::Property;
+use kirin_app::knowledge::Property;
 
 pub fn build(
     view: &WeakEntity<ProgramPanel>,
@@ -59,12 +59,12 @@ pub fn build(
     let byte_selection = if context.selection.is_range() {
         context.selection.clone()
     } else {
-        kirin_model::Selection::Range {
+        kirin_core::Selection::Range {
             start: program.location(address),
             length,
         }
     };
-    let bytes = kirin_core::program_view::copy::selected_bytes(program, &byte_selection);
+    let bytes = kirin_app::program_view::copy::selected_bytes(program, &byte_selection);
     let byte_text = bytes.map(|bytes| {
         bytes
             .iter()
@@ -77,7 +77,7 @@ pub fn build(
             format!(
                 "{} {}",
                 instruction.mnemonic,
-                kirin_core::symbols::operands(
+                kirin_app::symbols::operands(
                     program,
                     knowledge.as_deref(),
                     instruction.address,
@@ -92,7 +92,7 @@ pub fn build(
     let is_range = context.selection.is_range();
     let text = if is_range {
         view.update(cx, |panel, _| {
-            kirin_core::program_view::copy::selected_rows(
+            kirin_app::program_view::copy::selected_rows(
                 program,
                 &panel.view.listing,
                 &context.selection,
@@ -123,7 +123,7 @@ pub fn build(
         .flatten();
     if let Some((range, expanded)) = padding {
         let view = view.clone();
-        let size = kirin_core::program_view::linear::size_text(range.end - range.start);
+        let size = kirin_app::program_view::linear::size_text(range.end - range.start);
         menu = menu
             .item(
                 PopupMenuItem::new(if expanded {
@@ -149,9 +149,9 @@ pub fn build(
             .iter()
             .find(|data| data.address == range.start)
             .and_then(|data| match data.kind {
-                kirin_model::data::DataType::Typed { id, count: 1 } => {
+                kirin_core::data::DataType::Typed { id, count: 1 } => {
                     program.types.get(id).map(|def| match def.kind {
-                        kirin_model::types::TypeKind::Union { .. } => "union",
+                        kirin_core::types::TypeKind::Union { .. } => "union",
                         _ => "structure",
                     })
                 }
@@ -303,7 +303,7 @@ pub fn build(
         " (annotations unavailable)"
     };
     let starts_here =
-        function_start == Some(kirin_core::program_view::cursor::item_span(program, address).start);
+        function_start == Some(kirin_app::program_view::cursor::item_span(program, address).start);
     // Classification acts on the selection, or the item under the cursor.
     menu = menu.separator();
     let targets = crate::forms::classification::target_ranges(&context, None).unwrap_or_default();
@@ -324,7 +324,7 @@ pub fn build(
     });
     let overridden = crate::forms::classification::has_override(&context, &targets, cx);
     let selected = context.selection.is_range();
-    use kirin_core::knowledge::Classification;
+    use kirin_app::knowledge::Classification;
     // ARM raw images choose the mode analysis starts in, after Disassemble.
     let modes = program
         .raw_image
@@ -412,7 +412,7 @@ pub fn build(
         window,
         cx,
         move |mut menu, _, _| {
-            use kirin_model::data::{DataType, Encoding, Scalar};
+            use kirin_core::data::{DataType, Encoding, Scalar};
             for (label, kind, command) in [
                 ("Byte (u8)", DataType::Scalar(Scalar::Unsigned(1)), None),
                 ("Word (u16)", DataType::Scalar(Scalar::Unsigned(2)), None),
@@ -446,7 +446,7 @@ pub fn build(
                         .disabled(!ready)
                         .on_click(move |_, window, cx| {
                             let context = array_context.clone();
-                            let initial = kirin_core::classification::suggested_array(
+                            let initial = kirin_app::classification::suggested_array(
                                 &context.program,
                                 context.address(),
                                 context.selection.byte_len(),
@@ -494,7 +494,7 @@ fn function_menu(
     view: &WeakEntity<ProgramPanel>,
     address: u64,
     function_start: Option<u64>,
-    context: &kirin_core::context::ProgramContext,
+    context: &kirin_app::context::ProgramContext,
     ready: bool,
     menu: PopupMenu,
     window: &mut Window,
@@ -512,7 +512,7 @@ fn function_menu(
     let program = &context.program;
     let function_context = function_start.map(|start| {
         let mut function_context = context.clone();
-        function_context.selection = kirin_model::Selection::Object(program.location(start));
+        function_context.selection = kirin_core::Selection::Object(program.location(start));
         function_context
     });
     let (context, view) = (context.clone(), view.clone());
@@ -613,7 +613,7 @@ pub fn field_items(
     let Some(document) = knowledge::snapshot(&context.program.image, cx) else {
         return menu;
     };
-    let Some(target) = kirin_core::types::field_by_path(
+    let Some(target) = kirin_app::types::field_by_path(
         &context.program,
         &document.types(&context.program),
         address,
@@ -645,7 +645,7 @@ pub fn field_items(
 /// "Disassemble as ARM" and "as Thumb": a seed in the chosen mode.
 fn seed_modes(
     mut menu: PopupMenu,
-    context: &kirin_core::context::ProgramContext,
+    context: &kirin_app::context::ProgramContext,
     disabled: bool,
 ) -> PopupMenu {
     for (label, isa, command) in [

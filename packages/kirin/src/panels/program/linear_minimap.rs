@@ -8,7 +8,7 @@ use gpui_kit::{
     },
     *,
 };
-use kirin_core::program_view::minimap::{scroll_row, thumb};
+use kirin_app::program_view::minimap::{scroll_row, thumb};
 
 impl ProgramPanel {
     fn minimap_scroll(&mut self, y: Pixels, grab: f32, cx: &mut Context<Self>) {
@@ -129,7 +129,7 @@ impl ProgramPanel {
                         let count = map.bins.len().min((height / 2.).ceil().max(1.) as usize);
                         let bin_height = height / count.max(1) as f32;
                         for index in 0..count {
-                            let mut bin = kirin_core::program_view::minimap::Bin::default();
+                            let mut bin = kirin_app::program_view::minimap::Bin::default();
                             for source in &map.bins[index * map.bins.len() / count
                                 ..(index + 1) * map.bins.len() / count]
                             {

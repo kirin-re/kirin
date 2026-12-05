@@ -19,7 +19,7 @@ pub(crate) use window::decode_listing;
 use crate::{Cancellation, Error, Kuna, Result};
 use convert::convert_instructions;
 use descend::{descend, reachable};
-use kirin_model::program::Program;
+use kirin_core::program::Program;
 use std::{
     collections::{BTreeMap, BTreeSet},
     ops::Range,
@@ -31,7 +31,7 @@ use window::lifts_past;
 /// A batch starts from a tightly sized snapshot. Geometric growth for its
 /// first insertion would allocate twice the entire instruction inventory.
 fn reserve_instructions(
-    instructions: &mut kirin_model::program::Instructions,
+    instructions: &mut kirin_core::program::Instructions,
     additional: usize,
 ) -> Result<()> {
     if instructions.is_unique() && additional <= instructions.capacity() - instructions.len() {
@@ -364,7 +364,7 @@ impl Kuna {
                             .find(|f| f.start < *start && *start < f.end)
                             .and_then(|f| f.isa.clone())
                     });
-                    functions.push(kirin_model::program::Function {
+                    functions.push(kirin_core::program::Function {
                         name: format!("sub_{start:x}"),
                         start: *start,
                         end: *end,
@@ -471,8 +471,8 @@ mod tests {
     use super::*;
     #[test]
     fn instruction_growth_is_bounded_and_failure_preserves_the_inventory() {
-        let instruction = kirin_model::program::sample().instructions.remove(0);
-        let mut instructions: kirin_model::program::Instructions = vec![instruction; 50_000].into();
+        let instruction = kirin_core::program::sample().instructions.remove(0);
+        let mut instructions: kirin_core::program::Instructions = vec![instruction; 50_000].into();
         let initial = instructions.capacity();
         let snapshot = instructions.clone();
         reserve_instructions(&mut instructions, 1).unwrap();
@@ -499,7 +499,7 @@ mod tests {
 
     #[test]
     fn ranges_cannot_destroy_defined_data_or_split_existing_instructions() {
-        let program = kirin_model::program::sample();
+        let program = kirin_core::program::sample();
         let kuna = Kuna::new("/nonexistent-kirin-range-test");
         for range in [0x2000..0x2004, 0x1002..0x1004, 0x1001..0x1003] {
             let error = kuna

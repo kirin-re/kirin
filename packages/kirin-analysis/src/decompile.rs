@@ -1,5 +1,5 @@
 use crate::{Cancellation, Error, Kuna, Result};
-use kirin_model::{
+use kirin_core::{
     Location,
     decompiler::{
         Annotation, CommentSpan, DecompilerOutput, EngineType, LineMapping, OutputLanguage,
@@ -53,12 +53,12 @@ struct EngineToken {
     line: usize,
     col: usize,
     len: usize,
-    kind: kirin_model::decompiler::TokenKind,
+    kind: kirin_core::decompiler::TokenKind,
     text: String,
     address: Option<u64>,
     callee: Option<u64>,
     var: Option<usize>,
-    decl: Option<kirin_model::decompiler::Declaration>,
+    decl: Option<kirin_core::decompiler::Declaration>,
     #[serde(rename = "type")]
     ty: Option<String>,
     field: Option<i64>,
@@ -66,7 +66,7 @@ struct EngineToken {
     split: Option<EngineSplit>,
     facet: Option<EngineFacet>,
     constant: Option<EngineConstant>,
-    call: Option<kirin_model::decompiler::CallSite>,
+    call: Option<kirin_core::decompiler::CallSite>,
 }
 
 /// A constant token's constant as the engine reports it; the value is
@@ -79,9 +79,9 @@ struct EngineConstant {
 }
 
 impl EngineConstant {
-    fn constant(&self) -> Option<kirin_model::decompiler::Constant> {
+    fn constant(&self) -> Option<kirin_core::decompiler::Constant> {
         let digits = self.value.strip_prefix("0x")?;
-        Some(kirin_model::decompiler::Constant {
+        Some(kirin_core::decompiler::Constant {
             address: self.address,
             value: u64::from_str_radix(digits, 16).ok()?,
             size: self.size,
@@ -99,9 +99,9 @@ struct EngineFacet {
 }
 
 impl EngineFacet {
-    fn edge(&self) -> Option<kirin_model::decompiler::UnionEdge> {
+    fn edge(&self) -> Option<kirin_core::decompiler::UnionEdge> {
         let digits = self.hash.strip_prefix("0x")?;
-        Some(kirin_model::decompiler::UnionEdge {
+        Some(kirin_core::decompiler::UnionEdge {
             address: self.address,
             hash: u64::from_str_radix(digits, 16).ok()?,
             union: self.union.clone(),
@@ -119,9 +119,9 @@ struct EngineSplit {
 }
 
 impl EngineSplit {
-    fn split(&self) -> Option<kirin_model::decompiler::Split> {
+    fn split(&self) -> Option<kirin_core::decompiler::Split> {
         let digits = self.hash.strip_prefix("0x")?;
-        Some(kirin_model::decompiler::Split {
+        Some(kirin_core::decompiler::Split {
             address: self.address,
             hash: u64::from_str_radix(digits, 16).ok()?,
             size: self.size,
@@ -131,7 +131,7 @@ impl EngineSplit {
 
 /// The tokens as byte ranges of `code`, or none at all unless every one reads
 /// its own text there: a map that does not match the text is worse than none.
-fn tokens(code: &str, tokens: Vec<EngineToken>) -> Vec<kirin_model::decompiler::Token> {
+fn tokens(code: &str, tokens: Vec<EngineToken>) -> Vec<kirin_core::decompiler::Token> {
     let starts: Vec<usize> = std::iter::once(0)
         .chain(code.match_indices('\n').map(|(i, _)| i + 1))
         .collect();
@@ -160,7 +160,7 @@ fn tokens(code: &str, tokens: Vec<EngineToken>) -> Vec<kirin_model::decompiler::
         if units != token.len || code.get(begin..end) != Some(token.text.as_str()) {
             return Vec::new();
         }
-        out.push(kirin_model::decompiler::Token {
+        out.push(kirin_core::decompiler::Token {
             range: begin..end,
             kind: token.kind,
             address: token.address,
@@ -615,7 +615,7 @@ impl Kuna {
             )
         };
         // Splits are sent apart from the directives (`kuna serve`'s `splits`).
-        let splits: Vec<kirin_model::decompiler::Split> = annotations
+        let splits: Vec<kirin_core::decompiler::Split> = annotations
             .iter()
             .filter_map(|a| match a {
                 Annotation::Split(split) => Some(*split),
@@ -623,7 +623,7 @@ impl Kuna {
             })
             .collect();
         // Forced union fields likewise (`facets`).
-        let facets: Vec<&kirin_model::decompiler::UnionField> = annotations
+        let facets: Vec<&kirin_core::decompiler::UnionField> = annotations
             .iter()
             .filter_map(|a| match a {
                 Annotation::UnionField(field) => Some(field),
@@ -885,7 +885,7 @@ mod tests {
         let mapped = tokens(&code, std::mem::take(&mut function.tokens));
         let texts: Vec<_> = mapped.iter().map(|t| &code[t.range.clone()]).collect();
         assert_eq!(texts, ["f", "return", "s", "next"], "{code}");
-        assert_eq!(mapped[3].kind, kirin_model::decompiler::TokenKind::Field);
+        assert_eq!(mapped[3].kind, kirin_core::decompiler::TokenKind::Field);
         // One token that does not read its text drops the whole map.
         assert!(tokens(&code, vec![engine_token(1, 4, "g", "funcname")]).is_empty());
     }

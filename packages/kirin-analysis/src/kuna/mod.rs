@@ -9,7 +9,7 @@ pub(crate) mod process;
 pub mod server;
 pub(crate) mod wire;
 use crate::{Cancellation, Error, Result, TESTED_VERSION};
-use kirin_model::program::Program;
+use kirin_core::program::Program;
 use std::{ffi::OsStr, path::PathBuf, time::Duration};
 
 #[derive(Clone)]

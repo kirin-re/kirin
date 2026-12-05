@@ -1,11 +1,11 @@
 //! File → Export → FLIRT signatures… and Function ID database…: the
 //! active program's named functions as a signature file
-//! (`kirin_core::analysis::signatures`), saved by default in the
+//! (`kirin_app::analysis::signatures`), saved by default in the
 //! signatures folder, where later analyses find it.
 use crate::{panel_hub, widgets::alerts, workspace::Workspace};
 use gpui_kit::*;
-use kirin_core::analysis::signatures;
-use kirin_model::analysis::SignatureKind;
+use kirin_app::analysis::signatures;
+use kirin_core::analysis::SignatureKind;
 use std::{
     path::Path,
     sync::atomic::{AtomicU64, Ordering},
@@ -55,7 +55,7 @@ impl Workspace {
             SignatureKind::Flirt => "sig",
             SignatureKind::Fid => "fid",
         };
-        let folder = kirin_core::preferences::signature_folder();
+        let folder = kirin_app::preferences::signature_folder();
         let _ = std::fs::create_dir_all(&folder);
         let stem = Path::new(&program.name)
             .file_stem()

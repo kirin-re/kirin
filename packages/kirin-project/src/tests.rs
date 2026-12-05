@@ -1,5 +1,5 @@
 use super::*;
-use kirin_model::Location;
+use kirin_core::Location;
 use std::path::PathBuf;
 struct Database(PathBuf);
 impl Database {

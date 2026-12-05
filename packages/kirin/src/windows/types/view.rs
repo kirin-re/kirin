@@ -1,7 +1,7 @@
 //! Rendering: the type list, the selected type's header, its layout or C
 //! body, and the window frame.
 use super::*;
-use kirin_core::keybindings::COMMAND_KEY;
+use kirin_app::keybindings::COMMAND_KEY;
 
 impl TypesWindow {
     fn sidebar(&self, types: &[(TypeId, TypeDef)], ready: bool, cx: &mut Context<Self>) -> Div {

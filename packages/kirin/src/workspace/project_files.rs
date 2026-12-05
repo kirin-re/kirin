@@ -16,7 +16,7 @@ use gpui_kit::{
     },
     *,
 };
-use kirin_core::project;
+use kirin_app::project;
 use std::{cell::Cell, path::PathBuf, rc::Rc};
 
 /// The last view of a project was closed; the workspace of its window
@@ -316,7 +316,7 @@ impl Workspace {
         if let Some(request) = self.pending.take() {
             request.cancel();
         }
-        let request = kirin_core::analysis::open::OpenRequest::default();
+        let request = kirin_app::analysis::open::OpenRequest::default();
         self.pending = Some(request.clone());
         self.generation += 1;
         let generation = self.generation;
@@ -331,12 +331,12 @@ impl Workspace {
         let path = load.path();
         let label = load.label();
         cx.notify();
-        type Pending = Option<kirin_model::analysis::AnalysisOptions>;
+        type Pending = Option<kirin_core::analysis::AnalysisOptions>;
         enum Outcome {
             Opened(
                 Box<(
                     project::Opened,
-                    Vec<(kirin_core::analysis::open::PreparedProgram, Pending)>,
+                    Vec<(kirin_app::analysis::open::PreparedProgram, Pending)>,
                 )>,
             ),
             AlreadyOpen(String),
@@ -533,7 +533,7 @@ impl Workspace {
     fn write_project(
         &mut self,
         image: String,
-        document: std::sync::Arc<kirin_core::knowledge::Knowledge>,
+        document: std::sync::Arc<kirin_app::knowledge::Knowledge>,
         file: PathBuf,
         then: impl FnOnce(&mut Self, bool, &mut Window, &mut Context<Self>) + 'static,
         window: &mut Window,
@@ -1004,9 +1004,9 @@ impl Workspace {
 
 /// A raw import's interpretation, before its path so long paths truncate
 /// first: "Generic ARM/Thumb v7 little endian · Thumb at 0x8000000, /path".
-fn raw_label(raw: &kirin_model::raw_image::RawImage, source: &std::path::Path) -> String {
-    let processor = kirin_model::raw_image::target_index(&raw.target)
-        .map(|i| kirin_model::raw_image::TARGETS[i].0)
+fn raw_label(raw: &kirin_core::raw_image::RawImage, source: &std::path::Path) -> String {
+    let processor = kirin_core::raw_image::target_index(&raw.target)
+        .map(|i| kirin_core::raw_image::TARGETS[i].0)
         .map_or(raw.target.as_str(), |label| {
             label.split_once(" — ").map_or(label, |(name, _)| name)
         });

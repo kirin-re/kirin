@@ -12,8 +12,8 @@ use gpui_kit::{
     prelude::FluentBuilder,
     *,
 };
-use kirin_core::{context::ProgramContext, knowledge::Knowledge, types::c};
-use kirin_model::{
+use kirin_app::{context::ProgramContext, knowledge::Knowledge, types::c};
+use kirin_core::{
     decompiler::{DecompilerOutput, Variable},
     types::{Provenance, Signature, Spelling, TypeExpr, TypeKind},
 };
@@ -133,7 +133,7 @@ pub fn edit_function(
     cx: &mut App,
 ) {
     let knowledge = knowledge::snapshot(&context.program.image, cx);
-    let name = kirin_core::symbols::name(&context.program, knowledge.as_deref(), function)
+    let name = kirin_app::symbols::name(&context.program, knowledge.as_deref(), function)
         .map_or_else(|| format!("sub_{function:x}"), str::to_owned);
     let current = panel_hub::hub(cx)
         .read(cx)
@@ -149,7 +149,7 @@ pub fn edit_function(
 pub fn override_call_signature(
     context: ProgramContext,
     function: u64,
-    call: kirin_model::decompiler::CallSite,
+    call: kirin_core::decompiler::CallSite,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -376,8 +376,8 @@ impl Form {
 /// A prototype such as `long walk(struct Node *list)`; the name is ignored.
 fn parse_signature(
     text: &str,
-    types: &kirin_model::types::TypeTable,
-    layout: kirin_model::data::DataLayout,
+    types: &kirin_core::types::TypeTable,
+    layout: kirin_core::data::DataLayout,
 ) -> Result<Signature, String> {
     let text = text.trim().trim_end_matches(';');
     let parsed = c::parse(&format!("{text};"), types, layout, Provenance::User)

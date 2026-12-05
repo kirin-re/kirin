@@ -6,7 +6,7 @@
 //! truncated in place while open is outside what a mapping can defend against;
 //! replacing the file (the usual way tools write output) leaves the mapping intact.
 use crate::{Cancellation, Error, Result};
-use kirin_model::bytes::Bytes;
+use kirin_core::bytes::Bytes;
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,

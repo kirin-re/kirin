@@ -12,7 +12,7 @@ use gpui_kit::{
     },
     *,
 };
-use kirin_core::{context::ProgramContext, memory::layout::Layout};
+use kirin_app::{context::ProgramContext, memory::layout::Layout};
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 actions!(memory, [CloseMemory]);
 #[derive(Default)]
@@ -147,8 +147,8 @@ struct Manager {
 /// The files regions can read: the program's own, then the others the
 /// project embeds.
 fn files(
-    document: &kirin_core::knowledge::Knowledge,
-    program: &kirin_model::program::Program,
+    document: &kirin_app::knowledge::Knowledge,
+    program: &kirin_core::program::Program,
 ) -> Vec<FileChoice> {
     let primary = program.source_identity();
     let own = document
@@ -215,7 +215,7 @@ impl Manager {
         });
         let work = cx
             .background_executor()
-            .spawn(async move { kirin_core::project::add_source(&document, &path) });
+            .spawn(async move { kirin_app::project::add_source(&document, &path) });
         cx.spawn_in(window, async move |this, cx| {
             let result = work.await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -252,7 +252,7 @@ impl Manager {
             .values()
             .any(|context| context.program.image == self.image)
     }
-    fn baseline(&self, cx: &App) -> Option<Arc<kirin_model::program::Program>> {
+    fn baseline(&self, cx: &App) -> Option<Arc<kirin_core::program::Program>> {
         panel_hub::hub(cx)
             .read(cx)
             .expanded

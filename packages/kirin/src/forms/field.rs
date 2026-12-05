@@ -9,8 +9,8 @@ use gpui_kit::{
     },
     *,
 };
-use kirin_core::{context::ProgramContext, knowledge::types::TypeEdit, types::FieldTarget};
-use kirin_model::types::TypeKind;
+use kirin_app::{context::ProgramContext, knowledge::types::TypeEdit, types::FieldTarget};
+use kirin_core::types::TypeKind;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Part {

@@ -14,7 +14,7 @@ use gpui_kit::{
     },
     *,
 };
-use kirin_core::{
+use kirin_app::{
     context::ProgramContext,
     reference_listing::{self, Row},
 };
@@ -264,7 +264,7 @@ impl TableDelegate for Rows {
         _: &mut Window,
         cx: &mut Context<TableState<Self>>,
     ) -> impl IntoElement {
-        use kirin_model::program::ReferenceKind;
+        use kirin_core::program::ReferenceKind;
         let data = &self.rows[self.visible[row]];
         let theme = cx.theme();
         let syntax = |name: &str| theme.highlight_theme.style(name).and_then(|s| s.color);
@@ -294,7 +294,7 @@ impl TableDelegate for Rows {
             Some(length) if data.instruction.is_char_boundary(length) => {
                 let (mnemonic, operands) = data.instruction.split_at(length);
                 cell.child(crate::widgets::assembly_style::render(
-                    kirin_core::program_view::assembly::instruction(
+                    kirin_app::program_view::assembly::instruction(
                         &self.architecture,
                         mnemonic,
                         operands.trim_start(),

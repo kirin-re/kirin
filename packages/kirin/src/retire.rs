@@ -67,7 +67,7 @@ fn sweep(receiver: mpsc::Receiver<Vec<Shared>>) {
 }
 
 /// A view's shared parts, to retire.
-pub fn parts(view: kirin_core::program_view::ProgramView) -> [Shared; 6] {
+pub fn parts(view: kirin_app::program_view::ProgramView) -> [Shared; 6] {
     [
         view.program,
         view.references,

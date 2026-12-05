@@ -1,6 +1,6 @@
 //! Styles resolved identifiers (including qualified labels) as single visual tokens.
 use super::*;
-use kirin_model::{decompiler::identifiers::Target, program::Program};
+use kirin_core::{decompiler::identifiers::Target, program::Program};
 use std::{collections::HashSet, ops::Range};
 
 pub(super) struct Span {
@@ -196,11 +196,11 @@ mod tests {
 
     #[core::prelude::v1::test]
     fn reference_styles_preserve_import_precedence_and_interior_labels() {
-        use kirin_model::{
+        use kirin_core::{
             decompiler::identifiers::{LocalField, Reference},
             linkage::Import,
         };
-        let mut program = kirin_model::program::sample();
+        let mut program = kirin_core::program::sample();
         let stub = program.functions[0].start;
         let function = program.functions[1].start;
         program.linkage.imports.push(Import {

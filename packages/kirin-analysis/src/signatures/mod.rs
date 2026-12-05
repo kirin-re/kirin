@@ -8,7 +8,7 @@
 //! decompiles use, so it is loaded once. `export` writes such files.
 pub mod export;
 use crate::{Cancellation, Kuna, Result};
-use kirin_model::{
+use kirin_core::{
     analysis::{LibraryMatch, SignatureKind},
     program::Program,
     types::EngineTypes,
@@ -131,8 +131,8 @@ impl Kuna {
                 .push(start);
         }
         let lanes = match options.lanes {
-            kirin_model::analysis::Lanes::Automatic => None,
-            kirin_model::analysis::Lanes::Fixed(count) => Some(count.max(1)),
+            kirin_core::analysis::Lanes::Automatic => None,
+            kirin_core::analysis::Lanes::Fixed(count) => Some(count.max(1)),
         };
         let mut found: BTreeMap<u64, LibraryMatch> = BTreeMap::new();
         let mut claimed: BTreeMap<String, BTreeSet<u64>> = BTreeMap::new();
@@ -232,7 +232,7 @@ pub fn apply(program: &mut Program, identified: &Identified) -> usize {
                 continue;
             }
             function.name = matched.name.clone();
-            function.name_source = kirin_model::program::NameSource::Library;
+            function.name_source = kirin_core::program::NameSource::Library;
         }
         program.library_functions.insert(*start, matched.clone());
         applied += 1;
@@ -249,8 +249,8 @@ pub fn engine_name_source(
     labels: &std::collections::BTreeMap<u64, String>,
     start: u64,
     name: &str,
-) -> kirin_model::program::NameSource {
-    use kirin_model::program::NameSource;
+) -> kirin_core::program::NameSource {
+    use kirin_core::program::NameSource;
     if !is_placeholder(name) || labels.get(&start).is_some_and(|label| label == name) {
         NameSource::Symbol
     } else {

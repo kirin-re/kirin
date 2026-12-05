@@ -2,24 +2,10 @@
 name = "kirin-core"
 version.workspace = true
 edition.workspace = true
-description = "Headless workspace and application behavior"
+description = "Semantic program data and analysis snapshots"
 
 [dependencies]
-log = "0.4"
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
-crc32fast = "1.5"
-flexi_logger = { version = "0.31", default-features = false, features = ["colors"] }
-kirin-model.workspace = true
-kirin-project.workspace = true
-kirin-analysis.workspace = true
 serde.workspace = true
+
+[dev-dependencies]
 serde_json.workspace = true
-gimli = { version = "0.34", default-features = false, features = ["read", "std"] }
-pdb = "0.8"
-object = { version = "0.39", default-features = false, features = ["read", "std", "compression"] }
-# Control-flow graph layout (region-based, after "Towards Better CFG Layouts").
-triskel = { git = "https://github.com/kirin-re/triskel" }
-tree-sitter = "0.26.13"
-tree-sitter-c = "0.24.2"
-tree-sitter-rust = "0.24.2"
-tree-sitter-go = "0.23.4"

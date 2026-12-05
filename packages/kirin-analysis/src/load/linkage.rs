@@ -1,5 +1,5 @@
 //! Imports and exports, read from the container's loader metadata.
-use kirin_model::linkage::{Export, Import, Linkage, SymbolKind};
+use kirin_core::linkage::{Export, Import, Linkage, SymbolKind};
 use object::{
     LittleEndian as LE, Object, ObjectSection, ObjectSymbol, ObjectSymbolTable, RelocationTarget,
     read::{

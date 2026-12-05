@@ -6,8 +6,8 @@
 //! code, or the draft being edited) and the provider reads only that.
 use gpui_kit::component::input::{CompletionProvider, Rope, RopeExt};
 use gpui_kit::*;
-use kirin_core::types::complete;
-use kirin_model::program::Program;
+use kirin_app::types::complete;
+use kirin_core::program::Program;
 use lsp_types::{
     CompletionContext, CompletionItem, CompletionItemKind, CompletionResponse, CompletionTextEdit,
     TextEdit,
@@ -32,10 +32,10 @@ impl Scope {
     pub(super) fn show(
         &mut self,
         program: Option<Arc<Program>>,
-        result: &kirin_model::decompiler::DecompilerOutput,
+        result: &kirin_core::decompiler::DecompilerOutput,
     ) {
         self.program = program;
-        self.regions = kirin_core::decompile::declarations::regions(result)
+        self.regions = kirin_app::decompile::declarations::regions(result)
             .into_iter()
             .map(|region| region.range)
             .collect();

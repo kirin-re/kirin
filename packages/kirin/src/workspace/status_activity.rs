@@ -14,7 +14,7 @@ use gpui_kit::{
     prelude::FluentBuilder,
     *,
 };
-use kirin_core::analysis::decode::background::BackgroundAnalysis;
+use kirin_app::analysis::decode::background::BackgroundAnalysis;
 
 pub fn render(
     analysis: Option<BackgroundAnalysis>,

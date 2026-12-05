@@ -8,7 +8,7 @@ use gpui_kit::{
     },
     *,
 };
-use kirin_core::preferences::Preferences;
+use kirin_app::preferences::Preferences;
 use std::sync::Arc;
 
 actions!(preferences, [ClosePreferences]);
@@ -16,7 +16,7 @@ actions!(preferences, [ClosePreferences]);
 pub struct State {
     pub values: Preferences,
     error: Option<String>,
-    writer: Arc<kirin_core::session::Writer>,
+    writer: Arc<kirin_app::session::Writer>,
 }
 struct Shared {
     state: Entity<State>,
@@ -29,16 +29,16 @@ pub fn init(cx: &mut App) {
         ClosePreferences,
         Some("PreferencesWindow"),
     )]);
-    let (values, error) = match kirin_core::preferences::load() {
+    let (values, error) = match kirin_app::preferences::load() {
         Ok(values) => (values, None),
         Err(error) => (Preferences::default(), Some(error)),
     };
-    kirin_core::preferences::apply(&values);
+    kirin_app::preferences::apply(&values);
     let state = cx.new(|_| State {
         values,
         error,
-        writer: Arc::new(kirin_core::session::Writer::new(
-            kirin_core::preferences::path(),
+        writer: Arc::new(kirin_app::session::Writer::new(
+            kirin_app::preferences::path(),
         )),
     });
     cx.set_global(Shared {
@@ -70,7 +70,7 @@ pub fn edit(cx: &mut App, edit: impl FnOnce(&mut Preferences)) {
 fn update(cx: &mut App, edit: impl FnOnce(&mut Preferences)) {
     state(cx).update(cx, |state, cx| {
         edit(&mut state.values);
-        kirin_core::preferences::apply(&state.values);
+        kirin_app::preferences::apply(&state.values);
         let values = state.values.clone();
         let writer = state.writer.clone();
         let generation = writer.request();
@@ -440,7 +440,7 @@ fn fonts_group(cx: &App) -> SettingGroup {
                                 .child("00401000"),
                         )
                         .child(crate::widgets::assembly_style::render(
-                            kirin_core::program_view::assembly::instruction(
+                            kirin_app::program_view::assembly::instruction(
                                 "x86_64",
                                 "mov",
                                 "rax, [rbp + 0x10]  // 0O 1Il",
@@ -456,7 +456,7 @@ fn fonts_group(cx: &App) -> SettingGroup {
 }
 
 fn decompiler_page(cx: &App) -> SettingPage {
-    use kirin_core::preferences::EngineMemory;
+    use kirin_app::preferences::EngineMemory;
     let automatic = automatic_limit_text();
     let mode = values(cx).engine_memory;
     let mut group = engines_group(cx).item(
@@ -545,7 +545,7 @@ fn signatures_group() -> SettingGroup {
         SettingItem::new(
             "Signature folder",
             SettingField::render(|_, _, _| {
-                let folder = kirin_core::preferences::signature_folder();
+                let folder = kirin_app::preferences::signature_folder();
                 Button::new("open-signatures-folder")
                     .icon(IconName::FolderOpen)
                     .label("Open folder")
@@ -567,8 +567,8 @@ fn signatures_group() -> SettingGroup {
 /// How much memory Kirin's own analysis may hold before background
 /// decoding pauses.
 fn analysis_memory_group(cx: &App) -> SettingGroup {
-    use kirin_core::preferences::AnalysisMemory;
-    let automatic = kirin_core::preferences::automatic_analysis_memory()
+    use kirin_app::preferences::AnalysisMemory;
+    let automatic = kirin_app::preferences::automatic_analysis_memory()
         .map_or("60% of memory".into(), |bytes| {
             format!("{:.1} GiB", bytes as f64 / (1u64 << 30) as f64)
         });
@@ -649,8 +649,8 @@ fn analysis_memory_group(cx: &App) -> SettingGroup {
 
 /// How many engines decode in the background at once.
 fn engines_group(cx: &App) -> SettingGroup {
-    use kirin_core::preferences::BackgroundEngines;
-    let ceiling = kirin_core::preferences::engine_ceiling();
+    use kirin_app::preferences::BackgroundEngines;
+    let ceiling = kirin_app::preferences::engine_ceiling();
     // A custom count starts at half the automatic ceiling.
     let start = (ceiling / 2).max(1);
     let mut group = SettingGroup::new().title("Engine processes").item(
@@ -720,7 +720,7 @@ fn engines_group(cx: &App) -> SettingGroup {
     group
 }
 fn automatic_limit_text() -> String {
-    kirin_core::preferences::automatic_memory_limit().map_or("40% of free memory".into(), |bytes| {
+    kirin_app::preferences::automatic_memory_limit().map_or("40% of free memory".into(), |bytes| {
         format!("{:.1} GiB now", bytes as f64 / (1u64 << 30) as f64)
     })
 }

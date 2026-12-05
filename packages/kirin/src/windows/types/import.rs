@@ -106,7 +106,7 @@ impl TypesWindow {
         };
         let read = cx.background_executor().spawn(async move {
             // DWARF, else a PE's PDB.
-            kirin_core::types::debug::declarations(&path, member.as_deref()).map(|(found, _)| found)
+            kirin_app::types::debug::declarations(&path, member.as_deref()).map(|(found, _)| found)
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = read.await;

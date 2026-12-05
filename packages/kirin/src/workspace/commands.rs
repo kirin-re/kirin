@@ -6,7 +6,7 @@ use gpui_kit::component::{
     spinner::Spinner,
 };
 use gpui_kit::prelude::FluentBuilder;
-use kirin_core::navigation::Binding;
+use kirin_app::navigation::Binding;
 
 pub(super) struct Palette {
     state: Entity<CommandState>,
@@ -16,7 +16,7 @@ pub(super) struct Palette {
     source: Option<u64>,
     previous_focus: Option<FocusHandle>,
     search_key: Option<SearchKey>,
-    results: Option<kirin_core::search::Results>,
+    results: Option<kirin_app::search::Results>,
     search_task: Option<Task<()>>,
 }
 #[derive(Clone, PartialEq, Eq)]
@@ -31,12 +31,12 @@ struct SearchKey {
 enum Destination {
     Command(String),
     /// A search result: valid only for the query that produced it.
-    Address(kirin_model::Location),
+    Address(kirin_core::Location),
     /// A Go to expression, resolved while typing; it needs no search.
-    Jump(kirin_model::Location),
+    Jump(kirin_core::Location),
 }
-fn navigation_jump(id: &str) -> Option<kirin_core::program_view::Jump> {
-    use kirin_core::program_view::Jump;
+fn navigation_jump(id: &str) -> Option<kirin_app::program_view::Jump> {
+    use kirin_app::program_view::Jump;
     match id {
         "kirin.function-start" => Some(Jump::FunctionStart),
         "kirin.next-function" => Some(Jump::NextFunction),
@@ -100,7 +100,7 @@ impl Workspace {
                     if id.is_empty() {
                         return Some(OwnedMenuItem::Separator);
                     }
-                    if let Some(menu) = kirin_core::commands::submenu(id) {
+                    if let Some(menu) = kirin_app::commands::submenu(id) {
                         let mut submenu = self.command_menu(menu.title, menu.commands, cx);
                         let prefix = format!("{} ", menu.title);
                         for item in &mut submenu.items {
@@ -160,7 +160,7 @@ impl Workspace {
             .and_then(|view| view.upgrade())
             .is_some_and(|panel| {
                 panel.read(cx).view.navigation.current.presentation
-                    == kirin_core::navigation::Presentation::Graph
+                    == kirin_app::navigation::Presentation::Graph
             })
     }
     /// Whether `id` can apply to the active program at all; menus and the
@@ -241,7 +241,7 @@ impl Workspace {
                 return Some("Open a program first".into());
             };
             let view = &view.read(cx).view;
-            if view.navigation.current.presentation != kirin_core::navigation::Presentation::Graph
+            if view.navigation.current.presentation != kirin_app::navigation::Presentation::Graph
                 && view
                     .program
                     .function_at(view.selected_address())
@@ -442,7 +442,7 @@ impl Workspace {
         match id {
             "kirin.about" => crate::windows::about::open(cx),
             "kirin.show-logs" => {
-                if let Some(folder) = kirin_core::diagnostics::logs_directory() {
+                if let Some(folder) = kirin_app::diagnostics::logs_directory() {
                     let _ = std::fs::create_dir_all(&folder);
                     cx.open_with_system(&folder);
                 }
@@ -460,7 +460,7 @@ impl Workspace {
                     .cloned()
                 {
                     let _ = view.update(cx, |panel, cx| {
-                        use kirin_core::navigation::Presentation;
+                        use kirin_app::navigation::Presentation;
                         let mode = match panel.view.navigation.current.presentation {
                             Presentation::Graph => Presentation::Linear,
                             _ => Presentation::Graph,
@@ -574,7 +574,7 @@ impl Workspace {
                                     return;
                                 }
                                 "kirin.define-array" => {
-                                    let initial = kirin_core::classification::suggested_array(
+                                    let initial = kirin_app::classification::suggested_array(
                                         &context.program,
                                         address,
                                         context.selection.byte_len(),
@@ -588,8 +588,8 @@ impl Workspace {
                                     return;
                                 }
                                 "kirin.define-cycle" | "kirin.define-cycle-back" => {
-                                    Some(kirin_core::knowledge::Classification::Data(
-                                        kirin_core::classification::cycled_integer(
+                                    Some(kirin_app::knowledge::Classification::Data(
+                                        kirin_app::classification::cycled_integer(
                                             &context.program,
                                             address,
                                             id == "kirin.define-cycle",
@@ -597,17 +597,17 @@ impl Workspace {
                                     ))
                                 }
                                 "kirin.define-string" => {
-                                    Some(kirin_core::knowledge::Classification::Data(
-                                        kirin_model::data::DataType::String(
-                                            kirin_model::data::Encoding::Ascii,
+                                    Some(kirin_app::knowledge::Classification::Data(
+                                        kirin_core::data::DataType::String(
+                                            kirin_core::data::Encoding::Ascii,
                                         ),
                                     ))
                                 }
                                 "kirin.disassemble" => {
-                                    Some(kirin_core::knowledge::Classification::Code)
+                                    Some(kirin_app::knowledge::Classification::Code)
                                 }
                                 "kirin.undefine" => {
-                                    Some(kirin_core::knowledge::Classification::Undefined)
+                                    Some(kirin_app::knowledge::Classification::Undefined)
                                 }
                                 _ => None,
                             };
@@ -627,10 +627,10 @@ impl Workspace {
             "kirin.import" => self.choose_file(window, cx),
             "kirin.open-project" => self.choose_project(window, cx),
             "kirin.export-flirt" => {
-                self.export_signatures(kirin_model::analysis::SignatureKind::Flirt, window, cx)
+                self.export_signatures(kirin_core::analysis::SignatureKind::Flirt, window, cx)
             }
             "kirin.export-fid" => {
-                self.export_signatures(kirin_model::analysis::SignatureKind::Fid, window, cx)
+                self.export_signatures(kirin_core::analysis::SignatureKind::Fid, window, cx)
             }
             "kirin.save" | "kirin.save-as" => {
                 if let Some(image) = self.project(cx) {
@@ -789,12 +789,12 @@ impl Workspace {
                         "kirin.edit-function-comment" => {
                             if let Some(function) = context.program.function_at(context.address()) {
                                 let mut function_context = context.clone();
-                                function_context.selection = kirin_model::Selection::Object(
+                                function_context.selection = kirin_core::Selection::Object(
                                     context.program.location(function.start),
                                 );
                                 crate::project::knowledge::open_editor(
                                     function_context,
-                                    kirin_core::knowledge::Property::FunctionComment,
+                                    kirin_app::knowledge::Property::FunctionComment,
                                     window,
                                     cx,
                                 );
@@ -820,9 +820,9 @@ impl Workspace {
                         _ => crate::project::knowledge::open_editor(
                             context,
                             if id == "kirin.edit-name" {
-                                kirin_core::knowledge::Property::Name
+                                kirin_app::knowledge::Property::Name
                             } else {
-                                kirin_core::knowledge::Property::Comment
+                                kirin_app::knowledge::Property::Comment
                             },
                             window,
                             cx,
@@ -930,7 +930,7 @@ impl Workspace {
             timer.await;
             let query = key.query.clone();
             let work = cx.background_executor().spawn(async move {
-                kirin_core::search::search_with_knowledge(
+                kirin_app::search::search_with_knowledge(
                     &context.program,
                     knowledge.as_deref(),
                     &query,
@@ -1030,7 +1030,7 @@ impl Workspace {
                         // The jump already covers this address.
                         if jump.as_ref().is_some_and(|(jump, _)| {
                             jump.destination == result.destination
-                                && (result.kind == kirin_core::search::MatchKind::Address
+                                && (result.kind == kirin_app::search::MatchKind::Address
                                     || result.label == query)
                         }) {
                             continue;
@@ -1268,7 +1268,7 @@ fn command_item(
             description.clone(),
             shortcut
                 .as_deref()
-                .map(kirin_core::keybindings::display)
+                .map(kirin_app::keybindings::display)
                 .unwrap_or_default(),
         ])
         .disabled(reason.is_some())
@@ -1317,15 +1317,15 @@ fn keystroke(shortcut: &str, cx: &App) -> Option<Keystroke> {
 /// list. An error is returned only for a query that can only be an address
 /// expression: a leading offset, or `0x` with an offset.
 fn go_to(
-    context: &kirin_core::context::ProgramContext,
+    context: &kirin_app::context::ProgramContext,
     query: &str,
     cx: &App,
-) -> Result<Option<(kirin_core::search::Match, bool)>, String> {
+) -> Result<Option<(kirin_app::search::Match, bool)>, String> {
     if query.is_empty() {
         return Ok(None);
     }
     let knowledge = crate::project::knowledge::snapshot(&context.program.image, cx);
-    let resolved = kirin_core::goto::resolve(
+    let resolved = kirin_app::goto::resolve(
         &context.program,
         knowledge.as_deref(),
         context.address(),
@@ -1351,17 +1351,17 @@ fn go_to(
         query.to_owned()
     };
     Ok(Some((
-        kirin_core::search::Match {
+        kirin_app::search::Match {
             label: format!("Go to 0x{address:x}"),
             description,
-            kind: kirin_core::search::MatchKind::Address,
+            kind: kirin_app::search::MatchKind::Address,
             destination: context.program.location(address),
         },
         !bare_hex,
     )))
 }
-fn find_item(result: &kirin_core::search::Match) -> CommandItem {
-    use kirin_core::search::MatchKind;
+fn find_item(result: &kirin_app::search::Match) -> CommandItem {
+    use kirin_app::search::MatchKind;
     let label = result.label.clone();
     let description = result.description.clone();
     let kind = result.kind;

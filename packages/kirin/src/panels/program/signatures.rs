@@ -1,7 +1,7 @@
 //! Saved prototype formatting, coalesced to one worker per program panel.
 use super::ProgramPanel;
 use gpui_kit::*;
-use kirin_core::knowledge::{Knowledge, signatures::DeclarationRequest};
+use kirin_app::knowledge::{Knowledge, signatures::DeclarationRequest};
 use std::{collections::BTreeMap, sync::Arc};
 
 type Key = (String, String, u64, u64);

@@ -66,7 +66,7 @@ pub(super) struct DisplayConstant {
     offset: usize,
     generation: u64,
     /// `None` prints the constant as the decompiler chooses.
-    display: Option<kirin_model::decompiler::DisplayAs>,
+    display: Option<kirin_core::decompiler::DisplayAs>,
 }
 
 impl DecompilerPanel {
@@ -74,7 +74,7 @@ impl DecompilerPanel {
     pub(super) fn local_at(
         &self,
         offset: usize,
-    ) -> Option<(kirin_model::decompiler::Variable, String)> {
+    ) -> Option<(kirin_core::decompiler::Variable, String)> {
         if !self.editable() || self.saving || self.edit_state.is_some() || self.state.source_closed
         {
             return None;
@@ -83,7 +83,7 @@ impl DecompilerPanel {
             .fields
             .iter()
             .find(|field| field.range.contains(&offset))?;
-        kirin_core::decompile::fields::original_local(
+        kirin_app::decompile::fields::original_local(
             self.baseline.as_ref()?,
             self.result.as_ref()?,
             field,
@@ -93,7 +93,7 @@ impl DecompilerPanel {
     /// The split of the value the variable token at `offset` prints, and
     /// the instruction it stands for, when its variable merged values that
     /// can stand apart.
-    fn split_at(&self, offset: usize) -> Option<(kirin_model::decompiler::Split, u64)> {
+    fn split_at(&self, offset: usize) -> Option<(kirin_core::decompiler::Split, u64)> {
         if !self.can_edit_signature() || self.baseline.is_none() {
             return None;
         }
@@ -113,8 +113,8 @@ impl DecompilerPanel {
         offset: usize,
         cx: &App,
     ) -> Option<(
-        kirin_model::decompiler::UnionEdge,
-        Option<kirin_model::decompiler::UnionField>,
+        kirin_core::decompiler::UnionEdge,
+        Option<kirin_core::decompiler::UnionField>,
     )> {
         if !self.can_edit_signature() || self.baseline.is_none() {
             return None;
@@ -170,7 +170,7 @@ impl DecompilerPanel {
                     &source,
                     &program,
                     &knowledge,
-                    kirin_core::decompile::UnionFieldEdit {
+                    kirin_app::decompile::UnionFieldEdit {
                         baseline: &baseline,
                         edge: &edge,
                         field,
@@ -205,8 +205,8 @@ impl DecompilerPanel {
         offset: usize,
         cx: &App,
     ) -> Option<(
-        kirin_model::decompiler::Constant,
-        Option<kirin_model::decompiler::DisplayAs>,
+        kirin_core::decompiler::Constant,
+        Option<kirin_core::decompiler::DisplayAs>,
     )> {
         if !self.can_edit_signature() || self.baseline.is_none() {
             return None;
@@ -230,11 +230,11 @@ impl DecompilerPanel {
     fn display_menu(
         &self,
         offset: usize,
-        constant: kirin_model::decompiler::Constant,
-        current: Option<kirin_model::decompiler::DisplayAs>,
+        constant: kirin_core::decompiler::Constant,
+        current: Option<kirin_core::decompiler::DisplayAs>,
         cx: &App,
     ) -> NativeMenu {
-        use kirin_model::decompiler::DisplayAs;
+        use kirin_core::decompiler::DisplayAs;
         let action = |display| {
             Box::new(DisplayConstant {
                 offset,
@@ -257,8 +257,8 @@ impl DecompilerPanel {
         let language = self
             .result
             .as_ref()
-            .and_then(|result| kirin_model::decompiler::OutputLanguage::parse(&result.language))
-            .unwrap_or(kirin_model::decompiler::OutputLanguage::C);
+            .and_then(|result| kirin_core::decompiler::OutputLanguage::parse(&result.language))
+            .unwrap_or(kirin_core::decompiler::OutputLanguage::C);
         let character = Some(DisplayAs::Character);
         menu = if constant.has_character(language) || current == character {
             menu.menu_with_check("Character", current == character, action(character))
@@ -338,7 +338,7 @@ impl DecompilerPanel {
                     &source,
                     &program,
                     &knowledge,
-                    kirin_core::decompile::ConstantDisplayEdit {
+                    kirin_app::decompile::ConstantDisplayEdit {
                         baseline: &baseline,
                         constant,
                         display,
@@ -401,7 +401,7 @@ impl DecompilerPanel {
                     &source,
                     &program,
                     &knowledge,
-                    kirin_core::decompile::LocalSplit {
+                    kirin_app::decompile::LocalSplit {
                         baseline: &baseline,
                         split,
                         at,
@@ -478,7 +478,7 @@ impl DecompilerPanel {
             }
             None => {
                 let name = result.name.clone();
-                let current = kirin_core::decompile::signature(&result.code);
+                let current = kirin_app::decompile::signature(&result.code);
                 crate::forms::signature::edit_signature(
                     context, function, name, current, window, cx,
                 );
@@ -491,8 +491,8 @@ impl DecompilerPanel {
         &self,
         offset: usize,
         cx: &App,
-    ) -> Option<kirin_core::decompile::references::Reference> {
-        use kirin_core::decompile::{lookup, references};
+    ) -> Option<kirin_app::decompile::references::Reference> {
+        use kirin_app::decompile::{lookup, references};
         if self.edit_state.is_some()
             || self.saving
             || !self.is_current()
@@ -525,7 +525,7 @@ impl DecompilerPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        use kirin_core::decompile::references::Target;
+        use kirin_app::decompile::references::Target;
         if action.generation != self.generation {
             return;
         }
@@ -562,7 +562,7 @@ impl DecompilerPanel {
     }
 
     /// The call whose expression holds the token at `offset`.
-    fn call_at(&self, offset: usize) -> Option<kirin_model::decompiler::CallSite> {
+    fn call_at(&self, offset: usize) -> Option<kirin_core::decompiler::CallSite> {
         let result = self.result.as_ref()?;
         result
             .tokens
@@ -606,14 +606,14 @@ impl DecompilerPanel {
             .find(|field| field.range.contains(&offset))
             .map(|field| field.range.clone())
             .or_else(|| {
-                kirin_core::decompile::labels::declaration_name(result)
+                kirin_app::decompile::labels::declaration_name(result)
                     .ok()
                     .filter(|range| range.contains(&offset))
             })
             .or_else(|| {
                 let context = self.state.retained.as_ref()?;
                 let knowledge = crate::project::knowledge::snapshot(&context.program.image, cx)?;
-                kirin_core::decompile::symbols::fields(result, &context.program, &knowledge)
+                kirin_app::decompile::symbols::fields(result, &context.program, &knowledge)
                     .into_iter()
                     .find(|field| field.range.contains(&offset))
                     .map(|field| field.range)
@@ -621,7 +621,7 @@ impl DecompilerPanel {
             .or_else(|| {
                 let context = self.state.retained.as_ref()?;
                 let knowledge = crate::project::knowledge::snapshot(&context.program.image, cx)?;
-                kirin_core::decompile::members::members(
+                kirin_app::decompile::members::members(
                     result,
                     &knowledge.types(&context.program),
                     context.program.layout,
@@ -764,8 +764,8 @@ impl DecompilerPanel {
             })
         };
         let mut menu = match (self.link_at(offset, cx).map(|link| link.target), context) {
-            (Some(kirin_core::decompile::references::Target::Address(address)), Some(context)) => {
-                let name = kirin_core::symbols::destination(
+            (Some(kirin_app::decompile::references::Target::Address(address)), Some(context)) => {
+                let name = kirin_app::symbols::destination(
                     &context.program,
                     knowledge.as_deref(),
                     address,
@@ -774,7 +774,7 @@ impl DecompilerPanel {
                     .menu(format!("Show references to {name}…"), follow(true))
                     .separator()
             }
-            (Some(kirin_core::decompile::references::Target::Declaration(_)), _) => {
+            (Some(kirin_app::decompile::references::Target::Declaration(_)), _) => {
                 menu.menu("Go to declaration", follow(false)).separator()
             }
             _ => menu,
@@ -791,7 +791,7 @@ impl DecompilerPanel {
         });
         if self.can_edit_signature() {
             let callee_name = callee.zip(context).map(|(callee, context)| {
-                kirin_core::symbols::destination(&context.program, knowledge.as_deref(), callee)
+                kirin_app::symbols::destination(&context.program, knowledge.as_deref(), callee)
             });
             menu = menu.menu(
                 match &callee_name {

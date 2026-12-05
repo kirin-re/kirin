@@ -24,19 +24,19 @@ pub struct ClearRecent;
 pub struct WelcomePanel {
     id: u64,
     focus: FocusHandle,
-    recent: kirin_core::recent::RecentFiles,
+    recent: kirin_app::recent::RecentFiles,
     sky: art::Sky,
 }
 impl WelcomePanel {
     pub fn new(id: Option<u64>, cx: &mut Context<Self>) -> Self {
         Self {
-            id: kirin_core::identity::restore(id),
+            id: kirin_app::identity::restore(id),
             focus: cx.focus_handle(),
             recent: Default::default(),
             sky: art::Sky::new(),
         }
     }
-    pub fn set_recent(&mut self, recent: &kirin_core::recent::RecentFiles, cx: &mut Context<Self>) {
+    pub fn set_recent(&mut self, recent: &kirin_app::recent::RecentFiles, cx: &mut Context<Self>) {
         self.recent = recent.clone();
         cx.notify();
     }

@@ -23,7 +23,7 @@ static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn main() {
     use std::io::IsTerminal;
-    kirin_core::diagnostics::init(std::io::stderr().is_terminal());
+    kirin_app::diagnostics::init(std::io::stderr().is_terminal());
     gpui_kit::application()
         .with_assets(assets::Assets)
         .run(|cx| {

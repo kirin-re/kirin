@@ -18,9 +18,9 @@ use gpui_kit::{
     prelude::FluentBuilder,
     *,
 };
-use kirin_core::analysis::open::OpenRequest;
-use kirin_core::types::debug::{self, Available, DebugFile};
-use kirin_model::{
+use kirin_app::analysis::open::OpenRequest;
+use kirin_app::types::debug::{self, Available, DebugFile};
+use kirin_core::{
     analysis::{AnalysisOptions, Lanes, SignatureKind},
     program::Program,
 };
@@ -64,7 +64,7 @@ impl Choice {
     /// The options to analyze with: the signature folder's files, then the
     /// program's own. Reads directories; belongs on a worker.
     pub fn resolve(self) -> AnalysisOptions {
-        use kirin_core::preferences::{signature_files, signature_folder};
+        use kirin_app::preferences::{signature_files, signature_folder};
         let mut files = if self.scan_folder && self.options.folder {
             signature_files(&signature_folder())
         } else {
@@ -249,12 +249,12 @@ pub fn apply(targets: Vec<Target>, choice: Choice, cx: &mut App) {
             program.analysis = Some(options);
             program.revision += 1;
             // A reopened project finds the cache with the options it records.
-            let _ = kirin_core::analysis::decode::background::checkpoint(
+            let _ = kirin_app::analysis::decode::background::checkpoint(
                 &program,
                 source,
                 notes.as_ref().clone(),
             );
-            kirin_core::program_view::ProgramView::new(program)
+            kirin_app::program_view::ProgramView::new(program)
                 .map(|view| (view, notes.as_ref().clone()))
                 .map_err(str::to_owned)
         });
@@ -319,7 +319,7 @@ fn label_by_hand(image: String, cx: &mut App) {
         let worker = image.clone();
         let result = cx
             .background_executor()
-            .spawn(async move { kirin_core::project::set_manual(&document, &worker, true) })
+            .spawn(async move { kirin_app::project::set_manual(&document, &worker, true) })
             .await;
         cx.update(|cx| knowledge::finish(&image, result, false, cx));
     })
@@ -331,7 +331,7 @@ fn label_by_hand(image: String, cx: &mut App) {
 async fn project_document(
     image: &str,
     cx: &mut AsyncApp,
-) -> Option<Arc<kirin_core::knowledge::Knowledge>> {
+) -> Option<Arc<kirin_app::knowledge::Knowledge>> {
     loop {
         let state = cx.update(|cx| {
             let hub = panel_hub::hub(cx).read(cx);
@@ -374,7 +374,7 @@ async fn record(image: String, program: Arc<Program>, cx: &mut AsyncApp) {
     });
     let work = cx
         .background_executor()
-        .spawn(async move { kirin_core::project::record_analysis(&document, &program) });
+        .spawn(async move { kirin_app::project::record_analysis(&document, &program) });
     let result = work.await;
     cx.update(|cx| {
         knowledge::finish(&image, result, false, cx);
@@ -464,7 +464,7 @@ pub fn prompt(targets: Vec<Target>, window: &mut Window, cx: &mut App) {
     };
     let start = match &current {
         Some(options) => {
-            let folder = kirin_core::preferences::signature_folder();
+            let folder = kirin_app::preferences::signature_folder();
             AnalysisOptions {
                 signatures: options
                     .signatures
@@ -711,7 +711,7 @@ impl Form {
     }
     fn scan(&mut self, cx: &mut Context<Self>) {
         let work = cx.background_executor().spawn(async move {
-            use kirin_core::preferences::*;
+            use kirin_app::preferences::*;
             signature_files(&signature_folder())
         });
         cx.spawn(async move |this, cx| {
@@ -962,7 +962,7 @@ impl Form {
     }
     /// What the signature folder holds, in a line.
     fn folder_summary(&self) -> String {
-        let place = tilde(&kirin_core::preferences::signature_folder());
+        let place = tilde(&kirin_app::preferences::signature_folder());
         match &self.folder_files {
             None => format!("Reading {place}…"),
             Some(files) if files.is_empty() => format!("No .sig or .fid files in {place} yet."),
@@ -1138,7 +1138,7 @@ impl Render for Form {
                                     .tooltip("Show the folder to add signature files to it")
                                     .on_click(cx.listener(|_, _, _, cx| {
                                         let folder =
-                                            kirin_core::preferences::signature_folder();
+                                            kirin_app::preferences::signature_folder();
                                         // Created on first use, so it can be filled.
                                         let _ = std::fs::create_dir_all(&folder);
                                         cx.open_with_system(&folder);

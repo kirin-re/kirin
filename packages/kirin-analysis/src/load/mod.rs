@@ -16,24 +16,24 @@ use crate::{
     kuna::{input, wire},
     source,
 };
-use kirin_model::program::Program;
+use kirin_core::program::Program;
 use std::{ffi::OsStr, path::Path};
 
 impl Kuna {
     /// The identity a member of the archive at `archive` will have.
     pub fn member_identity(archive: &Path, selector: &str) -> Result<String> {
-        Ok(archive::identity(&kirin_model::program::ArchiveMember {
+        Ok(archive::identity(&kirin_core::program::ArchiveMember {
             archive: source::identity(archive, &Cancellation::default())?,
             selector: selector.into(),
         }))
     }
-    pub fn raw_image_identity(raw: &kirin_model::raw_image::RawImage) -> Result<String> {
+    pub fn raw_image_identity(raw: &kirin_core::raw_image::RawImage) -> Result<String> {
         raw_image::identity(raw)
     }
     pub fn raw_memory(
         input: &Path,
-        raw: &kirin_model::raw_image::RawImage,
-    ) -> Result<Vec<kirin_model::program::MemoryBlock>> {
+        raw: &kirin_core::raw_image::RawImage,
+    ) -> Result<Vec<kirin_core::program::MemoryBlock>> {
         let source = source::verified(input, &raw.source_identity, &Cancellation::default())?;
         Ok(
             raw_image::inspect(input, &source.bytes, &source.identity, raw)?
@@ -45,7 +45,7 @@ impl Kuna {
     pub fn verified_image_bytes(
         input: &Path,
         expected_image: &str,
-    ) -> Result<kirin_model::bytes::Bytes> {
+    ) -> Result<kirin_core::bytes::Bytes> {
         Ok(source::verified(input, expected_image, &Cancellation::default())?.bytes)
     }
     /// The mapped bytes of `program`, an object or archive member, loaded
@@ -53,7 +53,7 @@ impl Kuna {
     pub fn loaded_memory(
         input: &Path,
         program: &Program,
-    ) -> Result<Vec<kirin_model::program::MemoryBlock>> {
+    ) -> Result<Vec<kirin_core::program::MemoryBlock>> {
         let cancel = Cancellation::default();
         let source = source::open(input, &cancel)?;
         let (mut loaded, _, layout) = load_object(
@@ -135,7 +135,7 @@ pub(crate) fn load_object(
         .then(|| relocatable::layout(&object))
         .transpose()?;
     if let Some(selector) = member {
-        let member = kirin_model::program::ArchiveMember {
+        let member = kirin_core::program::ArchiveMember {
             archive: source.identity.clone(),
             selector: selector.into(),
         };

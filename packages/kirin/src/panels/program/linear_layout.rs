@@ -1,14 +1,14 @@
 //! Computes and caches linear listing row extents off the UI thread.
 use super::ProgramPanel;
 use gpui_kit::*;
-use kirin_core::program_view::linear::WidthRequest;
+use kirin_app::program_view::linear::WidthRequest;
 
 // Allocation identity distinguishes equal revisions from different snapshots.
 // Weak anchors keep allocations reserved while their keys are cached.
 type Key = (usize, usize, Option<u64>, bool);
 type Anchors = (
-    std::sync::Weak<kirin_model::program::Program>,
-    std::sync::Weak<kirin_model::program::Listing>,
+    std::sync::Weak<kirin_core::program::Program>,
+    std::sync::Weak<kirin_core::program::Listing>,
 );
 
 #[derive(Default)]

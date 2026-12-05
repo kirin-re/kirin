@@ -1,7 +1,7 @@
 //! Function extents from a linked ELF's unwind table (`.eh_frame`), and
 //! the engine functions they join.
 
-use kirin_model::program::Program;
+use kirin_core::program::Program;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
@@ -135,7 +135,7 @@ fn placeholder(name: &str, start: u64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kirin_model::program::Function;
+    use kirin_core::program::Function;
 
     fn function(name: &str, start: u64, end: u64) -> Function {
         Function {
@@ -151,7 +151,7 @@ mod tests {
 
     #[test]
     fn cold_fragments_join_their_unwind_entry() {
-        let mut program = kirin_model::program::sample();
+        let mut program = kirin_core::program::sample();
         program.functions = vec![
             // A cold fragment the engine split at every jump into it.
             function("sub_1000", 0x1000, 0x1008),

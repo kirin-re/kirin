@@ -1,5 +1,5 @@
 use super::*;
-use kirin_core::decompile::{
+use kirin_app::decompile::{
     lookup::{self, Outcome},
     references::{self, Reference, Target},
 };

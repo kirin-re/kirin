@@ -9,7 +9,7 @@ use crate::{
     load::{container, load_object, raw_image, relocatable, unwind},
     source,
 };
-use kirin_model::program::{Function, Program};
+use kirin_core::program::{Function, Program};
 use std::{
     ffi::OsStr,
     path::{Path, PathBuf},
@@ -45,7 +45,7 @@ impl Kuna {
         &self,
         input: &Path,
         member: Option<&str>,
-        options: &kirin_model::analysis::AnalysisOptions,
+        options: &kirin_core::analysis::AnalysisOptions,
         cancel: &Cancellation,
     ) -> Result<Analysis> {
         self.analyze_impl(input, cancel, true, None, member, Some(options))
@@ -74,12 +74,12 @@ impl Kuna {
     }
     /// A raw image ready for analysis: loaded, with its entry as a function
     /// for background decoding to grow from. Kirin's own analysis (strings,
-    /// data inference) follows in `kirin-core`.
+    /// data inference) follows in `kirin-app`.
     pub fn analyze_raw(
         &self,
         input: &Path,
-        raw: &kirin_model::raw_image::RawImage,
-        options: &kirin_model::analysis::AnalysisOptions,
+        raw: &kirin_core::raw_image::RawImage,
+        options: &kirin_core::analysis::AnalysisOptions,
         cancel: &Cancellation,
     ) -> Result<Analysis> {
         let mut analysis = self.load_raw(input, raw, cancel)?;
@@ -94,7 +94,7 @@ impl Kuna {
     pub fn load_raw(
         &self,
         input: &Path,
-        raw: &kirin_model::raw_image::RawImage,
+        raw: &kirin_core::raw_image::RawImage,
         cancel: &Cancellation,
     ) -> Result<Analysis> {
         self.analyze_impl(input, cancel, true, Some(raw), None, None)
@@ -104,9 +104,9 @@ impl Kuna {
         input: &Path,
         cancel: &Cancellation,
         initial: bool,
-        raw: Option<&kirin_model::raw_image::RawImage>,
+        raw: Option<&kirin_core::raw_image::RawImage>,
         member: Option<&str>,
-        options: Option<&kirin_model::analysis::AnalysisOptions>,
+        options: Option<&kirin_core::analysis::AnalysisOptions>,
     ) -> Result<Analysis> {
         let input = input.canonicalize()?;
         let engine_version = self.version(cancel)?;
@@ -165,8 +165,8 @@ impl Kuna {
         // reads from metadata) it costs ~0.1 s. Lanes take memory; an
         // automatic run the watchdog stops goes again on one.
         let lanes = match options.lanes {
-            kirin_model::analysis::Lanes::Automatic => None,
-            kirin_model::analysis::Lanes::Fixed(count) => Some(count.max(1).to_string()),
+            kirin_core::analysis::Lanes::Automatic => None,
+            kirin_core::analysis::Lanes::Fixed(count) => Some(count.max(1).to_string()),
         };
         let jobs = lanes.as_deref().unwrap_or("auto");
         let inventory = |jobs: &str| {

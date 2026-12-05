@@ -12,12 +12,12 @@ use gpui_kit::{
     },
     *,
 };
-use kirin_core::types::complete::Vocabulary;
-use kirin_core::{
+use kirin_app::types::complete::Vocabulary;
+use kirin_app::{
     context::ProgramContext,
     knowledge::{Classification, Knowledge},
 };
-use kirin_model::{data::DataType, program::Program};
+use kirin_core::{data::DataType, program::Program};
 use std::{ops::Range, sync::Arc};
 
 /// The ranges an edit applies to: the selection, or the item at the cursor.
@@ -33,10 +33,10 @@ pub fn target_ranges(
     let address = context.address();
     match kind {
         Some(Classification::Data(data)) => {
-            kirin_core::classification::item_range(&context.program, address, data)
+            kirin_app::classification::item_range(&context.program, address, data)
                 .map(|range| vec![range])
         }
-        _ => Ok(vec![kirin_core::program_view::cursor::item_span(
+        _ => Ok(vec![kirin_app::program_view::cursor::item_span(
             &context.program,
             address,
         )]),
@@ -86,7 +86,7 @@ pub fn apply_to_selection(
     // disassembled linearly, as selected.
     if kind == Some(Classification::Code)
         && !context.selection.is_range()
-        && kirin_core::program_view::cursor::item_at(&context.program, address).is_none()
+        && kirin_app::program_view::cursor::item_at(&context.program, address).is_none()
     {
         return seed(context, document, None, window, cx);
     }
@@ -246,10 +246,10 @@ fn apply(
         match kind {
             Some(Classification::Code) => {
                 let source = source.ok_or("Disassembly requires the original binary")?;
-                kirin_core::classification::validate_decode(source, program, range.clone())?;
+                kirin_app::classification::validate_decode(source, program, range.clone())?;
             }
             Some(Classification::Undefined | Classification::Data(_)) => {
-                kirin_core::classification::validate_undefine(program, range.clone())?;
+                kirin_app::classification::validate_undefine(program, range.clone())?;
             }
             None => {}
         }
@@ -280,7 +280,7 @@ pub fn open_type(
     let address = context.address();
     let types = context.program.types.clone();
     let existing = context.program.data_at(address).map_or(
-        DataType::Scalar(kirin_model::data::Scalar::Unsigned(4)),
+        DataType::Scalar(kirin_core::data::Scalar::Unsigned(4)),
         |d| d.kind,
     );
     let initial = initial.unwrap_or_else(|| existing.spelled(&types));
@@ -347,7 +347,7 @@ pub fn open_type(
 
 /// The project's types as they stand, including ones added since the
 /// program was composed.
-fn current_types(image: &str, program: &Program, cx: &App) -> kirin_model::types::TypeTable {
+fn current_types(image: &str, program: &Program, cx: &App) -> kirin_core::types::TypeTable {
     knowledge::snapshot(image, cx)
         .map(|d| d.types(program))
         .unwrap_or_else(|| (*program.types).clone())
@@ -449,14 +449,14 @@ impl TypeForm {
             .find(|name| types.by_name(name).is_none())
             .unwrap();
         let id = types.next_id();
-        let def = kirin_model::types::TypeDef {
+        let def = kirin_core::types::TypeDef {
             name: name.clone(),
-            kind: kirin_model::types::TypeKind::Struct {
+            kind: kirin_core::types::TypeKind::Struct {
                 size: length,
                 fields: Vec::new(),
             },
             comment: String::new(),
-            provenance: kirin_model::types::Provenance::User,
+            provenance: kirin_core::types::Provenance::User,
         };
         self.busy = true;
         self.error = None;
@@ -466,8 +466,8 @@ impl TypeForm {
             context.clone(),
             format!("Create structure {name}"),
             vec![
-                kirin_core::knowledge::types::TypeEdit::Set(id, def),
-                kirin_core::knowledge::types::TypeEdit::Apply(
+                kirin_app::knowledge::types::TypeEdit::Set(id, def),
+                kirin_app::knowledge::types::TypeEdit::Apply(
                     range,
                     DataType::Typed { id, count: 1 },
                 ),
@@ -506,8 +506,8 @@ impl TypeForm {
         let fields = match kind {
             DataType::Typed { id, .. } => match types.get(id).map(|d| &d.kind) {
                 Some(
-                    kirin_model::types::TypeKind::Struct { fields, .. }
-                    | kirin_model::types::TypeKind::Union { fields, .. },
+                    kirin_core::types::TypeKind::Struct { fields, .. }
+                    | kirin_core::types::TypeKind::Union { fields, .. },
                 ) => format!(" · {} fields", fields.len()),
                 _ => String::new(),
             },

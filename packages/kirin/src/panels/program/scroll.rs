@@ -1,6 +1,6 @@
 //! Translate listing row identities to a bounded GPUI list window.
 use gpui_kit::{component::scroll::ScrollbarHandle, *};
-use kirin_core::program_view::linear::scroll::{Position, Window as RowWindow};
+use kirin_app::program_view::linear::scroll::{Position, Window as RowWindow};
 use std::{cell::Cell, rc::Rc};
 
 #[derive(Clone)]

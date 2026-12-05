@@ -11,10 +11,10 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use kirin_core::context::ProgramContext;
-use kirin_core::navigation::{Navigation, Presentation};
-use kirin_core::program_view::ProgramView;
-use kirin_model::program::Row;
+use kirin_app::context::ProgramContext;
+use kirin_app::navigation::{Navigation, Presentation};
+use kirin_app::program_view::ProgramView;
+use kirin_core::program::Row;
 
 const BYTE_PREVIEW_BYTES: u64 = 6;
 const BYTE_PREVIEW_WIDTH: f32 = 140.;
@@ -163,13 +163,13 @@ pub struct ProgramPanel {
     /// The window's device pixels per logical pixel, as of the last render.
     /// Rows are laid out on whole device pixels, so row height depends on it.
     device_scale: f32,
-    linear_width_hint: kirin_core::program_view::linear::WidthHint,
+    linear_width_hint: kirin_app::program_view::linear::WidthHint,
     linear_width_cache: linear_layout::WidthCache,
     pub(crate) focus: FocusHandle,
     /// Makes the view its window's active program whenever it takes focus,
     /// so keys pressed in it act on it.
     focus_in: Option<Subscription>,
-    graph: Option<std::sync::Arc<kirin_core::program_view::graph::Graph>>,
+    graph: Option<std::sync::Arc<kirin_app::program_view::graph::Graph>>,
     graph_key: Option<graph_view::GraphKey>,
     graph_fit_pending: bool,
     graph_task: Option<Task<()>>,
@@ -187,7 +187,7 @@ impl ProgramPanel {
         cx.observe(&panel_hub::hub(cx), |_, _, cx| cx.notify())
             .detach();
         let panel = Self {
-            id: kirin_core::identity::allocate(),
+            id: kirin_app::identity::allocate(),
             window: None,
             saved_signatures: Default::default(),
             expansion: Default::default(),
@@ -281,14 +281,14 @@ impl ProgramPanel {
                 let (source, installed) = match open {
                     Some(source) => (source, false),
                     None => {
-                        let opened = kirin_core::project::open(&file)?;
+                        let opened = kirin_app::project::open(&file)?;
                         let Some(source) = opened
                             .programs
                             .iter()
                             .find(|program| program.image == image)
                             .map(|program| program.source.clone())
                         else {
-                            kirin_core::project::discard(&opened.knowledge);
+                            kirin_app::project::discard(&opened.knowledge);
                             return Err(format!(
                                 "{} no longer holds this program.",
                                 file.display()
@@ -308,7 +308,7 @@ impl ProgramPanel {
                         (source, true)
                     }
                 };
-                match kirin_core::analysis::open::restore_from(image, &source) {
+                match kirin_app::analysis::open::restore_from(image, &source) {
                     Ok(opened) => (opened.program, opened.notes, Some(source)),
                     Err(error) => {
                         if installed {
@@ -341,7 +341,7 @@ impl ProgramPanel {
         let mut panel = Self::from_view(view, notes, cx);
         if let Some(id) = value["id"].as_u64().filter(|id| *id != 0) {
             panel.id = id;
-            kirin_core::identity::reserve(id);
+            kirin_app::identity::reserve(id);
         }
         panel.source = source;
         panel.restore_scroll();
@@ -450,7 +450,7 @@ impl ProgramPanel {
                 .listing
                 .row_for_address(self.view.selected_address())
                 .map(|row| {
-                    kirin_core::program_view::linear::scroll::Position::at(row).distance_from(top)
+                    kirin_app::program_view::linear::scroll::Position::at(row).distance_from(top)
                         * old_height
                 })
                 .filter(|y| *y >= 0. && *y + old_height <= view_height)
@@ -518,7 +518,7 @@ impl ProgramPanel {
     /// arrow repeats its original keystroke, so pressing or releasing Shift
     /// mid-repeat must still start or stop extending.
     fn move_cursor(&mut self, action: &MoveCursor, extend: bool, cx: &mut Context<Self>) {
-        use kirin_core::program_view::cursor::{Move, moved};
+        use kirin_app::program_view::cursor::{Move, moved};
         let selected = self.selected_address();
         let (anchor, head) = self.selection_anchor.unwrap_or((selected, selected));
         let page = ((f32::from(self.linear_bounds.size.height) / self.linear_row_height()).floor()
@@ -575,8 +575,8 @@ impl ProgramPanel {
             // into it scrolls so it lands just below the heading.
             let top = self.scroll.position();
             let under_heading =
-                kirin_core::program_view::linear::scroll::Position::at(row).distance_from(top) < 1.
-                    && kirin_core::program_view::sticky::heading(
+                kirin_app::program_view::linear::scroll::Position::at(row).distance_from(top) < 1.
+                    && kirin_app::program_view::sticky::heading(
                         &self.view.program,
                         &self.view.listing,
                         row,
@@ -722,7 +722,7 @@ impl ProgramPanel {
         let anchor = self
             .selection_anchor
             .map_or(self.view.selected_address(), |(anchor, _)| anchor);
-        let range = kirin_core::program_view::cursor::span(&self.view.program, anchor, address);
+        let range = kirin_app::program_view::cursor::span(&self.view.program, anchor, address);
         if self.view.select_range(range).is_ok() {
             self.selection_anchor = Some((anchor, address));
             self.publish(true, cx);
@@ -742,7 +742,7 @@ impl ProgramPanel {
             .listing
             .row_for_address(self.view.navigation.current.viewport.linear_top)
         {
-            let row = kirin_core::program_view::sticky::restored_top(
+            let row = kirin_app::program_view::sticky::restored_top(
                 &self.view.program,
                 &self.view.listing,
                 row,
@@ -770,7 +770,7 @@ impl ProgramPanel {
             return;
         }
         let covered =
-            kirin_core::program_view::sticky::heading(&self.view.program, &self.view.listing, row)
+            kirin_app::program_view::sticky::heading(&self.view.program, &self.view.listing, row)
                 .is_some_and(|(heading, _)| heading < row);
         self.linear_left_pending.set(true);
         self.scroll.scroll_to_item_strict(
@@ -785,7 +785,7 @@ impl ProgramPanel {
         handle.set_offset(point(px(-left), handle.offset().y));
         self.linear_left_pending.set(false);
     }
-    pub(crate) fn jump(&mut self, jump: kirin_core::program_view::Jump, cx: &mut Context<Self>) {
+    pub(crate) fn jump(&mut self, jump: kirin_app::program_view::Jump, cx: &mut Context<Self>) {
         if let Ok(destination) = self.view.destination(jump) {
             self.navigate(destination, cx);
         }
@@ -915,7 +915,7 @@ impl ProgramPanel {
     /// A linked editor publishes the same semantic selection without changing focus/history.
     pub(crate) fn sync_selection(
         &mut self,
-        selection: kirin_model::Selection,
+        selection: kirin_core::Selection,
         owner: u64,
         cx: &mut Context<Self>,
     ) {
@@ -1088,7 +1088,7 @@ impl Render for ProgramPanel {
         let function_available = function.is_some_and(|f| !f.blocks.is_empty());
         let breadcrumb = function
             .map(|f| {
-                kirin_core::symbols::name(&program, knowledge.as_deref(), f.start)
+                kirin_app::symbols::name(&program, knowledge.as_deref(), f.start)
                     .unwrap_or(&f.name)
                     .to_owned()
             })
@@ -1315,7 +1315,7 @@ impl Render for ProgramPanel {
             let render_row = std::rc::Rc::new(
                 move |index: usize,
                       visible_arrows: &std::rc::Rc<
-                    Vec<kirin_core::program_view::branch_arrows::Arrow>,
+                    Vec<kirin_app::program_view::branch_arrows::Arrow>,
                 >,
                       sticky: bool,
                       cx: &mut App|
@@ -1354,7 +1354,7 @@ impl Render for ProgramPanel {
                             .w_full()
                             .into_any_element();
                     };
-                    let selection_parts = kirin_core::program_view::linear::selection_parts(
+                    let selection_parts = kirin_app::program_view::linear::selection_parts(
                         &program,
                         &row,
                         knowledge.as_deref(),
@@ -1368,7 +1368,7 @@ impl Render for ProgramPanel {
                         _ => None,
                     };
                     let byte_limit = if raw { 16 } else { BYTE_PREVIEW_BYTES };
-                    let bytes = kirin_core::program_view::bytes::row(
+                    let bytes = kirin_app::program_view::bytes::row(
                         &program,
                         address,
                         byte_count.min(byte_limit),
@@ -1378,9 +1378,9 @@ impl Render for ProgramPanel {
                         byte_text.push_str(" …");
                     }
                     let effective_name =
-                        kirin_core::symbols::name(&program, knowledge.as_deref(), address);
+                        kirin_app::symbols::name(&program, knowledge.as_deref(), address);
                     let inline_label =
-                        kirin_core::symbols::label(&program, knowledge.as_deref(), address)
+                        kirin_app::symbols::label(&program, knowledge.as_deref(), address)
                             .filter(|_| !matches!(&row, Row::Function { .. } | Row::Data { .. }))
                             // Once per address. A byte row's label sits past
                             // its text column, often out of sight, so the
@@ -1413,24 +1413,24 @@ impl Render for ProgramPanel {
                         && references.incoming(address).iter().any(|r| {
                             matches!(
                                 r.kind,
-                                kirin_model::program::ReferenceKind::Branch
-                                    | kirin_model::program::ReferenceKind::ConditionalBranch
+                                kirin_core::program::ReferenceKind::Branch
+                                    | kirin_core::program::ReferenceKind::ConditionalBranch
                             )
                         })
                         && program
                             .function_at(address)
                             .is_some_and(|f| f.start != address))
-                    .then(|| kirin_core::symbols::local_label(address));
+                    .then(|| kirin_app::symbols::local_label(address));
                     let syntax = match &row {
                         Row::Instruction {
                             mnemonic,
                             operands,
                             target,
                             ..
-                        } => Some(kirin_core::program_view::assembly::instruction(
+                        } => Some(kirin_app::program_view::assembly::instruction(
                             &program.architecture,
                             mnemonic,
-                            &kirin_core::symbols::operands(
+                            &kirin_app::symbols::operands(
                                 &program,
                                 knowledge.as_deref(),
                                 address,
@@ -1440,7 +1440,7 @@ impl Render for ProgramPanel {
                             true,
                         )),
                         Row::Function { name, .. } => {
-                            Some(kirin_core::program_view::assembly::label(
+                            Some(kirin_app::program_view::assembly::label(
                                 effective_name.unwrap_or(name),
                             ))
                         }
@@ -1449,9 +1449,9 @@ impl Render for ProgramPanel {
                             display,
                             target,
                             ..
-                        } => Some(kirin_core::program_view::assembly::data(
+                        } => Some(kirin_app::program_view::assembly::data(
                             effective_name.unwrap_or(label),
-                            &kirin_core::program_view::linear::data_text(
+                            &kirin_app::program_view::linear::data_text(
                                 &program,
                                 knowledge.as_deref(),
                                 display,
@@ -1470,9 +1470,9 @@ impl Render for ProgramPanel {
                             } else {
                                 format!("{type_text} {value}")
                             };
-                            Some(kirin_core::program_view::assembly::data(
+                            Some(kirin_app::program_view::assembly::data(
                                 path,
-                                &kirin_core::program_view::linear::data_text(
+                                &kirin_app::program_view::linear::data_text(
                                     &program,
                                     knowledge.as_deref(),
                                     &display,
@@ -1483,7 +1483,7 @@ impl Render for ProgramPanel {
                         // Bytes no field covers: the type and bytes, muted.
                         Row::Field {
                             type_text, value, ..
-                        } => Some(kirin_core::program_view::assembly::instruction(
+                        } => Some(kirin_app::program_view::assembly::instruction(
                             "", type_text, value, false,
                         )),
                         _ => None,
@@ -1519,7 +1519,7 @@ impl Render for ProgramPanel {
                         .flatten()
                         .map(|index| {
                             let function = &program.functions[index];
-                            let mut facts = kirin_core::program_view::linear::size_text(
+                            let mut facts = kirin_app::program_view::linear::size_text(
                                 function.end.saturating_sub(function.start),
                             );
                             // Look up only this visible heading. Copying every
@@ -1536,7 +1536,7 @@ impl Render for ProgramPanel {
                             if function.noreturn {
                                 facts.push_str(" · does not return");
                             }
-                            if let Some(link) = kirin_core::linkage::at(&program, address) {
+                            if let Some(link) = kirin_app::linkage::at(&program, address) {
                                 facts = format!("{facts} · {}", link.describe());
                             }
                             if let Some(matched) = program.library_functions.get(&function.start) {
@@ -1557,7 +1557,7 @@ impl Render for ProgramPanel {
                     let span = match &row {
                         Row::Gap { start, end } => Some((
                             *start..*end,
-                            kirin_core::program_view::linear::gap_text(*start, *end),
+                            kirin_app::program_view::linear::gap_text(*start, *end),
                         )),
                         Row::Region {
                             start,
@@ -1566,7 +1566,7 @@ impl Render for ProgramPanel {
                             permissions,
                         } => Some((
                             *start..*end,
-                            kirin_core::program_view::linear::region_text(
+                            kirin_app::program_view::linear::region_text(
                                 name,
                                 permissions,
                                 *start,
@@ -1577,7 +1577,7 @@ impl Render for ProgramPanel {
                             *start..*end,
                             format!(
                                 "▸ {}",
-                                kirin_core::program_view::linear::padding_text(*start, *end, fill)
+                                kirin_app::program_view::linear::padding_text(*start, *end, fill)
                             ),
                         )),
                         _ => None,
@@ -1598,7 +1598,7 @@ impl Render for ProgramPanel {
                             listing.row(index as u64 + 1),
                             Some(Row::Function { .. } | Row::Gap { .. } | Row::Region { .. })
                         )
-                        && kirin_core::program_view::sticky::section(&program, &listing, address)
+                        && kirin_app::program_view::sticky::section(&program, &listing, address)
                             .is_some_and(|(_, end)| {
                                 address.saturating_add(byte_count.max(1)) >= end
                             });
@@ -1814,7 +1814,7 @@ impl Render for ProgramPanel {
                                     body.child(cells.text(px(8. * scale), cx))
                                 })
                                 .when_some(inline_label, |body, label| {
-                                    let line = kirin_core::program_view::assembly::label(&label);
+                                    let line = kirin_app::program_view::assembly::label(&label);
                                     let styles =
                                         crate::widgets::assembly_style::highlights(&line, cx);
                                     body.child(run(
@@ -1834,7 +1834,7 @@ impl Render for ProgramPanel {
                                             return None;
                                         }
                                         let ranges = if let Some(target) = data_target {
-                                            kirin_core::symbols::data_reference_ranges(
+                                            kirin_app::symbols::data_reference_ranges(
                                                 &program, line, target,
                                             )
                                         } else {
@@ -1845,7 +1845,7 @@ impl Render for ProgramPanel {
                                                 })
                                                 .ok()
                                                 .map(|index| &program.instructions[index])?;
-                                            kirin_core::symbols::reference_ranges(
+                                            kirin_app::symbols::reference_ranges(
                                                 &program,
                                                 knowledge.as_deref(),
                                                 instruction,
@@ -1859,8 +1859,8 @@ impl Render for ProgramPanel {
                                             .iter()
                                             .filter(|(_, target)| {
                                                 matches!(
-                                                    kirin_core::linkage::at(&program, *target),
-                                                    Some(kirin_core::linkage::Link::Import(_))
+                                                    kirin_app::linkage::at(&program, *target),
+                                                    Some(kirin_app::linkage::Link::Import(_))
                                                 )
                                             })
                                             .map(|(range, _)| range.clone())
@@ -2296,7 +2296,7 @@ impl Render for ProgramPanel {
                 let comments = this.listing_selection_key.as_ref().is_none_or(|key| key.3);
                 match this.listing_selection.copy_text(|order| {
                     let row = this.view.listing.row(order / 3)?;
-                    kirin_core::program_view::linear::selection_parts(&this.view.program, &row, knowledge.as_deref(), comments)[(order % 3) as usize].clone()
+                    kirin_app::program_view::linear::selection_parts(&this.view.program, &row, knowledge.as_deref(), comments)[(order % 3) as usize].clone()
                 }, cx) {
                     Ok(Some(text)) if !text.is_empty() => {
                         cx.write_to_clipboard(ClipboardItem::new_string(text));
@@ -2317,7 +2317,7 @@ impl Render for ProgramPanel {
                 };
                 let text = if text.is_empty() {
                     let knowledge = crate::project::knowledge::snapshot(&this.view.program.image, cx);
-                    kirin_core::program_view::copy::selected_rows(
+                    kirin_app::program_view::copy::selected_rows(
                         &this.view.program,
                         &this.view.listing,
                         &this.view.navigation.current.selection,

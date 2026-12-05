@@ -13,8 +13,8 @@ use gpui_kit::component::{
     list::{ListDelegate, ListItem, ListState},
 };
 use gpui_kit::*;
-use kirin_core::types::complete::{self, Completion, Vocabulary};
-use kirin_model::{data::DataLayout, types::TypeTable};
+use kirin_app::types::complete::{self, Completion, Vocabulary};
+use kirin_core::{data::DataLayout, types::TypeTable};
 use std::rc::Rc;
 
 /// The types a field offers: read when the user types, so edits made

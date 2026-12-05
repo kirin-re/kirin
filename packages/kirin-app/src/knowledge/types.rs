@@ -1,0 +1,448 @@
+//! User types: one assertion per type, in the image's `kirin.types` space and
+//! keyed by type identity, so renames keep history and references intact.
+//! Edits that change a type's size carry the data typed with it along in the
+//! same transaction; removing a type releases the data that used it.
+use super::classification::diff;
+use super::*;
+use kirin_core::{
+    data::DataType,
+    types::{TypeDef, TypeId, TypeTable},
+};
+use std::ops::Range;
+
+/// Address space of type assertions; never a program's own space.
+pub const SPACE: &str = "kirin.types";
+const PROPERTY: &str = "type.definition";
+/// The value of a type assertion that deletes a debug-info type.
+const DELETED: &str = "null";
+
+#[derive(Clone, Debug)]
+pub enum TypeEdit {
+    /// Create or replace a type.
+    Set(TypeId, TypeDef),
+    Remove(TypeId),
+    /// Type `range` with items of `kind`, after the type edits apply.
+    Apply(Range<u64>, DataType),
+}
+
+/// Where a type is used: other types that name it and typed data ranges.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Uses {
+    pub types: Vec<TypeId>,
+    pub data: Vec<Range<u64>>,
+}
+
+fn location(program: &Program, id: TypeId) -> Location {
+    Location {
+        image: program.image.clone(),
+        address_space: SPACE.into(),
+        virtual_address: id.0.into(),
+    }
+}
+
+impl Knowledge {
+    /// The program's types: its debug-info types (`Program::debug`)
+    /// with the user's on top, which replace or delete them by identity. A
+    /// record that no longer parses is skipped rather than making the whole
+    /// project unreadable.
+    pub fn types(&self, program: &Program) -> TypeTable {
+        let mut types: std::collections::BTreeMap<_, _> = program
+            .debug
+            .types
+            .iter()
+            .map(|(id, def)| (id, def.clone()))
+            .collect();
+        for (key, assertion) in self.project.assertions() {
+            if key.property != PROPERTY
+                || key.location.image != program.image
+                || key.location.address_space != SPACE
+            {
+                continue;
+            }
+            let Ok(id) = u32::try_from(key.location.virtual_address) else {
+                continue;
+            };
+            if assertion.value == DELETED {
+                types.remove(&TypeId(id));
+            } else if let Ok(def) = serde_json::from_str::<TypeDef>(&assertion.value) {
+                types.insert(TypeId(id), def);
+            }
+        }
+        TypeTable::new(types)
+    }
+
+    /// Other types naming `id` and the data typed with it (directly or through
+    /// an array count).
+    pub fn type_uses(&self, program: &Program, id: TypeId) -> Result<Uses, String> {
+        let table = self.types(program);
+        Ok(Uses {
+            types: table.users(id),
+            data: self
+                .classifications(program)?
+                .into_iter()
+                .filter(|entry| {
+                    matches!(entry.classification,
+                        Classification::Data(DataType::Typed { id: used, .. }) if used == id)
+                })
+                .map(|entry| entry.range)
+                .collect(),
+        })
+    }
+
+    /// Apply `edits` as one undoable transaction labelled `label`. Every set
+    /// type must be valid in the resulting table, and no remaining type may
+    /// name a removed one. Data typed with a type whose size changes is
+    /// resized (refused if it would overlap the next classification); data
+    /// typed with a removed type returns to automatic analysis.
+    pub fn edit_types(
+        &self,
+        expected_revision: u64,
+        program: &Program,
+        label: &str,
+        edits: &[TypeEdit],
+    ) -> Result<Self, String> {
+        if expected_revision != self.revision() {
+            return Err("Project changed; reload before editing types".into());
+        }
+        let changes = self.type_changes(program, edits)?;
+        self.commit_changes(expected_revision, label.into(), changes)
+    }
+
+    /// The assertion changes `edits` make, validated as for [`Self::edit_types`].
+    pub(super) fn type_changes(
+        &self,
+        program: &Program,
+        edits: &[TypeEdit],
+    ) -> Result<Vec<Change>, String> {
+        let before = self.types(program);
+        // The engine reads such debug info itself, so an edit would not
+        // reach the decompiler.
+        if let Some(language) = &program.debug.engine_language {
+            let debug = &program.debug.types;
+            if let Some(id) = edits.iter().find_map(|edit| match edit {
+                TypeEdit::Set(id, def)
+                    if debug.get(*id).is_some() && before.get(*id) != Some(def) =>
+                {
+                    Some(*id)
+                }
+                TypeEdit::Remove(id) if debug.get(*id).is_some() => Some(*id),
+                _ => None,
+            }) {
+                let name = debug.get(id).map_or("This type", |d| d.name.as_str());
+                return Err(format!(
+                    "{name} comes from {language} debug info, which the decompiler reads itself, so it is shown for reference and cannot be edited"
+                ));
+            }
+        }
+        let mut after = before.clone();
+        let mut removed = Vec::new();
+        for edit in edits {
+            match edit {
+                TypeEdit::Set(id, def) => after.insert(*id, def.clone()),
+                TypeEdit::Remove(id) => {
+                    after.remove(*id);
+                    removed.push(*id);
+                }
+                TypeEdit::Apply(..) => {}
+            }
+        }
+        // Records laid out by C rules follow members that changed size.
+        let set: Vec<_> = edits
+            .iter()
+            .filter_map(|edit| match edit {
+                TypeEdit::Set(id, _) => Some(*id),
+                _ => None,
+            })
+            .collect();
+        for (id, def) in after.reflow(&before, &set, program.layout) {
+            if !set.contains(&id) {
+                after.insert(id, def);
+            }
+        }
+        for edit in edits {
+            if let TypeEdit::Set(id, def) = edit {
+                let mut others = after.clone();
+                others.remove(*id);
+                if let Some(problem) = others.problems(*id, def, program.layout).first() {
+                    return Err(format!("{}: {}", def.name, problem.message));
+                }
+            }
+        }
+        for id in &removed {
+            if let Some(user) = after.users(*id).first() {
+                let name = before.get(*id).map_or("This type", |d| d.name.as_str());
+                return Err(format!(
+                    "{name} is still used by {}; change or delete that first",
+                    after.get(*user).map_or("another type", |d| d.name.as_str())
+                ));
+            }
+        }
+        let mut changes = Vec::new();
+        for id in before
+            .iter()
+            .map(|(id, _)| id)
+            .chain(after.iter().map(|(id, _)| id))
+            .collect::<std::collections::BTreeSet<_>>()
+        {
+            let key = AssertionKey {
+                location: location(program, id),
+                property: PROPERTY.into(),
+            };
+            let old = self.project.assertion(&key).cloned();
+            // Only differences from the debug-info layer are knowledge.
+            let derived = program.debug.types.get(id);
+            let new = match after.get(id) {
+                Some(def) if derived == Some(def) => None,
+                None if derived.is_some() => Some(Assertion {
+                    value: DELETED.into(),
+                    origin: Origin::User,
+                }),
+                Some(def) => Some(Assertion {
+                    value: serde_json::to_string(def).map_err(|e| e.to_string())?,
+                    origin: match &def.provenance {
+                        kirin_core::types::Provenance::Imported(file) => {
+                            Origin::Imported(file.clone())
+                        }
+                        _ => Origin::User,
+                    },
+                }),
+                None => None,
+            };
+            if old != new {
+                changes.push(Change {
+                    key,
+                    before: old,
+                    after: new,
+                });
+            }
+        }
+        // Carry typed data along with size changes and removals.
+        let mut typed = program.clone();
+        typed.types = std::sync::Arc::new(after.clone());
+        let previous = self.classifications(program)?;
+        let mut next = Vec::new();
+        for entry in &previous {
+            let Classification::Data(kind @ DataType::Typed { id, .. }) = entry.classification
+            else {
+                next.push(entry.clone());
+                continue;
+            };
+            if after.get(id).is_none() {
+                continue;
+            }
+            let old = kind.unit(program.layout, &before);
+            let new = kind.unit(program.layout, &after);
+            match (old, new) {
+                (Some(old), Some(new)) if old != new => {
+                    let items = (entry.range.end - entry.range.start) / old;
+                    let end = entry
+                        .range
+                        .start
+                        .checked_add(items * new)
+                        .ok_or("Resized data overflows")?;
+                    next.push(ClassifiedRange {
+                        range: entry.range.start..end,
+                        classification: entry.classification,
+                    });
+                }
+                (_, None) => {}
+                _ => next.push(entry.clone()),
+            }
+        }
+        for edit in edits {
+            if let TypeEdit::Apply(range, kind) = edit {
+                if kind.unit(program.layout, &after).is_none() {
+                    return Err("This type has no size to apply".into());
+                }
+                next.retain(|entry| {
+                    entry.range.end <= range.start || entry.range.start >= range.end
+                });
+                next.push(ClassifiedRange {
+                    range: range.clone(),
+                    classification: Classification::Data(*kind),
+                });
+            }
+        }
+        next.sort_by_key(|entry| entry.range.start);
+        for pair in next.windows(2) {
+            if pair[0].range.end > pair[1].range.start {
+                return Err(format!(
+                    "Typed data at 0x{:x} would overlap data at 0x{:x}",
+                    pair[0].range.start, pair[1].range.start
+                ));
+            }
+        }
+        for entry in &next {
+            if !typed.contains_range(&entry.range) {
+                return Err(format!(
+                    "Typed data at 0x{:x} would extend past mapped memory",
+                    entry.range.start
+                ));
+            }
+        }
+        changes.extend(diff(program, &previous, &next));
+        Ok(changes)
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::single_range_in_vec_init)]
+mod tests {
+    use super::*;
+    use kirin_core::{
+        data::Scalar,
+        types::{Field, Provenance, TypeExpr, TypeKind},
+    };
+    struct Database(PathBuf);
+    impl Drop for Database {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+    fn header(size: u64) -> TypeDef {
+        TypeDef {
+            name: "Header".into(),
+            kind: TypeKind::Struct {
+                size,
+                fields: vec![Field {
+                    offset: 0,
+                    name: "magic".into(),
+                    ty: TypeExpr::Scalar(Scalar::Unsigned(4)),
+                    comment: String::new(),
+                    bits: None,
+                }],
+            },
+            comment: String::new(),
+            provenance: Provenance::User,
+        }
+    }
+    #[test]
+    fn debug_info_types_are_a_layer_beneath_user_edits() {
+        let mut program = kirin_core::program::sample();
+        let derived = TypeId(kirin_core::types::DERIVED_BASE);
+        program.debug = std::sync::Arc::new(kirin_core::types::DebugInfo {
+            types: TypeTable::new([(derived, header(4))].into_iter().collect()),
+            ..Default::default()
+        });
+        let path = Database(
+            std::env::temp_dir().join(format!("kirin-debug-types-{}.kirin", std::process::id())),
+        );
+        let _ = std::fs::remove_file(&path.0);
+        let knowledge = Knowledge::load_at(&program, None, path.0.clone()).unwrap();
+        // Present without any knowledge, and new user types number below it.
+        assert_eq!(knowledge.types(&program).get(derived), Some(&header(4)));
+        assert_eq!(knowledge.types(&program).next_id(), TypeId(1));
+        // An edit is stored over the same identity and survives a reopen.
+        let edited = knowledge
+            .edit_types(0, &program, "Edit", &[TypeEdit::Set(derived, header(8))])
+            .unwrap();
+        let reopened = Knowledge::load_at(&program, None, path.0.clone()).unwrap();
+        assert_eq!(reopened.types(&program).get(derived), Some(&header(8)));
+        // Setting it back to the debug-info definition leaves no knowledge.
+        let restored = edited
+            .edit_types(1, &program, "Restore", &[TypeEdit::Set(derived, header(4))])
+            .unwrap();
+        assert!(
+            restored
+                .project
+                .assertions()
+                .all(|(key, _)| key.property != PROPERTY)
+        );
+        // Deleting it hides it, and undo brings it back.
+        let deleted = restored
+            .edit_types(2, &program, "Delete", &[TypeEdit::Remove(derived)])
+            .unwrap();
+        assert!(deleted.types(&program).get(derived).is_none());
+        let undone = deleted.undo(3).unwrap();
+        assert_eq!(undone.types(&program).get(derived), Some(&header(4)));
+    }
+
+    #[test]
+    fn types_persist_resize_their_data_refuse_dangling_uses_and_undo() {
+        let program = kirin_core::program::sample();
+        let path = Database(
+            std::env::temp_dir().join(format!("kirin-types-{}.kirin", crate::scratch::unique())),
+        );
+        let knowledge = Knowledge::load_at(&program, None, path.0.clone()).unwrap();
+        let id = TypeId(1);
+        let typed = DataType::Typed { id, count: 2 };
+        let created = knowledge
+            .edit_types(
+                0,
+                &program,
+                "Create struct Header",
+                &[
+                    TypeEdit::Set(id, header(8)),
+                    TypeEdit::Apply(0x2000..0x2010, typed),
+                ],
+            )
+            .unwrap();
+        assert_eq!(created.undo_label(), Some("Create struct Header"));
+        let reopened = Knowledge::load_at(&program, None, path.0.clone()).unwrap();
+        assert_eq!(reopened.types(&program).get(id), Some(&header(8)));
+        assert_eq!(
+            reopened.type_uses(&program, id).unwrap().data,
+            [0x2000..0x2010]
+        );
+        // Growing the type grows its data in the same step.
+        let grown = reopened
+            .edit_types(
+                1,
+                &program,
+                "Edit struct Header",
+                &[TypeEdit::Set(id, header(12))],
+            )
+            .unwrap();
+        assert_eq!(
+            grown.type_uses(&program, id).unwrap().data,
+            [0x2000..0x2018]
+        );
+        // A type naming Header keeps it from being removed.
+        let user = TypeDef {
+            name: "Wrapper".into(),
+            kind: TypeKind::Typedef(TypeExpr::Named(id)),
+            comment: String::new(),
+            provenance: Provenance::User,
+        };
+        let wrapped = grown
+            .edit_types(
+                2,
+                &program,
+                "Create Wrapper",
+                &[TypeEdit::Set(TypeId(2), user)],
+            )
+            .unwrap();
+        let refused = wrapped
+            .edit_types(3, &program, "Delete Header", &[TypeEdit::Remove(id)])
+            .err()
+            .unwrap();
+        assert!(refused.contains("still used by Wrapper"), "{refused}");
+        // Removing both releases the data; undo restores it.
+        let removed = wrapped
+            .edit_types(
+                3,
+                &program,
+                "Delete types",
+                &[TypeEdit::Remove(id), TypeEdit::Remove(TypeId(2))],
+            )
+            .unwrap();
+        assert!(removed.types(&program).is_empty());
+        assert!(removed.classifications(&program).unwrap().is_empty());
+        let restored = removed.undo(4).unwrap();
+        assert_eq!(restored.types(&program).len(), 2);
+        assert_eq!(
+            restored.type_uses(&program, id).unwrap().data,
+            [0x2000..0x2018]
+        );
+        // Invalid definitions are refused with the type's name.
+        let mut bad = header(2);
+        bad.name = "Header".into();
+        assert!(
+            restored
+                .edit_types(5, &program, "Edit", &[TypeEdit::Set(id, bad)])
+                .err()
+                .unwrap()
+                .contains("past the end")
+        );
+    }
+}

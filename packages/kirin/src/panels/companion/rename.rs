@@ -7,7 +7,7 @@ use gpui_kit::{
     component::input::{InputEvent, InputState},
     *,
 };
-use kirin_core::{inventory::Category, knowledge::Property};
+use kirin_app::{inventory::Category, knowledge::Property};
 
 pub(super) struct InlineRename {
     pub category: Category,
@@ -43,7 +43,7 @@ impl CompanionPanel {
             return;
         }
         let knowledge = knowledge::snapshot(&image, cx);
-        let original = kirin_core::symbols::name(&context.program, knowledge.as_deref(), address)
+        let original = kirin_app::symbols::name(&context.program, knowledge.as_deref(), address)
             .unwrap_or_default()
             .to_owned();
         let input = cx.new(|cx| InputState::new(window, cx).default_value(original.clone()));
