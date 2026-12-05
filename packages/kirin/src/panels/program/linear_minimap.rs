@@ -103,6 +103,7 @@ impl ProgramPanel {
                                         (Some(MouseButton::Left), Some(grab)) => {
                                             this.minimap_scroll(event.position.y, grab, cx)
                                         }
+
                                         // The button was released without a mouse-up
                                         // event reaching this handler.
                                         _ => {
@@ -124,15 +125,19 @@ impl ProgramPanel {
                                 }
                             });
                         }
+
                         // The overview spans the whole track. The thumb marks the rows on
                         // screen.
                         let height = f32::from(bounds.size.height);
+
                         // Merge subpixel bins before painting to avoid alpha stacking and
                         // dense striping.
                         let count = map.bins.len().min((height / 2.).ceil().max(1.) as usize);
                         let bin_height = height / count.max(1) as f32;
+
                         for index in 0..count {
                             let mut bin = kirin_app::program_view::minimap::Bin::default();
+
                             for source in &map.bins[index * map.bins.len() / count
                                 ..(index + 1) * map.bins.len() / count]
                             {
@@ -141,6 +146,7 @@ impl ProgramPanel {
                                 bin.data |= source.data;
                             }
                             let y = index as f32 * bin_height;
+
                             for (present, x, width, color) in [
                                 (bin.functions, 4., 4., function_color),
                                 (bin.code, 10., 38., code_color),
@@ -157,6 +163,7 @@ impl ProgramPanel {
                                 }
                             }
                         }
+
                         // Prioritize substantial regions when neighboring labels collide.
                         for (y, name) in map.labels(height, height) {
                             let text: SharedString = if name.chars().count() > 8 {

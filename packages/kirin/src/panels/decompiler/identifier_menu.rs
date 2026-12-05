@@ -258,6 +258,7 @@ impl DecompilerPanel {
         ] {
             menu = menu.menu_with_check(label, current == Some(display), action(Some(display)));
         }
+
         // Character display is offered only where the output language has a valid
         // literal for the value, or when it is already the saved choice.
         let language = self
@@ -271,6 +272,7 @@ impl DecompilerPanel {
         } else {
             menu.menu_with_disabled("Character", true, action(character))
         };
+
         // Enumerations that have members matching the value, sorted by name.
         let types = self
             .state
@@ -474,6 +476,7 @@ impl DecompilerPanel {
             return;
         };
         let function = result.function.virtual_address;
+
         match action.function.filter(|callee| *callee != function) {
             Some(callee) => {
                 let fallback = action
@@ -540,6 +543,7 @@ impl DecompilerPanel {
         else {
             return;
         };
+
         match link.target {
             Target::Address(address) if action.references => {
                 let view = panel_hub::hub(cx)
@@ -727,6 +731,7 @@ impl DecompilerPanel {
                         field,
                     })
                 };
+
                 // The checked field is the one printed, whether forced or chosen by the
                 // decompiler.
                 let printed = self
@@ -740,6 +745,7 @@ impl DecompilerPanel {
                 let mut fields =
                     NativeMenu::new().menu_with_check("Automatic", forced.is_none(), action(None));
                 fields = fields.separator();
+
                 for (index, name) in edge.fields.iter().enumerate() {
                     let checked = match &forced {
                         Some(forced) => forced.field as usize == index,
@@ -759,6 +765,7 @@ impl DecompilerPanel {
         } else {
             menu
         };
+
         // Navigation items follow the same link as a Ctrl+click.
         let context = self.state.retained.as_ref();
         let knowledge =
@@ -786,6 +793,7 @@ impl DecompilerPanel {
             }
             _ => menu,
         };
+
         // On a call, the signature item edits the callee. Otherwise it edits the
         // decompiled function.
         let function = self.result.as_ref().map(|r| r.function.virtual_address);
@@ -850,6 +858,7 @@ impl DecompilerPanel {
             .clone();
         let previous = self.last_text_selection.clone();
         self.last_text_selection = range.clone();
+
         // Opening a field draft does not change its contents. Direct typing uses the
         // same resolver, captured knowledge revision, and save and cancel path.
         if !self.accept_edit(&text, cx) {

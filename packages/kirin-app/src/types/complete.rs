@@ -138,6 +138,7 @@ pub fn complete_in(
     if word.starts_with(|c: char| c.is_ascii_digit()) {
         return None;
     }
+
     // The text before the word decides whether a type name can stand here.
     let before = text[..start].trim_end();
     let previous_word = before
@@ -170,6 +171,7 @@ pub fn complete_in(
         }
     };
     let mut ranked: Vec<(u8, Candidate)> = Vec::new();
+
     for (id, def) in table.iter() {
         let kind = match (&def.kind, record) {
             (TypeKind::Struct { .. }, None | Some("struct")) => "struct",
@@ -230,6 +232,7 @@ pub fn complete_in(
             ));
         }
     }
+
     // Best match first. Among equal matches, project types come first, then shorter names.
     ranked.sort_by(|(a, x), (b, y)| {
         a.cmp(b)
@@ -317,9 +320,11 @@ mod tests {
         let table = table();
         let found = names(complete("no", 2, &table, LP64));
         assert_eq!(found[..2], ["Node".to_owned(), "node_kind".to_owned()]);
+
         // `kind` matches the start of a word inside `node_kind`.
         assert_eq!(names(complete("kind", 4, &table, LP64)), ["node_kind"]);
         assert_eq!(names(complete("u3", 2, &table, LP64)), ["u32"]);
+
         // An empty field shows everything, the project's types first.
         let all = names(complete("", 0, &table, LP64));
         assert_eq!(all[0], "Node");
@@ -331,13 +336,16 @@ mod tests {
     #[test]
     fn completes_only_where_a_type_name_goes() {
         let table = table();
+
         // After `struct`, only records.
         assert_eq!(names(complete("struct N", 8, &table, LP64)), ["Node"]);
         assert!(names(complete("enum ", 5, &table, LP64)) == ["node_kind"]);
+
         // A pointer's name, a parameter name and a number are not types.
         assert!(complete("Node *n", 7, &table, LP64).is_none());
         assert!(complete("long walk(Node *list, u32 c", 27, &table, LP64).is_none());
         assert!(complete("u8[4", 4, &table, LP64).is_none());
+
         // Parameters of a prototype are.
         assert_eq!(
             names(complete("long walk(Node *list, u3", 24, &table, LP64)),
@@ -353,9 +361,11 @@ mod tests {
             names(complete_in(Vocabulary::Data, "st", 2, &table, LP64)),
             ["string"]
         );
+
         // C-only spellings are not data types; project types are.
         assert!(names(complete_in(Vocabulary::Data, "", 0, &table, LP64)).contains(&"Node".into()));
         assert!(!names(complete_in(Vocabulary::Data, "", 0, &table, LP64)).contains(&"int".into()));
+
         // No completion inside an array length.
         assert!(complete_in(Vocabulary::Data, "u8[1", 4, &table, LP64).is_none());
     }
@@ -364,6 +374,7 @@ mod tests {
     fn applying_replaces_the_whole_word() {
         let table = table();
         let text = "struct Nxx *";
+
         // Cursor inside the word: the whole word is replaced.
         let completion = complete(text, 8, &table, LP64).unwrap_or(Completion {
             range: 7..10,

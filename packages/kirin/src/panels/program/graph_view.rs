@@ -195,6 +195,7 @@ impl ProgramPanel {
     /// the function start. Block headers have no address.
     fn graph_row_address(&self, node: usize, hit: Hit) -> Option<u64> {
         let node = &self.graph.as_ref()?.nodes[node];
+
         match hit {
             Hit::Header => None,
             Hit::Comment => Some(node.start),
@@ -287,6 +288,7 @@ impl ProgramPanel {
             self.graph_key = Some(key.clone());
             self.graph_camera_pending = None;
         }
+
         // Dropping a task cannot interrupt synchronous layout once it has started. Keep one
         // worker per panel, and let the next render start the newest request.
         if self.graph.is_none() && self.graph_task.is_none() {
@@ -424,6 +426,7 @@ impl ProgramPanel {
                 (p[1] - center[1]) * scale + dimensions[1] / 2.,
             ]
         };
+
         // Screen-space margin includes edge labels, arrowheads and rounding.
         let low = std::array::from_fn(|axis| center[axis] - (dimensions[axis] / 2. + 40.) / scale);
         let high = std::array::from_fn(|axis| center[axis] + (dimensions[axis] / 2. + 40.) / scale);
@@ -431,6 +434,7 @@ impl ProgramPanel {
         let visible_edges = graph.visible_edges(low, high);
         let painted_edges = visible_edges.clone();
         let address_digits = graph.address_digits;
+
         // Blocks and their rows are placed on whole device pixels from the same projected
         // layout coordinates. Rows then tile their block exactly at any zoom and display
         // scale, rather than each row rounding on its own.
@@ -445,6 +449,7 @@ impl ProgramPanel {
         let selected_node = graph.node_at(self.view.selected_address());
         let selected_block = selected_node.map(|node| node.start);
         let overview_position = self.overview_position(dimensions);
+
         // Below DETAIL_SCALE, blocks are painted on the canvas (`sketch`). At or above it,
         // they are elements (`blocks`).
         let mut blocks = Vec::new();
@@ -475,6 +480,7 @@ impl ProgramPanel {
                     .map(|color| color.opacity(0.5))
             }),
         };
+
         for index in visible_nodes {
             let node = &graph.nodes[index];
             let p = project(node.origin);
@@ -488,6 +494,7 @@ impl ProgramPanel {
             let (left, top) = (snap(p[0]), snap(p[1]));
             let right = snap(p[0] + node.size[0] * scale);
             let bottom = snap(p[1] + node.size[1] * scale);
+
             // Places a row from layout y0 to y1, relative to the top edge of the block.
             let slot = move |y0: f32, y1: f32| {
                 let (a, b) = (snap(p[1] + y0 * scale), snap(p[1] + y1 * scale));
@@ -498,6 +505,7 @@ impl ProgramPanel {
             } else {
                 border
             };
+
             // Include two screen pixels for device rounding at the boundary.
             let lines =
                 node.visible_lines((-p[1] - 2.) / scale, (dimensions[1] - p[1] + 2.) / scale);
@@ -518,6 +526,7 @@ impl ProgramPanel {
                         size(px(right - left), px(height)),
                     )
                 };
+
                 // Returns the bar that stands for `columns` characters of text starting at
                 // `column` in a row.
                 let bar = |row: Bounds<Pixels>, column: f32, columns: f32| {
@@ -533,6 +542,7 @@ impl ProgramPanel {
                 sketch.push(Mark::Fill(frame, cx.theme().background));
                 let header = row(slot(0., BLOCK_HEADER_HEIGHT));
                 sketch.push(Mark::Fill(header, cx.theme().muted.opacity(0.5)));
+
                 // Heading text is 12 pixels high, while row text is 14 pixels.
                 sketch.push(Mark::Fill(
                     bar(header, 0., node.title.chars().count() as f32 * 12. / 14.),
@@ -549,6 +559,7 @@ impl ProgramPanel {
                     ));
                 }
                 let text_column = address_digits as f32 + 12. / CHARACTER_WIDTH;
+
                 for line in lines {
                     let instruction = &self.view.program.instructions[line.index];
                     if let Some(label) = &line.label {
@@ -571,6 +582,7 @@ impl ProgramPanel {
                             palette.address
                         },
                     ));
+
                     for (columns, kind) in words(&line.assembly) {
                         let color = kind
                             .and_then(|kind| palette.kinds[kind as usize])
@@ -720,6 +732,7 @@ impl ProgramPanel {
                         ),
                 );
             }
+
             // The border overlays the rows instead of taking layout space, because the block
             // heights from the layout do not include a border.
             body = body.child(
@@ -780,6 +793,7 @@ impl ProgramPanel {
                                     "false" => negative.opacity(if active { 0.8 } else { 0.45 }),
                                     _ => muted.opacity(if active { 0.65 } else { 0.32 }),
                                 };
+
                                 // Blend to an opaque color so segments meeting at a corner
                                 // or sharing a lane do not darken where they overlap.
                                 (backdrop.blend(color), if active { 2. } else { 1. })
@@ -792,6 +806,7 @@ impl ProgramPanel {
                             device,
                             window,
                         );
+
                         for mark in &sketch {
                             match *mark {
                                 Mark::Fill(rect, color) => window.paint_quad(
@@ -907,6 +922,7 @@ impl ProgramPanel {
             });
         for index in visible_edges {
             let edge = &graph.edges[index];
+
             // At overview scales labels become larger than the blocks themselves.
             if scale < 0.55 {
                 continue;
@@ -1014,6 +1030,7 @@ impl ProgramPanel {
                             },
                             move |bounds, _, window, _| {
                                 let origin = bounds.origin + point(px(8.), px(8.));
+
                                 for (rect, color) in map_graph
                                     .overview
                                     .iter()
@@ -1154,10 +1171,12 @@ fn paint_edges(
     // Snap to whole device pixels so a one-pixel line stays one pixel wide.
     let snap = |v: Pixels| px((f32::from(v) * device).round() / device);
     let mut heads: Vec<(Hsla, f32, PathBuilder)> = Vec::new();
+
     for edge in edges.iter().map(|index| &graph.edges[*index]) {
         let (color, width) = style(edge);
         let half = px(width / 2.);
         let points: Vec<_> = edge.points.iter().map(|p| place(*p)).collect();
+
         for pair in points.windows(2) {
             let (a, b) = (pair[0], pair[1]);
             let rect = if (a.x - b.x).abs() < px(0.01) {
@@ -1260,6 +1279,7 @@ fn words(
         {}
         let (start, (byte, _)) = characters.next()?;
         let mut end = start + 1;
+
         while characters
             .next_if(|(_, (_, c))| !c.is_whitespace())
             .is_some()
@@ -1348,9 +1368,11 @@ mod tests {
             for scale in [0.15, 0.37, 0.8, 1., 1.33, 2.71, 3.] {
                 let top = super::snap_to_device(103.37, device);
                 let mut edge = top;
+
                 for row in 1..=40 {
                     let next = super::snap_to_device(103.37 + 24. * row as f32 * scale, device);
                     assert!(next >= edge);
+
                     // Whole device pixels, so GPUI keeps them as they are.
                     let pixels = (next - edge) * device;
                     assert!((pixels - pixels.round()).abs() < 1e-2, "{scale} @ {device}");

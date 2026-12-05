@@ -130,6 +130,7 @@ pub fn open(context: ProgramContext, source: Option<PathBuf>, edit: bool, cx: &m
             })
         },
     );
+
     match result {
         Ok((handle, manager)) => {
             cx.global_mut::<Windows>()
@@ -150,6 +151,7 @@ struct Manager {
     revision: u64,
     _subscription: Subscription,
 }
+
 // Returns the files that regions can read: the program's own file first, then the other
 // files that the project embeds.
 fn files(
@@ -236,6 +238,7 @@ impl Manager {
                     }
                 };
                 let files = files(&document, &this.context.program);
+
                 // Adding a file does not change the layout, so the form need not reload.
                 if this.revision == before {
                     this.revision = document.revision();
@@ -265,6 +268,7 @@ impl Manager {
             .get(&self.image)
             .map(|entry| entry.0.program.clone())
     }
+
     // Shows the current project layout after another window or an undo changed it.
     fn refresh(&mut self, cx: &mut Context<Self>) {
         if self.busy || self.editor.read(cx).editing() {
@@ -289,6 +293,7 @@ impl Manager {
             Err(error) => editor.show_error(Some(error), cx),
         });
     }
+
     // Saves `layout` to the project, or restores the loader layout for `None`.
     fn commit(&mut self, layout: Option<Layout>, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy {

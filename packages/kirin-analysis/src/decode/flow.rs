@@ -60,6 +60,7 @@ pub fn blocks(program: &mut Program, flows: &BTreeMap<u64, Flow>, data: &BTreeMa
         let inside = |address: u64| function.start <= address && address < function.end;
         let mut leaders = BTreeSet::from([function.start]);
         let mut complete = true;
+
         for (index, instruction) in instructions.iter().enumerate() {
             let next = instruction.address + instruction.bytes.len() as u64;
             let flow = flows
@@ -95,6 +96,7 @@ pub fn blocks(program: &mut Program, flows: &BTreeMap<u64, Flow>, data: &BTreeMa
             {
                 leaders.insert(next);
             }
+
             // Code after a gap starts a block.
             if let Some(following) = instructions.get(index + 1)
                 && following.address != next
@@ -102,12 +104,14 @@ pub fn blocks(program: &mut Program, flows: &BTreeMap<u64, Flow>, data: &BTreeMa
                 leaders.insert(following.address);
             }
         }
+
         // A target in the middle of an instruction or at an undecoded byte cannot start a
         // block, so the function gets no blocks.
         if !complete || leaders.iter().any(|address| !decoded(*address)) {
             continue;
         }
         let leaders: Vec<_> = leaders.into_iter().collect();
+
         for (index, start) in leaders.iter().copied().enumerate() {
             let limit = leaders.get(index + 1).copied().unwrap_or(function.end);
             let Some(last) = instructions
@@ -127,6 +131,7 @@ pub fn blocks(program: &mut Program, flows: &BTreeMap<u64, Flow>, data: &BTreeMa
                     });
                 }
             };
+
             match flows.get(&last.address).cloned().unwrap_or(Flow::Next) {
                 Flow::Jump(target) => add(target, "jump"),
                 Flow::Conditional(target) => {

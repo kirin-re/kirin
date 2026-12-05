@@ -106,6 +106,7 @@ impl Workspace {
             cx.notify();
         })
         .detach();
+
         // The menus of the active window go to the macOS menubar, see `menus::publish`.
         if menus::NATIVE {
             cx.observe_window_activation(window, |_, _, cx| cx.notify())
@@ -126,6 +127,7 @@ impl Workspace {
         })
         .detach();
         let menu_bar = AppMenuBar::new(cx);
+
         // A menu looks up item keys along the dispatch paths of the previous frame. The key
         // context hints (`keybindings::MENU_CONTEXT`) sit on the menu itself, which exists only
         // after it has been drawn. When the bar opens or switches a menu, this redraws once
@@ -191,6 +193,7 @@ impl Workspace {
         )
         .detach();
         let mut layout_restored = false;
+
         match layout {
             Some(state) if state.version == Some(1) => {
                 match this
@@ -250,6 +253,7 @@ impl Workspace {
         )
         .detach();
         let workspace = cx.entity().downgrade();
+
         // Closing the window closes its project, and closing the last window quits.
         window.on_window_should_close(cx, move |window, cx| {
             if panel_hub::allow_discarding_views(window, cx) {
@@ -371,6 +375,7 @@ impl Workspace {
             match raw {
                 Some(mut raw) => {
                     raw.source_identity = kirin_app::analysis::open::source_identity(&path)?;
+
                     // Analysis starts once the view is open, see `project::analysis`.
                     let prepared = request.run_raw(&path, &raw, None)?.prepare()?;
                     Ok(Imported::Program(Box::new(prepared)))
@@ -379,6 +384,7 @@ impl Workspace {
                 None if kirin_app::analysis::open::is_archive(&path) => {
                     Ok(Imported::Archive(request.members(&path)?))
                 }
+
                 // Analysis starts once the view is open, see `project::analysis`.
                 None => Ok(Imported::Program(Box::new(
                     request.open(&path, None)?.prepare()?,
@@ -393,6 +399,7 @@ impl Workspace {
                 }
                 this.pending = None;
                 this.opening_name = None;
+
                 match result {
                     Ok(Imported::Program(opened)) => this.finish_import(*opened, window, cx),
                     Ok(Imported::Raw) => this.raw_import_form(retry_path, true, window, cx),
@@ -486,6 +493,7 @@ impl Workspace {
     }
     fn show_banner(&mut self, banner: Banner) {
         let title = banner.title.as_deref().unwrap_or_default();
+
         match banner.tone {
             alerts::Tone::Error => log::error!(target: "kirin::ui", "{title}: {}", banner.message),
             alerts::Tone::Warning => log::warn!(target: "kirin::ui", "{title}: {}", banner.message),
@@ -572,9 +580,11 @@ impl Workspace {
         } else {
             0
         };
+
         for placement in [DockPlacement::Right, DockPlacement::Left] {
             let index = layout::auto_slot(placement).unwrap_or_default();
             let open = self.dock.read(cx).is_dock_open(placement);
+
             // Reopening a dock manually takes precedence over automatic sizing.
             if self.auto_collapsed[index] && open {
                 self.auto_collapsed[index] = false;

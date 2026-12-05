@@ -43,6 +43,7 @@ impl Parsed {
     /// Returns a copy of `table` with the parsed types inserted.
     pub fn merged(&self, table: &TypeTable) -> TypeTable {
         let mut table = table.clone();
+
         for (id, def) in &self.types {
             table.insert(*id, def.clone());
         }
@@ -161,6 +162,7 @@ impl Token {
         }
     }
 }
+
 // Comment in the source, positioned by the number of tokens before it.
 struct Comment {
     after: usize,
@@ -189,6 +191,7 @@ fn lex(
         message,
     };
     let mut start_of_line = true;
+
     while i < chars.len() {
         let c = chars[i];
         if c == '\n' {
@@ -211,6 +214,7 @@ fn lex(
             let directive: String = chars[i + 1..end].iter().collect();
             let directive = directive.trim();
             let mut words = directive.split_whitespace();
+
             match words.next() {
                 Some("pragma") if directive.contains("pack") => {
                     let inside = directive
@@ -239,6 +243,7 @@ fn lex(
                         warnings.push(format!("line {line}: macro {name} skipped"));
                     }
                 }
+
                 // Preprocessor line markers (`# 12 "file.h"`) carry no declarations.
                 Some(word) if word.chars().all(|c| c.is_ascii_digit()) => {}
                 Some("include") => warnings.push(format!(
@@ -274,6 +279,7 @@ fn lex(
         if c == '/' && chars.get(i + 1) == Some(&'*') {
             let (start_line, start_column) = (line, column);
             let mut j = i + 2;
+
             while j + 1 < chars.len() && !(chars[j] == '*' && chars[j + 1] == '/') {
                 if chars[j] == '\n' {
                     line += 1;
@@ -302,6 +308,7 @@ fn lex(
         let (token_line, token_column) = (line, column);
         if c.is_ascii_alphabetic() || c == '_' {
             let mut j = i;
+
             while j < chars.len() && (chars[j].is_ascii_alphanumeric() || chars[j] == '_') {
                 j += 1;
             }
@@ -317,6 +324,7 @@ fn lex(
         }
         if c.is_ascii_digit() {
             let mut j = i;
+
             while j < chars.len() && (chars[j].is_ascii_alphanumeric() || chars[j] == '_') {
                 j += 1;
             }
@@ -383,6 +391,7 @@ fn number(word: &str) -> Option<i128> {
         word.parse().ok()
     }
 }
+
 // Evaluates a `#define` value that is a number or a known constant.
 // The value may be parenthesized or negated.
 fn simple_number(value: &str, constants: &HashMap<String, i64>) -> Option<i64> {
@@ -434,6 +443,7 @@ impl<'a> Parser<'a> {
     ) -> PResult<Self> {
         let mut constants = HashMap::new();
         let mut warnings = Vec::new();
+
         for (_, def) in table.iter() {
             if let TypeKind::Enum { members, .. } = &def.kind {
                 for member in members {
@@ -541,10 +551,12 @@ impl<'a> Parser<'a> {
             _ => None,
         }
     }
+
     // Skips attributes, `__declspec(…)`, storage classes, qualifiers and calling
     // conventions. Returns true if an attribute said `packed`.
     fn attributes(&mut self) -> bool {
         let mut packed = false;
+
         loop {
             match self.peek() {
                 Some(Kind::Ident(word))
@@ -557,6 +569,7 @@ impl<'a> Parser<'a> {
                     let start = self.pos;
                     if self.eat("(") {
                         let mut depth = 1;
+
                         while depth > 0 && self.pos < self.tokens.len() {
                             match &self.tokens[self.pos].kind {
                                 Kind::Punct("(") => depth += 1,
@@ -613,6 +626,7 @@ impl<'a> Parser<'a> {
         while self.pos < self.tokens.len() {
             if let Some(Kind::Pack(change)) = self.peek().cloned() {
                 self.pos += 1;
+
                 match change {
                     Some(value) => self.pack.push(value),
                     None => {
@@ -632,6 +646,7 @@ impl<'a> Parser<'a> {
         let comment = self.leading_comment();
         self.last = None;
         let result = self.declaration_body();
+
         // `// text` lines directly above a definition become its comment.
         if result.is_ok()
             && let Some(id) = self.last
@@ -641,6 +656,7 @@ impl<'a> Parser<'a> {
         }
         result
     }
+
     // Returns the comment lines directly above the next token, excluding a comment that
     // trails the previous token.
     fn leading_comment(&self) -> String {
@@ -653,6 +669,7 @@ impl<'a> Parser<'a> {
         // Only the block touching the declaration counts. A blank line ends it.
         let mut next = self.tokens.get(self.pos).map(|t| t.line);
         let mut kept = Vec::new();
+
         while let Some(comment) = lines.pop() {
             let height = comment.text.lines().count().max(1);
             if next.is_some_and(|line| comment.line + height < line) {
@@ -668,6 +685,7 @@ impl<'a> Parser<'a> {
         let typedef = self.eat_word("typedef");
         self.attributes();
         let base = self.specifiers(None)?;
+
         // A bare `struct X;` or `struct X {…};` declares no name.
         if self.eat(";") {
             return Ok(());
@@ -703,6 +721,7 @@ impl<'a> Parser<'a> {
         {
             return Ok(());
         }
+
         // In `typedef struct {…} X;` the anonymous record takes the name.
         if let TypeExpr::Named(id) = &ty
             && let Some(def) = self.defs.get(id)
@@ -735,6 +754,7 @@ impl<'a> Parser<'a> {
                     .map(|(name, _)| name.clone())
             })
     }
+
     // Returns the existing identity for `name`, or allocates a new one.
     fn id_for(&mut self, name: &str) -> TypeId {
         if let Some(id) = self.names.get(name) {
@@ -767,6 +787,7 @@ impl<'a> Parser<'a> {
         );
         Ok(())
     }
+
     // Resolves a reference to tag `name` (`struct name`), which stays opaque until defined.
     fn tag(&mut self, name: &str) -> TypeId {
         if let Some(id) = self.names.get(name) {
@@ -785,11 +806,13 @@ impl<'a> Parser<'a> {
         let mut longs = 0;
         let mut base: Option<&str> = None;
         let mut seen = false;
+
         loop {
             self.attributes();
             let Some(Kind::Ident(word)) = self.peek().cloned() else {
                 break;
             };
+
             match word.as_str() {
                 "struct" | "union" | "enum" => {
                     self.pos += 1;
@@ -847,6 +870,7 @@ impl<'a> Parser<'a> {
             }),
         })
     }
+
     // Resolves a single-word type name: a user type, a Kirin short name, or a stdint or
     // Windows name.
     fn named(&mut self, word: &str) -> PResult<TypeExpr> {
@@ -855,6 +879,7 @@ impl<'a> Parser<'a> {
         }
         let pointer = self.layout.pointer_bytes;
         let scalar = |s| Ok(TypeExpr::Scalar(s));
+
         match word {
             "u8" | "uint8_t" | "byte" | "BYTE" | "UCHAR" | "undefined1" | "undefined" | "uchar" => {
                 scalar(Scalar::Unsigned(1))
@@ -909,6 +934,7 @@ impl<'a> Parser<'a> {
         }
         let comment_start = self.pos;
         self.expect("{")?;
+
         // `// 0x48 bytes` on the opening line states the size.
         let open_line = self.tokens[comment_start].line;
         let stated_size = self
@@ -924,6 +950,7 @@ impl<'a> Parser<'a> {
             Some(tag) => tag,
             None => {
                 self.anonymous += 1;
+
                 match parent {
                     Some(parent) => format!("__anon_{parent}_{}", self.anonymous),
                     None => format!("__anon_{}", self.anonymous),
@@ -935,6 +962,7 @@ impl<'a> Parser<'a> {
         let mut fields: Vec<Field> = Vec::new();
         let mut explicit = Vec::new();
         let mut gaps_end = 0u64;
+
         while !self.eat("}") {
             if self.pos >= self.tokens.len() {
                 return self.error(format!("Unterminated {keyword} {name}"));
@@ -943,6 +971,7 @@ impl<'a> Parser<'a> {
                 continue;
             }
             let member_start = self.pos;
+
             // `/* 0x10 */` right before a member states its offset.
             let offset = self
                 .comments
@@ -1004,6 +1033,7 @@ impl<'a> Parser<'a> {
                 let more = self.eat(",");
                 if !more {
                     self.expect(";")?;
+
                     // `// text` on the last line of the member becomes its comment.
                     if let Some(field) = fields.last_mut()
                         && let Some(comment) = self
@@ -1018,6 +1048,7 @@ impl<'a> Parser<'a> {
             }
         }
         packed |= self.attributes();
+
         // Stated offsets win. Members without one follow C placement rules.
         let max_align = if packed {
             Some(1)
@@ -1033,8 +1064,10 @@ impl<'a> Parser<'a> {
         if explicit.iter().any(Option::is_some) {
             let mut end = 0u64;
             let mut unit: Option<(u64, u8, u64)> = None;
+
             for (field, stated) in fields.iter_mut().zip(&explicit) {
                 let field_size = table.size_of(&field.ty, self.layout).unwrap_or(1);
+
                 match stated {
                     Some(offset) => field.offset = *offset,
                     None if union => field.offset = 0,
@@ -1064,6 +1097,7 @@ impl<'a> Parser<'a> {
         } else {
             fields = natural.1;
         }
+
         // A stated size keeps tail space but never cuts a field off, so adding a member
         // in C grows the record.
         let end = fields
@@ -1124,6 +1158,7 @@ impl<'a> Parser<'a> {
         self.expect("{")?;
         let mut members = Vec::new();
         let mut value = 0i64;
+
         while !self.eat("}") {
             let Some(name) = self.ident() else {
                 return self.error("Expected an enumerator");
@@ -1151,6 +1186,7 @@ impl<'a> Parser<'a> {
                 member.comment = comment.text.clone();
             }
         }
+
         // A negative value forces a signed enum. Without an explicit type, values above
         // `i32::MAX` make it unsigned, and values above `u32::MAX` widen it to 8 bytes.
         if members.iter().any(|m| m.value < 0) {
@@ -1191,9 +1227,11 @@ impl<'a> Parser<'a> {
         );
         Ok(TypeExpr::Named(id))
     }
+
     // Returns the table with the definitions parsed so far, for computing sizes.
     fn table_so_far(&self) -> TypeTable {
         let mut table = self.table.clone();
+
         for (id, def) in &self.defs {
             table.insert(*id, def.clone());
         }
@@ -1207,6 +1245,7 @@ impl<'a> Parser<'a> {
     fn declarator(&mut self, base: TypeExpr) -> PResult<(String, TypeExpr)> {
         // Leading pointers bind to the base before suffixes and inner declarators apply.
         let mut pointers = 0;
+
         loop {
             self.attributes();
             if self.eat("*") {
@@ -1215,6 +1254,7 @@ impl<'a> Parser<'a> {
                 break;
             }
         }
+
         // A parenthesized inner declarator such as `(*name)`, not a parameter list.
         let inner = if self.at("(")
             && matches!(
@@ -1226,6 +1266,7 @@ impl<'a> Parser<'a> {
             self.pos += 1;
             let start = self.pos;
             let mut depth = 1;
+
             while depth > 0 && self.pos < self.tokens.len() {
                 match self.tokens[self.pos].kind {
                     Kind::Punct("(") => depth += 1,
@@ -1244,8 +1285,10 @@ impl<'a> Parser<'a> {
         } else {
             String::new()
         };
+
         // Suffixes bind tighter than the pointers that precede them.
         let mut suffixes = Vec::new();
+
         loop {
             if self.eat("[") {
                 let count = if self.at("]") { 0 } else { self.constant()? };
@@ -1262,6 +1305,7 @@ impl<'a> Parser<'a> {
             }
         }
         let mut ty = base;
+
         for _ in 0..pointers {
             ty = TypeExpr::Pointer(Box::new(ty));
         }
@@ -1277,6 +1321,7 @@ impl<'a> Parser<'a> {
         let Some((start, end)) = inner else {
             return Ok((name, ty));
         };
+
         // The inner declarator wraps the type built so far.
         let resume = self.pos;
         let saved = std::mem::take(&mut self.tokens);
@@ -1292,6 +1337,7 @@ impl<'a> Parser<'a> {
         }
         Ok((name, ty))
     }
+
     // Returns true if the `(` at the cursor opens a parameter list rather than a
     // declarator, because a type name, `void` or `)` follows.
     fn parameter_list_ahead(&self) -> bool {
@@ -1340,6 +1386,7 @@ impl<'a> Parser<'a> {
             _ => false,
         }
     }
+
     // Parses the parameters after `(` up to and including `)`.
     fn parameters(&mut self) -> PResult<Signature> {
         let mut params = Vec::new();
@@ -1372,6 +1419,7 @@ impl<'a> Parser<'a> {
             }
             let base = self.specifiers(None)?;
             let (name, ty) = self.declarator(base)?;
+
             // Array and function parameters decay to pointers.
             let ty = match ty {
                 TypeExpr::Array(element, _) => TypeExpr::Pointer(element),
@@ -1410,6 +1458,7 @@ impl<'a> Parser<'a> {
             return self.unary();
         }
         let mut value = self.binary(level + 1)?;
+
         loop {
             let Some(Kind::Punct(op)) = self.peek().cloned() else {
                 return Ok(value);
@@ -1460,6 +1509,7 @@ impl<'a> Parser<'a> {
                 let base = self.specifiers(None)?;
                 let (_, ty) = self.declarator(base)?;
                 self.expect(")")?;
+
                 match self.size(&ty) {
                     Ok(size) => Ok(size as i64),
                     Err(message) => self.error(message),
@@ -1488,6 +1538,7 @@ fn number_text(text: &str) -> Option<u64> {
 fn capped(align: u64, max: Option<u64>) -> u64 {
     max.map_or(align, |max| align.min(max.max(1)))
 }
+
 // Places fields by C rules with alignment capped by packing. Returns the size and fields.
 fn pack_capped(
     table: &TypeTable,
@@ -1503,6 +1554,7 @@ fn pack_capped(
             let mut end = 0u64;
             let mut align_all = 1u64;
             let mut unit: Option<(u64, TypeExpr, u8, u64)> = None;
+
             for field in fields.iter_mut() {
                 let size = table.size_of(&field.ty, layout).unwrap_or(1);
                 let align = capped(table.align_of(&field.ty, layout), Some(max));
@@ -1632,6 +1684,7 @@ mod tests {
         };
         assert!(process.variadic);
         assert_eq!(process.params.len(), 2);
+
         for (id, def) in table.iter() {
             assert_eq!(table.problems(id, def, LP64), [], "{}", def.name);
         }
@@ -1705,6 +1758,7 @@ struct port { u16_t number; struct stats stats; };
             named.iter().map(|(_, d)| &d.name).collect::<Vec<_>>()
         );
         assert!(parsed.warnings.is_empty(), "{:?}", parsed.warnings);
+
         // Every record is valid and sized as a C compiler would.
         for (id, def) in table.iter() {
             assert!(
@@ -1720,6 +1774,7 @@ struct port { u16_t number; struct stats stats; };
         assert_eq!(size("archive"), 8 + 32 * 20);
         assert_eq!(size("ops"), 24);
         assert_eq!(size("rect"), 16);
+
         // Kirin's C for every type reads back as the same definitions.
         let printed: String = table
             .iter()
@@ -1727,9 +1782,11 @@ struct port { u16_t number; struct stats stats; };
             .collect::<Vec<_>>()
             .join("\n");
         let again = parse(&printed, &table, LP64, Provenance::User).unwrap();
+
         for (id, def) in &again.types {
             assert_eq!(Some(def), table.get(*id), "{printed}");
         }
+
         // Editing one type in C changes only that type.
         let edited = parse(
             "struct header { unsigned int magic; unsigned int version; unsigned int count; };",
@@ -1742,9 +1799,11 @@ struct port { u16_t number; struct stats stats; };
         assert_eq!(edited.types[0].0, table.by_name("header").unwrap());
         let mut merged = edited.merged(&table);
         let header = table.by_name("header").unwrap();
+
         for (id, def) in merged.reflow(&table, &[header], LP64) {
             merged.insert(id, def);
         }
+
         // Packed `wire` is hand-placed by C rules of its own and stays put.
         assert_eq!(
             merged
@@ -1779,6 +1838,7 @@ struct port { u16_t number; struct stats stats; };
             "a trailing comment belongs to the line before"
         );
         assert_eq!(comment("Colour"), "Colours");
+
         // What the editor prints comes back unchanged.
         let id = table.by_name("Node").unwrap();
         let text = table.to_c(id, LP64, true);
@@ -1837,10 +1897,12 @@ struct port { u16_t number; struct stats stats; };
             by_name(&table, "R").kind,
             TypeKind::Struct { size: 8, .. }
         ));
+
         // Redefining an existing name keeps its identity.
         let id = table.by_name("R").unwrap();
         let parsed = parse("struct R { long a; };", &table, LP64, Provenance::User).unwrap();
         assert_eq!(parsed.types[0].0, id);
+
         // Type columns accept Kirin, stdint and C spellings.
         for (text, size) in [
             ("u32", 4),

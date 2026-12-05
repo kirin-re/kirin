@@ -64,9 +64,11 @@ impl Workspace {
             .collect();
         if NATIVE {
             menus.insert(0, self.application_menu(cx));
+
             // macOS places the Window menu just before Help.
             let help = menus.len() - 1;
             menus.insert(help, window_menu());
+
             for menu in &mut menus {
                 keyless(&mut menu.items, cx);
             }
@@ -81,6 +83,7 @@ impl Workspace {
         let mut about = self.command_menu("Kirin", &["kirin.about"], cx).items;
         let preferences = self.command_menu("Kirin", &["kirin.preferences"], cx).items;
         let mut quit = self.command_menu("Kirin", &["kirin.quit"], cx).items;
+
         for item in &mut quit {
             if let OwnedMenuItem::Action { name, .. } = item {
                 *name = "Quit Kirin".into();
@@ -170,6 +173,7 @@ fn shows_key(id: &str, cx: &App) -> bool {
 /// Separators become stray once commands that do not apply have been left out.
 fn tidy(items: &mut Vec<OwnedMenuItem>) {
     let mut kept: Vec<OwnedMenuItem> = Vec::with_capacity(items.len());
+
     for mut item in items.drain(..) {
         if let OwnedMenuItem::Submenu(menu) = &mut item {
             tidy(&mut menu.items);
@@ -216,6 +220,7 @@ pub fn signature(menus: &[OwnedMenu]) -> Signature {
         }
     }
     let mut out = Signature::new();
+
     for menu in menus {
         out.push((menu.name.to_string(), menu.disabled, false));
         walk(&menu.items, &mut out);
@@ -319,6 +324,7 @@ mod tests {
     #[core::prelude::v1::test]
     fn application_menu_commands_are_in_the_menus() {
         let ids: Vec<&str> = MENUS.iter().flat_map(|menu| menu.ids()).collect();
+
         for id in APPLICATION_MENU {
             assert!(ids.contains(id), "{id}");
         }

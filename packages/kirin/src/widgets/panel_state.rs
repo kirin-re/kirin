@@ -30,6 +30,7 @@ fn frame(media: AnyElement, title: SharedString, detail: Option<SharedString>) -
     if let Some(detail) = detail {
         header = header.description(EmptyDescription::new().text_sm().child(detail));
     }
+
     // Panels can be narrow, so use less than the default padding to leave room for content.
     Empty::new().size_full().p_4().border_0().header(header)
 }

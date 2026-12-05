@@ -136,6 +136,7 @@ pub fn init(echo: bool) {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let path = write_report(info);
+
         match &path {
             Some(path) => {
                 log::error!(target: "kirin", "Crashed; report written to {}", path.display())
@@ -227,6 +228,7 @@ fn prune(dir: &Path) {
         return;
     }
     reports.sort_by_key(|report| std::cmp::Reverse(report.time));
+
     for report in &reports[REPORTS_KEPT..] {
         let _ = std::fs::remove_file(&report.path);
         let _ = std::fs::remove_file(seen_marker(&report.path));
@@ -270,6 +272,7 @@ fn reports_in(dir: &Path) -> Vec<CrashReport> {
         .filter_map(|path| {
             let time = std::fs::metadata(&path).and_then(|m| m.modified()).ok()?;
             let text = std::fs::read_to_string(&path).ok()?;
+
             // The message is the third blank-line-separated block, after the title and
             // the header fields.
             let message = text
@@ -362,6 +365,7 @@ mod tests {
         let time = UNIX_EPOCH + std::time::Duration::from_millis(1_795_967_321_123);
         assert_eq!(timestamp(time), "2026-11-29 15:48:41.123Z");
         assert_eq!(timestamp(UNIX_EPOCH), "1970-01-01 00:00:00.000Z");
+
         // A leap day.
         let leap = UNIX_EPOCH + std::time::Duration::from_secs(951_782_400);
         assert!(timestamp(leap).starts_with("2000-02-29"));

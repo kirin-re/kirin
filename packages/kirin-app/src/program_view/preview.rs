@@ -147,6 +147,7 @@ pub fn target(
             lines: vec![Line::plain(None, format!("0x{address:x} is not mapped"))],
         };
     };
+
     // Lines run to the end of the data item containing the address, or otherwise to
     // the end of its function. A function heading row would repeat the title.
     let end = program
@@ -156,6 +157,7 @@ pub fn target(
         .map(|d| d.address + d.bytes.len() as u64)
         .or_else(|| program.function_at(address).map(|f| f.end));
     let mut lines = Vec::new();
+
     for index in first..listing.len() {
         if lines.len() >= limit {
             break;
@@ -163,6 +165,7 @@ pub fn target(
         let Some(row) = listing.row(index) else {
             break;
         };
+
         match &row {
             Row::Function { .. } | Row::Gap { .. } | Row::Region { .. } if index == first => {
                 continue;
@@ -224,6 +227,7 @@ pub fn references(
             if let Some(row) = row {
                 text.text.push_str("  ");
                 let mut source = row_text(program, knowledge, &row);
+
                 // The comment of the row would crowd out the reference kind.
                 if let Some(at) = source
                     .tokens
@@ -291,6 +295,7 @@ mod tests {
             let address = line.address.unwrap();
             address >= helper.start && address < helper.end
         }));
+
         // Mnemonics are tokenized like listing rows.
         assert!(
             preview.lines[0]
@@ -328,6 +333,7 @@ mod tests {
         assert!(count > 0);
         assert!(preview.title.starts_with(&count.to_string()));
         assert!(preview.lines[0].as_str().ends_with("; call"));
+
         // The referring instruction is shown and leads to its source.
         assert!(preview.lines[0].as_str().contains("call"));
         assert_eq!(

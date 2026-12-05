@@ -18,6 +18,7 @@ pub(super) fn apply_locals(
     let fields = super::fields::local_comment_fields(result).unwrap_or_default();
     let declarations = super::fields::local_fields(result).unwrap_or_default();
     let mut inserts = Vec::new();
+
     for record in records {
         let target = record.resolve(baseline).and_then(|index| {
             let original = &baseline.variables[index];
@@ -57,6 +58,7 @@ pub(super) fn apply_locals(
         }
     }
     inserts.sort_by_key(|(position, _, _, _)| std::cmp::Reverse(*position));
+
     for (position, follows_line_comment, address, record) in inserts {
         let body = record.text.replace("*/", "* /").replace("/*", "/ *");
         let line_start = result.code[..position]
@@ -78,6 +80,7 @@ pub(super) fn apply_locals(
             .count()
             + 1;
         let lines = text.bytes().filter(|byte| *byte == b'\n').count();
+
         for mapping in &mut result.mappings {
             if mapping.line > line {
                 mapping.line += lines;
@@ -134,6 +137,7 @@ pub(super) fn prepend_function(result: &mut DecompilerOutput, text: &str) {
     let body = text.replace("*/", "* /").replace("/*", "/ *");
     let header = format!("/* {body} */\n");
     let lines = header.bytes().filter(|byte| *byte == b'\n').count();
+
     for mapping in &mut result.mappings {
         mapping.line += lines;
     }
@@ -145,6 +149,7 @@ pub(super) fn prepend_function(result: &mut DecompilerOutput, text: &str) {
     for comment in &mut result.comments {
         comment.range = comment.range.start + header.len()..comment.range.end + header.len();
     }
+
     // The Kuna adapter formats located warnings with a `· line N` suffix. Their addresses
     // and messages stay, while the displayed line references move.
     shift_warnings(result, 0, lines);

@@ -163,6 +163,7 @@ mod tests {
             .collect();
         assert_eq!(kinds, ["Address", "Read (offcut +0x3)"]);
         assert_eq!(index.incoming_item(&program, 0x2000).len(), 2);
+
         // An interior address is still looked up exactly.
         assert_eq!(index.incoming_item(&program, 0x2003).len(), 1);
         assert_eq!(index.incoming_item(&program, 0x2001).len(), 0);

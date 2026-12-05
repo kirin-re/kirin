@@ -501,6 +501,7 @@ impl DecompilerOutput {
     /// Returns the byte range of one-based `line` in `code`, without its line ending.
     pub fn line_range(&self, line: usize) -> Option<Range<usize>> {
         let mut start = 0;
+
         for (index, text) in self.code.split_inclusive('\n').enumerate() {
             let end = start + text.trim_end_matches(['\n', '\r']).len();
             if index + 1 == line {
@@ -569,6 +570,7 @@ impl DecompilerOutput {
     /// line or comment when it sits inside it or at one of its edges.
     pub fn addresses_for_selection(&self, selection: Range<usize>) -> Vec<u64> {
         let mut addresses = Vec::new();
+
         for comment in &self.comments {
             let overlaps = if selection.is_empty() {
                 comment.range.start <= selection.start && selection.start <= comment.range.end
@@ -618,6 +620,7 @@ mod tests {
             constant: None,
             call: None,
         };
+
         // `node *p; q` with tokens `node *`, `p`, `q`.
         let mut result: DecompilerOutput = serde_json::from_value(serde_json::json!({
             "function": {"image": "i", "address_space": "ram", "virtual_address": 0},
@@ -626,14 +629,17 @@ mod tests {
         }))
         .unwrap();
         result.tokens = vec![token(0..6), token(6..7), token(9..10)];
+
         // Inside one: `node` becomes `list_node`.
         result.shift_tokens(0..4, 9);
         assert_eq!(result.tokens[0].range, 0..11);
         assert_eq!(result.tokens[1].range, 11..12);
+
         // At a token's edge: beside it, moving what follows.
         result.shift_tokens(11..11, 2);
         assert_eq!(result.tokens[0].range, 0..11);
         assert_eq!(result.tokens[1].range, 13..14);
+
         // Across two tokens: both go.
         result.shift_tokens(10..14, 1);
         assert_eq!(result.tokens.len(), 1);

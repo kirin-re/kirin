@@ -41,6 +41,7 @@ fn main() {
             windows::strings::init(cx);
             windows::about::init(cx);
             widgets::dialog_window::init(cx);
+
             // Last: command shortcuts replace any earlier command bindings.
             keybindings::init(cx);
             workspace::menus::init(cx);
@@ -51,6 +52,7 @@ fn main() {
             let startup = workspace::workspaces::init(cx);
             let mut windows = startup.windows.into_iter();
             let first = workspace::workspaces::open(windows.next(), true, cx);
+
             for state in windows {
                 workspace::workspaces::open(Some(state), false, cx);
             }

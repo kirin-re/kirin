@@ -37,6 +37,7 @@ pub fn target_ranges(
         return Ok(ranges);
     }
     let address = context.address();
+
     match kind {
         Some(Classification::Data(data)) => {
             kirin_app::classification::item_range(&context.program, address, data)
@@ -88,6 +89,7 @@ pub fn apply_to_selection(
         return;
     };
     let address = context.address();
+
     // Disassembling at a cursor on unclassified bytes adds a seed. Decoding follows the flow
     // from there, and automatic analysis grows from it. A selection is disassembled linearly,
     // exactly as selected.
@@ -340,6 +342,7 @@ pub fn open_type(
                         InputEvent::PressEnter { .. } => {
                             form.update(cx, |form, cx| form.submit(window, cx))
                         }
+
                         // Rerender so the preview follows the text.
                         InputEvent::Change => form.update(cx, |_, cx| cx.notify()),
                         _ => {}
@@ -433,6 +436,7 @@ impl TypeForm {
             _ => None,
         }
     }
+
     // Creates a structure named after the selection start, such as `struct_1000`, that covers
     // the selection. Then applies it and opens it in the Types window.
     fn new_structure(&mut self, window: &mut Window, cx: &mut Context<Self>) {

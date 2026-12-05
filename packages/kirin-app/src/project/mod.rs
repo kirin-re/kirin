@@ -88,9 +88,11 @@ pub fn distinct_names(paths: &[&Path]) -> Vec<String> {
             .into_owned()
     };
     let mut depth = vec![1; paths.len()];
+
     loop {
         let names: Vec<String> = (0..paths.len()).map(|i| name(i, depth[i])).collect();
         let mut grew = false;
+
         for i in 0..paths.len() {
             let clash = (0..paths.len()).any(|j| j != i && names[j] == names[i]);
             if clash && depth[i] < parts[i].len() {
@@ -387,6 +389,7 @@ pub fn record_analysis(knowledge: &Knowledge, program: &Program) -> Result<Knowl
     let mut store = Store::open(knowledge.project_path()).map_err(|e| e.to_string())?;
     let snapshot = store.snapshot().map_err(|e| e.to_string())?;
     let mut analyses = analyses_of(&snapshot.extensions)?;
+
     // An analyzed image is not labeled by hand.
     let unchanged = analyses.images.get(&program.image) == Some(options)
         && !analyses.manual.contains(&program.image);
@@ -398,6 +401,7 @@ pub fn record_analysis(knowledge: &Knowledge, program: &Program) -> Result<Knowl
         return Ok(knowledge.clone());
     }
     let mut revision = knowledge.revision();
+
     for (file, bytes) in &missing {
         revision = store
             .add_source(revision, file, bytes)
@@ -567,10 +571,13 @@ pub fn open_in(dirs: &Directories, file: &Path) -> Result<Opened, String> {
     let result = (|| {
         let knowledge = Knowledge::open_working(&working)?;
         let store = Store::open(&working).map_err(|e| e.to_string())?;
+
         // Locates every embedded file, because programs and memory regions may read any.
         let mut located = std::collections::BTreeMap::new();
+
         for source in &snapshot.sources {
             let path = locate(&store, &snapshot.sources, &source.id, &dirs.unpacked)?;
+
             // A PDB is found by the GUID that its program names, and a separate debug
             // file by its build ID, wherever they are.
             if source.name.to_ascii_lowercase().ends_with(".pdb") {
@@ -586,6 +593,7 @@ pub fn open_in(dirs: &Directories, file: &Path) -> Result<Opened, String> {
         }
         let raws = raws_of(&snapshot.extensions)?;
         let analyses = analyses_of(&snapshot.extensions)?;
+
         // Files with the same name, such as `a.o` and `sub/a.o` in a thin archive, are
         // told apart by their folders.
         let files: Vec<_> = snapshot
@@ -635,6 +643,7 @@ pub fn open_in(dirs: &Directories, file: &Path) -> Result<Opened, String> {
             programs,
         })
     })();
+
     match &result {
         Ok(opened) => {
             log::info!(target: "kirin::project", "Opened {}", file.display());
@@ -669,6 +678,7 @@ fn locate(
     kirin_analysis::source::register(id, &path);
     Ok(path)
 }
+
 // Returns the original file if it still holds the bytes of `id`, or otherwise a copy
 // unpacked from the project. An unpacked copy is reused while it still verifies.
 fn find(
@@ -861,6 +871,7 @@ mod tests {
         let opened = open_in(&dirs, &file).unwrap();
         assert!(opened.programs[0].manual);
         assert!(opened.programs[0].analysis.is_none());
+
         // Analyzing it ends that.
         program.analysis = Some(Default::default());
         let analyzed = record_analysis(&opened.knowledge, &program).unwrap();
@@ -884,6 +895,7 @@ mod tests {
         let created = create_in(&dirs, &program, Some(&binary)).unwrap();
         let working = created.project_path().to_owned();
         assert!(working.starts_with(dir.0.join("state/kirin/working")));
+
         // The extension write is part of creation, not a user edit.
         assert!(created.revision() <= 1);
         let start = created.revision();
@@ -913,6 +925,7 @@ mod tests {
             Some("start")
         );
         assert_ne!(opened.knowledge.project_path(), working);
+
         // Edits go to the working copy, not the project file.
         let later = opened
             .knowledge
@@ -943,6 +956,7 @@ mod tests {
             b"\x7fELF pretend binary"
         );
         discard(&moved.knowledge);
+
         // A changed original is not trusted either.
         std::fs::write(&binary, b"different").unwrap();
         let changed = open_in(&dirs, &file).unwrap();
@@ -996,6 +1010,7 @@ mod tests {
             vec![format!("{}a", std::path::MAIN_SEPARATOR); 2]
         );
         assert_eq!(added.sources().len(), 2);
+
         // Adding it again changes nothing.
         let (again, same) = add_source(&added, &rom).unwrap();
         assert_eq!(
@@ -1024,6 +1039,7 @@ mod tests {
         let memory = &mapped.memory[0];
         assert_eq!(memory.bytes.as_ref(), b"CONT");
         assert_eq!(memory.source.as_deref(), Some(file.id.as_str()));
+
         // The layout survives a round trip through the editor's model.
         assert_eq!(
             Layout::from_program(&mapped).blocks[0].backing,

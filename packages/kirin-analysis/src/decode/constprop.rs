@@ -57,6 +57,7 @@ pub enum Formed {
 fn runs(mut loads: Vec<Range<u64>>) -> Vec<Range<u64>> {
     loads.sort_unstable_by_key(|r| r.start);
     let mut runs: Vec<Range<u64>> = Vec::new();
+
     for load in loads {
         match runs.last_mut() {
             Some(last) if load.start <= last.end => last.end = last.end.max(load.end),
@@ -314,6 +315,7 @@ fn compared(expr: &Rc<Expr>, out: &mut Vec<Rc<Expr>>) {
                 if arg.constant().is_none() && !out.contains(arg) {
                     out.push(arg.clone());
                 }
+
                 // A flag computed from a difference compares its operands.
                 if let Expr::Op {
                     code: Code::Sub | Code::Add,
@@ -347,9 +349,11 @@ fn bound(condition: &Rc<Expr>, index: &Rc<Expr>, memory: Memory) -> Option<u64> 
     if taken(0)? || !taken(MAX_ENTRIES)? {
         return None;
     }
+
     // The first taken value, assuming the fall-through values are a prefix;
     // then checked around the edge and at a spread of values.
     let (mut low, mut high) = (0, MAX_ENTRIES);
+
     while high - low > 1 {
         let middle = (low + high) / 2;
         if taken(middle)? {
@@ -441,6 +445,7 @@ impl Propagator {
                 };
             }
         }
+
         // The low part of an extension is the value extended.
         if code == Code::SubPiece
             && args.get(1).and_then(|a| a.constant()) == Some(0)
@@ -467,6 +472,7 @@ impl Propagator {
 
     fn read(&mut self, varnode: &Varnode, unique: &HashMap<(u64, u64), Rc<Expr>>) -> Rc<Expr> {
         let key = (varnode.offset, varnode.size);
+
         match varnode.space.as_str() {
             "const" => Rc::new(Expr::Const(
                 mask(varnode.offset, varnode.size),
@@ -483,6 +489,7 @@ impl Propagator {
                     }
                     return value.clone();
                 }
+
                 // Part of a wider register's value.
                 let cover = self
                     .registers
@@ -503,6 +510,7 @@ impl Propagator {
                         vec![value, Rc::new(Expr::Const(shift, 4))],
                     );
                 }
+
                 // Unknown here: a symbol, the same for every later read.
                 let symbol = self.symbol(varnode.size);
                 self.registers.insert(key, symbol.clone());
@@ -519,6 +527,7 @@ impl Propagator {
         unique: &mut HashMap<(u64, u64), Rc<Expr>>,
     ) {
         let key = (output.offset, output.size);
+
         match output.space.as_str() {
             "unique" => {
                 unique.insert(key, value);
@@ -540,6 +549,7 @@ impl Propagator {
         for condition in self.conditions.iter().rev() {
             let mut candidates = Vec::new();
             compared(condition, &mut candidates);
+
             for index in candidates.iter().filter(|index| target.contains(index)) {
                 let Some(count) = bound(condition, index, memory) else {
                     continue;
@@ -568,14 +578,17 @@ impl Propagator {
         self.next = Some(next);
         self.formed.clear();
         self.read_constants.clear();
+
         // Registers this instruction wrote, with their last values.
         let mut written: Vec<((u64, u64), Rc<Expr>)> = Vec::new();
         let mut unique = HashMap::new();
         let mut resolved = None;
         let mut transfers = false;
+
         // After a branch within the instruction (a predicated body), writes
         // may not happen, so their values are unknown.
         let mut predicated = false;
+
         for op in &instruction.ops {
             let output_size = op.output.as_ref().map_or(1, |o| o.size);
             let value = match (op.opcode.as_str(), op.inputs.as_slice()) {
@@ -619,6 +632,7 @@ impl Propagator {
                 }
                 ("BRANCH", [target]) if target.space == "ram" => {
                     transfers = true;
+
                     // A register holding the address after this branch is
                     // the return address of a call.
                     let linked = self
@@ -658,6 +672,7 @@ impl Propagator {
                 self.write(output, value, &mut unique);
             }
         }
+
         // A register given a new constant computed from a known one is an
         // address formed (`add x1, x1, #0x9c3`); flags are too narrow to be
         // one, a copy keeps a value read, and a call's return address
@@ -674,6 +689,7 @@ impl Propagator {
                 }
             }
         }
+
         // Flow comes back after a call with registers clobbered, and the
         // instruction after a jump is reached from elsewhere.
         if transfers {
@@ -784,9 +800,11 @@ mod tests {
                 )],
             )
         };
+
         // The page alone is not an address formed.
         p.step(&adrp(0x100, &x1), &no_memory);
         assert_eq!(p.formed(), []);
+
         // add x1, x1, #0x9c3: through a temporary, with flags.
         let add = insn(
             0x104,
@@ -812,6 +830,7 @@ mod tests {
         );
         p.step(&add, &no_memory);
         assert_eq!(p.formed(), [Formed::Address(0x49c3)]);
+
         // mov x0, x1 copies it: nothing new.
         p.step(
             &insn(
@@ -822,6 +841,7 @@ mod tests {
             &no_memory,
         );
         assert_eq!(p.formed(), []);
+
         // adrp x0, page; ldr x0, [x0, #0x80] reads a slot.
         p.step(&adrp(0x10c, &x0), &no_memory);
         let ldr = insn(

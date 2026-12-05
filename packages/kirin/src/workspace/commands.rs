@@ -39,6 +39,7 @@ enum Destination {
 }
 fn navigation_jump(id: &str) -> Option<kirin_app::program_view::Jump> {
     use kirin_app::program_view::Jump;
+
     match id {
         "kirin.function-start" => Some(Jump::FunctionStart),
         "kirin.next-function" => Some(Jump::NextFunction),
@@ -105,6 +106,7 @@ impl Workspace {
                     if let Some(menu) = kirin_app::commands::submenu(id) {
                         let mut submenu = self.command_menu(menu.title, menu.commands, cx);
                         let prefix = format!("{} ", menu.title);
+
                         for item in &mut submenu.items {
                             if let OwnedMenuItem::Action { name, .. } = item
                                 && let Some(rest) = name.strip_prefix(&prefix)
@@ -213,6 +215,7 @@ impl Workspace {
                 return Some("Disassembly requires an open source binary".into());
             }
         }
+
         if matches!(id, "kirin.disassemble-arm" | "kirin.disassemble-thumb") {
             let hub = panel_hub::hub(cx).read(cx);
             let panel = hub
@@ -233,6 +236,7 @@ impl Workspace {
                 return Some("Only ARM raw images choose an instruction set".into());
             }
         }
+
         if id == "kirin.toggle-graph" {
             let hub = panel_hub::hub(cx).read(cx);
             let Some(view) = hub
@@ -254,6 +258,7 @@ impl Workspace {
                 return Some("No decoded control flow at this location".into());
             }
         }
+
         if navigation_jump(id).is_some() || matches!(id, "kirin.back" | "kirin.forward") {
             let hub = panel_hub::hub(cx).read(cx);
             let view = hub
@@ -289,10 +294,12 @@ impl Workspace {
             };
             return (!available).then(|| "No location in this direction".into());
         }
+
         let registry = &self.registry;
         let Some(command) = registry.commands.get(id) else {
             return Some("Command is no longer registered".into());
         };
+
         for capability in &command.required_capabilities {
             let reason = match capability.as_str() {
                 "program"
@@ -306,6 +313,7 @@ impl Workspace {
                 {
                     Some("Open a program first")
                 }
+
                 // The welcome screen replaces the dock, so there is no layout to change until
                 // a program is open.
                 "layout" | "movable-panel" | "previous-layout" if !self.has_views(cx) => {
@@ -392,6 +400,7 @@ impl Workspace {
             super::detached::close(window, cx);
             return;
         }
+
         // Commands from a detached window that arrange its own dock or open its forms run in
         // that window instead of the main window.
         if super::workspaces::own_id(window) != self.window_id
@@ -530,6 +539,7 @@ impl Workspace {
                         ) {
                             let context = panel.context_at(panel.view.selected_address(), cx);
                             let source = panel.source().cloned();
+
                             match id {
                                 "kirin.create-function" => {
                                     crate::forms::function::create(context, source, window, cx)
@@ -727,6 +737,7 @@ impl Workspace {
                     .map(Binding::FollowView)
                     .unwrap_or(Binding::FollowActive);
                 let panel = cx.new(|cx| decompiler::DecompilerPanel::new(binding, window, cx));
+
                 // The decompiler opens in the right sidebar, matching the default layout.
                 // Move panel… can put it anywhere else.
                 self.open_in_sidebar(panel_handle(panel), DockPlacement::Right, window, cx);
@@ -973,6 +984,7 @@ impl Workspace {
         let top = (f32::from(viewport.height) * 0.1).min(88.);
         let list_height = (f32::from(viewport.height) - top - 140.).clamp(80., 420.);
         let query_empty = palette.state.read(cx).query(cx).trim().is_empty();
+
         // Destinations are indexed like the list: [group][row].
         let mut destinations: Vec<Vec<Destination>> = Vec::new();
         let mut groups: Vec<CommandGroup> = Vec::new();
@@ -990,10 +1002,12 @@ impl Workspace {
                 let jump = jump.ok().flatten();
                 let mut items = Vec::new();
                 let mut rows = Vec::new();
+
                 // An address with 0x, an offset or an exact symbol is what the user means, so it
                 // comes first. A bare hex number may be the start of a name, so it follows the
                 // search results.
                 let jump_first = jump.as_ref().is_some_and(|(_, first)| *first);
+
                 // An exact name that the search also found is shown as the search result.
                 let shown = jump.as_ref().map(|(jump, _)| {
                     palette
@@ -1073,6 +1087,7 @@ impl Workspace {
                 .cloned()
                 .collect();
             commands.sort_by_key(|command| command.label.to_lowercase());
+
             for command in commands {
                 let reason = self.command_reason(&command.id, cx);
                 let label = self.command_label(&command.id, cx);
@@ -1093,6 +1108,7 @@ impl Workspace {
                 group.0.push(item);
                 group.1.push(Destination::Command(command.id));
             }
+
             // Recently used, most recent first.
             let order = |destination: &Destination| match destination {
                 Destination::Command(id) => self
@@ -1106,6 +1122,7 @@ impl Workspace {
             paired.sort_by_key(|(_, destination)| order(destination));
             let recent: (Vec<_>, Vec<_>) = paired.into_iter().unzip();
             total = available.0.len() + recent.0.len();
+
             for (heading, (items, rows)) in [
                 ("Recently used", recent),
                 (
@@ -1197,6 +1214,7 @@ impl Workspace {
                         return;
                     }
                     this.close_palette(window, cx);
+
                     match destination {
                         Destination::Command(id) => {
                             this.recent_commands.retain(|recent| recent != &id);

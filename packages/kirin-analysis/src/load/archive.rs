@@ -127,6 +127,7 @@ pub fn member_bytes(archive: &Bytes, selector: &str) -> Result<(Bytes, u64)> {
         ));
     }
     let mut members = Vec::new();
+
     for member in file.members() {
         let member = member.map_err(|e| Error::Unsupported(format!("Invalid archive: {e}")))?;
         members.push(member);

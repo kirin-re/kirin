@@ -70,6 +70,7 @@ impl ProgramPanel {
                         this.linear_width_cache.ready = Some(key);
                         this.linear_width_cache.anchors = Some(anchors);
                     }
+
                     // The next render starts only the latest requested scan.
                     cx.notify();
                 });

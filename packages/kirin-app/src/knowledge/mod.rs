@@ -230,6 +230,7 @@ impl Knowledge {
             ),
         }
     }
+
     // Returns the change that sets a single annotation, or `None` if the annotation
     // already holds `value`.
     fn annotation_change(
@@ -278,6 +279,7 @@ impl Knowledge {
         };
         Ok((before != after).then_some(Change { key, before, after }))
     }
+
     // Commits `changes` as a single undoable transaction and returns the new snapshot.
     fn commit_changes(
         &self,

@@ -59,6 +59,7 @@ mod tests {
         accepted.record(&edited);
         assert!(accepted.matches(&edited));
         assert!(!accepted.matches(&original));
+
         // Programmatic cancellation can restore an earlier snapshot.
         accepted.record(&original);
         assert!(accepted.matches(&original));

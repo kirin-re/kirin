@@ -127,6 +127,7 @@ pub(crate) fn engine_command(executable: &Path, limit: Option<u64>) -> Command {
                         return Err(std::io::Error::last_os_error());
                     }
                 }
+
                 // An aborting engine must not write a core the size of its heap.
                 let core = libc::rlimit {
                     rlim_cur: 0,
@@ -148,6 +149,7 @@ fn yield_to_foreground(command: &mut Command) {
     #[cfg(unix)]
     unsafe {
         use std::os::unix::process::CommandExt;
+
         // Only async-signal-safe calls between fork and exec.
         command.pre_exec(|| {
             libc::setpriority(libc::PRIO_PROCESS, 0, BACKGROUND_NICENESS);
@@ -308,6 +310,7 @@ fn run_permitted(
     let stdout = thread::spawn(move || drain(out, output, stdout_flag));
     let stderr = thread::spawn(move || drain(err, OUTPUT_LIMIT, stderr_flag));
     let started = Instant::now();
+
     // Background engines are measured even when uncapped, because how many run at once
     // depends on how much memory they use.
     let mut watch = (limit.is_some() || background).then(|| MemoryWatch::new(child.id()));
@@ -425,6 +428,7 @@ mod tests {
             Duration::from_secs(5),
         )
         .unwrap();
+
         // A 96 MiB data backstop (none on macOS) and no core file.
         let limits = String::from_utf8_lossy(&output.stdout);
         if cfg!(target_os = "macos") {
@@ -432,6 +436,7 @@ mod tests {
         } else {
             assert_eq!(limits, "98304\n0\n");
         }
+
         // The watchdog, not the backstop, stops a process resident above the cap.
         if Path::new("/usr/bin/python3").exists() {
             let started = Instant::now();

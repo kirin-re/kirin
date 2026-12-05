@@ -46,6 +46,7 @@ impl RecentFiles {
             return Err("Unsupported recent-file history".into());
         }
         let mut normalized = Self::default();
+
         for file in stored.files.into_iter().rev() {
             normalized.opened(file);
         }
@@ -95,6 +96,7 @@ mod tests {
     #[test]
     fn removing_forgets_one_file_and_its_label() {
         let mut recent = RecentFiles::default();
+
         for name in ["a", "b", "c"] {
             recent.opened(PathBuf::from(format!("/projects/{name}.kirin")));
         }
@@ -109,6 +111,7 @@ mod tests {
             ]
         );
         assert!(recent.label(&b).is_none());
+
         // Opening it again puts it back first.
         recent.opened(b.clone());
         assert_eq!(recent.files()[0], b);
@@ -117,6 +120,7 @@ mod tests {
     #[test]
     fn recency_is_bounded_deduplicated_and_survives_reopen() {
         let mut recent = RecentFiles::default();
+
         for index in 0..20 {
             recent.opened(PathBuf::from(format!("/projects/{index}.kirin")));
         }
@@ -145,6 +149,7 @@ mod tests {
             recent.label(Path::new("/projects/10.kirin"))
         );
         assert_eq!(RecentFiles::load(&path).unwrap().files, recent.files);
+
         // Binaries are imported, not reopened: they are never listed.
         recent.opened(PathBuf::from("/binaries/tool"));
         assert_eq!(recent.files[0], Path::new("/projects/10.kirin"));

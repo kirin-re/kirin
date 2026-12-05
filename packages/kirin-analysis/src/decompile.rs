@@ -146,6 +146,7 @@ fn tokens(code: &str, tokens: Vec<EngineToken>) -> Vec<kirin_core::decompiler::T
     // A UTF-16 column of `line` as a byte offset of `code`.
     let byte = |line: &str, start: usize, col: usize| -> Option<usize> {
         let mut units = 0;
+
         for (index, c) in line.char_indices() {
             if units == col {
                 return Some(start + index);
@@ -155,6 +156,7 @@ fn tokens(code: &str, tokens: Vec<EngineToken>) -> Vec<kirin_core::decompiler::T
         (units == col).then_some(start + line.len())
     };
     let mut out = Vec::with_capacity(tokens.len());
+
     for token in tokens {
         let Some(&start) = token.line.checked_sub(1).and_then(|l| starts.get(l)) else {
             return Vec::new();
@@ -305,8 +307,10 @@ fn strip_preamble(function: &mut Function) {
     let mut removed = 0usize;
     let mut offset = 0usize;
     let mut body = false;
+
     for line in code.split_inclusive('\n') {
         let trimmed = line.trim();
+
         // `struct S {` or `typedef enum E {`, closed by `};` or `} E;`.
         let definition = trimmed.strip_prefix("typedef ").unwrap_or(trimmed);
         let header = !body
@@ -331,6 +335,7 @@ fn strip_preamble(function: &mut Function) {
     }
     function.code = Some(code[offset..].to_owned());
     let shift = |line: &mut usize| *line = line.saturating_sub(removed).max(1);
+
     for mapping in &mut function.line_mappings {
         shift(&mut mapping.line_number);
     }
@@ -388,6 +393,7 @@ fn restore_comments(
     let mut expanded = Vec::new();
     let mut found = BTreeSet::new();
     let mut spans = vec![];
+
     for (index, line) in code.split_inclusive('\n').enumerate() {
         let trimmed = line.trim();
         let marker = trimmed
@@ -429,6 +435,7 @@ fn restore_comments(
             .map(|(_, extra)| extra)
             .sum::<usize>()
     };
+
     for mapping in &mut function.line_mappings {
         mapping.line_number = translate(mapping.line_number);
     }
@@ -442,6 +449,7 @@ fn restore_comments(
             *line = translate(*line);
         }
     }
+
     // A comment line is rewritten; the rest are copied whole.
     function
         .tokens
@@ -469,6 +477,7 @@ fn check_assertions(
         ));
     }
     let mut remaining: Vec<_> = reported.iter().collect();
+
     for (position, directive) in requested.iter().enumerate() {
         let Some(index) = remaining
             .iter()
@@ -498,6 +507,7 @@ fn check_assertions(
     }
     Ok(rejected)
 }
+
 // Kuna diagnostics are structured even when decompilation succeeds.
 #[derive(Deserialize)]
 struct Warning {
@@ -579,6 +589,7 @@ impl Kuna {
             "on".into(),
             "--tokens".into(),
         ];
+
         // C debug info reaches the engine as Kirin's types (one type system);
         // it reads other languages' itself. The server installs Kirin's types
         // before the load-time passes, so even the layouts the engine still
@@ -623,6 +634,7 @@ impl Kuna {
             || -> Result<()> { crate::source::verify(input, program.source_identity(), cancel) };
         verify()?;
         let target = format!("0x{address:x}");
+
         // Program facts (prototypes, global types) apply to this request's
         // copy of the loaded program; the rest are the function's.
         let program_scoped = |a: &Annotation| {
@@ -633,6 +645,7 @@ impl Kuna {
                     | Annotation::GlobalType { .. }
             )
         };
+
         // Splits are sent apart from the directives (`kuna serve`'s `splits`).
         let splits: Vec<kirin_core::decompiler::Split> = annotations
             .iter()
@@ -668,6 +681,7 @@ impl Kuna {
             .map(|annotation| directive(annotation).map(|text| text.replace("{function}", &target)))
             .collect::<Result<Vec<_>>>()?;
         let soft: Vec<_> = ordered.iter().map(|a| a.soft()).collect();
+
         for text in &types.declarations {
             declaration(text)?;
         }
@@ -704,6 +718,7 @@ impl Kuna {
             return Err(Error::Engine(error));
         }
         let mut rejected = check_assertions(&directives, &soft, &response.assertions)?;
+
         // A split whose value is gone, or that the engine merged back anyway.
         rejected.extend(
             splits
@@ -715,6 +730,7 @@ impl Kuna {
                     detail: "the variable could not be split there".into(),
                 }),
         );
+
         // A forced field whose edge is gone, or that the engine read otherwise.
         rejected.extend(
             facets
@@ -726,6 +742,7 @@ impl Kuna {
                     detail: "the union field could not be forced there".into(),
                 }),
         );
+
         // An advisory retype whose local is gone is expected, not news.
         let advisory: Vec<&String> = ordered
             .iter()
@@ -905,6 +922,7 @@ mod tests {
         let texts: Vec<_> = mapped.iter().map(|t| &code[t.range.clone()]).collect();
         assert_eq!(texts, ["f", "return", "s", "next"], "{code}");
         assert_eq!(mapped[3].kind, kirin_core::decompiler::TokenKind::Field);
+
         // One token that does not read its text drops the whole map.
         assert!(tokens(&code, vec![engine_token(1, 4, "g", "funcname")]).is_empty());
     }
@@ -1018,6 +1036,7 @@ mod tests {
                 .to_string()
                 .contains("ambiguous local")
         );
+
         // Type knowledge is soft: declined, reported, and not an error.
         assert_eq!(
             check_assertions(&requested, &[true], &reported).unwrap(),
@@ -1073,6 +1092,7 @@ mod tests {
         );
         assert_eq!(function.line_mappings[0].line_number, 3);
         assert_eq!(function.variables[0].line_numbers, [1, 3]);
+
         // Without a preamble nothing changes.
         let before = function.code.clone();
         strip_preamble(&mut function);

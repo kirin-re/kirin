@@ -133,6 +133,7 @@ impl Knowledge {
         edits: &[TypeEdit],
     ) -> Result<Vec<Change>, String> {
         let before = self.types(program);
+
         // When the engine reads the debug info itself, an edit to those types would not
         // reach the decompiler.
         if let Some(language) = &program.debug.engine_language {
@@ -154,6 +155,7 @@ impl Knowledge {
         }
         let mut after = before.clone();
         let mut removed = Vec::new();
+
         for edit in edits {
             match edit {
                 TypeEdit::Set(id, def) => after.insert(*id, def.clone()),
@@ -164,6 +166,7 @@ impl Knowledge {
                 TypeEdit::Apply(..) => {}
             }
         }
+
         // Records laid out by C rules are reflowed when a member changes size.
         let set: Vec<_> = edits
             .iter()
@@ -196,6 +199,7 @@ impl Knowledge {
             }
         }
         let mut changes = Vec::new();
+
         for id in before
             .iter()
             .map(|(id, _)| id)
@@ -207,6 +211,7 @@ impl Knowledge {
                 property: PROPERTY.into(),
             };
             let old = self.project.assertion(&key).cloned();
+
             // Only differences from the debug-info layer are stored.
             let derived = program.debug.types.get(id);
             let new = match after.get(id) {
@@ -234,11 +239,13 @@ impl Knowledge {
                 });
             }
         }
+
         // Resizes typed data along with its type, and releases data of removed types.
         let mut typed = program.clone();
         typed.types = std::sync::Arc::new(after.clone());
         let previous = self.classifications(program)?;
         let mut next = Vec::new();
+
         for entry in &previous {
             let Classification::Data(kind @ DataType::Typed { id, .. }) = entry.classification
             else {
@@ -250,6 +257,7 @@ impl Knowledge {
             }
             let old = kind.unit(program.layout, &before);
             let new = kind.unit(program.layout, &after);
+
             match (old, new) {
                 (Some(old), Some(new)) if old != new => {
                     let items = (entry.range.end - entry.range.start) / old;
@@ -282,6 +290,7 @@ impl Knowledge {
             }
         }
         next.sort_by_key(|entry| entry.range.start);
+
         for pair in next.windows(2) {
             if pair[0].range.end > pair[1].range.start {
                 return Err(format!(
@@ -347,15 +356,18 @@ mod tests {
         );
         let _ = std::fs::remove_file(&path.0);
         let knowledge = Knowledge::load_at(&program, None, path.0.clone()).unwrap();
+
         // Present without any knowledge, and new user types number below it.
         assert_eq!(knowledge.types(&program).get(derived), Some(&header(4)));
         assert_eq!(knowledge.types(&program).next_id(), TypeId(1));
+
         // An edit is stored over the same identity and survives a reopen.
         let edited = knowledge
             .edit_types(0, &program, "Edit", &[TypeEdit::Set(derived, header(8))])
             .unwrap();
         let reopened = Knowledge::load_at(&program, None, path.0.clone()).unwrap();
         assert_eq!(reopened.types(&program).get(derived), Some(&header(8)));
+
         // Setting it back to the debug-info definition leaves no knowledge.
         let restored = edited
             .edit_types(1, &program, "Restore", &[TypeEdit::Set(derived, header(4))])
@@ -366,6 +378,7 @@ mod tests {
                 .assertions()
                 .all(|(key, _)| key.property != PROPERTY)
         );
+
         // Deleting it hides it, and undo brings it back.
         let deleted = restored
             .edit_types(2, &program, "Delete", &[TypeEdit::Remove(derived)])
@@ -402,6 +415,7 @@ mod tests {
             reopened.type_uses(&program, id).unwrap().data,
             [0x2000..0x2010]
         );
+
         // Growing the type grows its data in the same step.
         let grown = reopened
             .edit_types(
@@ -415,6 +429,7 @@ mod tests {
             grown.type_uses(&program, id).unwrap().data,
             [0x2000..0x2018]
         );
+
         // A type naming Header keeps it from being removed.
         let user = TypeDef {
             name: "Wrapper".into(),
@@ -435,6 +450,7 @@ mod tests {
             .err()
             .unwrap();
         assert!(refused.contains("still used by Wrapper"), "{refused}");
+
         // Removing both releases the data; undo restores it.
         let removed = wrapped
             .edit_types(
@@ -452,6 +468,7 @@ mod tests {
             restored.type_uses(&program, id).unwrap().data,
             [0x2000..0x2018]
         );
+
         // Invalid definitions are refused with the type's name.
         let mut bad = header(2);
         bad.name = "Header".into();

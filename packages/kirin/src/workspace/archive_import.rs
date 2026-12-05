@@ -80,6 +80,7 @@ impl Workspace {
         self.generation += 1;
         let generation = self.generation;
         self.dismiss_banner("open");
+
         // `None` creates a new project instead of adding to the project of this window.
         let target = self.import_target(cx);
         let open: Vec<String> = panel_hub::hub(cx)
@@ -99,11 +100,13 @@ impl Workspace {
         let source = path.clone();
         let work = cx.background_executor().spawn(async move {
             let mut opened = Vec::new();
+
             for selector in &selectors {
                 let program = request
                     .import_member_with(&source, selector, None)
                     .map_err(|e| format!("{selector}: {e}"))?;
                 let prepared = program.prepare()?;
+
                 // Members that are already open, in any project, are not added twice.
                 if !open.contains(&prepared.view.program.image) {
                     opened.push(prepared);
@@ -143,6 +146,7 @@ impl Workspace {
                 }
                 this.pending = None;
                 this.opening_name = None;
+
                 match result {
                     Ok((None, opened)) => match target {
                         Some(project) if !opened.is_empty() => {
@@ -196,6 +200,7 @@ impl Workspace {
                             cx,
                         );
                         let imported = opened.iter().map(super::import_target::imported).collect();
+
                         for prepared in opened {
                             this.open_analyzed(prepared, None, window, cx);
                         }

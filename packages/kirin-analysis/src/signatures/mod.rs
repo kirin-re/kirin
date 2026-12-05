@@ -98,6 +98,7 @@ impl Kuna {
                 .filter(|path| path.is_file())
                 .collect()
         };
+
         for path in &options.signatures {
             if !path.is_file() {
                 identified.notes.push(format!(
@@ -130,6 +131,7 @@ impl Kuna {
         // Every request carries every named function because FLIRT reference checks
         // read them.
         let mut by_isa: BTreeMap<Option<String>, Vec<u64>> = BTreeMap::new();
+
         for start in program
             .functions
             .iter()
@@ -148,6 +150,7 @@ impl Kuna {
         let mut found: BTreeMap<u64, LibraryMatch> = BTreeMap::new();
         let mut claimed: BTreeMap<String, BTreeSet<u64>> = BTreeMap::new();
         let mut reported = BTreeSet::new();
+
         for (isa, starts) in by_isa {
             let key = self.server_key(input, program, isa.as_deref(), types, cancel)?;
             let mut functions = named.clone();
@@ -171,6 +174,7 @@ impl Kuna {
             });
             let (answer, _) = crate::kuna::server::ask(&key, request, cancel, TIMEOUT, background)?;
             let answer: Answer = serde_json::from_value(answer)?;
+
             for report in answer.signatures.iter().chain(&answer.fid_databases) {
                 if report.status != "loaded" && reported.insert(report.path.clone()) {
                     identified.notes.push(format!(
@@ -186,11 +190,13 @@ impl Kuna {
                 }
             }
             let starts: BTreeSet<u64> = starts.into_iter().collect();
+
             // FLIRT names win because they are the original symbols, demangled by the server
             // for C++, Rust, MSVC and Swift. A function-ID database keeps the shorter names
             // it was built with.
             let mut names = answer.names;
             names.sort_by_key(|name| name.by != "flirt");
+
             for name in names {
                 if !starts.contains(&name.address) {
                     continue;
@@ -212,6 +218,7 @@ impl Kuna {
                 });
             }
         }
+
         // A name claimed by two starts goes to neither, matching what the engine withholds.
         // A name the program already uses is not given out again.
         let used: std::collections::HashSet<&str> =
@@ -237,6 +244,7 @@ impl Kuna {
 /// created, and composition names them from this record.
 pub fn apply(program: &mut Program, identified: &Identified) -> usize {
     let mut applied = 0;
+
     for (start, matched) in &identified.names {
         if let Ok(index) = program.functions.binary_search_by_key(start, |f| f.start) {
             let function = &mut program.functions[index];

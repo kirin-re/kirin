@@ -63,6 +63,7 @@ impl ProgramPanel {
         let listing = Arc::downgrade(&view.listing);
         let job = cx.background_executor().spawn(async move {
             view.set_expansions(&choices);
+
             // A closed panel or rejected result must also release large parts
             // off the GUI thread.
             crate::retire::retire([
@@ -97,6 +98,7 @@ impl ProgramPanel {
                     this.expansion.choices.clear();
                     this.restore_scroll();
                 }
+
                 // Clicks made during the rebuild start another one. If the analysis snapshot
                 // changed, the same requested choices are applied to the new listing.
                 this.prepare_expansion(cx);

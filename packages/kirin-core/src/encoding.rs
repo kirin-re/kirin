@@ -205,6 +205,7 @@ mod tests {
     #[test]
     fn bytes_round_trip_inline_and_on_the_heap() {
         assert_eq!(std::mem::size_of::<InstructionBytes>(), 24);
+
         for length in [0, 1, 15, INLINE, INLINE + 1, 64] {
             let bytes: Vec<u8> = (0..length as u8).collect();
             let held = InstructionBytes::from(bytes.clone());

@@ -152,6 +152,7 @@ fn named_operands(
     }
     let mut shown = String::with_capacity(original.len());
     let mut named = Vec::new();
+
     // A trailing comment keeps the engine text.
     let code = original
         .find([';'])
@@ -160,6 +161,7 @@ fn named_operands(
         .min()
         .unwrap_or(original.len());
     let mut rest = &original[..code];
+
     while let Some(at) = literal(rest) {
         let (number, value) = at;
         let named_as = references
@@ -185,6 +187,7 @@ fn literal(text: &str) -> Option<(std::ops::Range<usize>, u64)> {
     let bytes = text.as_bytes();
     let word = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
     let mut from = 0;
+
     while let Some(offset) = text[from..].find("0x").or_else(|| text[from..].find("0X")) {
         let start = from + offset;
         let digits = bytes[start + 2..]
@@ -385,12 +388,14 @@ mod tests {
         let (shown, ranges) = named("rdi, 0x2000");
         assert_eq!(shown, "rdi, greeting");
         assert_eq!(ranges, [(5..13, 0x2000)]);
+
         // Not referenced, part of a longer word, or a displacement.
         assert_eq!(
             named("0x1040, x0x2000, [rip + 0x20]").0,
             "0x1040, x0x2000, [rip + 0x20]"
         );
         assert_eq!(named("[0x2000], 0x2000").0, "[greeting], greeting");
+
         // Without a name, the number stays.
         let unnamed = [reference(0x2001)];
         assert_eq!(
@@ -405,6 +410,7 @@ mod tests {
             operands(&program, None, 0, "0x1040", Some(0x1040)),
             "helper"
         );
+
         // An instruction inside a function reads as its local label.
         assert_eq!(
             operands(&program, None, 0, "1012h", Some(0x1012)),

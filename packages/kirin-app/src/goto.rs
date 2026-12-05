@@ -14,6 +14,7 @@ fn symbol(
     query: &str,
 ) -> Result<Option<u64>, String> {
     let mut addresses = BTreeSet::new();
+
     for function in &program.functions {
         if function.name == query {
             addresses.insert(function.start);
@@ -46,6 +47,7 @@ fn hex(text: &str) -> Result<u64, String> {
     )
     .map_err(|_| "Enter a hexadecimal address or exact symbol name".into())
 }
+
 // Parses an address operand: `0x` forces hexadecimal, otherwise a symbol wins over hex.
 fn base(program: &Program, knowledge: Option<&Knowledge>, text: &str) -> Result<u64, String> {
     let text = text.trim();
@@ -135,6 +137,7 @@ mod tests {
         );
         assert_eq!(resolve(&program, None, 0x1000, "main+10-4"), Ok(0x100c));
         assert_eq!(resolve(&program, None, 0x1000, "+10+10"), Ok(0x1020));
+
         for query in [
             "",
             "help",

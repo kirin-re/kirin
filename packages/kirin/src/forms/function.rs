@@ -102,6 +102,7 @@ pub fn create(context: ProgramContext, source: Option<PathBuf>, window: &mut Win
         );
         return;
     };
+
     // Inherit the ISA mode of the surrounding function on images where functions have one.
     let isa = program.function_at(start).and_then(|f| f.isa.clone());
     let decoded = program
@@ -112,6 +113,7 @@ pub fn create(context: ProgramContext, source: Option<PathBuf>, window: &mut Win
         let reach = kirin_app::classification::reachable_code(&source, &program, start, decoded)?;
         let end = reach.iter().map(|r| r.end).max().unwrap_or(start + 1);
         let code = if decoded { vec![] } else { reach };
+
         for range in &code {
             kirin_app::classification::validate_decode(&source, &program, range.clone())?;
         }
@@ -397,6 +399,7 @@ impl EditForm {
             let result = work.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.busy = false;
+
                 match result {
                     Ok(ranges) => {
                         if let Some(end) = ranges.iter().map(|r| r.end).max() {

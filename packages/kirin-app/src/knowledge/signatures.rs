@@ -75,6 +75,7 @@ impl Knowledge {
         }
         let types = self.types(program);
         let mut declarations = std::collections::BTreeMap::new();
+
         for (start, signature) in self.signatures(program) {
             if cancellation.is_cancelled() {
                 return None;
@@ -358,6 +359,7 @@ impl Knowledge {
         {
             return Err("Local variable is absent or ambiguous in this result".into());
         }
+
         // Keeps the key of an existing record for this variable.
         let selector = self
             .local_types(&baseline.function)
@@ -413,10 +415,12 @@ impl Knowledge {
         }
         let name = def.name.clone();
         let reused = self.types(program).get(id) == Some(&def);
+
         // The locals name a type that exists only after this edit commits.
         let mut table = self.types(program);
         table.insert(id, def.clone());
         let mut changes = self.type_changes(program, &[super::types::TypeEdit::Set(id, def)])?;
+
         for (variable, selector, ty) in locals {
             if let Some(missing) = missing_type(&table, ty) {
                 return Err(missing);
@@ -449,6 +453,7 @@ fn collect(ty: &TypeExpr, out: &mut Vec<kirin_core::types::TypeId>) {
         TypeExpr::Pointer(inner) | TypeExpr::Array(inner, _) => collect(inner, out),
         TypeExpr::Function(signature) => {
             collect(&signature.ret, out);
+
             for param in &signature.params {
                 collect(&param.ty, out);
             }

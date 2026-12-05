@@ -90,6 +90,7 @@ impl<'a> Inference<'a> {
                 ReferenceKind::Call | ReferenceKind::Branch | ReferenceKind::ConditionalBranch
             )
         };
+
         for instruction in &program.instructions {
             if let Some(target) = instruction.target
                 && flow(instruction.reference_kind)
@@ -121,6 +122,7 @@ impl<'a> Inference<'a> {
         }
         let mut boundaries = BTreeSet::new();
         let mut names = BTreeMap::new();
+
         for symbol in &program.evidence.symbols {
             boundaries.insert(symbol.address);
             if let Some(end) = symbol.address.checked_add(symbol.size) {
@@ -128,11 +130,13 @@ impl<'a> Inference<'a> {
             }
             names.insert(symbol.address, symbol.name.as_str().into());
         }
+
         // Each import slot is a separate pointer. Unless a symbol already names it, it is
         // named after the import with the toolchain convention (`__imp_getenv`).
         // The import name is the displayed one, demangled where the engine demangles
         // it (`__imp_std::terminate`).
         let pointer_bytes = Scalar::Pointer.size(program.layout);
+
         for import in &program.linkage.imports {
             let Some(slot) = import.slot else {
                 continue;
@@ -146,9 +150,11 @@ impl<'a> Inference<'a> {
                 .or_insert_with(|| format!("__imp_{}", import.display()).into());
         }
         let mut functions = BTreeMap::<u64, u64>::new();
+
         for function in &program.functions {
             code.insert(function.start);
             let end = function.end.max(function.start.saturating_add(1));
+
             match functions.range_mut(..=function.start).next_back() {
                 Some((_, last)) if *last >= function.start => *last = (*last).max(end),
                 _ => {
@@ -204,6 +210,7 @@ impl<'a> Inference<'a> {
             return false;
         };
         let mut cursor = range.start;
+
         while cursor < range.end {
             let Some(region) = regions.get(index) else {
                 return false;
@@ -379,10 +386,12 @@ impl<'a> Inference<'a> {
             } else {
                 None
             };
+
             match kind {
                 Some(kind) => {
                     self.place(extent, kind);
                 }
+
                 // The symbol is a structure, whose fields the later passes type. If no
                 // field starts at the symbol, an untyped prefix keeps the symbol name.
                 None => {
@@ -419,9 +428,11 @@ impl<'a> Inference<'a> {
             })
             .collect();
         let mut index = 0;
+
         while index < words.len() {
             let start = words[index];
             let mut count = 1;
+
             while let Some(next) = words.get(index + count) {
                 let expected = start + count as u64 * pointer;
                 if *next != expected
@@ -432,6 +443,7 @@ impl<'a> Inference<'a> {
                 }
                 count += 1;
             }
+
             // Each word was checked to end without overflow, so the run does too.
             self.place(
                 start..start + count as u64 * pointer,
@@ -471,6 +483,7 @@ impl<'a> Inference<'a> {
             .chain(self.program.evidence.pointers.iter().copied());
         candidates.extend(words.filter_map(dereference));
         let mut run = None;
+
         for address in candidates {
             if let Some((encoding, length)) = self.text_at(address, &mut run) {
                 self.place(address..address + length, DataType::String(encoding));
@@ -544,6 +557,7 @@ impl<'a> Inference<'a> {
             .collect();
         for region in regions {
             let mut address = region.start.next_multiple_of(self.pointer);
+
             while budget > 0 && address.saturating_add(self.pointer) <= region.end {
                 budget -= 1;
                 let range = address..address + self.pointer;
@@ -573,6 +587,7 @@ impl<'a> Inference<'a> {
     /// Places a scalar at each aligned address that code accesses directly.
     fn accesses(&mut self) {
         let widths: Vec<_> = self.widths.iter().map(|(a, w)| (*a, *w)).collect();
+
         for (address, width) in widths {
             if address % width == 0
                 && let Some(end) = address.checked_add(width)
@@ -622,6 +637,7 @@ fn text_run(bytes: &[u8]) -> Run {
         multibyte: false,
         open: false,
     };
+
     while let Some(lead) = bytes.get(run.length) {
         let width = match lead {
             0x00..=0x7f => 1,
@@ -640,6 +656,7 @@ fn text_run(bytes: &[u8]) -> Run {
         else {
             break;
         };
+
         // Printable ASCII and whitespace, or any non-control character.
         if !(printable(ch as u32) || (!ch.is_ascii() && !ch.is_control())) {
             break;
@@ -678,6 +695,7 @@ fn ascii_text_from(bytes: &[u8], address: u64, run: &mut Option<AsciiRun>) -> Sc
             let (start, from) = known.map_or((address, 0), |run| {
                 (run.start, (run.stop - address) as usize)
             });
+
             match bytes[from.min(bytes.len())..]
                 .iter()
                 .position(|b| !ascii(*b))
@@ -689,6 +707,7 @@ fn ascii_text_from(bytes: &[u8], address: u64, run: &mut Option<AsciiRun>) -> Sc
     };
     *run = Some(AsciiRun { start, stop, ended });
     let length = (stop - address) as usize;
+
     match bytes.get(length) {
         // The run reaches the end of the window, so more bytes are needed.
         None => None,
@@ -738,6 +757,7 @@ fn wide_run(bytes: &[u8], encoding: Encoding, big_endian: bool) -> (usize, Optio
     let wide = encoding == Encoding::Utf32;
     let (mut count, mut ascii, mut alphanumeric) = (0, 0, false);
     let mut next = None;
+
     for unit in units.by_ref() {
         if printable(unit) {
             ascii += 1;
@@ -780,9 +800,11 @@ const MIN_SCANNED_STRING: usize = 5;
 pub fn scan_strings(program: &Program) -> Vec<StringEvidence> {
     let mut found = Vec::new();
     let big_endian = program.layout.big_endian;
+
     for block in &program.memory {
         let bytes = &block.bytes[..];
         let mut index = 0;
+
         while index < bytes.len() {
             let run = text_run(&bytes[index..]);
             let ascii = run.length;
@@ -826,9 +848,11 @@ pub fn scan_strings(program: &Program) -> Vec<StringEvidence> {
 pub fn scan_utf32(program: &Program) -> Vec<StringEvidence> {
     let mut found = Vec::new();
     let big_endian = program.layout.big_endian;
+
     for block in &program.memory {
         let bytes = &block.bytes[..];
         let mut index = ((4 - block.start % 4) % 4) as usize;
+
         while index < bytes.len() {
             let (count, next) = wide_run(&bytes[index..], Encoding::Utf32, big_endian);
             let address = block.start + index as u64;
@@ -868,6 +892,7 @@ mod tests {
         let mut bytes = b"abcdefg\0hi\0Grus\xc3\x9fe\0\x01xyzw\tq\0long run".to_vec();
         bytes.extend(std::iter::repeat_n(b'z', 40));
         bytes.extend(b"\0end");
+
         for window in [usize::MAX, 7] {
             for order in [false, true] {
                 let mut run = None;
@@ -898,6 +923,7 @@ mod tests {
         program.regions[1].length = 0x80;
         let mut bytes = vec![0u8; 0x80];
         let mut put = |at: usize, value: &[u8]| bytes[at..at + value.len()].copy_from_slice(value);
+
         for slot in [0x00, 0x08, 0x10, 0x28, 0x30, 0x38, 0x40] {
             put(slot, &0x1009u64.to_le_bytes());
         }
@@ -970,6 +996,7 @@ mod tests {
         use kirin_core::linkage::{Import, SymbolKind};
         let mut program = fixture();
         let (first, second) = (0x2000, 0x2008);
+
         // Relocated neighbours would otherwise form one table.
         program.evidence = Default::default();
         program.evidence.pointers = vec![first, second];
@@ -1017,6 +1044,7 @@ mod tests {
         assert_eq!(summary(&program), expected);
         assert_eq!(program.data[1].display, "u32 0x7");
         program.listing().unwrap();
+
         // Rebuilding is idempotent and replaces the previous derived items.
         let before = summary(&program);
         infer(&mut program);
@@ -1040,6 +1068,7 @@ mod tests {
         };
         assert_eq!(at(0x2058).as_deref(), Some("ptr"));
         assert_eq!(at(0x2024).as_deref(), Some("u32"));
+
         // Unreferenced words without relocation evidence remain undefined.
         assert_eq!(at(0x2000), None);
     }
@@ -1054,11 +1083,13 @@ mod tests {
         };
         let mut baseline = fixture();
         infer(&mut baseline);
+
         // Raw images map everything as executable, so that alone excludes nothing.
         let mut program = fixture();
         program.regions[1].executable = true;
         infer(&mut program);
         assert_eq!(typed(&program), typed(&baseline));
+
         // Decoded instructions, known functions, branch targets and remapped
         // ranges each keep their bytes free.
         let mut program = fixture();
@@ -1091,6 +1122,7 @@ mod tests {
         bytes[0x18..0x1e].copy_from_slice(b"unterm");
         bytes[0x1e] = 0xff;
         bytes[0x20..0x2c].copy_from_slice(b"w\0i\0d\0e\0r\0\0\0");
+
         // Five characters of UTF-8 (box drawing takes three bytes each).
         let boxes = "▐▀▄ ▌\0".as_bytes();
         bytes[0x30..0x30 + boxes.len()].copy_from_slice(boxes);
@@ -1139,11 +1171,13 @@ mod tests {
             wide_text(&longer, Encoding::Utf32, false),
             Some(Some((Encoding::Utf32, 28)))
         );
+
         // Small numbers are characters too, but not text.
         let table = units(&[1000, 2000, 3000, 4000, 5000, 6000, 0]);
         assert_eq!(wide_text(&table, Encoding::Utf32, false), Some(None));
         let punctuation = units(&[0x3f, 0x2a, 0x2b, 0x40, 0x21, 0x0a, 0]);
         assert_eq!(wide_text(&punctuation, Encoding::Utf32, false), Some(None));
+
         // UTF-16 stays ASCII.
         let wide: Vec<u8> = [0x47u16, 0x72, 0xfc, 0x65, 0x6e, 0x21, 0]
             .iter()

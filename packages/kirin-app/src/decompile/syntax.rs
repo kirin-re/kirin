@@ -87,6 +87,7 @@ pub(super) fn project_c_names<'a>(code: &str, names: impl IntoIterator<Item = &'
         .collect();
     names.sort_unstable();
     names.dedup();
+
     // Names by their first `PREFIX` bytes (shorter ones whole), so each
     // position compares only the names that can start there: a large
     // program has 100k names, most of them not identifiers (Go's
@@ -103,6 +104,7 @@ pub(super) fn project_c_names<'a>(code: &str, names: impl IntoIterator<Item = &'
     let mut output = bytes.to_vec();
     let mut at = 0;
     let boundary = |c: char| c == '_' || c.is_alphanumeric();
+
     while at < bytes.len() {
         if code[at..].starts_with("//") {
             at += code[at..].find('\n').unwrap_or(bytes.len() - at);
@@ -117,6 +119,7 @@ pub(super) fn project_c_names<'a>(code: &str, names: impl IntoIterator<Item = &'
         if matches!(bytes[at], b'\'' | b'"') {
             let quote = bytes[at];
             at += 1;
+
             while at < bytes.len() {
                 if bytes[at] == b'\\' {
                     at = (at + 2).min(bytes.len());
@@ -129,6 +132,7 @@ pub(super) fn project_c_names<'a>(code: &str, names: impl IntoIterator<Item = &'
             }
             continue;
         }
+
         // The longest name here between word boundaries: two that match
         // and are equally long are the same name.
         let candidate = if code[..at].chars().next_back().is_some_and(boundary) {
@@ -186,12 +190,14 @@ pub(super) fn declaration(
         function.child_by_field_name("name")
     }
     .ok_or("Missing function name")?;
+
     while name.kind() != "identifier" {
         name = name
             .child_by_field_name("declarator")
             .ok_or("Function name could not be resolved")?;
     }
     let range = name.byte_range();
+
     // Rust/Go printers change linker spellings. Their sole definition is tied to
     // the function address in the response, not required to repeat its raw name.
     if result.language == "c" && result.code[range.clone()] != result.name {
@@ -261,6 +267,7 @@ pub(super) fn parameters<'a>(
     let mut arguments = Vec::new();
     if let Some(parameters) = declarator.child_by_field_name("parameters") {
         let mut cursor = parameters.walk();
+
         for parameter in parameters.named_children(&mut cursor) {
             if !matches!(
                 parameter.kind(),
@@ -299,6 +306,7 @@ pub(super) fn bindings(
 ) -> std::collections::BTreeSet<String> {
     let mut bindings = std::collections::BTreeSet::new();
     let mut nodes = vec![tree.root_node()];
+
     while let Some(node) = nodes.pop() {
         bindings.extend(
             binding_names(&result.language, node)
@@ -425,6 +433,7 @@ mod tests {
             let boundary = |c: char| c == '_' || c.is_alphanumeric();
             let mut output = code.as_bytes().to_vec();
             let mut at = 0;
+
             while at < code.len() {
                 if code[at..].starts_with("//") {
                     at += code[at..].find('\n').unwrap_or(code.len() - at);
@@ -439,6 +448,7 @@ mod tests {
                 if matches!(code.as_bytes()[at], b'\'' | b'"') {
                     let quote = code.as_bytes()[at];
                     at += 1;
+
                     while at < code.len() {
                         if code.as_bytes()[at] == b'\\' {
                             at = (at + 2).min(code.len());
@@ -491,6 +501,7 @@ mod tests {
             github.com/moby/moby/v2/daemon.(*Daemon).stop(); q..q; .q q. \
             /* a.b */ \"a.b\" 'a' // a.b\n a.b }";
         assert_eq!(project_c_names(code, names), reference(code, &names));
+
         for end in 0..code.len() {
             if code.is_char_boundary(end) {
                 assert_eq!(

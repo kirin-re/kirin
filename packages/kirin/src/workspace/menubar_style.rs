@@ -29,6 +29,7 @@ pub struct Fit {
 impl Fit {
     fn decide(&self) -> bool {
         let (natural, available) = (self.natural.get(), self.available.get());
+
         // Shows the bar until both widths have been measured.
         natural > 0. && available > 0. && natural > available
     }
@@ -53,6 +54,7 @@ impl Fit {
 /// in the narrowest window.
 pub fn overflow(menus: &[OwnedMenu]) -> impl IntoElement {
     let menus: Rc<[OwnedMenu]> = menus.into();
+
     // Uses the key context and text scale of the menubar, so the menus show their keys and
     // match its size.
     div()
@@ -103,6 +105,7 @@ pub fn render(
         .left_0()
         .size_full()
     };
+
     // Command keys are also bound in this context, so the menus show them wherever focus is.
     // See `keybindings::MENU_CONTEXT`.
     div()

@@ -124,10 +124,12 @@ pub(super) fn convert_instructions(
 ) -> Result<Vec<(Instruction, flow::Flow)>> {
     let mut decoded = Vec::with_capacity(instructions.len());
     let mut cursor = requested.start;
+
     // Code at absolute addresses: a raw image, or an object that Kirin laid out.
     let raw = program.raw_image.is_some() || program.relocatable;
     let mut propagator = crate::decode::constprop::Propagator::new(program.layout.big_endian);
     let memory = memory_reader(program);
+
     for instruction in instructions {
         let resolved = propagator.step(&instruction, &memory);
         let formed = propagator.formed().to_vec();
@@ -143,6 +145,7 @@ pub(super) fn convert_instructions(
             convert(instruction, &program.architecture, requested.clone())?;
         resolve_computed(program, &mut instruction, &mut flow, resolved);
         add_formed(program, &mut instruction, &formed);
+
         // Without object metadata or position-independent code, or after the relocations
         // of an object are applied, an immediate inside the mapped image is how code names
         // its data. An indexed access at such an immediate gives the element width of the
@@ -154,6 +157,7 @@ pub(super) fn convert_instructions(
                     .is_some_and(|end| program.contains_range(&(address..end)))
         };
         let references = &mut instruction.memory_references;
+
         for (address, write, size) in indexed {
             let kind = if write {
                 ReferenceKind::Write
@@ -208,6 +212,7 @@ pub(crate) fn add_formed(
     formed: &[crate::decode::constprop::Formed],
 ) {
     use crate::decode::constprop::Formed;
+
     for &formed in formed {
         let (address, kind, size) = match formed {
             Formed::Read(address, size) => (address, ReferenceKind::Read, size),
@@ -255,10 +260,12 @@ pub(crate) fn split_bundles(
     let at: std::collections::HashMap<u64, &wire::PlainInstruction> =
         plain.iter().map(|i| (i.address, i)).collect();
     let mut out = Vec::with_capacity(decoded.len());
+
     for (mut instruction, flow) in decoded {
         let size = instruction.bytes.len() as u64;
         let first = at.get(&instruction.address).map(|i| i.size);
         let slot = first.and_then(|first| at.get(&(instruction.address + first)));
+
         match (first, slot) {
             (Some(first), Some(slot)) if first < size && first + slot.size == size => {
                 let bytes = instruction.bytes.split_off(first as usize);

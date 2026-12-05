@@ -146,6 +146,7 @@ impl ListingSelection {
             return Err(());
         }
         let mut text = String::new();
+
         for order in first..=last {
             let part = if let Some(run) = state.runs.get(&order) {
                 if order == anchor || order == cursor {
@@ -204,6 +205,7 @@ impl ListingSelection {
             }
             let copied = run.copied.clone();
             let owner = Rc::downgrade(&self.0);
+
             // The callback depends only on the run, so it is installed once per new handle
             // rather than for every row on every frame.
             if created {
@@ -611,6 +613,7 @@ mod tests {
             offset: point(px(-20.), px(-96_001.25)),
             row_origin: u64::MAX - 100_000,
         };
+
         for row_origin in [0, 146_362_316, original.row_origin - 8192] {
             let away = ScrollPosition {
                 offset: Point::default(),

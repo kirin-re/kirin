@@ -173,6 +173,7 @@ mod tests {
         .collect();
         let scan = |instructions: &Instructions, range: Range<u64>| {
             let mut cursor = range.start;
+
             for instruction in instructions
                 .iter()
                 .skip_while(|i| i.address < range.start)
@@ -188,6 +189,7 @@ mod tests {
             cursor == range.end
         };
         let addresses: Vec<_> = (0..16).chain(u64::MAX - 3..=u64::MAX).collect();
+
         for &start in &addresses {
             for &end in &addresses {
                 assert_eq!(

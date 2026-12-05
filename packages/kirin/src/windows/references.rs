@@ -79,6 +79,7 @@ pub fn open(
             cx.new(|cx| References::new(context, view, targets_only, window, cx))
         },
     );
+
     match result {
         Ok((handle, entity)) => {
             cx.global_mut::<Windows>()
@@ -141,6 +142,7 @@ impl Rows {
     }
     fn cell(&self, row: usize, col: usize) -> String {
         let row = &self.rows[self.visible[row]];
+
         match col {
             0 => if row.incoming { "From" } else { "To" }.into(),
             1 => row.kind.clone(),
@@ -274,6 +276,7 @@ impl TableDelegate for Rows {
         let data = &self.rows[self.visible[row]];
         let theme = cx.theme();
         let syntax = |name: &str| theme.highlight_theme.style(name).and_then(|s| s.color);
+
         // Access kinds share the colors of the memory region permissions.
         let color = match col {
             0 => Some(theme.muted_foreground),
@@ -616,6 +619,7 @@ impl References {
             focus,
         }
     }
+
     // Shows the selection of `context`, such as when the window is reopened.
     fn retarget(&mut self, context: ProgramContext, cx: &mut Context<Self>) {
         let address = context.address();

@@ -115,6 +115,7 @@ pub fn init(cx: &mut App) -> Startup {
         warning: None,
     };
     let mut writable = true;
+
     match std::fs::read(&session_path) {
         Ok(bytes) => match serde_json::from_slice::<serde_json::Value>(&bytes) {
             Ok(value) if value["version"] == SESSION_VERSION => {
@@ -142,6 +143,7 @@ pub fn init(cx: &mut App) -> Startup {
                     }
                 }
             }
+
             // A session file with another version is not read. The default layout replaces
             // it on the next save.
             Ok(value) if value["version"].is_u64() => {
@@ -184,6 +186,7 @@ pub fn init(cx: &mut App) -> Startup {
     if recent_missing {
         persist_recent(cx);
     }
+
     // Writes the layout of every window once more when the application quits.
     cx.on_app_quit(|cx| {
         let analysis = crate::panels::program::decode::shutdown(cx);
@@ -233,6 +236,7 @@ pub fn open(state: Option<WindowState>, first: bool, cx: &mut App) -> Option<Any
         cx,
         move |window, cx| cx.new(|cx| Workspace::new(window, layout, first, cx)),
     );
+
     match handle {
         Ok((handle, workspace)) => {
             // Detached windows open after the layout of the main window, because its program
@@ -513,6 +517,7 @@ fn reserve_panel_ids(value: &serde_json::Value) -> Result<(), &'static str> {
     }
     let mut ids = std::collections::BTreeSet::new();
     visit(value, &mut ids)?;
+
     for id in ids {
         kirin_app::identity::reserve(id);
     }

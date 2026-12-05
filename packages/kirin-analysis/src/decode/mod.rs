@@ -41,6 +41,7 @@ fn reserve_instructions(
     if instructions.is_unique() && additional <= instructions.capacity() - instructions.len() {
         return Ok(());
     }
+
     // Leave room for nearby jobs in the batch without proportional spare memory. If even
     // that small allowance fails, reserve only what is required.
     instructions
@@ -204,6 +205,7 @@ impl Kuna {
                     .into(),
             ));
         }
+
         // Data items and instructions are kept sorted and disjoint, so only the last item
         // starting before a boundary can reach over it.
         let before = |end: u64| program.data.partition_point(|data| data.address < end);
@@ -250,6 +252,7 @@ impl Kuna {
         let engine = crate::kuna::input::decode_input(input, program, cancel)?;
         let mut notes = Vec::new();
         let pass_isa = crate::decode::isa::at(program, requested.start);
+
         // The extents of a raw image may run over its data, so the first window is bounded.
         // Flow and the gap crawl resume past this window where they need to.
         let window = if follow_flow && program.raw_image.is_some() {
@@ -271,6 +274,7 @@ impl Kuna {
             let mut calls = 0;
             let started = std::time::Instant::now();
             let seed = mode == Decoding::Seed;
+
             // If the first pass of the job stopped short at bytes that do not decode, such
             // as a marker among the code, the resume reads the rest of the job in a single
             // run. An engine run costs about the same for 4 KiB as for 64 KiB. 32-bit ARM is
@@ -290,8 +294,10 @@ impl Kuna {
                 } else {
                     RESUME_WINDOW
                 };
+
                 // Flow that crosses the end of this window triggers another pass.
                 let range = address..requested.end.min(address.saturating_add(length));
+
                 // Most often the first window of the job already lifted this range.
                 if isa == pass_isa.as_deref()
                     && let Some(listing) = first.serve(&range)
@@ -368,11 +374,13 @@ impl Kuna {
             decoded.len().saturating_sub(last - first),
         )?;
         updated.instructions.splice(first..last, decoded);
+
         // Unrelated functions stay intact. Affected control-flow graphs are rebuilt when
         // every instruction of the function has a flow, and cleared otherwise.
         let mut functions = std::mem::take(&mut updated.functions);
         if updated.raw_image.is_some() {
             functions.retain(|f| !absorbed.contains(&f.start));
+
             // Add the functions the gap crawl found, in the mode they decoded in. The code of
             // a seed itself belongs to no function.
             for (start, end) in &extents {
@@ -398,6 +406,7 @@ impl Kuna {
                 }
             }
             functions.sort_by_key(|f| f.start);
+
             // A raw image has no object extents to trust over the flow.
             for (start, end) in &extents {
                 if let Some(function) = functions.iter_mut().find(|f| f.start == *start) {
@@ -534,6 +543,7 @@ mod tests {
     fn ranges_cannot_destroy_defined_data_or_split_existing_instructions() {
         let program = kirin_core::program::sample();
         let kuna = Kuna::new("/nonexistent-kirin-range-test");
+
         for range in [0x2000..0x2004, 0x1002..0x1004, 0x1001..0x1003] {
             let error = kuna
                 .decode_range(

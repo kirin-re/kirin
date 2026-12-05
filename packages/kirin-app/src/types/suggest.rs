@@ -42,10 +42,12 @@ pub fn suggestions(
     let next = table.next_id();
     let printed = local_fields(result).unwrap_or_default();
     let mut out = Vec::new();
+
     for (name, engine_id) in ids {
         let Some(def) = adopted(&engine, engine_id, next, table, &name, result, layout) else {
             continue;
         };
+
         // The smallest project type holding every field the engine found.
         let existing = table
             .iter()
@@ -66,6 +68,7 @@ pub fn suggestions(
                 (def, size)
             }
         };
+
         // Names as the code prints them (`a0`), not as the variable inventory names them.
         let users = result
             .variables
@@ -113,6 +116,7 @@ pub fn adoption(
         return (id, locals);
     };
     let fields = local_fields(baseline).unwrap_or_default();
+
     for (index, variable) in baseline.variables.iter().enumerate() {
         let Some(text) = &variable.ty else {
             continue;
@@ -168,6 +172,7 @@ fn synthesized(name: &str) -> bool {
     name.strip_prefix("struct_")
         .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
 }
+
 // Returns true if the printed type `ty` contains `name` as a whole word.
 fn names(ty: &str, name: &str) -> bool {
     ty.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
@@ -190,6 +195,7 @@ fn adopted(
         return None;
     };
     let mut adopted = Vec::new();
+
     for field in fields {
         // The engine fills unread bytes with fields like `char field_0x5[1]`. Kirin
         // leaves those bytes undefined.
@@ -393,6 +399,7 @@ mod tests {
         let TypeKind::Struct { fields, .. } = &suggestion.def.kind else {
             panic!()
         };
+
         // The filler is undefined; the self pointer names the new type.
         assert_eq!(
             fields.iter().map(|f| f.offset).collect::<Vec<_>>(),
@@ -402,6 +409,7 @@ mod tests {
             fields[3].ty,
             TypeExpr::Pointer(Box::new(TypeExpr::Named(table.next_id())))
         );
+
         // Once a type holds those fields, the suggestion applies it.
         let mut adopted = table.clone();
         let mut named = suggestion.def.clone();
@@ -417,6 +425,7 @@ mod tests {
             locals[0].2,
             TypeExpr::Pointer(Box::new(TypeExpr::Named(id)))
         );
+
         // The printed selector comes from the code, not the inventory name.
         let (id, locals) = adoption(&result, suggestion, &table, layout);
         assert_eq!(id, table.next_id());

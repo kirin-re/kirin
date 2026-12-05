@@ -192,6 +192,7 @@ pub fn ensure(program: Arc<Program>, source: Option<PathBuf>, window: u64, cx: &
                     return;
                 };
                 state.busy = false;
+
                 match result {
                     Ok(document) => {
                         state.saved = document.revision();
@@ -290,6 +291,7 @@ pub fn add_programs(
             kirin_app::project::discard(&document);
             return;
         };
+
         for program in programs {
             if !state.images.contains(&program.image) {
                 state.images.push(program.image.clone());
@@ -350,6 +352,7 @@ pub(crate) fn finish(
     panel_hub::hub(cx).update(cx, |hub, cx| {
         let state = hub.knowledge.get_or_default(image);
         state.busy = false;
+
         match result {
             Ok(document) => {
                 state.document = Some(Arc::new(document));
@@ -446,6 +449,7 @@ pub fn open_editor(context: ProgramContext, property: Property, window: &mut Win
     let Some(document) = snapshot(&context.program.image, cx) else {
         return;
     };
+
     // Inside a typed item, a name or comment belongs to the field at that address.
     if matches!(property, Property::Name | Property::Comment)
         && let Some(target) = kirin_app::types::field_at(

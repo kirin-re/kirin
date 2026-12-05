@@ -85,6 +85,7 @@ mod tests {
     fn placeholders_and_import_stubs_are_not_exported() {
         let mut program = kirin_core::program::sample();
         let last = program.functions.iter().map(|f| f.end).max().unwrap();
+
         for start in [last + 0x10, last + 0x20] {
             let mut function = program.functions[0].clone();
             (function.start, function.end) = (start, start + 8);
@@ -92,6 +93,7 @@ mod tests {
         }
         let starts: Vec<u64> = program.functions.iter().map(|f| f.start).collect();
         let count = starts.len();
+
         for function in program.functions.iter_mut() {
             function.name = format!("sub_{:x}", function.start);
         }
@@ -153,6 +155,7 @@ mod tests {
                 .iter()
                 .any(|(s, _)| *s == start)
         );
+
         // The user name is spelled exactly like the placeholder it replaces.
         let named = knowledge
             .edit(
@@ -166,6 +169,7 @@ mod tests {
         assert!(exportable(&program, Some(&named)).contains(&(start, name.clone())));
         let _ = std::fs::remove_file(&path);
         let (knowledge, path) = fresh(&program);
+
         // A signature alone names nothing, because the files hold only names.
         let signature = kirin_core::types::Signature {
             ret: kirin_core::types::TypeExpr::Bool,

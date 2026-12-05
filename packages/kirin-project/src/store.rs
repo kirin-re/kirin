@@ -62,6 +62,7 @@ impl Store {
             configure(&connection)?;
             let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
             tx.execute_batch(include_str!("schema.sql"))?;
+
             for (source, bytes) in sources {
                 insert_source(&tx, source, bytes)?;
             }
@@ -121,6 +122,7 @@ impl Store {
         let (revision, cursor) = meta(&tx)?;
         check_revision(revision, expected)?;
         let mut keys = std::collections::BTreeSet::new();
+
         for change in &transaction.changes {
             if !keys.insert(&change.key) {
                 return Err(Error::Invalid(
@@ -140,6 +142,7 @@ impl Store {
             [&transaction.label],
         )?;
         let id = tx.last_insert_rowid();
+
         for (ordinal, change) in transaction.changes.iter().enumerate() {
             let before = parts(change.before.as_ref());
             let after = parts(change.after.as_ref());
@@ -205,6 +208,7 @@ impl Store {
             "No project edit to undo"
         }))?;
         let transaction = read_transaction(&tx, id)?;
+
         for change in &transaction.changes {
             let (before, after) = if redo {
                 (&change.before, &change.after)
@@ -242,6 +246,7 @@ impl Store {
             .collect::<std::result::Result<Vec<_>, _>>()?;
         let mut undo = Vec::new();
         let mut redo = Vec::new();
+
         for id in ids {
             let t = read_transaction(&tx, id)?;
             if id <= cursor {
@@ -253,6 +258,7 @@ impl Store {
         redo.reverse();
         let mut extensions = BTreeMap::new();
         let mut stmt = tx.prepare("SELECT namespace,schema_version,payload FROM extension_data")?;
+
         for row in stmt.query_map([], |r| {
             Ok((
                 r.get::<_, String>(0)?,
@@ -311,6 +317,7 @@ impl Store {
         let (revision, cursor) = meta(&tx)?;
         check_revision(revision, expected)?;
         let held = sources(&tx)?;
+
         for (source, bytes) in added {
             if !held.iter().any(|s| s.id == source.id) {
                 insert_source(&tx, source, bytes)?;
@@ -328,6 +335,7 @@ impl Store {
                 image.primary_source
             ],
         )?;
+
         for (namespace, data) in extensions {
             let payload =
                 serde_json::to_string(&data.value).map_err(|e| Error::Invalid(e.to_string()))?;
@@ -413,6 +421,7 @@ impl Store {
         Ok(next)
     }
 }
+
 // Writes source bytes via incremental blob I/O to avoid buffering whole files in SQLite memory.
 fn insert_source(c: &Connection, source: &SourceFile, bytes: &[u8]) -> Result<()> {
     if bytes.len() as u64 != source.size {
@@ -428,6 +437,7 @@ fn insert_source(c: &Connection, source: &SourceFile, bytes: &[u8]) -> Result<()
     )?;
     let row = c.last_insert_rowid();
     let mut blob = c.blob_open(rusqlite::MAIN_DB, "sources", "bytes", row, false)?;
+
     for chunk in bytes.chunks(1 << 20) {
         std::io::Write::write_all(&mut blob, chunk)?;
     }

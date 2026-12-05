@@ -155,6 +155,7 @@ fn nearest(listing: &Listing, index: u64, forward: bool) -> Option<(u64, Row)> {
     let ahead = |forward: bool| {
         let mut at = index as i64;
         let step = if forward { 1 } else { -1 };
+
         while at >= 0 && (at as u64) < listing.len() {
             if let Some(row) = listing.row(at as u64)
                 && selectable(&row)
@@ -174,6 +175,7 @@ pub fn moved(listing: &Listing, program: &Program, from: u64, motion: Move) -> O
     // row below the heading.
     let mut index = listing.row_for_address(from)?;
     let mut row = listing.row(index)?;
+
     while !selectable(&row)
         && let Some(next) = listing.row(index + 1)
         && next.address() == from
@@ -217,6 +219,7 @@ pub fn moved(listing: &Listing, program: &Program, from: u64, motion: Move) -> O
             Some(item_span(program, land(&landing, None, !start)).start)
         }
     }?;
+
     // An item's interior is never a cursor position.
     let to = item_span(program, to).start;
     (to != from).then_some(to)
@@ -270,6 +273,7 @@ mod tests {
         assert_eq!(go(0x1003, Move::Right), Some(0x1004));
         assert_eq!(go(0x100f, Move::Right), Some(0x1010));
         assert_eq!(go(0x1010, Move::Left), Some(0x100f));
+
         // Columns survive vertical moves and clamp in a partial row.
         assert_eq!(go(0x1015, Move::Down), Some(0x1025));
         assert_eq!(go(0x1015, Move::Up), Some(0x1005));
@@ -285,6 +289,7 @@ mod tests {
         assert_eq!(go(0x1030, Move::Down), Some(0x1034));
         assert_eq!(go(0x1035, Move::Down), None);
         assert_eq!(go(0x103f, Move::Right), None);
+
         // An interior byte of an item moves as the item.
         assert_eq!(go(0x1001, Move::Right), Some(0x1003));
     }

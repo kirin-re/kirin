@@ -64,10 +64,13 @@ pub fn accesses(
         size_of_text(pointee, table, layout)
     };
     let code = &result.code;
+
     // Collects the pointer and its copies until no new copy appears.
     let mut bases: BTreeSet<String> = BTreeSet::from([selector.to_owned()]);
+
     loop {
         let before = bases.len();
+
         for line in code.lines() {
             let Some((target, value)) = assignment(line) else {
                 continue;
@@ -82,8 +85,10 @@ pub fn accesses(
         }
     }
     let mut found = Vec::new();
+
     for line in code.lines() {
         let target = assignment(line).map(|(target, _)| target);
+
         for base in &bases {
             for (start, _) in line.match_indices(base.as_str()) {
                 let end = start + base.len();
@@ -254,10 +259,12 @@ fn merge(
         let size = table.size_of(&f.ty, layout).unwrap_or(1).max(1);
         f.offset..f.offset + size
     };
+
     // Widest first, so a wide access claims its bytes before narrow ones.
     let mut ordered: Vec<&Access> = accesses.iter().collect();
     ordered.sort_by_key(|a| (std::cmp::Reverse(a.size), a.offset));
     let mut seen = BTreeSet::new();
+
     for access in ordered {
         if !seen.insert((access.offset, access.size)) {
             continue;
@@ -354,6 +361,7 @@ fn access_at(
             link: false,
         })
     };
+
     // `((T *)base)[k]`
     if let Some(text) = cast(before, "((")
         && let Some(index) = after.strip_prefix(')').and_then(constant_index)
@@ -361,12 +369,14 @@ fn access_at(
         let size = size_of_text(text, table, layout)?;
         return make(text, index.checked_mul(size)?);
     }
+
     // `*(T *)&base[k]`
     if let Some(text) = before.strip_suffix('&').and_then(|b| cast(b, "*("))
         && let Some(index) = constant_index(after)
     {
         return make(text, index.checked_mul(element?)?);
     }
+
     // `*(T *)((long)base + N)`, `*(T *)((char *)base + N)`
     if let Some(inner) = before.strip_suffix(')')
         && let Some(open) = inner.rfind("((")
@@ -378,6 +388,7 @@ fn access_at(
     {
         return make(text, offset);
     }
+
     // `*(T *)base` (not indexed)
     if let Some(text) = cast(before, "*(")
         && !after.starts_with('[')
@@ -410,6 +421,7 @@ fn constant_index(text: &str) -> Option<u64> {
 
 fn number_literal(text: &str) -> Option<u64> {
     let text = text.trim();
+
     match text.strip_prefix("0x") {
         Some(hex) => u64::from_str_radix(hex, 16).ok(),
         None => text.parse().ok(),
@@ -427,6 +439,7 @@ fn type_of_text(text: &str, table: &TypeTable, layout: DataLayout) -> Option<Typ
         return Some(TypeExpr::Scalar(Scalar::Unsigned(width)));
     }
     let ty = c::parse_type(text, table, layout).ok()?;
+
     // Engine-synthesized records (`struct_N`) are unknown to the project, so pointers
     // to them become `void *`.
     Some(match ty {
@@ -550,6 +563,7 @@ mod tests {
             shape(&found),
             [(0, 1, false), (1, 4, false), (5, 2, false), (7, 8, true)]
         );
+
         // Auto fill: an existing structure gains the fields it lacked, and an
         // access disagreeing with a field is listed.
         let mut table = TypeTable::default();
@@ -573,6 +587,7 @@ mod tests {
             },
         );
         let filled = fill(id, &found, &table, LP64);
+
         // 0x0 (u8) and 0x1 (u32) both overlap the u16 `flag`.
         assert_eq!(filled.added, 2);
         assert_eq!(filled.conflicts.len(), 2, "{:?}", filled.conflicts);

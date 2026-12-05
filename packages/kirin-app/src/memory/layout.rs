@@ -184,6 +184,7 @@ impl Layout {
     /// Describes the regions and overlays of `program` as a sorted layout.
     pub fn from_program(program: &Program) -> Self {
         let mut blocks = describe(&program.address_space, &program.regions, &program.memory);
+
         for overlay in &program.overlays {
             blocks.extend(describe(
                 &overlay.address_space,
@@ -217,6 +218,7 @@ impl Layout {
         let mut ordered: Vec<_> = self.blocks.iter().collect();
         ordered.sort_by(|a, b| (&a.space, a.start).cmp(&(&b.space, b.start)));
         let mut previous: Option<(&str, u64)> = None;
+
         for block in ordered {
             if block.name.trim().is_empty()
                 || block.name.len() > 256
@@ -275,21 +277,26 @@ impl Layout {
         self.validate(&baseline.address_space)?;
         let original = Self::from_program(baseline);
         let exclusions = changed_ranges(&original, self, &baseline.address_space);
+
         let mut result = baseline.clone();
         result.regions.clear();
         result.memory.clear();
         result.overlays.clear();
         result.analysis_exclusions = exclusions.clone();
+
         let mut overlays: BTreeMap<String, (Vec<Region>, Vec<MemoryBlock>)> = BTreeMap::new();
         let existing_spaces: BTreeMap<_, _> = baseline
             .overlays
             .iter()
             .map(|overlay| (overlay.address_space.as_str(), overlay.memory.as_slice()))
             .collect();
+
         let mut primary: Option<kirin_core::bytes::Bytes> = None;
         let mut others: BTreeMap<String, kirin_core::bytes::Bytes> = BTreeMap::new();
+
         let mut sorted = self.blocks.clone();
         sorted.sort_by(|a, b| (&a.space, a.start).cmp(&(&b.space, b.start)));
+
         for block in sorted {
             let region = Region {
                 name: block.name.clone(),
@@ -299,6 +306,7 @@ impl Layout {
                 writable: block.writable,
                 executable: block.executable,
             };
+
             let existing = if block.space == baseline.address_space {
                 &baseline.memory
             } else {
@@ -307,6 +315,7 @@ impl Layout {
                     .copied()
                     .unwrap_or(&[])
             };
+
             let memory = match block.backing {
                 Backing::Unavailable => None,
                 Backing::Zero => Some(MemoryBlock {
@@ -362,6 +371,7 @@ impl Layout {
                                 }
                             },
                         };
+
                         let end = offset
                             .checked_add(initialized)
                             .ok_or("File offset overflow")?;
@@ -377,6 +387,7 @@ impl Layout {
                                     bytes.len()
                                 )
                             })?;
+
                         Some(MemoryBlock {
                             start: block.start,
                             length: block.length,
@@ -396,6 +407,7 @@ impl Layout {
                 memory_blocks.extend(memory);
             }
         }
+
         result.overlays = overlays
             .into_iter()
             .map(|(space, (regions, memory))| MemoryOverlay {
@@ -405,6 +417,7 @@ impl Layout {
                 memory,
             })
             .collect();
+
         let retained = |start: u64, length: u64| {
             start.checked_add(length).is_some_and(|end| {
                 exclusions
@@ -421,6 +434,7 @@ impl Layout {
         result
             .functions
             .retain(|f| retained(f.start, f.end.saturating_sub(f.start)));
+
         result.listing().map_err(str::to_owned)?;
         Ok(result)
     }
@@ -500,6 +514,7 @@ fn changed_ranges(before: &Layout, after: &Layout, primary: &str) -> Vec<Range<u
             .and_then(|i| blocks[i].at(address))
     };
     let mut ranges: Vec<Range<u64>> = Vec::new();
+
     for pair in boundaries.windows(2) {
         if at(&before, pair[0]) != at(&after, pair[0]) {
             if let Some(last) = ranges.last_mut()
@@ -533,6 +548,7 @@ mod tests {
                 initialized: 0xc0,
             },
         };
+
         for at in [0x1080, 0x10c0, 0x10f0] {
             let (left, right) = block.split(at).unwrap();
             assert_eq!(left.merge(&right).unwrap(), block);

@@ -81,6 +81,7 @@ impl Choice {
         } else {
             Vec::new()
         };
+
         for file in self.options.signatures.iter() {
             if !files.contains(file) {
                 files.push(file.clone());
@@ -102,6 +103,7 @@ pub fn after_import(targets: Vec<Target>, window: &mut Window, cx: &mut App) {
     if targets.is_empty() {
         return;
     }
+
     // Defer the dialog until the view that just opened has taken focus.
     window.defer(cx, move |window, cx| prompt(targets, window, cx));
 }
@@ -265,6 +267,7 @@ pub fn apply(targets: Vec<Target>, choice: Choice, cx: &mut App) {
             }
             program.analysis = Some(options);
             program.revision += 1;
+
             // Cache the baseline under the new options, which a reopened project looks up.
             let _ = kirin_app::analysis::decode::background::checkpoint(
                 &program,
@@ -359,6 +362,7 @@ async fn project_document(
                     .flatten(),
             )
         });
+
         match state {
             None => return None,
             Some(Some(document)) => return Some(document),
@@ -473,6 +477,7 @@ pub fn prompt(targets: Vec<Target>, window: &mut Window, cx: &mut App) {
         return;
     }
     let preferences = preferences::values(cx);
+
     // A program that is already analyzed starts from its own options. Its own signature files
     // are those outside the signature folder.
     let current = match targets.as_slice() {
@@ -500,6 +505,7 @@ pub fn prompt(targets: Vec<Target>, window: &mut Window, cx: &mut App) {
             ..preferences.analysis.clone()
         },
     };
+
     // A raw image has no loader entry point, so the user says where analysis starts.
     let entry = match targets.as_slice() {
         [one] if one.program.raw_image.is_some() => {
@@ -673,6 +679,7 @@ impl Form {
         })
         .detach();
     }
+
     // Asks for the separate debug file of `kind` that the program names, and checks that the
     // chosen file matches.
     fn choose_debug_file(&mut self, kind: Separate, cx: &mut Context<Self>) {
@@ -765,6 +772,7 @@ impl Form {
             scan_folder: true,
         })
     }
+
     // Parses the typed entry point and checks it against the memory map of the raw image.
     fn entry(&self, cx: &App) -> Result<Option<u64>, String> {
         let Some(input) = &self.entry else {
@@ -785,6 +793,7 @@ impl Form {
         }
         Ok(Some(entry))
     }
+
     // Returns `true` if Apply can take these options. Debug information and the entry point
     // are read only by analyzing, so changes to them need Reanalyze.
     fn applicable(&self, cx: &App) -> bool {
@@ -795,6 +804,7 @@ impl Form {
                     && self.entry(cx).is_ok_and(|entry| entry == current.entry)
             })
     }
+
     // Applies the signature and lane options to the analyzed program.
     // Returns `true` if the dialog should close.
     fn apply(&mut self, cx: &mut Context<Self>) -> bool {
@@ -812,6 +822,7 @@ impl Form {
         apply(self.targets.clone(), choice, cx);
         true
     }
+
     // Starts the analysis. Returns `true` if the dialog should close.
     fn analyze(&mut self, _: &mut Window, cx: &mut Context<Self>) -> bool {
         let choice = match self.choice(cx) {
@@ -822,6 +833,7 @@ impl Form {
                 return false;
             }
         };
+
         // Save the choices as the starting point for the next dialog, without the program's
         // own signature files or entry point.
         let defaults = AnalysisOptions {
@@ -846,6 +858,7 @@ impl Form {
             };
             let _ = this.update(cx, |this, cx| {
                 let mut refused = Vec::new();
+
                 for path in paths {
                     if SignatureKind::of(&path).is_none() {
                         refused.push(
@@ -953,6 +966,7 @@ impl Form {
                 cx.notify();
             },
         ));
+
         match file {
             None => row(
                 title,
@@ -987,9 +1001,11 @@ impl Form {
             ),
         }
     }
+
     // Summarizes the contents of the signature folder in a single line.
     fn folder_summary(&self) -> String {
         let place = tilde(&kirin_app::preferences::signature_folder());
+
         match &self.folder_files {
             None => format!("Reading {place}…"),
             Some(files) if files.is_empty() => format!("No .sig or .fid files in {place} yet."),
@@ -1091,6 +1107,7 @@ impl Render for Form {
                     cx.notify();
                 }))
         };
+
         // Groups match the style of Preferences.
         let group = |title: &'static str| GroupBox::new().id(title).outline().title(title);
         let entry_changed = self

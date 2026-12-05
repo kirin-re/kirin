@@ -75,6 +75,7 @@ impl DecompilerPanel {
                 .disabled(self.saving || self.edit_state.is_some())
                 .dropdown_menu(move |mut menu, _, _| {
                     menu = menu.label("Recovered by the decompiler");
+
                     for suggestion in &suggestions {
                         let weak = weak.clone();
                         let users = match suggestion.users.as_slice() {

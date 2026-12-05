@@ -38,8 +38,10 @@ pub(super) fn identifier(name: &str) -> bool {
 // Returns the parts of `variable` that identify it across annotated decompiles.
 pub(crate) fn evidence(variable: &Variable) -> Variable {
     let mut variable = variable.clone();
+
     // Lines move when comments are inserted, but native uses do not.
     variable.line_numbers.clear();
+
     // A retype changes the reported type, not which variable it is.
     variable.ty = None;
     variable.addresses.sort_unstable();
@@ -94,6 +96,7 @@ impl Knowledge {
         baseline: &DecompilerOutput,
     ) -> Result<ResolvedNames, String> {
         let mut result = ResolvedNames::default();
+
         for record in self.local_names(&baseline.function)? {
             let matches = baseline
                 .variables
@@ -236,6 +239,7 @@ impl Knowledge {
         if existing.len() > 1 {
             return Err("Multiple saved names identify this variable".into());
         }
+
         // Keeps the existing record key when a printer for another output language
         // spells the selector of the same variable differently.
         let selector = existing
@@ -332,6 +336,7 @@ mod tests {
                 },
             ],
         };
+
         for invalid in ["a1", "v1", "bad\nname", "not a name"] {
             assert!(
                 empty

@@ -120,6 +120,7 @@ pub(crate) fn pointer_seeds(program: &Program) -> Vec<u64> {
                 .any(|d| d.address <= address && address < d.address + d.bytes.len() as u64)
     };
     let mut seeds = std::collections::BTreeSet::new();
+
     for item in &program.data {
         if item.kind != DataType::Scalar(Scalar::Pointer) {
             continue;
@@ -160,6 +161,7 @@ pub(crate) struct CallTargets {
 pub(crate) fn call_targets(program: &mut Program) -> CallTargets {
     use kirin_core::program::{Function, ReferenceKind};
     let mut targets = std::collections::BTreeMap::new();
+
     for instruction in &program.instructions {
         if instruction.reference_kind != ReferenceKind::Call {
             continue;
@@ -175,6 +177,7 @@ pub(crate) fn call_targets(program: &mut Program) -> CallTargets {
         changed: vec![],
     };
     let raw = program.raw_image.is_some();
+
     for (target, isa) in targets {
         // Code in a raw image may sit in its first page, such as firmware based at zero.
         // In other programs a call there targets an unresolved null.
@@ -199,6 +202,7 @@ pub(crate) fn call_targets(program: &mut Program) -> CallTargets {
             }
             continue;
         }
+
         // A target inside an instruction reads different bytes than the listing shows.
         let next = program
             .instructions
@@ -224,6 +228,7 @@ pub(crate) fn call_targets(program: &mut Program) -> CallTargets {
                 }
                 function.end
             }
+
             // The new function extends up to the next function or the code a seed owns.
             None => program
                 .functions
@@ -373,6 +378,7 @@ pub(crate) fn absorb_branch_targets(program: &mut Program) -> Vec<u64> {
         }
     }
     let arm = program.arm32();
+
     for item in &program.data {
         if item.kind == DataType::Scalar(Scalar::Pointer)
             && let Some(value) = Scalar::Pointer.read(&item.bytes, program.layout)
@@ -382,6 +388,7 @@ pub(crate) fn absorb_branch_targets(program: &mut Program) -> Vec<u64> {
     }
     let mut grown = Vec::new();
     let mut index = 1;
+
     while index < program.functions.len() {
         let (before, after) = program.functions.split_at(index);
         let (previous, function) = (&before[index - 1], &after[0]);
@@ -410,6 +417,7 @@ pub(crate) fn absorb_branch_targets(program: &mut Program) -> Vec<u64> {
             if grown.last() != Some(&previous.start) {
                 grown.push(previous.start);
             }
+
             // The grown function may reach the next one too.
             continue;
         }
@@ -449,6 +457,7 @@ fn set_mode(program: &mut Program, start: u64, isa: &str) -> bool {
     function.blocks.clear();
     function.noreturn = false;
     let decoded_end = function.end;
+
     // The extent came from decoding in the other mode, so only the next function
     // bounds it.
     let next = program
@@ -562,6 +571,7 @@ impl DecodeRequest {
         match crate::analysis::open::restore(&program.image) {
             Ok(mut opened) => {
                 opened.program = program.clone();
+
                 for note in &notes {
                     if !opened.notes.contains(note) {
                         opened.notes.push(note.clone());
@@ -604,6 +614,7 @@ mod tests {
                 }],
             )
         };
+
         // Only a start declared not to be code stops decoding.
         for range in [0x1000..0x1001, 0xff0..end + 1] {
             assert!(target(range.clone(), Classification::Undefined).is_err());
@@ -630,12 +641,14 @@ mod tests {
     fn seeds_decode_as_their_functions_code_or_as_code_of_none() {
         let mut program = kirin_core::program::sample();
         program.instructions.clear();
+
         for function in &mut program.functions {
             function.blocks.clear();
         }
         let first = program.functions[0].clone();
         let inner = first.start + 2;
         let count = program.functions.len();
+
         // A seed inside an extent is decoded by its function, which stays incomplete
         // until it has decoded the seed.
         assert_eq!(seed_job(&mut program, inner, None), Some(first.start));
@@ -643,6 +656,7 @@ mod tests {
         assert!(!function_complete(&program, &program.functions[0]));
         assert_eq!(program.functions.len(), count, "no function is made");
         assert!(!undecoded_seed(&program, inner));
+
         // An existing function start changes only its mode, and only when a mode is chosen.
         assert_eq!(seed_job(&mut program, first.start, None), None);
         assert_eq!(
@@ -650,6 +664,7 @@ mod tests {
             Some(first.start)
         );
         assert_eq!(program.functions[0].isa.as_deref(), Some("thumb"));
+
         // A seed outside every function is its own job.
         let gap = (0x1000..0x1080)
             .find(|address| program.function_at(*address).is_none())
@@ -657,6 +672,7 @@ mod tests {
         assert_eq!(seed_job(&mut program, gap, None), Some(gap));
         program.seeds.insert(gap, None);
         assert!(undecoded_seed(&program, gap));
+
         // A seed outside executable memory yields no job.
         assert_eq!(seed_job(&mut program, 0x10, None), None);
     }
@@ -692,6 +708,7 @@ mod tests {
         ]
         .into();
         program.instructions.retain(|i| i.address < 0x1010);
+
         for (instruction, (mnemonic, target)) in program
             .instructions
             .iter_mut()
@@ -717,6 +734,7 @@ mod tests {
                 (0x1060, 0x1080, Some("thumb")),
             ]
         );
+
         // Evidence of the other mode clears a function decoded in the first.
         program.functions[1].isa = None;
         program.functions[1].end = 0x1044;

@@ -144,6 +144,7 @@ pub fn build(
         .flatten();
     if let Some((range, expanded)) = array {
         let view = view.clone();
+
         // A single record is a structure or union. Several elements of any type form an array.
         let noun = program
             .data
@@ -172,6 +173,7 @@ pub fn build(
             )
             .separator();
     }
+
     // Navigation items. Each item carries its command so the menu shows its shortcut.
     let command = |id: &str| crate::keybindings::command_action(id);
     let mapped = |target: u64| program.regions.iter().any(|region| region.contains(target));
@@ -257,6 +259,7 @@ pub fn build(
     } else {
         ""
     };
+
     for (label, value) in [
         ("Copy address", Some(format!("0x{address:x}"))),
         (bytes_label, byte_text),
@@ -277,6 +280,7 @@ pub fn build(
     }
     menu = menu.separator();
     let ready = knowledge::ready(&program.image, cx);
+
     for (label, property, command) in [
         ("Rename…", Property::Name, "kirin.edit-name"),
         ("Edit comment…", Property::Comment, "kirin.edit-comment"),
@@ -327,6 +331,7 @@ pub fn build(
     let overridden = crate::forms::classification::has_override(&context, &targets, cx);
     let selected = context.selection.is_range();
     use kirin_app::knowledge::Classification;
+
     // Raw ARM images offer the starting ISA mode for analysis after the Disassemble items.
     let modes = program
         .raw_image
@@ -334,6 +339,7 @@ pub fn build(
         .is_some_and(|raw| raw.isa.is_some())
         && !selected;
     let mode_context = context.clone();
+
     // List only the items that apply here:
     // - Disassemble needs the source file.
     // - Undefine needs something defined in the targets.
@@ -417,6 +423,7 @@ pub fn build(
         cx,
         move |mut menu, _, _| {
             use kirin_core::data::{DataType, Encoding, Scalar};
+
             for (label, kind, command) in [
                 ("Byte (u8)", DataType::Scalar(Scalar::Unsigned(1)), None),
                 ("Word (u16)", DataType::Scalar(Scalar::Unsigned(2)), None),
@@ -628,6 +635,7 @@ pub fn field_items(
     };
     let ready = knowledge::ready(&context.program.image, cx);
     let mut menu = menu.separator();
+
     for (label, part) in [
         ("Rename field…", crate::forms::field::Part::Name),
         ("Field comment…", crate::forms::field::Part::Comment),

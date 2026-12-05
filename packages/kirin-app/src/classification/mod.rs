@@ -154,6 +154,7 @@ fn compose(
     let mut program = mapped.unwrap_or(baseline).clone();
     program.types = std::sync::Arc::new(knowledge.types(baseline));
     let mut notes = Vec::new();
+
     // Clear all overridden objects before decoding so the result does not depend
     // on whether an adjacent undefined range happens to sort before a code range.
     for entry in &ranges {
@@ -161,6 +162,7 @@ fn compose(
             return Err("Classification cancelled".into());
         }
         clear(&mut program, &entry.range)?;
+
         // A function cannot begin on bytes the user declared to be something else.
         if entry.classification != Classification::Code {
             program
@@ -168,8 +170,10 @@ fn compose(
                 .retain(|f| !entry.range.contains(&f.start));
         }
     }
+
     // Before decoding, so saved code inside a user's function gets its blocks.
     crate::knowledge::apply_function_edits(&mut program, &knowledge.function_edits(baseline)?);
+
     for entry in &ranges {
         if cancelled() {
             return Err("Classification cancelled".into());
@@ -193,6 +197,7 @@ fn compose(
         }
     }
     let mut defined = false;
+
     for entry in &ranges {
         if cancelled() {
             return Err("Classification cancelled".into());
@@ -225,6 +230,7 @@ fn compose(
 fn define(program: &mut Program, start: u64, bytes: &[u8], kind: DataType) {
     let layout = program.layout;
     let unit = kind.unit(layout, &program.types);
+
     // A user type that lost its size (deleted, or now opaque) defines nothing.
     if unit.is_none() && matches!(kind, DataType::Typed { .. }) {
         return;
@@ -237,6 +243,7 @@ fn define(program: &mut Program, start: u64, bytes: &[u8], kind: DataType) {
     }
     for (index, bytes) in bytes.chunks_exact(unit).enumerate() {
         let address = start + (index * unit) as u64;
+
         // Code decoded for an adjacent saved range may run into these bytes;
         // that instruction keeps them rather than producing an overlap.
         let end = address + unit as u64;
@@ -305,6 +312,7 @@ fn validate_clear(program: &Program, range: &Range<u64>) -> Result<(), String> {
     let overlaps = |start: u64, length: usize| {
         start < range.end && start.saturating_add(length as u64) > range.start
     };
+
     // Old caches may retain bytes only inside their decoded objects. Refuse to
     // discard those objects until the binary has been reopened with byte backing.
     for (start, length) in program
@@ -323,6 +331,7 @@ fn validate_clear(program: &Program, range: &Range<u64>) -> Result<(), String> {
             .checked_sub(1);
         let backed = first.is_some_and(|index| {
             let mut cursor = start;
+
             for block in &program.memory[index..] {
                 if block.start > cursor {
                     return false;
@@ -352,6 +361,7 @@ fn clear(program: &mut Program, range: &Range<u64>) -> Result<(), String> {
         .instructions
         .retain(|i| !overlaps(i.address, i.bytes.len()));
     program.data.retain(|d| !overlaps(d.address, d.bytes.len()));
+
     for function in &mut program.functions {
         if function.start < range.end && function.end > range.start {
             function.blocks.clear();
@@ -522,6 +532,7 @@ mod tests {
                 .noreturn
         );
         let mut layout = crate::memory::layout::Layout::from_program(&baseline.program);
+
         for block in &mut layout.blocks {
             block.backing = crate::memory::layout::Backing::Unavailable;
         }
@@ -541,6 +552,7 @@ mod tests {
                 .iter()
                 .any(|r| r.name == "Renamed region")
         );
+
         // Revisions alone cannot identify a baseline from another open request.
         let other = ProgramView::new((*baseline.program).clone()).unwrap();
         let reopened = request
@@ -591,6 +603,7 @@ mod tests {
         let composed = without_engine(&program, &deleted);
         assert!(!composed.functions.iter().any(|f| f.start == first.start));
         assert_eq!(composed.instructions.len(), program.instructions.len());
+
         // One undo per edit; the name went with the first.
         let back = deleted.undo(deleted.revision()).unwrap();
         assert!(without_engine(&program, &back).functions[0].noreturn);
@@ -627,6 +640,7 @@ mod tests {
         let composed = without_engine(&baseline, &undefined);
         assert!(composed.instructions.iter().all(|i| i.address >= 0x1004));
         assert!(composed.function_at(0x1000).is_none());
+
         for address in 0x1000..0x1004 {
             assert_eq!(composed.byte_at(address), baseline.byte_at(address));
         }
@@ -743,6 +757,7 @@ mod tests {
             serde_json::to_value(compose_code(&redo_code)).unwrap(),
             serde_json::to_value(decoded).unwrap()
         );
+
         for range in selected {
             for address in range {
                 assert_eq!(removed.byte_at(address), baseline.byte_at(address));
@@ -860,6 +875,7 @@ mod tests {
         let (mut program, knowledge, database) = fixture();
         let mut rodata = b"Hello, Kirin!\0\0\0".to_vec();
         rodata.extend(0x1009u64.to_le_bytes());
+
         for value in [1u32, 2, 0xffff_fffe, 4] {
             rodata.extend(value.to_le_bytes());
         }
@@ -1002,6 +1018,7 @@ mod tests {
         let listing = program.listing().unwrap();
         let row = listing.row_for_address(0x2020).unwrap();
         assert_eq!(listing.row_for_address(0x2018), Some(row));
+
         match listing.row(row).unwrap() {
             Row::Data {
                 address,
@@ -1046,6 +1063,7 @@ mod tests {
             panic!()
         };
         assert_eq!(label, "[1]");
+
         // 0x2_0000_0001 is not mapped, so it is a value rather than a reference.
         assert_eq!(target, Some(0x2_0000_0001));
         let index = crate::references::Index::new(&program);

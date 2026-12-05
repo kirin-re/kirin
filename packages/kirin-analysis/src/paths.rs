@@ -17,6 +17,7 @@ const NAME: &str = "kirin";
 /// home folder, it falls back to the temporary folder.
 pub fn cache() -> PathBuf {
     let base = dirs::cache_dir().unwrap_or_else(std::env::temp_dir);
+
     // The Windows cache folder is the local data folder, which also holds state.
     if cfg!(windows) {
         base.join(NAME).join("cache")

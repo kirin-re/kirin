@@ -38,6 +38,7 @@ impl Classification {
             _ => value.strip_prefix("data:")?.parse().ok().map(Self::Data),
         }
     }
+
     // Returns the size of a single item, or `None` if the classification has no item
     // structure or a single item takes the whole range, as for strings.
     fn unit(self, program: &Program) -> Option<u64> {
@@ -46,6 +47,7 @@ impl Classification {
             _ => None,
         }
     }
+
     // Returns the parts of `existing` that remain after `cut` replaces some of it.
     //
     // A partly replaced item is released whole instead of being reinterpreted from its
@@ -101,6 +103,7 @@ impl Knowledge {
     /// saved memory layout is invalid.
     pub fn classifications(&self, program: &Program) -> Result<Vec<ClassifiedRange>, String> {
         let mut fields: BTreeMap<u64, (Option<&str>, Option<&str>)> = BTreeMap::new();
+
         for (key, assertion) in self.project.assertions() {
             if key.location.image != program.image
                 || key.location.address_space != program.address_space
@@ -116,9 +119,11 @@ impl Knowledge {
             }
         }
         let mut ranges: Vec<ClassifiedRange> = Vec::new();
+
         // The memory layout is the same for every range. Parsing and validating it per
         // range makes large annotation sets expensive even to inspect.
         let has_layout = !fields.is_empty() && self.memory_layout(program)?.is_some();
+
         for (start, (kind, end)) in fields {
             let classification = kind
                 .and_then(Classification::parse)
@@ -203,8 +208,10 @@ impl Knowledge {
         }
         let previous = self.classifications(program)?;
         let mut next = previous.clone();
+
         for range in ranges {
             let mut updated = Vec::new();
+
             for existing in &next {
                 if existing.range.end <= range.start || existing.range.start >= range.end {
                     updated.push(existing.clone());
@@ -231,13 +238,16 @@ impl Knowledge {
             next = updated;
         }
         next.sort_by_key(|r| r.range.start);
+
         // Merges only ranges that stay within contiguous mapped memory. A named section
         // boundary is not a hole and must not invalidate a saved classification.
         let mut normalized: Vec<ClassifiedRange> = Vec::new();
+
         for current in next {
             if let Some(last) = normalized.last_mut()
                 && last.range.end == current.range.start
                 && last.classification == current.classification
+
                 // Each string is a single object, so adjacent strings stay separate.
                 && !matches!(current.classification, Classification::Data(DataType::String(_)))
                 && validate_range(program, &(last.range.start..current.range.end)).is_ok()
@@ -283,6 +293,7 @@ fn validate_range(program: &Program, range: &Range<u64>) -> Result<(), String> {
 }
 fn validate_data(program: &Program, range: &Range<u64>, kind: DataType) -> Result<(), String> {
     let length = range.end - range.start;
+
     match kind.unit(program.layout, &program.types) {
         Some(unit) if !length.is_multiple_of(unit) => Err(format!(
             "0x{length:x} bytes cannot be divided into {unit}-byte {} items",
@@ -308,6 +319,7 @@ fn validate_data(program: &Program, range: &Range<u64>, kind: DataType) -> Resul
         _ => Ok(()),
     }
 }
+
 // Returns the code unit size of a string type, or 1 for any other type.
 fn string_unit(kind: DataType) -> u64 {
     match kind {
@@ -484,6 +496,7 @@ mod tests {
         let program = kirin_core::program::sample();
         let database = database();
         let initial = Knowledge::load_at(&program, None, database.0.clone()).unwrap();
+
         for range in [0..1, 0x1000..0x1000, 0x1000..u64::MAX] {
             assert!(
                 initial

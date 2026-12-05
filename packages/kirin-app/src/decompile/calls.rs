@@ -52,6 +52,7 @@ pub(super) fn resolve(
     let mut calls = vec![];
     let bindings = super::syntax::bindings(result, &tree);
     let mut nodes = vec![tree.root_node()];
+
     while let Some(node) = nodes.pop() {
         if matches!(result.language.as_str(), "c" | "rust" | "go")
             && node.kind() == "call_expression"
@@ -83,6 +84,7 @@ pub(super) fn resolve(
         .map(|function| (function.start, function.name.as_str()))
         .collect();
     let mut targets: BTreeMap<usize, BTreeSet<u64>> = BTreeMap::new();
+
     for mapping in &result.mappings {
         for address in &mapping.addresses {
             if let Some(target) = instructions.get(address) {
@@ -174,6 +176,7 @@ mod tests {
     #[test]
     fn rust_and_go_calls_require_native_evidence_and_unshadowed_bindings() {
         let program = kirin_core::program::sample();
+
         for (language, code, shadowed) in [
             (
                 "rust",
@@ -210,6 +213,7 @@ mod tests {
     fn qualified_calls_do_not_follow_local_receivers() {
         let mut program = kirin_core::program::sample();
         program.functions[1].name = "pkg::helper".into();
+
         for (language, code, shadowed) in [
             (
                 "rust",
@@ -279,6 +283,7 @@ mod tests {
                     "read_line.part._kuna_ident_30"
                 }
             );
+
             // Different native names can print identically. Never choose one by spelling.
             let mut competing = program
                 .instructions

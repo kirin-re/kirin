@@ -175,6 +175,7 @@ pub fn open(path: &Path, cancel: &Cancellation) -> Result<Source> {
         });
     }
     let mut hash = Sha256::new();
+
     for chunk in bytes.chunks(HASH_CHUNK) {
         if cancel.is_cancelled() {
             return Err(Error::Cancelled);
@@ -233,6 +234,7 @@ pub fn verified(path: &Path, expected: &str, cancel: &Cancellation) -> Result<So
 /// Returns the stamp under which `path` was verified to have the hash `expected`.
 pub(crate) fn verified_stamp(path: &Path, expected: &str, cancel: &Cancellation) -> Result<Stamp> {
     let stamp = Stamp::read(path)?;
+
     match recall(path, stamp) {
         Some(identity) if identity == expected => Ok(stamp),
         Some(_) => Err(changed()),

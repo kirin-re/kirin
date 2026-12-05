@@ -71,6 +71,7 @@ pub fn search_with_knowledge(
     let mut result = Results::default();
     let query = query.trim();
     let lower = query.to_lowercase();
+
     // Candidates sort by tier, then label length, kind and address.
     let mut candidates: Vec<((u8, usize, u8, u64), Match)> = Vec::new();
     let mut add = |rank: u8, label: String, description: String, kind: MatchKind, address: u64| {
@@ -116,6 +117,7 @@ pub fn search_with_knowledge(
         }
     }
     let mut named = std::collections::HashSet::new();
+
     for function in &program.functions {
         let shown =
             crate::symbols::name(program, knowledge, function.start).unwrap_or(&function.name);
@@ -232,6 +234,7 @@ mod tests {
                 .is_some()
         );
         assert!(search(&program, "", 1).truncated);
+
         // Exact names outrank substring matches, regardless of program order.
         let ranked = search(&program, "helper", 20);
         assert_eq!(ranked.matches[0].label, "helper");

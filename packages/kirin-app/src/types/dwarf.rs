@@ -160,6 +160,7 @@ type Sections<'a> = HashMap<&'static str, (Cow<'a, [u8]>, Relocations)>;
 
 fn sections<'a>(file: &object::File<'a>) -> Result<Sections<'a>, String> {
     let mut sections = HashMap::new();
+
     for id in [
         gimli::SectionId::DebugAbbrev,
         gimli::SectionId::DebugInfo,
@@ -240,22 +241,27 @@ pub fn declarations_with(object: &[u8], sup: Option<&[u8]>) -> Result<Declaratio
     }
     let mut dies = Dies::default();
     let mut units = dwarf.units();
+
     while let Some(header) = units.next().map_err(|e| e.to_string())? {
         let unit = dwarf.unit(header).map_err(|e| e.to_string())?;
         dies.read_unit(&dwarf, &unit)
             .map_err(|e| format!("Invalid debug info: {e}"))?;
     }
+
     // Reads the supplementary units that the program imports, and their own imports.
     if let Some(sup) = &sup_dwarf {
         dies.sup = true;
+
         // Imports name an entry inside a unit, so units are found by the range they span.
         let mut headers = Vec::new();
         let mut units = sup.units();
+
         while let Some(header) = units.next().map_err(|e| e.to_string())? {
             let start = header.offset().0;
             headers.push((start, start + header.length_including_self(), header));
         }
         let mut read = HashSet::new();
+
         while let Some(offset) = dies.imported.pop() {
             let Some((start, _, header)) = headers
                 .iter()
@@ -280,6 +286,7 @@ pub fn declarations_with(object: &[u8], sup: Option<&[u8]>) -> Result<Declaratio
     declarations.relocatable = file.kind() == object::ObjectKind::Relocatable;
     declarations.cfa = {
         use object::Architecture as A;
+
         match file.architecture() {
             A::X86_64 | A::X86_64_X32 => Some(8),
             A::I386 => Some(4),
@@ -407,6 +414,7 @@ impl Dies {
         if tag != Tag::Other {
             for attribute in entry.attrs() {
                 let value = attribute.value();
+
                 match attribute.name() {
                     gimli::DW_AT_name => {
                         die.name = dwarf
@@ -462,6 +470,7 @@ impl Dies {
             die.count = upper.and_then(|upper| u64::try_from(upper - lower + 1).ok());
         }
         let mut children = node.children();
+
         while let Some(child) = children.next()? {
             if let Some(child) = self.read_node(dwarf, unit, child)? {
                 die.children.push(child);
@@ -490,6 +499,7 @@ fn fixed_address(
         gimli::Operation::AddressIndex { index } => dwarf.address(unit, index).ok()?,
         _ => return None,
     };
+
     // A global merged by clang global merging is an offset into the merged block.
     match operations.next().ok()? {
         None => Some(address),
@@ -605,6 +615,7 @@ impl<'a> Writer<'a> {
         let mut typedefs: Vec<(&usize, &Die)> =
             dies.iter().filter(|(_, d)| d.tag == Tag::Typedef).collect();
         typedefs.sort_unstable_by_key(|(offset, _)| **offset);
+
         for (_, typedef) in typedefs {
             if let (Some(target), Some(name)) = (typedef.ty, &typedef.name)
                 && dies.get(&target).is_some_and(|t| t.name.is_none())
@@ -628,6 +639,7 @@ impl<'a> Writer<'a> {
         // Candidates are visited by offset, so the first unit wins.
         let mut offsets: Vec<usize> = self.dies.keys().copied().collect();
         offsets.sort_unstable();
+
         for offset in &offsets {
             let die = &self.dies[offset];
             let Some(name) = self.writable_name(*offset) else {
@@ -648,6 +660,7 @@ impl<'a> Writer<'a> {
                 }
             }
         }
+
         // Names reserved to the implementation, such as `__uint8_t` or `_IO_FILE`, are
         // written only when a type uses them.
         let mut chosen: Vec<usize> = self
@@ -657,6 +670,7 @@ impl<'a> Writer<'a> {
             .map(|(_, offset)| *offset)
             .collect();
         chosen.sort_unstable();
+
         for offset in chosen {
             self.emit(offset);
         }
@@ -678,6 +692,7 @@ impl<'a> Writer<'a> {
         let mut functions = Vec::new();
         let mut globals = Vec::new();
         let mut placed = HashSet::new();
+
         for offset in offsets {
             let die = &self.dies[offset];
             let Some(address) = die.address else {
@@ -712,6 +727,7 @@ impl<'a> Writer<'a> {
                 });
                 continue;
             }
+
             // Takes the parameters from the most complete entry. An abstract instance
             // lists them all, but an optimized copy may not.
             let source = chain
@@ -729,8 +745,10 @@ impl<'a> Writer<'a> {
             let mut params = Vec::new();
             let mut variadic = false;
             let mut known = HashSet::new();
+
             for child in &self.dies[&source].children {
                 let param = &self.dies[child];
+
                 match param.tag {
                     Tag::Variadic => variadic = true,
                     Tag::Parameter => {
@@ -746,6 +764,7 @@ impl<'a> Writer<'a> {
                     _ => {}
                 }
             }
+
             // Without a prototype or parameters, the arguments are unknown.
             if !prototyped && params.is_empty() {
                 continue;
@@ -787,6 +806,7 @@ impl<'a> Writer<'a> {
                 .filter(|(name, _, _)| kirin_core::types::identifier(name))
                 .collect();
             let mut locals = Vec::new();
+
             for (local, frame, ty) in found {
                 self.require(ty, 0);
                 let declaration = self.declare(Some(ty), &local, 1);
@@ -805,6 +825,7 @@ impl<'a> Writer<'a> {
     // Returns `offset` and the entries it completes or copies, nearest first.
     fn origins(&self, offset: usize) -> Vec<usize> {
         let mut chain = vec![offset];
+
         while chain.len() < 8 {
             match self.dies[chain.last().unwrap()].origin {
                 Some(next) if self.dies.contains_key(&next) && !chain.contains(&next) => {
@@ -824,6 +845,7 @@ impl<'a> Writer<'a> {
         let Some(die) = self.dies.get(&ty) else {
             return;
         };
+
         match die.tag {
             Tag::Pointer | Tag::Array | Tag::Qualifier => {
                 if let Some(next) = die.ty {
@@ -833,6 +855,7 @@ impl<'a> Writer<'a> {
             Tag::Function => {
                 let mut uses: Vec<usize> = die.ty.into_iter().collect();
                 uses.extend(die.children.iter().filter_map(|c| self.dies[c].ty));
+
                 for used in uses {
                     self.require(used, depth + 1);
                 }
@@ -864,6 +887,7 @@ impl<'a> Writer<'a> {
             }
             Tag::Typedef => {
                 let name = die.name.clone()?;
+
                 // For `typedef struct node node;` and `typedef struct { } T;` the record
                 // holds the name, because Kirin has a single type namespace.
                 if let Some(target) = die.ty.and_then(|t| self.dies.get(&t))
@@ -878,6 +902,7 @@ impl<'a> Writer<'a> {
         };
         kirin_core::types::identifier(&name).then_some(name)
     }
+
     // Returns the name of a record: its own name, or the typedef that names an unnamed
     // record (`typedef struct { } T;`).
     fn record_name(&self, offset: usize) -> Option<String> {
@@ -888,6 +913,7 @@ impl<'a> Writer<'a> {
         let name = self.named_by.get(&offset)?;
         kirin_core::types::identifier(name).then(|| name.clone())
     }
+
     // Returns true if two definitions share a layout, as when several units include the
     // same header. Such definitions are not counted as duplicates.
     fn same(&self, a: usize, b: usize) -> bool {
@@ -906,8 +932,10 @@ impl<'a> Writer<'a> {
             return;
         }
         let die = &self.dies[&offset];
+
         // Types used by name are written first.
         let mut uses = Vec::new();
+
         match die.tag {
             Tag::Typedef => uses.extend(die.ty),
             Tag::Struct | Tag::Union => {
@@ -919,6 +947,7 @@ impl<'a> Writer<'a> {
             self.prepare(used, 0);
         }
         let mut text = String::new();
+
         match die.tag {
             Tag::Struct | Tag::Union => {
                 let name = self.record_name(offset).unwrap_or_default();
@@ -941,6 +970,7 @@ impl<'a> Writer<'a> {
         self.text.push_str(&text);
         self.count += 1;
     }
+
     // Writes the named types that `ty` reaches, so its spelling can use them.
     fn prepare(&mut self, ty: usize, depth: usize) {
         if depth > DEPTH {
@@ -949,6 +979,7 @@ impl<'a> Writer<'a> {
         let Some(die) = self.dies.get(&ty) else {
             return;
         };
+
         match die.tag {
             // Behind a pointer, a record is named by its tag and an unwritten typedef by
             // the type it stands for, so nothing needs to be written first.
@@ -961,6 +992,7 @@ impl<'a> Writer<'a> {
             Tag::Function => {
                 let mut uses: Vec<usize> = die.ty.into_iter().collect();
                 uses.extend(die.children.iter().filter_map(|c| self.dies[c].ty));
+
                 for used in uses {
                     self.prepare(used, depth + 1);
                 }
@@ -1012,11 +1044,13 @@ impl<'a> Writer<'a> {
         }
         text.push('\n');
         let mut unnamed = 0;
+
         for child in &die.children {
             let member = &self.dies[child];
             if !matches!(member.tag, Tag::Member | Tag::Inheritance) {
                 continue;
             }
+
             // A member without a type in the debug info leaves its bytes undefined.
             if member.ty.is_none_or(|t| !self.dies.contains_key(&t)) {
                 continue;
@@ -1097,6 +1131,7 @@ impl<'a> Writer<'a> {
         } else {
             format!("enum {name} : {underlying} {{")
         };
+
         for (i, (member, value)) in values.iter().enumerate() {
             let separator = if i == 0 { " " } else { ", " };
             let _ = write!(text, "{separator}{member} = {value}");
@@ -1110,6 +1145,7 @@ impl<'a> Writer<'a> {
             return None;
         }
         let die = self.dies.get(&ty)?;
+
         match die.tag {
             Tag::Pointer => Some(die.size.unwrap_or(self.pointer)),
             Tag::MemberPointer => Some(die.size.unwrap_or_else(|| self.member_pointer(die))),
@@ -1154,6 +1190,7 @@ impl<'a> Writer<'a> {
             },
             Tag::Pointer => {
                 let target = die.ty.and_then(|t| self.dies.get(&t));
+
                 // A pointer to a type that cannot be written is `void *`.
                 if target.is_some_and(|t| !self.spellable(t, die.ty.unwrap(), depth + 1)) {
                     return join("void", &format!("*{inner}"));
@@ -1214,6 +1251,7 @@ impl<'a> Writer<'a> {
                     Tag::Union => "union",
                     _ => "enum",
                 };
+
                 match self.record_name(ty) {
                     // A record tag may appear before its definition, but an enumeration is
                     // named only when it is written.
@@ -1238,6 +1276,7 @@ impl<'a> Writer<'a> {
                 {
                     join(name, inner)
                 }
+
                 // The record a typedef names holds that name.
                 _ if die
                     .ty
@@ -1251,6 +1290,7 @@ impl<'a> Writer<'a> {
             _ => join("void", inner),
         }
     }
+
     // Returns true if a pointer target can be spelled. Named records always can, as a
     // tag, but unnamed C++ entities cannot.
     fn spellable(&self, die: &Die, ty: usize, depth: usize) -> bool {
@@ -1285,6 +1325,7 @@ impl<'a> Writer<'a> {
             _ => true,
         }
     }
+
     // Returns the Itanium ABI size of a member pointer. A data member pointer is an
     // offset, and a member function pointer is a function pointer and an adjustment.
     fn member_pointer(&self, die: &Die) -> u64 {
@@ -1298,6 +1339,7 @@ impl<'a> Writer<'a> {
             self.pointer
         }
     }
+
     // Spells a type that cannot be written in C as a byte array of its size.
     fn bytes(&self, ty: usize, inner: &str) -> String {
         match self.size_of(ty, 0) {

@@ -138,6 +138,7 @@ pub fn open(cx: &mut App) {
             })
         },
     );
+
     match result {
         Ok((window, _)) => cx.global_mut::<Shared>().window = Some(window),
         Err(error) => log::warn!(target: "kirin::ui", "Could not open preferences: {error}"),
@@ -177,6 +178,7 @@ impl PreferencesWindow {
 impl Render for PreferencesWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut group = SettingGroup::new().title("Linear listing");
+
         for (index, title, description) in [
             (0, "Show bytes", "Instruction and data byte previews."),
             (1, "Show comments", "Comment previews in the listing."),
@@ -193,6 +195,7 @@ impl Render for PreferencesWindow {
                     SettingField::switch(
                         move |cx| {
                             let values = values(cx);
+
                             match index {
                                 0 => values.linear_bytes,
                                 1 => values.linear_comments,
@@ -380,6 +383,7 @@ impl Render for PreferencesWindow {
 fn fonts_group(cx: &App) -> SettingGroup {
     let preferences = values(cx);
     let mut group = SettingGroup::new().title("Fonts");
+
     for (monospace, title, description, current) in [
         (
             false,
@@ -660,6 +664,7 @@ fn analysis_memory_group(cx: &App) -> SettingGroup {
 fn engines_group(cx: &App) -> SettingGroup {
     use kirin_app::preferences::BackgroundEngines;
     let ceiling = kirin_app::preferences::engine_ceiling();
+
     // A custom count starts at half the automatic ceiling.
     let start = (ceiling / 2).max(1);
     let mut group = SettingGroup::new().title("Engine processes").item(

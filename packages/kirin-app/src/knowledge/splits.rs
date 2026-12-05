@@ -148,6 +148,7 @@ impl Knowledge {
             if let [index] = same[..] {
                 return Some(index);
             }
+
             // Picks the other part of the split variable: same kind and size, without
             // `at`, sharing the most instructions with it. The merge pass may join that
             // part to the values of a neighbour, so it need not be a subset of the
@@ -164,6 +165,7 @@ impl Knowledge {
             };
             let best = (0..after.variables.len()).map(shared).max().unwrap_or(0);
             let mut parts = (0..after.variables.len()).filter(|&i| best > 0 && shared(i) == best);
+
             match (parts.next(), parts.next()) {
                 (Some(index), None) => Some(index),
                 _ => None,
@@ -171,6 +173,7 @@ impl Knowledge {
         };
         let mut current = Vec::new();
         let mut moved = Vec::new();
+
         for (key, assertion) in self.project.assertions() {
             if key.location != before.function {
                 continue;
@@ -215,9 +218,11 @@ impl Knowledge {
             };
             moved.push((key.clone(), new_key, new));
         }
+
         // If two records of the same kind land on the same key, both stay where they were.
         let mut desired: std::collections::BTreeMap<AssertionKey, Assertion> = Default::default();
         let mut clashes = std::collections::BTreeSet::new();
+
         for (_, new_key, assertion) in &moved {
             if desired.insert(new_key.clone(), assertion.clone()).is_some() {
                 clashes.insert(new_key.clone());
@@ -225,6 +230,7 @@ impl Knowledge {
         }
         if !clashes.is_empty() {
             desired.clear();
+
             for (old_key, new_key, assertion) in &moved {
                 if clashes.contains(new_key) {
                     let kept = self.project.assertion(old_key).cloned().expect("listed");

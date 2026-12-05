@@ -110,6 +110,7 @@ pub fn local_comment_fields(
 ) -> Result<Vec<LocalCommentField>, &'static str> {
     let fields = local_fields(result)?;
     let mut output = Vec::new();
+
     for field in &fields {
         let Some(declaration) = &field.declaration else {
             continue;
@@ -126,6 +127,7 @@ pub fn local_comment_fields(
             .find('\n')
             .map_or(result.code.len(), |end| declaration.end + end);
         let mut tail = result.code[declaration.end..position].trim();
+
         while let Some(comment) = tail.strip_prefix("/*") {
             let Some(end) = comment.find("*/") else { break };
             tail = comment[end + 2..].trim();
@@ -252,6 +254,7 @@ pub fn new_comment_address(result: &DecompilerOutput, selection: Range<usize>) -
     if !leading || line_number == 1 {
         return None;
     }
+
     // Only skip whitespace and opening block headers, not arbitrary generated
     // statements, comments, literal continuations, or a closing scope boundary.
     for (offset, text) in result.code[line.start..].lines().enumerate() {
@@ -388,6 +391,7 @@ pub(super) fn local_fields_with_names<'a>(
         .child_by_field_name("body")
         .ok_or("Function body unavailable")?;
     let mut declarations: BTreeMap<String, Vec<Declaration>> = BTreeMap::new();
+
     for (index, name) in super::syntax::parameters(result, function)?
         .into_iter()
         .enumerate()
@@ -416,11 +420,13 @@ pub(super) fn local_fields_with_names<'a>(
     }
     let mut nodes = vec![];
     let mut pending = vec![body];
+
     while let Some(node) = pending.pop() {
         nodes.push(node);
         let declarators = super::syntax::locals(result, node);
         if !declarators.is_empty() {
             let single = declarators.len() == 1;
+
             for name in declarators {
                 let spelling = &result.code[name.byte_range()];
                 let variable = unique(
@@ -445,6 +451,7 @@ pub(super) fn local_fields_with_names<'a>(
         let mut cursor = node.walk();
         pending.extend(node.named_children(&mut cursor));
     }
+
     // The wire inventory does not distinguish same-spelling lexical locals.
     // Keep those declarations protected instead of choosing one by spelling.
     let bindings: BTreeMap<_, _> = declarations
@@ -510,10 +517,12 @@ pub(super) fn local_fields_with_names<'a>(
         {
             continue;
         }
+
         // Named parameters inside a function-pointer prototype are declarations
         // in a separate scope, not uses of this function's variables.
         let mut parent = node.parent();
         let mut prototype_parameter = false;
+
         while let Some(ancestor) = parent {
             if ancestor.kind() == "parameter_declaration" {
                 prototype_parameter = true;
@@ -559,6 +568,7 @@ mod tests {
         assert_eq!(new_comment_address(&result, line.end - 1..line.end), None);
         assert_eq!(new_comment_address(&result, 0..0), None);
         assert_eq!(new_comment_address(&result, usize::MAX..usize::MAX), None);
+
         for inserted in [" ", "\n", "\n  ", "/", "// note"] {
             let mut proposed = result.code.clone();
             proposed.insert_str(line.end, inserted);
@@ -585,6 +595,7 @@ mod tests {
             line: 5,
             addresses: vec![0x1008, 0x1001],
         }];
+
         for line_number in [2, 3, 4, 5] {
             let line = result.line_range(line_number).unwrap();
             let position = line.start;
@@ -592,6 +603,7 @@ mod tests {
                 new_comment_address(&result, position..position),
                 Some(0x1001)
             );
+
             for inserted in [" ", "\n", "/", "// block note"] {
                 let mut proposed = result.code.clone();
                 proposed.insert_str(position, inserted);
@@ -606,12 +618,14 @@ mod tests {
             comment_field(&result, blank.start),
             Some(blank.end..blank.end)
         );
+
         for line_number in [6, 7, 8] {
             let position = result.line_range(line_number).unwrap().start;
             assert_eq!(new_comment_address(&result, position..position), None);
         }
         let inside_code = result.code.find("return").unwrap() + 2;
         assert_eq!(new_comment_address(&result, inside_code..inside_code), None);
+
         // A later mapping is not evidence for an intervening unmapped statement.
         result.code = result.code.replace("if (a0) {", "unmapped();");
         assert_eq!(new_comment_address(&result, blank.start..blank.start), None);
@@ -632,6 +646,7 @@ mod tests {
         }];
         let blank = result.line_range(2).unwrap();
         assert_eq!(comment_field(&result, blank.start), Some(start..start + 8));
+
         // Generated comments do not provide a semantic anchor.
         result.comments.clear();
         assert_eq!(new_comment_address(&result, blank.start..blank.start), None);
@@ -752,6 +767,7 @@ mod tests {
             assert_eq!(fields[0].selector, "v1");
             assert_eq!(result.code.as_bytes()[fields[0].position], b'\n');
             assert!(result.code[..fields[0].position].ends_with(suffix));
+
             for inserted in [" ", "\n", "//"] {
                 let mut proposed = result.code.clone();
                 proposed.insert_str(fields[0].position, inserted);

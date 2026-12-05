@@ -162,12 +162,14 @@ impl Graph {
         } else {
             8
         };
+
         let indices: BTreeMap<_, _> = function
             .blocks
             .iter()
             .enumerate()
             .map(|(i, b)| (b.start, i))
             .collect();
+
         let mut nodes: Vec<_> = function
             .blocks
             .iter()
@@ -178,6 +180,7 @@ impl Graph {
                 let end = program
                     .instructions
                     .partition_point(|i| i.address < block.end);
+
                 let function_comment = (block.start == function.start)
                     .then(|| {
                         knowledge
@@ -190,12 +193,14 @@ impl Graph {
                             .map(|text| format!("; {}", crate::knowledge::annotation_preview(text)))
                     })
                     .flatten();
+
                 let mut height = BLOCK_HEADER_HEIGHT
                     + if function_comment.is_some() {
                         INSTRUCTION_HEIGHT
                     } else {
                         0.
                     };
+
                 let lines: Vec<_> = (begin..end)
                     .map(|index| {
                         let instruction = &program.instructions[index];
@@ -251,6 +256,7 @@ impl Graph {
                         }
                     })
                     .collect();
+
                 let name = crate::symbols::name(program, knowledge, block.start);
                 let width = lines
                     .iter()
@@ -271,6 +277,7 @@ impl Graph {
                     .unwrap_or(30) as f32
                     * 8.5
                     + 24.;
+
                 let title = name.map_or_else(
                     || format!("Block 0x{:x}", block.start),
                     |name| format!("{name} · 0x{:x}", block.start),
@@ -286,6 +293,7 @@ impl Graph {
                 }
             })
             .collect();
+
         let (edges, size) = place(function, &indices, &mut nodes);
         let node_index = spatial::Index::new(
             nodes
@@ -302,6 +310,7 @@ impl Graph {
                 })
                 .collect(),
         );
+
         let edge_index = spatial::Index::new(
             edges
                 .iter()
@@ -310,6 +319,7 @@ impl Graph {
                     let first = *edge.points.first()?;
                     let mut low = first;
                     let mut high = first;
+
                     for point in &edge.points {
                         for axis in 0..2 {
                             low[axis] = low[axis].min(point[axis]);
@@ -320,8 +330,10 @@ impl Graph {
                 })
                 .collect(),
         );
+
         let overview = overview::build(&nodes, size);
         let addresses = addresses::Addresses::new(nodes.iter().map(|node| (node.start, node.end)));
+
         Self {
             nodes,
             edges,
@@ -408,8 +420,10 @@ impl Graph {
         };
         let origin = [node.origin[0], node.origin[1] + line.offset];
         let size = [node.size[0], INSTRUCTION_HEIGHT];
+
         for axis in 0..2 {
             let half = (viewport[axis] / 2. - 16.).max(1.) / scale;
+
             // If a row exceeds the viewport, prioritize its address and beginning.
             let end = origin[axis] + size[axis].min(half * 2.);
             center[axis] = center[axis].clamp(end - half, origin[axis] + half);
@@ -429,11 +443,14 @@ fn place(
     nodes: &mut [Node],
 ) -> (Vec<Edge>, [f32; 2]) {
     let mut graph = triskel::Graph::with_capacity(nodes.len(), nodes.len() * 2);
+
     for node in nodes.iter() {
         graph.add_node(f64::from(node.size[0]), f64::from(node.size[1]));
     }
+
     // Edges by triskel's identity, in insertion order.
     let mut routed = Vec::new();
+
     for (index, block) in function.blocks.iter().enumerate() {
         for edge in &block.edges {
             if let Some(&target) = indices.get(&edge.destination)
@@ -463,6 +480,7 @@ fn place(
             return stacked(function, indices, nodes);
         }
     };
+
     for (node, placed) in nodes.iter_mut().zip(&layout.nodes) {
         node.origin = [placed.origin.x as f32, placed.origin.y as f32];
     }
@@ -494,12 +512,14 @@ fn stacked(
 ) -> (Vec<Edge>, [f32; 2]) {
     let mut y = MARGIN;
     let mut width = 0f32;
+
     for node in nodes.iter_mut() {
         node.origin = [MARGIN, y];
         y += node.size[1] + LAYER_GAP as f32;
         width = width.max(node.size[0]);
     }
     let mut edges = Vec::new();
+
     for (index, block) in function.blocks.iter().enumerate() {
         for edge in &block.edges {
             let Some(&target) = indices.get(&edge.destination) else {
@@ -560,6 +580,7 @@ mod tests {
         assert!(indices(-100., 36.).is_empty());
         assert!(indices(132., 200.).is_empty());
         assert!(indices(100., 100.).is_empty());
+
         // The label row above line 1 belongs to it.
         let hits = [-1., 0., 35., 36., 60., 83., 84., 131., 140., 156.].map(|y| node.hit(y));
         assert_eq!(
@@ -588,6 +609,7 @@ mod tests {
     fn hits_find_the_block_and_row_under_a_point() {
         let program = kirin_core::program::sample();
         let graph = Graph::layout(&program, &program.functions[0]);
+
         for (index, node) in graph.nodes.iter().enumerate() {
             let x = node.origin[0] + 1.;
             assert_eq!(
@@ -626,6 +648,7 @@ mod tests {
                 .collect(),
             function_comment: None,
         };
+
         for index in [0, 50_000, 99_900] {
             let top = node.lines[index].offset;
             let rows = node.visible_lines(top, top + 600.);
@@ -761,8 +784,10 @@ mod tests {
                 .iter()
                 .any(|e| e.label == "loop" && e.points.len() == 6)
         );
+
         for (i, a) in graph.nodes.iter().enumerate() {
             assert!(graph.node_at(a.start).is_some());
+
             for b in graph.nodes.iter().skip(i + 1) {
                 assert!(
                     a.origin[0] + a.size[0] <= b.origin[0]

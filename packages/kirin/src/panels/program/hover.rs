@@ -100,6 +100,7 @@ impl ProgramPanel {
             hover._hide = None;
             return;
         }
+
         // While the pointer is inside the card, items beneath the card do not replace it.
         if self
             .hover_preview

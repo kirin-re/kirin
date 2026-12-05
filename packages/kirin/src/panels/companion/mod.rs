@@ -51,6 +51,7 @@ fn symbol_icon(
     use gpui_kit::assets::IconName as I;
     use kirin_app::inventory::Symbol;
     let theme = cx.theme();
+
     match symbol {
         Symbol::Function => (I::SquareFunction, theme.blue),
         // A function named by a signature file is still a function, so it keeps the same blue.
@@ -190,6 +191,7 @@ fn subgroup_row(
                 .on_click(move |_, _, cx| {
                     let _ = view.update(cx, |panel, cx| {
                         panel.toggle_group(category);
+
                         // The real header is scrolled away when the pinned copy is clicked,
                         // so scroll it back to the top where the user saw it.
                         if sticky {
@@ -419,6 +421,7 @@ impl CompanionPanel {
         } else {
             f32::from(window.viewport_size().height) - 120.
         };
+
         // Symbols is a single list of subgroup headers, each followed by its entries unless it
         // is collapsed. Its rows share one height. While a subgroup opens or closes, it shows
         // at most a screenful of its first rows with the last row partly hidden, and every
@@ -426,6 +429,7 @@ impl CompanionPanel {
         let reach = (available / ROW_HEIGHT).ceil().max(0.) as usize + 1;
         let mut symbol_items = Items::new(self.grouped.clone());
         let mut shift = 0.;
+
         for &(category, title) in &SYMBOLS {
             let entries = self.group_entries(category);
             let (closed, openness) = self.group_state(category);
@@ -452,6 +456,7 @@ impl CompanionPanel {
             shift += hidden;
         }
         let symbol_hidden = shift;
+
         // Records the shift for the position one past the end of the list.
         symbol_items.finish(shift);
         let symbol_count = symbol_items.len();
@@ -543,6 +548,7 @@ impl CompanionPanel {
     /// Scrolls the Symbols list so the header of `category` is at its top.
     fn reveal_subgroup(&mut self, category: Category) {
         let mut position = 0;
+
         for &(child, _) in &SYMBOLS {
             if child == category {
                 break;
@@ -592,6 +598,7 @@ impl CompanionPanel {
         cx: &mut Context<Self>,
     ) -> Div {
         let count = items.len();
+
         // The Symbols list mixes subgroup headers with entries, and collapsed subgroups hide
         // their entries. An import stub or an export also appears as a function or data, so
         // the Symbols total counts each address once.
@@ -611,6 +618,7 @@ impl CompanionPanel {
         if count == 0 || place.list <= 0. {
             return section;
         }
+
         // The gutter is decided from the layout rather than measured, so it cannot flip while
         // the group animates.
         let gutter = place.list + 0.5 < node.demand;
@@ -820,6 +828,7 @@ impl CompanionPanel {
             .flex_shrink_0()
             .flex()
             .flex_col()
+
             // The subgroups of Symbols are indented as a block.
             .when(category == Category::Symbols, |list| list.pl(px(SUBGROUP_INDENT)))
             .child(div().id(("inventory-scroll", section_index)).relative().flex_1().min_h_0().when(gutter, |list| list.pr_3()).overflow_hidden().child(
@@ -839,6 +848,7 @@ impl CompanionPanel {
                             .filter(|(kind, editing, ..)| *kind == row.category && *editing == address)
                         {
                             let weak = weak.clone();
+
                             // Mirrors the box of the row button (small ghost: 24px, px_2, inner
                             // pl_1, `sidebar_row`) so only the caret shows that a row is editing.
                             return div()
@@ -872,6 +882,7 @@ impl CompanionPanel {
                                             .p_0()
                                             .text_xs()
                                             .line_height(rems(1.))
+
                                             // The text element of the input paints glyphs
                                             // 1px below the row label at the same box and
                                             // line height, as measured in screenshots.
@@ -899,6 +910,7 @@ impl CompanionPanel {
                                     Some((kind, size)) if row.category == Category::Types => {
                                         (Some(SharedString::from(kind.to_owned())), size.to_owned())
                                     }
+
                                     // Imports name their library instead of an address.
                                     _ if row.aside.is_some() => (None, row.aside.clone().unwrap_or_default()),
                                     _ => (None, format!("{address:x}")),
@@ -958,6 +970,7 @@ impl CompanionPanel {
                         if shift(position) <= 0. {
                             return render(position, cx);
                         }
+
                         // The row is drawn above its slot, over the partly shown row
                         // before it.
                         let background = cx.theme().background;
@@ -1072,6 +1085,7 @@ impl CompanionPanel {
                 cx,
             ));
         }
+
         // Linkage covers an import stub or slot, or an export. It is looked up at the start of
         // the enclosing function first, then at the address itself.
         let link = program
@@ -1110,6 +1124,7 @@ impl CompanionPanel {
                 cx,
             ));
         }
+
         // Names the signature file that identified the function, if any.
         if let Some(matched) = program
             .function_at(address)
@@ -1524,6 +1539,7 @@ impl Render for CompanionPanel {
             &hub.contexts,
             crate::workspace::workspaces::id(window),
         );
+
         // The references table scrolls itself, while the details view scrolls as a page.
         let table_tab = self.role == Companion::Context && self.references_tab;
         let mut content = div()
@@ -1615,6 +1631,7 @@ impl Render for CompanionPanel {
                     );
                     let grouped = Arc::new(Grouped::new(&rows));
                     let rows = Arc::new(rows);
+
                     // Results that turn out stale, and panels that close, must also release
                     // large inventories on the retirement worker.
                     crate::retire::retire([rows.clone() as _, grouped.clone() as _]);
@@ -1628,6 +1645,7 @@ impl Render for CompanionPanel {
                             cx.notify();
                             return;
                         }
+
                         // The replaced rows may number hundreds of thousands, so they are
                         // freed off the GUI thread.
                         let replaced: [Arc<dyn std::any::Any + Send + Sync>; 2] = [
@@ -1648,6 +1666,7 @@ impl Render for CompanionPanel {
                 })
                 .detach();
             }
+
             // Insets the filter 2px from the panel edges. The rows below keep their own inset.
             content =
                 content.child(div().px(px(2.)).child(
@@ -1829,6 +1848,7 @@ struct Grouped {
 impl Grouped {
     fn new(rows: &[kirin_app::inventory::Row]) -> Self {
         let mut entries = std::collections::BTreeMap::<Category, Vec<usize>>::new();
+
         for (index, row) in rows.iter().enumerate() {
             if row.address.is_some() {
                 entries.entry(row.category).or_default().push(index);

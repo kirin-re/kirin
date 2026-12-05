@@ -29,6 +29,7 @@ impl Reference {
     /// A reference of unknown kind from an instruction is labeled with its mnemonic.
     pub fn label(&self, program: &Program) -> String {
         use kirin_core::program::ReferenceKind;
+
         match self.kind {
             ReferenceKind::Read => "Read".into(),
             ReferenceKind::Write => "Write".into(),
@@ -86,8 +87,10 @@ impl Index {
             incoming: Vec::new(),
             outgoing: Vec::with_capacity(program.instructions.len()),
         };
+
         for (instruction, item) in program.instructions.iter().enumerate() {
             let direct = item.target.map(|target| (target, item.reference_kind));
+
             for (target, kind) in direct.into_iter().chain(
                 item.memory_references
                     .iter()
@@ -102,9 +105,11 @@ impl Index {
                 });
             }
         }
+
         // Stored pointers become references only when they point into mapped
         // memory; null and sentinel words are ordinary values.
         let size = Scalar::Pointer.size(program.layout);
+
         for (position, data) in program.data.iter().enumerate() {
             let count = match data.kind {
                 DataType::Scalar(Scalar::Pointer) => 1,
@@ -114,6 +119,7 @@ impl Index {
                 } => u64::from(count),
                 _ => continue,
             };
+
             for element in 0..count {
                 let offset = (element * size) as usize;
                 let Some(target) = data
@@ -135,6 +141,7 @@ impl Index {
                 });
             }
         }
+
         // Stable sorts keep each source's references in the order found.
         index.outgoing.sort_by_key(|reference| reference.source);
         index.incoming = index.outgoing.clone();
@@ -146,6 +153,7 @@ impl Index {
     fn insert(&mut self, reference: Reference) {
         self.outgoing.push(reference);
     }
+
     // Returns the references of `list`, sorted by `key`, whose key lies in `range`.
     fn within(
         list: &[Reference],
@@ -156,6 +164,7 @@ impl Index {
         let end = start + list[start..].partition_point(|reference| key(reference) < range.end);
         &list[start..end]
     }
+
     // Returns the references of `list`, sorted by `key`, whose key equals `value`.
     fn equal(list: &[Reference], key: impl Fn(&Reference) -> u64, value: u64) -> &[Reference] {
         let start = list.partition_point(|reference| key(reference) < value);
@@ -253,6 +262,7 @@ mod tests {
     #[test]
     fn snapshots_without_reference_kinds_stay_unknown() {
         let mut value = serde_json::to_value(kirin_core::program::sample()).unwrap();
+
         for instruction in value["instructions"].as_array_mut().unwrap() {
             instruction
                 .as_object_mut()

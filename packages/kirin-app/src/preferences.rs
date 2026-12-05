@@ -51,6 +51,7 @@ impl AnalysisMemory {
     /// Returns the background decoding allowance, with a limit of at least 0.5 GiB.
     pub fn allowance(self) -> crate::analysis::decode::background::Allowance {
         use crate::analysis::decode::background::Allowance;
+
         match self {
             Self::Automatic => Allowance::Automatic,
             Self::Limit(gib) => Allowance::Limit((gib.max(0.5) * (1u64 << 30) as f64) as u64),
@@ -177,6 +178,7 @@ pub fn signature_files(folder: &std::path::Path) -> Vec<PathBuf> {
         let Ok(entries) = std::fs::read_dir(folder) else {
             return;
         };
+
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
@@ -201,6 +203,7 @@ mod tests {
     fn signature_files_are_found_in_nested_folders() {
         let root = std::env::temp_dir().join(format!("kirin-signatures-{}", std::process::id()));
         std::fs::create_dir_all(root.join("x86/rust")).unwrap();
+
         for name in ["libc.sig", "x86/std.fid", "x86/rust/core.sig", "notes.txt"] {
             std::fs::write(root.join(name), b"").unwrap();
         }

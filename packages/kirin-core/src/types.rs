@@ -486,6 +486,7 @@ impl TypeTable {
             TypeExpr::Pointer(inner) | TypeExpr::Array(inner, _) => Self::named(inner, out),
             TypeExpr::Function(signature) => {
                 Self::named(&signature.ret, out);
+
                 for param in &signature.params {
                     Self::named(&param.ty, out);
                 }
@@ -496,6 +497,7 @@ impl TypeTable {
     /// Returns the sorted, unique types that `def` names directly, pointers included.
     pub fn references(def: &TypeDef) -> Vec<TypeId> {
         let mut out = Vec::new();
+
         match &def.kind {
             TypeKind::Struct { fields, .. } | TypeKind::Union { fields, .. } => {
                 for field in fields {
@@ -538,6 +540,7 @@ impl TypeTable {
         {
             problem(None, format!("Another type is already named {}", def.name));
         }
+
         // Check field types against the table as it will be, with this draft in.
         let mut table = self.clone();
         table.insert(id, def.clone());
@@ -549,6 +552,7 @@ impl TypeTable {
             }
             Ok(())
         };
+
         match &def.kind {
             TypeKind::Struct { size, fields } | TypeKind::Union { size, fields } => {
                 let union = matches!(def.kind, TypeKind::Union { .. });
@@ -556,6 +560,7 @@ impl TypeTable {
                     problem(None, "Size must be at least 1 byte".into());
                 }
                 let mut names = std::collections::BTreeSet::new();
+
                 for (index, field) in fields.iter().enumerate() {
                     let at = Some(index);
                     if !identifier(&field.name) {
@@ -629,6 +634,7 @@ impl TypeTable {
                         })
                         .collect();
                     spans.sort();
+
                     for pair in spans.windows(2) {
                         let ((start_a, end_a, a), (start_b, _, b)) = (pair[0], pair[1]);
                         if start_b < end_a {
@@ -660,6 +666,7 @@ impl TypeTable {
                     problem(None, "Enumerations are 1, 2, 4 or 8 bytes".into());
                 }
                 let mut names = std::collections::BTreeSet::new();
+
                 for (index, member) in members.iter().enumerate() {
                     if !identifier(&member.name) {
                         problem(
@@ -713,6 +720,7 @@ impl TypeTable {
         let mut out: Vec<(TypeId, TypeDef)> = Vec::new();
         let mut pending: Vec<TypeId> = changed.to_vec();
         let mut seen = std::collections::BTreeSet::new();
+
         while let Some(id) = pending.pop() {
             for user in table.users(id) {
                 if !seen.insert(user) {
@@ -845,6 +853,7 @@ impl TypeTable {
                 format!("{text} {inner}")
             }
         };
+
         match ty {
             TypeExpr::Void => base("void"),
             TypeExpr::Bool => base("bool"),
@@ -852,6 +861,7 @@ impl TypeTable {
             TypeExpr::Scalar(scalar) => base(&scalar_name(*scalar, spelling)),
             TypeExpr::Pointer(target) => {
                 let inner = format!("*{inner}");
+
                 match target.as_ref() {
                     TypeExpr::Array(..) | TypeExpr::Function(_) => {
                         self.declarator(target, format!("({inner})"), spelling, depth + 1)
@@ -950,6 +960,7 @@ impl TypeTable {
                     }
                     let _ = writeln!(out, "{text}");
                 };
+
                 for field in order {
                     let field_size = self.size_of(&field.ty, layout).unwrap_or(0);
                     if !union && field.offset > end {
@@ -999,6 +1010,7 @@ impl TypeTable {
                     )
                 };
                 let _ = writeln!(out, "enum {}{underlying} {{", def.name);
+
                 for member in members {
                     let mut text = format!("    {} = {},", member.name, enum_value(member.value));
                     if !member.comment.is_empty() {
@@ -1044,6 +1056,7 @@ impl TypeTable {
     pub fn closure(&self, roots: &[TypeId]) -> Vec<TypeId> {
         let mut seen = std::collections::BTreeSet::new();
         let mut stack = roots.to_vec();
+
         while let Some(id) = stack.pop() {
             if !seen.insert(id) {
                 continue;
@@ -1107,6 +1120,7 @@ impl TypeTable {
             .collect();
         loop {
             let mut needed = Vec::new();
+
             for id in records.iter().filter(|id| !skipped.contains(id)) {
                 if let Some(TypeKind::Struct { fields, .. } | TypeKind::Union { fields, .. }) =
                     self.get(*id).map(|d| &d.kind)
@@ -1117,6 +1131,7 @@ impl TypeTable {
                 }
             }
             let before = skipped.len();
+
             for id in needed {
                 skipped.remove(&id);
             }
@@ -1124,10 +1139,12 @@ impl TypeTable {
                 break;
             }
         }
+
         // Forward declarations: opaque names, and the records the engine
         // keeps, which the installed types may point at.
         for id in &ids {
             let Some(def) = self.get(*id) else { continue };
+
             match def.kind {
                 TypeKind::Opaque { .. } => out.declarations.push(format!("struct {};", def.name)),
                 TypeKind::Struct { .. } if skipped.contains(id) => {
@@ -1170,6 +1187,7 @@ impl TypeTable {
                 ));
             }
         }
+
         // Record layouts in by-value dependency order.
         let mut done = std::collections::BTreeSet::new();
         #[allow(clippy::too_many_arguments)]
@@ -1191,9 +1209,11 @@ impl TypeTable {
             else {
                 return;
             };
+
             for field in fields {
                 let mut named = Vec::new();
                 by_value(table, &field.ty, &mut named, 0);
+
                 for dependency in named {
                     visit(
                         table,
@@ -1256,6 +1276,7 @@ impl TypeTable {
             TypeKind::Union { size, fields } => (true, *size, fields),
             _ => unreachable!(),
         };
+
         // Its alignment divides its size: the largest field alignment that
         // does (a packed record's is 1).
         let limit = 1u64 << size.max(1).trailing_zeros().min(4);
@@ -1278,6 +1299,7 @@ impl TypeTable {
         let mut order: Vec<_> = fields.iter().collect();
         order.sort_by_key(|f| (f.offset, f.bits.map(|b| b.start)));
         let mut end = 0u64;
+
         for field in order {
             let field_size = self.size_of(&field.ty, layout).unwrap_or(1);
             let ty = self.declare(&field.ty, "_", Spelling::Engine);
@@ -1358,12 +1380,14 @@ impl TypeTable {
         match self.resolve(ty) {
             TypeExpr::Named(id) => {
                 let Some(def) = self.get(*id) else { return };
+
                 match &def.kind {
                     TypeKind::Struct { size, fields } | TypeKind::Union { size, fields } => {
                         let union = matches!(def.kind, TypeKind::Union { .. });
                         let mut order: Vec<_> = fields.iter().collect();
                         order.sort_by_key(|f| (f.offset, f.bits.map(|b| declared(b, layout))));
                         let mut end = 0;
+
                         for field in order {
                             let field_size = self.size_of(&field.ty, layout).unwrap_or(0);
                             if !union && field.offset > end {
@@ -1438,6 +1462,7 @@ impl TypeTable {
             value,
             comment: comment.to_owned(),
         };
+
         match self.resolve(ty) {
             TypeExpr::Named(id) => match self.get(*id).map(|d| &d.kind) {
                 Some(TypeKind::Struct { .. } | TypeKind::Union { .. }) => {
@@ -1474,6 +1499,7 @@ impl TypeTable {
                     lines.push(line(Value::Text));
                 } else if *count <= INLINE_ELEMENTS && element_size > 0 {
                     lines.push(line(Value::Open));
+
                     for index in 0..u64::from(*count) {
                         self.field_line(
                             element,
@@ -1508,6 +1534,7 @@ impl TypeTable {
     pub fn field_owner(&self, ty: &TypeExpr, path: &str) -> Option<(TypeId, usize)> {
         let mut ty = ty;
         let mut owner = None;
+
         for segment in path.split('.') {
             let name = segment.split('[').next().unwrap_or("");
             if name.is_empty() {
@@ -1526,6 +1553,7 @@ impl TypeTable {
             let index = fields.iter().position(|f| f.name == name)?;
             owner = Some((*id, index));
             ty = &fields[index].ty;
+
             // `entries[3]` indexes the field's own array.
             if segment.contains('[') {
                 ty = self.element(ty);
@@ -1533,6 +1561,7 @@ impl TypeTable {
         }
         owner
     }
+
     // Returns the element type of an array, through typedefs, and other types as they are.
     fn element<'a>(&'a self, ty: &'a TypeExpr) -> &'a TypeExpr {
         match self.resolve(ty) {
@@ -1573,6 +1602,7 @@ impl TypeTable {
         let Some(field) = bytes.get(start..start.saturating_add(line.size as usize)) else {
             return "?".into();
         };
+
         match &line.value {
             Value::Open => String::new(),
             Value::Scalar(scalar) => scalar.value_text(field, layout),
@@ -1604,6 +1634,7 @@ impl TypeTable {
             Value::Text => {
                 let length = field.iter().position(|b| *b == 0).unwrap_or(field.len());
                 let mut text = String::from("\"");
+
                 for byte in &field[..length.min(120)] {
                     match *byte {
                         b'"' => text.push_str("\\\""),
@@ -1620,6 +1651,7 @@ impl TypeTable {
             }
             Value::Bytes | Value::Gap => {
                 let mut text = String::new();
+
                 for byte in field.iter().take(8) {
                     let _ = write!(text, "{byte:02x} ");
                 }
@@ -1659,6 +1691,7 @@ impl TypeTable {
             }
             let mut rest = value;
             let mut names = Vec::new();
+
             for member in members {
                 let bits = member.value as u64 & mask;
                 if bits != 0 && rest & bits == bits {
@@ -1690,6 +1723,7 @@ impl TypeTable {
         }
         let mut rest = value as u64;
         let mut names = Vec::new();
+
         for member in members {
             let bits = member.value as u64;
             if bits != 0 && rest & bits == bits {
@@ -1856,6 +1890,7 @@ mod tests {
             provenance: Provenance::User,
         }
     }
+
     // Builds a table holding `struct Node { struct Node *next; u32 value; char name[8]; bits; }`.
     fn table() -> TypeTable {
         let mut table = TypeTable::default();
@@ -1934,9 +1969,11 @@ mod tests {
         assert_eq!(table.def_size(TypeId(1), LP64), Ok(0x20));
         assert_eq!(table.def_size(TypeId(3), LP64), Ok(0x48));
         assert_eq!(table.align_of(&TypeExpr::Named(TypeId(3)), LP64), 8);
+
         for (id, def) in table.iter() {
             assert_eq!(table.problems(id, def, LP64), [], "{}", def.name);
         }
+
         // Holding itself by value, overlapping, past the end, bad names.
         let mut bad = table.get(TypeId(1)).unwrap().clone();
         if let TypeKind::Struct { fields, .. } = &mut bad.kind {
@@ -1999,6 +2036,7 @@ mod tests {
         ];
         assert_eq!(table.pack(&mut bits, false, LP64), 4);
         assert_eq!(bits[1].bits.unwrap().start, 3);
+
         // A big-endian target fills the unit from its high bit; C text keeps
         // the declaration order and the engine is told the low bit first.
         let big = DataLayout {
@@ -2021,6 +2059,7 @@ mod tests {
         );
         let c = table.to_c(TypeId(1), big, false);
         assert!(c.find("a : 3").unwrap() < c.find("b : 5").unwrap(), "{c}");
+
         // The engine is given each bit-field's bits of the unit's value.
         let (types, notes) = table.kuna_types(&[TypeId(1)], big);
         let placed: Vec<_> = types.records[0]
@@ -2048,6 +2087,7 @@ mod tests {
         );
         let (types, notes) = table.kuna_types(&[TypeId(3)], LP64);
         let names: Vec<_> = types.records.iter().map(|r| r.name.as_str()).collect();
+
         // A record follows those it holds by value.
         assert_eq!(names, ["Node", "List"]);
         assert!(
@@ -2078,6 +2118,7 @@ mod tests {
             .collect();
         assert_eq!(bits, [("kind", 0, 3), ("dirty", 3, 1)]);
         assert!(notes.is_empty(), "{notes:?}");
+
         // A record with a misaligned field is laid out as it is, types kept.
         let mut odd = TypeTable::default();
         odd.insert(
@@ -2098,6 +2139,7 @@ mod tests {
         assert_eq!((odd.size, odd.align, odd.fields[1].offset), (9, 1, 1));
         assert_eq!(odd.fields[1].ty, "unsigned long long _");
         assert!(notes.is_empty(), "{notes:?}");
+
         // Aliases and signatures are expanded for the engine.
         let mut alias = table.clone();
         alias.insert(

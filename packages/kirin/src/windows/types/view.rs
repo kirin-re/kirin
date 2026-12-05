@@ -31,6 +31,7 @@ impl TypesWindow {
         let layout = self.layout();
         let table = self.table(cx);
         let mut list = div().flex().flex_col().p_1();
+
         for (index, (id, def)) in types.iter().enumerate() {
             let id = *id;
             let size = table
@@ -363,6 +364,7 @@ impl TypesWindow {
     ) -> Div {
         let theme = cx.theme().clone();
         let mut body = div().flex().flex_col().flex_1().min_h_0();
+
         match &def.kind {
             TypeKind::Struct { .. } | TypeKind::Union { .. } | TypeKind::Enum { .. } => {
                 if let Some(bar) = self.layout_bar(table, def, cx) {

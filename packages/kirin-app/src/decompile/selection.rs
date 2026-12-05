@@ -85,6 +85,7 @@ pub fn selection_for_text(
             .then(|| Selection::Object(program.location(first)));
     }
     let mut ranges = Vec::new();
+
     for address in addresses {
         let index = program
             .instructions
@@ -193,6 +194,7 @@ mod tests {
             vec![0x401018]
         );
         assert_eq!(program.function_at(0x401018).unwrap().start, 0x400fd7);
+
         for own in [false, true] {
             assert_eq!(
                 super::function_for_address(&program, 0x401018, Some(&output), own),
@@ -211,6 +213,7 @@ mod tests {
             super::function_for_address(&program, 0x400fd7, Some(&output), true),
             Some(0x410e50)
         );
+
         // Background decoding changes revision, not the decompiler's navigation intent.
         program.revision += 1;
         assert_eq!(
@@ -258,6 +261,7 @@ mod tests {
             )),
             "{warning}"
         );
+
         // A range outside the function and its body is not reported.
         let other = program.functions[1].start;
         assert_eq!(unclassified_warning(&program, &knowledge, other, &[]), None);

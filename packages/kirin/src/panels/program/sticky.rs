@@ -46,12 +46,14 @@ impl UniformListDecoration for Heading {
         let Some((heading, end)) = pinned else {
             return div().into_any_element();
         };
+
         // The heading is pinned to the viewport top and pushed up as the last row of its
         // section scrolls past, like CSS `position: sticky`.
         let push =
             ((i128::from(end) - i128::from(self.origin)) as f64 * height - scroll_top - height)
                 .min(0.);
         let width = bounds.size.width + scroll_offset.x.abs();
+
         // Lay out at a small offset from the viewport. Adding a multi-million
         // pixel top in Taffy and subtracting the scroll loses pixel precision.
         let viewport = self.scroll.0.borrow().base_handle.bounds();

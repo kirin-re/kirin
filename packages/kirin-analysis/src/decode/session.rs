@@ -49,6 +49,7 @@ fn fetch_ahead(ahead: &std::sync::Arc<Ahead>, executable: &Path, cancel: &Cancel
         ahead.threads.fetch_add(spawn, Ordering::SeqCst);
         spawn
     };
+
     for _ in 0..spawn {
         let ahead = ahead.clone();
         let executable = executable.to_owned();
@@ -56,6 +57,7 @@ fn fetch_ahead(ahead: &std::sync::Arc<Ahead>, executable: &Path, cancel: &Cancel
         std::thread::spawn(move || {
             process::yield_thread_to_foreground();
             gate::fetch_ahead_here();
+
             loop {
                 let next = {
                     let mut queue = ahead.queue.lock().unwrap();
@@ -171,6 +173,7 @@ impl DecodeSession {
         }
         let engine = crate::kuna::input::for_program(&self.source, program, cancel)?;
         let mut list = tempfile::NamedTempFile::new()?;
+
         for seed in seeds {
             writeln!(list, "0x{seed:x}")?;
         }
@@ -199,6 +202,7 @@ impl DecodeSession {
             return Err(Error::Engine(error));
         }
         let mut added = Vec::new();
+
         for function in inventory.functions {
             let start = function.address;
             let known = program
@@ -336,6 +340,7 @@ impl DecodeSession {
         if program.image != self.image {
             return Err(Error::Protocol("Different analysis image".into()));
         }
+
         // A job of several functions stays within 64 KiB. A single function may be larger,
         // since generated or heavily inlined code such as Rust often exceeds 100 KiB. It is
         // read in one window, and the engine output is split the same way as for a
@@ -374,6 +379,7 @@ impl DecodeSession {
         let Ok(engine) = crate::kuna::input::decode_input(&self.source, program, cancel) else {
             return;
         };
+
         // Prefetch threads convert what they fetch and read these facts to do so.
         let facts = std::sync::Arc::new(program.facts());
         let windows: std::collections::VecDeque<_> = jobs

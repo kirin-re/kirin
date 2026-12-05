@@ -85,6 +85,7 @@ impl Workspace {
             _search: cx.subscribe(&search, |this: &mut ImportWizard, search, event, cx| {
                 if matches!(event, InputEvent::Change) {
                     this.matches = kirin_core::raw_image::search(&search.read(cx).value());
+
                     // Searching selects the best match, so Enter accepts it.
                     if !this.matches.contains(&this.target)
                         && let Some(&best) = this.matches.first()
@@ -123,6 +124,7 @@ impl Workspace {
                 .unwrap_or_default()
                 .to_string_lossy()
         );
+
         // Runs after the dialog takes focus, so typing goes to the search immediately.
         let search = wizard.read(cx).search.clone();
         window.open_dialog(cx, move |dialog, _, _| {
@@ -322,6 +324,7 @@ impl ImportWizard {
             );
             editor.edit_start(window, cx);
         });
+
         // The map is a local draft, so each change is accepted immediately.
         let subscription = cx.subscribe_in(
             &editor,
@@ -367,6 +370,7 @@ impl ImportWizard {
                     return;
                 };
                 let editor = editor.clone();
+
                 match result {
                     Ok((id, name, length)) => {
                         if !this
@@ -497,6 +501,7 @@ impl ImportWizard {
         };
         editor.update(cx, |editor, cx| {
             let mut layout = (**editor.layout()).clone();
+
             for block in &mut layout.blocks {
                 if let Backing::File {
                     source: None,
@@ -666,6 +671,7 @@ impl ImportWizard {
     }
     fn render_steps(&self, cx: &App) -> Div {
         let mut row = div().flex().items_center().gap_2();
+
         for (index, label) in STEPS.into_iter().enumerate() {
             if index > 0 {
                 row = row.child(div().flex_1().h_px().bg(cx.theme().border));
@@ -814,6 +820,7 @@ impl Render for ImportWizard {
                     }),
             )
             .child(self.render_steps(cx))
+
             // Every step has the same height, so the buttons stay in place. Where the window
             // has room, it fits a whole region form with the banner. The dialog title, steps
             // and buttons take about 300 px more, and the form scrolls in smaller windows.

@@ -66,6 +66,7 @@ fn snapshot_lookup_keeps_sql_and_deserialized_key_order() {
     let path = Database::new();
     let mut store = Store::create(&path.0, &[], &[image("a"), image("b")]).unwrap();
     let mut changes = Vec::new();
+
     for image in ["b", "a"] {
         for space in ["ram", "kirin.types"] {
             for address in [u64::MAX, 256, 255, 0] {
@@ -85,6 +86,7 @@ fn snapshot_lookup_keeps_sql_and_deserialized_key_order() {
     let mut json = serde_json::to_value(&snapshot).unwrap();
     json["assertions"].as_array_mut().unwrap().reverse();
     let restored: Project = serde_json::from_value(json).unwrap();
+
     for project in [&snapshot, &restored] {
         for entry in &changes {
             assert_eq!(project.assertion(&entry.key), entry.after.as_ref());
@@ -245,6 +247,7 @@ fn json_and_future_schemas_are_rejected_without_rewriting() {
     let before = std::fs::read(&path.0).unwrap();
     assert!(Store::open(&path.0).is_err());
     assert_eq!(std::fs::read(&path.0).unwrap(), before);
+
     // Earlier schemas are refused too: Kirin is prerelease, without migrations.
     let connection = rusqlite::Connection::open(&path.0).unwrap();
     connection.pragma_update(None, "user_version", 1).unwrap();
@@ -272,6 +275,7 @@ fn sources_are_embedded_deduplicated_and_streamed_back() {
     primary.primary_source = Some(main.id.clone());
     let mut store = Store::create(&path.0, &[(main.clone(), &firmware)], &[primary]).unwrap();
     assert_eq!(store.revision().unwrap(), 0);
+
     // The same file again changes nothing.
     assert_eq!(store.add_source(0, &main, &firmware).unwrap(), 0);
     let overlay = b"second file";
@@ -303,6 +307,7 @@ fn sources_are_embedded_deduplicated_and_streamed_back() {
             .read_source("sha256:missing", &mut Vec::new())
             .is_err()
     );
+
     // A primary source must exist.
     let other = Database::new();
     let mut orphan = image("b");
@@ -333,6 +338,7 @@ fn saving_writes_a_complete_copy_atomically() {
     let mut read = Vec::new();
     copy.read_source(&main.id, &mut read).unwrap();
     assert_eq!(read, bytes);
+
     // No temporary file is left beside it.
     let directory = saved.0.parent().unwrap();
     let name = saved.0.file_name().unwrap().to_string_lossy().into_owned();
@@ -345,6 +351,7 @@ fn saving_writes_a_complete_copy_atomically() {
                 .to_string_lossy()
                 .starts_with(&format!(".{name}.saving")))
     );
+
     // Editing the working copy afterwards leaves the saved file unchanged.
     store
         .commit(

@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 pub fn labels<'a>(blocks: impl IntoIterator<Item = (&'a str, &'a str, u64)>) -> Vec<String> {
     let blocks: Vec<_> = blocks.into_iter().collect();
     let mut counts = BTreeMap::new();
+
     for &(space, name, _) in &blocks {
         *counts.entry((space, name)).or_insert(0usize) += 1;
     }

@@ -67,6 +67,7 @@ impl Workspace {
         if programs.is_empty() {
             return base.items_center().px_3().child(name).into_any_element();
         }
+
         // Programs that are not open are marked, and they open when picked.
         let open: std::collections::HashSet<String> = panel_hub::hub(cx)
             .read(cx)

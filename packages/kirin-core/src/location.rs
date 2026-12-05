@@ -49,6 +49,7 @@ impl Selection {
         }
         ranges.sort_by_key(|range| range.start);
         let mut merged: Vec<std::ops::Range<u64>> = Vec::new();
+
         for range in ranges {
             if let Some(last) = merged.last_mut()
                 && range.start <= last.end

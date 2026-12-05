@@ -57,6 +57,7 @@ fn weak_starts(program: &Program, linear: &[(Instruction, flow::Flow)]) -> BTree
         return BTreeSet::new();
     }
     let arm = program.arm32();
+
     // The entry and the user's seeds are starts by definition.
     let mut strong: BTreeSet<u64> = program
         .raw_entry()
@@ -148,6 +149,7 @@ pub(super) fn descend(
         functions.push((range.start, range.end, pass_isa.clone()));
     }
     let weak = weak_starts(program, linear);
+
     // A raw image's extents are the engine's guesses or earlier flow, so each
     // function may reach up to the next one it cannot continue into; what it
     // does not reach is crawled.
@@ -179,6 +181,7 @@ pub(super) fn descend(
             *bound = next.min(range.end).max(*bound);
         }
     }
+
     // Bytes reachable code reads or writes are data, even where flow seems to
     // fall into them, as after a call that does not return. Learning them can
     // change what is reachable, so descend again until they settle.
@@ -188,6 +191,7 @@ pub(super) fn descend(
             .next_back()
             .is_some_and(|(_, e)| *e > start)
     };
+
     // Linear instructions wholly inside `start..end`, so a fallback cannot
     // overlap the next function's entry.
     let linear_in = |start: u64, end: u64| {
@@ -197,6 +201,7 @@ pub(super) fn descend(
             .take_while(move |(i, _)| i.address + i.bytes.len() as u64 <= end)
     };
     let mut rounds = 0;
+
     // Where the resume budget ran out; later functions are left for another job.
     let mut limit = range.end;
     let raw = program.raw_image.is_some();
@@ -224,6 +229,7 @@ pub(super) fn descend(
             if kept.contains_key(&cursor) {
                 return None;
             }
+
             // Where this mode's pass stopped, another mode may go on.
             let Some((instruction, _)) = decoded.get(&cursor) else {
                 return Some(cursor);
@@ -235,6 +241,7 @@ pub(super) fn descend(
         }
         None
     };
+
     // Functions whose flow never returns; a call to one does not fall through.
     // What is learned here changes what other functions reach, so it joins
     // the rounds below.
@@ -261,6 +268,7 @@ pub(super) fn descend(
         let mut flows = BTreeMap::new();
         let mut extents = Vec::new();
         let mut notes = Vec::new();
+
         // Known functions, and after each the speculative ones a raw image's
         // gap crawl finds in the rest of its extent: engine extents there come
         // from a gap walk, not from objects, and often span several functions.
@@ -269,9 +277,11 @@ pub(super) fn descend(
             .map(|(start, bound, isa)| (*start, *bound, isa.clone(), false))
             .collect();
         let mut index = 0;
+
         // Crawled starts already tried in the other ARM mode.
         // Candidates retried in the other mode, lifted from their own start.
         let mut fresh: BTreeSet<(Option<String>, u64)> = BTreeSet::new();
+
         while index < work.len() {
             let (start, bound, isa, speculative) = work[index].clone();
             index += 1;
@@ -285,22 +295,28 @@ pub(super) fn descend(
             }
             let mut seen = BTreeSet::new();
             let mut crawl_resumes = 0;
+
             // Weak starts reached by a jump or after a call, and by flow
             // that continues into them.
             let mut entered = BTreeSet::new();
             let mut continued = BTreeSet::new();
+
             // Flow falls or branches conditionally into another function's
             // entry, which a crawled candidate's must not.
             let mut falls_into = false;
+
             // Reachable bytes did not decode, or the job ran out of budget.
             let mut missing = false;
             let mut indirect = false;
+
             // Flow leaves executable memory or falls off the extent's end,
             // which code does not do.
             let mut escaped = false;
+
             // A path returns, tail-calls or leaves by a computed jump.
             let mut returns = false;
             let mut tables = Vec::new();
+
             while let Some(address) = pending.pop() {
                 let enters = entries.contains(&address)
                     || (weak.contains(&address)
@@ -308,6 +324,7 @@ pub(super) fn descend(
                         && !continued.contains(&address));
                 if address != start && enters && (start..bound).contains(&address) {
                     falls_into |= continued.contains(&address);
+
                     // Entering another function: it returns for this one
                     // unless it is known not to.
                     returns |= !noreturn.contains(&address);
@@ -338,11 +355,13 @@ pub(super) fn descend(
                         Err(_) => Some(vec![]),
                         Ok(more) => more,
                     };
+
                     match more {
                         Some(more) if more.first().is_some_and(|(i, _)| i.address == address) => {
                             // A retried candidate's own lift replaces what a
                             // run from elsewhere read past it.
                             let replace = fresh.contains(&(isa.clone(), address));
+
                             for (instruction, flow) in more {
                                 if replace {
                                     decoded.insert(instruction.address, (instruction, flow));
@@ -356,6 +375,7 @@ pub(super) fn descend(
                         Some(_) => {
                             undecodable.insert((isa.clone(), address));
                         }
+
                         // The first function always finishes, so every job progresses.
                         None if start == work[0].0 => {
                             missing = true;
@@ -382,6 +402,7 @@ pub(super) fn descend(
                     | flow::Flow::ConditionalReturn => true,
                     _ => false,
                 };
+
                 match flow {
                     flow::Flow::Stop | flow::Flow::ConditionalReturn | flow::Flow::Indirect => {
                         returns = true
@@ -430,6 +451,7 @@ pub(super) fn descend(
                         pending.extend(table.targets.iter().copied());
                         tables.extend(table.bytes.iter().filter(|r| !r.is_empty()).cloned());
                     }
+
                     // Other paths still show how far the function reaches.
                     flow::Flow::Indirect => {
                         indirect = true;
@@ -443,11 +465,13 @@ pub(super) fn descend(
             if start >= limit {
                 break;
             }
+
             // A resolved table is data, though it sits among the code.
             for table in tables {
                 let entry = data.entry(table.start).or_insert(table.end);
                 *entry = (*entry).max(table.end);
             }
+
             // Two reachable readings of the same bytes cannot both be listed.
             let mut reached: Vec<_> = seen
                 .iter()
@@ -478,6 +502,7 @@ pub(super) fn descend(
                     && !escaped
                     && !falls_into
                     && !reached.is_empty()
+
                     // A computed jump that is nearly all there is reads as
                     // other bytes misread (a predicated write to the PC).
                     && !(indirect && reached.len() < 3)
@@ -505,11 +530,13 @@ pub(super) fn descend(
                 if speculative {
                     crawled.insert(start, isa.clone());
                 }
+
                 // Code a computed jump reaches is not known: read the span
                 // linearly where that agrees with the reachable code.
                 let filled: Vec<_> = if indirect {
                     let mut run = Vec::new();
                     let mut cursor = start;
+
                     while let Some((instruction, flow)) = decoded.get(&cursor)
                         && cursor < end
                     {
@@ -533,6 +560,7 @@ pub(super) fn descend(
                 } else {
                     reached.iter().map(|(i, f)| (i, f)).collect()
                 };
+
                 for (instruction, flow) in filled {
                     flows.insert(instruction.address, flow.clone());
                     kept.insert(instruction.address, instruction.clone());
@@ -591,6 +619,7 @@ pub(super) fn descend(
                 } else {
                     // The contiguous run its own passes decoded from the entry.
                     let mut cursor = start;
+
                     while let Some((instruction, flow)) = decoded.get(&cursor) {
                         let end = cursor + instruction.bytes.len() as u64;
                         if end > bound {
@@ -630,15 +659,18 @@ pub(super) fn descend(
             break 'settle (kept, flows, extents, notes);
         }
     };
+
     // Objects keep linear code outside function extents; a seed's code is
     // only what it reaches.
     if program.raw_image.is_none() && !seed {
         let covered = |address: u64| program.function_at(address).is_some();
+
         // Alignment padding between a function's listed code and its symbol
         // extent's end, or more listed code, stays listed. Padding that runs
         // into bytes flow never reached would read as a missing successor.
         let ends: BTreeSet<u64> = program.functions.iter().map(|f| f.end).collect();
         let mut run: Vec<&(Instruction, flow::Flow)> = Vec::new();
+
         for entry in linear_in(range.start, limit) {
             let (instruction, flow) = entry;
             let address = instruction.address;
@@ -669,8 +701,10 @@ pub(super) fn descend(
             }
         }
     }
+
     // Keep the first of any overlapping readings, so the listing stays valid.
     let mut instructions: Vec<Instruction> = Vec::with_capacity(kept.len());
+
     for (_, instruction) in kept {
         if instructions
             .last()
@@ -681,6 +715,7 @@ pub(super) fn descend(
         }
         instructions.push(instruction);
     }
+
     // A weak start inside another function's reachable code is part of it.
     let absorbed: BTreeSet<u64> = weak
         .iter()
@@ -717,6 +752,7 @@ pub(super) fn reachable(linear: &[(Instruction, flow::Flow)], start: u64) -> Vec
         .collect();
     let mut seen = BTreeSet::new();
     let mut work = vec![start];
+
     while let Some(address) = work.pop() {
         let Some(&index) = at.get(&address) else {
             continue;
@@ -726,6 +762,7 @@ pub(super) fn reachable(linear: &[(Instruction, flow::Flow)], start: u64) -> Vec
         }
         let (instruction, flow) = &linear[index];
         let next = address + instruction.bytes.len() as u64;
+
         match *flow {
             Flow::Next | Flow::Call(_) | Flow::ConditionalReturn => work.push(next),
             Flow::Jump(target) => work.push(target),
@@ -735,9 +772,11 @@ pub(super) fn reachable(linear: &[(Instruction, flow::Flow)], start: u64) -> Vec
         }
     }
     let mut ranges: Vec<Range<u64>> = Vec::new();
+
     for index in seen {
         let instruction = &linear[index].0;
         let range = instruction.address..instruction.address + instruction.bytes.len() as u64;
+
         match ranges.last_mut() {
             Some(last) if last.end == range.start => last.end = range.end,
             _ => ranges.push(range),
@@ -767,6 +806,7 @@ mod tests {
                 flow,
             )
         };
+
         // 0: cond -> 8; 2: next; 4: stop; 6: unreachable; 8: call; 10: jump -> 2.
         let linear = [
             at(0, Flow::Conditional(8)),
@@ -778,6 +818,7 @@ mod tests {
             at(12, Flow::Next),
         ];
         assert_eq!(reachable(&linear, 0), vec![0..6, 8..12]);
+
         // 10 jumps back to 2, which runs to the stop at 4.
         assert_eq!(reachable(&linear, 6), vec![2..12]);
         assert!(reachable(&linear, 1).is_empty());
@@ -797,6 +838,7 @@ mod tests {
             entry: Some(0x1000),
             ..Default::default()
         });
+
         // The engine's extent runs over the whole region.
         program.functions = vec![kirin_core::program::Function {
             name: "start".into(),
@@ -827,6 +869,7 @@ mod tests {
             (0x1014, Call(0x1010)),
             (0x1018, Stop),
         ]);
+
         // From 0x101c, bytes that decode but run off the region's end.
         let linear: Vec<_> = (0x1000..0x1080)
             .step_by(4)
@@ -904,6 +947,7 @@ mod tests {
             reference_kind: ReferenceKind::Unknown,
             memory_references: Default::default(),
         };
+
         // A loop that skips one instruction and ends in a self-jump at 0x100c;
         // the rest of the extent is data a linear pass misreads.
         let flows = BTreeMap::from([
@@ -930,6 +974,7 @@ mod tests {
         let reach = descend(&program, 0x1000..0x1040, &linear(&flows), false, none).unwrap();
         assert_eq!(addresses(&reach), [0x1000, 0x1004, 0x1008, 0x100c]);
         assert_eq!(reach.extents, [(0x1000, 0x1010)]);
+
         // A linear pass that stopped early resumes at the reachable address.
         let all = linear(&flows);
         let mut resumed = vec![];
@@ -945,6 +990,7 @@ mod tests {
         .unwrap();
         assert_eq!(resumed, [0x1008]);
         assert_eq!(addresses(&reach), [0x1000, 0x1004, 0x1008, 0x100c]);
+
         // Unknown successors keep the linear extent.
         {
             let mut flows = flows.clone();
@@ -953,6 +999,7 @@ mod tests {
             assert_eq!(reach.instructions.len(), 16);
             assert!(reach.extents.is_empty());
         }
+
         // So does a jump into an instruction that cannot also be listed.
         let mut into = flows.clone();
         into.insert(0x100c, Jump(0x1002));

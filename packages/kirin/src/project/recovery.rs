@@ -41,6 +41,7 @@ pub fn check(cx: &mut App) {
             let Some((handle, workspace)) = workspaces::all(cx).into_iter().next() else {
                 return;
             };
+
             for report in &crashes {
                 diagnostics::mark_seen(report);
             }

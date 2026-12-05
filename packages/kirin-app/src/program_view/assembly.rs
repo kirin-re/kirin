@@ -42,6 +42,7 @@ pub fn instruction(architecture: &str, mnemonic: &str, operands: &str, aligned: 
     let mut tokens = vec![(0..mnemonic.len(), Kind::Mnemonic)];
     let architecture = architecture.to_ascii_lowercase();
     let mut offset = start;
+
     while offset < text.len() {
         let rest = &text[offset..];
         let ch = rest.chars().next().unwrap();
@@ -54,6 +55,7 @@ pub fn instruction(architecture: &str, mnemonic: &str, operands: &str, aligned: 
         } else if ch == '"' || ch == '\'' {
             let mut escaped = false;
             let mut length = rest.len();
+
             for (index, next) in rest.char_indices().skip(1) {
                 if escaped {
                     escaped = false;

@@ -173,6 +173,7 @@ impl ScrollbarHandle for Scroll {
     fn set_offset(&self, offset: Point<Pixels>) {
         let handle = &self.local.0.borrow().base_handle;
         handle.set_offset(point(offset.x, handle.offset().y));
+
         // Horizontal scrolling must not round the vertical row through f32.
         if offset.y != ScrollbarHandle::offset(self).y {
             let state = self.state.get();
@@ -258,6 +259,7 @@ mod restore_tests {
     fn unresolved_restore_survives_provisional_frames_until_row_is_available() {
         let scroll = Scroll::new();
         scroll.wait_for_row();
+
         for _ in 0..3 {
             scroll.configure(100, 24., 600.);
             assert!(scroll.pending());

@@ -110,6 +110,7 @@ pub fn take_search(panel: EntityId, cx: &mut App) -> Option<AnyElement> {
         return None;
     }
     let tabs = cx.global_mut::<Tabs>();
+
     match tabs.search.take() {
         Some((id, search)) if id == PanelId::from(panel) => Some(search),
         other => {
@@ -131,6 +132,7 @@ pub fn record(group: &TabGroupContext, cx: &mut App) {
     cx.default_global::<Tabs>();
     let ids: Vec<PanelId> = group.panels().iter().map(|p| p.panel_id(cx)).collect();
     let active = group.active_panel().map(|p| p.panel_id(cx));
+
     // Closability is read here and not while a tab title renders, because the dock renders
     // a title while updating its panel, and closability may read that panel. A group with
     // one visible panel shows a header instead of tabs. Its title keeps its own close
@@ -145,6 +147,7 @@ pub fn record(group: &TabGroupContext, cx: &mut App) {
         })
         .collect();
     let tabs = cx.global_mut::<Tabs>();
+
     for (id, closable) in ids.iter().zip(closable) {
         tabs.groups.insert(*id, group.clone());
         if alone {
@@ -288,12 +291,14 @@ impl Workspace {
         let Some(group) = group else {
             return;
         };
+
         // Closing the last view of a project asks about its unsaved changes first.
         self.close_view_asking(panel, window, cx, move |this, window, cx| {
             if group.is_panel_closable(panel, cx) {
                 group.close(panel, window, cx);
                 return;
             }
+
             // The group keeps the last panel of a dock, so it is closed like the header close
             // button does. Unsaved edits in a program view are settled first.
             let program = group
@@ -303,6 +308,7 @@ impl Workspace {
             if program && !crate::panel_hub::allow_discarding_views(window, cx) {
                 return;
             }
+
             // The panel may be in the dock of a detached window.
             let dock = this
                 .dock_holding(panel, cx)
@@ -371,6 +377,7 @@ impl Workspace {
         {
             if let Some(group) = current_group(window, cx) {
                 let shown = visible(&group, cx);
+
                 // Tab 9 always selects the last tab, as in browsers.
                 let at = if n >= 9 {
                     shown.len().checked_sub(1)

@@ -61,6 +61,7 @@ impl Kuna {
     pub fn version(&self, cancel: &Cancellation) -> Result<String> {
         type Known = std::collections::HashMap<PathBuf, (u64, std::time::SystemTime, String)>;
         static KNOWN: std::sync::Mutex<Option<Known>> = std::sync::Mutex::new(None);
+
         // A bare name resolves through the search path, the same way the process starts it.
         let file = if self.executable.components().count() == 1 {
             std::env::var_os("PATH")
@@ -128,6 +129,7 @@ impl Kuna {
             Duration::from_secs(120),
         )?)?)
     }
+
     // Gives loader names in `program` the spelling the engine uses for function names.
     //
     // Container names are linker names, so `kuna demangle` turns `__ZNSt3__14coutE` into
@@ -173,6 +175,7 @@ impl Kuna {
             )));
         }
         let mut answers = answers.into_iter();
+
         // Returns the engine spelling of `name` when it differs from `name`.
         let mut engine_name = |name: &str| {
             let demangled = if sendable(name) {
@@ -190,6 +193,7 @@ impl Kuna {
             demangled.or_else(plain).filter(|text| text != name)
         };
         let linkage = &mut program.linkage;
+
         for import in &mut linkage.imports {
             import.demangled = engine_name(&import.name);
         }

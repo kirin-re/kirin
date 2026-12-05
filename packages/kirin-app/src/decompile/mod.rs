@@ -37,6 +37,7 @@ pub fn signature(code: &str) -> Option<String> {
     let head = &code[..code.find('{')?];
     let mut text = String::new();
     let mut rest = head;
+
     while !rest.is_empty() {
         if let Some(after) = rest.strip_prefix("/*") {
             rest = after.find("*/").map_or("", |end| &after[end + 2..]);
@@ -48,10 +49,12 @@ pub fn signature(code: &str) -> Option<String> {
             rest = chars.as_str();
         }
     }
+
     // Attributes such as noinline and noreturn crowd a one-line heading.
     while let Some(start) = text.find("__attribute__") {
         let mut depth = 0;
         let mut end = text.len();
+
         for (offset, c) in text[start..].char_indices() {
             match c {
                 '(' => depth += 1,
@@ -67,10 +70,12 @@ pub fn signature(code: &str) -> Option<String> {
         }
         text.replace_range(start..end, " ");
     }
+
     // Rust output opens with `#[allow(…)]` attribute lines, which are dropped as well.
     while let Some(start) = text.find("#[") {
         let mut depth = 0;
         let mut end = text.len();
+
         for (offset, c) in text[start..].char_indices() {
             match c {
                 '[' => depth += 1,
@@ -206,6 +211,7 @@ pub fn preview(
         end_of(before) == after.address && program.function_at(after.address).is_none()
     };
     let mut steps = 0;
+
     while index > 0
         && contiguous(&instructions[index - 1], &instructions[index])
         && program
@@ -225,6 +231,7 @@ pub fn preview(
         return None;
     }
     let mut last = index;
+
     while last + 1 < instructions.len()
         && contiguous(&instructions[last], &instructions[last + 1])
         && last - index < LIMIT
@@ -567,6 +574,7 @@ mod engine_error_tests {
     #[test]
     fn previews_code_outside_functions_from_where_it_starts() {
         let mut program = sample();
+
         // The code of the first function, with the function removed: a run of contiguous
         // instructions.
         let main = program.functions.remove(0);
@@ -578,17 +586,21 @@ mod engine_error_tests {
             .collect();
         let end = run.last().map(|(a, n)| a + n).unwrap();
         let inner = run[2].0;
+
         // Nothing marks where the run begins, so there is no preview.
         assert_eq!(preview(&program, None, inner), None);
+
         // A label at its start marks it, but a label inside it does not.
         program.labels.insert(inner, "loop".into());
         assert_eq!(preview(&program, None, inner), None);
         program.labels.insert(main.start, "code".into());
         assert_eq!(preview(&program, None, inner), Some(main.start..end));
+
         // A seed at its start marks it too.
         program.labels.remove(&main.start);
         program.seeds.insert(main.start, None);
         assert_eq!(preview(&program, None, main.start), Some(main.start..end));
+
         // Inside a function, or off code, there is nothing to preview.
         assert_eq!(preview(&sample(), None, main.start), None);
         assert_eq!(preview(&program, None, 0x2000), None);
@@ -617,6 +629,7 @@ mod input_tests {
     fn unrelated_analysis_keeps_inputs_but_backing_changes_do_not() {
         let mut program = kirin_core::program::sample();
         let before = inputs(&program, 0x1000).expect("known function");
+
         // Background decoding elsewhere: a new revision and a new function.
         program.revision += 1;
         program.functions[1].end += 4;

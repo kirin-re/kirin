@@ -183,6 +183,7 @@ impl Workspace {
             .collect();
         let work = cx.background_executor().spawn(async move {
             let mut knowledge: Option<kirin_app::knowledge::Knowledge> = None;
+
             for (program, source) in &added {
                 let next = kirin_app::project::add_program(
                     knowledge.as_ref().unwrap_or(&document),
@@ -199,6 +200,7 @@ impl Workspace {
                 Ok(knowledge) => {
                     knowledge::add_programs(&project, programs, knowledge, cx);
                     let imported = prepared.iter().map(imported).collect();
+
                     for prepared in prepared {
                         this.open_analyzed(prepared, file.clone(), window, cx);
                     }

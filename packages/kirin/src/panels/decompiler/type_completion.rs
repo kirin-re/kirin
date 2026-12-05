@@ -61,6 +61,7 @@ impl Scope {
         if !self.may_start {
             return None;
         }
+
         // Before a draft begins, the only change to the code is the keystroke
         // that starts it, so the region containing the keystroke grew by the
         // length difference.

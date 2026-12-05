@@ -36,6 +36,7 @@ impl Tone {
             let icon = Icon::new(name).text_color(color);
             if compact { icon.xsmall() } else { icon.small() }.into_any_element()
         };
+
         match self {
             Self::Progress => if compact {
                 Spinner::new().xsmall()
@@ -123,6 +124,7 @@ pub fn strip(
 /// Warnings and errors are also written to the log.
 pub fn toast(window: &mut Window, tone: Tone, message: impl Into<SharedString>, cx: &mut App) {
     let message = message.into();
+
     match tone {
         Tone::Error => log::error!(target: "kirin::ui", "{message}"),
         Tone::Warning => log::warn!(target: "kirin::ui", "{message}"),

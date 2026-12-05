@@ -218,6 +218,7 @@ fn render_row(entry: &Entry, dismiss: &Handler, close_label: &'static str, cx: &
                             .tooltip(close_label)
                             .on_click(move |_, window, cx| {
                                 cx.stop_propagation();
+
                                 // Closing may ask about unsaved changes, and the open
                                 // popover would cover that prompt.
                                 dismiss(window, cx);

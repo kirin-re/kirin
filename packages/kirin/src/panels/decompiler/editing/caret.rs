@@ -88,6 +88,7 @@ mod tests {
         let selection = Selection::capture("α日本tail", 20..32, 22..28, true).unwrap();
         let output = "fn pkg::読み込み()";
         let start = output.find("pkg::").unwrap();
+
         // The selected second through third characters remain relative to the
         // new token, regardless of changed UTF-8 widths or document position.
         assert_eq!(

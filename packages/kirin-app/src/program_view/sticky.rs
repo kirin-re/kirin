@@ -31,12 +31,14 @@ pub fn heading(program: &Program, listing: &Listing, top: u64) -> Option<(u64, u
     if heading > top {
         return None;
     }
+
     // Binary-search the first row starting at or after the section end. A row that
     // straddles the end still belongs to the section, and headings of the next section
     // at the boundary come after it. An end inside an unmapped gap has no
     // `row_for_address`, and walking from the bottom of a huge listing would be too slow.
     let mut end = listing.len();
     let mut first = heading + 1;
+
     while first < end {
         let middle = first + (end - first) / 2;
         if listing.row(middle)?.address() < section_end {
@@ -156,6 +158,7 @@ mod tests {
             bytes: bytes.into(),
         }];
         let listing = program.listing().unwrap();
+
         // Row 0 is the region heading, row 1 the run heading, and rows 2..=9 the run lines.
         assert!(matches!(
             listing.row(1),

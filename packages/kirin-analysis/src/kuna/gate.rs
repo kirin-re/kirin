@@ -132,6 +132,7 @@ pub(super) fn acquire_slot(
             }
             let running = slots.background;
             drop(slots);
+
             // The engines running beside this one share the background budget.
             let share = if exclusive {
                 1

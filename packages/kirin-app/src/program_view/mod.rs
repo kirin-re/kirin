@@ -77,6 +77,7 @@ impl ProgramView {
     pub fn new(program: Program) -> Result<Self, &'static str> {
         program.functions.prepare_index();
         program.instructions.prepare_coverage();
+
         // The references index reads only the program, so on a large program it is built
         // in parallel with the listing.
         let (listing, references) = std::thread::scope(|scope| {
@@ -449,6 +450,7 @@ impl ProgramView {
             }),
             Jump::NextUnclassified | Jump::NextCode => {
                 let mut walks = self.walks.lock().unwrap();
+
                 match walks.iter().find(|w| w.0 == jump && w.1 == address) {
                     Some(&(_, _, found)) => found,
                     None => {
@@ -493,6 +495,7 @@ impl ProgramView {
         let current = self.listing.row_for_address(self.selected_address())? as i64;
         let direction = if forward { 1 } else { -1 };
         let mut next = current + direction;
+
         while next >= 0 && next < self.listing.len() as i64 {
             if let Some(row) = self.listing.row(next as u64)
                 && !matches!(
@@ -569,6 +572,7 @@ mod tests {
         assert_eq!(replacement.expanded_padding, previous.expanded_padding);
         assert_eq!(replacement.collapsed_arrays, previous.collapsed_arrays);
         assert_eq!(replacement.listing.len(), previous.listing.len());
+
         // Reapplying to an already-shaped listing must retain the choices.
         replacement.keep_padding(&previous);
         assert_eq!(replacement.expanded_padding, previous.expanded_padding);
@@ -617,6 +621,7 @@ mod tests {
                 length: 9,
             }
         );
+
         // The two-byte terminal JE occupies 0x1007 and 0x1008.
         assert!(view.selection_contains(0x1007));
         assert!(view.selection_contains(0x1008));
@@ -706,8 +711,10 @@ mod tests {
     #[test]
     fn structural_navigation_handles_function_interiors_data_and_unmapped_targets() {
         let mut program = kirin_core::program::sample();
+
         // Destination ordering must come from addresses, not engine vector order.
         program.functions.reverse();
+
         for function in &mut program.functions {
             function.blocks.reverse();
         }

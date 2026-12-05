@@ -41,6 +41,7 @@ pub fn view_removed(image: String, panel: Entity<ProgramPanel>, window: &mut Win
         let hub = panel_hub::hub(cx);
         let open = {
             let hub = hub.read(cx);
+
             // A view of any program in the project keeps the project open.
             hub.knowledge.get(&image).is_none_or(|project| {
                 hub.contexts
@@ -386,6 +387,7 @@ impl Workspace {
                 }
                 this.pending = None;
                 this.opening_name = None;
+
                 match result {
                     Ok(Outcome::Opened(opened)) => {
                         let (opened, prepared) = *opened;
@@ -405,6 +407,7 @@ impl Workspace {
                             this.window_id,
                             cx,
                         );
+
                         // Recovered changes are not in the project file yet, so the project
                         // keeps the saved revision recorded with the working copy.
                         if let (Some(orphan), Some(image)) = (&recovered, image) {
@@ -670,6 +673,7 @@ impl Workspace {
                 .filter_map(|(id, _)| hub.views.get(id)?.upgrade())
                 .collect()
         };
+
         // Views in detached windows are removed from the docks of those windows.
         for (handle, host) in super::detached::of(self.window_id, cx) {
             let dock = host.read(cx).dock.clone();
@@ -937,6 +941,7 @@ impl Workspace {
                 });
             }
         }
+
         // Saved projects stay open, so the session records their files.
         let documents: Vec<_> = panel_hub::hub(cx)
             .read(cx)
@@ -1035,6 +1040,7 @@ fn raw_label(raw: &kirin_core::raw_image::RawImage, source: &std::path::Path) ->
         Some("arm") => " · ARM",
         _ => "",
     };
+
     // The lowest region address is usually the image base.
     let at = raw.regions.iter().map(|r| r.address).min().unwrap_or(0);
     format!("{processor}{mode} at 0x{at:x}, {}", source.display())

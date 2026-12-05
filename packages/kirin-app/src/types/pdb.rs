@@ -56,6 +56,7 @@ pub fn record(object: &[u8]) -> Option<Record> {
 
 // GUID of a PDB, in CodeView record byte order, with its age.
 type Fingerprint = ([u8; 16], u32);
+
 // Registered PDBs keyed by fingerprint: those embedded in open projects or chosen by the user.
 static REGISTERED: Mutex<Option<HashMap<Fingerprint, PathBuf>>> = Mutex::new(None);
 
@@ -183,10 +184,12 @@ pub fn declarations(object: &[u8], pdb: &[u8]) -> Result<Declarations, String> {
     let address = |offset: pdb::PdbInternalSectionOffset| {
         offset.to_rva(&map).map(|rva| base + u64::from(rva.0))
     };
+
     // Typedefs and globals come from the global symbol stream. Procedures, statics and
     // locals come from the symbol stream of each module.
     let globals = pdb.global_symbols().map_err(error)?;
     let mut symbols = globals.iter();
+
     while let Some(symbol) = symbols.next().map_err(error)? {
         match symbol.parse() {
             Ok(SymbolData::UserDefinedType(udt)) => {
@@ -202,6 +205,7 @@ pub fn declarations(object: &[u8], pdb: &[u8]) -> Result<Declarations, String> {
     }
     let information = pdb.debug_information().map_err(error)?;
     let mut modules = information.modules().map_err(error)?;
+
     while let Some(module) = modules.next().map_err(error)? {
         let Some(info) = pdb.module_info(&module).map_err(error)? else {
             continue;
@@ -209,9 +213,11 @@ pub fn declarations(object: &[u8], pdb: &[u8]) -> Result<Declarations, String> {
         let mut symbols = info.symbols().map_err(error)?;
         let mut procedure: Option<Procedure> = None;
         let mut depth = 0usize;
+
         while let Some(symbol) = symbols.next().map_err(error)? {
             let kind = symbol.raw_kind();
             let bytes = symbol.raw_bytes();
+
             match symbol.parse() {
                 Ok(SymbolData::Procedure(proc)) => {
                     procedure = address(proc.offset).map(|address| Procedure {
@@ -296,6 +302,7 @@ pub fn declarations(object: &[u8], pdb: &[u8]) -> Result<Declarations, String> {
         }
     }
     let mut declarations = super::dwarf::write(&graph.dies, pointer as usize);
+
     // Local offsets are already relative to the stack pointer at entry.
     declarations.cfa = Some(0);
     Ok(declarations)
@@ -305,6 +312,7 @@ const S_FRAMEPROC: u16 = 0x1012;
 const S_DEFRANGE_FRAMEPOINTER_REL: u16 = 0x1142;
 const S_DEFRANGE_FRAMEPOINTER_REL_FULL_SCOPE: u16 = 0x1144;
 const S_DEFRANGE_REGISTER_REL: u16 = 0x1145;
+
 // CodeView register numbers.
 const CV_REG_ESP: u16 = 21;
 const CV_REG_EBP: u16 = 22;
@@ -388,6 +396,7 @@ struct Graph<'t> {
 
 // First key of entries that are not type records.
 const SYNTHETIC: usize = 1 << 40;
+
 // Deepest nesting followed while translating a type.
 const DEPTH: usize = 64;
 
@@ -407,6 +416,7 @@ impl<'t> Graph<'t> {
     fn read_types(&mut self, types: &'t pdb::TypeInformation<'_>) -> pdb::Result<()> {
         self.finder = Some(types.finder());
         let mut iter = types.iter();
+
         while let Some(item) = iter.next()? {
             // Records that the `pdb` crate cannot parse are left out.
             let Ok(data) = item.parse() else {
@@ -429,9 +439,11 @@ impl<'t> Graph<'t> {
             }
             self.records.insert(item.index(), data);
         }
+
         // Translates every record, so the writer also sees types that no symbol names.
         let mut indices: Vec<TypeIndex> = self.records.keys().copied().collect();
         indices.sort_unstable_by_key(|index| index.0);
+
         for index in indices {
             if matches!(
                 self.records[&index],
@@ -487,6 +499,7 @@ impl<'t> Graph<'t> {
             return Some(key);
         }
         let data = self.records.get(&index)?.clone();
+
         // Inserted before its parts are translated, so a record that reaches itself
         // through its own members resolves to this entry.
         self.dies.insert(key, Die::default());
@@ -547,6 +560,7 @@ impl<'t> Graph<'t> {
             TypeData::Array(array) => {
                 let element = self.ty(array.element_type, depth + 1);
                 let element_size = element.and_then(|e| self.size_of(e, 0)).unwrap_or(0);
+
                 // Each dimension is a size in bytes, with the outermost last.
                 let bytes = array.dimensions.last().copied().unwrap_or(0) as u64;
                 let count = bytes.checked_div(element_size).unwrap_or(0);
@@ -646,6 +660,7 @@ impl<'t> Graph<'t> {
         let Some(TypeData::ArgumentList(arguments)) = self.records.get(&list).cloned() else {
             return children;
         };
+
         for argument in arguments.arguments {
             if argument.0 == 0 {
                 children.push(self.synthetic(Die {
@@ -655,6 +670,7 @@ impl<'t> Graph<'t> {
                 continue;
             }
             let ty = self.ty(argument, depth + 1);
+
             // `f(void)` lists one `void` argument.
             if ty.is_some_and(|t| self.dies[&t].tag == Tag::Other) {
                 continue;
@@ -674,6 +690,7 @@ impl<'t> Graph<'t> {
         let mut children = Vec::new();
         let mut next = Some(list);
         let mut seen = std::collections::HashSet::new();
+
         while let Some(index) = next.take() {
             if !seen.insert(index) {
                 break;
@@ -682,6 +699,7 @@ impl<'t> Graph<'t> {
                 break;
             };
             next = list.continuation;
+
             for field in list.fields {
                 let die = match field {
                     TypeData::Member(member) => {
@@ -870,6 +888,7 @@ impl<'t> Graph<'t> {
             .count();
         let mut children = Vec::new();
         let mut names = named.iter();
+
         for parameter in parameters {
             let source = &self.dies[&parameter];
             let mut die = Die {
@@ -920,6 +939,7 @@ impl<'t> Graph<'t> {
     ) -> Option<i64> {
         let frame = procedure.frame?;
         let saved = i64::from(frame.saved);
+
         // Below the return address lie the saved registers, then the locals.
         let from_stack = |offset: i32| i64::from(offset) - saved - i64::from(frame.size);
         let base = if parameter {
@@ -927,6 +947,7 @@ impl<'t> Graph<'t> {
         } else {
             frame.locals
         };
+
         match home? {
             Home::Frame(offset) => match base {
                 1 => Some(from_stack(offset)),

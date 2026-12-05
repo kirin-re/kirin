@@ -43,6 +43,7 @@ pub(crate) fn extents(bytes: &[u8]) -> Vec<Range<u64>> {
     }
     let mut found = Vec::new();
     let mut entries = table.entries(&bases);
+
     while let Ok(Some(entry)) = entries.next() {
         let gimli::CieOrFde::Fde(partial) = entry else {
             continue;
@@ -83,11 +84,13 @@ pub(crate) fn join_fragments(program: &mut Program, extents: &[Range<u64>]) {
         .collect();
     let mut inner = BTreeSet::new();
     let mut ends = BTreeMap::new();
+
     for extent in extents {
         if !starts.contains_key(&extent.start) {
             continue;
         }
         let mut end = extent.end;
+
         for (&start, &unnamed) in starts.range(extent.start + 1..extent.end) {
             if unnamed {
                 inner.insert(start);
@@ -118,6 +121,7 @@ pub(crate) fn join_fragments(program: &mut Program, extents: &[Range<u64>]) {
             function.end = function.end.max(bound);
         }
     }
+
     // Only starts that an extended function still covers stay inner entries.
     program.inner_entries = inner
         .into_iter()

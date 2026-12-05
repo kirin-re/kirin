@@ -89,6 +89,7 @@ impl ListDelegate for TypeList {
         let cursor = state.cursor();
         let table = (self.source)(cx);
         let mut found = complete::complete_in(self.vocabulary, &text, cursor, &table, self.layout);
+
         // The only candidate is the word already typed, so there is nothing to offer.
         if found
             .as_ref()
@@ -169,6 +170,7 @@ impl ListDelegate for TypeList {
             return;
         };
         let text = self.input.read(cx).value().to_string();
+
         // Rows found for different text are stale.
         if text.get(completion.range.clone()) != Some(completion.word.as_str()) {
             return;

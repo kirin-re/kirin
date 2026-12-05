@@ -75,6 +75,7 @@ enum Motion {
 /// Installs the listing keys and the view's command handlers.
 pub fn init(cx: &mut App) {
     let context = Some("Program && !ProgramControls");
+
     for (keys, extended, motion) in [
         ("left", "shift-left", Motion::Left),
         ("right", "shift-right", Motion::Right),
@@ -255,6 +256,7 @@ impl ProgramPanel {
     }
     fn record_decode_notes(&mut self, notes: Vec<String>) {
         let previous = self.notes.len();
+
         for note in notes {
             if self.note_index.insert(note.clone()) {
                 self.notes.push(note);
@@ -330,6 +332,7 @@ impl ProgramPanel {
                         (source, true)
                     }
                 };
+
                 match kirin_app::analysis::open::restore_from(image, &source) {
                     Ok(opened) => (opened.program, opened.notes, Some(source)),
                     Err(error) => {
@@ -436,6 +439,7 @@ impl ProgramPanel {
         if !(device_scale.is_finite() && device_scale > 0.) || device_scale == self.device_scale {
             return;
         }
+
         // The scroll adapter reads the old geometry before applying the new
         // row height during render, preserving the integer row and fraction.
         self.device_scale = device_scale;
@@ -487,6 +491,7 @@ impl ProgramPanel {
             self.view.listing.len(),
         );
         self.scroll.set_position(new_top);
+
         // Content widths scale with the zoom. Keep the column under the pointer, or the left
         // edge, where it was.
         let old_left = f32::from(-offset.x).max(0.);
@@ -563,6 +568,7 @@ impl ProgramPanel {
             Motion::PageUp => Move::PageUp(page),
             Motion::PageDown => Move::PageDown(page),
         };
+
         // Right on collapsed padding or a collapsed array expands it, like a tree row.
         if motion == Move::Right && !extend {
             if self
@@ -1029,6 +1035,7 @@ impl BasePanel for ProgramPanel {
     }
     fn dump(&self, cx: &App) -> PanelState {
         let mut state = PanelState::new("kirin.program");
+
         // Only a saved project can be reopened in a later session.
         let project = panel_hub::hub(cx)
             .read(cx)
@@ -1053,6 +1060,7 @@ impl ProgramPanel {
         else {
             return (self.view.program.name.clone(), None);
         };
+
         // In a project of several files, such as the members of a static library, the tab
         // names the file and the tooltip names the project as well.
         if project.images.len() > 1 {
@@ -1106,6 +1114,7 @@ impl Render for ProgramPanel {
         let listing = self.view.listing.clone();
         let references = self.view.references.clone();
         let knowledge = crate::project::knowledge::snapshot(&self.view.program.image, cx);
+
         // Saved signatures outlive the session.
         let saved = self.saved_signatures(knowledge.as_ref(), cx);
         let program = self.view.program.clone();
@@ -1319,6 +1328,7 @@ impl Render for ProgramPanel {
             let scale = self.linear_scale();
             let row_height = self.linear_row_height();
             let font_size = cx.theme().font_size * scale;
+
             // Leave a viewport of empty space below the last row so a navigation target can
             // reach the top even in a short listing.
             let trailing_rows =
@@ -1343,6 +1353,7 @@ impl Render for ProgramPanel {
             let arrow_listing = listing.clone();
             let sticky_program = program.clone();
             let sticky_listing = listing.clone();
+
             // A single row renderer serves the list and the sticky function heading, which
             // must look exactly like the heading row it stands for.
             let render_row = std::rc::Rc::new(
@@ -1422,6 +1433,7 @@ impl Render for ProgramPanel {
                                 let at = |index: u64| {
                                     listing.row(index).filter(|r| r.address() == address)
                                 };
+
                                 match &row {
                                     Row::Region { .. } | Row::Gap { .. } => {
                                         matches!(at(index as u64 + 1), Some(Row::Undefined { .. }))
@@ -1512,6 +1524,7 @@ impl Render for ProgramPanel {
                                 ),
                             ))
                         }
+
                         // Bytes that no field covers show their type and bytes, muted.
                         Row::Field {
                             type_text, value, ..
@@ -1525,6 +1538,7 @@ impl Render for ProgramPanel {
                         Row::Data { target, .. } | Row::Field { target, .. } => *target,
                         _ => None,
                     };
+
                     // Fields are indented one level from the heading of their item.
                     let field_depth = match &row {
                         Row::Field { depth, .. } => depth.saturating_add(1),
@@ -1554,6 +1568,7 @@ impl Render for ProgramPanel {
                             let mut facts = kirin_app::program_view::linear::size_text(
                                 function.end.saturating_sub(function.start),
                             );
+
                             // Look up only this visible heading. Copying every saved
                             // prototype per frame would scale with the project.
                             let hub = panel_hub::hub(cx);
@@ -1583,6 +1598,7 @@ impl Render for ProgramPanel {
                             | Row::Gap { .. }
                             | Row::Padding { .. }
                     ) || matches!(&row, Row::Field { path, .. } if path.is_empty());
+
                     // Long unclassified runs show a heading and collapsed filler. Their label
                     // sits in the byte column, level with the hex of the surrounding lines.
                     let span = match &row {
@@ -1614,9 +1630,11 @@ impl Render for ProgramPanel {
                         _ => None,
                     };
                     let region = matches!(&row, Row::Region { .. });
+
                     // Run and region headings have no bytes. A click selects their whole
                     // range.
                     let gap = region || matches!(&row, Row::Gap { .. });
+
                     // The last row of a function or headed run closes its section with a
                     // border, unless the next row is a heading whose top border already
                     // separates them.
@@ -1647,6 +1665,7 @@ impl Render for ProgramPanel {
                         Row::Data { .. } => references.incoming_item(&program, address).len(),
                         _ => references.incoming(address).len(),
                     };
+
                     // A region heading shares the address of its first item, and that item
                     // shows the reference count itself.
                     let show_reference_count = reference_count > 0
@@ -2038,6 +2057,7 @@ impl Render for ProgramPanel {
                                 cx.stop_propagation();
                                 return;
                             }
+
                             // A run heading selects the run. Padding selects its bytes and
                             // expands on a double-click.
                             if let Some(range) = run_range.clone()
@@ -2196,6 +2216,7 @@ impl Render for ProgramPanel {
                                             cx.stop_propagation();
                                         },
                                     );
+
                                     // A touchpad pinch zooms like Ctrl+wheel.
                                     window.on_mouse_event(
                                         move |event: &PinchEvent, phase, _, cx| {
@@ -2320,6 +2341,7 @@ impl Render for ProgramPanel {
             .on_action(cx.listener(|this, _: &CopySelection, window, cx| {
                 let knowledge = crate::project::knowledge::snapshot(&this.view.program.image, cx);
                 let comments = this.listing_selection_key.as_ref().is_none_or(|key| key.3);
+
                 match this.listing_selection.copy_text(|order| {
                     let row = this.view.listing.row(order / 3)?;
                     kirin_app::program_view::linear::selection_parts(&this.view.program, &row, knowledge.as_deref(), comments)[(order % 3) as usize].clone()
@@ -2463,8 +2485,10 @@ mod drag_scroll_tests {
     fn row_heights_match_the_device_pixel_layout() {
         for device_scale in [1., 1.25, 1.5, 1.75, 2., 2.25] {
             let mut zoom = 0.6f32;
+
             while zoom <= 3. {
                 let height = linear_row_height_for_scale(zoom, device_scale);
+
                 // GPUI lays the requested height out unchanged, so pixel to
                 // row conversions agree with the list arbitrarily deep.
                 assert_eq!(
@@ -2480,6 +2504,7 @@ mod drag_scroll_tests {
                 zoom += 0.01;
             }
         }
+
         // 125% display, 120% zoom: 36 device pixels, 28.8 logical, not 29.
         assert!((linear_row_height_for_scale(1.2, 1.25) - 28.8).abs() < 1e-4);
     }

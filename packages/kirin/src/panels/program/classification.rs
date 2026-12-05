@@ -91,6 +91,7 @@ impl ProgramPanel {
                             let notes = prepared.notes.clone();
                             let work = cx.background_executor().spawn(async move {
                                 view.keep_padding(&previous);
+
                                 // Even an abandoned result must be freed off the GUI thread.
                                 crate::retire::retire(crate::retire::parts(view.clone()));
                                 view
@@ -116,6 +117,7 @@ impl ProgramPanel {
                                     if current {
                                         this.publish_classification(view, notes, cx);
                                     }
+
                                     // Rejected results retry against the latest state on render.
                                     cx.notify();
                                 });
@@ -188,9 +190,11 @@ impl ProgramPanel {
                     return;
                 }
                 state.key = Some(key);
+
                 match result {
                     Ok(result) => {
                         state.revision = state.revision.max(result.view.program.revision);
+
                         for context in hub
                             .contexts
                             .values_mut()

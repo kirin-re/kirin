@@ -218,6 +218,7 @@ impl DecompilerPanel {
             {
                 let hub = panel_hub::hub(cx);
                 let hub = hub.read(cx);
+
                 // Resolve the context again, because a source may have changed since
                 // the last render.
                 this.state.refresh(
@@ -284,6 +285,7 @@ impl DecompilerPanel {
             editor
         });
         let editor_watch = Self::watch_editor(&editor, window, cx);
+
         // GPUI Kit gives the first decoration collection precedence, so hover and
         // selection styles are created first to win over semantic colors.
         let decorations = editor.update(cx, |state, cx| {
@@ -428,6 +430,7 @@ impl DecompilerPanel {
                 None => self.zoom_anchor_x = None,
             }
             let ratio = zoom / self.zoom;
+
             // The GPUI Kit editor rounds its line height, round(1.5 × text size), to
             // whole pixels, so rows scale by their own ratio.
             let line = |zoom: f32| Self::line_height(zoom, cx);
@@ -460,6 +463,7 @@ impl DecompilerPanel {
                 target
             });
             self.zoom = zoom;
+
             // Place the anchored column horizontally from the last layout. The growth
             // of the gutter is corrected after the next layout.
             let target = match self.zoom_anchor_x {
@@ -505,6 +509,7 @@ impl DecompilerPanel {
             )
             .map(|entry| (c.program.image.clone(), c.program.revision, entry))
         });
+
         // Code outside every function is previewed from its start.
         let preview = context.as_ref().filter(|_| key.is_none()).and_then(|c| {
             kirin_app::decompile::preview(&c.program, knowledge.as_deref(), c.address())
@@ -514,6 +519,7 @@ impl DecompilerPanel {
             let run = preview.as_ref()?;
             Some((c.program.image.clone(), c.program.revision, run.start))
         });
+
         // Without a function, the message depends on what the selection is, and it
         // changes as analysis decodes the bytes.
         let empty = key.is_none().then(|| {
@@ -650,6 +656,7 @@ impl DecompilerPanel {
                 }
                 this.pending = None;
                 panel_hub::activity(this.id, None, cx);
+
                 match result {
                     Ok((mut result, spans)) => {
                         // The program revision may have advanced while this ran with the
@@ -677,6 +684,7 @@ impl DecompilerPanel {
                                     })
                                     .unwrap_or_else(|| {
                                         let mut position = cursor.min(result.code.len());
+
                                         while !result.code.is_char_boundary(position) {
                                             position -= 1;
                                         }
@@ -697,6 +705,7 @@ impl DecompilerPanel {
                         this.remember_editor_text(cx);
                         this.semantic_spans = spans;
                         this.invalidate_decorations();
+
                         // A preview has no function, so its prototype is not published.
                         if this.preview.is_none() {
                             publish_signature(&result, cx);
@@ -838,12 +847,14 @@ impl Panel for DecompilerPanel {
 impl Render for DecompilerPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.correct_zoom_anchor(cx);
+
         // The editor lays out and applies any zoom scroll in this frame, and the
         // anchor correction needs one more render after that.
         self.zoom_scroll = None;
         if self.zoom_anchor_x.is_some() {
             window.request_animation_frame();
         }
+
         // Type names are offered only in a declaration draft, or in a declaration
         // where a keystroke is about to start a draft.
         self.type_scope.borrow_mut().draft(
@@ -884,6 +895,7 @@ impl Render for DecompilerPanel {
                 } else {
                     ranges.first().map_or(cursor, |r| r.start)
                 };
+
                 // Incoming program selections replace any independent editor selection.
                 self.last_text_selection = position..position;
                 self.editor.update(cx, |editor, cx| {
@@ -901,6 +913,7 @@ impl Render for DecompilerPanel {
         let ranges = if editor_owns_selection {
             let editor = self.editor.read(cx);
             let selected = editor.selected_range();
+
             // GPUI Kit hides the native selection when focus leaves the editor or window.
             // Keep it visible as a decoration then, but never paint both highlights.
             if !selected.is_empty()
@@ -1318,6 +1331,7 @@ impl Render for DecompilerPanel {
         }
         if self.edit_state.is_none() {
             let refreshing = self.pending.is_some();
+
             match (&self.status, self.result.is_some()) {
                 // Retained text stays readable while it refreshes or after a failure.
                 (_, true) if refreshing => {
@@ -1396,6 +1410,7 @@ impl Render for DecompilerPanel {
                                     });
                                     cx.stop_propagation();
                                 });
+
                                 // A touchpad pinch zooms the same way.
                                 window.on_mouse_event(move |event: &PinchEvent, phase, _, cx| {
                                     if phase != DispatchPhase::Capture

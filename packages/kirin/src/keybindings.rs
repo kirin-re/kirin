@@ -188,6 +188,7 @@ pub fn fixed_uses(key: &str, cx: &App) -> Vec<String> {
 fn readable(name: &str) -> String {
     let name = name.rsplit("::").next().unwrap_or(name);
     let mut out = String::new();
+
     for (i, c) in name.chars().enumerate() {
         if c.is_uppercase() && i > 0 {
             out.push(' ');
@@ -208,6 +209,7 @@ fn install(cx: &mut App) {
         .cloned()
         .collect();
     let mut bindings = Vec::new();
+
     for binding in bindings_for(cx) {
         let predicate = context(binding.scope)
             .and_then(|context| KeyBindingContextPredicate::parse(context).ok().map(Rc::new));
@@ -225,6 +227,7 @@ fn install(cx: &mut App) {
                 continue;
             }
         }
+
         // Key hints for the in-window menubar. macOS uses the native menubar instead.
         if !crate::workspace::menus::NATIVE
             && binding.scope != Scope::Global

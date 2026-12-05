@@ -823,6 +823,7 @@ impl Listing {
                     Row::Undefined { .. } | Row::Gap { .. } | Row::Padding { .. } => {
                         ListingKind::Undefined
                     }
+
                     // A one-row break between regions, blank like a gap.
                     Row::Unmapped { .. } | Row::Region { .. } => ListingKind::Unmapped,
                 },
@@ -886,9 +887,11 @@ impl Listing {
         } else {
             next.checked_sub(1)?
         };
+
         // Region and run headings are not byte positions: an address at their
         // start belongs to what follows them (a function heading is kept).
         let mut candidate = candidate;
+
         while let Some((_, Span::Single(Row::Region { start, .. } | Row::Gap { start, .. }))) =
             self.spans.get(candidate)
             && *start == address
@@ -896,6 +899,7 @@ impl Listing {
             candidate += 1;
         }
         let (index, span) = self.spans.get(candidate)?;
+
         match span {
             Span::Instructions(code) => {
                 let offset = code
@@ -934,9 +938,11 @@ impl Listing {
                 false => {
                     let item = (address - start) / element;
                     let within = (address - start) % element;
+
                     // The deepest line holding the byte: lines are in byte
                     // order with a record's line before its fields.
                     let mut line = lines.partition_point(|line| line.offset <= within);
+
                     while line > 0 && lines[line - 1].offset + lines[line - 1].size.max(1) <= within
                     {
                         line -= 1;
@@ -976,6 +982,7 @@ impl Listing {
             .partition_point(|(_, span)| span.address() <= address);
         while index > 0 {
             index -= 1;
+
             match &self.spans[index] {
                 (row, Span::Single(Row::Gap { start, end })) => {
                     return (*start <= address && address < *end).then_some((*row, *start..*end));
@@ -1065,6 +1072,7 @@ impl Listing {
     ) -> bool {
         let mut changed = false;
         let mut rows = 0;
+
         for (row, span) in &mut self.spans {
             match span {
                 Span::Padding {
@@ -1101,10 +1109,12 @@ impl Listing {
             .spans
             .partition_point(|(_, span)| span.address() < start);
         let mut index = first;
+
         while index < self.spans.len() && self.spans[index].1.address() == start {
             let before = self.spans[index].1.rows();
             if change(&mut self.spans[index].1) {
                 let after = self.spans[index].1.rows();
+
                 for (row, _) in &mut self.spans[index + 1..] {
                     *row = *row + after - before;
                 }
@@ -1161,6 +1171,7 @@ impl Program {
             listing.push(Span::Single(Row::Gap { start, end }));
         }
         let mut cursor = start;
+
         for (from, to, byte) in self.padding_runs(start, end) {
             if from > cursor {
                 listing.push(Span::Undefined {
@@ -1215,6 +1226,7 @@ impl Program {
                 .then_some(line[0])
         };
         let mut at = first;
+
         while at < last {
             let Some(block) = self
                 .memory
@@ -1286,6 +1298,7 @@ impl Program {
                     .unwrap_or(0),
             );
         }
+
         // Decoded rows are sorted and nonoverlapping. Missing backing is
         // common in firmware MMIO regions; scanning every decoded object for
         // each displayed unknown byte makes those views stall after analysis.
@@ -1433,6 +1446,7 @@ impl Program {
             .iter()
             .position(|r| r.contains(address) && (!executable || r.executable))?;
         let mut end = self.regions[index].end()?;
+
         for region in &self.regions[index + 1..] {
             if region.start != end || (executable && !region.executable) {
                 break;
@@ -1457,6 +1471,7 @@ impl Program {
         let mut regions: Vec<_> = self.regions.iter().collect();
         regions.sort_by_key(|r| r.start);
         let mut previous_end = None;
+
         for region in &regions {
             let end = region.end().ok_or("Region address overflow")?;
             if region.length == 0 {
@@ -1467,6 +1482,7 @@ impl Program {
             }
             previous_end = Some(end);
         }
+
         // Coverage lookup allows an object/backing block to cross adjacent named
         // regions, but never a hole. It also avoids memory-block × region scans.
         let covered = |start: u64, end: u64| {
@@ -1477,6 +1493,7 @@ impl Program {
                 return false;
             }
             let mut limit = regions[index].end().unwrap();
+
             for region in &regions[index + 1..] {
                 if end <= limit {
                     break;
@@ -1491,6 +1508,7 @@ impl Program {
         let mut memory: Vec<_> = self.memory.iter().collect();
         memory.sort_by_key(|block| block.start);
         let mut memory_end = None;
+
         for block in memory {
             let end = block
                 .start
@@ -1507,6 +1525,7 @@ impl Program {
             }
             memory_end = Some(end);
         }
+
         // Function starts in address order, the first function in the list
         // for each; objects arrive in address order, so a cursor finds the
         // heading for each.
@@ -1534,12 +1553,14 @@ impl Program {
                 return Err("Array data does not match its type");
             }
         }
+
         // Instructions and data are each kept in address order, so merging
         // them takes one pass; anything else is sorted.
         if self.instructions.is_sorted_by_key(|i| i.address)
             && self.data.is_sorted_by_key(|d| d.address)
         {
             let mut data = self.data.iter().peekable();
+
             for instruction in &self.instructions {
                 while let Some(item) = data.next_if(|d| d.address < instruction.address) {
                     objects.push(ListingObject::Data(item));
@@ -1560,6 +1581,7 @@ impl Program {
         let mut objects = objects.into_iter().peekable();
         let mut previous_end = None;
         let mut object_end = 0;
+
         for region in &regions {
             let end = region.end().unwrap();
             if let Some(previous) = previous_end
@@ -1570,6 +1592,7 @@ impl Program {
                     end: region.start,
                 }));
             }
+
             // An item crossing into this region keeps its row; the region's
             // heading would otherwise land after it, mid-item.
             if object_end <= region.start {
@@ -1594,6 +1617,7 @@ impl Program {
                 objects.next();
             }
             let mut cursor = region.start.max(object_end);
+
             while objects.peek().is_some_and(|object| object.address() < end) {
                 let object = objects.next().unwrap();
                 let address = object.address();
@@ -1622,6 +1646,7 @@ impl Program {
                         name: function.name.clone(),
                     }));
                 }
+
                 // Filler between functions collapses like unclassified padding.
                 let outside = |address: u64| {
                     !starts_function(address) && self.functions.at(address).is_none()
@@ -1630,6 +1655,7 @@ impl Program {
                 if filler(&object) && outside(address) {
                     let mut run = vec![object];
                     let mut run_end = next;
+
                     while let Some(following) = objects.peek()
                         && following.address() == run_end
                         && following.address() < end
@@ -1648,6 +1674,7 @@ impl Program {
                     }
                     if run.len() >= 2 {
                         let mut mnemonics: Vec<String> = Vec::new();
+
                         for object in &run {
                             if let ListingObject::Instruction(i) = object {
                                 let mnemonic = i.mnemonic.trim().to_ascii_lowercase();
@@ -1837,6 +1864,7 @@ mod tests {
     fn decoded_byte_fallback_preserves_interiors_and_holes() {
         let mut program = sample();
         program.memory.clear();
+
         for address in 0xff0..0x2050 {
             let expected = program
                 .regions
@@ -1884,6 +1912,7 @@ mod tests {
             })
             .collect();
         let start = std::time::Instant::now();
+
         for address in 0x100000..0x101000 {
             assert_eq!(std::hint::black_box(&program).byte_at(address), None);
         }
@@ -1908,6 +1937,7 @@ mod tests {
                 .max_by_key(|f| f.start)
                 .map(|f| f.name.clone())
         };
+
         // Nested, overlapping, empty, a duplicate start and gaps, unsorted.
         let list = vec![
             function(0x100, 0x200, "a"),
@@ -1919,6 +1949,7 @@ mod tests {
             function(0x10, 0x1000, "outer"),
         ];
         let mut functions: Functions = list.clone().into();
+
         for address in 0..0x1100 {
             assert_eq!(
                 functions.at(address).map(|f| f.name.clone()),
@@ -1926,6 +1957,7 @@ mod tests {
                 "0x{address:x}"
             );
         }
+
         // An edit in place drops the index.
         assert!(functions.at(0x1000).is_none());
         functions
@@ -1954,6 +1986,7 @@ mod tests {
             assert_eq!(functions.at(address).map(|f| f.start), Some(0));
         }
         assert!(functions.at(u64::MAX).is_none());
+
         for index in [1, 50_000, 99_999] {
             assert_eq!(functions.at(index * 4).map(|f| f.start), Some(index * 4));
             assert_eq!(functions.at(index * 4 + 2).map(|f| f.start), Some(0));
@@ -2035,6 +2068,7 @@ mod tests {
                 fill: Fill::Byte(0)
             }
         ));
+
         // The heading is not a byte position; padding holds all its bytes.
         assert_eq!(listing.row_for_address(0x1000), Some(2));
         assert_eq!(listing.row_for_address(0x107f), Some(4));
@@ -2052,6 +2086,7 @@ mod tests {
                 end: 0x1080
             }
         ));
+
         // Spans after the run moved by the same number of rows.
         assert_eq!(
             listing.row_for_address(0x2000).map(|row| row - 5),
@@ -2068,6 +2103,7 @@ mod tests {
     fn filler_between_functions_collapses_and_expands_to_its_instructions() {
         let mut program = sample();
         let template = program.instructions[0].clone();
+
         for (address, mnemonic, length) in [
             (0x1013, "INT3", 1u8),
             (0x1014, "INT3", 1),
@@ -2108,6 +2144,7 @@ mod tests {
                 ..
             }
         ));
+
         // Filler inside a function stays as it is.
         program.functions[0].end = 0x1018;
         let listing = program.listing().unwrap();
@@ -2126,6 +2163,7 @@ mod tests {
         };
         let mut padding = std::collections::BTreeSet::new();
         let mut arrays = std::collections::BTreeSet::new();
+
         for index in 0..512u64 {
             let start = 0x1000 + index * 0x100;
             original.push(Span::Padding {
@@ -2156,12 +2194,14 @@ mod tests {
             length: 1 << 40,
         });
         let mut individual = original.clone();
+
         for start in &padding {
             assert!(individual.set_padding_expanded(*start, true));
         }
         for start in &arrays {
             assert!(individual.set_array_expanded(*start, false));
         }
+
         // Removed or reclassified items have no effect.
         padding.insert(0x1001);
         arrays.insert(u64::MAX);
@@ -2169,6 +2209,7 @@ mod tests {
         assert!(batch.restore_expansion(&padding, &arrays));
         assert!(!batch.restore_expansion(&padding, &arrays));
         assert_eq!(batch.len(), individual.len());
+
         for (row, span) in &individual.spans {
             assert_eq!(batch.row(*row), individual.row(*row));
             assert_eq!(
@@ -2180,6 +2221,7 @@ mod tests {
         }
         assert!(batch.restore_expansion(&Default::default(), &Default::default()));
         assert_eq!(batch.len(), original.len());
+
         for (row, _) in &original.spans {
             assert_eq!(batch.row(*row), original.row(*row));
         }
@@ -2217,6 +2259,7 @@ mod tests {
     fn composite_items_list_their_fields_map_addresses_and_collapse() {
         use crate::types::{Field, TypeDef, TypeExpr, TypeId, TypeKind, TypeTable};
         let mut program = sample();
+
         // "Hello, Kirin!\0" as two 7-byte { u8 tag; char text[6]; } records.
         let mut types = TypeTable::default();
         types.insert(
@@ -2258,6 +2301,7 @@ mod tests {
         };
         let plain = sample().listing().unwrap().len();
         let mut listing = program.listing().unwrap();
+
         // Heading, then two elements of an element row and two field rows.
         assert_eq!(listing.len(), plain + 6);
         let heading = listing.row_for_address(0x2000).unwrap();
@@ -2369,6 +2413,7 @@ mod tests {
         let program = table(12);
         let listing = program.listing().unwrap();
         let heading = listing.row_for_address(0x100000).unwrap();
+
         // Element row, then id, flags, an undefined gap and handler.
         let fields: Vec<_> = (heading + 1..heading + 6)
             .map(|index| match listing.row(index).unwrap() {
@@ -2421,6 +2466,7 @@ mod tests {
         let mut expected = Vec::new();
         let mut address = 0x1000;
         let mut entries = Vec::new();
+
         for index in 0..20_000 {
             if index % 7001 == 0 {
                 let heading = Row::Function {
@@ -2442,6 +2488,7 @@ mod tests {
             let row_index = expected.len() as u64;
             listing.push(Span::Single(row.clone()));
             expected.push(row);
+
             for byte in address..address + length {
                 let wanted = entries
                     .iter()
@@ -2452,6 +2499,7 @@ mod tests {
             address += length;
         }
         assert_eq!(listing.len(), expected.len() as u64);
+
         for (index, expected) in expected.iter().enumerate() {
             assert_eq!(
                 format!("{:?}", listing.row(index as u64).unwrap()),
@@ -2461,6 +2509,7 @@ mod tests {
         assert_eq!(listing.row_for_address(address), None);
         let cloned = listing.clone();
         let mut bytes = listing.spans.capacity() * std::mem::size_of::<(u64, Span)>();
+
         for ((_, span), (_, copy)) in listing.spans.iter().zip(&cloned.spans) {
             if let (Span::Instructions(code), Span::Instructions(copy)) = (span, copy) {
                 assert!(std::sync::Arc::ptr_eq(code, copy));
@@ -2589,11 +2638,14 @@ mod tests {
                 ..
             })
         ));
+
         for address in [0, 0xfff, 0x1080, 0x1fff, 0x2040, u64::MAX] {
             assert_eq!(listing.row_for_address(address), None, "{address:x}");
         }
+
         // Check every byte in the small fixture against the visible row contract.
         let rows = listing.page(0..listing.len());
+
         for address in 0xfff..0x2041 {
             let expected = rows
                 .iter()
@@ -2610,6 +2662,7 @@ mod tests {
     fn named_block_splits_preserve_crossing_instructions_and_backing() {
         let mut program = sample();
         let text = program.regions.remove(0);
+
         for (start, end) in [(0x1000, 0x1002), (0x1002, 0x1003), (0x1003, 0x1080)] {
             program.regions.push(Region {
                 name: format!("part_{start:x}"),
@@ -2618,6 +2671,7 @@ mod tests {
                 ..text.clone()
             });
         }
+
         // A single backing allocation need not split merely for display names.
         program.memory.push(MemoryBlock {
             start: 0x1000,
@@ -2626,8 +2680,10 @@ mod tests {
             source: None,
             bytes: vec![0x90; 0x80].into(),
         });
+
         // Listing accepts unordered metadata and resolves it in address order.
         let listing = program.listing().unwrap();
+
         for address in 0x1001..0x1004 {
             let row = listing
                 .row(listing.row_for_address(address).unwrap())
@@ -2652,6 +2708,7 @@ mod tests {
         let mut overlap = program.clone();
         overlap.instructions[2].address = 0x1002;
         assert!(overlap.listing().is_err());
+
         // A hole in actual mapped coverage is still invalid for an instruction
         // and for the backing block; names alone were the permissible boundary.
         program.regions.retain(|region| region.start != 0x1002);
@@ -2675,11 +2732,13 @@ mod tests {
             executable: false,
         }];
         let listing = program.listing().unwrap();
+
         // The region's heading, the run's heading, then its lines.
         assert_eq!(listing.spans.len(), 3);
         assert_eq!(listing.len(), (1 << 36) + 2);
         let index = listing.row_for_address(0x1000 + (1 << 39)).unwrap();
         assert_eq!(listing.row(index).unwrap().address(), 0x1000 + (1 << 39));
+
         // A terabyte of zero fill collapses without being read.
         program.memory = vec![MemoryBlock {
             start: 0x1000,
@@ -2743,6 +2802,7 @@ impl Functions {
             }
             let leaves = extents.len().next_power_of_two();
             let mut reach = vec![0; leaves * 2];
+
             for (index, extent) in extents.iter().enumerate() {
                 reach[leaves + index] = extent.1;
             }

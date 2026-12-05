@@ -161,6 +161,7 @@ impl OpenRequest {
             .analyze_raw(path, raw, options, &self.cancellation)
             .map_err(|e| e.to_string())?;
         result.program.analysis = Some(options.clone());
+
         // Kuna's string inventory needs object metadata; scan raw bytes instead.
         result.program.evidence.strings = crate::analysis::data::scan_strings(&result.program);
         crate::analysis::data::infer(&mut result.program);
@@ -411,6 +412,7 @@ impl OpenRequest {
         strings.extend(wide);
         strings.sort_by_key(|string| string.address);
         crate::analysis::data::infer(&mut result.program);
+
         match crate::types::debug::layer(&result.program, &result.input) {
             Ok(debug) => {
                 result.program.debug = std::sync::Arc::new(debug);
@@ -446,6 +448,7 @@ impl OpenRequest {
         let started = std::time::Instant::now();
         let image = kirin_analysis::Kuna::image_identity(path).map_err(|e| e.to_string())?;
         let result = self.open_image(&image, path, None, options);
+
         match &result {
             Ok(_) => log::info!(
                 target: "kirin::import",
@@ -610,6 +613,7 @@ fn save_cache_at(path: &Path, opened: &OpenedProgram) -> Result<(), String> {
     }
     crate::session::atomic_write_with(path, |file| {
         use std::io::Write;
+
         // Checkpoints can exceed a gigabyte; never hold their JSON in memory.
         let mut writer = std::io::BufWriter::with_capacity(64 * 1024, file);
         serde_json::to_writer(&mut writer, cached).map_err(std::io::Error::other)?;
@@ -649,6 +653,7 @@ pub(crate) fn identify(
         return Ok(());
     }
     let types = crate::decompile::engine_types(program, &program.debug.types);
+
     match kirin_analysis::Kuna::discover()
         .identify(source, program, created, &types, cancel, background)
     {

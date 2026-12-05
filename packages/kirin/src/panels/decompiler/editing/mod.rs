@@ -252,16 +252,19 @@ impl DecompilerPanel {
         else {
             return false;
         };
+
         let selected = &self.last_text_selection;
         let comment = result.comments.iter().find(|field| {
             let range =
                 kirin_app::decompile::fields::comment_edit_range(result, field.range.clone());
             range.start <= selected.start && selected.end <= range.end
         });
+
         let local = self
             .fields
             .iter()
             .find(|field| field.range.start <= selected.start && selected.end <= field.range.end);
+
         let function = if comment.is_none() && local.is_none() {
             kirin_app::decompile::labels::declaration_name(result)
                 .ok()
@@ -269,6 +272,7 @@ impl DecompilerPanel {
         } else {
             None
         };
+
         let symbol_fields = if comment.is_none() && local.is_none() && function.is_none() {
             kirin_app::decompile::symbols::fields(result, &context.program, &knowledge)
         } else {
@@ -277,6 +281,7 @@ impl DecompilerPanel {
         let symbol = symbol_fields
             .iter()
             .find(|field| field.range.start <= selected.start && selected.end <= field.range.end);
+
         // A member name such as `next` in `list->next`, if a user structure declares it.
         let types = knowledge.types(&context.program);
         let members =
@@ -288,10 +293,12 @@ impl DecompilerPanel {
         let member = members.iter().find(|member| {
             member.range.start <= selected.start && selected.end <= member.range.end
         });
+
         let new_function =
             kirin_app::decompile::fields::starts_function_comment(result, selected.clone(), text);
         let new_local =
             kirin_app::decompile::fields::starts_local_comment(result, selected.clone(), text);
+
         // A declaration region accepts typing anywhere inside it, unless the typing
         // starts a comment.
         let regions = if comment.is_none() {
@@ -308,6 +315,7 @@ impl DecompilerPanel {
                     && kirin_app::decompile::fields::starts_comment(result, selected.clone(), text)
                         .is_none()
             });
+
         let new_address = if new_function || new_local.is_some() {
             Some(result.function.virtual_address)
         } else if comment.is_none() && local.is_none() {
@@ -315,6 +323,7 @@ impl DecompilerPanel {
         } else {
             None
         };
+
         let (range, kind) = if let Some(comment) = comment {
             (
                 kirin_app::decompile::fields::comment_edit_range(result, comment.range.clone()),
@@ -335,12 +344,14 @@ impl DecompilerPanel {
         } else {
             return false;
         };
+
         let Ok(mut draft) = Draft::new(&result.code, range.clone(), kind) else {
             return false;
         };
         if draft.accept_document(text).is_err() {
             return false;
         }
+
         let Some(baseline) = self.baseline.clone() else {
             return false;
         };
@@ -353,6 +364,7 @@ impl DecompilerPanel {
         let Some(source) = source else {
             return false;
         };
+
         let target = if let Some(comment) = comment {
             // A comment is editable here only if the shown text matches the saved text.
             // Text with escaped delimiters differs, and the draft would lose its original
@@ -478,6 +490,7 @@ impl DecompilerPanel {
             };
             EditTarget::Local { variable, selector }
         };
+
         // Uses of the declared variables outside the declaration region.
         let region_occurrences = region.as_ref().map(|region| {
             self.fields
@@ -608,6 +621,7 @@ impl DecompilerPanel {
             cx.notify();
             return;
         }
+
         let source = edit.source.clone();
         let program = edit.context.program.clone();
         let knowledge = edit.knowledge.clone();
@@ -642,6 +656,7 @@ impl DecompilerPanel {
             }
             _ => kirin_core::decompiler::CommentKind::Statement,
         };
+
         let name = if matches!(
             target,
             EditTarget::Comment {
@@ -661,6 +676,7 @@ impl DecompilerPanel {
         } else {
             edit.draft.value().to_owned()
         };
+
         let position = edit.draft.range().start;
         let name_selection = (!edit.is_comment())
             .then(|| {
@@ -672,6 +688,7 @@ impl DecompilerPanel {
                 )
             })
             .flatten();
+
         let offset = self.editor.read(cx).scroll_offset();
         let image = program.image.clone();
         let request = DecompileRequest::default();
@@ -695,6 +712,7 @@ impl DecompilerPanel {
             }),
             cx,
         );
+
         let work = cx.background_executor().spawn(async move {
             let result = match target {
                 EditTarget::Declaration { region, display } => request.edit_declaration(
@@ -783,10 +801,12 @@ impl DecompilerPanel {
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = work.await;
+
             let _ = this.update_in(cx, |this, window, cx| {
                 this.pending = None;
                 this.saving = false;
                 panel_hub::activity(this.id, None, cx);
+
                 match result {
                     Err(error) => this.edit_error = Some(error),
                     Ok((knowledge, output, spans)) => {
@@ -811,6 +831,7 @@ impl DecompilerPanel {
                                     .min_by_key(|field| field.range.start.abs_diff(position))
                                     .map(|field| field.range)
                             });
+
                         let symbol_range = symbol_address.and_then(|address| {
                             let program = &this.state.retained.as_ref()?.program;
                             kirin_app::decompile::symbols::fields(
@@ -823,6 +844,7 @@ impl DecompilerPanel {
                             .min_by_key(|field| field.range.start.abs_diff(position))
                             .map(|field| field.range)
                         });
+
                         let member_range = member_field.and_then(|(owner, index)| {
                             let program = &this.state.retained.as_ref()?.program;
                             kirin_app::decompile::members::members(
@@ -835,10 +857,12 @@ impl DecompilerPanel {
                             .min_by_key(|member| member.range.start.abs_diff(position))
                             .map(|member| member.range)
                         });
+
                         this.annotation_revision = Some(knowledge.revision());
                         crate::project::knowledge::finish(&image, Ok(knowledge), false, cx);
                         this.fields = kirin_app::decompile::fields::local_fields(&output.display)
                             .unwrap_or_default();
+
                         let function_range = function_name
                             .then(|| {
                                 kirin_app::decompile::labels::declaration_name(&output.display).ok()
@@ -848,6 +872,7 @@ impl DecompilerPanel {
                             .or(symbol_range)
                             .or(member_range)
                             .or(local_range);
+
                         let restored_selection = name_selection.as_ref().and_then(|selection| {
                             selection
                                 .restore(&output.display.code, name_range.clone()?)
@@ -868,6 +893,7 @@ impl DecompilerPanel {
                             .unwrap_or_else(|| {
                                 if local_identity.is_some() || declaration {
                                     let mut position = position.min(output.display.code.len());
+
                                     while !output.display.code.is_char_boundary(position) {
                                         position -= 1;
                                     }
@@ -878,6 +904,7 @@ impl DecompilerPanel {
                                     .min_by_key(|f| f.range.start.abs_diff(position))
                                     .map_or(0, |f| f.range.start)
                             });
+
                         let (selection, reversed) =
                             restored_selection.unwrap_or((position..position, false));
                         this.last_text_selection = selection.clone();
@@ -889,6 +916,7 @@ impl DecompilerPanel {
                         this.remember_editor_text(cx);
                         this.semantic_spans = spans;
                         this.invalidate_decorations();
+
                         publish_signature(&output.display, cx);
                         this.type_scope.borrow_mut().show(
                             this.state
@@ -900,6 +928,7 @@ impl DecompilerPanel {
                         this.result = Some(output.display);
                         this.baseline = Some(output.baseline);
                         this.edit_state = None;
+
                         panel_hub::hub(cx).update(cx, |hub, cx| {
                             hub.annotation_drafts.remove(&this.id);
                             cx.notify();

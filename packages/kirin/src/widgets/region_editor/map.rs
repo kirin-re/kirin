@@ -131,9 +131,11 @@ impl RegionEditor {
                                 let width = f32::from(bounds.size.width);
                                 let step = width / colors.len().max(1) as f32;
                                 let mut i = 0;
+
                                 while i < colors.len() {
                                     let start = i;
                                     let id = paint_space.bins[i];
+
                                     while i < colors.len() && paint_space.bins[i] == id {
                                         i += 1;
                                     }
@@ -164,6 +166,7 @@ impl RegionEditor {
                                     let left = (width * start).min((width - 2.).max(0.));
                                     let right = (width * end).max(left + 2.).min(width);
                                     let height = f32::from(bounds.size.height);
+
                                     for (x, y, w, h) in [
                                         (left, 0., right - left, 2.),
                                         (left, height - 2., right - left, 2.),

@@ -75,6 +75,7 @@ impl History {
                 at,
             });
         }
+
         // Cancelling restores the original from `Draft`, so old entries can be dropped.
         // The bound holds even when a user repeatedly pastes maximum-size comments.
         while self.undo.len() > 128
@@ -134,6 +135,7 @@ mod tests {
         assert_eq!(history.undo(), Some(("αβ".into(), 2..4)));
         assert_eq!(history.redo(), Some(("αγ".into(), 4..4)));
         let mut old = "a".repeat(65536);
+
         for _ in 0..150 {
             let next = if old.starts_with('a') { "b" } else { "a" }.repeat(65536);
             history.record(&old, &next);

@@ -89,6 +89,7 @@ pub(super) fn window_args(
     past: bool,
 ) -> Vec<OsString> {
     let limit = (range.end - range.start).to_string();
+
     // `with_range` rewrites the range (third) and both limits.
     [
         OsString::from("raw-pcode"),
@@ -160,6 +161,7 @@ impl Window {
         }
         let mut cursor = range.start;
         let mut listing = Vec::new();
+
         for instruction in &self.beyond[first..] {
             if instruction.address != cursor {
                 break;
@@ -327,6 +329,7 @@ fn split_listing(
         run_listing(executable, &args, cancel, verified, range)
     };
     let mut first = run(range.start..middle)?;
+
     // A run past undecodable units that skipped one goes no further: a
     // plain run stopped there, and what the first part lifted past it
     // answers the resumes nearby. Reading every further piece of a long
@@ -365,6 +368,7 @@ fn with_range(args: &[&OsStr], range: &Range<u64>) -> Vec<OsString> {
     let length = (range.end - range.start).to_string();
     let mut out: Vec<OsString> = args.iter().map(|arg| arg.to_os_string()).collect();
     out[2] = format!("0x{:x}-0x{:x}", range.start, range.end).into();
+
     for (index, arg) in args.iter().enumerate() {
         if (*arg == "--count" || *arg == "--bytes") && index + 1 < out.len() {
             out[index + 1] = length.clone().into();
@@ -538,6 +542,7 @@ pub(super) mod cache {
         };
         {
             let mut cache = CACHE.lock().unwrap();
+
             loop {
                 if let Some(listing) = take(&mut cache, &key) {
                     return Ok(listing);
@@ -555,6 +560,7 @@ pub(super) mod cache {
         cache.fetching.retain(|fetching| *fetching != key);
         FETCHED.notify_all();
         let (listing, size) = result?;
+
         // Kept for a later job reading it again; large ones are not.
         if size <= KEPT {
             store(&mut cache, key, size, listing.clone());
@@ -599,6 +605,7 @@ pub(super) mod cache {
             stored: Instant::now(),
         });
         let mut total: usize = cache.entries.iter().map(|entry| entry.size).sum();
+
         while total > CAPACITY {
             let Some(oldest) = cache.entries.pop_front() else {
                 break;
@@ -627,6 +634,7 @@ pub(super) mod cache {
     ) {
         {
             let mut cache = CACHE.lock().unwrap();
+
             while waiting(&cache) > CAPACITY / 2 && !cancel.is_cancelled() {
                 WINDOWS_WAITED.store(true, Ordering::Relaxed);
                 let now = Instant::now();

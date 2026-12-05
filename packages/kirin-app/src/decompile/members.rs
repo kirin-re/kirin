@@ -40,6 +40,7 @@ pub fn members(result: &DecompilerOutput, table: &TypeTable, layout: DataLayout)
         return from_text(result, table, layout);
     }
     let mut members = from_tokens(result, table);
+
     // The engine names no owner for a bit-field: the C text may.
     let ownerless: Vec<_> = result
         .tokens
@@ -77,6 +78,7 @@ fn from_text(result: &DecompilerOutput, table: &TypeTable, layout: DataLayout) -
     };
     let mut members = Vec::new();
     let mut pending = vec![function];
+
     while let Some(node) = pending.pop() {
         let mut cursor = node.walk();
         pending.extend(node.named_children(&mut cursor));
@@ -107,6 +109,7 @@ fn from_tokens(result: &DecompilerOutput, table: &TypeTable) -> Vec<Member> {
     use kirin_core::decompiler::TokenKind;
     let owner = |name: &str| {
         let mut id = table.by_name(name)?;
+
         for _ in 0..8 {
             match &table.get(id)?.kind {
                 TypeKind::Typedef(TypeExpr::Named(next)) => id = *next,
@@ -125,6 +128,7 @@ fn from_tokens(result: &DecompilerOutput, table: &TypeTable) -> Vec<Member> {
             let text = &result.code[token.range.clone()];
             let fields = table.get(id)?.kind.fields();
             let union = matches!(table.get(id)?.kind, TypeKind::Union { .. });
+
             // The name must agree: a layout the engine read differently
             // (its fused `anon_struct_*`) names no field of Kirin's.
             let index = fields.iter().enumerate().position(|(index, field)| {
@@ -180,6 +184,7 @@ fn declarations(
 ) -> BTreeMap<String, TypeExpr> {
     let mut locals = BTreeMap::new();
     let mut pending = vec![function];
+
     while let Some(node) = pending.pop() {
         let mut cursor = node.walk();
         pending.extend(node.named_children(&mut cursor));
@@ -189,9 +194,11 @@ fn declarations(
         let Some(ty) = node.child_by_field_name("type") else {
             continue;
         };
+
         // The specifiers, including qualifiers before the type word.
         let specifiers = &code[node.start_byte()..ty.end_byte()];
         let mut cursor = node.walk();
+
         for declarator in node.children_by_field_name("declarator", &mut cursor) {
             let declarator = if declarator.kind() == "init_declarator" {
                 match declarator.child_by_field_name("declarator") {
@@ -243,6 +250,7 @@ fn tag(text: &str, table: &TypeTable) -> Option<String> {
     let qualifiers = ["const ", "volatile "];
     let mut rest = text;
     let mut prefix = String::new();
+
     while let Some(q) = qualifiers.iter().find(|q| rest.starts_with(**q)) {
         prefix.push_str(q);
         rest = rest[q.len()..].trim_start();
@@ -324,6 +332,7 @@ impl Resolver<'_> {
             return None;
         }
         let child = |field: &str| node.child_by_field_name(field);
+
         match node.kind() {
             "identifier" => self.locals.get(&self.code[node.byte_range()]).cloned(),
             "parenthesized_expression" => self.type_of(node.named_child(0)?, depth + 1),
@@ -334,6 +343,7 @@ impl Resolver<'_> {
             "subscript_expression" => self.pointee(&self.type_of(child("argument")?, depth + 1)?),
             "pointer_expression" => {
                 let operand = self.type_of(child("argument")?, depth + 1)?;
+
                 match &self.code[child("operator")?.byte_range()] {
                     "*" => self.pointee(&operand),
                     "&" => Some(TypeExpr::Pointer(Box::new(operand))),

@@ -61,9 +61,11 @@ impl Kuna {
         }
         self.version(cancel)?;
         crate::source::verify(input, program.source_identity(), cancel)?;
+
         // The decompiler loads one server per instruction set, which matters for 32-bit ARM
         // with both ARM and Thumb functions. Records from every server go into one file.
         let mut by_isa: BTreeMap<Option<String>, Vec<Value>> = BTreeMap::new();
+
         for (start, name) in functions {
             by_isa
                 .entry(crate::decode::isa::at(program, *start))
@@ -73,6 +75,7 @@ impl Kuna {
         let lanes = crate::kuna::gate::engine_ceiling().max(1);
         let mut records: Vec<Value> = Vec::new();
         let mut last = None;
+
         for (isa, named) in by_isa {
             let key = self.server_key(input, program, isa.as_deref(), types, cancel)?;
             let request = json!({ "op": "signature-records", "functions": named, "lanes": lanes });
@@ -97,6 +100,7 @@ impl Kuna {
                 "None of the named functions is long enough to fingerprint".into(),
             ));
         }
+
         // Written beside the destination and moved over it, so a failed export leaves an
         // existing file unchanged.
         let partial = path.with_file_name(format!(

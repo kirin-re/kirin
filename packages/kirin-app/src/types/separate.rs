@@ -42,6 +42,7 @@ impl Wanted {
             .map(|(name, crc)| (String::from_utf8_lossy(name).into_owned(), crc));
         (build_id.is_some() || link.is_some()).then_some(Self { build_id, link })
     }
+
     // Returns the file name a user would search for: the link name, or the build-ID path.
     fn name(&self) -> String {
         match (&self.link, &self.build_id) {
@@ -55,6 +56,7 @@ impl Wanted {
             .clone()
             .or_else(|| self.link.as_ref().map(|(_, crc)| crc_key(*crc)))
     }
+
     // Returns true if `bytes` holds DWARF and matches the build ID, or the CRC without one.
     fn matches(&self, bytes: &[u8]) -> bool {
         let Ok(file) = object::File::parse(bytes) else {

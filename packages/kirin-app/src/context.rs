@@ -130,6 +130,7 @@ mod tests {
             retained: Some(context(1, 0x1000)),
             source_closed: false,
         };
+
         // Restoring a fixed-source panel does not clear its content while program
         // registration and activation have not yet completed.
         bound.refresh(&sources, &BTreeMap::new(), 1);
@@ -148,6 +149,7 @@ mod tests {
         bound.refresh(&sources, &contexts, 1);
         assert_eq!(bound.retained.as_ref().unwrap().source, 1);
         assert_eq!(bound.retained.as_ref().unwrap().address(), 0x1000);
+
         // Ordinary controls cannot change Sources::last_active.
         bound.refresh(&sources, &contexts, 1);
         assert_eq!(bound.retained.as_ref().unwrap().source, 1);

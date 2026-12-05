@@ -24,6 +24,7 @@ impl Knowledge {
     /// Returns a message if a stored seed cannot be parsed.
     pub fn seeds(&self, program: &Program) -> Result<BTreeMap<u64, Option<String>>, String> {
         let mut seeds = BTreeMap::new();
+
         for (key, assertion) in self.project.assertions() {
             if key.property != KIND
                 || key.location.image != program.image

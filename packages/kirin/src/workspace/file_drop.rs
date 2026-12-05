@@ -26,6 +26,7 @@ struct Dropped {
 
 fn sort(paths: Vec<PathBuf>) -> Dropped {
     let mut dropped = Dropped::default();
+
     for path in paths {
         if !path.is_file() {
             dropped.other += 1;
@@ -88,11 +89,13 @@ impl Workspace {
         if let Some(first) = projects.next() {
             // Each project gets its own window, like Open project gives it.
             self.open_project(first, window, cx);
+
             for path in projects {
                 super::workspaces::open_then(cx, move |this, window, cx| {
                     this.open_project(path, window, cx)
                 });
             }
+
             // Imports ask questions of their own, so binaries are skipped while projects open.
             skipped.extend(binaries.iter().map(|path| file_name(path)));
         } else {

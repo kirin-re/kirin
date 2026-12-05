@@ -47,10 +47,12 @@ pub fn layout(nodes: &[Node], available: f32, metrics: &Metrics) -> Vec<Placed> 
     let moving = |progress: f32, before: &Placed, after: &Placed| {
         before.height + (after.height - before.height) * progress
     };
+
     // Animating groups take their interpolated heights. The lists of open groups that are not
     // animating share the remaining space.
     let mut space = available - gap_total(nodes, metrics);
     let mut demands = Vec::new();
+
     for ((node, before), after) in nodes.iter().zip(&before).zip(&after) {
         match node.progress {
             Some(progress) => space -= moving(progress, before, after),
@@ -129,6 +131,7 @@ fn fill(demands: &[f32], available: f32) -> Vec<f32> {
     order.sort_by(|&a, &b| demands[a].total_cmp(&demands[b]));
     let mut left = available;
     let mut remaining = demands.len();
+
     for index in order {
         let share = (left / remaining as f32).floor();
         let given = demands[index].min(share).max(0.);
@@ -179,8 +182,10 @@ mod tests {
         assert_eq!(start[0].height, 24.);
         assert_eq!(end[0].height, 24. + 174.);
         assert_eq!(middle[0].height, (start[0].height + end[0].height) / 2.);
+
         // Its list is laid out at its open height throughout, and clipped.
         assert_eq!(middle[0].list, 174.);
+
         // The other group takes what is left.
         assert_eq!(middle[0].height + middle[1].height + 4., 400.);
         assert_eq!(end, layout(&[group(100, true), group(100, true)], 400., &M));

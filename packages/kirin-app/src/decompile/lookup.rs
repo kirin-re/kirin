@@ -39,6 +39,7 @@ impl Token {
     /// Returns why following the token does nothing, for a toast.
     pub fn explanation(&self) -> Option<String> {
         let text = &self.text;
+
         match self.outcome {
             Outcome::Address(_) => None,
             Outcome::Ambiguous(count) => Some(format!(
@@ -87,9 +88,11 @@ pub fn tokens(
     if let Ok(locals) = super::fields::local_fields(result) {
         excluded.extend(locals.into_iter().map(|field| field.range));
     }
+
     // The engine's own links: the function a call names, the global a name
     // reads. Exact where a name lookup can only guess.
     let mut linked = Vec::new();
+
     for token in &result.tokens {
         let Some(address) = token.callee.or(token.global) else {
             continue;
@@ -124,6 +127,7 @@ pub fn tokens(
     };
     let mut tokens = linked;
     let mut nodes = vec![tree.root_node()];
+
     while let Some(node) = nodes.pop() {
         let mut cursor = node.walk();
         nodes.extend(node.named_children(&mut cursor));
@@ -226,6 +230,7 @@ impl Names {
                 }
             }
         }
+
         // A user name replaces the analysis name, as everywhere else.
         for function in &program.functions {
             if !renamed.contains(&function.start) {
@@ -243,6 +248,7 @@ impl Names {
                     .insert(data.address);
             }
         }
+
         // Exports by their link names, and demangled as the Inventory shows
         // them. An import's name means the one place the Inventory shows it
         // at (its stub, else its slot), even where the engine also named the
@@ -257,6 +263,7 @@ impl Names {
         }
         for reached in crate::linkage::resolve(program).imports {
             let import = &program.linkage.imports[reached.import];
+
             for name in std::iter::once(&import.name).chain(&import.demangled) {
                 if user.contains(name) {
                     by_name
@@ -286,6 +293,7 @@ impl Names {
             found.insert(address);
         }
         let mut found = found.into_iter();
+
         match (found.next(), found.len()) {
             (None, _) => Outcome::Unknown,
             (Some(address), 0) => Outcome::Address(address),
@@ -366,6 +374,7 @@ mod tests {
                 .find(|t| t.text == text)
                 .map(|t| t.outcome.clone())
         };
+
         // The function's own name and a local are not tokens.
         assert_eq!(find(&own), None);
         assert_eq!(find("v1"), None);
@@ -402,6 +411,7 @@ mod tests {
         let stub = program.functions[1].start;
         let region = &program.regions[0];
         let slot = region.start + 8;
+
         // The engine also named an entry at the slot after the import, which
         // alone would make the name ambiguous.
         let mut at_slot = program.functions[1].clone();

@@ -128,6 +128,7 @@ pub(super) fn apply(
     let bindings = bindings(result, program, knowledge);
     result.identifiers.bindings = Some(bindings.clone());
     let mut replacements = Vec::new();
+
     for field in &fields {
         let saved = proposed
             .filter(|(address, _)| *address == field.address)
@@ -165,6 +166,7 @@ pub(super) fn apply(
         replacements.push((field.range.clone(), name.to_owned()));
     }
     replacements.sort_by_key(|(range, _)| range.start);
+
     for (range, name) in replacements.into_iter().rev() {
         if result
             .comments
@@ -176,6 +178,7 @@ pub(super) fn apply(
         result.identifiers.replace(range.clone(), name.len());
         result.shift_tokens(range.clone(), name.len());
         result.code.replace_range(range.clone(), &name);
+
         for comment in &mut result.comments {
             if comment.range.start >= range.end {
                 comment.range = comment.range.start - range.len() + name.len()
@@ -393,6 +396,7 @@ mod tests {
         let mut result = baseline.clone();
         apply(&mut result, &program, &knowledge, None);
         assert!(result.code.contains("calculate() + message"));
+
         // Without a saved name, a real label analysis gave the data replaces
         // the engine's placeholder; Kirin's own placeholders do not.
         let mut named = program.clone();
@@ -434,6 +438,7 @@ mod tests {
                 .collect::<Vec<_>>()
         );
         assert_eq!(fields(&result, &program, &knowledge).len(), 2);
+
         // Folded global reads need not have their own line mapping. Their saved
         // alias still resolves against native memory evidence in the function.
         result.mappings.clear();
@@ -472,6 +477,7 @@ mod tests {
                 .any(|warning| warning.contains("already used by a local"))
         );
         let mut retained = baseline.clone();
+
         for name in [
             "read_line.part.0",
             "pkg::読み込み",

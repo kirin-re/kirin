@@ -188,9 +188,11 @@ pub fn search(query: &str) -> Vec<usize> {
             .map(str::to_lowercase)
             .collect()
     }
+
     // Returns each query word with the spellings that may stand for it, typed spelling first.
     fn alternatives(word: &str) -> Vec<Vec<String>> {
         let list = |items: &[&str]| vec![items.iter().map(|s| s.to_string()).collect()];
+
         match word {
             "le" => list(&["le", "little"]),
             "little" => list(&["little", "le"]),
@@ -210,6 +212,7 @@ pub fn search(query: &str) -> Vec<usize> {
         .split_whitespace()
         .flat_map(|word| {
             let word = word.to_lowercase();
+
             match alternatives(&word).as_slice() {
                 [only] if only.len() == 1 && only[0] == word => {
                     // `ARM:LE:32:v7` is four words, as in the entries.
@@ -228,6 +231,7 @@ pub fn search(query: &str) -> Vec<usize> {
         .filter_map(|(index, (label, id))| {
             let haystack: Vec<String> = words(label).into_iter().chain(words(id)).collect();
             let mut score = 0;
+
             for spellings in &query {
                 // The spelling typed (listed first) outranks its synonyms.
                 let best = spellings
@@ -275,6 +279,7 @@ impl RawImage {
         let index = target_index(&self.target).ok_or("Unsupported raw-image architecture")?;
         let target = TARGETS[index].1;
         let sets = instruction_sets(target);
+
         match self.isa.as_deref() {
             None if sets.is_empty() => Ok((target, None)),
             Some(isa) => sets
@@ -339,6 +344,7 @@ impl RawImage {
             .filter(|bits| *bits < 64)
             .map(|bits| 1u64 << bits);
         let mut spans = Vec::new();
+
         for region in &self.regions {
             if region.name.trim().is_empty() || region.name.chars().any(char::is_control) {
                 return Err("Enter a name for every memory region");
@@ -436,6 +442,7 @@ mod tests {
             raw.validate_with(0x10, &lengths(0x3f)),
             Err("Region bytes must lie within the file")
         );
+
         // Naming the imported file is the same as naming none.
         raw.regions[1].source = Some("sha256:own".into());
         assert!(raw.other_sources().is_empty());
@@ -452,6 +459,7 @@ mod tests {
             ..RawRegion::file("rodata", 0x20, 0x20, 0x8020)
         });
         assert!(raw.validate(0x40).is_ok());
+
         // Parts of the file may stay unmapped.
         assert!(raw.validate(0x41).is_ok());
         assert!(
@@ -460,6 +468,7 @@ mod tests {
         );
         raw.regions[1].name = " ".into();
         assert!(raw.validate(0x40).is_err());
+
         // RAM elsewhere, and the same bytes mapped at a second address.
         raw.regions[1] = RawRegion {
             initialized: Some(0),
@@ -518,6 +527,7 @@ mod tests {
         assert!(TARGETS.len() > 100);
         let legacy = target_index("RISCV:LE:64:RV64GC:default").unwrap();
         assert_eq!(TARGETS[legacy].1, "RISCV:LE:64:RV64GC:gcc");
+
         // One entry per language; the instruction set is part of the settings.
         let mut ids: Vec<_> = TARGETS.iter().map(|(_, id)| language(id)).collect();
         ids.sort_unstable();
@@ -556,6 +566,7 @@ mod tests {
         let ids = |query: &str| -> Vec<&str> {
             search(query).into_iter().map(|i| TARGETS[i].1).collect()
         };
+
         for query in ["v7 le", "arm little v7", "le v7 arm", "ARM:LE:32:v7"] {
             assert!(
                 ids(query).contains(&"ARM:LE:32:v7:default"),

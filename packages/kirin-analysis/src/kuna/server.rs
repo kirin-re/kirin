@@ -176,11 +176,13 @@ pub(crate) fn decompile(
         splits: outcomes("splits"),
         facets: outcomes("facets"),
     };
+
     // An engine error may be transient, such as memory or time, so it is not cached.
     if reply.document.get("error").is_none_or(Value::is_null) {
         let mut replies = REPLIES.lock().unwrap();
         if kept(&replies).is_none() {
             replies.push_back((key.clone(), text, reply.clone()));
+
             while replies.len() > REPLIES_KEPT {
                 replies.pop_front();
             }
@@ -203,6 +205,7 @@ pub(crate) fn ask(
     // A server that died or was stopped since the last request is replaced once.
     for attempt in 0..2 {
         let server = server(key, cancel, timeout, background)?;
+
         match server.ask(request.clone(), cancel, timeout, background) {
             Err(Error::Engine(_)) if attempt == 0 && server.dead.load(Ordering::Relaxed) => {
                 log::warn!(target: "kirin::engine", "Decompile server stopped; starting another");
@@ -238,16 +241,19 @@ fn server(
             return Ok(server.clone());
         }
     }
+
     // Loading runs outside the pool lock. Two requests for the same key may both load, and
     // the later server is kept.
     let server = Arc::new(start(key, cancel, timeout, background)?);
     let mut servers = SERVERS.lock().unwrap();
     servers.retain(|other| other.key != *key);
     servers.push(server.clone());
+
     // The least recently used server of the same kind is evicted first. Decode servers are
     // pooled separately, one per engine.
     let kind = key.decodes();
     let pool = if kind { 1 } else { POOL };
+
     while servers.iter().filter(|s| s.key.decodes() == kind).count() > pool {
         let oldest = servers
             .iter()
@@ -284,6 +290,7 @@ fn start(key: &Key, cancel: &Cancellation, timeout: Duration, background: bool) 
         thread::spawn(move || {
             let mut stderr = stderr;
             let mut chunk = [0u8; 8192];
+
             while let Ok(n) = stderr.read(&mut chunk) {
                 if n == 0 {
                     break;
@@ -303,6 +310,7 @@ fn start(key: &Key, cancel: &Cancellation, timeout: Duration, background: bool) 
         thread::spawn(move || {
             let mut stdout = BufReader::new(stdout);
             let mut line = Vec::new();
+
             loop {
                 line.clear();
                 if !matches!(stdout.read_until(b'\n', &mut line), Ok(n) if n > 0) {
@@ -312,6 +320,7 @@ fn start(key: &Key, cancel: &Cancellation, timeout: Duration, background: bool) 
                     continue;
                 };
                 let header = serde_json::from_slice::<Value>(answer).map_err(|e| e.to_string());
+
                 // A run's output and diagnostics follow its answer line, then a newline.
                 let length = header.as_ref().ok().map_or(0, |header| {
                     let field = |key| header.get(key).and_then(Value::as_u64).unwrap_or(0);
@@ -339,6 +348,7 @@ fn start(key: &Key, cancel: &Cancellation, timeout: Duration, background: bool) 
                 }
             }
             dead.store(true, Ordering::Relaxed);
+
             // Dropping the senders wakes every waiting request at once.
             waiting.lock().unwrap().clear();
         });
@@ -424,6 +434,7 @@ impl Server {
         let started = Instant::now();
         let pid = self.child.lock().unwrap().id();
         let mut watch = self.limit.map(|_| memory::MemoryWatch::new(pid));
+
         loop {
             match answers.recv_timeout(Duration::from_millis(10)) {
                 Ok(Ok((answer, payload))) => {
@@ -563,6 +574,7 @@ pub(crate) fn decode(
     };
     let request = json!({ "op": "run", "argv": argv, "memory": memory::memory_limit() });
     let mut answer = None;
+
     for attempt in 0..2 {
         let server = match server(&key, cancel, timeout, background) {
             Ok(server) => server,
@@ -572,9 +584,11 @@ pub(crate) fn decode(
                 return None;
             }
         };
+
         match server.ask_with_payload(request.clone(), cancel, timeout, background) {
             Err(Error::Engine(error)) if server.dead.load(Ordering::Relaxed) => {
                 retire(&server);
+
                 // A server that stops twice in a row is not going to serve.
                 if attempt == 1 {
                     give_up_decoding(&format!("the decode server stopped ({error})"));
@@ -593,11 +607,13 @@ pub(crate) fn decode(
         Err(Error::Engine(message)) if message == process::TIMED_OUT => {
             return Some(Err(Error::Engine(message)));
         }
+
         // The engine does not know the `run` request.
         Err(Error::Engine(message)) if message.starts_with("unreadable request") => {
             give_up_decoding(&message);
             return None;
         }
+
         // A request that crashed or ran out of memory runs as a separate process, where the
         // watchdog applies and a background run can retry alone under the whole cap.
         Err(_) => return None,

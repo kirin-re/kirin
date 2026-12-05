@@ -279,6 +279,7 @@ pub fn gap_text(start: u64, end: u64) -> String {
 /// Returns the text of a collapsed padding row.
 pub fn padding_text(start: u64, end: u64, fill: &kirin_core::program::Fill) -> String {
     use kirin_core::program::Fill;
+
     match fill {
         Fill::Byte(byte) => format!("Padding: {byte:02x} × {}", size_text(end - start)),
         Fill::Code { mnemonic, count } => {
@@ -334,6 +335,7 @@ pub fn selection_parts(
             )
             .text
         }
+
         // The bytes are separate cells, so the text is only a warning.
         Row::Undefined { start, end } => {
             let bytes = crate::program_view::bytes::row(program, *start, end - start);

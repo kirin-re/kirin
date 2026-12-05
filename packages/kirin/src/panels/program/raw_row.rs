@@ -72,10 +72,12 @@ fn address_at(start: u64, end: u64, x: f32, width: f32) -> Option<u64> {
     if !x.is_finite() || !width.is_finite() || x < 0. || width <= 0. {
         return None;
     }
+
     // Compare the same rounded boundaries used when painting. Dividing a
     // boundary by a fractional width can round down into the previous cell.
     let mut low = 0u64;
     let mut high = 16u64;
+
     while low < high {
         let middle = (low + high).div_ceil(2);
         if x >= width * middle as f32 {
@@ -135,6 +137,7 @@ impl Element for Column {
         let style = window.text_style();
         let size = style.font_size.to_pixels(window.rem_size());
         let line_height = style.line_height_in_pixels(window.rem_size());
+
         for cell in &self.cells {
             let origin = bounds.origin + point(self.width * cell.index, px(0.));
             let selected = cell.selected || cell.cursor;
@@ -233,6 +236,7 @@ mod tests {
     fn hit_testing_respects_cell_edges_partial_rows_and_high_addresses() {
         for width in [4.8, 8., 22.5, 67.5] {
             assert_eq!(address_at(0x1003, 0x100d, width * 2., width), None);
+
             for column in 3..13 {
                 assert_eq!(
                     address_at(0x1003, 0x100d, width * (column as f32 + 0.5), width),

@@ -20,6 +20,7 @@ pub fn row(program: &Program, address: u64, length: u64) -> ByteRow {
         ascii: String::new(),
         unavailable: 0,
     };
+
     for offset in 0..length.min(16) {
         if offset > 0 {
             result.hex.push(' ');

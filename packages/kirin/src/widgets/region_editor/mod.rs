@@ -232,6 +232,7 @@ impl RegionEditor {
         cx.notify();
         true
     }
+
     // Returns how many bytes the form region reads from its file by default. This is the region
     // length, or the file bytes past the offset when that is less.
     fn file_fill(&self, form: &Form, cx: &App) -> Option<u64> {
@@ -244,6 +245,7 @@ impl RegionEditor {
         let file = self.files.get(row)?.length?;
         Some(length.min(file.saturating_sub(offset)))
     }
+
     // Fills in the bytes read from the file, unless the user wrote their own value.
     fn refill(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(form) = &self.form else {
@@ -472,6 +474,7 @@ impl RegionEditor {
             auto: None,
             _subscriptions: subscriptions,
         };
+
         // A region that is not file-backed, or that reads all the bytes it can, follows its
         // length and offset. A region that reads fewer bytes keeps its value.
         form.auto = if backing != 0 {
@@ -562,6 +565,7 @@ impl RegionEditor {
                 };
             }
             let selection = (block.space.clone(), block.start);
+
             match form.index {
                 Some(index) => layout.blocks[index] = block,
                 None => layout.blocks.push(block),
@@ -569,6 +573,7 @@ impl RegionEditor {
             layout.sort();
             Ok((layout, selection))
         })();
+
         match result {
             Ok((layout, selection)) => self.propose(layout, Some(selection), cx),
             Err(error) => {
@@ -814,6 +819,7 @@ impl RegionEditor {
             return detail;
         }
         detail = detail.child(divider(cx));
+
         match block.backing {
             Backing::File {
                 ref source,

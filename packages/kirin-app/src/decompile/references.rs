@@ -57,6 +57,7 @@ pub fn resolve(
             });
         }
     }
+
     // Every other callee links by the token's callee: a tail call is a jump,
     // which the native call targets above do not cover. So does a callee the
     // engine named only by its address (an object's external, which is no
@@ -95,6 +96,7 @@ pub fn resolve(
     }
     if let Ok(fields) = super::fields::local_fields(result) {
         let mut declarations = BTreeMap::new();
+
         // local_fields returns the declaration first, then uses, for each unique
         // lexical binding. Parameter names are declarations too.
         for field in fields {
@@ -124,6 +126,7 @@ pub fn resolve(
         .map(|instruction| (instruction.address, instruction))
         .collect();
     let mut targets: BTreeMap<usize, BTreeSet<u64>> = BTreeMap::new();
+
     for mapping in &result.mappings {
         for address in &mapping.addresses {
             let Some(instruction) = instructions.get(address) else {
@@ -183,6 +186,7 @@ pub fn resolve(
         })
         .collect();
     let mut nodes = vec![tree.root_node()];
+
     while let Some(node) = nodes.pop() {
         // Goto targets and label definitions name a code address inside this
         // function. The engine spells them `label_<hex>`; the address must be a
@@ -457,6 +461,7 @@ mod tests {
         use kirin_core::decompiler::{Token, TokenKind};
         let mut program = kirin_core::program::sample();
         program.functions[0].name = "memset".into();
+
         // A jump, not a call: no native call target on this line.
         let mut result = output(&program, "void f(void) {\n  memset(0,0,8);\n}");
         result.mappings.clear();
@@ -484,6 +489,7 @@ mod tests {
                 target: Target::Address(0x1000),
             }]
         );
+
         // Not a named callee outside mapped memory: Ctrl+click explains it.
         result.tokens = vec![callee(0x9000_0000)];
         assert!(resolve(&result, &program, None).is_empty());
@@ -520,6 +526,7 @@ mod tests {
         ];
         let references = resolve(&result, &program, None);
         assert_eq!(references.len(), 2);
+
         for reference in references {
             let Target::Declaration(declaration) = reference.target else {
                 panic!("Expected local declaration");
@@ -568,6 +575,7 @@ mod tests {
             renamed.code,
             "long main(long a0) {\n  if (a0) goto retry;\n  goto label_1003;\nretry:\n  goto label_1040;\n  return a0;\n}"
         );
+
         // Saved names apply the same way on the next decompilation.
         let saved = knowledge
             .edit(

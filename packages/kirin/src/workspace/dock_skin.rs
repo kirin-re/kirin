@@ -77,12 +77,14 @@ pub fn tab_title(
     cx: &App,
 ) -> Stateful<Div> {
     let (active, closable) = super::tabs::tab_state(panel, cx);
+
     // The panel handle drags the panel instead of moving a detached window. It is the whole
     // tab, or only the title text when the panel is alone in its group, because the header
     // around a lone panel title moves the window.
     let alone = super::tabs::alone(panel, cx);
     let hover: SharedString = format!("tab-{}", panel.as_u64()).into();
     let slot = closable || modified;
+
     // Negative margins reach into the tab padding (12 px horizontally, 8 px vertically), so
     // a middle click or hover anywhere on the tab counts. The close slot uses less end
     // padding, matching the position of the GPUI Kit close button.
@@ -156,6 +158,7 @@ fn close_slot(
         IconName, Sizable,
         button::{Button, ButtonCustomVariant, ButtonVariants},
     };
+
     // The button shows without hover only on an active tab without unsaved changes, where
     // no dot takes its place.
     let at_rest = active && !modified;
@@ -236,6 +239,7 @@ pub fn close_sole_panel(
     if area.is_zoomed() {
         area.set_zoomed_out(window, cx);
     }
+
     // Replaces a region only while this is still its sole panel.
     let placement = [
         DockPlacement::Center,
@@ -266,6 +270,7 @@ pub fn dock_area(window: &mut Window, cx: &mut App) -> (Entity<DockArea>, Rc<Doc
             .with_renderer(Rc::new(RecoverySkin(stock, cx.weak_entity())))
     });
     let skin = skin.expect("skin constructed with dock");
+
     // Tabs draw their own close button, see `tab_title`.
     skin.set_close_button_visible(false, cx);
     (area, skin)
@@ -435,6 +440,7 @@ impl PanelHeaders {
     ) -> AnyElement {
         super::tabs::record(group, cx);
         super::tabs::stash_search(group, window, cx);
+
         // For the only panel of a detached window, the title drags the panel so it can dock
         // elsewhere, and the rest of the header moves the window.
         let sole = (detached && self.sole(cx) && !group.is_locked())
@@ -451,6 +457,7 @@ impl PanelHeaders {
             })
             .flatten();
         let bar = self.stock.render_tab_bar(group, window, cx);
+
         // Drops a drag that the title did not take, so it is not used in a later frame.
         if let Some(id) = sole {
             TITLE_DRAG.with_borrow_mut(|drags| drags.remove(&id));
@@ -473,6 +480,7 @@ impl PanelHeaders {
         }
         let movable = !group.is_locked();
         let id = panel.panel_id(cx);
+
         // In a detached window, the empty header space moves the window instead. The tab
         // itself still drags the panel.
         let drag = (movable && !group.is_draggable() && !detached)
@@ -535,6 +543,7 @@ impl PanelHeaders {
                                         group.close(id, window, cx);
                                     }
                                 };
+
                                 // Closing the last view of a project asks about its unsaved
                                 // changes first.
                                 match super::workspaces::by_id(super::workspaces::id(window), cx) {

@@ -54,6 +54,7 @@ pub(super) struct Row {
 
 pub(super) fn columns(def: &TypeDef) -> &'static [Column] {
     use Column::*;
+
     match def.kind {
         TypeKind::Struct { .. } => &[Offset, Size, Type, Name, Comment],
         TypeKind::Union { .. } => &[Size, Type, Name, Comment],
@@ -68,6 +69,7 @@ fn editable(def: &TypeDef) -> Vec<Column> {
         .filter(|c| *c != Column::Size)
         .collect()
 }
+
 // Returns the column where a cursor lands when it has no column yet.
 fn first_column(def: &TypeDef) -> Column {
     match def.kind {
@@ -88,6 +90,7 @@ pub(super) fn title(def: &TypeDef, column: Column) -> &'static str {
 
 pub(super) fn rows(table: &TypeTable, def: &TypeDef, layout: DataLayout) -> Vec<Row> {
     let mut rows = Vec::new();
+
     match &def.kind {
         TypeKind::Struct { size, fields } | TypeKind::Union { size, fields } => {
             let union = matches!(def.kind, TypeKind::Union { .. });
@@ -102,6 +105,7 @@ pub(super) fn rows(table: &TypeTable, def: &TypeDef, layout: DataLayout) -> Vec<
                     (Column::Comment, String::new()),
                 ],
             };
+
             for (index, field) in fields.iter().enumerate() {
                 let length = table.size_of(&field.ty, layout).unwrap_or(1);
                 if field.offset > end && !union {
@@ -178,6 +182,7 @@ pub(super) fn edit_cell(
     let text = text.trim();
     let mut def = def.clone();
     let union = matches!(def.kind, TypeKind::Union { .. });
+
     match &mut def.kind {
         TypeKind::Struct { size, fields } | TypeKind::Union { size, fields } => {
             let created = !matches!(cursor.key, Key::Item(_));
@@ -207,6 +212,7 @@ pub(super) fn edit_cell(
             };
             let before = fields[index].clone();
             let field = &mut fields[index];
+
             match cursor.column {
                 Column::Offset if union => return Ok(None),
                 Column::Offset => {
@@ -237,6 +243,7 @@ pub(super) fn edit_cell(
             }
             let field = field.clone();
             let length = table.size_of(&field.ty, layout)?;
+
             // Grow the record to fit a field that extends past its end.
             *size = (*size).max(field.offset.saturating_add(length));
             fields.sort_by_key(|f| (f.offset, f.bits.map_or(0, |b| b.start)));
@@ -279,6 +286,7 @@ pub(super) fn edit_cell(
             };
             let before = members[index].clone();
             let member = &mut members[index];
+
             match cursor.column {
                 Column::Offset => {
                     member.value =
@@ -387,6 +395,7 @@ impl TypesWindow {
             _ => self.marked.is_empty() && self.cursor.is_some_and(|c| c.key == key),
         }
     }
+
     // Marks every field or member row from the anchor to the cursor.
     fn extend_to_cursor(&mut self, rows: &[Row]) {
         let (Some(anchor), Some(cursor)) = (self.anchor, self.cursor) else {
@@ -404,6 +413,7 @@ impl TypesWindow {
             })
             .collect();
     }
+
     // Applies a row click to the selection. Shift extends from the anchor, Ctrl or Cmd toggles a
     // row, and a plain click selects a single row.
     fn click_row(&mut self, key: Key, modifiers: Modifiers, rows: &[Row]) {
@@ -451,6 +461,7 @@ impl TypesWindow {
         };
         let table = self.table(cx);
         let mut text = String::new();
+
         match &def.kind {
             TypeKind::Struct { fields, .. } | TypeKind::Union { fields, .. } => {
                 for field in selection.iter().filter_map(|i| fields.get(*i)) {
@@ -540,6 +551,7 @@ impl TypesWindow {
         self.reveal(&rows);
         cx.notify();
     }
+
     // Moves the cursor by `step`. Enter after tabbing across a row returns to the column where
     // the row was started, as in a spreadsheet.
     fn step_in(&mut self, rows: &[Row], def: &TypeDef, step: Move) {
@@ -578,6 +590,7 @@ impl TypesWindow {
         }
         let text = initial.unwrap_or_else(|| {
             let row = rows.iter().find(|r| r.key == cursor.key);
+
             match (row, cursor.column) {
                 // A bit field's width is not part of its type text.
                 (Some(row), Column::Type) => row
@@ -657,6 +670,7 @@ impl TypesWindow {
         };
         let table = self.table(cx);
         let layout = self.layout();
+
         match edit_cell(&table, &def, layout, cursor, &text) {
             Ok(None) => {
                 let rows = rows(&table, &def, layout);
@@ -701,6 +715,7 @@ impl TypesWindow {
         let keystroke = &event.keystroke;
         let modifiers = keystroke.modifiers;
         let plain = !modifiers.control && !modifiers.alt && !modifiers.platform;
+
         match keystroke.key.as_str() {
             "up" if modifiers.alt => self.move_item(-1, window, cx),
             "down" if modifiers.alt => self.move_item(1, window, cx),
@@ -1135,6 +1150,7 @@ mod tests {
         let def = record();
         let keys: Vec<_> = rows(&table, &def, LP64).iter().map(|r| r.key).collect();
         assert_eq!(keys, [Key::Gap(0), Key::Item(0), Key::New]);
+
         // A type typed into the undefined bytes at 0 makes a field there.
         let cursor = Cursor {
             key: Key::Gap(0),
@@ -1146,6 +1162,7 @@ mod tests {
         assert_eq!(key, Key::Item(0));
         assert_eq!(label, "Add field field_0x0");
         assert_eq!(def.kind.fields()[0].offset, 0);
+
         // The blank row appends after the last field and grows the record.
         let cursor = Cursor {
             key: Key::New,
@@ -1156,6 +1173,7 @@ mod tests {
             .unwrap();
         assert_eq!(key, Key::Item(2));
         assert!(matches!(def.kind, TypeKind::Struct { size: 16, .. }));
+
         // Then its name; an unchanged cell is no edit.
         let cursor = Cursor {
             key,

@@ -27,6 +27,7 @@ impl TypesWindow {
         let theme = cx.theme().clone();
         let layout = self.layout();
         let total = (*length).max(1);
+
         // Keep exact byte spans and scale them only once the numbers are final.
         let spans: Vec<(u64, u64)> = fields
             .iter()
@@ -90,6 +91,7 @@ impl TypesWindow {
         let boundary = theme.background;
         let hit = move |spans: &[(u64, u64)], x: f32| -> Option<usize> {
             let at = (x.clamp(0., 1.) * total as f32) as u64;
+
             // Pick the narrowest span under the pointer, so a small union member stays reachable
             // under a wide one.
             spans
@@ -148,6 +150,7 @@ impl TypesWindow {
                                             .max(left + 2.)
                                             .min(width);
                                         let h = f32::from(height);
+
                                         for (x, y, w, hh) in [
                                             (left, 0., right - left, 2.),
                                             (left, h - 2., right - left, 2.),
@@ -217,6 +220,7 @@ fn covered(spans: &[(u64, u64)]) -> u64 {
     let mut sorted: Vec<_> = spans.to_vec();
     sorted.sort();
     let (mut total, mut reach) = (0u64, 0u64);
+
     for (start, end) in sorted {
         let start = start.max(reach);
         if end > start {

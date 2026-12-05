@@ -178,6 +178,7 @@ impl Instruction {
         let mut references: Vec<MemoryReference> = Vec::new();
         let mut push = |address: u64, kind: ReferenceKind, size: u64| {
             let size = u8::try_from(size).unwrap_or(0);
+
             match references
                 .iter_mut()
                 .find(|r| r.address == address && r.kind == kind)
@@ -190,6 +191,7 @@ impl Instruction {
                 }),
             }
         };
+
         for op in &self.ops {
             // x86 `LEA` forms an address. The lifted constant is used, not the display
             // operand or a scalar immediate from an unrelated instruction.
@@ -252,6 +254,7 @@ impl Instruction {
     pub fn indexed_accesses(&self) -> Vec<(u64, bool, u64)> {
         let mut sums = std::collections::BTreeMap::new();
         let mut accesses = Vec::new();
+
         for op in &self.ops {
             match (op.opcode.as_str(), op.inputs.as_slice(), &op.output) {
                 ("INT_ADD", [a, b], Some(out)) if out.space == "unique" => {
@@ -271,6 +274,7 @@ impl Instruction {
                             _ => None,
                         },
                     };
+
                     match constant {
                         Some(constant) => sums.insert(out.offset, constant),
                         None => sums.remove(&out.offset),
@@ -298,6 +302,7 @@ impl Instruction {
     /// Returns how control leaves the instruction, judged from its p-code.
     pub fn flow(&self) -> crate::decode::flow::Flow {
         use crate::decode::flow::Flow;
+
         // A p-code-local branch skips part of the instruction. That is either a predicated
         // body, such as ARM condition codes or Thumb IT blocks, or a repeat loop. Either way
         // the instruction can continue to the next one, so a return or branch in its body is
@@ -479,6 +484,7 @@ mod tests {
             ),
             crate::decode::flow::Flow::Call(8192)
         ));
+
         // Skipping to the next instruction's address is the same predicate.
         assert!(matches!(
             predicated(serde_json::json!([
@@ -487,6 +493,7 @@ mod tests {
             ])),
             crate::decode::flow::Flow::ConditionalReturn
         ));
+
         // A repeat loop inside one instruction continues to the next.
         assert!(matches!(
             predicated(

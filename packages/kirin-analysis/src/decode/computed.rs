@@ -19,10 +19,12 @@ pub(crate) fn resolve_computed(
     let Some(resolved) = resolved else {
         return;
     };
+
     // Bit 0 of an ARM address selects Thumb, and the instruction sits at the even address.
     let thumb_bit = program.arm32();
     let address = |target: u64| if thumb_bit { target & !1 } else { target };
     let executable = |target: u64| program.mapped_end(target, true).is_some();
+
     match (resolved, &*flow) {
         (Resolved::Call(target), flow::Flow::Next) if executable(address(target)) => {
             *flow = flow::Flow::Call(address(target));
@@ -33,6 +35,7 @@ pub(crate) fn resolve_computed(
             *flow = flow::Flow::Call(target);
             instruction.reference_kind = ReferenceKind::Call;
         }
+
         // A linked branch to the next instruction lifts as a skip within the instruction or
         // as a predicated branch, so it is turned into a call here.
         (Resolved::LinkedJump(target), flow::Flow::Next | flow::Flow::Conditional(_))
@@ -47,6 +50,7 @@ pub(crate) fn resolve_computed(
             instruction.target = Some(address(target));
             instruction.reference_kind = ReferenceKind::Branch;
         }
+
         // A table is trusted only when every entry names executable code.
         (Resolved::Table { targets, bytes }, flow::Flow::Indirect)
             if !targets.is_empty() && targets.iter().all(|t| executable(address(*t))) =>
@@ -89,6 +93,7 @@ pub(super) fn jump_table(
     let width = u64::from(program.layout.pointer_bytes);
     let mut cursor = Some(jump);
     let mut table = None;
+
     for _ in 0..4 {
         let Some((instruction, _)) = cursor.and_then(|a| decoded.get(&a)) else {
             break;
@@ -109,6 +114,7 @@ pub(super) fn jump_table(
     }
     let table = table?;
     let mut targets = Vec::new();
+
     for index in 0..1024 {
         let entry = table + index * width;
         let bytes: Option<Vec<u8>> = (0..width).map(|o| program.byte_at(entry + o)).collect();
@@ -148,6 +154,7 @@ fn offset_table(
     let mut targets = Vec::new();
     let mut end = u64::MAX;
     let mut entry = table;
+
     while entry + width <= end && targets.len() < 1024 {
         let target = table + 2 * read(entry)?;
         if target < entry + width || !extent.contains(&target) {

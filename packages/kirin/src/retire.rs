@@ -46,6 +46,7 @@ fn collect(pending: &mut Pending) {
 
 fn sweep(receiver: mpsc::Receiver<Vec<Shared>>) {
     let mut pending = Pending::new();
+
     loop {
         let received = if pending.is_empty() {
             receiver
@@ -54,11 +55,13 @@ fn sweep(receiver: mpsc::Receiver<Vec<Shared>>) {
         } else {
             receiver.recv_timeout(Duration::from_secs(1))
         };
+
         match received {
             Ok(values) => retain(&mut pending, values),
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => return,
         }
+
         // Bound each drain so producers cannot postpone collection forever.
         for values in receiver.try_iter().take(256) {
             retain(&mut pending, values);
@@ -98,6 +101,7 @@ mod tests {
         let mut pending = Pending::new();
         retain(&mut pending, vec![reader.clone(), reader.clone()]);
         assert_eq!(pending.len(), 1);
+
         for _ in 0..60 {
             collect(&mut pending);
         }
@@ -116,6 +120,7 @@ mod tests {
         let parent: Shared = Arc::new(child.clone());
         let mut pending = Pending::new();
         retain(&mut pending, vec![child, parent]);
+
         // Hash iteration may encounter the child before its owning parent.
         collect(&mut pending);
         collect(&mut pending);

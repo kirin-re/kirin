@@ -56,6 +56,7 @@ pub(crate) fn elf(
     bytes: &Bytes,
 ) -> Result<(Vec<Region>, Vec<MemoryBlock>, Vec<MemoryOverlay>)> {
     let mut mappings = Vec::new();
+
     for (index, segment) in object.segments().enumerate() {
         if segment.size() == 0 {
             continue;
@@ -134,10 +135,12 @@ pub(crate) fn macho(
 ) -> Result<(Vec<Region>, Vec<MemoryBlock>, Vec<MemoryOverlay>)> {
     use object::macho;
     let mut mappings = Vec::new();
+
     for (index, segment) in object.segments().enumerate() {
         let SegmentFlags::MachO { initprot, .. } = segment.flags() else {
             continue;
         };
+
         // The reserved page zero has no access and no content.
         if segment.size() == 0 || initprot == 0 {
             continue;
@@ -218,6 +221,7 @@ fn resolve_mappings(
     // Mapping starts, ends and initialized-tail boundaries form a sweep. Work scales with the
     // number of descriptors and overlaps, never with the size of the address space.
     let mut events: BTreeMap<u64, Vec<(usize, bool)>> = BTreeMap::new();
+
     for (index, mapping) in mappings.iter().enumerate() {
         if mapping.end <= mapping.start || mapping.file_size > mapping.end - mapping.start {
             return Err(invalid(format!("Invalid {format} mapping size")));
@@ -244,6 +248,7 @@ fn resolve_mappings(
     let mut primary = Vec::new();
     let mut alternatives: BTreeMap<usize, Vec<Piece>> = BTreeMap::new();
     let mut events = events.into_iter().peekable();
+
     while let Some((start, changes)) = events.next() {
         for (index, add) in changes {
             let active = if mappings[index].segment {
@@ -264,6 +269,7 @@ fn resolve_mappings(
             // `SHF_ALLOC` alone does not make bytes part of the runtime image, so ranges
             // described only by sections go to alternative address spaces.
             let mut seen = BTreeSet::new();
+
             for &index in sections.iter().rev() {
                 let mapping = &mappings[index];
                 if seen.insert(mapping.file_at(start)) {
@@ -290,6 +296,7 @@ fn resolve_mappings(
         };
         let backing_map = &mappings[backing];
         let file_at = backing_map.file_at(start);
+
         // A section name wins only when the section maps the same file bytes. An alternative
         // mapping cannot replace bytes that the loader and the engine use in the primary space.
         let owner = sections
@@ -321,6 +328,7 @@ fn resolve_mappings(
             ),
         );
         let mut seen = BTreeSet::from([file_at]);
+
         for &index in sections.iter().rev().chain(segments.iter().rev()) {
             if seen.insert(mappings[index].file_at(start)) {
                 push_piece(
@@ -353,6 +361,7 @@ fn resolve_mappings(
         .collect();
     Ok((regions, memory, overlays))
 }
+
 // Returns the permissions of `segment`, narrowed by those of `owner` when `owner` narrows.
 fn narrowed(segment: Permissions, owner: &Mapping) -> Permissions {
     if !owner.narrows {
@@ -386,6 +395,7 @@ fn materialize(
 ) -> (Vec<Region>, Vec<MemoryBlock>) {
     let mut regions = Vec::with_capacity(pieces.len());
     let mut memory = Vec::with_capacity(pieces.len());
+
     for piece in pieces {
         regions.push(Region {
             name: mappings[piece.owner].name.clone(),
@@ -519,6 +529,7 @@ mod tests {
             memory.iter().map(|b| b.bytes.len()).sum::<usize>(),
             bytes.len()
         );
+
         for block in memory {
             assert_eq!(
                 &*block.bytes,
@@ -672,6 +683,7 @@ mod tests {
                     .windows(2)
                     .all(|p| p[0].end().unwrap() <= p[1].start)
             );
+
             for block in &program.memory {
                 assert_eq!(
                     &*block.bytes,

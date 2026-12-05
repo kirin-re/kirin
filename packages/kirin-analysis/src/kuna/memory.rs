@@ -134,6 +134,7 @@ impl MemoryWatch {
             return None;
         }
         self.sampled = Instant::now();
+
         // On Linux, read the status file of the process directly. `sysinfo` lists every
         // process in /proc to refresh a single process, and each sample would pay that cost.
         #[cfg(target_os = "linux")]

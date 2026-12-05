@@ -200,6 +200,7 @@ impl Keybindings {
     pub fn assign(&mut self, command: &str, key: &str) -> Result<Vec<String>, String> {
         let key = normalize(key).ok_or_else(|| format!("“{key}” is not a key"))?;
         let taken = self.users(&key, command);
+
         for other in &taken {
             let keys = self.keys(other).into_iter().filter(|k| *k != key).collect();
             self.set(other, keys);
@@ -312,6 +313,7 @@ fn parse(key: &str) -> Option<(Vec<&'static str>, String)> {
     }
     let mut modifiers = Vec::new();
     let mut rest = key;
+
     while let Some((head, tail)) = rest.split_once('-') {
         if tail.is_empty() {
             // In `ctrl--` the key is the minus after the separator.
@@ -345,6 +347,7 @@ fn parse(key: &str) -> Option<(Vec<&'static str>, String)> {
 pub fn normalize(key: &str) -> Option<String> {
     let (modifiers, key) = parse(key)?;
     let mut out = String::new();
+
     for modifier in modifiers {
         out.push_str(modifier);
         out.push('-');
@@ -365,6 +368,7 @@ fn display_for(key: &str, mac: bool) -> String {
     if mac {
         // Apple orders modifiers as Control, Option, Shift, Command.
         let mut out = String::new();
+
         for (modifier, symbol) in [("ctrl", "⌃"), ("alt", "⌥"), ("shift", "⇧"), ("super", "⌘")]
         {
             if modifiers.contains(&modifier) {
@@ -482,6 +486,7 @@ mod tests {
     #[test]
     fn defaults_are_normalized_and_name_registered_commands() {
         let registry = crate::commands::builtins();
+
         for (command, key, _) in DEFAULTS {
             // Spelled as normalized, but for `secondary`, which becomes
             // this platform's key.
@@ -532,12 +537,14 @@ mod tests {
     fn assigning_moves_a_key_and_matching_defaults_drop_the_override() {
         let mut bindings = Keybindings::default();
         assert_eq!(bindings.keys("kirin.references"), ["x"]);
+
         // `x` moves from References to Types.
         let taken = bindings.assign("kirin.types", "x").unwrap();
         assert_eq!(taken, ["kirin.references"]);
         assert!(bindings.keys("kirin.references").is_empty());
         assert_eq!(bindings.keys("kirin.types"), ["x"]);
         assert_eq!(bindings.users("x", ""), ["kirin.types"]);
+
         // Giving it back restores the default, which needs no override.
         bindings.assign("kirin.references", "x").unwrap();
         assert!(bindings.is_default("kirin.references"));

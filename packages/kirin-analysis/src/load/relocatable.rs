@@ -112,6 +112,7 @@ pub(crate) fn layout(object: &object::File) -> Result<Layout> {
     }
     let mut at = BASE;
     let mut sections = Vec::new();
+
     for section in object.sections().filter(allocated) {
         let align = section.align().max(1);
         at = at
@@ -152,6 +153,7 @@ pub(crate) fn inspect(
 ) -> Result<(Vec<Region>, Vec<MemoryBlock>, DataEvidence, Linkage)> {
     let mut regions = Vec::new();
     let mut memory = Vec::new();
+
     for placed in &layout.sections {
         let section = object
             .section_by_index(SectionIndex(placed.index))
@@ -178,6 +180,7 @@ pub(crate) fn inspect(
             writable,
             executable,
         });
+
         // NOBITS sections such as `.bss` read as zero, so their block has no bytes.
         let (file_offset, file_size) = match section.kind() {
             object::SectionKind::UninitializedData | object::SectionKind::UninitializedTls => {
@@ -212,6 +215,7 @@ pub(crate) fn inspect(
     };
     let mut evidence = DataEvidence::default();
     let mut linkage = Linkage::default();
+
     for symbol in object.symbols() {
         let Ok(name) = symbol.name() else { continue };
         if name.is_empty()
@@ -406,6 +410,7 @@ pub(crate) fn relocated(
         )));
     }
     let shared = Bytes::new(std::sync::Arc::new(bytes));
+
     for block in memory {
         if block.bytes.is_empty() {
             continue;

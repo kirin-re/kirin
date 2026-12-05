@@ -8,6 +8,7 @@ use std::{
     path::{Path, PathBuf},
     rc::Rc,
 };
+
 // A file in `themes/` is bundled only when it is listed here. Each file holds
 // a single theme in the format of a custom theme file.
 const STARTERS: &[&str] = &[
@@ -93,6 +94,7 @@ fn parse(content: &str) -> Result<ThemeSet, String> {
 fn add(catalog: &mut Catalog, set: ThemeSet, source: &str) {
     for theme in set.themes {
         let name = theme.name.to_string();
+
         match catalog.themes.entry(name) {
             std::collections::btree_map::Entry::Occupied(entry) => catalog
                 .errors
@@ -115,6 +117,7 @@ fn load_files(catalog: &mut Catalog, directory: &Path) {
         }
     };
     let mut paths = Vec::new();
+
     for entry in entries {
         match entry {
             Ok(entry) if entry.path().extension().is_some_and(|ext| ext == "json") => {
@@ -125,6 +128,7 @@ fn load_files(catalog: &mut Catalog, directory: &Path) {
         }
     }
     paths.sort();
+
     for path in paths {
         let result = (|| {
             if std::fs::metadata(&path).map_err(|e| e.to_string())?.len() > 1024 * 1024 {
@@ -132,6 +136,7 @@ fn load_files(catalog: &mut Catalog, directory: &Path) {
             }
             parse(&std::fs::read_to_string(&path).map_err(|e| e.to_string())?)
         })();
+
         match result {
             Ok(set) => add(catalog, set, &path.display().to_string()),
             Err(error) => catalog.errors.push(format!("{}: {error}", path.display())),
@@ -156,6 +161,7 @@ pub fn reload(cx: &mut App) {
         errors: Vec::new(),
         base,
     };
+
     for starter in STARTERS {
         add(
             &mut catalog,
@@ -247,6 +253,7 @@ pub fn apply(window: Option<&mut Window>, cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::{Catalog, STARTERS, load_files, parse, resolve};
+
     // The active panel tab blends into its panel, so it uses the panel background color.
     // Inactive tabs use the tab bar background.
     #[test]

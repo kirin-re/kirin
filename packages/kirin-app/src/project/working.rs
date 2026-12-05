@@ -134,6 +134,7 @@ pub fn orphans_in(directory: &Path) -> Vec<Orphan> {
         return Vec::new();
     };
     let mut found = Vec::new();
+
     for path in entries.flatten().map(|entry| entry.path()) {
         if path.extension().is_none_or(|ext| ext != EXTENSION) {
             continue;
@@ -190,6 +191,7 @@ pub fn discard_orphan(working: &Path) {
 
 pub(super) fn remove_working_files(working: &Path) {
     let _ = std::fs::remove_file(working);
+
     for extension in ["journal", "json", "lock"] {
         let _ = std::fs::remove_file(sidecar(working, extension));
     }
@@ -271,6 +273,7 @@ mod tests {
         // Another copy, saved and unchanged since.
         let clean = open_in(&dirs, &file).unwrap();
         let clean_path = clean.knowledge.project_path().to_owned();
+
         // Open copies are someone's: not offered.
         assert!(orphans_in(&dirs.working).is_empty());
 
@@ -278,6 +281,7 @@ mod tests {
         let left = named.project_path().to_owned();
         release(&left);
         release(&clean_path);
+
         // A copy another process holds is not offered either.
         let held = std::fs::OpenOptions::new()
             .write(true)
@@ -290,6 +294,7 @@ mod tests {
         assert_eq!(found[0].file.as_deref(), Some(file.as_path()));
         assert_eq!(found[0].saved, created.revision());
         drop(held);
+
         // Unchanged since its save: removed quietly.
         release(&left);
         let again = orphans_in(&dirs.working);
@@ -306,6 +311,7 @@ mod tests {
         let owner = read_owner(recovered.knowledge.project_path()).unwrap();
         assert_eq!(owner.file.as_deref(), Some(file.as_path()));
         assert_eq!(owner.saved, created.revision());
+
         // The file itself still lacks the change until saved.
         let reopened = open_in(&dirs, &file).unwrap();
         assert_eq!(reopened.knowledge.value(&location, Property::Name), None);

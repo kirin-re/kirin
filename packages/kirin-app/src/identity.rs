@@ -5,6 +5,7 @@ static IDS: Mutex<(u64, BTreeSet<u64>)> = Mutex::new((1, BTreeSet::new()));
 /// Returns a fresh nonzero panel ID that no other panel holds or has reserved.
 pub fn allocate() -> u64 {
     let mut ids = IDS.lock().expect("panel identity allocator poisoned");
+
     while ids.1.contains(&ids.0) {
         ids.0 = ids.0.checked_add(1).unwrap_or(1);
     }

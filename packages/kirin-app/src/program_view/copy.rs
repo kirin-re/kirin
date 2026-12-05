@@ -56,6 +56,7 @@ pub fn selected_rows(
     let ranges = selection.byte_ranges()?;
     let mut output = String::new();
     let mut row_count = 0;
+
     for range in ranges {
         let end = range.end;
         let first = listing.row_for_address(range.start)?;
@@ -63,6 +64,7 @@ pub fn selected_rows(
         if last - first >= 4096 {
             return None;
         }
+
         // A heading and its first instruction share an address, so continue past `last`
         // while rows start inside the requested range.
         for index in first..listing.len() {

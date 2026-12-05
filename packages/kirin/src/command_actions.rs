@@ -37,6 +37,7 @@ macro_rules! commands {
                 #[serde(skip)]
                 pub keyless: bool,
             }
+
             // Equality ignores `hint`, so a menu item finds its key through the hint binding.
             // A keyless item matches no binding and shows no key.
             impl PartialEq for $name {
@@ -228,15 +229,18 @@ mod tests {
     #[core::prelude::v1::test]
     fn every_command_has_one_action() {
         let registry = kirin_app::commands::builtins();
+
         for id in registry.commands.keys() {
             assert!(super::action(id).is_some(), "{id} has no action");
         }
         let mut seen = std::collections::BTreeSet::new();
+
         for id in super::IDS {
             assert!(registry.commands.contains_key(*id), "{id} is no command");
             assert!(seen.insert(*id), "{id} twice");
             let action = super::action(id).unwrap();
             assert_eq!(super::id(&*action), Some(*id));
+
             // A hint finds its command's key; a keyless item does not.
             assert!(action.partial_eq(&*super::hint(id).unwrap()));
             assert!(!action.partial_eq(&*super::keyless(id).unwrap()));

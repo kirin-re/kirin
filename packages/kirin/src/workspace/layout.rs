@@ -16,6 +16,7 @@ impl Workspace {
         let mut decompiler = None;
         {
             let dock = self.dock.read(cx);
+
             for placement in [
                 DockPlacement::Center,
                 DockPlacement::Left,
@@ -55,6 +56,7 @@ impl Workspace {
                 }
             }
         }
+
         // The decompiler leads its group, wherever it was.
         if let Some(id) = decompiler
             && let Some(at) = groups[2].iter().position(|&panel| panel == id)
@@ -62,6 +64,7 @@ impl Workspace {
             let id = groups[2].remove(at);
             groups[2].insert(0, id);
         }
+
         // Only missing default roles get new panels, so existing filters and bindings survive.
         if groups[1].is_empty() {
             let panel =
@@ -106,6 +109,7 @@ impl Workspace {
         }
         self.dock.update(cx, |dock, cx| {
             dock.set_zoomed_out(window, cx);
+
             for (placement, panels) in [
                 DockPlacement::Center,
                 DockPlacement::Left,
@@ -154,6 +158,7 @@ impl Workspace {
                 }
             }
             dock.remove_dock(DockPlacement::Bottom, window, cx);
+
             for (placement, width) in [(DockPlacement::Left, 240.), (DockPlacement::Right, 400.)] {
                 dock.set_dock_size(placement, px(width), window, cx);
                 if !dock.is_dock_open(placement) {
@@ -326,6 +331,7 @@ impl Workspace {
         let mut current = Vec::new();
         {
             let dock = self.dock.read(cx);
+
             for placement in [
                 DockPlacement::Center,
                 DockPlacement::Left,
@@ -358,6 +364,7 @@ impl Workspace {
             .collect();
         let mut restored = std::collections::BTreeMap::new();
         let mut center = retain_open_panels(previous.center, &open, &mut restored);
+
         for dock in [
             &mut previous.left_dock,
             &mut previous.right_dock,
@@ -421,6 +428,7 @@ impl Workspace {
             .dock
             .update(cx, |dock, cx| dock.load(previous, window, cx));
         cx.remove_global::<ReusedPanels>();
+
         match result {
             Ok(()) => {
                 debug_assert!(

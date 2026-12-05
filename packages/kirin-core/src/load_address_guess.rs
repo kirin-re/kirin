@@ -36,10 +36,13 @@ pub const READ_LIMIT: usize = 64 << 20;
 
 // Fewest matches beyond chance that make a guess.
 const MIN_EXCESS: f64 = 8.0;
+
 // Factor by which the best base must beat the next one.
 const MARGIN: f64 = 1.5;
+
 // Upper bound on the candidate-base votes counted, which bounds the work of a guess.
 const VOTES: u64 = 4 << 20;
+
 // Number of top-ranked bases offered to `keep` before the margin is judged.
 const RANKED: usize = 64;
 
@@ -54,10 +57,12 @@ const RANKED: usize = 64;
 pub fn guess(bytes: &[u8], target: &str) -> Option<LoadAddressGuess> {
     let mut parts = target.split(':');
     let processor = parts.next()?;
+
     // `LEBE` is little-endian code with big-endian data.
     let little = parts.next()? == "LE";
     let size: u32 = parts.next()?.parse().ok()?;
     let variant = parts.next().unwrap_or_default();
+
     // Only M-profile images start with a table of handler addresses; a
     // Cortex-A image starts with code.
     if processor == "ARM"
@@ -66,11 +71,13 @@ pub fn guess(bytes: &[u8], target: &str) -> Option<LoadAddressGuess> {
     {
         return Some(found);
     }
+
     // Nearly every ARM instruction word reads 0xe…: its condition is
     // "always". Thousands of them line up with strings by chance, and code
     // is rarely loaded there (peripherals and system registers are).
     let arm = processor == "ARM";
     let pointer = |value: u64| !(arm && value >> 28 == 0xe);
+
     match size {
         16 => by_calls(bytes, &calls(processor)?),
         32 => by_strings(bytes, 4, little, pointer),
@@ -149,6 +156,7 @@ fn by_calls(bytes: &[u8], calls: &Calls) -> Option<LoadAddressGuess> {
         return None;
     }
     let mut votes = Vec::new();
+
     for &target in &targets {
         for &start in &starts {
             if let Some(base) = target.checked_sub(start)
@@ -196,17 +204,20 @@ fn by_strings(
         .collect();
     values.sort_unstable();
     values.dedup();
+
     // The last base the whole file fits above.
     let limit = if width == 8 {
         u64::MAX - (n - 1)
     } else {
         (1u64 << 32).checked_sub(n)?
     };
+
     // Firmware bases are aligned to at least 0x100; large images count
     // only more aligned ones, which keeps the vote bounded.
     let mut align = 0x100u64;
     let buckets = loop {
         let mut buckets: HashMap<u64, Vec<u64>> = HashMap::new();
+
         for &start in &strings {
             buckets.entry(start % align).or_default().push(start);
         }
@@ -220,6 +231,7 @@ fn by_strings(
         align *= 2;
     };
     let mut votes = Vec::new();
+
     for &value in &values {
         for &start in buckets.get(&(value % align)).into_iter().flatten() {
             if let Some(base) = value.checked_sub(start)
@@ -229,6 +241,7 @@ fn by_strings(
             }
         }
     }
+
     // An instruction whose immediate holds an address's low half (ARM
     // `movw`, MIPS `addiu`, PowerPC `li`) points at strings only within one
     // 64 KiB window. Where strings fill several, a base needs hits in two.
@@ -275,6 +288,7 @@ fn by_vector_table(bytes: &[u8], little: bool) -> Option<LoadAddressGuess> {
     if stack == 0 || stack % 4 != 0 || reset % 2 != 1 {
         return None;
     }
+
     // The table runs while entries are empty or handlers, which lie within
     // a file's length of the reset handler; it holds at least the 16
     // system entries.
@@ -293,10 +307,12 @@ fn by_vector_table(bytes: &[u8], little: bool) -> Option<LoadAddressGuess> {
         .collect();
     handlers.sort_unstable();
     handlers.dedup();
+
     // A bootloader may have only a reset handler and one shared default.
     if handlers.len() < 2 {
         return None;
     }
+
     // The reset handler lies past the table and inside the file; the
     // table is aligned to 128 bytes at least.
     let first = reset.saturating_sub(n).next_multiple_of(0x80);
@@ -304,6 +320,7 @@ fn by_vector_table(bytes: &[u8], little: bool) -> Option<LoadAddressGuess> {
     if first > last || (last - first) / 0x80 * handlers.len() as u64 > VOTES {
         return None;
     }
+
     // Instructions are little-endian on Cortex-M, big-endian data or not.
     let halfword = |offset: u64| -> Option<u16> {
         let at = usize::try_from(offset).ok()?;
@@ -317,6 +334,7 @@ fn by_vector_table(bytes: &[u8], little: bool) -> Option<LoadAddressGuess> {
             || value == 0xb672 // cpsid i
             || value >> 11 == 0x09 // ldr rN, [pc, #…]
     };
+
     // Chance: the share of the file's halfwords that look like a start.
     let plausible = (0..n / 2)
         .filter(|i| halfword(i * 2).is_some_and(starts))
@@ -361,6 +379,7 @@ fn by_vector_table(bytes: &[u8], little: bool) -> Option<LoadAddressGuess> {
 fn string_starts(bytes: &[u8]) -> Vec<u64> {
     let mut starts = Vec::new();
     let mut run = None;
+
     for (i, &byte) in bytes.iter().enumerate() {
         if matches!(byte, 0x20..=0x7e | b'\t' | b'\n' | b'\r') {
             run.get_or_insert(i);
@@ -432,8 +451,10 @@ mod tests {
     fn string_pointers_place_a_32_bit_image() {
         let base = 0x0800_4000u64;
         let mut image = noise(0x30000, 7);
+
         // Strings in two 64 KiB windows, and a table of pointers to them.
         let mut starts = Vec::new();
+
         for i in 0..40usize {
             // Irregular, as real strings are: evenly spaced ones would
             // match nearly as well one spacing off.
@@ -451,6 +472,7 @@ mod tests {
         assert_eq!(guess.address, base);
         assert_eq!(guess.evidence, Evidence::Strings);
         assert!(guess.matches >= 40);
+
         // The same words read big-endian point nowhere.
         assert_eq!(super::guess(&image, "ARM:BE:32:v7:default"), None);
     }
@@ -459,12 +481,14 @@ mod tests {
     fn calls_after_returns_place_an_8051_image() {
         let base = 0x2800u64;
         let mut image = noise(0x4000, 3);
+
         // Remove stray returns and calls from the filler.
         for byte in &mut image {
             if matches!(*byte, 0x12 | 0x22 | 0x32) {
                 *byte = 0;
             }
         }
+
         // Functions that end in RET, each called from elsewhere.
         for i in 0..30u64 {
             let start = 0x100 + i * 0x180 + (i * i * 13) % 0x90;
@@ -485,6 +509,7 @@ mod tests {
         let mut image = noise(0x4000, 9);
         let handlers = [0x100u64, 0x102, 0x104, 0x106, 0x300, 0x1240, 0x2a00];
         let mut table = vec![0x1000_2000u32];
+
         for i in 1..48 {
             table.push(match i {
                 7..=10 | 13 => 0,
@@ -515,6 +540,7 @@ mod tests {
             guess(&cortex_m(0x0800_0000), "ARM:LE:32:v8-m:default").map(|g| g.address),
             Some(0x0800_0000)
         );
+
         // Cortex-A images start with code, not a table: never read as one.
         assert_eq!(guess(&image, "ARM:LE:32:v7:default"), None);
         assert_eq!(guess(&image, "ARM:LE:32:v8:default"), None);
@@ -532,6 +558,7 @@ mod tests {
         for (i, entry) in table.iter().enumerate() {
             image[i * 4..i * 4 + 4].copy_from_slice(&entry.to_le_bytes());
         }
+
         // Constants after the table end it: even, or far from the handlers.
         image[0x40..0x48].copy_from_slice(&[0x11, 0x11, 0x11, 0x11, 0x40, 0x04, 0, 0]);
         image[0x8c..0x8e].copy_from_slice(&0xb508u16.to_le_bytes());

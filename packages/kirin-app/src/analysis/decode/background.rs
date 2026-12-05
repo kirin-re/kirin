@@ -195,6 +195,7 @@ impl BackgroundAnalysis {
     /// The caller rejects a batch whose baseline or knowledge changed while it ran.
     pub fn reject(&self, batch: &Batch) {
         let mut q = self.queue.lock().unwrap();
+
         for function in &batch.attempted {
             q.attempted.remove(function);
             q.failed.remove(function);
@@ -210,6 +211,7 @@ impl BackgroundAnalysis {
         let mut q = self.queue.lock().unwrap();
         if q.ranges != ranges {
             let excluded = std::mem::take(&mut q.excluded);
+
             for address in excluded {
                 q.attempted.remove(&address);
                 q.pending.insert(address);
@@ -238,9 +240,11 @@ impl BackgroundAnalysis {
         }
         q.unmatched = unmatched;
     }
+
     // Keeps the last published snapshot and requeues the unpublished batch for after resume.
     fn pause_for_allocation(&self, completed: &[u64], current: &[u64]) {
         let mut q = self.queue.lock().unwrap();
+
         for address in completed.iter().chain(current) {
             q.attempted.remove(address);
             q.failed.remove(address);
@@ -292,6 +296,7 @@ impl BackgroundAnalysis {
         let mut claimed = std::collections::BTreeSet::new();
         let mut crawled = std::collections::BTreeSet::new();
         let mut jobs = Vec::new();
+
         for (function, recrawl) in candidates {
             if jobs.len() >= count {
                 break;
@@ -331,6 +336,7 @@ impl BackgroundAnalysis {
             return;
         }
         q.total = initial.all.len();
+
         // An annotation edit may arrive while coverage is being checked.
         // Never publish exclusions computed for the superseded ranges.
         let mut pending = if q.ranges == ranges {
@@ -340,6 +346,7 @@ impl BackgroundAnalysis {
         } else {
             initial.all
         };
+
         for address in std::mem::take(&mut q.pending) {
             pending.insert(address);
         }
@@ -408,6 +415,7 @@ impl BackgroundAnalysis {
                 .collect();
             program.seeds = seeds.clone();
             let mut queued = Vec::new();
+
             for (address, isa) in added {
                 queued.extend(super::seed_job(&mut program, address, isa.as_deref()));
             }
@@ -417,6 +425,7 @@ impl BackgroundAnalysis {
             q.priority = queued.first().copied().or(q.priority);
             q.priority_streak = 0;
             q.stopped = false;
+
             for address in queued {
                 if !q.excluded.contains(&address) {
                     q.attempted.remove(&address);
@@ -458,6 +467,7 @@ impl BackgroundAnalysis {
         if let Some(session) = session.as_ref() {
             session.verify(baseline).map_err(|e| e.to_string())?;
         }
+
         // Strings come from analysis, so a program that was only loaded has none yet.
         if initializing
             && program.analysis.is_some()
@@ -469,6 +479,7 @@ impl BackgroundAnalysis {
         {
             notes.push(format!("Strings unavailable: {error}"));
         }
+
         // The engine reads the windows of upcoming jobs in parallel while this batch
         // works through them in order.
         let session_ref = session.as_ref().unwrap();
@@ -476,6 +487,7 @@ impl BackgroundAnalysis {
         let upcoming = self.upcoming(&program, ranges, 32);
         session_ref.prefetch(&program, &upcoming, &self.cancel);
         let started = Instant::now();
+
         // Each batch ends with whole-program work: call targets, inference, and the
         // published snapshot. On a large program this takes most of a second.
         // Decoding runs four times as long as that overhead, clamped to 250 ms to 2 s,
@@ -486,16 +498,20 @@ impl BackgroundAnalysis {
         // decoding changed nothing.
         let mut cleared = false;
         let mut urgent = false;
+
         // Counts jobs, not functions. A job decodes a group of adjacent functions in a
         // single engine run.
         let mut jobs = 0;
+
         while !self.cancel.is_cancelled() && !urgent && jobs < 16 && started.elapsed() < budget {
             jobs += 1;
             let Some((function, priority)) = self.take() else {
                 break;
             };
+
             // The function the user is viewing is published as soon as it is decoded.
             urgent = priority;
+
             // A job is either a function start or a seed outside every function.
             // A seed that analysis has since made a function or reached is skipped.
             let seed = program
@@ -539,6 +555,7 @@ impl BackgroundAnalysis {
                 |end| self.queue.lock().unwrap().crawled.insert(end),
             );
             let end = job.end;
+
             // All data in this baseline is derived, and user data is layered over it later.
             // Automatic items therefore yield to code, and inference below rebuilds
             // whatever the decoded instructions leave free.
@@ -566,6 +583,7 @@ impl BackgroundAnalysis {
                 return Err(format!("Automatic analysis paused: {error}"));
             }
             let successful = result.is_ok();
+
             // A crawl that ran out of budget leaves the rest of its gap undecoded.
             // The function before the stop is queued again so the crawl continues from
             // there. Each gap start is still crawled only once.
@@ -582,10 +600,12 @@ impl BackgroundAnalysis {
                 }
                 notes
             });
+
             match result {
                 Ok(diagnostics) => notes.extend(diagnostics),
                 Err(error) => notes.push(format!("Automatic decoding at 0x{function:x}: {error}")),
             }
+
             // A failure on the first function of a job counts as a failed attempt.
             // Later group members that the job did not complete are queued again on
             // their own.
@@ -629,6 +649,7 @@ impl BackgroundAnalysis {
             {
                 let mut q = self.queue.lock().unwrap();
                 q.total += calls.added.len();
+
                 for address in calls
                     .added
                     .into_iter()
@@ -645,6 +666,7 @@ impl BackgroundAnalysis {
             }
             let finished = self.queue.lock().unwrap().pending.is_empty();
             let mut inferred = self.inferred.lock().unwrap();
+
             // Inference reads the whole program, which takes most of a second on a large
             // program. It runs at most every 2 s and never more than an eighth of the time.
             // A program that was only loaded gets no data analysis, although code the
@@ -659,11 +681,13 @@ impl BackgroundAnalysis {
                 let started = Instant::now();
                 crate::analysis::data::infer(&mut program);
                 *inferred = Some((Instant::now(), started.elapsed()));
+
                 // Pointers typed by inference may determine the ISA mode of functions.
                 let remoded = super::pointer_modes(&mut program);
                 if !remoded.is_empty() {
                     program.revision += 1;
                     let mut q = self.queue.lock().unwrap();
+
                     for address in remoded {
                         if !q.excluded.contains(&address) {
                             q.attempted.remove(&address);
@@ -673,6 +697,7 @@ impl BackgroundAnalysis {
                     }
                 }
             }
+
             // Once known functions are decoded and their extents are settled, code
             // pointers in data reveal functions that no call reaches.
             if finished && let Some(session) = session.as_ref() {
@@ -686,6 +711,7 @@ impl BackgroundAnalysis {
                 };
                 let span = program.clone();
                 let accept = |address: u64| super::code_span(&span, address);
+
                 match session.discover_functions(&mut program, &seeds, &accept, &self.cancel) {
                     Ok(added) if !added.is_empty() => {
                         let mut q = self.queue.lock().unwrap();
@@ -702,6 +728,7 @@ impl BackgroundAnalysis {
                 }
             }
         }
+
         // When every known function is decoded, the functions found since the last
         // match are matched against the signature files. These include functions
         // found by a raw-image crawl, call targets, and pointer discoveries.
@@ -792,6 +819,7 @@ fn job_range(
         program.functions[first].end
     };
     let mut group = vec![function];
+
     // Only join touching known functions. Never sweep an intervening gap,
     // data object or manually classified range to save a process launch.
     for f in &program.functions[first + usize::from(!seed)..] {
@@ -809,6 +837,7 @@ fn job_range(
         group.push(f.start);
         end = f.end;
     }
+
     // Function extents in a raw image come from control flow, so the gap after the
     // group holds undiscovered code or data. Decoding continues into the gap up to
     // the next function, and the crawl decides what it holds.
@@ -899,6 +928,7 @@ fn over_allowance(
         ),
         None => (cap, reserve),
     };
+
     // A platform that reports no memory figures never pauses analysis.
     memory
         .resident
@@ -1001,12 +1031,14 @@ mod tests {
             available: Some(available * GIB),
             total: Some(32 * GIB),
         };
+
         // Automatic: Kirin up to 60% (19.2 GiB), 3.2 GiB kept available.
         assert!(!over_allowance(Allowance::Automatic, at(8, 16), None));
         assert!(over_allowance(Allowance::Automatic, at(20, 10), None));
         assert!(over_allowance(Allowance::Automatic, at(4, 3), None));
         assert!(over_allowance(Allowance::Limit(4 * GIB), at(5, 16), None));
         assert!(!over_allowance(Allowance::Unlimited, at(31, 0), None));
+
         // Resuming goes on by a step (1.6 GiB here) from where it stood.
         let resumed = Some(at(20, 10));
         assert!(!over_allowance(Allowance::Automatic, at(21, 9), resumed));
@@ -1014,6 +1046,7 @@ mod tests {
         let resumed = Some(at(4, 3));
         assert!(!over_allowance(Allowance::Automatic, at(5, 2), resumed));
         assert!(over_allowance(Allowance::Automatic, at(5, 1), resumed));
+
         // Nothing reported, nothing paused.
         assert!(!over_allowance(
             Allowance::Automatic,

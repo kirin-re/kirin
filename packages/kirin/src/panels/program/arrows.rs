@@ -87,11 +87,13 @@ pub(super) fn cell(
     let address = row.address();
     let end = address + row.byte_len();
     let mut segments: Vec<(Arrow, Segment, bool)> = Vec::new();
+
     for arrow in arrows.iter() {
         let Some(segment) = branch_arrows::segment(&arrow.branch, address, end, heading) else {
             continue;
         };
         let active = arrow.branch.from == cursor || arrow.branch.to == cursor;
+
         // Branches beyond the last lane share it, so in a large function many branches
         // pass through a row on the same line. Paint each line once.
         let same_line = |(other, other_segment, other_active): &(Arrow, Segment, bool)| {
@@ -111,6 +113,7 @@ pub(super) fn cell(
         backward: cx.theme().info.opacity(0.75),
         active: cx.theme().primary,
     };
+
     // Clicking the source row of a branch follows it. Clicking a target row goes to the branch.
     let follow = segments
         .iter()
@@ -125,6 +128,7 @@ pub(super) fn cell(
             _ => None,
         });
     let target = follow.or(back);
+
     // The ends of the highlighted arrow mark the gutter border in the arrow colour, so the
     // rows it joins stand out.
     let endpoint = segments
@@ -195,9 +199,11 @@ fn paint(
             ));
         }
     };
+
     // Inactive arrows first, so highlighted ones draw on top.
     let mut ordered: Vec<_> = segments.iter().collect();
     ordered.sort_by_key(|(_, _, active)| *active);
+
     for (arrow, segment, active) in ordered {
         let width = snap(if *active { 2. } else { 1. }).max(pixel);
         let x = snap(right - (10. + arrow.lane as f32 * LANE) * scale);
@@ -207,10 +213,12 @@ fn paint(
             if !arrow.branch.conditional {
                 return quad(window, x, from, width, to - from, color);
             }
+
             // Align dashes to the listing grid so they continue across rows.
             let period = dash + gap;
             let base = row_top - top;
             let mut y = from - (from + base).rem_euclid(period);
+
             while y < to {
                 let start = snap(y.max(from));
                 let end = snap((y + dash).min(to));
@@ -218,6 +226,7 @@ fn paint(
                 y += period;
             }
         };
+
         match *segment {
             Segment::Through => vertical(window, top, bottom),
             Segment::From { down } => {
@@ -231,9 +240,11 @@ fn paint(
                     if from_above { middle + width } else { bottom },
                 );
                 quad(window, x, middle, right - x - pixel, width, color);
+
                 // A pixel-column triangle pointing right.
                 let half = snap((3. * scale).max(2.5));
                 let columns = (half * 1.4 * device).round().max(2.) as i32;
+
                 for column in 0..columns {
                     let t = column as f32 / columns as f32;
                     let h = snap(half * (1. - t)).max(pixel);

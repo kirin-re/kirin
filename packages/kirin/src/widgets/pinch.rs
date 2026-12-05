@@ -38,6 +38,7 @@ impl Pinch {
                 self.scale = None;
                 None
             }
+
             // The system took over the gesture, so undo the zoom it applied so far.
             TouchPhase::Cancelled => {
                 let scale = self.scale.take()?;
@@ -56,9 +57,11 @@ mod tests {
         let mut pinch = Pinch::default();
         assert_eq!(pinch.step(TouchPhase::Started, 0.), None);
         let mut zoom = 1.;
+
         for _ in 0..10 {
             zoom *= pinch.step(TouchPhase::Moved, 0.1).unwrap();
         }
+
         // Ten updates of +0.1 reach scale 2, not 1.1^10 ≈ 2.59.
         assert!((zoom - 2.).abs() < 1e-4, "{zoom}");
         assert_eq!(pinch.step(TouchPhase::Ended, 0.), None);

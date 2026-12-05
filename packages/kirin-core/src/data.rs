@@ -130,6 +130,7 @@ impl Scalar {
         let Some(value) = self.read(bytes, layout) else {
             return "?".into();
         };
+
         match self {
             Self::Unsigned(_) | Self::Pointer => format!("0x{value:x}"),
             Self::Signed(width) => {
@@ -259,6 +260,7 @@ impl Encoding {
             shown < STRING_PREVIEW_CHARS
         };
         let mut complete = true;
+
         match self {
             Self::Ascii => {
                 for byte in content {
@@ -299,6 +301,7 @@ impl Encoding {
                         u16::from_le_bytes(*pair)
                     }
                 });
+
                 for decoded in char::decode_utf16(units) {
                     let (ch, raw) = match decoded {
                         Ok(ch) => (Some(ch), ch as u32),
@@ -362,6 +365,7 @@ impl FromStr for Scalar {
         })
     }
 }
+
 // Stable spelling used for persistence and typed entry, such as `u32`, `ptr[8]` or `utf16`.
 impl fmt::Display for DataType {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -436,6 +440,7 @@ impl FromStr for DataType {
     type Err = String;
     fn from_str(text: &str) -> Result<Self, String> {
         let text = text.trim().to_ascii_lowercase();
+
         match text.as_str() {
             "string" | "str" | "cstr" | "ascii" => return Ok(Self::String(Encoding::Ascii)),
             "utf16" | "utf-16" | "wstr" => return Ok(Self::String(Encoding::Utf16)),
@@ -516,6 +521,7 @@ mod tests {
             " DWORD[0x10] ".parse::<DataType>().unwrap().to_string(),
             "u32[16]"
         );
+
         for text in ["", "u24", "u8[0]", "u8[", "u8[x]", "string[4]", "u8[4][2]"] {
             assert!(text.parse::<DataType>().is_err(), "{text}");
         }

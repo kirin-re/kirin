@@ -74,6 +74,7 @@ pub fn open(context: ProgramContext, view: WeakEntity<ProgramPanel>, cx: &mut Ap
             cx.new(|cx| Strings::new(context, view, window, cx))
         },
     );
+
     match result {
         Ok((handle, entity)) => {
             cx.global_mut::<Windows>()
@@ -144,6 +145,7 @@ impl Rows {
 
     fn cell(&self, row: usize, col: usize) -> String {
         let row = &self.rows[self.visible[row]];
+
         match col {
             0 => format!("0x{:x}", row.address),
             1 => row.label.clone(),
@@ -434,6 +436,7 @@ impl Strings {
                 .selected
                 .and_then(|address| delegate.position(address));
             *table.delegate_mut() = delegate;
+
             match selected {
                 Some(row) => {
                     table.delegate_mut().restoring_selection = true;

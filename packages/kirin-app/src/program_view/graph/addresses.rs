@@ -9,6 +9,7 @@ impl Addresses {
     /// Builds the index from block extents, in layout order.
     pub fn new(extents: impl Iterator<Item = (u64, u64)>) -> Self {
         let mut events = Vec::new();
+
         for (index, (start, end)) in extents.enumerate() {
             if start < end {
                 events.push((start, true, index));
@@ -20,6 +21,7 @@ impl Addresses {
         let mut spans: Vec<(u64, u64, usize)> = Vec::new();
         let mut previous = 0;
         let mut cursor = 0;
+
         while cursor < events.len() {
             let address = events[cursor].0;
             if previous < address
@@ -75,6 +77,7 @@ mod tests {
             (u64::MAX - 5, u64::MAX),
         ];
         let index = Addresses::new(extents.into_iter());
+
         for address in (0..200).chain(u64::MAX - 6..=u64::MAX) {
             assert_eq!(
                 index.at(address),

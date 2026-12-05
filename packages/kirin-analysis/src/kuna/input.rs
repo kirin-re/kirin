@@ -82,6 +82,7 @@ impl Input {
         let Some(slices) = &self.slices else {
             return Ok(whole());
         };
+
         // A decode server loads its input once, so a slice would only load another program.
         if crate::kuna::server::decodes() {
             return Ok(whole());
@@ -126,6 +127,7 @@ impl Input {
             if cancel.is_cancelled() {
                 return Err(Error::Cancelled);
             }
+
             // Identical content under the same name, so a concurrent writer is harmless.
             file.persist(&path).map_err(|e| Error::Io(e.error))?;
         }
@@ -192,6 +194,7 @@ pub(crate) fn raw_input(
         if cancel.is_cancelled() {
             return Err(Error::Cancelled);
         }
+
         // Identical content under the same name, so a concurrent writer is harmless.
         file.persist(&path).map_err(|e| Error::Io(e.error))?;
     }
@@ -221,6 +224,7 @@ pub(crate) fn decode_input(
     if program.raw_image.is_some()
         || program.member.is_some()
         || program.relocatable
+
         // ARM mapping symbols, which select ARM or Thumb, exist only in the file.
         || program.arm32()
     {
@@ -233,11 +237,13 @@ pub(crate) fn decode_input(
     if regions.is_empty() {
         return for_program(source, program, cancel);
     }
+
     // The name covers the file and the layout, so a different reading of the same file
     // gets its own container.
     let mut hash = <sha2::Sha256 as sha2::Digest>::new();
     sha2::Digest::update(&mut hash, b"kirin.decode-input.v1\0");
     sha2::Digest::update(&mut hash, program.image.as_bytes());
+
     for region in &regions {
         sha2::Digest::update(
             &mut hash,
@@ -350,8 +356,10 @@ fn elf_header(path: &Path) -> Result<Option<Header>> {
 // at their addresses with their file offsets.
 fn executable_regions(program: &kirin_core::program::Program) -> Vec<RawRegion> {
     let mut regions = Vec::new();
+
     for block in program.memory.iter().filter(|block| block.source.is_none()) {
         let loaded_end = block.start.saturating_add(block.bytes.len() as u64);
+
         for region in program.regions.iter().filter(|r| r.executable) {
             let start = region.start.max(block.start);
             let end = region.start.saturating_add(region.length).min(loaded_end);
@@ -385,6 +393,7 @@ fn directory() -> PathBuf {
 // Any other processor is still loaded under the explicit `--target` language.
 fn machine(target: &str, wide: bool) -> (u16, u32) {
     let processor = target.split(':').next().unwrap_or_default();
+
     match processor {
         "x86" if wide => (62, 0),
         "x86" => (3, 0),
@@ -447,10 +456,12 @@ impl Plan {
         let wide = raw.address_bits().is_some_and(|bits| bits > 32);
         let (machine, flags) = machine(target, wide);
         let mut regions = raw.regions.clone();
+
         // `None` means the imported file, however the region names it.
         for region in &mut regions {
             region.source = region.other_source(raw).map(str::to_owned);
         }
+
         // The instruction set of the image becomes an ARM mapping symbol at the first code.
         // Kuna follows mode switches from there, unlike `--isa`, which forces one mode on
         // every byte.
@@ -478,6 +489,7 @@ impl Plan {
         mapping: Option<&'static [u8]>,
     ) -> Result<Self> {
         regions.sort_by_key(|r| r.address);
+
         // Each region needs at most two sections, plus the null section and three tables.
         if regions.len() * 2 + 4 >= 0xff00 {
             return Err(Error::Unsupported("Too many memory regions".into()));
@@ -514,6 +526,7 @@ impl Plan {
         w.reserve_null_section_index();
         let mut offsets = Vec::new();
         let mut sections = Vec::new();
+
         for region in &self.regions {
             // File offsets must agree with addresses modulo the segment alignment.
             let cursor = w.reserved_len() as u64;
@@ -579,6 +592,7 @@ impl Plan {
         let mut buffer = object::write::StreamingBuffer::new(&mut out);
         let mut w = elf::Writer::new(self.endian(), self.header.wide, &mut buffer);
         let reserved = self.reserve(&mut w);
+
         // `matches` compares only the headers, so no region bytes are written here.
         let _ = self.write_headers(&mut w, &reserved);
         drop(w);
@@ -596,6 +610,7 @@ impl Plan {
         })
         .map_err(|e| Error::Protocol(e.to_string()))?;
         w.write_align_program_headers();
+
         for (region, &offset) in self.regions.iter().zip(&reserved.offsets) {
             w.write_program_header(&elf::ProgramHeader {
                 p_type: object::elf::PT_LOAD,
@@ -625,6 +640,7 @@ impl Plan {
         let mut w = elf::Writer::new(self.endian(), self.header.wide, &mut buffer);
         let reserved = self.reserve(&mut w);
         self.write_headers(&mut w, &reserved)?;
+
         for (region, &offset) in self.regions.iter().zip(&reserved.offsets) {
             let source: &[u8] = match &region.source {
                 None => primary,
@@ -655,6 +671,7 @@ impl Plan {
         w.write_shstrtab();
         w.write_null_section_header();
         let placed = self.regions.iter().zip(&reserved.offsets);
+
         for ((region, &at), (loaded, zero)) in placed.zip(&reserved.sections) {
             let flags = u64::from(object::elf::SHF_ALLOC)
                 | if region.writable {
@@ -668,6 +685,7 @@ impl Plan {
                     0
                 };
             let file = region.file_length();
+
             for (section, kind, address, offset, size) in [
                 (loaded, object::elf::SHT_PROGBITS, region.address, at, file),
                 (
@@ -694,6 +712,7 @@ impl Plan {
                 }
             }
         }
+
         // Every symbol is local, so the local count covers the null and mapping symbols.
         w.write_symtab_section_header(1 + u32::from(reserved.mapping.is_some()));
         w.write_strtab_section_header();
@@ -746,6 +765,7 @@ mod tests {
     #[test]
     fn regions_become_segments_with_their_bytes_permissions_and_zero_fill() {
         let source: Vec<u8> = (0..0x40).collect();
+
         for (target, big) in [
             ("ARM:LE:32:v8:default", false),
             ("PowerPC:BE:64:default:default", true),
@@ -766,6 +786,7 @@ mod tests {
             let bytes = build(&raw, &source);
             let file = object::File::parse(bytes.as_slice()).unwrap();
             assert_eq!(file.is_little_endian(), !big);
+
             // The loader entry stays zero, since analysis chooses where to start.
             assert_eq!(file.entry(), 0);
             let segments: Vec<_> = file
@@ -813,6 +834,7 @@ mod tests {
         raw.source_identity =
             crate::source::identity(&source_path, &Cancellation::default()).unwrap();
         let image = crate::load::raw_image::identity(&raw).unwrap();
+
         // SAFETY: tests that read this variable run in this process only here.
         unsafe { std::env::set_var("KIRIN_ENGINE_INPUTS", dir.path().join("inputs")) };
         let input = raw_input(&source_path, &raw, &image, &Cancellation::default()).unwrap();

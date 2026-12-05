@@ -739,6 +739,7 @@ impl DecompileRequest {
             symbols::validate(display, program, knowledge, function, name)?;
         }
         let mut renames = Vec::new();
+
         for (field, name) in &plan.renames {
             let (variable, selector) = fields::original_local(baseline, display, field)?;
             labels::validate_local_label(name)?;
@@ -768,6 +769,7 @@ impl DecompileRequest {
             return Err("Edit cancelled".into());
         }
         let saved = knowledge.edit_declaration(knowledge.revision(), program, baseline, &parts)?;
+
         // The edit is saved. If the engine fails now, the edit stands and the panel keeps
         // the result it already had.
         let output = self

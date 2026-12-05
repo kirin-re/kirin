@@ -153,6 +153,7 @@ fn memory(
     let mut blocks: Vec<MemoryBlock> = Vec::new();
     let mut ordered: Vec<_> = regions.iter().collect();
     ordered.sort_by_key(|r| r.address);
+
     for region in ordered {
         let source = region.other_source(raw);
         let bytes = match source {
@@ -242,6 +243,7 @@ mod tests {
         );
         assert_eq!(program.memory.len(), 1);
         program.listing().unwrap();
+
         // Loaded only: nothing is classified until analysis.
         assert!(program.analysis.is_none() && program.functions.is_empty());
         let mut moved = raw.clone();
@@ -269,6 +271,7 @@ mod tests {
             ..RawRegion::file("rom", 1, 2, 0x9000)
         });
         let bytes: Bytes = primary.to_vec().into();
+
         // Unregistered (in this test's identity), the second file is unavailable.
         let unknown = {
             let mut raw = raw.clone();
@@ -284,10 +287,12 @@ mod tests {
         assert_eq!(rom.file_offset, 1);
         let code = program.memory.iter().find(|m| m.start == 0x8000).unwrap();
         assert_eq!(code.source, None);
+
         // The same layout over the imported file is a different image.
         let mut same_file = raw.clone();
         same_file.regions[1].source = None;
         assert_ne!(identity(&same_file).unwrap(), identity(&raw).unwrap());
+
         // Bytes past the second file's end are refused.
         let mut beyond = raw.clone();
         beyond.regions[1].length = 8;

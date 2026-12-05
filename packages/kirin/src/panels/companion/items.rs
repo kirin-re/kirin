@@ -99,6 +99,7 @@ mod tests {
         grouped.entries.insert(Category::Exports, vec![]);
         grouped.entries.insert(Category::Code, vec![8, 5, 6, 4]);
         let mut items = Items::new(Arc::new(grouped));
+
         for (category, count, shown, closed, shift) in [
             (Category::Imports, 3, 2, false, 0.),
             (Category::Exports, 0, 0, true, 12.),
@@ -118,6 +119,7 @@ mod tests {
         }
         items.finish(12.);
         assert_eq!(items.len(), 9);
+
         for (position, expected) in [(1, 7), (2, 2), (5, 8), (6, 5), (7, 6), (8, 4)] {
             assert!(matches!(items.row(position), Item::Entry(index) if index == expected));
         }
@@ -129,10 +131,12 @@ mod tests {
                 ..
             }
         ));
+
         for position in 0..3 {
             assert_eq!(items.heading(position), Some((0, 3)));
         }
         assert_eq!(items.heading(3), Some((3, 4)));
+
         for position in 4..9 {
             assert_eq!(items.heading(position), Some((4, 9)));
         }

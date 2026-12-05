@@ -306,6 +306,7 @@ fn paint_sky(
     let satellite = layout.place(13., &spots.satellite());
 
     let fade = |y: f32| (1. - y / (height * 0.95)).clamp(0., 1.).powf(1.2);
+
     for star in stars {
         if star.x > width || star.y > height || !layout.clear(star.x, star.y) {
             continue;
@@ -428,6 +429,7 @@ fn paint_ringed_planet(window: &mut Window, center: Point<Pixels>, radius: f32, 
         }
         let mut path = PathBuilder::stroke(px(1.2));
         path.move_to(to_point(points[0]));
+
         for &p in &points[1..] {
             path.line_to(to_point(p));
         }
@@ -437,6 +439,7 @@ fn paint_ringed_planet(window: &mut Window, center: Point<Pixels>, radius: f32, 
     };
     const STEPS: usize = 48;
     let mut run = Vec::new();
+
     for step in 0..=STEPS {
         let p = ring(PI + PI * step as f32 / STEPS as f32);
         if p.0.hypot(p.1) > radius + 1.5 {

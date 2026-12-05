@@ -103,6 +103,7 @@ pub fn regions(result: &DecompilerOutput) -> Vec<Region> {
         return regions;
     };
     let mut pending = vec![body];
+
     while let Some(node) = pending.pop() {
         let mut cursor = node.walk();
         pending.extend(node.named_children(&mut cursor));
@@ -170,6 +171,7 @@ fn names_in(
     } else {
         "Write a declaration, such as struct Node *list"
     };
+
     // A function label need not be a C identifier, as in `read_line.part.0`.
     let source = format!("{};", super::syntax::project_c_names(text, [function]));
     let mut parser = tree_sitter::Parser::new();
@@ -196,6 +198,7 @@ fn names_in(
     let name = super::syntax::c_identifier(declarator).ok_or(example)?;
     let mut names = vec![Some(name.byte_range())];
     let function = function_declarator(declarator);
+
     match (prototype, function) {
         (true, Some(function)) => {
             let parameters = function.child_by_field_name("parameters").ok_or(example)?;
@@ -216,6 +219,7 @@ fn normalize(text: &str) -> String {
     let word = |c: char| c.is_alphanumeric() || c == '_';
     let mut out = String::with_capacity(text.len());
     let mut space = false;
+
     for c in text.chars() {
         if c.is_whitespace() {
             space = true;
@@ -250,6 +254,7 @@ pub fn plan(
     let names = names_in(text, region.prototype, &result.name)?;
     let name = |range: &Range<usize>| text[range.clone()].to_owned();
     let mut plan = Plan::default();
+
     for (index, (old, new)) in region.names.iter().zip(&names).enumerate() {
         let (Some(old), Some(new)) = (old, new) else {
             continue;
@@ -264,6 +269,7 @@ pub fn plan(
             plan.renames.push((field.clone(), new));
         }
     }
+
     // The types are unchanged if the original, with the new names substituted, reads the
     // same as the text.
     let same_shape = names.len() == region.names.len()
@@ -273,6 +279,7 @@ pub fn plan(
             .all(|(a, b)| a.is_some() == b.is_some());
     let unchanged = same_shape && {
         let mut renamed = original.to_owned();
+
         for (old, new) in region.names.iter().zip(&names).rev() {
             if let (Some(old), Some(new)) = (old, new) {
                 let old = old.start - region.range.start..old.end - region.range.start;
@@ -293,6 +300,7 @@ pub fn plan(
         let TypeExpr::Function(mut signature) = ty else {
             return Err("Write a prototype, such as long walk(struct Node *list)".into());
         };
+
         // Parameters that are locals keep their names as local names, so each name is
         // stored in one place.
         for (index, parameter) in signature.params.iter_mut().enumerate() {
@@ -381,6 +389,7 @@ mod tests {
     fn renames_alone_need_no_type_knowledge() {
         let result = result();
         let regions = regions(&result);
+
         // `struct_2` is only the engine's; renaming still works.
         let plan = edit(
             &result,
@@ -414,6 +423,7 @@ mod tests {
         .unwrap();
         let signature = plan.signature.unwrap();
         assert_eq!(signature.params.len(), 3);
+
         // Existing parameters keep their names as local names; a new one
         // has no variable, so its name stays in the signature.
         assert_eq!(signature.params[0].name, "");

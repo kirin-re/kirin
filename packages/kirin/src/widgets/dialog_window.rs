@@ -94,6 +94,7 @@ pub fn open(
         over.origin.x + (over.size.width - size.width) / 2.,
         over.origin.y + (over.size.height - size.height) / 3.,
     );
+
     // Open the window once the current update ends. The window renders its first frame
     // immediately, and the caller, often a panel, may still be updating what the form reads.
     cx.defer(move |cx| {
@@ -123,6 +124,7 @@ pub fn open(
                 }
             },
         );
+
         match result {
             Ok((handle, frame)) => {
                 cx.global_mut::<Open>().0.insert(key.clone(), handle);

@@ -150,6 +150,7 @@ impl Kuna {
                     object::FileKind::parse(&*source.bytes),
                     Ok(object::FileKind::MachO32 | object::FileKind::MachO64)
                 );
+
                 match self.demangle_names(&mut loaded.0, macho, cancel) {
                     Err(Error::Cancelled) => return Err(Error::Cancelled),
                     Err(error) => loaded
@@ -174,6 +175,7 @@ impl Kuna {
             );
         };
         let engine = input::for_program(&input, &program, cancel)?;
+
         // Engine discovery runs on parallel lanes and produces the same inventory as a serial
         // run. Lanes roughly halve discovery time on large Rust binaries and cost little where
         // the engine reads functions from metadata, such as the Go pclntab or most ELF files.
@@ -204,6 +206,7 @@ impl Kuna {
             result => result,
         };
         let mut notes = Vec::new();
+
         // Discovery finds nothing in hand-written code without function symbols, because
         // assembly labels are untyped. The program still opens with its symbols as plain
         // labels and no functions. Only the first label of each code section is decoded,
@@ -214,6 +217,7 @@ impl Kuna {
             Err(Error::Cancelled) => return Err(Error::Cancelled),
             Err(error) if error.to_string().contains("no functions discovered") => {
                 unknown = true;
+
                 // The engine lists the externals of an ELF object as functions. Without that
                 // list, the engine places them the way it places COFF externals.
                 if let Some(layout) = &mut layout {
@@ -226,6 +230,7 @@ impl Kuna {
             }
             Err(error) => return Err(error),
         };
+
         if let Some(layout) = &layout {
             let functions: Vec<_> = inventory
                 .functions
@@ -242,6 +247,7 @@ impl Kuna {
             relocatable::add_externals(&mut program);
             program.relocatable = true;
         }
+
         if let Some(error) = inventory.error {
             if raw.is_some() {
                 notes.push(format!("Function discovery unavailable: {error}"));
@@ -249,10 +255,13 @@ impl Kuna {
                 return Err(Error::Engine(error));
             }
         }
+
         if !program.overlays.is_empty() {
             notes.push(format!("{} alternative ELF mappings preserved in overlay address spaces; automatic analysis uses the primary load mapping", program.overlays.len()));
         }
+
         let mut flows = std::collections::BTreeMap::new();
+
         for function in inventory.functions {
             if program
                 .regions
@@ -286,10 +295,12 @@ impl Kuna {
                 }
             }
         }
+
         if layout.is_none() {
             unwind::join_fragments(&mut program, &unwind::extents(&source.bytes));
         }
         program.analysis = Some(options.clone());
+
         // The first listing follows the flow of the entry function, the same way background
         // decoding handles the other known functions.
         let entry_function = program
@@ -300,6 +311,7 @@ impl Kuna {
         let followed = match entry_function.filter(|_| initial) {
             Some(range) => {
                 program.functions.sort_by_key(|f| f.start);
+
                 match self.decode_range_mut(
                     &input,
                     &mut program,
@@ -316,6 +328,7 @@ impl Kuna {
             }
             None => false,
         };
+
         // A code section starts with code, so decoding follows the flow from its first label
         // as a seed, outside any function. Calls name functions in the background. Later
         // labels decode only if the flow reaches them.
@@ -419,6 +432,7 @@ impl Kuna {
             let mut propagator = constprop::Propagator::new(program.layout.big_endian);
             let mut decoded = Vec::with_capacity(listing.instructions.len());
             let memory = decode::memory_reader(&program);
+
             for instruction in listing.instructions {
                 let resolved = propagator.step(&instruction, &memory);
                 let formed = propagator.formed().to_vec();
@@ -432,6 +446,7 @@ impl Kuna {
                 decoded.push((instruction, flow));
             }
             drop(memory);
+
             for (instruction, flow) in self.unbundle(&engine, &program, None, decoded, cancel)? {
                 flows.insert(instruction.address, flow);
                 program.instructions.push(instruction);
@@ -462,6 +477,7 @@ impl Kuna {
         }
         program.instructions.sort_by_key(|i| i.address);
         program.functions.sort_by_key(|f| f.start);
+
         // Labels name only addresses in mapped memory that no function starts at.
         let functions = &program.functions;
         let regions = &program.regions;
@@ -487,6 +503,7 @@ impl Kuna {
             notes,
         })
     }
+
     // Finishes a program loaded without analysis. A relocatable object gets the bytes the
     // engine relocated, and labels keep every loader symbol in mapped memory.
     #[allow(clippy::too_many_arguments)]

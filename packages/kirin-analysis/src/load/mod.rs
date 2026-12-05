@@ -182,6 +182,7 @@ fn labels(
     let arm = object.architecture() == object::Architecture::Arm;
     let mut labels = std::collections::BTreeMap::new();
     let mut global = std::collections::BTreeSet::new();
+
     for symbol in object.symbols() {
         let (Some(index), Ok(name)) = (symbol.section_index(), symbol.name()) else {
             continue;

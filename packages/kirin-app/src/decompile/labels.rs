@@ -20,6 +20,7 @@ pub(super) fn apply(result: &mut DecompilerOutput, program: &Program, knowledge:
             "Saved function label was not applied to the declaration: {error}"
         ));
     }
+
     // Without a saved label, a name analysis has (an object's code label)
     // replaces the engine's placeholder quietly.
     if knowledge.value(&result.function, Property::Name).is_none()
@@ -94,8 +95,10 @@ pub(super) fn rename_declaration(
     renamed.shift_tokens(range.clone(), name.len());
     renamed.code.replace_range(range.clone(), name);
     renamed.name = name.into();
+
     // Keep the renamed output structurally valid before publishing it.
     declaration_name(&renamed)?;
+
     for comment in &mut renamed.comments {
         if comment.range.start >= range.end {
             comment.range = comment.range.start - range.len() + name.len()
@@ -174,6 +177,7 @@ mod tests {
     #[test]
     fn labels_preserve_the_resolved_declaration_across_non_c_spellings() {
         let mut result = fixture();
+
         for name in [
             "read_line.part.0",
             "module::read",

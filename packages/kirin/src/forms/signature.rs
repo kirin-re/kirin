@@ -162,6 +162,7 @@ pub fn override_call_signature(
     let Some(document) = knowledge::snapshot(&context.program.image, cx) else {
         return;
     };
+
     // Keep the callee name that the decompiler gives the call in the text.
     let name = call
         .prototype

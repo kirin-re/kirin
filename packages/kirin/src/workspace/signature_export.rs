@@ -104,6 +104,7 @@ impl Workspace {
                 .is_some_and(|parent| parent.starts_with(&folder));
             let _ = this.update_in(cx, |_, window, cx| {
                 panel_hub::activity(owner, None, cx);
+
                 match result {
                     Ok(exported) => alerts::toast(
                         window,

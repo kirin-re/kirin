@@ -174,6 +174,7 @@ mod tests {
                 let top = Position::at(row);
                 let mut window = Window::default();
                 window.rebase(top, rows);
+
                 for height in [12., 24., 72.] {
                     let pixels = window.pixels(top, height).unwrap();
                     let moved = window.position(pixels + 1., height).unwrap();
@@ -190,6 +191,7 @@ mod tests {
         let mut window = Window::default();
         window.rebase(top, rows);
         let mut rebases = 0;
+
         for _ in 0..20_000 {
             top = top.advance(1., rows);
             rebases += usize::from(window.rebase(top, rows));
@@ -236,6 +238,7 @@ mod tests {
     fn arbitrary_jumps_and_scale_changes_preserve_row_identity() {
         let mut seed = 0x1234_5678_9abc_def0u64;
         let mut window = Window::default();
+
         for _ in 0..10_000 {
             seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
             let rows = seed.max(1);
@@ -244,6 +247,7 @@ mod tests {
             window.rebase(top, rows);
             assert!(window.len() <= Window::CAPACITY as usize);
             assert!(window.global(window.len() - 1).unwrap() < rows);
+
             for height in [12., 24., 36., 72.] {
                 assert_eq!(
                     window.position(window.pixels(top, height).unwrap(), height),

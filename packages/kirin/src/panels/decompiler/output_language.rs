@@ -54,6 +54,7 @@ impl DecompilerPanel {
                     }),
                 );
                 menu = menu.label("Decompile this function as");
+
                 for (language, label) in choices {
                     let program = program.clone();
                     menu = menu.item(

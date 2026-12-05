@@ -107,6 +107,7 @@ impl Editor {
             ) {
                 return;
             }
+
             // Consume the key so it does not also run the action it is bound to.
             cx.stop_propagation();
             let cancel = stroke.key == "escape" && !stroke.modifiers.modified();
@@ -127,6 +128,7 @@ impl Editor {
         }
         let result = keybindings::update(cx, |bindings| bindings.assign(&command, &key));
         let mut notes = Vec::new();
+
         match result {
             Ok(taken) => {
                 let registry = commands::builtins();
@@ -161,6 +163,7 @@ impl Editor {
         let customized = !bindings.is_default(&id);
         let recording = self.recording.as_deref() == Some(id.as_str());
         let mut chips = div().flex().flex_wrap().items_center().gap_1();
+
         for key in &keys {
             let Some(stroke) = keybindings::keystroke(key, cx) else {
                 continue;
@@ -320,6 +323,7 @@ impl Render for Editor {
                 .prefix(gpui_kit::component::Icon::new(IconName::Search).small()),
         );
         let mut shown = 0;
+
         for (title, ids) in sections {
             let commands: Vec<_> = ids
                 .iter()
@@ -370,6 +374,7 @@ impl Render for Editor {
                     .border_color(theme.border)
                     .child("Program listing (fixed)"),
             );
+
             for (keys, what) in fixed {
                 section = section.child(
                     div()

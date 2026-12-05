@@ -44,11 +44,13 @@ impl Workspace {
     pub(super) fn open_panel_movement(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut panels = Vec::new();
         let mut focused = 0;
+
         for placement in PLACEMENTS {
             let dock = self.dock.read(cx);
             let Some(tree) = dock.layout(placement) else {
                 continue;
             };
+
             for id in tree.panels() {
                 let Some(panel) = dock.panel(id) else {
                     continue;
@@ -108,10 +110,12 @@ impl Workspace {
             return;
         }
         let mut counts = std::collections::BTreeMap::new();
+
         for panel in &panels {
             *counts.entry(panel.label.clone()).or_insert(0) += 1;
         }
         let mut seen = std::collections::BTreeMap::new();
+
         for panel in &mut panels {
             if counts[&panel.label] > 1 {
                 let ordinal = seen.entry(panel.label.clone()).or_insert(0);
@@ -130,6 +134,7 @@ impl Workspace {
         });
         let mut targets: Vec<_> = panels.iter().map(|p| Destination::Panel(p.id)).collect();
         let mut target_labels = labels;
+
         for area in PLACEMENTS {
             if self
                 .dock
@@ -319,6 +324,7 @@ impl MoveForm {
             cx.notify();
             Ok(panel.focus_handle(cx))
         });
+
         match result {
             Ok(Ok(focus)) => {
                 window.close_dialog(cx);

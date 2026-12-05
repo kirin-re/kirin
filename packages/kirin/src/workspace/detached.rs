@@ -160,6 +160,7 @@ pub fn window_buttons(left: bool, tabs: bool, window: &Window, cx: &App) -> Opti
                 })
                 .on_click(move |_, window, cx| {
                     cx.stop_propagation();
+
                     match button {
                         WindowButton::Minimize => window.minimize_window(),
                         WindowButton::Maximize => window.zoom_window(),
@@ -264,6 +265,7 @@ fn released(event: &MouseUpEvent, outside: bool, window: &mut Window, cx: &mut A
     let Some((panel, last)) = DRAGGING.take() else {
         return;
     };
+
     // A stale record belongs to an earlier drag that was dropped elsewhere.
     if !cx.has_active_drag() || last != event.position {
         return;
@@ -349,6 +351,7 @@ fn dropped(
         return;
     };
     let weak = workspace.downgrade();
+
     match target {
         None => {
             open(main, weak, None, vec![taken], cx);
@@ -422,6 +425,7 @@ fn group_at(
 ) -> Option<NodeId> {
     let own = workspaces::own_id(window);
     let dock = dock.read(cx);
+
     // Groups in a closed side dock are not on screen.
     let live = |node: NodeId| {
         PLACEMENTS
@@ -471,6 +475,7 @@ pub fn title_area(bar: AnyElement) -> AnyElement {
                             PRESS.set(None);
                             return;
                         }
+
                         // This runs in the capture phase, ahead of the dock drag of a lone
                         // panel header, which spans the whole bar. GPUI starts its own drag
                         // past 2 px, after this handler.
@@ -587,6 +592,7 @@ fn open_now(
         );
         if let Err(error) = result {
             log::warn!(target: "kirin::ui", "Could not open a detached window: {error}");
+
             // Returns the panels to the main window so they do not vanish.
             if let Some(workspace) = workspace_of(owner, cx) {
                 give(owner, workspace, returned, cx);
@@ -612,6 +618,7 @@ fn give(
     if panels.is_empty() {
         return;
     }
+
     // Runs from a task for the same reason as `open`: this can follow a close callback.
     cx.spawn(async move |cx| {
         let _ = cx.update(|cx| {
@@ -756,6 +763,7 @@ pub fn close(window: &mut Window, cx: &mut App) {
                 .is_ok()
         })
     });
+
     // Unsaved edits in program views are settled first, like closing their tab does.
     if program && !crate::panel_hub::allow_discarding_views(window, cx) {
         return;
@@ -809,6 +817,7 @@ impl Host {
             cx.notify();
         })
         .detach();
+
         // While active, the window publishes the menus of its main window to the macOS menubar.
         if super::menus::NATIVE {
             cx.observe_window_activation(window, |_, _, cx| cx.notify())
@@ -855,6 +864,7 @@ impl Host {
                         }
                     }
                 });
+
                 // A window without panels has nothing to show.
                 if self::panels(dock.read(cx)).is_empty() && !this.closing {
                     this.closing = true;
@@ -864,6 +874,7 @@ impl Host {
             },
         )
         .detach();
+
         // The command palette shown here belongs to the workspace of the main window.
         if let Some(workspace) = workspace.upgrade() {
             cx.observe(&workspace, |_, _, cx| cx.notify()).detach();
@@ -960,6 +971,7 @@ impl Render for Host {
         self.update_title(window, cx);
         let palette = self.workspace.upgrade().map(|workspace| {
             let shown = workspace.read(cx).palette_in(window);
+
             match shown {
                 Some(state)
                     if self.palette.as_ref().map(|(id, _)| *id) != Some(state.entity_id()) =>
@@ -972,6 +984,7 @@ impl Render for Host {
             }
             workspace.update(cx, |workspace, cx| workspace.render_palette(window, cx))
         });
+
         // Commands run in the workspace of the main window. That workspace decides which
         // commands can run, and its menus become the system menus while this window is active.
         let (listens, menus): (crate::command_actions::Listens, _) = match self.workspace.upgrade()
@@ -1064,6 +1077,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let id = PanelId::from(view.entity_id());
+
         match self.dock_holding(id, cx) {
             Some((handle, dock)) if handle != self.handle => cx.defer(move |cx| {
                 let _ = handle.update(cx, |_, window, cx| {

@@ -42,6 +42,7 @@ fn raster(rects: impl Iterator<Item = Rect>) -> Vec<Rect> {
     // recover occupied pixels without painting overlapping blocks repeatedly.
     let stride = WIDTH + 1;
     let mut coverage = vec![0i64; stride * (HEIGHT + 1)];
+
     for rect in rects {
         let x0 = rect.origin[0].floor().clamp(0., WIDTH as f32) as usize;
         let y0 = rect.origin[1].floor().clamp(0., HEIGHT as f32) as usize;
@@ -60,9 +61,11 @@ fn raster(rects: impl Iterator<Item = Rect>) -> Vec<Rect> {
         coverage[y1 * stride + x1] += 1;
     }
     let mut drawing = Vec::new();
+
     for y in 0..HEIGHT {
         let mut horizontal = 0;
         let mut start = None;
+
         for x in 0..=WIDTH {
             horizontal += coverage[y * stride + x];
             let value = horizontal
@@ -109,6 +112,7 @@ mod tests {
             },
         ];
         let drawing = raster(rects.into_iter());
+
         for y in 0..HEIGHT {
             for x in 0..WIDTH {
                 let expected = rects.iter().any(|r| {

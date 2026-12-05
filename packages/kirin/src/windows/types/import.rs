@@ -82,6 +82,7 @@ impl TypesWindow {
         })
         .detach();
     }
+
     // Returns the program's own file and its archive member, if the program can carry debug
     // information. Raw images cannot.
     fn debug_source(&self, cx: &App) -> Option<(std::path::PathBuf, Option<String>)> {
@@ -99,6 +100,7 @@ impl TypesWindow {
         let member = program.member.as_ref().map(|m| m.selector.clone());
         Some((path, member))
     }
+
     // Fills the page with the types that the debug information of the program defines.
     fn open_debug_info(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((path, member)) = self.debug_source(cx) else {
@@ -158,6 +160,7 @@ impl TypesWindow {
             .collect();
         self.import = None;
         self.view = View::Layout;
+
         // The import editor held focus, so refocus the window to keep Escape and the
         // shortcuts working.
         window.focus(&self.focus, cx);

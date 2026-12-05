@@ -85,11 +85,13 @@ pub fn rows_with_knowledge(
             || format!("0x{address:x}").contains(&query)
     };
     let linkage = crate::linkage::resolve(program);
+
     // Imports and exports use the icon of what they point at, a function for a stub and
     // data for a slot, so functions and data stay distinct. Their group and library name
     // show how they are linked.
     let data_symbol = |address: u64| {
         let index = program.data.partition_point(|data| data.address < address);
+
         match program
             .data
             .get(index)
@@ -194,6 +196,7 @@ pub fn rows_with_knowledge(
             })
             .collect(),
     );
+
     // Labels are user names and loader symbols on addresses that start neither a
     // function nor a data item, because those rows already show their names.
     let executable = |address: u64| {
@@ -281,7 +284,9 @@ pub fn rows_with_knowledge(
             )
         })
         .collect();
+
     let mut data_labels = Vec::new();
+
     for (address, name) in &labels {
         if !matches(name, "", *address) {
             continue;
@@ -292,12 +297,14 @@ pub fn rows_with_knowledge(
             data_labels.push((*address, label_row(Category::Data, *address, name)));
         }
     }
+
     code.sort_by_key(|(address, row)| (*address, !row.function));
     section(
         Category::Code,
         "Code",
         code.into_iter().map(|(_, row)| row).collect(),
     );
+
     let mut data: Vec<(u64, Row)> = program
         .data
         .iter()
@@ -331,12 +338,14 @@ pub fn rows_with_knowledge(
         })
         .chain(data_labels)
         .collect();
+
     data.sort_by_key(|(address, _)| *address);
     section(
         Category::Data,
         "Data",
         data.into_iter().map(|(_, row)| row).collect(),
     );
+
     let mut types: Vec<_> = program.types.iter().collect();
     types.sort_by_key(|(_, def)| def.name.to_lowercase());
     section(
@@ -360,6 +369,7 @@ pub fn rows_with_knowledge(
             })
             .collect(),
     );
+
     if let Some(knowledge) = knowledge {
         section(
             Category::Annotations,
@@ -386,6 +396,7 @@ pub fn rows_with_knowledge(
                 .collect(),
         );
     }
+
     let region_labels = crate::memory::labels(
         program
             .regions
@@ -426,6 +437,7 @@ mod tests {
         let data = program.data[0].address;
         program.labels.insert(inner, "loop".into());
         program.labels.insert(0x2030, "table".into());
+
         // Function starts and data items have rows of their own.
         program.labels.insert(main, "ignored".into());
         program.labels.insert(data, "ignored".into());
@@ -442,12 +454,14 @@ mod tests {
         assert!(rows.iter().any(|row| row.label.starts_with("Code (")));
         let data = listed(Category::Data);
         assert!(data.contains(&("table", Some(Symbol::Label))));
+
         // The data item takes the label as its name; no second row.
         assert_eq!(
             data.iter().filter(|(name, _)| *name == "ignored").count(),
             1
         );
         assert!(!data.contains(&("ignored", Some(Symbol::Label))));
+
         // In address order, after the function starting before them.
         let at = |name: &str| rows.iter().position(|row| row.label == name).unwrap();
         assert!(at(&program.functions[0].name) < at("loop"));
@@ -578,6 +592,7 @@ mod tests {
         assert_eq!(import.symbol, Some(Symbol::Function));
         assert_eq!(symbol_at(exported), Some(Symbol::Function));
         assert_eq!(export.symbol, Some(Symbol::Function));
+
         // Library names match the filter.
         assert!(
             rows(&program, "libc")

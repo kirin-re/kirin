@@ -62,6 +62,7 @@ pub(super) fn prepare_annotations(
     let displays = knowledge.constant_displays(&baseline.function);
     if !displays.is_empty() {
         let types = knowledge.types(program);
+
         for (constant, display) in displays {
             match display.display(&types, &constant) {
                 Some(display) => annotations.push(Annotation::DisplayAs { constant, display }),
@@ -95,10 +96,12 @@ fn type_annotations(
         decompiler::{Annotation, identifiers::Target},
         types::Spelling,
     };
+
     // Uses the project table rather than the program table, because a type edit reaches
     // the project before the recomposed program does.
     let table = knowledge.types(program);
     let types = &table;
+
     // Saved signature of the function and saved types of its locals.
     let signature = knowledge.signature(&baseline.function);
     let (locals, unresolved) = knowledge.resolve_local_types(baseline);
@@ -113,6 +116,7 @@ fn type_annotations(
         .collect();
     let mut annotations = Vec::new();
     let mut roots = Vec::new();
+
     // Directives name a local as the output prints it (`a0`), which can differ from
     // the name in the variable inventory (`param_1`).
     let printed = if locals.is_empty() {
@@ -120,6 +124,7 @@ fn type_annotations(
     } else {
         fields::local_fields(baseline).unwrap_or_default()
     };
+
     for record in &locals {
         let Some(index) = baseline
             .variables
@@ -128,6 +133,7 @@ fn type_annotations(
         else {
             continue;
         };
+
         // A saved signature already types, and may rename, its parameters.
         if let (Some(signature), Some(argument)) = (&signature, baseline.variables[index].arg_index)
             && (argument as usize) < signature.params.len()
@@ -152,15 +158,18 @@ fn type_annotations(
             advisory: false,
         });
     }
+
     // Debug-info types for stack locals that nothing else types.
     if program.debug.from_kirin()
         && let Some(debug) = program.debug.locals.get(&baseline.function.virtual_address)
     {
         let printed = fields::local_fields(baseline).unwrap_or_default();
+
         for (index, variable) in baseline.variables.iter().enumerate() {
             let Some(local) = debug_local(debug, baseline, variable) else {
                 continue;
             };
+
             // A saved local type takes precedence.
             if locals
                 .iter()
@@ -175,6 +184,7 @@ fn type_annotations(
             else {
                 continue;
             };
+
             // The engine changes the width of a scalar local only to grow a record or
             // array over it, and reads no array of pointers.
             let resolved = types.resolve(&local.ty);
@@ -202,6 +212,7 @@ fn type_annotations(
                 continue;
             }
             let declaration = types.declare(&local.ty, "", Spelling::Engine);
+
             // The local already has this type, and a retype would only meet the engine
             // storage checks.
             if variable.ty.as_deref() == Some(declaration.as_str()) {
@@ -250,6 +261,7 @@ fn type_annotations(
         .filter_map(|address| typed.get(address).map(|t| (*address, *t)))
         .collect();
     roots.extend(globals.iter().map(|(_, (id, _))| *id));
+
     // Saved signatures of callees let the engine type the arguments and return values,
     // like Ghidra propagating a callee prototype into its callers. Locals with a saved
     // type keep it, because their own directives win.
@@ -260,6 +272,7 @@ fn type_annotations(
         .collect();
     callees.extend(used.iter().copied());
     let mut prototyped = std::collections::BTreeSet::new();
+
     for address in callees {
         if address == function || program.functions.starting_at(address).is_none() {
             continue;
@@ -269,6 +282,7 @@ fn type_annotations(
         };
         let ty = kirin_core::types::TypeExpr::Function(Box::new(signature));
         let named = crate::knowledge::signatures::named_types(&ty);
+
         // A signature naming a deleted type would make the engine refuse every
         // annotation of this function, not only this one.
         if !types
@@ -291,6 +305,7 @@ fn type_annotations(
         });
         prototyped.insert(address);
     }
+
     // A call signature is the prototype used to read a single call. The engine ignores
     // the name in the declaration.
     for (address, signature) in knowledge.call_signatures(&program.location(function)) {
@@ -313,6 +328,7 @@ fn type_annotations(
             declaration: types.declare(&ty, "call", Spelling::Engine),
         });
     }
+
     // Debug-info knowledge sits beneath the user knowledge, so user signatures and
     // typed globals take precedence.
     let debug = if program.debug.from_kirin() {
@@ -338,6 +354,7 @@ fn type_annotations(
         (Vec::new(), Vec::new())
     };
     roots.extend(debug.1);
+
     // Types byte strings the function refers to, so the engine reads them as text rather
     // than as numbers. Debug-info types take precedence.
     let strings: Vec<_> = used
@@ -352,6 +369,7 @@ fn type_annotations(
             let DataType::String(encoding) = data.kind else {
                 return None;
             };
+
             // Only byte strings are typed. The engine prints wide text only as its own
             // `wchar_t`, whose width comes from its compiler spec (often 2 bytes where
             // the program uses 4), and Kirin cannot know that width. An integer array
@@ -375,11 +393,13 @@ fn type_annotations(
     if annotations.is_empty() && roots.is_empty() && debug.0.is_empty() && strings.is_empty() {
         return (Vec::new(), notes);
     }
+
     // The engine holds every type (`engine_types`). Only the types named by this
     // function's directives get a note about approximation.
     let (_, approximated) =
         types.kuna_types_beside(&roots, program.layout, &engine_has(program, types));
     let mut annotations: Vec<_> = annotations.into_iter().chain(debug.0).collect();
+
     for (address, (id, count)) in globals {
         let name = crate::symbols::name(program, Some(knowledge), address)
             .filter(|name| kirin_core::types::identifier(name))
@@ -461,6 +481,7 @@ pub fn engine_types(
 ) -> kirin_core::types::EngineTypes {
     use kirin_core::types::{EngineTypes, TypeTable};
     use std::sync::Mutex;
+
     // Every decompile asks for these, and the table rarely changes. Comparing tables
     // costs far less than writing out every record.
     type Entry = (String, bool, TypeTable, EngineTypes);
@@ -525,6 +546,7 @@ pub(super) fn debug_local<'a>(
         return None;
     }
     let mut found = locals.iter().filter(|local| local.offset == offset);
+
     match (found.next(), found.next()) {
         (Some(local), None) => Some(local),
         _ => None,
@@ -563,6 +585,7 @@ fn referenced(program: &Program, function: u64) -> std::collections::BTreeSet<u6
     } else {
         found.blocks.iter().map(|b| b.start..b.end).collect()
     };
+
     for range in ranges {
         let first = program
             .instructions
@@ -610,6 +633,7 @@ fn debug_directives(
             .all(|id| table.get(*id).is_some())
             && named.iter().all(|id| table.get(*id).is_some())
     };
+
     // The function itself and every function it calls or jumps to.
     let mut functions: Vec<u64> = vec![function];
     functions.extend(
@@ -617,6 +641,7 @@ fn debug_directives(
             .copied()
             .filter(|address| *address != function && debug.functions.contains_key(address)),
     );
+
     for address in functions {
         let Some(signature) = debug.functions.get(&address) else {
             continue;
@@ -647,6 +672,7 @@ fn debug_directives(
             }
         });
     }
+
     // Globals the code names directly, at a field inside them, or through a pointer held
     // in data the code reads, such as a literal pool.
     let layout = program.layout;
@@ -656,8 +682,10 @@ fn debug_directives(
         (address < start.saturating_add(size)).then_some(start)
     };
     let mut globals = std::collections::BTreeSet::new();
+
     for &address in used {
         globals.extend(containing(address));
+
         // A block of merged globals (clang `.L_MergedGlobals`) is named at its start and
         // read at offsets into it.
         let index = program
@@ -700,12 +728,14 @@ fn debug_directives(
             continue;
         }
         let (name, ty) = &debug.globals[&address];
+
         // The engine reads no zero-length array, such as an extern `t[]` whose storage is
         // elsewhere.
         if !complete(ty) || matches!(table.resolve(ty), TypeExpr::Array(_, 0)) {
             continue;
         }
         roots.extend(crate::knowledge::signatures::named_types(ty));
+
         // A saved label overrides the debug-info name.
         let name = label(address).unwrap_or_else(|| name.clone());
         annotations.push(Annotation::GlobalType {
@@ -732,6 +762,7 @@ mod tests {
             crate::scratch::unique()
         ));
         let mut knowledge = Knowledge::load_at(&program, None, path.clone()).unwrap();
+
         for (address, text) in [
             (0x1001, "mapped"),
             (0x1002, "unmapped"),

@@ -29,6 +29,7 @@ impl Overview {
     /// Builds the overview of every non-empty block in `layout`.
     pub fn new(layout: &Layout) -> Self {
         let mut groups: BTreeMap<String, Vec<(u64, u64, usize)>> = BTreeMap::new();
+
         for (index, block) in layout.blocks.iter().enumerate() {
             if let Some(end) = block.end()
                 && end > block.start
@@ -55,6 +56,7 @@ impl Overview {
                     let length = (end - start) as u128;
                     let mut bins = vec![None; BIN_COUNT];
                     let mut weights = vec![0; BIN_COUNT];
+
                     for &(a, b, index) in &spans {
                         let first = ((a - start) as u128 * BIN_COUNT as u128 / length) as usize;
                         let last = (((b - start) as u128 * BIN_COUNT as u128).div_ceil(length)

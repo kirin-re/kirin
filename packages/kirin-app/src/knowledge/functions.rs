@@ -35,6 +35,7 @@ impl Knowledge {
     /// Returns a message if a saved edit cannot be parsed.
     pub fn function_edits(&self, program: &Program) -> Result<BTreeMap<u64, FunctionEdit>, String> {
         let mut edits = BTreeMap::new();
+
         for (key, assertion) in self.project.assertions() {
             if key.property != KIND
                 || key.location.image != program.image
@@ -160,6 +161,7 @@ pub fn apply(program: &mut Program, edits: &BTreeMap<u64, FunctionEdit>) {
             Err(index) => {
                 let end = edit.end.unwrap_or_else(|| default_end(program, *start));
                 use kirin_core::program::NameSource;
+
                 // A loader label names the function, just as a symbol names the
                 // functions that analysis finds. Otherwise a signature match from
                 // background analysis names it.
@@ -226,6 +228,7 @@ fn default_end(program: &Program, start: u64) -> u64 {
         .unwrap_or(u64::MAX);
     let first = program.instructions.partition_point(|i| i.address < start);
     let mut end = start;
+
     for instruction in &program.instructions[first..] {
         if instruction.address != end || instruction.address >= next {
             break;
@@ -252,6 +255,7 @@ mod tests {
                 ..Default::default()
             },
         );
+
         // Inside the first function's code: a created function ends at its
         // contiguous code or the next function.
         let inner = program
@@ -268,6 +272,7 @@ mod tests {
         assert!(edited.blocks.is_empty());
         let created = program.functions.iter().find(|f| f.start == inner).unwrap();
         assert_eq!(created.name, format!("sub_{inner:x}"));
+
         // At a loader label, the function takes its name.
         let mut labelled = program.clone();
         labelled.functions.retain(|f| f.start != inner);

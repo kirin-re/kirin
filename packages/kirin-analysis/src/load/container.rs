@@ -206,6 +206,7 @@ pub fn add_strings(
     };
     strings.sort_by_key(|s| s.address);
     let mut previous_end = 0;
+
     for string in strings {
         let Some(end) = string.address.checked_add(string.byte_length) else {
             continue;
@@ -229,6 +230,7 @@ pub fn add_strings(
         {
             continue;
         }
+
         // Bytes come from program memory, which also holds relocated object bytes and raw
         // image regions.
         if let Some(raw) = program.read(string.address..end) {

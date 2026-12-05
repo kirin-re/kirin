@@ -32,8 +32,10 @@ pub struct Resolved {
 pub fn resolve(program: &Program) -> Resolved {
     let linkage = &program.linkage;
     let slots: HashSet<u64> = linkage.imports.iter().filter_map(|i| i.slot).collect();
+
     // The engine may also name a slot after its import, but only code counts as a stub.
     let mut by_name: HashMap<&str, u64> = HashMap::new();
+
     for function in &program.functions {
         if !slots.contains(&function.start) {
             by_name

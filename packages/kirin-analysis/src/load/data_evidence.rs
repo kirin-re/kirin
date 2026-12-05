@@ -109,6 +109,7 @@ fn elf_pointers<Elf: FileHeader<Endian = Endianness>>(
     let machine = header.e_machine(endian);
     let data = file.data();
     let mut unsupported = false;
+
     for section in file.elf_section_table().iter() {
         if section.sh_flags(endian).into() & u64::from(SHF_ALLOC) == 0 {
             continue;
@@ -118,6 +119,7 @@ fn elf_pointers<Elf: FileHeader<Endian = Endianness>>(
             Some(false) => {}
             None => unsupported = true,
         };
+
         match section.sh_type(endian) {
             SHT_RELR => {
                 // RELR entries are word-sized relative relocations by definition.
@@ -157,6 +159,7 @@ fn elf_pointers<Elf: FileHeader<Endian = Endianness>>(
             _ => {}
         }
     }
+
     // Only naturally aligned words can be read as a single pointer item.
     pointers.retain(|offset| offset % pointer_bytes == 0);
     if unsupported {
@@ -177,6 +180,7 @@ fn pe_pointers(object: &object::File, bytes: &[u8], pointers: &mut Vec<u64>) -> 
         else {
             return Ok(());
         };
+
         for block in blocks {
             for relocation in block.map_err(|e| e.to_string())? {
                 if matches!(

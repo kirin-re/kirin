@@ -227,6 +227,7 @@ pub fn listing_keys() -> Vec<(String, &'static str)> {
 /// Returns a registry of every built-in command.
 pub fn builtins() -> Registry {
     let mut registry = Registry::default();
+
     // Shortcuts are defined only in `keybindings::DEFAULTS`.
     for (id, label, description, capability) in [
         (
@@ -710,11 +711,13 @@ mod menu_tests {
     fn menus_reference_registered_commands_once_and_have_clean_groups() {
         let registry = super::builtins();
         let mut seen = std::collections::BTreeSet::new();
+
         for menu in super::MENUS {
             assert!(!menu.commands.is_empty());
             assert_ne!(menu.commands.first(), Some(&""));
             assert_ne!(menu.commands.last(), Some(&""));
             assert!(!menu.commands.windows(2).any(|pair| pair == ["", ""]));
+
             for entry in menu.commands.iter().filter(|e| e.starts_with('>')) {
                 assert!(
                     super::submenu(entry).is_some(),

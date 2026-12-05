@@ -69,10 +69,12 @@ pub fn layer(program: &Program, source: &Path) -> Result<DebugInfo, String> {
     if info.engine_language.is_some() {
         return Ok(info);
     }
+
     // Addresses in a relocatable object are offsets into its own sections, so its
     // functions and globals are matched by name instead. Ambiguous names match nothing.
     let by_name = |names: &mut dyn Iterator<Item = (&str, u64)>| {
         let mut found: HashMap<String, Option<u64>> = HashMap::new();
+
         for (name, address) in names {
             found
                 .entry(name.to_owned())
@@ -100,6 +102,7 @@ pub fn layer(program: &Program, source: &Path) -> Result<DebugInfo, String> {
             Some(entity.address)
         }
     };
+
     for entity in &declarations.functions {
         let Some(address) = place(entity, &functions) else {
             continue;
@@ -311,6 +314,7 @@ fn read(
             Some(_) => dwarf::from_source(source, member).map(|d| (d, Vec::new())),
             None => own_dwarf(source),
         };
+
         match own {
             Ok(found) => return Ok(found),
             Err(error) if member.is_none() && error.contains("no debug info") => {
@@ -396,6 +400,7 @@ fn separate_dwarf(source: &Path) -> Result<Option<(dwarf::Declarations, Vec<Stri
         found.sup.as_ref().map(|(_, bytes)| &bytes[..]),
     )?;
     let mut files = Vec::new();
+
     for path in std::iter::once(&found.path).chain(found.sup.as_ref().map(|(path, _)| path)) {
         let identity =
             kirin_analysis::source::identity(path, &cancel).map_err(|e| e.to_string())?;

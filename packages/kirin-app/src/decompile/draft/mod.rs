@@ -241,6 +241,7 @@ mod tests {
         assert!(draft.accept_document("// λ\ncount = count + 2;").is_err());
         assert_eq!(draft.document(), "// λ\ncount = value + 1;");
         assert_eq!(draft.cancel(), code);
+
         // Native undo can restore the draft without changing semantic history.
         draft.accept_document(code).unwrap();
         assert!(!draft.changed());
@@ -331,6 +332,7 @@ mod boundary_tests {
             FieldKind::Comment,
         )
         .unwrap();
+
         while !draft.value().is_empty() {
             let mut proposed = draft.document();
             let end = draft.range().end;
@@ -339,6 +341,7 @@ mod boundary_tests {
             draft.accept_document(&proposed).unwrap();
         }
         let start = draft.range().start;
+
         for _ in 0..100 {
             let mut proposed = draft.document();
             proposed.remove(start - 1);
@@ -346,6 +349,7 @@ mod boundary_tests {
             assert_eq!(draft.document(), "generated();  \nnext();");
         }
         let draft = Draft::new("prefix  note suffix", 7..12, FieldKind::Comment).unwrap();
+
         // The text-only check cannot distinguish deleting a prefix space from
         // deleting the identical first field space. The actual caret does.
         assert!(!draft.contains_proposed_selection("prefix note suffix", 6..6));

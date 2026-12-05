@@ -17,6 +17,7 @@ impl Index {
         let mut functions: Vec<_> = program.functions.iter().map(|f| (f.start, f.end)).collect();
         functions.sort_unstable();
         let mut reach = 0;
+
         for (_, end) in &mut functions {
             reach = reach.max(*end);
             *end = reach;
@@ -123,6 +124,7 @@ mod tests {
             conditional: false,
         });
         let index = Index::build(branches);
+
         for low in [0, 4, 5, 500_000, 999_999, 1_000_000, u64::MAX - 5] {
             let high = low.saturating_add(3);
             let expected: Vec<_> = index

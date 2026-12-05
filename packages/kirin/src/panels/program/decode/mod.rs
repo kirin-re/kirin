@@ -72,6 +72,7 @@ impl ProgramPanel {
         {
             return Err("No previous decoding attempt to retry");
         }
+
         // The scheduler prepares these on a worker and rejects stale program
         // or annotation snapshots. Menu construction must not parse them again.
         let prepared = inputs::current(hub, image).ok_or("Analysis state is being prepared")?;
@@ -116,6 +117,7 @@ impl ProgramPanel {
         let Some(source) = self.source().cloned() else {
             return;
         };
+
         // Only the active view supplies the priority hint. A pinned view must not replace the
         // navigation hint from the active view during unrelated redraws.
         let active = hub
@@ -179,6 +181,7 @@ fn start(image: String, source: PathBuf, cx: &mut App) {
         cx.spawn(async move |this, cx| {
             let mut checkpoint = Instant::now();
             let mut dirty = false;
+
             loop {
                 if analysis.is_cancelled() || analysis.idle() {
                     break;
@@ -190,6 +193,7 @@ fn start(image: String, source: PathBuf, cx: &mut App) {
                         {
                             return None;
                         }
+
                         // Interactive decompilation and editing have priority over the next batch.
                         if hub
                             .activity
@@ -265,11 +269,13 @@ fn start(image: String, source: PathBuf, cx: &mut App) {
                                     return false;
                                 }
                                 let entry = hub.expanded.get_mut(&image).unwrap();
+
                                 for note in batch.notes {
                                     if entry.1.len() < 100 && !entry.1.contains(&note) {
                                         std::sync::Arc::make_mut(&mut entry.1).push(note);
                                     }
                                 }
+
                                 // Free the replaced snapshot off the GUI thread. When
                                 // nothing changed, free the batch snapshot instead.
                                 let unused = if batch.changed {
@@ -332,6 +338,7 @@ fn start(image: String, source: PathBuf, cx: &mut App) {
                     dirty = false;
                     checkpoint = Instant::now();
                 }
+
                 // Coalesce publications and give UI and decompiler work a chance to run.
                 cx.background_executor()
                     .timer(Duration::from_millis(100))
@@ -361,6 +368,7 @@ fn rebuild(image: String, source: PathBuf, cx: &mut App) {
         let state = hub.analysis.get_mut(&image)?;
         state.resetting = true;
         state.analysis.cancel();
+
         // Views show analysis as running until the rebuild finishes.
         hub.decoding.insert(image.clone());
         cx.notify();
@@ -383,6 +391,7 @@ fn rebuild(image: String, source: PathBuf, cx: &mut App) {
                 return;
             }
             hub.decoding.remove(&image);
+
             match result {
                 Ok(prepared) => {
                     if let Some((view, notes)) = hub.expanded.insert(
@@ -400,6 +409,7 @@ fn rebuild(image: String, source: PathBuf, cx: &mut App) {
                         },
                     );
                 }
+
                 // The state stays resetting. The old baseline remains, without automatic
                 // analysis, until the program is reopened.
                 Err(error) => {
@@ -523,6 +533,7 @@ mod tests {
         let mut previous = None;
         assert!(changed_notes(&mut previous, &notes));
         assert!(!changed_notes(&mut previous, &notes));
+
         // A weak observer must see mutation even without another strong owner.
         Arc::make_mut(&mut notes).push("second".to_owned());
         assert!(changed_notes(&mut previous, &notes));

@@ -89,6 +89,7 @@ pub fn open(context: ProgramContext, select: Option<TypeId>, cx: &mut App) {
             cx.new(|cx| TypesWindow::new(title, context, select, window, cx))
         },
     );
+
     match result {
         Ok((handle, view)) => {
             cx.global_mut::<Windows>()
@@ -240,6 +241,7 @@ pub fn create(context: ProgramContext, kind: NewKind, cx: &mut App) {
     let Some((handle, view)) = cx.global::<Windows>().0.get(&image).cloned() else {
         return;
     };
+
     // Create the type after the first frame of the window, so its inputs can take focus.
     cx.defer(move |cx| {
         let _ = handle.update(cx, |_, window, cx| {
@@ -353,6 +355,7 @@ impl TypesWindow {
             this.pending_refresh(cx);
             cx.notify();
         })];
+
         // Header inputs save on Enter and when focus leaves them.
         for input in [&name, &size, &comment] {
             subscriptions.push(cx.subscribe_in(
@@ -501,6 +504,7 @@ impl TypesWindow {
             self.anchor = None;
             self.bar_hover = None;
             self.selected = id;
+
             // A new selection shows fresh values, whatever the inputs held.
             self.loaded = None;
         }
@@ -508,6 +512,7 @@ impl TypesWindow {
         self.load(window, cx);
         cx.notify();
     }
+
     // Fills the header and the C view from the selected definition. An input that the user
     // changed since the last load keeps its text.
     fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -542,6 +547,7 @@ impl TypesWindow {
         let before = values(self.loaded.as_ref());
         let after = values(current.as_ref());
         let fresh = self.loaded.as_ref().map(|(id, _)| *id) != self.selected;
+
         for (index, input) in [&self.name, &self.size, &self.comment, &self.target]
             .into_iter()
             .enumerate()
@@ -577,8 +583,10 @@ impl TypesWindow {
             cx.notify();
             return;
         }
+
         // Validate here first, so a problem names the field and the edit is kept.
         let mut table = self.table(cx);
+
         for edit in &edits {
             match edit {
                 TypeEdit::Set(id, def) => table.insert(*id, def.clone()),
@@ -629,6 +637,7 @@ impl TypesWindow {
                             input.select_all(window, cx);
                         });
                     }
+
                     // Apply the edits typed while this one was saving, in order.
                     if !this.queued.is_empty() {
                         let (cursor, text, step) = this.queued.remove(0);
@@ -664,6 +673,7 @@ impl TypesWindow {
             def.comment = comment;
         }
         let parsed = parse_number(&size);
+
         match &mut def.kind {
             TypeKind::Struct { size: old, .. } | TypeKind::Union { size: old, .. } => {
                 match parsed {
@@ -699,6 +709,7 @@ impl TypesWindow {
         if changes.is_empty() {
             return;
         }
+
         // Shrinking past fields removes them once the user confirms.
         if let TypeKind::Struct { size, fields } | TypeKind::Union { size, fields } = &mut def.kind
         {
@@ -806,6 +817,7 @@ impl TypesWindow {
             return;
         };
         let text = self.target.read(cx).value().trim().to_owned();
+
         match c::parse_type(&text, &self.table(cx), self.layout()) {
             Ok(ty) if ty == *target => {}
             Ok(ty) => {
@@ -857,6 +869,7 @@ impl TypesWindow {
         };
         self.marked.clear();
         self.anchor = None;
+
         // The cursor stays on the row that takes the place of the first removed row.
         let first = *selection.first().unwrap();
         let rows = grid::rows(&self.table(cx), &def, self.layout());
@@ -888,6 +901,7 @@ impl TypesWindow {
         }
         self.repack(id, def, "Move field".into(), window, cx);
     }
+
     // Lays out the fields with C rules, in their current order.
     fn pack(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((id, def)) = self.current(cx) else {
@@ -975,6 +989,7 @@ impl TypesWindow {
             window,
             cx,
         );
+
         // Select the name for typing once the type exists. The blank row then takes fields.
         self.name_next = true;
     }
@@ -1003,6 +1018,7 @@ impl TypesWindow {
             cx,
         );
     }
+
     // Applies the C view. Every type it defines replaces the existing type of that name.
     fn apply_c(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.code.read(cx).value().to_string();
@@ -1043,6 +1059,7 @@ fn parse_number(text: &str) -> Option<u64> {
 }
 fn parse_signed(text: &str) -> Option<i64> {
     let text = text.trim();
+
     match text.strip_prefix('-') {
         Some(rest) => parse_number(rest)
             .and_then(|v| i64::try_from(v).ok())
@@ -1108,6 +1125,7 @@ mod truncate_tests {
         ];
         let table = TypeTable::default();
         let layout = DataLayout::default();
+
         // A field straddling the new end goes too.
         assert_eq!(overflowing(&table, &fields, 0xe, layout), [2, 3]);
         assert_eq!(overflowing(&table, &fields, 0x10, layout), [3]);

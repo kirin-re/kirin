@@ -32,6 +32,7 @@ impl Overview {
             for (start, length, kind) in listing.runs() {
                 let first = (start as u128 * count as u128 / rows as u128) as usize;
                 let last = ((start + length - 1) as u128 * count as u128 / rows as u128) as usize;
+
                 for bin in &mut bins[first..=last] {
                     match kind {
                         ListingKind::Function => bin.functions = true,
@@ -88,6 +89,7 @@ impl Overview {
         let slots = (height / 6.).ceil().clamp(1., 2048.) as usize;
         let mut occupied = vec![false; slots];
         let mut labels = Vec::new();
+
         for &index in &self.label_priority {
             let (row, name) = &self.regions[index];
             let y = content_height * *row as f32 / self.rows as f32;
@@ -173,6 +175,7 @@ mod tests {
         let map = Overview::new(&listing, &program.regions);
         assert_eq!(map.bins.len(), 2048);
         assert_eq!(map.regions.len(), program.regions.len());
+
         for (row, name) in &map.regions {
             let region = program
                 .regions
@@ -189,6 +192,7 @@ mod tests {
         assert_eq!(size, 18.);
         assert_eq!(scroll_row(-20., 0., 600., size, 100, 25.), 0);
         assert_eq!(scroll_row(600., size, 600., size, 100, 25.), 75);
+
         // The thumb spans the rows on screen and reaches the bottom of the track.
         assert_eq!(thumb(400., 100, 25., 0.), (0., 100.));
         assert_eq!(thumb(400., 100, 25., 75.), (300., 100.));

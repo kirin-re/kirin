@@ -120,6 +120,7 @@ pub fn build(
             },
         ));
     }
+
     // Edits for the function or data item that starts here, matching the listing menu.
     let file = source
         .as_ref()

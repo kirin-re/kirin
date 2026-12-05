@@ -79,6 +79,7 @@ impl ProgramPanel {
                             crate::retire::retire([result as _]);
                         }
                     }
+
                     // A superseding edit starts its worker on the next render.
                     cx.notify();
                 });

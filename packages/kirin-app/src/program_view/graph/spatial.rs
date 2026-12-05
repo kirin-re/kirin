@@ -65,6 +65,7 @@ impl Index {
         if !self.branches.is_empty() {
             self.visit(0, bounds, &mut found);
         }
+
         // Preserve the original painting and hit-testing order.
         found.sort_unstable();
         found
@@ -98,6 +99,7 @@ mod tests {
             .collect();
         items.push((10_000, Rect([-100., 500.], [4000., 500.])));
         let index = Index::new(items.clone());
+
         for x in [-200., 0., 20., 300., 2000., 4000.] {
             for y in [-100., 0., 25., 499., 500., 3000., 5000.] {
                 let bounds = Rect([x, y], [x + 150., y + 100.]);

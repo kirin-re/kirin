@@ -54,6 +54,7 @@ pub fn register(cx: &mut App) {
             _ => serde_json::Value::Null,
         };
         let window = workspaces::id(window);
+
         match program::ProgramPanel::prepare_restore(&value, window, cx) {
             Ok((view, notes, source)) => panel_handle(
                 cx.new(|cx| program::ProgramPanel::restore(&value, view, notes, source, cx)),

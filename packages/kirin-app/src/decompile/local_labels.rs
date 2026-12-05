@@ -89,6 +89,7 @@ pub(super) fn apply(
     let mut identities = std::collections::BTreeMap::new();
     let mut replacements = Vec::new();
     let mut matched = std::collections::BTreeSet::new();
+
     for field in &fields {
         let identity = identities.entry(field.variable).or_insert_with(|| {
             fields::original_local(baseline, result, field)
@@ -117,6 +118,7 @@ pub(super) fn apply(
             if proposed_variable.is_some() && proposed_variable == variable {
                 return Err(error.into());
             }
+
             // A debug-info name that would collide stays the engine's.
             if variable.is_none() {
                 continue;
@@ -143,6 +145,7 @@ pub(super) fn apply(
         }
     }
     let mut bindings = result.identifiers.bindings.clone().unwrap_or_default();
+
     for (range, _) in &replacements {
         bindings.remove(&result.code[range.clone()]);
     }
@@ -150,6 +153,7 @@ pub(super) fn apply(
         bindings.insert(name.clone());
     }
     replacements.sort_by_key(|(range, _)| range.start);
+
     for (range, name) in replacements.into_iter().rev() {
         if result
             .comments
@@ -161,6 +165,7 @@ pub(super) fn apply(
         result.identifiers.replace(range.clone(), name.len());
         result.shift_tokens(range.clone(), name.len());
         result.code.replace_range(range.clone(), &name);
+
         for comment in &mut result.comments {
             if comment.range.start >= range.end {
                 comment.range = comment.range.start - range.len() + name.len()
@@ -302,6 +307,7 @@ mod tests {
             ));
             let mut knowledge = Knowledge::load_at(&program, None, path.clone()).unwrap();
             let variable = &baseline.variables[0];
+
             for name in ["read.part.0", "pkg::読み込み", "r#type", "int"] {
                 knowledge
                     .edit_local_name(

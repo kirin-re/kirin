@@ -82,6 +82,7 @@ pub fn layout(
         .collect();
     visible.sort_by_key(|b| (b.high() - b.low(), b.low()));
     let last = lanes.max(1) - 1;
+
     // The last lane takes every branch the other lanes cannot, overlapping or not, so
     // only the other lanes track their spans. In a large function most branches end up
     // in the last lane, and checking each one against all of them would be quadratic.
@@ -194,6 +195,7 @@ mod tests {
         assert_eq!(lane(10), 0);
         assert_eq!(lane(50), 0);
         assert_eq!(lane(0), 1);
+
         // Overflow shares the outermost lane.
         let crowded = layout((0..5).map(|i| branch(i, 100 - i)), 0, 100, 2);
         assert!(crowded.iter().all(|a| a.lane < 2));
@@ -204,6 +206,7 @@ mod tests {
         // Include shared endpoints, duplicates, backwards jumps and overflow.
         let mut branches = Vec::new();
         let mut seed = 17_u64;
+
         for _ in 0..2_000 {
             seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
             let from = seed % 10_000;
@@ -211,6 +214,7 @@ mod tests {
             branches.push(branch(from, from + seed % 200));
         }
         branches.extend([branch(u64::MAX - 8, u64::MAX), branch(0, u64::MAX)]);
+
         for lanes in [0, 1, 2, 6] {
             let actual = layout(branches.clone(), 0, u64::MAX, lanes);
             let mut ordered = branches.clone();
@@ -267,10 +271,12 @@ mod tests {
             branch(0, 40_050),
         ]);
         let original = layout(branches, 40_000, 40_050, 6);
+
         for cursor in [0, 1, 40_010, 100_000, u64::MAX] {
             let mut compact = original.clone();
             compact_through(&mut compact, 40_000, 40_050, cursor);
             assert!(compact.len() <= 6 * 8 + 4);
+
             for address in 40_000..=40_050 {
                 for heading in [false, true] {
                     // Match the renderer's per-row Through deduplication and

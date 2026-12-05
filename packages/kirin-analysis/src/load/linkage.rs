@@ -23,6 +23,7 @@ pub fn collect(object: &object::File) -> Linkage {
         object::File::MachO64(file) => macho_imports(file),
         _ => other_imports(object),
     };
+
     match imports {
         Ok(imports) => linkage.imports = imports,
         Err(error) => linkage
@@ -64,6 +65,7 @@ fn elf_imports(object: &object::File) -> object::Result<Vec<Import>> {
         return Ok(Vec::new());
     };
     let mut slots = HashMap::new();
+
     for (offset, relocation) in object.dynamic_relocations().into_iter().flatten() {
         if let RelocationTarget::Symbol(index) = relocation.target() {
             // The first relocation is the slot of the import itself. Later relocations are
@@ -100,9 +102,11 @@ fn pe_imports<'data, Pe: ImageNtHeaders, R: ReadRef<'data>>(
     };
     let base = file.relative_address_base();
     let mut descriptors = table.descriptors()?;
+
     while let Some(descriptor) = descriptors.next()? {
         let library = String::from_utf8_lossy(table.name(descriptor.name.get(LE))?).into_owned();
         let first = descriptor.first_thunk.get(LE);
+
         // The lookup table keeps names even when the IAT is bound.
         let lookup = match descriptor.original_first_thunk.get(LE) {
             0 => first,
@@ -110,6 +114,7 @@ fn pe_imports<'data, Pe: ImageNtHeaders, R: ReadRef<'data>>(
         };
         let mut thunks = table.thunks(lookup)?;
         let mut position = 0u64;
+
         while let Some(thunk) = thunks.next::<Pe>()? {
             let name = match table.import::<Pe>(thunk)? {
                 pe::Import::Ordinal(ordinal) => format!("#{ordinal}"),
@@ -148,6 +153,7 @@ fn delay_imports<'data, Pe: ImageNtHeaders, R: ReadRef<'data>>(
     let base = file.relative_address_base();
     let width = std::mem::size_of::<Pe::ImageThunkData>() as u64;
     let mut descriptors = table.descriptors()?;
+
     while let Some(descriptor) = descriptors.next()? {
         if descriptor.attributes.get(LE) & 1 == 0 {
             continue;
@@ -157,6 +163,7 @@ fn delay_imports<'data, Pe: ImageNtHeaders, R: ReadRef<'data>>(
         let slots = descriptor.import_address_table_rva.get(LE);
         let mut thunks = table.thunks(descriptor.import_name_table_rva.get(LE))?;
         let mut position = 0u64;
+
         while let Some(thunk) = thunks.next::<Pe>()? {
             let name = match table.import::<Pe>(thunk)? {
                 pe::Import::Ordinal(ordinal) => format!("#{ordinal}"),
@@ -189,6 +196,7 @@ fn macho_imports<'data, Mach: MachHeader, R: ReadRef<'data>>(
     let endian = file.endian();
     let mut indirect = None;
     let mut commands = file.macho_load_commands()?;
+
     while let Some(command) = commands.next()? {
         if let Some(dysymtab) = command.dysymtab()? {
             indirect = Some(dysymtab.indirect_symbols(endian, file.data())?);
@@ -198,10 +206,12 @@ fn macho_imports<'data, Mach: MachHeader, R: ReadRef<'data>>(
         return Ok(imports);
     };
     let mut by_name: HashMap<String, usize> = HashMap::new();
+
     for (index, import) in imports.iter().enumerate() {
         by_name.entry(import.name.clone()).or_insert(index);
     }
     let pointer = if file.is_64() { 8 } else { 4 };
+
     for section in file.sections() {
         let header = section.macho_section();
         let stub = match header.flags(endian) & macho::SECTION_TYPE {
@@ -218,6 +228,7 @@ fn macho_imports<'data, Mach: MachHeader, R: ReadRef<'data>>(
             continue;
         }
         let first = header.reserved1(endian) as usize;
+
         for entry in 0..section.size() / stride {
             let Some(symbol) = indirect.get(first + entry as usize) else {
                 break;

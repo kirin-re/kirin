@@ -71,6 +71,7 @@ impl DecompilerPanel {
         if self.reference_navigation.key.as_ref() != Some(&key) {
             let knowledge = crate::project::knowledge::snapshot(&context.program.image, cx);
             let mut links = references::resolve(result, &context.program, knowledge.as_deref());
+
             // The engine links only the names it knew while decompiling. Lookup adds
             // names the program learned later, such as a function found after this
             // decompilation, and addresses written as numbers.
@@ -157,11 +158,13 @@ impl DecompilerPanel {
             }
             None => return,
         };
+
         // Consume the click before the editor starts a selection, so following a
         // link does not overwrite the current selection or history before navigating.
         window.prevent_default();
         cx.stop_propagation();
         self.reference_navigation.hovered = None;
+
         match reference.target {
             Target::Address(address) => {
                 let Some(context) = &self.state.retained else {
