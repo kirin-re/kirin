@@ -5,17 +5,22 @@
 //! - `descend` and `flow`: follow control flow and build blocks.
 //! - `session`: the API that background jobs use.
 //! - `isa`: what differs between instruction sets.
-mod computed;
+
+pub mod isa;
+
 pub(crate) mod constprop;
+pub(crate) mod flow;
+
+mod computed;
 mod convert;
 mod descend;
-pub(crate) mod flow;
-pub mod isa;
 mod session;
 mod window;
+
+pub use session::DecodeSession;
+
 pub(crate) use computed::resolve_computed;
 pub(crate) use convert::{add_formed, convert, memory_reader};
-pub use session::DecodeSession;
 pub(crate) use window::decode_listing;
 
 use crate::{Cancellation, Error, Kuna, Result};

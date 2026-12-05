@@ -6,14 +6,18 @@
 //! - `archive`: the members of a static library.
 //! - `raw_image`: the regions of a raw image.
 //! - `unwind`: the unwind table of a linked ELF file.
+
 pub mod archive;
+
 pub(crate) mod container;
-mod data_evidence;
-mod linkage;
 pub(crate) mod raw_image;
 pub(crate) mod relocatable;
-mod segment_memory;
 pub(crate) mod unwind;
+
+mod data_evidence;
+mod linkage;
+mod segment_memory;
+
 use crate::{
     Cancellation, Error, Kuna, Result,
     kuna::{input, wire},

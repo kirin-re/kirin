@@ -4,6 +4,7 @@
 //! - `decode` decodes known functions in the background.
 //! - `data` types data from loader evidence and memory accesses.
 //! - `signatures` writes signature files from named functions.
+
 pub mod data;
 pub mod decode;
 pub mod open;

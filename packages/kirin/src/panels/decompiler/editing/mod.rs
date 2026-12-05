@@ -2,8 +2,10 @@
 //!
 //! Typing in an editable field opens a draft. Committing the draft saves it to the
 //! project and decompiles the function again.
-use super::*;
+
 mod caret;
+
+use super::*;
 use kirin_app::{
     decompile::{
         CommentEdit, DeclarationEdit, LocalCommentEdit, LocalRename, MemberRename, SymbolRename,

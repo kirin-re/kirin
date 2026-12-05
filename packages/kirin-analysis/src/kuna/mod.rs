@@ -6,12 +6,15 @@
 //! - `server`: resident servers that keep a program loaded between requests.
 //! - `wire`: the JSON the engine prints.
 //! - `input`: the file the engine is given to read.
+
+pub mod server;
+
 pub(crate) mod gate;
 pub(crate) mod input;
 pub(crate) mod memory;
 pub(crate) mod process;
-pub mod server;
 pub(crate) mod wire;
+
 use crate::{Cancellation, Error, Result, TESTED_VERSION};
 use kirin_core::program::Program;
 use std::{ffi::OsStr, path::PathBuf, time::Duration};

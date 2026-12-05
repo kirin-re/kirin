@@ -1,10 +1,12 @@
 //! Dock panels and the registration that rebuilds each panel kind from a saved layout.
+
 pub(crate) mod companion;
 pub(crate) mod decompiler;
 pub(crate) mod placeholder;
 pub(crate) mod program;
 pub(crate) mod source_menu;
 pub(crate) mod welcome;
+
 use crate::workspace::{layout, workspaces};
 use companion::CompanionPanel;
 use gpui_kit::{

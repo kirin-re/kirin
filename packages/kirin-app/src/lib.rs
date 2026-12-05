@@ -25,6 +25,7 @@
 //! - `program_view`: the linear listing and the graph.
 //! - `decompile`: decompiler requests and the edits made from decompiler output.
 //! - `memory`: the memory map, including region edits and the memory overview.
+
 pub mod analysis;
 pub mod classification;
 pub mod commands;

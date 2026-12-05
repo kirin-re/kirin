@@ -1,10 +1,13 @@
 //! Immutable analysis snapshots (`Program`) built from loader metadata and Kuna output.
+
+mod instructions;
+
+pub use instructions::Instructions;
+
 use crate::{
     Location,
     data::{DataLayout, DataType, Scalar},
 };
-mod instructions;
-pub use instructions::Instructions;
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
 

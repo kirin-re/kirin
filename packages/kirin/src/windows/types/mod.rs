@@ -3,6 +3,12 @@
 //! Types are edited as a layout, with fields at offsets, a layout bar and enumeration members,
 //! or as C. Every edit is a single project transaction, so project undo covers it and data
 //! typed with the type follows.
+
+mod bar;
+mod grid;
+mod import;
+mod view;
+
 use crate::{
     panel_hub,
     project::knowledge,
@@ -31,11 +37,6 @@ use kirin_core::{
     },
 };
 use std::{collections::BTreeMap, sync::Arc};
-
-mod bar;
-mod grid;
-mod import;
-mod view;
 
 actions!(types_window, [CloseTypes, ApplyCode]);
 #[derive(Default)]

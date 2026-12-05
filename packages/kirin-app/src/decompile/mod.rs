@@ -1,21 +1,24 @@
 //! Runs cancellable decompiler requests and layers user knowledge onto their output.
 //!
 //! Callers should ignore results that arrive for a superseded selection.
-mod annotations;
-mod calls;
-mod comments;
+
 pub mod declarations;
 pub mod draft;
-mod edits;
 pub mod fields;
 pub mod labels;
-mod local_labels;
 pub mod lookup;
 pub mod members;
 pub mod references;
-mod selection;
 pub mod symbols;
+
+mod annotations;
+mod calls;
+mod comments;
+mod edits;
+mod local_labels;
+mod selection;
 mod syntax;
+
 pub use annotations::engine_types;
 pub use edits::{
     CommentEdit, ConstantDisplayEdit, DeclarationEdit, LocalCommentEdit, LocalRename, LocalSplit,

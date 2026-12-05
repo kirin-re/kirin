@@ -2,6 +2,17 @@
 //!
 //! The panel follows the selection in a program view, decompiles in the background,
 //! and lets the user rename, retype and comment directly in the code.
+
+mod editing;
+mod editor_document;
+mod identifier_menu;
+mod output_language;
+mod reference_navigation;
+mod semantic_style;
+mod structure_from_uses;
+mod suggested_types;
+mod type_completion;
+
 use crate::panel_hub;
 use crate::widgets::panel_state::{self, Tone};
 use gpui_kit::component::{
@@ -18,15 +29,6 @@ use gpui_kit::*;
 use kirin_app::keybindings::COMMAND_KEY;
 use kirin_app::{context::BoundContext, decompile::DecompileRequest, navigation::Binding};
 use kirin_core::decompiler::DecompilerOutput;
-mod editing;
-mod editor_document;
-mod identifier_menu;
-mod output_language;
-mod reference_navigation;
-mod semantic_style;
-mod structure_from_uses;
-mod suggested_types;
-mod type_completion;
 
 actions!(decompiler, [ZoomIn, ZoomOut, ResetZoom]);
 

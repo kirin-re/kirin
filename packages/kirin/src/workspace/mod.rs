@@ -2,24 +2,27 @@
 //!
 //! The child modules hold the rest of `Workspace`: commands, layout, tabs, detached
 //! windows, and the project and import flows.
-mod archive_import;
+
 pub(crate) mod commands;
 pub(crate) mod detached;
 pub(crate) mod dock_skin;
+pub(crate) mod layout;
+pub(crate) mod menus;
+pub(crate) mod project_files;
+pub(crate) mod tabs;
+pub(crate) mod workspaces;
+
+mod archive_import;
 mod file_drop;
 mod import_target;
-pub(crate) mod layout;
 mod menubar_style;
-pub(crate) mod menus;
 mod panel_movement;
-pub(crate) mod project_files;
 mod raw_import;
 mod signature_export;
 mod status_activity;
 mod status_segments;
 mod tab_search;
-pub(crate) mod tabs;
-pub(crate) mod workspaces;
+
 use crate::{
     command_actions, panel_hub,
     panels::{

@@ -1,5 +1,7 @@
 //! Coordinates background analysis tasks across panes viewing the same image.
+
 mod inputs;
+
 use crate::{panel_hub, panels::program::ProgramPanel};
 use gpui_kit::*;
 use kirin_app::analysis::decode::{automatic_target, background::BackgroundAnalysis};
@@ -7,6 +9,7 @@ use std::{
     path::PathBuf,
     time::{Duration, Instant},
 };
+
 /// Background analysis state of a program panel.
 #[derive(Default)]
 pub struct State {

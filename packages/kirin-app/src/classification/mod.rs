@@ -3,14 +3,17 @@
 //! Classification runs on a worker thread because classifying code ranges may invoke
 //! Kuna. The composed result stays separate from the automatic baseline, so undo can
 //! restore the original analysis.
+
+mod publication;
+
+pub use publication::Prepared;
+
 use crate::knowledge::{Classification, Knowledge};
 use kirin_core::{
     data::DataType,
     program::{DefinedData, Program},
 };
 use std::{ops::Range, path::Path};
-mod publication;
-pub use publication::Prepared;
 
 /// Checks that the engine can decode `range` before a classification uses it.
 pub fn validate_decode(source: &Path, program: &Program, range: Range<u64>) -> Result<(), String> {

@@ -1,5 +1,7 @@
 //! Decompiler text and sparse engine-supplied mappings. Offsets are UTF-8 bytes.
+
 pub mod identifiers;
+
 use crate::Location;
 use serde::{Deserialize, Serialize};
 use std::ops::Range;

@@ -3,8 +3,10 @@
 //! - `layout` holds the memory blocks that the user edits.
 //! - `overview` downsamples the layout for painting.
 //! - `labels` builds the captions shown for blocks.
+
 pub mod layout;
 pub mod overview;
+
 use std::collections::BTreeMap;
 
 /// Returns display captions for memory blocks given as `(space, name, start)`.

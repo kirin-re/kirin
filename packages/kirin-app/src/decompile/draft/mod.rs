@@ -2,8 +2,10 @@
 //!
 //! A draft confines edits to a single field of the document, such as a name, label,
 //! comment or declaration, and keeps its own undo history.
-use std::ops::Range;
+
 mod history;
+
+use std::ops::Range;
 
 /// Kind of field a draft edits, which decides its validation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

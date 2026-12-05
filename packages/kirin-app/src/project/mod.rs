@@ -7,7 +7,9 @@
 //! durable at once, while the project file changes only on Save. Closing a project,
 //! saved or not, deletes its working copy. The `working` submodule manages the locks,
 //! owners and recovery of working copies.
+
 mod working;
+
 pub use working::{
     Orphan, Owner, discard, discard_orphan, orphans, orphans_in, recover, recover_in,
     working_directory,

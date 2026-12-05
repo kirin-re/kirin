@@ -1,9 +1,10 @@
 //! Dock panel that lists a program's Inventory groups and shows the selected symbol's
 //! Context details.
+
 mod items;
 mod layout;
-use items::Items;
 mod rename;
+
 use crate::panel_hub;
 use crate::widgets::panel_state::{self, Tone};
 use gpui_kit::component::{
@@ -17,6 +18,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use items::Items;
 use kirin_app::inventory::Category;
 use kirin_app::{context::BoundContext, navigation::Binding};
 use std::{

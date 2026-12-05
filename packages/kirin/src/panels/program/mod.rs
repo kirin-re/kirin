@@ -1,5 +1,22 @@
 //! Dock panel that shows a program's disassembly listing and follows its cursor,
 //! selection and navigation.
+
+pub(crate) mod classification;
+pub(crate) mod decode;
+pub(crate) mod hover;
+pub(crate) mod linear_minimap;
+pub(crate) mod scroll;
+
+mod arrows;
+mod context_menu;
+mod expansion;
+mod graph_view;
+mod linear_layout;
+mod listing_selection;
+mod raw_row;
+mod signatures;
+mod sticky;
+
 use crate::panel_hub;
 use gpui_kit::component::{
     ActiveTheme, Disableable, IconName, Sizable,
@@ -20,20 +37,6 @@ use kirin_core::program::Row;
 
 const BYTE_PREVIEW_BYTES: u64 = 6;
 const BYTE_PREVIEW_WIDTH: f32 = 140.;
-mod arrows;
-pub(crate) mod classification;
-mod context_menu;
-pub(crate) mod decode;
-mod expansion;
-mod graph_view;
-pub(crate) mod hover;
-mod linear_layout;
-pub(crate) mod linear_minimap;
-mod listing_selection;
-mod raw_row;
-pub(crate) mod scroll;
-mod signatures;
-mod sticky;
 
 actions!(
     program,

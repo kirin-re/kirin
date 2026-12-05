@@ -3,8 +3,10 @@
 //! This module holds the coverage checks and whole-program passes shared by the
 //! background worker (`background`) and its prepared inputs (`inputs`), and the
 //! one-off `DecodeRequest`.
+
 pub mod background;
 pub mod inputs;
+
 use crate::program_view::ProgramView;
 use kirin_core::program::Program;
 use std::path::Path;

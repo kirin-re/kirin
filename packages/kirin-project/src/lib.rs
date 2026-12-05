@@ -5,11 +5,14 @@
 //! (renames, comments, types, and embedded source files) with undo/redo
 //! transactions, separate from replaceable analysis snapshots and UI layouts.
 //! [`Project`] is an in-memory snapshot materialized from a store.
+
+mod store;
+
+pub use store::{Error, Result, Store};
+
 use kirin_core::Location;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-mod store;
-pub use store::{Error, Result, Store};
 
 /// Current project database schema version (`user_version` pragma).
 pub const PROJECT_VERSION: u32 = 2;

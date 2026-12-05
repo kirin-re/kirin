@@ -10,7 +10,9 @@
 //!   inventory. The decompile server already has the program loaded.
 //!
 //! The `export` module writes signature files.
+
 pub mod export;
+
 use crate::{Cancellation, Kuna, Result};
 use kirin_core::{
     analysis::{LibraryMatch, SignatureKind},

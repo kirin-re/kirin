@@ -13,6 +13,7 @@ mod themes;
 mod widgets;
 mod windows;
 mod workspace;
+
 use std::rc::Rc;
 
 /// Global allocator for the desktop process.

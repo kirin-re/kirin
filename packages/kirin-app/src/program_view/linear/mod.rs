@@ -2,6 +2,7 @@
 //!
 //! Width estimates read program items and listing runs rather than rows, so sparse
 //! ranges are never materialized.
+
 pub mod scroll;
 
 use crate::knowledge::{Knowledge, Property, annotation_preview};

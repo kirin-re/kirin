@@ -5,6 +5,7 @@
 //! - The listing is built from `linear`, `cursor`, `sticky`, `branch_arrows`, `minimap`,
 //!   `preview`, and `copy`. Row text comes from `assembly` and `bytes`.
 //! - The control-flow graph is built in `graph`.
+
 pub mod assembly;
 pub mod branch_arrows;
 pub mod bytes;
@@ -15,6 +16,7 @@ pub mod linear;
 pub mod minimap;
 pub mod preview;
 pub mod sticky;
+
 use crate::navigation::{Navigation, Presentation};
 use kirin_core::{
     Selection,

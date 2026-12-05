@@ -1,9 +1,12 @@
 //! Control-flow graph layout and node/edge geometry.
+
+pub mod overview;
+
+mod addresses;
+mod spatial;
+
 use kirin_core::program::{Function, Program};
 use std::collections::BTreeMap;
-mod addresses;
-pub mod overview;
-mod spatial;
 
 /// Height of a block's heading in layout coordinates.
 pub const BLOCK_HEADER_HEIGHT: f32 = 36.;

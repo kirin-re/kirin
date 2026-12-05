@@ -3,26 +3,30 @@
 //! [`Knowledge`] is an immutable snapshot of a project file. Each edit commits a
 //! transaction to the store and returns a new snapshot. The submodules add edits and
 //! queries for one kind of knowledge each, such as types, locals or classifications.
+
+pub mod call_signatures;
+pub mod constant_display;
+pub mod local_comments;
+pub mod locals;
+pub mod signatures;
+pub mod splits;
+pub mod types;
+pub mod union_fields;
+
+mod classification;
+mod functions;
+mod language;
+mod memory;
+mod seeds;
+
+pub use classification::{Classification, ClassifiedRange};
+pub use functions::{FunctionEdit, apply as apply_function_edits};
+
 use kirin_core::{Location, program::Program};
 use kirin_project::{
     Assertion, AssertionKey, Change, ImageIdentity, Origin, Project, Store, Transaction,
 };
 use std::path::{Path, PathBuf};
-pub mod call_signatures;
-mod classification;
-pub mod constant_display;
-mod functions;
-mod language;
-pub mod local_comments;
-pub mod locals;
-mod memory;
-mod seeds;
-pub mod signatures;
-pub mod splits;
-pub mod types;
-pub mod union_fields;
-pub use classification::{Classification, ClassifiedRange};
-pub use functions::{FunctionEdit, apply as apply_function_edits};
 
 /// Kind of free-text annotation stored at an address.
 #[derive(Clone, Copy, Debug, PartialEq)]

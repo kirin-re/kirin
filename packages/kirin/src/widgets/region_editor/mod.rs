@@ -3,7 +3,9 @@
 //! The Memory regions window uses it to edit the project, and the raw-import wizard uses it to
 //! edit a local draft. The host owns persistence. It receives `RegionEvent::Commit` and reports
 //! the outcome through `RegionEditor::finished`.
+
 mod map;
+
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     component::{

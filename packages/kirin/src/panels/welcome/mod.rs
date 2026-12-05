@@ -1,5 +1,7 @@
 //! Dock panel shown when no program is open, with recent files and import actions.
+
 mod art;
+
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     component::{

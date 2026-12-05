@@ -4,15 +4,18 @@
 //! separate process so that cancellation and crashes stay out of the application. This is
 //! isolation, not sandboxing. The engine command lines and server wire protocols are
 //! private to this crate.
-mod analyze;
-mod decode;
-mod decompile;
+
 pub mod identifier;
-mod kuna;
-mod load;
 pub mod paths;
 pub mod signatures;
 pub mod source;
+
+mod analyze;
+mod decode;
+mod decompile;
+mod kuna;
+mod load;
+
 pub use analyze::Analysis;
 pub use decode::{DecodeSession, free_seeds, isa};
 pub use kuna::{
@@ -23,6 +26,7 @@ pub use kuna::{
     server,
 };
 pub use load::archive;
+
 use std::fmt;
 
 /// Kuna version that Kirin is built and tested against.
