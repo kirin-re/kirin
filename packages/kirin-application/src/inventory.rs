@@ -1,7 +1,6 @@
 //! Virtualizable sidebar inventory rows (functions, imports, exports, strings, labels).
 use kirin_model::program::Program;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Category {
@@ -29,15 +28,6 @@ pub enum Symbol {
     String,
     /// A name on an address that is not a function or data item.
     Label,
-}
-
-pub fn visible_indices(rows: &[Row], collapsed: &BTreeSet<Category>) -> Vec<usize> {
-    rows.iter()
-        .enumerate()
-        .filter_map(|(index, row)| {
-            (row.address.is_none() || !collapsed.contains(&row.category)).then_some(index)
-        })
-        .collect()
 }
 
 #[derive(Clone, Debug)]
@@ -470,22 +460,6 @@ mod tests {
                 .iter()
                 .any(|row| row.contains(0x1001))
         );
-        for collapsed in [
-            BTreeSet::from([Category::Code]),
-            BTreeSet::from([Category::Code, Category::Regions]),
-        ] {
-            let visible = visible_indices(&inventory, &collapsed);
-            assert!(visible.iter().any(|&i| inventory[i].label == "greeting"));
-            for row in &inventory {
-                if row.address.is_none() {
-                    assert!(visible.iter().any(|&i| inventory[i].label == row.label));
-                }
-            }
-            assert!(
-                visible.iter().all(|&i| inventory[i].address.is_none()
-                    || !collapsed.contains(&inventory[i].category))
-            );
-        }
         let high = Row {
             symbol: None,
             aside: None,

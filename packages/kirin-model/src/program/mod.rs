@@ -1605,7 +1605,8 @@ impl Program {
     }
 }
 
-/// Deterministic UI fixture, never represented as analysis of a user's binary.
+/// A small hand-written program for unit tests and examples. The
+/// application never shows it: its views hold only programs loaded from files.
 pub fn sample() -> Program {
     let instruction = |address, bytes: &[u8], mnemonic: &str, operands: &str, target| Instruction {
         address,

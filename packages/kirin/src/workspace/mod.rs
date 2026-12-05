@@ -452,11 +452,7 @@ impl Workspace {
     }
     fn default_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let inventory = cx.new(|cx| CompanionPanel::new(Companion::Inventory, window, cx));
-        let program = if std::env::args().any(|arg| arg == "--sample") {
-            panel_handle(cx.new(program::ProgramPanel::sample))
-        } else {
-            panel_handle(cx.new(|cx| welcome::WelcomePanel::new(None, cx)))
-        };
+        let program = panel_handle(cx.new(|cx| welcome::WelcomePanel::new(None, cx)));
         let context = cx.new(|cx| CompanionPanel::new(Companion::Context, window, cx));
         let decompiler = cx.new(|cx| {
             decompiler::DecompilerPanel::new(

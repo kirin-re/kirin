@@ -25,7 +25,6 @@ pub enum Property {
     Name,
     Comment,
     FunctionComment,
-    Bookmark,
 }
 impl Property {
     fn key(self) -> &'static str {
@@ -33,7 +32,6 @@ impl Property {
             Self::Name => "annotation.name",
             Self::Comment => "annotation.comment",
             Self::FunctionComment => "annotation.function-comment",
-            Self::Bookmark => "annotation.bookmark",
         }
     }
     pub fn label(self) -> &'static str {
@@ -41,7 +39,6 @@ impl Property {
             Self::Name => "name",
             Self::Comment => "comment",
             Self::FunctionComment => "function comment",
-            Self::Bookmark => "bookmark",
         }
     }
 }
@@ -222,9 +219,6 @@ impl Knowledge {
         }
         if value.len() > 65536 {
             return Err("Annotation exceeds 64 KiB".into());
-        }
-        if property == Property::Bookmark && !value.is_empty() && value != "true" {
-            return Err("Invalid bookmark value".into());
         }
         let key = AssertionKey {
             location,

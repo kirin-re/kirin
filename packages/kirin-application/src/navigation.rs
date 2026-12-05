@@ -156,14 +156,6 @@ impl Sources {
         };
         (self.programs.get(&id) == Some(&window)).then_some(id)
     }
-    pub fn transfer(&mut self, panel: PanelId, destination: WindowId) {
-        if let Some(source) = self.programs.insert(panel, destination)
-            && self.last_active.get(&source) == Some(&panel)
-        {
-            self.last_active.remove(&source);
-        }
-        self.last_active.insert(destination, panel);
-    }
     pub fn close(&mut self, panel: PanelId) {
         self.programs.remove(&panel);
     }
@@ -227,9 +219,7 @@ mod tests {
         sources.activate_program(2);
         assert_eq!(sources.resolve(&binding, 10), Some(2));
         assert_eq!(sources.resolve(&Binding::FollowActive, 10), Some(2));
-        sources.transfer(1, 20);
-        assert_eq!(sources.resolve(&binding, 10), Some(2));
-        assert_eq!(sources.resolve(&Binding::FollowActive, 20), Some(1));
+        assert_eq!(sources.resolve(&Binding::FollowActive, 20), None);
         sources.close(2);
         assert_eq!(sources.resolve(&binding, 10), None);
     }

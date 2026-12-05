@@ -45,28 +45,26 @@ pub fn register(cx: &mut App) {
         };
         panel_handle(cx.new(|cx| CompanionPanel::restore(&value, window, cx)))
     });
-    for name in ["kirin.sample-program", "kirin.program"] {
-        register_panel(cx, name, |build, window, cx| {
-            if let Some(panel) = layout::reuse_panel(build.state(), cx) {
-                return panel;
-            }
-            let value = match build.info() {
-                PanelInfo::Panel(value) => value.clone(),
-                _ => serde_json::Value::Null,
-            };
-            let window = workspaces::id(window);
-            match program::ProgramPanel::prepare_restore(&value, window, cx) {
-                Ok((view, notes, source)) => panel_handle(
-                    cx.new(|cx| program::ProgramPanel::restore(&value, view, notes, source, cx)),
-                ),
-                Err(error) => panel_handle(cx.new(|cx| {
-                    let mut panel = WorkingPanel::new("Program unavailable".into(), error, cx);
-                    panel.saved = Some(build.state().clone());
-                    panel
-                })),
-            }
-        });
-    }
+    register_panel(cx, "kirin.program", |build, window, cx| {
+        if let Some(panel) = layout::reuse_panel(build.state(), cx) {
+            return panel;
+        }
+        let value = match build.info() {
+            PanelInfo::Panel(value) => value.clone(),
+            _ => serde_json::Value::Null,
+        };
+        let window = workspaces::id(window);
+        match program::ProgramPanel::prepare_restore(&value, window, cx) {
+            Ok((view, notes, source)) => panel_handle(
+                cx.new(|cx| program::ProgramPanel::restore(&value, view, notes, source, cx)),
+            ),
+            Err(error) => panel_handle(cx.new(|cx| {
+                let mut panel = WorkingPanel::new("Program unavailable".into(), error, cx);
+                panel.saved = Some(build.state().clone());
+                panel
+            })),
+        }
+    });
     register_panel(cx, "kirin.working-panel", |build, _, cx| {
         if let Some(panel) = layout::reuse_panel(build.state(), cx) {
             return panel;

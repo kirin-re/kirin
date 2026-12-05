@@ -396,10 +396,6 @@ impl ProgramView {
         }
         Ok(target)
     }
-    pub fn follow_target(&mut self) -> Result<(), &'static str> {
-        let target = self.destination(Jump::Target)?;
-        self.navigate(target)
-    }
     /// Returns the destination row so the frontend can reveal it without adding history.
     pub fn step(&mut self, forward: bool) -> Option<u64> {
         let current = self.listing.row_for_address(self.selected_address())? as i64;
@@ -595,7 +591,7 @@ mod tests {
         view.select(0x1002).unwrap();
         view.navigation.current.viewport.linear_left = 460.;
         assert_eq!(view.destination(Jump::Target), Ok(0x2000));
-        view.follow_target().unwrap();
+        view.navigate(0x2000).unwrap();
         assert_eq!(view.selected_address(), 0x2000);
         assert_eq!(view.navigation.current.viewport.linear_left, 0.);
         assert!(view.navigation.can_go_back());
@@ -662,7 +658,8 @@ mod tests {
         view.select(0x1009).unwrap();
         view.set_presentation(Presentation::Graph).unwrap();
         let linear_top = view.navigation.current.viewport.linear_top;
-        view.follow_target().unwrap();
+        let target = view.destination(Jump::Target).unwrap();
+        view.navigate(target).unwrap();
         assert_eq!(view.selected_address(), 0x1040);
         assert_eq!(view.navigation.current.viewport.linear_top, linear_top);
         view.navigate(0x2000).unwrap();

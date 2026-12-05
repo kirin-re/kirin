@@ -258,13 +258,6 @@ impl ProgramPanel {
     pub fn source(&self) -> Option<&std::path::PathBuf> {
         self.source.as_ref()
     }
-    pub fn sample(cx: &mut Context<Self>) -> Self {
-        Self::from_view(
-            ProgramView::new(kirin_model::program::sample()).expect("valid fixture"),
-            vec![],
-            cx,
-        )
-    }
     /// Rebuilds a saved program view: reopens its project (unless another
     /// view already did) and restores the cached analysis.
     pub fn prepare_restore(
@@ -273,7 +266,7 @@ impl ProgramPanel {
         cx: &mut App,
     ) -> Result<(ProgramView, Vec<String>, Option<std::path::PathBuf>), String> {
         let (program, notes, source) = match value["image"].as_str() {
-            Some(image) if image != "kirin.sample.v1" => {
+            Some(image) => {
                 let file = value["project"]
                     .as_str()
                     .filter(|file| !file.is_empty())
@@ -328,10 +321,7 @@ impl ProgramPanel {
                     }
                 }
             }
-            Some("kirin.sample.v1") if std::env::args().any(|arg| arg == "--sample") => {
-                (kirin_model::program::sample(), vec![], None)
-            }
-            _ => return Err("Import a binary to create a program view.".into()),
+            None => return Err("Import a binary to create a program view.".into()),
         };
         let mut view = ProgramView::new(program).map_err(str::to_owned)?;
         if let Ok(navigation) = serde_json::from_value::<Navigation>(value["navigation"].clone())

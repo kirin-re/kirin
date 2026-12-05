@@ -302,8 +302,7 @@ impl CompanionPanel {
         }
     }
     pub fn restore(value: &serde_json::Value, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        // "explorer" is the panel's name before it became Inventory.
-        let role = if matches!(value["role"].as_str(), Some("inventory" | "explorer")) {
+        let role = if value["role"] == "inventory" {
             Companion::Inventory
         } else {
             Companion::Context

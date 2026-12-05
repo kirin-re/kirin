@@ -90,12 +90,6 @@ impl Drop for Server {
 
 static SERVERS: Mutex<Vec<Arc<Server>>> = Mutex::new(Vec::new());
 
-/// Stops every server (a test, or memory pressure).
-pub fn stop_all() {
-    SERVERS.lock().unwrap().clear();
-    REPLIES.lock().unwrap().clear();
-}
-
 /// Stops the servers of `images`' programs, as when their project closes.
 pub fn stop_images(images: &[String]) {
     // Decode servers serve every program (`decode`), so they go too and

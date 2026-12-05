@@ -100,62 +100,6 @@ impl Store {
     pub fn assertion(&self, key: &AssertionKey) -> Result<Option<Assertion>> {
         assertion(&self.connection, key)
     }
-    /// Keyset-paginates assertions within one image and address space, rejecting stale revisions.
-    pub fn assertions_page(
-        &self,
-        expected_revision: u64,
-        image: &str,
-        address_space: &str,
-        after: Option<&AssertionKey>,
-        limit: u32,
-    ) -> Result<Vec<(AssertionKey, Assertion)>> {
-        if let Some(key) = after
-            && (key.location.image != image || key.location.address_space != address_space)
-        {
-            return Err(Error::Invalid(
-                "Pagination cursor belongs to another address space".into(),
-            ));
-        }
-        let tx = self.connection.unchecked_transaction()?;
-        check_revision(meta(&tx)?.0, expected_revision)?;
-        let columns = "SELECT image,address_space,address,property,value,origin_kind,origin_source FROM assertions WHERE image=?1 AND address_space=?2";
-        let (sql, values) = if let Some(key) = after {
-            (
-                format!(
-                    "{columns} AND (address,property)>(?3,?4) ORDER BY address,property LIMIT ?5"
-                ),
-                vec![
-                    rusqlite::types::Value::Text(image.into()),
-                    rusqlite::types::Value::Text(address_space.into()),
-                    rusqlite::types::Value::Blob(
-                        key.location.virtual_address.to_be_bytes().to_vec(),
-                    ),
-                    rusqlite::types::Value::Text(key.property.clone()),
-                    rusqlite::types::Value::Integer(limit.into()),
-                ],
-            )
-        } else {
-            (
-                format!("{columns} ORDER BY address,property LIMIT ?3"),
-                vec![
-                    rusqlite::types::Value::Text(image.into()),
-                    rusqlite::types::Value::Text(address_space.into()),
-                    rusqlite::types::Value::Integer(limit.into()),
-                ],
-            )
-        };
-        let result = tx
-            .prepare(&sql)?
-            .query_map(rusqlite::params_from_iter(values), |r| {
-                Ok((
-                    read_key(r, 0)?,
-                    read_assertion(r, 4)?.ok_or(rusqlite::Error::InvalidQuery)?,
-                ))
-            })?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
-        tx.commit()?;
-        Ok(result)
-    }
     pub fn commit(&mut self, expected: u64, transaction: Transaction) -> Result<u64> {
         let tx = self
             .connection

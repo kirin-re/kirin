@@ -499,7 +499,7 @@ live tests.
   OOM killer against the user's desktop applications.
 - Distinguish loader facts, user overrides and analysis exclusions. Remapping bytes
   must not leave stale instructions or decompile against a different native map.
-- Benchmark representative installed binaries, not only the tiny sample. Record
+- Benchmark representative installed binaries. Record
   file size/hash, engine version, cold/warm state and what the timing includes.
   `target/benchmarks/system/run.py TAG [name...]` analyses a corpus of
   installed binaries (C, C++, Rust, Go, static, shared libraries, MinGW and
@@ -1327,7 +1327,7 @@ ARM and Thumb stay distinguishable.
 - Program toolbar controls use a fixed nonshrinking, centered row in Linear and
   Graph modes. Avoid arbitrary icon offsets without measuring control line boxes.
 - The Inventory (named Explorer before 2026-11-28; `Companion::Inventory`,
-  `kirin.inventory`, saved role `inventory`, still reading `explorer`) has
+  `kirin.inventory`, saved role `inventory`) has
   top-level groups Symbols, Annotations, Types and Memory regions. Symbols
   is one virtualized list holding subgroups Imports, Exports, Code and
   Data: their headers are rows (`Item::Header`), the current one pinned by
@@ -1528,7 +1528,9 @@ starts Kirin in a private session with its own config, cache, data and state
 under `DIR` (never the user's saved layout or recent files), waits for the
 window to settle and prints the control socket. Then drive it with
 `fakeland ctl --socket DIR/ctl.sock shot|click X Y|key ctrl+o|type TEXT|wait settled|stop`.
-Running fakeland without that isolation restores the user's real session. The app's own stderr
+Running fakeland without that isolation restores the user's real session.
+Kirin has no built-in sample program: pass a real binary after `--`
+(`-- /usr/bin/true`) and check the interface on that. The app's own stderr
 (panics, `eprintln!`) is not in `serve.log`: pass `--app` a wrapper script
 that runs Kirin with `2>>FILE` (and `RUST_BACKTRACE=1`), or a panic on
 exit goes unseen.

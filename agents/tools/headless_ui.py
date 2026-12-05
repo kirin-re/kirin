@@ -35,7 +35,6 @@ def main():
     parser.add_argument('--capture-opening', action='store_true', help='Capture opening progress or failure without waiting for analysis success')
     parser.add_argument('--client-decorations', action='store_true', help='Let the app draw its window frame')
     parser.add_argument('--floating', action='store_true', help='Float windows to inspect client-side corners and shadows')
-    parser.add_argument('--empty', action='store_true', help='Start without the sample program')
     parser.add_argument('--appearance', choices=['light', 'dark'])
     parser.add_argument('--appearance-after', choices=['light', 'dark'])
     parser.add_argument('--size', nargs=2, type=int, default=[1440, 1000], metavar=('WIDTH', 'HEIGHT'))
@@ -51,7 +50,7 @@ def main():
     parser.add_argument('--settle-seconds', type=float, default=0., help='Additional wait for asynchronous UI work before capture')
     parser.add_argument('--shortcut', action='append', default=[])
     parser.add_argument('--grim', default=shutil.which('grim'))
-    parser.add_argument('--output', type=Path, default=Path('target/ui/sample.png'))
+    parser.add_argument('--output', type=Path, default=Path('target/ui/capture.png'))
     parser.add_argument('--restore-session', type=Path)
     parser.add_argument('--resize-after', nargs=2, type=int, action='append', default=[], metavar=('WIDTH', 'HEIGHT'))
     parser.add_argument('--window-size', nargs=2, type=int, metavar=('WIDTH', 'HEIGHT'), help='Resize the focused floating window after interactions')
@@ -116,7 +115,7 @@ def main():
                     state_file = root / 'state/kirin/workspace.json'
                     state_file.parent.mkdir(parents=True)
                     shutil.copyfile(args.restore_session, state_file)
-                app = subprocess.Popen([str(Path(args.app).resolve()), *([str(args.binary.resolve())] if args.binary else [] if args.empty else ['--sample'])], env=env, stdout=app_log, stderr=subprocess.STDOUT)
+                app = subprocess.Popen([str(Path(args.app).resolve()), *([str(args.binary.resolve())] if args.binary else [])], env=env, stdout=app_log, stderr=subprocess.STDOUT)
                 processes.append(app)
 
                 def tree_has_window():

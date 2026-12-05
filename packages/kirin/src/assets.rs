@@ -4,14 +4,12 @@ use gpui_kit::{AssetSource, Result, SharedString};
 gpui_kit::assets::icon_assets!(
     ToolbarIcons,
     [
-        Command,
         Scan,
         Focus,
         ZoomIn,
         ZoomOut,
         Link,
         Unlink,
-        Pin,
         MessageSquare,
         Pencil,
         Hash,
@@ -19,8 +17,6 @@ gpui_kit::assets::icon_assets!(
         SquareLibrary,
         Database,
         Braces,
-        SquareArrowRightEnter,
-        SquareArrowRightExit,
         Variable,
         Quote,
         Tag

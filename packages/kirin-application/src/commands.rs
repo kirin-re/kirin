@@ -1,5 +1,5 @@
 //! Built-in command IDs and the context each command requires.
-use crate::registry::{Command, PanelRegistration, Registry};
+use crate::registry::{Command, Registry};
 
 /// Menu organization is application policy; desktop hosts supply native widgets.
 pub struct Menu {
@@ -179,89 +179,77 @@ pub fn listing_keys() -> Vec<(String, &'static str)> {
 pub fn builtins() -> Registry {
     let mut registry = Registry::default();
     // Shortcuts come from `keybindings::DEFAULTS`, the one table of them.
-    for (id, label, description, shortcut, capability) in [
+    for (id, label, description, capability) in [
         (
             "kirin.next-tab",
             "Next tab",
             "Show the next tab of the focused group",
-            None,
             Some("layout"),
         ),
         (
             "kirin.previous-tab",
             "Previous tab",
             "Show the previous tab of the focused group",
-            None,
             Some("layout"),
         ),
         (
             "kirin.close-tab",
             "Close tab",
             "Close the focused group's tab, asking about unsaved changes when it is a project's last view",
-            None,
             Some("layout"),
         ),
         (
             "kirin.tab-1",
             "Go to tab 1",
             "Show the first tab of the focused group",
-            None,
             Some("layout"),
         ),
         (
             "kirin.tab-2",
             "Go to tab 2",
             "Show the second tab of the focused group",
-            None,
             Some("layout"),
         ),
         (
             "kirin.tab-3",
             "Go to tab 3",
             "Show the third tab of the focused group",
-            None,
             Some("layout"),
         ),
         (
             "kirin.tab-4",
             "Go to tab 4",
             "Show the fourth tab of the focused group",
-            None,
             Some("layout"),
         ),
         (
             "kirin.tab-5",
             "Go to tab 5",
             "Show the fifth tab of the focused group",
-            None,
             Some("layout"),
         ),
         (
             "kirin.tab-6",
             "Go to tab 6",
             "Show the sixth tab of the focused group",
-            None,
             Some("layout"),
         ),
         (
             "kirin.tab-7",
             "Go to tab 7",
             "Show the seventh tab of the focused group",
-            None,
             Some("layout"),
         ),
         (
             "kirin.tab-8",
             "Go to tab 8",
             "Show the eighth tab of the focused group",
-            None,
             Some("layout"),
         ),
         (
             "kirin.tab-9",
             "Go to last tab",
             "Show the last tab of the focused group",
-            None,
             Some("layout"),
         ),
         (
@@ -269,13 +257,11 @@ pub fn builtins() -> Registry {
             "Show logs",
             "Open the folder with Kirin's log and crash reports",
             None,
-            None,
         ),
         (
             "kirin.about",
             "About Kirin",
             "Application version and backend information",
-            None,
             None,
         ),
         (
@@ -283,27 +269,23 @@ pub fn builtins() -> Registry {
             "Keyboard shortcuts",
             "Every keyboard shortcut, by menu",
             None,
-            None,
         ),
         (
             "kirin.memory-blocks",
             "Memory regions…",
             "View and edit the program's memory regions",
-            None,
             Some("knowledge"),
         ),
         (
             "kirin.strings",
             "Strings…",
             "List every string in the program, filterable and sortable",
-            None,
             Some("program"),
         ),
         (
             "kirin.types",
             "Types…",
             "Define and edit the program's structures, unions, enumerations and typedefs",
-            None,
             Some("knowledge"),
         ),
         (
@@ -311,181 +293,155 @@ pub fn builtins() -> Registry {
             "Preferences",
             "Configure application display preferences",
             None,
-            None,
         ),
         (
             "kirin.disassemble",
             "Disassemble",
             "Decode code from the cursor along its flow, or interpret the selected bytes as code",
-            None,
             Some("knowledge"),
         ),
         (
             "kirin.disassemble-arm",
             "Disassemble as ARM",
             "Decode ARM code from the cursor along its flow",
-            None,
             Some("knowledge"),
         ),
         (
             "kirin.disassemble-thumb",
             "Disassemble as Thumb",
             "Decode Thumb code from the cursor along its flow",
-            None,
             Some("knowledge"),
         ),
         (
             "kirin.define-data",
             "Change type…",
             "Set the type of the data at the cursor or selection: integers, pointers, strings, arrays or your types",
-            None,
             Some("knowledge"),
         ),
         (
             "kirin.next-unclassified",
             "Next unclassified bytes",
             "Jump to the next bytes that are neither code nor data",
-            None,
             Some("program"),
         ),
         (
             "kirin.next-data",
             "Next data",
             "Jump to the next defined data item",
-            None,
             Some("program"),
         ),
         (
             "kirin.next-code",
             "Next code",
             "Jump to the start of the next run of instructions",
-            None,
             Some("program"),
         ),
         (
             "kirin.create-function",
             "Create function",
             "Start a function at the cursor, disassembling along its flow",
-            None,
             Some("knowledge"),
         ),
         (
             "kirin.edit-function",
             "Edit function…",
             "Change the name, end, return behaviour or instruction set of the function at the cursor",
-            None,
             Some("knowledge"),
         ),
         (
             "kirin.delete-function",
             "Delete function",
             "Remove the function at the cursor; its code stays",
-            None,
             Some("knowledge"),
         ),
         (
             "kirin.define-cycle",
             "Define integer",
             "Define an integer at the cursor; again to cycle u8, u16, u32 and u64",
-            None,
             Some("knowledge"),
         ),
         (
             "kirin.define-cycle-back",
             "Define integer (smaller)",
             "Cycle the integer at the cursor through u64, u32, u16 and u8",
-            None,
             Some("knowledge"),
         ),
         (
             "kirin.define-string",
             "Define string",
             "Define an ASCII string at the cursor, ending at its terminator",
-            None,
             Some("knowledge"),
         ),
         (
             "kirin.define-array",
             "Define array…",
             "Make an array of the item at the cursor, sized to the selection or the next item",
-            None,
             Some("knowledge"),
         ),
         (
             "kirin.undefine",
             "Undefine",
             "Remove code or data interpretation from the selection; bytes are kept",
-            None,
             Some("knowledge"),
         ),
         (
             "kirin.restore-classification",
             "Restore automatic analysis",
             "Remove manual code or data classification from the selection",
-            None,
             Some("knowledge"),
         ),
         (
             "kirin.references",
             "Show references…",
             "Choose an incoming or outgoing reference at the selection",
-            None,
             Some("program"),
         ),
         (
             "kirin.function-start",
             "Go to function start",
             "Jump to the containing function entry",
-            None,
             Some("program"),
         ),
         (
             "kirin.next-function",
             "Next function",
             "Jump to the next function by address",
-            None,
             Some("program"),
         ),
         (
             "kirin.previous-function",
             "Previous function",
             "Jump to the function before the containing function",
-            None,
             Some("program"),
         ),
         (
             "kirin.next-block",
             "Next basic block",
             "Jump to the next block in the containing function",
-            None,
             Some("program"),
         ),
         (
             "kirin.previous-block",
             "Previous basic block",
             "Jump to the previous block in the containing function",
-            None,
             Some("program"),
         ),
         (
             "kirin.follow-target",
             "Follow target",
             "Follow the direct reference at the selected instruction",
-            None,
             Some("program"),
         ),
         (
             "kirin.back",
             "Back",
             "Return to the previous navigation location",
-            None,
             Some("program"),
         ),
         (
             "kirin.forward",
             "Forward",
             "Return to the next navigation location",
-            None,
             Some("program"),
         ),
         (
@@ -493,13 +449,11 @@ pub fn builtins() -> Registry {
             "Open project…",
             "Open a saved Kirin project",
             None,
-            None,
         ),
         (
             "kirin.import",
             "Import binary…",
             "Analyze an executable, object file or headerless firmware image, in this window's project or a new one",
-            None,
             None,
         ),
         (
@@ -507,48 +461,41 @@ pub fn builtins() -> Registry {
             "New window",
             "Open another window, for another project",
             None,
-            None,
         ),
         (
             "kirin.close-window",
             "Close window",
             "Close this window and its project, asking about unsaved changes",
             None,
-            None,
         ),
         (
             "kirin.save",
             "Save project",
             "Save this window's project",
-            None,
             Some("program"),
         ),
         (
             "kirin.save-as",
             "Save project as…",
             "Save the active program's project to a new file",
-            None,
             Some("program"),
         ),
         (
             "kirin.export-flirt",
             "Export FLIRT signatures…",
             "Write the active program's named functions as a FLIRT .sig file",
-            None,
             Some("program"),
         ),
         (
             "kirin.export-fid",
             "Export Function ID database…",
             "Write the active program's named functions as a Function ID .fid database",
-            None,
             Some("program"),
         ),
         (
             "kirin.close-project",
             "Close project",
             "Close this window's project, keeping the window open",
-            None,
             Some("program"),
         ),
         (
@@ -556,69 +503,59 @@ pub fn builtins() -> Registry {
             "Import as raw binary…",
             "Choose the processor, load address and memory regions yourself, even for a file with headers",
             None,
-            None,
         ),
         (
             "kirin.cancel-analysis",
             "Cancel analysis",
             "Stop analyzing the current program, or importing the pending file",
-            None,
             Some("analysis"),
         ),
         (
             "kirin.analyze",
             "Analyze program…",
             "Choose how to analyze the current program (debug info, library signatures, discovery) and run its analysis",
-            None,
             Some("program"),
         ),
         (
             "kirin.move-panel",
             "Move panel…",
             "Join another panel's tab group or split left, right, above, or below it",
-            None,
             Some("movable-panel"),
         ),
         (
             "kirin.detach-panel",
             "Detach panel",
             "Move the focused panel into a window of its own, or a detached one back to its main window",
-            None,
             Some("layout"),
         ),
         (
             "kirin.reset-layout",
             "Reset layout",
             "Restore the default panels and keep the previous layout for recovery",
-            None,
             Some("layout"),
         ),
         (
             "kirin.restore-layout",
             "Restore previous layout",
             "Undo the last layout reset",
-            None,
             Some("previous-layout"),
         ),
         (
             "kirin.show-decompiler",
             "Show decompiler",
             "Show and focus the decompiler, which shows the cursor's function; opens one when the window has none",
-            None,
             Some("program"),
         ),
         (
             "kirin.decompiler",
             "Decompiler",
             "Add a decompiler panel following the active program view",
-            None,
             Some("layout"),
         ),
         (
             "kirin.find",
             "Go to or find in program…",
             "Go to an address, symbol or offset (name+10, +20), or find functions, strings and annotations",
-            None,
             Some("program"),
         ),
         (
@@ -626,34 +563,29 @@ pub fn builtins() -> Registry {
             "Command palette…",
             "Search available commands and their shortcuts",
             None,
-            None,
         ),
         (
             "kirin.copy-address",
             "Copy address",
             "Copy the selected virtual address",
-            None,
             Some("program"),
         ),
         (
             "kirin.inventory",
             "Inventory",
             "Add an Inventory panel: functions, data, types and memory regions",
-            None,
             Some("layout"),
         ),
         (
             "kirin.context",
             "Context",
             "Add a Context panel: the selection's details and references",
-            None,
             Some("layout"),
         ),
         (
             "kirin.program-view",
             "Program view",
             "Add another view of the active program, with its own selection, history and viewport",
-            None,
             Some("program"),
         ),
         (
@@ -661,34 +593,29 @@ pub fn builtins() -> Registry {
             "Quit",
             "Close Kirin, asking about unsaved projects",
             None,
-            None,
         ),
         (
             "kirin.edit-name",
             "Rename…",
             "Name the selected address. Analysis names are kept",
-            None,
             Some("knowledge"),
         ),
         (
             "kirin.edit-comment",
             "Edit comment…",
             "Edit the user comment at the selected address",
-            None,
             Some("knowledge"),
         ),
         (
             "kirin.edit-function-comment",
             "Edit function comment…",
             "Edit the comment describing the containing function",
-            None,
             Some("knowledge"),
         ),
         (
             "kirin.edit-signature",
             "Edit signature…",
             "Set the return type and parameters of the function at the cursor",
-            None,
             Some("knowledge"),
         ),
         (
@@ -696,27 +623,23 @@ pub fn builtins() -> Registry {
             "Fullscreen",
             "Fill the screen with this window, or return it to its size",
             None,
-            None,
         ),
         (
             "kirin.toggle-graph",
             "Graph view",
             "Switch the program view between its linear listing and the function's graph",
-            None,
             Some("program"),
         ),
         (
             "kirin.undo-knowledge",
             "Undo project edit",
             "Undo the last project edit, including labels, comments and range changes",
-            None,
             Some("undo-knowledge"),
         ),
         (
             "kirin.redo-knowledge",
             "Redo project edit",
             "Restore the last undone project edit",
-            None,
             Some("redo-knowledge"),
         ),
     ] {
@@ -725,57 +648,9 @@ pub fn builtins() -> Registry {
                 id: id.into(),
                 label: label.into(),
                 description: description.into(),
-                argument_schema: serde_json::json!({"type":"object","additionalProperties":false}),
                 required_capabilities: capability.into_iter().map(str::to_owned).collect(),
-                shortcut: shortcut.map(str::to_owned),
             })
             .expect("unique built-in command ID");
-    }
-    for command in registry.commands.values_mut() {
-        command.shortcut = crate::keybindings::Keybindings::default()
-            .first(&command.id)
-            .map(|key| crate::keybindings::display(&key));
-    }
-    for (type_id, title, command, placement, minimum_size) in [
-        (
-            "kirin.program",
-            "Program",
-            "kirin.import",
-            "center",
-            [320., 240.],
-        ),
-        (
-            "kirin.decompiler",
-            "Decompiler",
-            "kirin.decompiler",
-            "center",
-            [280., 200.],
-        ),
-        (
-            "kirin.companion",
-            "Inventory / Context",
-            "kirin.inventory",
-            "left",
-            [180., 160.],
-        ),
-    ] {
-        registry
-            .register_panel(PanelRegistration {
-                type_id: type_id.into(),
-                title: title.into(),
-                icon: "PanelLeft".into(),
-                multiple: true,
-                creation_command: command.into(),
-                minimum_size,
-                default_placement: placement.into(),
-                state_version: 1,
-                binding_modes: if type_id == "kirin.companion" || type_id == "kirin.decompiler" {
-                    vec!["linked".into(), "unlinked".into()]
-                } else {
-                    vec![]
-                },
-            })
-            .expect("unique built-in panel ID");
     }
     registry
 }

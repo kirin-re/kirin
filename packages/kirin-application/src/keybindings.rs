@@ -217,30 +217,6 @@ impl Keybindings {
         }
     }
 
-    /// Carry overrides of retired commands over to what replaced them: Go to
-    /// (`kirin.goto`) merged into Find in program. Removed commands lose
-    /// theirs: Inspect bytes (`kirin.inspect-bytes`). Explorer was renamed
-    /// Inventory (`kirin.explorer` is now `kirin.inventory`).
-    fn migrate(&mut self) {
-        self.overrides.remove("kirin.inspect-bytes");
-        if let Some(keys) = self.overrides.remove("kirin.explorer") {
-            self.overrides.insert("kirin.inventory".into(), keys);
-        }
-        if let Some(goto) = self.overrides.remove("kirin.goto") {
-            let mut keys: Vec<String> = self
-                .keys("kirin.find")
-                .into_iter()
-                .filter(|key| key != "g")
-                .collect();
-            for key in goto {
-                if !keys.contains(&key) {
-                    keys.push(key);
-                }
-            }
-            self.set("kirin.find", keys);
-        }
-    }
-
     /// Overrides that cannot be used: unknown keys, as `(command, key)`.
     pub fn invalid(&self) -> Vec<(String, String)> {
         self.overrides
@@ -446,10 +422,6 @@ pub fn path() -> PathBuf {
 pub fn load() -> Result<Keybindings, String> {
     match std::fs::read(path()) {
         Ok(bytes) => serde_json::from_slice::<Keybindings>(&bytes)
-            .map(|mut bindings| {
-                bindings.migrate();
-                bindings
-            })
             .map_err(|error| format!("Could not read {}: {error}", path().display())),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Keybindings::default()),
         Err(error) => Err(format!("Could not read {}: {error}", path().display())),
@@ -533,42 +505,6 @@ mod tests {
         assert!(bindings.is_default("kirin.references"));
         bindings.reset("kirin.types");
         assert_eq!(bindings, Keybindings::default());
-    }
-
-    #[test]
-    fn go_to_overrides_move_to_find() {
-        let mut bindings = Keybindings::default();
-        let find = format!("{SECONDARY}-p");
-        assert_eq!(bindings.keys("kirin.find"), [find.clone(), "g".into()]);
-        bindings
-            .overrides
-            .insert("kirin.goto".into(), vec!["ctrl-g".into()]);
-        bindings.migrate();
-        assert_eq!(bindings.keys("kirin.find"), [find.clone(), "ctrl-g".into()]);
-        // A removed Go to key removes `g` from Find.
-        let mut bindings = Keybindings::default();
-        bindings.overrides.insert("kirin.goto".into(), vec![]);
-        bindings.migrate();
-        assert_eq!(bindings.keys("kirin.find"), [find]);
-        // Explorer's overrides follow its rename to Inventory.
-        let mut bindings = Keybindings::default();
-        bindings
-            .overrides
-            .insert("kirin.explorer".into(), vec!["ctrl-e".into()]);
-        bindings.migrate();
-        assert_eq!(bindings.keys("kirin.inventory"), vec!["ctrl-e".to_owned()]);
-        assert!(!bindings.overrides.contains_key("kirin.explorer"));
-        // Overrides of the removed Inspect bytes are dropped.
-        let mut bindings = Keybindings::default();
-        bindings
-            .overrides
-            .insert("kirin.inspect-bytes".into(), vec!["ctrl-h".into()]);
-        bindings.migrate();
-        assert_eq!(bindings, Keybindings::default());
-        // Untouched Go to keys leave Find's defaults.
-        let mut bindings = Keybindings::default();
-        bindings.migrate();
-        assert!(bindings.is_default("kirin.find"));
     }
 
     #[test]

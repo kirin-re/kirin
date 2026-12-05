@@ -251,51 +251,6 @@ fn json_and_future_schemas_are_rejected_without_rewriting() {
     assert_eq!(std::fs::read(&path.0).unwrap(), before);
 }
 
-#[test]
-fn indexed_pages_preserve_unsigned_order_and_detect_revision_changes() {
-    let path = Database::new();
-    let mut store = Store::create(&path.0, &[], &[image("a")]).unwrap();
-    let mut second_property = change("a", 0, None, Some("comment"));
-    second_property.key.property = "comment".into();
-    store
-        .commit(
-            0,
-            transaction(
-                "Addresses",
-                vec![
-                    change("a", u64::MAX, None, Some("high")),
-                    change("a", 0, None, Some("zero")),
-                    change("a", 1 << 63, None, Some("kernel")),
-                    second_property,
-                ],
-            ),
-        )
-        .unwrap();
-    let first = store.assertions_page(1, "a", "ram", None, 1).unwrap();
-    assert_eq!(first[0].0.location.virtual_address, 0);
-    assert_eq!(first[0].0.property, "comment");
-    let rest = store
-        .assertions_page(1, "a", "ram", Some(&first[0].0), 10)
-        .unwrap();
-    assert_eq!(
-        rest.iter()
-            .map(|r| r.0.location.virtual_address)
-            .collect::<Vec<_>>(),
-        vec![0, 1 << 63, u64::MAX]
-    );
-    store
-        .commit(
-            1,
-            transaction("New", vec![change("a", 3, None, Some("later"))]),
-        )
-        .unwrap();
-    assert!(
-        store
-            .assertions_page(1, "a", "ram", Some(&first[0].0), 10)
-            .is_err()
-    );
-}
-
 fn source(bytes: &[u8], name: &str) -> SourceFile {
     SourceFile {
         id: format!("sha256:{name}"),

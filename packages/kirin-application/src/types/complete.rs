@@ -101,21 +101,6 @@ pub fn complete(
     complete_in(Vocabulary::C, text, cursor, table, layout)
 }
 
-/// Every candidate, to browse: what an empty text would offer, replacing all
-/// of `text`.
-pub fn browse(
-    vocabulary: Vocabulary,
-    text: &str,
-    table: &TypeTable,
-    layout: DataLayout,
-) -> Option<Completion> {
-    complete_in(vocabulary, "", 0, table, layout).map(|completion| Completion {
-        range: 0..text.len(),
-        word: text.to_owned(),
-        ..completion
-    })
-}
-
 /// [`complete`] for either vocabulary.
 pub fn complete_in(
     vocabulary: Vocabulary,
@@ -363,9 +348,6 @@ mod tests {
         assert!(!names(complete_in(Vocabulary::Data, "", 0, &table, LP64)).contains(&"int".into()));
         // No completion inside an array length.
         assert!(complete_in(Vocabulary::Data, "u8[1", 4, &table, LP64).is_none());
-        let all = browse(Vocabulary::C, "Node *", &table, LP64).unwrap();
-        assert_eq!(all.range, 0..6);
-        assert_eq!(all.items[0].name, "Node");
     }
 
     #[test]

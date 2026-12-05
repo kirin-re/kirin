@@ -79,25 +79,6 @@ impl Draft {
         }
     }
 
-    /// Translate a displayed UTF-8 cursor to the immutable engine document.
-    /// Every position inside the edited field refers to that field's original
-    /// anchor; positions after it retain their exact original offsets.
-    pub fn original_offset(&self, offset: usize) -> Option<usize> {
-        let range = self.range();
-        if offset < range.start {
-            self.prefix.is_char_boundary(offset).then_some(offset)
-        } else if offset < range.end {
-            self.value
-                .is_char_boundary(offset - range.start)
-                .then_some(range.start)
-        } else {
-            let suffix_offset = offset - range.end;
-            self.suffix
-                .is_char_boundary(suffix_offset)
-                .then_some(self.prefix.len() + self.original.len() + suffix_offset)
-        }
-    }
-
     pub fn document(&self) -> String {
         format!("{}{}{}", self.prefix, self.value, self.suffix)
     }
@@ -271,29 +252,6 @@ mod tests {
         assert!(draft.accept_document("other(); /* α */\nreturn;").is_err());
         assert_eq!(draft.cancel(), code);
         assert!(Draft::new("λ", 1..2, FieldKind::Name).is_err());
-    }
-
-    #[test]
-    fn cursor_mapping_stays_on_original_statements_as_a_draft_grows_or_shrinks() {
-        let code = "x();\nnext();";
-        let mut draft = Draft::new(code, 0..1, FieldKind::Name).unwrap();
-        draft.accept_document("long_name();\nnext();").unwrap();
-        assert_eq!(draft.original_offset(4), Some(0));
-        assert_eq!(draft.original_offset(9), Some(1));
-        assert_eq!(draft.original_offset(13), Some(5));
-        assert_eq!(
-            draft.original_offset(draft.document().len()),
-            Some(code.len())
-        );
-        assert_eq!(draft.original_offset(draft.document().len() + 1), None);
-        draft.accept_document("();\nnext();").unwrap();
-        assert_eq!(draft.original_offset(4), Some(5));
-
-        let mut comment = Draft::new("/* x */ λ", 3..4, FieldKind::Comment).unwrap();
-        comment.accept_document("/* αβ */ λ").unwrap();
-        assert_eq!(comment.original_offset(3), Some(3));
-        assert_eq!(comment.original_offset(4), None);
-        assert_eq!(comment.original_offset(5), Some(3));
     }
 
     #[test]
