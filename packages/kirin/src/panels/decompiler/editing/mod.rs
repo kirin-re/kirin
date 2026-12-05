@@ -19,6 +19,7 @@ use std::{path::PathBuf, sync::Arc};
 /// Open draft in the decompiler text and the snapshot it was started from.
 pub(super) struct EditState {
     pub draft: Draft,
+
     /// Other ranges in the shown code that name the same item as the draft.
     pub occurrences: Vec<std::ops::Range<usize>>,
     target: EditTarget,
@@ -50,6 +51,7 @@ enum EditTarget {
         variable: kirin_core::decompiler::Variable,
         selector: String,
     },
+
     /// Field of a user structure, named by a member expression.
     Member {
         owner: kirin_core::types::TypeId,

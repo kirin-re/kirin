@@ -7,6 +7,7 @@ use std::ops::Range;
 pub enum Target {
     /// Function or global at this address.
     Address(u64),
+
     /// Declaration at this byte span of the same output.
     Declaration(Range<usize>),
 }
@@ -24,8 +25,10 @@ pub struct LocalField {
     /// Byte span of the declaration that introduces the variable, if the output has one.
     pub declaration: Option<Range<usize>>,
     pub range: Range<usize>,
+
     /// Index into the decompiler output's variable list.
     pub variable: usize,
+
     /// Underlying engine variable selector, independent of user renames.
     pub selector: String,
 }
@@ -39,6 +42,7 @@ pub struct Identifiers {
     pub declaration: Option<Range<usize>>,
     pub locals: Option<Vec<LocalField>>,
     pub references: Option<Vec<Reference>>,
+
     /// Names bound by declarations inside the output, such as parameters and locals.
     pub bindings: Option<std::collections::BTreeSet<String>>,
 }

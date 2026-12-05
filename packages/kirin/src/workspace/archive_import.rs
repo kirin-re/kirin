@@ -227,9 +227,11 @@ impl Workspace {
 struct MemberPicker {
     search: Entity<InputState>,
     _search: Subscription,
+
     /// Lowercase filter text.
     filter: String,
     members: Vec<Member>,
+
     /// Indices into `members`.
     chosen: BTreeSet<usize>,
     path: PathBuf,

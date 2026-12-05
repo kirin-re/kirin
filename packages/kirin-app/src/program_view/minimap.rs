@@ -16,10 +16,13 @@ pub struct Bin {
 pub struct Overview {
     /// At most 2048 bins spread evenly over the listing rows.
     pub bins: Vec<Bin>,
+
     /// Number of listing rows.
     pub rows: u64,
+
     /// First listing row and name of each mapped region, sorted by row.
     pub regions: Vec<(u64, String)>,
+
     /// Indexes into `regions`, largest region first.
     label_priority: Vec<usize>,
 }

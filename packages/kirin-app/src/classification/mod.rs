@@ -913,6 +913,7 @@ mod tests {
     }
 
     /// Returns a fixture whose `.rodata` is fully backed: a string, a pointer to `0x1009`,
+
     /// four u32 values and a UTF-16 string, followed by zero fill.
     fn typed() -> (Program, Knowledge, Database) {
         let (mut program, knowledge, database) = fixture();

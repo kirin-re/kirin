@@ -19,11 +19,14 @@ use std::{cell::RefCell, ops::Range, rc::Rc, sync::Arc};
 #[derive(Default)]
 pub(super) struct Scope {
     program: Option<Arc<Program>>,
+
     /// Declaration ranges in the shown code, which is `length` bytes long.
     regions: Vec<Range<usize>>,
     length: usize,
+
     /// Byte lengths of the fixed text before and after the draft, while one is edited.
     draft: Option<(usize, usize)>,
+
     /// If true, a keystroke in a shown declaration may start a new draft.
     may_start: bool,
 }

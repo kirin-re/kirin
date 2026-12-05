@@ -42,6 +42,7 @@ struct Run {
     offset: ScrollPosition,
     origin: Point<Pixels>,
     copied: Rc<RefCell<String>>,
+
     /// Subscription that repaints the window when the selection in this run changes.
     ///
     /// It must live as long as the run. If it is dropped after a frame, a drag inside a single
@@ -53,6 +54,7 @@ struct State {
     runs: BTreeMap<u64, Run>,
     owners: HashSet<EntityId>,
     origin: Point<Pixels>,
+
     /// Token last clicked, such as a register, name or constant.
     ///
     /// Its other occurrences in view are highlighted.
@@ -307,6 +309,7 @@ impl ListingSelection {
     ///
     /// Place it before the list. Visible runs then replace these registrations with their
     /// normal text hitboxes. Selected offscreen runs keep their identity and cached copy text,
+
     /// so no offscreen row elements need to survive.
     pub fn retain(
         &self,
@@ -385,6 +388,7 @@ type HoverReference = Rc<dyn Fn(u64, Bounds<Pixels>, &mut Window, &mut App)>;
 pub struct Links {
     pub ranges: Vec<(std::ops::Range<usize>, u64)>,
     pub follow: FollowReference,
+
     /// Callback that reports the target under the pointer for hover previews.
     pub hover: Option<HoverReference>,
 }

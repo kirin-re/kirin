@@ -11,14 +11,17 @@ use std::ops::Range;
 pub struct DecompilerOutput {
     /// Entry point of the decompiled function.
     pub function: Location,
+
     /// Program revision the function was decompiled from.
     pub revision: u64,
     pub name: String,
     pub code: String,
+
     /// Output language id, as returned by `OutputLanguage::id`.
     #[serde(default = "default_language")]
     pub language: String,
     pub mappings: Vec<LineMapping>,
+
     /// Engine-reported, possibly discontiguous body; excludes intervening code.
     #[serde(default)]
     pub body: Vec<Range<u64>>,
@@ -27,20 +30,24 @@ pub struct DecompilerOutput {
     #[serde(default)]
     pub comments: Vec<CommentSpan>,
     pub warnings: Vec<String>,
+
     /// Composite, enum and alias types that the function names, as C.
     ///
     /// Includes records the engine recovered, such as `struct_N`.
     #[serde(default)]
     pub types: Vec<EngineType>,
+
     /// Requested type knowledge that the engine declined to apply.
     #[serde(default)]
     pub rejected: Vec<Rejection>,
+
     /// Pieces of `code` in order, each with what it stands for as the engine printed it.
     ///
     /// Empty when the engine could not give an exact map. The text is then the only
     /// information available.
     #[serde(default)]
     pub tokens: Vec<Token>,
+
     /// Identifier spans that Kirin resolves from the text. They are never persisted.
     #[serde(skip)]
     pub identifiers: identifiers::Identifiers,
@@ -82,39 +89,49 @@ impl DecompilerOutput {
 pub struct Token {
     pub range: Range<usize>,
     pub kind: TokenKind,
+
     /// Address of the instruction the token stands for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<u64>,
+
     /// Entry address of the called function, on its name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub callee: Option<u64>,
+
     /// Index into [`DecompilerOutput::variables`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub variable: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub declaration: Option<Declaration>,
+
     /// Type name for a type token, or owning type name for a field token.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ty: Option<String>,
+
     /// Field identity within its owner type.
     ///
     /// Holds the byte offset for a structure field and the member position for a union.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub field: Option<i64>,
+
     /// Address of the global data object named by a variable token.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub global: Option<u64>,
+
     /// Split that separates the value of this variable token into a variable of its own.
     ///
     /// Present only when the variable merged values that could stand apart.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub split: Option<Split>,
+
     /// Edge whose field can be forced, on a field token of a union.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub union_edge: Option<UnionEdge>,
+
     /// Constant printed by this token, on an integer constant.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub constant: Option<Constant>,
+
     /// Call expression that this token belongs to, recorded on every token of the call.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call: Option<CallSite>,
@@ -125,6 +142,7 @@ pub struct Token {
 pub struct CallSite {
     /// Address of the call instruction.
     pub address: u64,
+
     /// C prototype the decompiler reads the call with.
     ///
     /// This is the callee prototype, an override, or otherwise a prototype built from
@@ -140,6 +158,7 @@ pub struct Constant {
     /// Address of the instruction that reads the constant.
     pub address: u64,
     pub value: u64,
+
     /// Size in bytes.
     pub size: u32,
 }
@@ -208,6 +227,7 @@ pub enum Display {
     Octal,
     Binary,
     Character,
+
     /// Enumeration member names, such as `A`, `A|B` or `~A`.
     ///
     /// See [`crate::types::TypeTable::enum_names`].
@@ -237,8 +257,10 @@ impl Display {
 pub struct Split {
     /// Address of the instruction the hash is anchored at.
     pub address: u64,
+
     /// Engine data-flow hash of the value.
     pub hash: u64,
+
     /// Size of the value in bytes.
     pub size: u32,
 }
@@ -257,10 +279,13 @@ impl Split {
 pub struct UnionEdge {
     /// Address of the instruction the hash is anchored at.
     pub address: u64,
+
     /// Engine data-flow hash of the operation and slot that read the union.
     pub hash: u64,
+
     /// Name of the union type.
     pub union: String,
+
     /// Field names of the union, in declaration order.
     pub fields: Vec<String>,
 }
@@ -282,8 +307,10 @@ impl UnionEdge {
 pub struct UnionField {
     pub address: u64,
     pub hash: u64,
+
     /// Name of the union type.
     pub union: String,
+
     /// Index into the field names of the union.
     pub field: u32,
 }
@@ -343,6 +370,7 @@ pub enum CommentKind {
     #[default]
     Statement,
     Function,
+
     /// Comment on the declaration of the local with this selector.
     Local {
         selector: String,
@@ -362,6 +390,7 @@ pub struct Variable {
     pub size: u64,
     pub line_numbers: Vec<usize>,
     pub addresses: Vec<u64>,
+
     /// Engine type of the variable, such as `struct_2 *`.
     #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
     pub ty: Option<String>,
@@ -381,6 +410,7 @@ pub enum Annotation {
         address: u64,
         text: String,
     },
+
     /// Type of a local, selected by the name the output prints it with.
     ///
     /// An advisory retype comes from debug info. If an earlier retype merged its local
@@ -390,29 +420,36 @@ pub enum Annotation {
         declaration: String,
         advisory: bool,
     },
+
     /// Decompiled function's own signature.
     Prototype {
         declaration: String,
     },
+
     /// Signature of another function that the decompiled function calls.
     PrototypeAt {
         address: u64,
         declaration: String,
     },
+
     /// Type of a global, declared as `T name` with the name of the global.
     GlobalType {
         address: u64,
         declaration: String,
     },
+
     /// Value split out of a merged variable.
     Split(Split),
+
     /// Union field forced at a union access edge.
     UnionField(UnionField),
+
     /// Format an integer constant prints in.
     DisplayAs {
         constant: Constant,
         display: Display,
     },
+
     /// Prototype that a single call is read with (Binary Ninja's "Override Call Type").
     CallSignature {
         address: u64,
@@ -442,6 +479,7 @@ pub struct EngineType {
 pub struct Rejection {
     /// Directive text naming the declined knowledge, such as `Split::directive` returns.
     pub directive: String,
+
     /// Reason given by the engine.
     pub detail: String,
 }
@@ -451,6 +489,7 @@ pub struct Rejection {
 pub struct LineMapping {
     /// One-based source line reported by the engine.
     pub line: usize,
+
     /// Addresses of the instructions contributing to this line.
     ///
     /// Several instructions can contribute to one line. These are not token mappings.

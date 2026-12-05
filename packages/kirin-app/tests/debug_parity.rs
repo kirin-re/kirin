@@ -202,8 +202,10 @@ struct Tally {
     functions: usize,
     identical: usize,
     different: usize,
+
     /// The engine's own reading decompiled it; Kirin's did not.
     lost: Vec<String>,
+
     /// Kirin's directives the engine refused.
     refused: Vec<String>,
 }

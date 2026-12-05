@@ -103,6 +103,7 @@ struct Rows {
     search: Vec<String>,
     visible: Vec<usize>,
     sort: Option<(usize, ColumnSort)>,
+
     /// Address of the selected string, kept through sorting and rebuilds.
     selected: Option<u64>,
     restoring_selection: bool,
@@ -301,6 +302,7 @@ impl TableDelegate for Rows {
 struct Strings {
     context: ProgramContext,
     view: WeakEntity<ProgramPanel>,
+
     /// Program and knowledge revision that the rows were built from.
     built: Option<(Arc<kirin_core::program::Program>, u64)>,
     closed: bool,

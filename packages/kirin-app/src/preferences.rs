@@ -11,17 +11,22 @@ pub struct Preferences {
     pub theme: String,
     pub ui_font: FontChoice,
     pub mono_font: FontChoice,
+
     /// Controls whether the linear listing shows instruction bytes.
     pub linear_bytes: bool,
+
     /// Controls whether the linear listing shows comments.
     pub linear_comments: bool,
+
     /// Controls whether the linear listing shows the minimap.
     pub linear_minimap: bool,
+
     /// Controls whether the linear listing shows branch arrows.
     pub linear_arrows: bool,
     pub engine_memory: EngineMemory,
     pub background_engines: BackgroundEngines,
     pub analysis_memory: AnalysisMemory,
+
     /// Analysis options that a new import starts from.
     ///
     /// Signature files chosen for a single program are not remembered here.
@@ -44,6 +49,7 @@ pub enum FontChoice {
 pub enum AnalysisMemory {
     #[default]
     Automatic,
+
     /// Limit in GiB.
     Limit(f64),
     Unlimited,
@@ -74,6 +80,7 @@ pub enum BackgroundEngines {
     /// Runs as many engines as keep analysis busy, within the available cores and memory.
     #[default]
     Automatic,
+
     /// Runs at most this many engines, as memory allows.
     Fixed(usize),
 }
@@ -94,6 +101,7 @@ impl BackgroundEngines {
 pub enum EngineMemory {
     #[default]
     Automatic,
+
     /// Limit in GiB.
     Limit(f64),
     Unlimited,

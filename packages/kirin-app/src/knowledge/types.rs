@@ -26,6 +26,7 @@ pub enum TypeEdit {
     /// Creates or replaces a type.
     Set(TypeId, TypeDef),
     Remove(TypeId),
+
     /// Types `range` with items of `kind`, after the other type edits apply.
     Apply(Range<u64>, DataType),
 }

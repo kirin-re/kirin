@@ -35,17 +35,22 @@ pub const ANALYSIS_VERSION: u32 = 26;
 #[derive(Serialize, Deserialize)]
 pub struct OpenedProgram {
     pub program: Program,
+
     /// Canonical path of the file the program was read from.
     pub source: PathBuf,
+
     /// Address selected when the program first opens.
     pub entry: u64,
+
     /// Version of the engine that produced `program`.
     pub engine_version: String,
+
     /// `ANALYSIS_VERSION` of the analysis that produced `program`.
     ///
     /// A cache without this field reads as 0 and is rebuilt.
     #[serde(default)]
     pub analysis_version: u32,
+
     /// Diagnostics from loading and analysis.
     pub notes: Vec<String>,
 }
@@ -303,6 +308,7 @@ impl OpenRequest {
     /// Imports the member `selector` of the static library at `path` with default options.
     ///
     /// A member of a thin archive is the file it names and is imported as that file,
+
     /// so the project embeds that file instead of the archive. Must run on a worker.
     pub fn import_member(&self, path: &Path, selector: &str) -> Result<OpenedProgram, String> {
         self.import_member_with(path, selector, Some(&Default::default()))

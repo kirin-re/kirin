@@ -12,6 +12,7 @@ pub struct Reference {
     pub source: u64,
     pub target: u64,
     pub origin: Origin,
+
     /// Size in bytes of the referring object that starts at `source`.
     pub length: u64,
     pub kind: kirin_core::program::ReferenceKind,

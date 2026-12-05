@@ -21,6 +21,7 @@ pub const GROUP: &str = "workspace-drop";
 struct Dropped {
     projects: Vec<PathBuf>,
     binaries: Vec<PathBuf>,
+
     /// Folders and anything else that is not a readable file.
     other: usize,
 }

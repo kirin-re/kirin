@@ -69,6 +69,7 @@ fn symbol_icon(
 enum Item {
     /// Index into `CompanionPanel::rows`.
     Entry(usize),
+
     /// Header of a subgroup within the Symbols list.
     Header {
         category: Category,
@@ -249,6 +250,7 @@ pub struct CompanionPanel {
     focus: FocusHandle,
     query: Entity<InputState>,
     rows: Arc<Vec<kirin_app::inventory::Row>>,
+
     /// Indices of `rows` by group, computed once per rebuild.
     ///
     /// A large program lists hundreds of thousands of rows, too many to scan each frame.
@@ -261,11 +263,14 @@ pub struct CompanionPanel {
     inventory_published: Option<(String, String)>,
     loading: bool,
     references_tab: bool,
+
     /// References table, created when the References tab is first shown.
     reference_table: Option<Entity<crate::windows::references::ReferenceTable>>,
     group_scroll: BTreeMap<Category, UniformListScrollHandle>,
+
     /// Animation start time for each group that is opening (`true`) or closing (`false`).
     group_motion: BTreeMap<Category, (std::time::Instant, bool)>,
+
     /// Height shared by the groups in the most recent layout, in pixels.
     sections_height: std::rc::Rc<std::cell::Cell<f32>>,
     renaming: Option<rename::InlineRename>,
@@ -1019,6 +1024,7 @@ impl CompanionPanel {
     /// Renders the Details tab for `address`.
     ///
     /// The tab shows the selected location, then what is at that address, then annotations,
+
     /// then program-wide facts.
     fn details(
         &self,
@@ -1895,6 +1901,7 @@ fn types_menu(
 struct Grouped {
     entries: std::collections::BTreeMap<Category, Vec<usize>>,
     symbols: usize,
+
     /// First entry of each group except Types, as (category, row index, address, is function).
     first: Vec<(Category, usize, u64, bool)>,
 }

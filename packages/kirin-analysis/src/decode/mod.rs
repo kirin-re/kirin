@@ -98,6 +98,7 @@ impl Kuna {
     /// Returns the half-open code ranges reachable from `start` through fall-through and jumps.
     ///
     /// Only direct jumps are followed. The walk stops at calls, computed jumps, data items,
+
     /// function starts and after 16 KiB. If `into_code` is false, it also stops at
     /// instructions that are already decoded. The "Disassemble here" command uses this.
     pub fn reachable_code(
@@ -482,8 +483,10 @@ pub const LARGEST_FUNCTION: u64 = 1 << 20;
 pub(crate) enum Decoding {
     /// Decodes linearly, as range disassembly by the user requests.
     Linear,
+
     /// Follows control flow from each known function start in the range.
     Functions,
+
     /// Follows control flow from the start of the range, a seed outside every function.
     ///
     /// The code the seed reaches belongs to no function.
@@ -506,6 +509,7 @@ pub fn free_seeds(program: &Program) -> Vec<u64> {
 /// Results of a decode besides the updated program.
 pub(crate) struct Decoded {
     pub notes: Vec<String>,
+
     /// Address at which the gap crawl of a raw image ran out of budget.
     ///
     /// The rest of that gap is still to be read.

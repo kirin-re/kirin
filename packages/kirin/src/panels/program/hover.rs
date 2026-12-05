@@ -35,14 +35,17 @@ pub(crate) type Item = (u64, Kind, Option<Bounds<Pixels>>, Point<Pixels>);
 pub(crate) struct Hover {
     address: u64,
     kind: Kind,
+
     /// Bounds of the hovered link text. The pointer leaving these bounds hides the card.
     ///
     /// The value is `None` for buttons, which report the pointer leaving themselves.
     area: Option<Bounds<Pixels>>,
     anchor: Point<Pixels>,
     visible: bool,
+
     /// Bounds of the card as last painted.
     card: Rc<Cell<Option<Bounds<Pixels>>>>,
+
     /// If true, the pointer has entered the card, and leaving the card closes it.
     entered: bool,
     _delay: Task<()>,

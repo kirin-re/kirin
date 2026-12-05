@@ -15,8 +15,10 @@ use gpui_kit::component::input::{Escape, IndentInline, MoveDown, MoveUp, Outdent
 pub(super) enum Key {
     /// Field or member at this index.
     Item(usize),
+
     /// Undefined bytes starting at this offset.
     Gap(u64),
+
     /// Blank row that adds a field or member.
     New,
 }

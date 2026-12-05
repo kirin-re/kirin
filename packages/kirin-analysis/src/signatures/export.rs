@@ -20,11 +20,13 @@ const TIMEOUT: Duration = Duration::from_secs(900);
 pub struct Exported {
     /// Number of functions written to the file.
     pub written: usize,
+
     /// Names of functions left out of the file.
     ///
     /// A function is left out when it is too short to fingerprint or, for FLIRT, when it
     /// has too few fixed leading bytes.
     pub skipped: Vec<String>,
+
     /// Groups of FLIRT names left out because their functions have identical bytes.
     pub collisions: Vec<Vec<String>>,
 }

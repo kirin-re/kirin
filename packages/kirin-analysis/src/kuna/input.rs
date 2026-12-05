@@ -37,6 +37,7 @@ use std::{
 pub(crate) struct Input {
     pub path: PathBuf,
     pub args: Vec<OsString>,
+
     /// Layout of a decode container, from which a window gets a slice.
     slices: Option<std::sync::Arc<Slices>>,
 }
@@ -50,6 +51,7 @@ struct Slices {
     regions: Vec<RawRegion>,
     source: PathBuf,
     identity: String,
+
     /// File stem of the decode container, which also names its slices.
     stem: String,
 }
@@ -447,8 +449,10 @@ struct Header {
 /// Layout of a container, computed without reading the source.
 struct Plan {
     header: Header,
+
     /// Sorted by address.
     regions: Vec<RawRegion>,
+
     /// ARM mapping symbol (`$a` or `$t`) placed at the first code.
     mapping: Option<&'static [u8]>,
     length: u64,
@@ -459,6 +463,7 @@ const SEGMENT_ALIGN: u64 = 16;
 /// File offsets that `Plan::reserve` chose for each region, and the indexes the write needs.
 struct Reserved {
     offsets: Vec<u64>,
+
     /// Loaded section and zero-filled section for each region.
     sections: Vec<(Option<Section>, Option<Section>)>,
     mapping: Option<(StringId, SectionIndex, u64)>,

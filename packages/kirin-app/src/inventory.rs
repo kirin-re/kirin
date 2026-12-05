@@ -11,12 +11,15 @@ use serde::{Deserialize, Serialize};
 pub enum Category {
     /// Functions and the labels in executable memory.
     Code,
+
     /// Data items and the labels outside executable memory.
     Data,
     Annotations,
     Regions,
+
     /// User types. The `address` of a row holds its type ID, not an address.
     Types,
+
     /// Parent group of Imports, Exports, Code and Data, without rows of its own.
     Symbols,
     Imports,
@@ -27,10 +30,12 @@ pub enum Category {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Symbol {
     Function,
+
     /// Function named by a signature file, as recorded in `Program::library_functions`.
     Library,
     Data,
     String,
+
     /// Name on an address that starts neither a function nor a data item.
     Label,
 }
@@ -39,19 +44,25 @@ pub enum Symbol {
 #[derive(Clone, Debug)]
 pub struct Row {
     pub category: Category,
+
     /// Kind of symbol the row names, or `None` for rows that are not symbols.
     ///
     /// Annotations, types, regions and group titles have no symbol kind.
     pub symbol: Option<Symbol>,
     pub label: String,
+
     /// Longer description, shown as a tooltip and matched by the filter.
     pub detail: String,
+
     /// Text shown in place of the address, such as the library of an import.
     pub aside: Option<String>,
+
     /// If true, `address` starts a function, so going there selects the function.
     pub function: bool,
+
     /// Address of the entry, or `None` for a group title row.
     pub address: Option<u64>,
+
     /// Size in bytes of the entry at `address`.
     pub length: u64,
 }

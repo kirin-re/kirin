@@ -10,10 +10,13 @@ pub enum Flow {
     Jump(u64),
     Conditional(u64),
     Stop,
+
     /// A predicated return: it returns or continues to the next instruction.
     ConditionalReturn,
+
     /// A computed jump such as a switch dispatch; its successors are unknown.
     Indirect,
+
     /// A computed jump through a table whose targets are known.
     Table(std::sync::Arc<Table>),
 }

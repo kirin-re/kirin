@@ -18,8 +18,10 @@ pub enum Move {
     RowEnd,
     RegionStart,
     RegionEnd,
+
     /// Moves up by this many rows.
     PageUp(u64),
+
     /// Moves down by this many rows.
     PageDown(u64),
 }

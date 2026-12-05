@@ -38,12 +38,16 @@ pub const TESTED_VERSION: &str = "1.1011-kirin.15";
 #[derive(Debug)]
 pub enum Error {
     Io(std::io::Error),
+
     /// Engine output or decoded data was malformed.
     Protocol(String),
+
     /// The engine ran but reported a failure.
     Engine(String),
+
     /// The input, the request or the engine version is not supported.
     Unsupported(String),
+
     /// The engine reached its memory cap.
     Memory {
         /// Memory cap in bytes.

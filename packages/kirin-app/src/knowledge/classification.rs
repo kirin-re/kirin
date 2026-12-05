@@ -14,8 +14,10 @@ const END: &str = "analysis.range-end";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Classification {
     Code,
+
     /// Bytes that are neither code nor data, whatever analysis finds.
     Undefined,
+
     /// Items of this type tile the range, except that a string fills the whole range.
     Data(DataType),
 }

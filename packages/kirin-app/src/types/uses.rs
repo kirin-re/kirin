@@ -25,9 +25,11 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct Access {
     /// Byte offset from the pointer.
     pub offset: u64,
+
     /// Size of the accessed value in bytes.
     pub size: u64,
     pub ty: TypeExpr,
+
     /// If true, the loaded value is stored back into the pointer.
     ///
     /// That makes the field a link to the record itself, as in `n = n->next`.
@@ -204,8 +206,10 @@ pub fn structure(
 pub struct Fill {
     /// Updated structure, or `None` if nothing was added and the size did not grow.
     pub def: Option<TypeDef>,
+
     /// Number of fields added in undefined bytes.
     pub added: usize,
+
     /// User-facing descriptions of accesses that disagree with an existing field.
     pub conflicts: Vec<String>,
 }

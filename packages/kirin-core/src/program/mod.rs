@@ -50,14 +50,17 @@ impl Region {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct MemoryBlock {
     pub start: u64,
+
     /// Length of the block in memory, including the zero-filled tail beyond `bytes`.
     pub length: u64,
     pub file_offset: u64,
+
     /// Content identity (`sha256:<hex>`) of the file `file_offset` refers to.
     ///
     /// `None` means the primary binary.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+
     /// Usually a zero-copy window into the mapped source file.
     pub bytes: crate::bytes::Bytes,
 }
@@ -73,8 +76,10 @@ pub enum ReferenceKind {
     ConditionalBranch,
     Read,
     Write,
+
     /// Forms an address without dereferencing its contents.
     Address,
+
     /// Stores the address as a pointer value in defined data.
     Pointer,
 }
@@ -84,6 +89,7 @@ pub enum ReferenceKind {
 pub struct MemoryReference {
     pub address: u64,
     pub kind: ReferenceKind,
+
     /// Number of bytes accessed, or zero when unknown or when only an address is formed.
     #[serde(default)]
     pub size: u8,
@@ -97,8 +103,10 @@ pub struct Instruction {
     // Immutable text is shared by cloned snapshots and their listing rows.
     pub mnemonic: std::sync::Arc<str>,
     pub operands: std::sync::Arc<str>,
+
     /// Address the instruction refers to, such as a branch or call destination.
     pub target: Option<u64>,
+
     /// Kind of reference `target` is.
     #[serde(default)]
     pub reference_kind: ReferenceKind,
@@ -111,20 +119,24 @@ pub struct Instruction {
 pub struct Function {
     pub name: String,
     pub start: u64,
+
     /// Exclusive end of the function extent.
     pub end: u64,
     pub blocks: Vec<Block>,
+
     /// Instruction set chosen by analysis on a target that has several.
     ///
     /// An example is a Thumb function in an ARM raw image (`"arm"` or `"thumb"`).
     /// `None` follows the image.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub isa: Option<String>,
+
     /// If true, decoded flow never returns, so a call to the function does not fall through.
     ///
     /// Every path ends in a loop, a trap or a call that does not return.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub noreturn: bool,
+
     /// Origin of `name`.
     ///
     /// User renames live in project knowledge and override this name.
@@ -141,13 +153,16 @@ pub enum NameSource {
     /// The function has no name of its own.
     #[default]
     Generated,
+
     /// Name from the symbols of the program.
     ///
     /// Covers symbol tables, exports, loader labels, and names the engine reads from
     /// metadata such as the Go function table.
     Symbol,
+
     /// Name from the debug info of the program.
     Debug,
+
     /// Name from a signature file match, recorded in `Program::library_functions`.
     Library,
 }
@@ -172,6 +187,7 @@ pub struct Block {
 pub struct Edge {
     /// Start of the destination block.
     pub destination: u64,
+
     /// Kind of flow, such as `jump`, `true` or `false`.
     pub label: String,
 }
@@ -182,6 +198,7 @@ pub struct DefinedData {
     pub address: u64,
     pub bytes: Vec<u8>,
     pub label: String,
+
     /// Listing text of the value.
     pub display: String,
     #[serde(default)]
@@ -207,6 +224,7 @@ pub struct MemoryOverlay {
 pub struct ArchiveMember {
     /// Content identity of the containing archive.
     pub archive: String,
+
     /// Member as the engine selects it.
     ///
     /// This is the member name, or `name#K` for the K-th of several members with one name.
@@ -219,19 +237,24 @@ pub struct Program {
     /// Loader configuration of a headerless image, or `None` for a recognized format.
     #[serde(default)]
     pub raw_image: Option<crate::raw_image::RawImage>,
+
     /// Set for a member of a static library.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub member: Option<ArchiveMember>,
+
     /// Content identity of the program, such as `sha256:<hex>`.
     pub image: String,
     pub name: String,
     pub address_space: String,
     pub architecture: String,
+
     /// Pointer width and byte order used to interpret data.
     #[serde(default)]
     pub layout: DataLayout,
+
     /// Counter incremented each time analysis changes the snapshot.
     pub revision: u64,
+
     /// Primary ranges whose backing differs from the original loader mapping.
     ///
     /// Disassembly and decompilation are unavailable inside them.
@@ -244,28 +267,33 @@ pub struct Program {
     pub memory: Vec<MemoryBlock>,
     #[serde(default)]
     pub evidence: crate::data::DataEvidence,
+
     /// Imports and exports from the loader's metadata.
     #[serde(default)]
     pub linkage: crate::linkage::Linkage,
     pub functions: Functions,
     pub instructions: Instructions,
     pub data: Vec<DefinedData>,
+
     /// User types from project knowledge.
     ///
     /// Never cached with analysis, because the project database is their only source.
     #[serde(skip)]
     pub types: std::sync::Arc<crate::types::TypeTable>,
+
     /// Debug info of the program: types beneath user types, signatures and global types.
     ///
     /// `Knowledge::types` composes debug and user types. Cached and rebuilt with analysis.
     #[serde(default)]
     pub debug: std::sync::Arc<crate::types::DebugInfo>,
+
     /// User analysis seeds this analysis has grown from, as `Knowledge::seeds` lists them.
     ///
     /// Each seed is an address and an optional instruction set. This is derived state: an
     /// analysis whose seeds the project no longer has is rebuilt.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub seeds: std::collections::BTreeMap<u64, Option<String>>,
+
     /// Flow roots inside functions besides their starts.
     ///
     /// These are places where other code jumps into the unwind extent of a function, as a
@@ -274,26 +302,31 @@ pub struct Program {
     /// entry and also decodes from it. Loader-derived and rebuilt with analysis.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub inner_entries: std::collections::BTreeSet<u64>,
+
     /// Loader symbol names keyed by address.
     ///
     /// Includes plain labels, such as the untyped labels of an assembly file, besides the
     /// names that functions and data carry.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub labels: std::collections::BTreeMap<u64, String>,
+
     /// If true, this is a relocatable object that Kirin laid out and the engine relocated.
     ///
     /// Its code then holds absolute addresses, like the code of a raw image.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub relocatable: bool,
+
     /// Options automatic analysis ran with.
     ///
     /// `None` while the program is only loaded, with bytes, regions and loader symbols
     /// but no discovery yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub analysis: Option<crate::analysis::AnalysisOptions>,
+
     /// Functions named by a signature match rather than the loader, keyed by start.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub library_functions: std::collections::BTreeMap<u64, crate::analysis::LibraryMatch>,
+
     /// Function starts already matched against the signature files of the analysis.
     ///
     /// Background decoding matches again only once it finds other starts.
@@ -334,6 +367,7 @@ pub enum Row {
         start: u64,
         end: u64,
     },
+
     /// Heads a memory region (`start..end`); it holds no bytes.
     Region {
         start: u64,
@@ -342,11 +376,13 @@ pub enum Row {
         /// `rwx`, with `-` for a missing permission.
         permissions: String,
     },
+
     /// Heads a long unclassified run (`start..end`); it holds no bytes.
     Gap {
         start: u64,
         end: u64,
     },
+
     /// Filler shown as one row until expanded: whole 16-byte lines of one
     /// byte in an unclassified run, or decoded nop/int3/udf between functions.
     Padding {
@@ -354,6 +390,7 @@ pub enum Row {
         end: u64,
         fill: Fill,
     },
+
     /// One field of a composite item: `path` reads `header.flags` or
     /// `[2].next`, `depth` is its nesting, `value` its text from the bytes.
     Field {
@@ -375,6 +412,7 @@ pub enum Row {
 pub enum Fill {
     /// Unclassified lines of this byte.
     Byte(u8),
+
     /// Decoded filler instructions outside any function.
     Code { mnemonic: String, count: u64 },
 }
@@ -476,6 +514,7 @@ enum Span {
         start: u64,
         length: u64,
     },
+
     /// Filler: one `Row::Padding` until expanded, then ordinary
     /// unclassified lines, or the decoded instructions in `code`.
     Padding {
@@ -485,6 +524,7 @@ enum Span {
         expanded: bool,
         code: Option<std::sync::Arc<[Row]>>,
     },
+
     /// Elements are rendered per visible row instead of once per element.
     /// Collapsed, the whole array is one row (view state, like padding).
     Array {
@@ -496,6 +536,7 @@ enum Span {
         layout: DataLayout,
         bytes: std::sync::Arc<[u8]>,
     },
+
     /// An item of a user type: a heading row, then for each of `count`
     /// elements an element row (when there are several) and one row per
     /// field line. Field values are read from `bytes` per visible row.
@@ -2880,6 +2921,7 @@ pub struct Functions {
 struct FunctionIndex {
     /// (start, end, position in the list)
     extents: Vec<(u64, u64, usize)>,
+
     /// Complete binary tree; leaves start at `reach.len() / 2`.
     reach: Vec<u64>,
 }

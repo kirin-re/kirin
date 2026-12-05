@@ -28,6 +28,7 @@ use std::sync::Arc;
 pub struct Options {
     /// If true, users can create and remove regions and change addresses and backing.
     pub structure: bool,
+
     /// If true, overlay address spaces and unavailable backing are offered.
     ///
     /// A raw import lays out a single address space from its file and zero-filled memory, so
@@ -39,6 +40,7 @@ pub struct Options {
 pub enum RegionEvent {
     /// The user saved an edit that produces this layout.
     Commit(Layout),
+
     /// The user asked to add a file to back regions with.
     ///
     /// The host chooses and embeds the file, then calls `set_files` with it selected.
@@ -51,6 +53,7 @@ pub struct FileChoice {
     /// Content identity of the file, or `None` for the program's own file.
     pub id: Option<String>,
     pub name: String,
+
     /// Length of the file in bytes, if known.
     ///
     /// By default, a region backed by this file reads as many bytes as fit.
@@ -67,15 +70,18 @@ enum Page {
 struct Form {
     page: Page,
     index: Option<usize>,
+
     /// Input fields in order: name, space, start, length, file offset and bytes read.
     ///
     /// The split page has a single field for the split address.
     fields: Vec<Entity<InputState>>,
     permissions: [bool; 3],
     backing: usize,
+
     /// Picker for the editor file that backs the region.
     file: Entity<SelectState<SearchableVec<String>>>,
     _file: Subscription,
+
     /// Byte count that the editor last filled into the bytes-read field.
     ///
     /// While the field still holds this value, a change to the length, offset, file or backing
@@ -99,8 +105,10 @@ pub struct RegionEditor {
     reveal_selection: bool,
     selected: Option<usize>,
     form: Option<Form>,
+
     /// Selection to restore once the host publishes a committed layout.
     pending: Option<(String, u64)>,
+
     /// Files that regions can read. The program's own file comes first, and the list is
     /// never empty.
     files: Vec<FileChoice>,

@@ -26,6 +26,7 @@ struct Mapping {
     file_size: u64,
     permissions: Permissions,
     segment: bool,
+
     /// If true, the section permissions narrow the permissions of its segment.
     ///
     /// This holds for Mach-O, where `__cstring` is not executable inside an executable

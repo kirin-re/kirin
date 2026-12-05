@@ -17,8 +17,10 @@ struct Queue {
     initialized: bool,
     excluded: BTreeSet<u64>,
     ranges: Vec<ClassifiedRange>,
+
     /// If true, analysis is paused because it reached its memory allowance.
     budget_pause: bool,
+
     /// Memory use when the user last resumed past the allowance.
     ///
     /// Analysis continues from this point for one more step before it pauses again.
@@ -30,16 +32,21 @@ struct Queue {
     total: usize,
     failed: BTreeSet<u64>,
     in_flight: BTreeSet<u64>,
+
     /// Code pointers already passed to function discovery, so each is tried only once.
     seeded: BTreeSet<u64>,
+
     /// Starts of raw-image gaps that a job already crawled, so each gap is read only once.
     ///
     /// A crawl that stops partway leaves a gap with a new start.
     crawled: BTreeSet<u64>,
+
     /// Decoded functions queued again so that a crawl continues past their end.
     recrawl: BTreeSet<u64>,
+
     /// If true, the project has seeds that the baseline has not grown from yet.
     unseeded: bool,
+
     /// If true, user-created functions are waiting for signature matching.
     unmatched: bool,
     paused: bool,
@@ -93,10 +100,12 @@ pub struct BackgroundAnalysis {
     queue: Arc<Mutex<Queue>>,
     session: Arc<Mutex<Option<kirin_analysis::DecodeSession>>>,
     cancel: kirin_analysis::Cancellation,
+
     /// Start time and duration of the last data inference run.
     ///
     /// Inference rescans every instruction reference, so its frequency is bounded by its cost.
     inferred: Arc<Mutex<Option<(Instant, Duration)>>>,
+
     /// Time the last batch spent outside decoding.
     ///
     /// This covers cloning the program, the whole-program passes, and building the snapshot.
@@ -109,12 +118,15 @@ pub struct BackgroundAnalysis {
 pub struct Progress {
     /// Number of queued addresses that were attempted and are no longer in flight.
     pub completed: usize,
+
     /// Number of addresses queued since the session started.
     pub total: usize,
     pub failed: usize,
     pub paused: bool,
+
     /// If true, the pause came from reaching the memory allowance.
     pub budget_paused: bool,
+
     /// If true, the caller stopped analysis after an error.
     ///
     /// Retrying a function or adding seeds or created functions clears it.
@@ -124,12 +136,16 @@ pub struct Progress {
 /// Result of a single decoding batch, ready for the caller to publish.
 pub struct Batch {
     pub view: ProgramView,
+
     /// Diagnostics to show the user.
     pub notes: Vec<String>,
+
     /// Addresses this batch finished, which `BackgroundAnalysis::reject` requeues.
     pub attempted: Vec<u64>,
+
     /// If true, the batch changed the program relative to the baseline.
     pub changed: bool,
+
     /// Seconds spent building `view`.
     pub snapshot_seconds: f64,
 }
@@ -153,6 +169,7 @@ impl BackgroundAnalysis {
     /// Sets the job to run next, usually the function the user is viewing.
     ///
     /// After eight consecutive priority jobs, the next job comes from queue order instead,
+
     /// so the rest of the queue keeps moving.
     pub fn prioritize(&self, address: Option<u64>) {
         self.queue.lock().unwrap().priority = address;
@@ -408,6 +425,7 @@ impl BackgroundAnalysis {
     /// # Errors
     ///
     /// Returns an error if the decode session cannot start or no longer matches `baseline`,
+
     /// if analysis is cancelled, if an engine runs out of memory (which also pauses
     /// analysis), or if signature matching fails.
     pub fn run_batch(
@@ -899,8 +917,10 @@ pub enum Allowance {
     /// everything else.
     #[default]
     Automatic,
+
     /// Allows Kirin up to this many bytes, with the same reserve as `Automatic`.
     Limit(u64),
+
     /// Never pauses for memory.
     Unlimited,
 }

@@ -6,8 +6,10 @@ use kirin_core::program::Program;
 pub struct ByteRow {
     /// Space-separated hex bytes, with `??` for unknown contents.
     pub hex: String,
+
     /// Printable ASCII, with `.` for nonprinting bytes and `?` for unknown contents.
     pub ascii: String,
+
     /// Number of bytes with unknown contents.
     pub unavailable: usize,
 }

@@ -1259,8 +1259,10 @@ fn paint_edges(
 enum Mark {
     /// Filled rectangle with the corner rounding of blocks.
     Fill(Bounds<Pixels>, Hsla),
+
     /// Filled rectangle with square ends, used as a rule.
     Line(Bounds<Pixels>, Hsla),
+
     /// Outline of a block.
     Border(Bounds<Pixels>, Hsla),
 }
@@ -1272,6 +1274,7 @@ struct Palette {
     selected_address: Hsla,
     label: Hsla,
     comment: Hsla,
+
     /// Colors indexed by `Kind as usize`.
     kinds: [Option<Hsla>; KINDS.len()],
 }

@@ -186,8 +186,10 @@ pub fn name_functions(program: &mut Program) {
 pub struct Available {
     /// If true, the file has DWARF sections of its own.
     pub dwarf: bool,
+
     /// Separate debug file, set when the file is an ELF without DWARF that names one.
     pub dwarf_file: Option<DebugFile>,
+
     /// PDB file, set when the file is a PE that names the PDB it was linked with.
     pub pdb: Option<DebugFile>,
 }
@@ -199,6 +201,7 @@ pub struct Available {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DebugFile {
     Found(std::path::PathBuf),
+
     /// Debug file not found in the searched locations.
     ///
     /// `name` is the file name recorded in the program.

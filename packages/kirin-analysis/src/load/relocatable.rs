@@ -39,8 +39,10 @@ pub(crate) struct Placed {
 #[derive(Clone, Debug)]
 pub(crate) struct Layout {
     pub sections: Vec<Placed>,
+
     /// End address of the last section.
     pub end: u64,
+
     /// If true, the engine places externals without listing them, so Kirin assigns their
     /// addresses itself.
     ///

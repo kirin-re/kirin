@@ -96,6 +96,7 @@ pub fn open(
 struct Rows {
     /// Program that the rows describe, used by row context menus.
     context: Option<ProgramContext>,
+
     /// If true, the table uses narrow columns for docked panels.
     compact: bool,
     architecture: String,
@@ -342,6 +343,7 @@ pub struct ReferenceTable {
     targets_only: bool,
     revision: u64,
     compact: bool,
+
     /// If true, selecting a row navigates to it.
     ///
     /// Otherwise rows navigate on double-click or Enter, so a view that follows the selection

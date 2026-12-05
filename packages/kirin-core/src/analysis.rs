@@ -65,6 +65,7 @@ pub enum Lanes {
     /// Uses as many discovery lanes as the engine selects.
     #[default]
     Automatic,
+
     /// Uses an explicit lane count (`1` runs serially).
     Fixed(usize),
 }
@@ -75,6 +76,7 @@ pub enum Lanes {
 pub enum SignatureKind {
     /// IDA FLIRT signatures (`.sig`).
     Flirt,
+
     /// Kuna function-ID databases (`.fid`).
     Fid,
 }
@@ -104,9 +106,11 @@ pub struct LibraryMatch {
     /// Matched symbol name, also used if the user creates a function at this address later.
     pub name: String,
     pub by: SignatureKind,
+
     /// Signature file or database that matched, if the engine reported it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<PathBuf>,
+
     /// Library named in the header of a matching FLIRT file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub library: Option<String>,

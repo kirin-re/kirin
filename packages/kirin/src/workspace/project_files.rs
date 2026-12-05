@@ -25,8 +25,10 @@ use std::{cell::Cell, path::PathBuf, rc::Rc};
 /// The workspace of the window decides what happens to the project.
 pub struct ViewsClosed {
     pub image: String,
+
     /// Id of the main window that held the view.
     pub window: u64,
+
     /// Held until the user decides, so Cancel can put the view back.
     pub panel: Entity<ProgramPanel>,
 }

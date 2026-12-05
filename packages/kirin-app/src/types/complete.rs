@@ -15,12 +15,15 @@ use std::ops::Range;
 pub struct Candidate {
     /// Text that replaces the word being typed.
     pub name: String,
+
     /// Kind label: `struct`, `union`, `enum`, `typedef`, `opaque`, `function` or `built-in`.
     pub kind: &'static str,
+
     /// Size such as `0x18 bytes` for project types, or size and note for built-ins.
     ///
     /// Empty when the size of a project type cannot be computed.
     pub detail: String,
+
     /// If true, the candidate is a project type rather than a built-in name.
     pub user: bool,
 }
@@ -31,6 +34,7 @@ pub struct Completion {
     /// Byte range of the word in the text, which a chosen candidate replaces.
     pub range: Range<usize>,
     pub word: String,
+
     /// Candidates ordered best match first.
     pub items: Vec<Candidate>,
 }
@@ -89,6 +93,7 @@ pub enum Vocabulary {
     /// C type or declaration, such as `struct Node *` or `long walk(u32 n)`.
     #[default]
     C,
+
     /// Data definition: a built-in or project type, optionally followed by `[N]`.
     Data,
 }

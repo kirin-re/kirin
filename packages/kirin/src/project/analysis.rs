@@ -42,10 +42,12 @@ use std::{
 pub struct Target {
     pub image: String,
     pub name: String,
+
     /// Path that the engine reads the program from.
     ///
     /// For an archive member, this is the archive.
     pub source: PathBuf,
+
     /// Program as it was when analysis was requested.
     ///
     /// If a later baseline is published before the analysis starts, that baseline is analyzed
@@ -67,6 +69,7 @@ pub enum Run {
 #[derive(Clone)]
 pub struct Choice {
     pub options: AnalysisOptions,
+
     /// If true, `options.signatures` does not include the signature folder files yet.
     pub scan_folder: bool,
 }
@@ -639,25 +642,32 @@ enum Separate {
 struct Form {
     /// Options being edited, where `signatures` holds only the program's own signature files.
     options: AnalysisOptions,
+
     /// Current options of an already analyzed program.
     ///
     /// When set, Apply changes how functions are named from this point on without analyzing
     /// again.
     current: Option<AnalysisOptions>,
+
     /// Files in the signature folder, or `None` until the folder has been read.
     folder_files: Option<Vec<PathBuf>>,
+
     /// Picker that chooses between automatic and custom discovery lanes.
     mode: Entity<SelectState<SearchableVec<String>>>,
+
     /// Lane count used in custom mode.
     count: Entity<InputState>,
+
     /// Entry point of a raw image in hexadecimal, or empty if not set.
     ///
     /// `None` for programs that are not raw images.
     entry: Option<Entity<InputState>>,
     targets: Vec<Target>,
     error: Option<String>,
+
     /// Debug information that the programs offer, or `None` until it has been read.
     debug: Option<Available>,
+
     /// If true, a separate debug file was chosen in this dialog.
     ///
     /// Only analyzing reads that file, so Apply is unavailable.

@@ -155,29 +155,37 @@ const STEPS: [&str; 2] = ["Processor", "Memory map"];
 struct ImportWizard {
     path: PathBuf,
     length: u64,
+
     /// If true, the wizard opened because the file has no header, not by the user's choice.
     detected: bool,
+
     /// Holds focus on steps without a text field, so Enter reaches the dialog.
     focus: FocusHandle,
     search: Entity<InputState>,
     _search: Subscription,
+
     /// Catalog indices matching the search.
     matches: Vec<usize>,
     target: usize,
+
     /// Instruction set choice on targets with several: 0 is automatic, then each named set.
     mode: usize,
     list: UniformListScrollHandle,
     reveal: bool,
     workspace: WeakEntity<Workspace>,
     step: usize,
+
     /// Memory map draft, created when the memory map step is first reached.
     regions: Option<(Entity<RegionEditor>, Subscription)>,
+
     /// Load address guess for a processor, by catalog index.
     ///
     /// The guess is `None` when no address stands out.
     guess: Option<(usize, Option<LoadAddressGuess>)>,
+
     /// Guess in progress and the catalog index of its processor.
     guessing: Option<(usize, Task<()>)>,
+
     /// Other files that regions read, with their lengths.
     ///
     /// They are registered by identity and embedded in the project that the import creates.

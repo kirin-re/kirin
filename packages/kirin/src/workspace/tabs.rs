@@ -16,14 +16,19 @@ use std::collections::HashMap;
 struct Tabs {
     /// Group holding each panel, as last rendered.
     groups: HashMap<PanelId, TabGroupContext>,
+
     /// Active panel of each group, as last rendered.
     active: HashMap<NodeId, PanelId>,
+
     /// Panels alone in their group, whose header shows a title instead of tabs.
     alone: std::collections::HashSet<PanelId>,
+
     /// Panels whose tab may be closed, as last rendered.
     closable: std::collections::HashSet<PanelId>,
+
     /// Panels by when they were last active, most recent first.
     recent: Vec<PanelId>,
+
     /// Tab search built for the active panel of a group, until its title suffix takes it.
     ///
     /// See `stash_search`.

@@ -101,6 +101,7 @@ pub(super) struct Cache {
 #[derive(PartialEq)]
 struct StyleKey {
     styles: [HighlightStyle; 4],
+
     /// Draft range, original length of the drafted text, and whether the draft is a comment.
     edit: Option<(Range<usize>, usize, bool)>,
 }

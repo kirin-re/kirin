@@ -75,9 +75,11 @@ pub fn open(window: &mut Window, cx: &mut App) {
 
 struct Editor {
     search: Entity<InputState>,
+
     /// ID of the command whose next key is being recorded.
     recording: Option<String>,
     _intercept: Option<Subscription>,
+
     /// Note shown under the row of a command after a change, as `(command, text)`.
     notice: Option<(String, String)>,
     _search: Subscription,

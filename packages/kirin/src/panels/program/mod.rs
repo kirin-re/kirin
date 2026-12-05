@@ -143,19 +143,23 @@ pub fn init(cx: &mut App) {
 /// Main listing or graph panel for a program view.
 pub struct ProgramPanel {
     id: u64,
+
     /// Identifier (`workspaces::id`) of the main window showing the view.
     ///
     /// The value is `None` until the dock places the view. The view registers its context in
     /// that window.
     window: Option<u64>,
+
     /// Saved signatures formatted for function headings, cached by project revision.
     saved_signatures: signatures::Cache,
     expansion: expansion::State,
     classification_projection_running: bool,
     selection_anchor: Option<(u64, u64)>,
     row_drag: Option<Point<Pixels>>,
+
     /// Position where a left-button drag over graph rows began.
     graph_row_drag: Option<Point<Pixels>>,
+
     /// Touchpad pinch in progress, shared by the linear and graph presentations.
     pinch: crate::widgets::pinch::Pinch,
     row_drag_task: Option<Task<()>>,
@@ -176,6 +180,7 @@ pub struct ProgramPanel {
     listing_selection: listing_selection::ListingSelection,
     linear_reveal_pending: bool,
     linear_left_pending: std::cell::Cell<bool>,
+
     /// Device pixels per logical pixel in the window, as of the last render.
     ///
     /// Rows are laid out on whole device pixels, so the row height depends on this value.
@@ -183,6 +188,7 @@ pub struct ProgramPanel {
     linear_width_hint: kirin_app::program_view::linear::WidthHint,
     linear_width_cache: linear_layout::WidthCache,
     pub(crate) focus: FocusHandle,
+
     /// Subscription that makes the view the active program of its window when it takes focus.
     ///
     /// Keys pressed in the view then act on it.

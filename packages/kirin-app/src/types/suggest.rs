@@ -16,12 +16,16 @@ use kirin_core::{
 pub struct Suggestion {
     /// Engine name of the record in this result, such as `struct_0`.
     pub engine_name: String,
+
     /// Record as a project type under a proposed name, or the existing type it matches.
     pub def: TypeDef,
+
     /// Size of `def` in bytes, or 0 if it cannot be computed.
     pub size: u64,
+
     /// Printed names of the locals in the result that use the record.
     pub users: Vec<String>,
+
     /// Project type that already holds every field the engine found.
     ///
     /// When set, adopting the suggestion applies this type instead of creating one.

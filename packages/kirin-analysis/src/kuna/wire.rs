@@ -16,6 +16,7 @@ pub struct Function {
     pub name: String,
     pub address: u64,
     pub size: u64,
+
     /// Section and offset in a relocatable object, or `None` for an external.
     #[serde(default)]
     pub object_location: Option<crate::load::relocatable::ObjectLocation>,
@@ -38,6 +39,7 @@ pub struct Disassembly {
     pub instructions: Vec<Instruction>,
     pub truncated: bool,
     pub notes: Vec<String>,
+
     /// Units that did not lift and that the walk continued past.
     ///
     /// Only filled with `--past-undecodable`.
@@ -184,6 +186,7 @@ impl Instruction {
     /// Returns the memory references of the instruction.
     ///
     /// Explicit RAM varnodes are memory accesses. Constants are not assumed to be pointers,
+
     /// except the address an x86 `LEA` forms. Control-flow targets are not references.
     pub fn memory_references(
         &self,

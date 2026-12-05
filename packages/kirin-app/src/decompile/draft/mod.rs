@@ -12,10 +12,13 @@ use std::ops::Range;
 pub enum FieldKind {
     /// Local variable name.
     Name,
+
     /// Symbol label, which need not be a C identifier.
     Label,
+
     /// Comment text, which may span several lines.
     Comment,
+
     /// Prototype or local declaration, editing types and names together.
     Declaration,
 }

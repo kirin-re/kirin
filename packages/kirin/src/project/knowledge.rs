@@ -24,29 +24,39 @@ use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 pub struct State {
     /// ID of the main window that shows the project (see `workspaces::id`).
     pub window: u64,
+
     /// Images of the programs in the project, in the order they were added.
     pub images: Vec<String>,
+
     /// Path that the source of each program is read from, keyed by image.
     pub sources: BTreeMap<String, PathBuf>,
+
     /// Static-library member name of each program that is a member, keyed by image.
     pub members: BTreeMap<String, String>,
+
     /// Display name of each program, keyed by image.
     pub names: BTreeMap<String, String>,
+
     /// Analysis options of each analyzed program, keyed by image.
     ///
     /// A program without an entry is only loaded.
     pub analyses: BTreeMap<String, kirin_core::analysis::AnalysisOptions>,
+
     /// Images of programs labeled by hand, which do not ask to be analyzed.
     pub manual: std::collections::BTreeSet<String>,
     pub document: Option<Arc<Knowledge>>,
     pub busy: bool,
     pub error: Option<String>,
+
     /// Project file path, or `None` until an untitled project is saved.
     pub file: Option<PathBuf>,
+
     /// Knowledge revision that was last saved or opened.
     pub saved: u64,
+
     /// Project name used in prompts and suggested file names.
     pub name: String,
+
     /// Binary that the project was imported from, used by the Save As dialog.
     pub source: Option<PathBuf>,
 }

@@ -19,8 +19,10 @@ pub enum Backing {
         /// Number of bytes read from the file. The rest of the block reads as zero.
         initialized: u64,
     },
+
     /// Bytes that read as zero.
     Zero,
+
     /// Mapped addresses without known contents.
     Unavailable,
 }
@@ -29,6 +31,7 @@ pub enum Backing {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Block {
     pub name: String,
+
     /// Name of the address space holding the block.
     pub space: String,
     pub start: u64,

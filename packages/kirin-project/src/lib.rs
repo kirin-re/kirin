@@ -63,6 +63,7 @@ pub struct ImageIdentity {
     pub processor: String,
     pub processor_version: String,
     pub abi: String,
+
     /// Source file that this image's loader interpretation reads from.
     #[serde(default)]
     pub primary_source: Option<String>,
@@ -73,6 +74,7 @@ pub struct ImageIdentity {
 pub struct SourceFile {
     pub id: String,
     pub name: String,
+
     /// Original path when added (used only as a hint for relinking).
     pub original_path: String,
     pub size: u64,

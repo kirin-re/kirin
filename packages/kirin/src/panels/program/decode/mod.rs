@@ -17,6 +17,7 @@ pub struct State {
     inputs: inputs::Cache,
     running: bool,
     source: Option<PathBuf>,
+
     /// If true, the baseline grew from a seed the project does not have, and a fresh
     /// analysis is replacing it.
     ///

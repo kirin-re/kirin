@@ -13,15 +13,20 @@ use kirin_core::{
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
     pub address: u64,
+
     /// Length in bytes, including the terminator.
     pub length: u64,
     pub encoding: Encoding,
+
     /// Escaped text without its quotes, truncated in the same way as the listing.
     pub text: String,
+
     /// User-assigned name, or the analysis label if the user has not named the string.
     pub label: String,
+
     /// Name of the memory region that holds the string, or empty if no region does.
     pub region: String,
+
     /// Number of incoming references to the string.
     pub references: usize,
 }

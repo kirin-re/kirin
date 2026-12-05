@@ -57,6 +57,7 @@ pub fn check(cx: &mut App) {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum State {
     Waiting,
+
     /// Discard was clicked once, and a second click deletes the working copy.
     Confirming,
     Recovered,
@@ -70,6 +71,7 @@ struct Row {
 
 struct Startup {
     crash: Option<CrashReport>,
+
     /// Number of further crash reports since the last start, beyond `crash`.
     more: usize,
     rows: Vec<Row>,

@@ -45,17 +45,21 @@ const PLACEMENTS: [DockPlacement; 4] = [
 thread_local! {
     /// Position of a left press on a detached tab bar, until it moves the window or is released.
     static PRESS: Cell<Option<Point<Pixels>>> = const { Cell::new(None) };
+    
     /// Position of the last press on a panel handle, read by the title area it bubbles to.
     ///
     /// A main window has no title area, so its handle presses are never consumed. The title
     /// area therefore compares positions instead of trusting a stale value.
     static ON_HANDLE: Cell<Option<Point<Pixels>>> = const { Cell::new(None) };
+    
     /// If true, a panel is being moved between docks rather than closed.
     ///
     /// Panels check this on removal, because a closing program view would close its source.
     static MOVING: Cell<bool> = const { Cell::new(false) };
+    
     /// Panel carried by the current tab drag and the last pointer position in its window.
     static DRAGGING: Cell<Option<(PanelId, Point<Pixels>)>> = const { Cell::new(None) };
+
     /// Last painted bounds of each tab group, keyed by own window id and node.
     ///
     /// A panel dropped from another window lands in the group under the pointer.
@@ -545,11 +549,14 @@ pub struct Host {
     pub(crate) dock: Entity<DockArea>,
     _skin: Rc<DockSkin>,
     focus: FocusHandle,
+
     /// Window size in pixels as last rendered, saved with the session.
     size: (f32, f32),
     title: String,
+
     /// If true, the window has begun closing and must not start closing again.
     closing: bool,
+
     /// Observation of the command palette shown in this window, so it redraws on changes.
     palette: Option<(EntityId, Subscription)>,
 }

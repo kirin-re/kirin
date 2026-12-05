@@ -26,16 +26,22 @@ const LAYER_GAP: f64 = 64.;
 pub struct Node {
     /// Start address of the block.
     pub start: u64,
+
     /// Exclusive end address of the block.
     pub end: u64,
+
     /// Top-left corner in layout coordinates.
     pub origin: [f32; 2],
+
     /// Width and height in layout coordinates.
     pub size: [f32; 2],
+
     /// The heading: the block's name and address.
     pub title: String,
+
     /// Instruction rows in address order.
     pub lines: Vec<InstructionLine>,
+
     /// Comment shown below the entry block's heading.
     pub function_comment: Option<String>,
 }
@@ -45,12 +51,16 @@ pub struct Node {
 pub struct InstructionLine {
     /// Index of the instruction in the block.
     pub index: usize,
+
     /// Vertical offset of the instruction, after its optional label.
     pub offset: f32,
+
     /// Label shown above the instruction.
     pub label: Option<String>,
+
     /// Rendered assembly and its semantic spans.
     pub assembly: crate::program_view::assembly::Line,
+
     /// Byte ranges of `assembly` that name an address, and that address.
     pub links: Vec<(std::ops::Range<usize>, u64)>,
 }
@@ -59,8 +69,10 @@ pub struct InstructionLine {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hit {
     Header,
+
     /// The function comment below the entry block's heading.
     Comment,
+
     /// An instruction row, or the label above it: an index into `lines`.
     Line(usize),
 }
@@ -121,10 +133,13 @@ impl Node {
 pub struct Edge {
     /// Start address of the source block.
     pub source: u64,
+
     /// Start address of the destination block.
     pub destination: u64,
+
     /// Text shown beside the edge.
     pub label: String,
+
     /// Points of the routed line in layout coordinates.
     pub points: Vec<[f32; 2]>,
 }
@@ -134,12 +149,16 @@ pub struct Edge {
 pub struct Graph {
     /// Blocks in layout order.
     pub nodes: Vec<Node>,
+
     /// Edges in layout order.
     pub edges: Vec<Edge>,
+
     /// Width and height of the whole drawing.
     pub size: [f32; 2],
+
     /// Block rectangles scaled for the fixed-size overview.
     pub overview: Vec<overview::Rect>,
+
     /// Number of hexadecimal digits used for addresses.
     pub address_digits: usize,
     addresses: addresses::Addresses,

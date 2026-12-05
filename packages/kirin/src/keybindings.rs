@@ -9,6 +9,7 @@ use std::rc::Rc;
 
 struct State {
     bindings: Keybindings,
+
     /// Explains why the shortcuts file could not be read or written.
     ///
     /// Cleared when the next save succeeds.

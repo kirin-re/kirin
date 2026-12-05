@@ -31,6 +31,7 @@ enum Target {
     Signature {
         function: u64,
     },
+
     /// Single call of `function` at `address`.
     Call {
         function: u64,
@@ -46,6 +47,7 @@ struct Form {
     busy: bool,
     error: Option<String>,
     saved: bool,
+
     /// Completion list over the project types, which the text is checked and completed
     /// against.
     types: Entity<ListState<crate::widgets::type_completion::TypeList>>,

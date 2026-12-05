@@ -16,8 +16,10 @@ struct CacheKey {
 #[derive(Default)]
 pub(super) struct State {
     key: Option<CacheKey>,
+
     /// Followable links in the shown output, sorted by start offset.
     links: Vec<Reference>,
+
     /// Tokens that a Ctrl+click cannot follow, each with the reason.
     unfollowable: Vec<lookup::Token>,
     pub hovered: Option<Reference>,

@@ -18,6 +18,7 @@ pub(super) struct InlineRename {
     pub input: Entity<InputState>,
     pub busy: bool,
     original: String,
+
     /// If true, the field has received focus, so a blur saves the name.
     ///
     /// A closing menu can move focus before the field is shown, and that blur must not save.

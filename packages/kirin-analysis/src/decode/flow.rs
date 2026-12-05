@@ -11,10 +11,13 @@ pub enum Flow {
     Jump(u64),
     Conditional(u64),
     Stop,
+
     /// Predicated return that either returns or continues to the next instruction.
     ConditionalReturn,
+
     /// Computed jump with unknown successors, such as an unresolved switch dispatch.
     Indirect,
+
     /// Computed jump through a table whose targets are known.
     Table(std::sync::Arc<Table>),
 }
@@ -24,6 +27,7 @@ pub enum Flow {
 pub struct Table {
     /// Every target of the dispatch.
     pub targets: Vec<u64>,
+
     /// Byte ranges occupied by the dispatch tables.
     pub bytes: Vec<std::ops::Range<u64>>,
 }

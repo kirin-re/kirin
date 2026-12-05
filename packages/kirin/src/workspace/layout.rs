@@ -201,6 +201,7 @@ impl Global for ReusedPanels {}
 enum PanelKey {
     /// Panel name and the `id` field of its saved payload.
     Identified(String, u64),
+
     /// Whole serialized state of a panel whose payload has no `id`.
     ///
     /// Unavailable plugins own their payload schema, so Kirin must not inject an id into it.

@@ -37,6 +37,7 @@ impl std::fmt::Display for ParseError {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Parsed {
     pub types: Vec<(TypeId, TypeDef)>,
+
     /// User-facing notes about skipped directives, variables and undefined tags.
     pub warnings: Vec<String>,
 }

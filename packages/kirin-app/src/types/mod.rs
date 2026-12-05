@@ -23,8 +23,10 @@ use kirin_core::{
 pub struct FieldTarget {
     /// Structure or union that declares the field.
     pub owner: TypeId,
+
     /// Position of the field among the members of `owner`.
     pub index: usize,
+
     /// Listing path of the field, such as `header.flags`.
     pub path: String,
 }

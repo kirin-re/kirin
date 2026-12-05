@@ -65,6 +65,7 @@ struct Report {
 pub struct Identified {
     /// Matches keyed by function start.
     pub names: BTreeMap<u64, LibraryMatch>,
+
     /// Messages about signature files that were missing or not used.
     pub notes: Vec<String>,
 }

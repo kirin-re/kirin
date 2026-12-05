@@ -13,6 +13,7 @@ use kirin_app::navigation::Binding;
 
 pub(super) struct Palette {
     state: Entity<CommandState>,
+
     /// Window that shows the palette: the main window or one of its detached windows.
     window: AnyWindowHandle,
     find: bool,
@@ -33,8 +34,10 @@ struct SearchKey {
 #[derive(Clone)]
 enum Destination {
     Command(String),
+
     /// Search result, valid only for the query that produced it.
     Address(kirin_core::Location),
+
     /// Go to expression resolved while typing, without a search.
     Jump(kirin_core::Location),
 }

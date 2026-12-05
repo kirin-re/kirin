@@ -23,8 +23,10 @@ pub fn working_directory() -> Result<PathBuf, String> {
 pub struct Owner {
     /// The project file; `None` while untitled.
     pub file: Option<PathBuf>,
+
     /// The project's name, for the recovery prompt.
     pub name: String,
+
     /// The revision the project file holds (or the copy started at).
     pub saved: u64,
 }
@@ -110,12 +112,16 @@ fn unique_working_path(directory: &Path) -> Result<PathBuf, String> {
 pub struct Orphan {
     /// Path of the working copy.
     pub working: PathBuf,
+
     /// The project file; `None` for an untitled project.
     pub file: Option<PathBuf>,
+
     /// Project name for the recovery prompt.
     pub name: String,
+
     /// The revision the project file holds.
     pub saved: u64,
+
     /// When the copy last changed.
     pub changed: std::time::SystemTime,
 }

@@ -13,8 +13,10 @@ use kirin_core::program::{Listing, ListingKind, Program};
 pub struct WidthHint {
     /// Estimated width of the widest row text, in character cells.
     pub text_columns: usize,
+
     /// If true, the listing has unclassified or unmapped rows that show raw bytes.
     pub raw_rows: bool,
+
     /// If true, some region ends above 4 GiB, so addresses need 16 hex digits.
     pub wide_addresses: bool,
 }

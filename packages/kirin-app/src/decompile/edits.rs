@@ -19,6 +19,7 @@ use std::path::Path;
 pub struct DeclarationEdit<'a> {
     /// Unannotated result that the variables of the declaration come from.
     pub baseline: &'a DecompilerOutput,
+
     /// Result that the region and its text were taken from.
     pub display: &'a DecompilerOutput,
     pub region: &'a declarations::Region,
@@ -28,10 +29,13 @@ pub struct DeclarationEdit<'a> {
 /// Rename of a local variable in the decompiler.
 pub struct LocalRename<'a> {
     pub baseline: &'a DecompilerOutput,
+
     /// Variable of `baseline` being renamed.
     pub variable: &'a kirin_core::decompiler::Variable,
+
     /// Name of the local as printed in `baseline`.
     pub selector: &'a str,
+
     /// New name, or an empty string to remove the saved name.
     pub name: &'a str,
 }
@@ -41,6 +45,7 @@ pub struct LocalSplit<'a> {
     /// Baseline shown in the panel, whose function is split.
     pub baseline: &'a DecompilerOutput,
     pub split: kirin_core::decompiler::Split,
+
     /// Address of the instruction of the split token, which the new variable holds.
     pub at: u64,
 }
@@ -50,6 +55,7 @@ pub struct ConstantDisplayEdit<'a> {
     /// Baseline shown in the panel, whose function is edited.
     pub baseline: &'a DecompilerOutput,
     pub constant: kirin_core::decompiler::Constant,
+
     /// Requested format, or `None` to let the decompiler choose.
     pub display: Option<kirin_core::decompiler::DisplayAs>,
 }
@@ -58,8 +64,10 @@ pub struct ConstantDisplayEdit<'a> {
 pub struct UnionFieldEdit<'a> {
     /// Baseline shown in the panel, whose function is edited.
     pub baseline: &'a DecompilerOutput,
+
     /// Place where the code reads the union.
     pub edge: &'a kirin_core::decompiler::UnionEdge,
+
     /// Index of the field to force, or `None` to let the decompiler choose.
     pub field: Option<usize>,
 }
@@ -67,10 +75,13 @@ pub struct UnionFieldEdit<'a> {
 /// Comment on a local variable declaration.
 pub struct LocalCommentEdit<'a> {
     pub baseline: &'a DecompilerOutput,
+
     /// Variable of `baseline` being commented.
     pub variable: &'a kirin_core::decompiler::Variable,
+
     /// Name of the local as printed in `baseline`.
     pub selector: &'a str,
+
     /// New comment, or blank text to remove the comment.
     pub text: &'a str,
 }
@@ -78,6 +89,7 @@ pub struct LocalCommentEdit<'a> {
 /// Rename of a symbol referenced in decompiled code.
 pub struct SymbolRename<'a> {
     pub baseline: &'a DecompilerOutput,
+
     /// Address of the renamed symbol.
     pub address: u64,
     pub name: &'a str,
@@ -86,10 +98,13 @@ pub struct SymbolRename<'a> {
 /// Rename of a structure member where the decompiled code reads it.
 pub struct MemberRename<'a> {
     pub baseline: &'a DecompilerOutput,
+
     /// Result as shown, kept if the engine fails after the save.
     pub display: &'a DecompilerOutput,
+
     /// Structure or union that declares the member.
     pub owner: kirin_core::types::TypeId,
+
     /// Position of the member among the fields of `owner`.
     pub index: usize,
     pub name: &'a str,
@@ -99,6 +114,7 @@ pub struct MemberRename<'a> {
 pub struct CommentEdit<'a> {
     pub baseline: &'a DecompilerOutput,
     pub address: u64,
+
     /// New comment, or blank text to remove the comment.
     pub text: &'a str,
 }
@@ -495,6 +511,7 @@ impl DecompileRequest {
     /// # Errors
     ///
     /// Returns an error, saving nothing, if the engine cannot split the variable there,
+
     /// the engine fails, or the request is cancelled.
     pub fn split_local(
         &self,
@@ -591,6 +608,7 @@ impl DecompileRequest {
     /// # Errors
     ///
     /// Returns an error, saving nothing, if an enumeration names no member for the value,
+
     /// the engine cannot print the constant that way, the engine fails, or the request is
     /// cancelled.
     pub fn display_constant(
@@ -714,6 +732,7 @@ impl DecompileRequest {
     /// # Errors
     ///
     /// Returns an error, saving nothing, if the result is stale, the text does not parse,
+
     /// a name is invalid or collides, or the request is cancelled.
     pub fn edit_declaration(
         &self,

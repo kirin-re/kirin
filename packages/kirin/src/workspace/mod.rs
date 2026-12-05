@@ -57,6 +57,7 @@ struct Banner {
     tone: alerts::Tone,
     title: Option<String>,
     message: String,
+
     /// Import that can be retried from the banner.
     retry: Option<(PathBuf, Option<kirin_core::raw_image::RawImage>)>,
 }
@@ -65,26 +66,32 @@ pub(crate) struct Workspace {
     /// Window title last set, naming the project of the active program.
     window_title: String,
     menu_bar: Entity<AppMenuBar>,
+
     /// Records whether the menus fit in the title bar, see `menubar_style`.
     menu_fit: Rc<menubar_style::Fit>,
     menu_signature: Vec<(String, bool, bool)>,
     focus: FocusHandle,
     palette: Option<commands::Palette>,
+
     /// Commands run from the palette this session, most recent first.
     recent_commands: Vec<String>,
     registry: kirin_app::commands::Registry,
     dock: Entity<DockArea>,
     welcome: Entity<welcome::WelcomePanel>,
     showing_welcome: bool,
+
     /// Id of this window, under which its program views are registered.
     window_id: u64,
+
     /// If true, the window is fullscreen, which the View menu shows as a check.
     ///
     /// Updated on render, because entering or leaving fullscreen resizes the window.
     fullscreen: bool,
     handle: AnyWindowHandle,
+
     /// Window size in pixels as last rendered, saved with the session.
     window_size: (f32, f32),
+
     /// Project that the import in progress adds to, or `None` to create a new project.
     import_into: Option<String>,
     _skin: Rc<DockSkin>,

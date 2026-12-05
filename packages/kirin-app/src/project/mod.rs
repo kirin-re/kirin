@@ -515,18 +515,24 @@ pub fn add_program(
 pub struct ProjectProgram {
     /// Image identity of the program.
     pub image: String,
+
     /// Display name: the archive member name, or otherwise a distinct file name.
     pub name: String,
+
     /// Path that holds the source bytes for the engine.
     ///
     /// This is the original file if it is unchanged, or otherwise an unpacked copy.
     pub source: PathBuf,
+
     /// Import settings for a source without an executable header.
     pub raw: Option<RawImage>,
+
     /// Engine selector of the static-library member that this program is.
     pub member: Option<String>,
+
     /// Options the program was analyzed with, or `None` while it is only loaded.
     pub analysis: Option<kirin_core::analysis::AnalysisOptions>,
+
     /// If true, the program is labeled by hand and left unanalyzed on purpose.
     pub manual: bool,
 }
@@ -534,6 +540,7 @@ pub struct ProjectProgram {
 /// Project file opened into a working copy, ready to be analyzed.
 pub struct Opened {
     pub knowledge: Knowledge,
+
     /// Programs of the project, in the order they were added.
     pub programs: Vec<ProjectProgram>,
 }

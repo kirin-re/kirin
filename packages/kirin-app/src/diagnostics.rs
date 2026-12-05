@@ -245,8 +245,10 @@ fn prune(dir: &Path) {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CrashReport {
     pub path: PathBuf,
+
     /// Modification time of the report file.
     pub time: SystemTime,
+
     /// First line of the panic message, which follows the report header.
     pub message: String,
 }

@@ -22,8 +22,10 @@ pub(super) struct RetypeIdentifier {
 #[action(namespace = decompiler, no_json)]
 pub(super) struct EditSignature {
     generation: u64,
+
     /// Start address of a callee, or `None` for the decompiled function.
     function: Option<u64>,
+
     /// Offset of the call where the callee was chosen.
     ///
     /// The form starts from the prototype of this call if the callee was not
@@ -61,6 +63,7 @@ pub(super) struct SplitVariable {
 pub(super) struct ForceUnionField {
     offset: usize,
     generation: u64,
+
     /// Index of the field in the union, or `None` to let the decompiler choose.
     field: Option<usize>,
 }
@@ -70,6 +73,7 @@ pub(super) struct ForceUnionField {
 pub(super) struct DisplayConstant {
     offset: usize,
     generation: u64,
+
     /// Requested display format, or `None` to print the constant as the decompiler chooses.
     display: Option<kirin_core::decompiler::DisplayAs>,
 }
@@ -115,6 +119,7 @@ impl DecompilerPanel {
     }
 
     /// Returns the union edge of the field token at `offset` and the field forced there,
+
     /// if any.
     fn union_edge_at(
         &self,
@@ -210,6 +215,7 @@ impl DecompilerPanel {
     }
 
     /// Returns the constant printed by the token at `offset` and its saved display format,
+
     /// if any.
     fn constant_at(
         &self,

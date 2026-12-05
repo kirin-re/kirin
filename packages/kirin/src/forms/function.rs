@@ -173,6 +173,7 @@ struct EditForm {
     name: Entity<InputState>,
     end: Entity<InputState>,
     noreturn: bool,
+
     /// Instruction set chosen on ARM raw images, either "arm" or "thumb".
     isa: Option<String>,
     arm: bool,

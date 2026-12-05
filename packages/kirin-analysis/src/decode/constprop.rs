@@ -30,9 +30,12 @@ use std::{collections::HashMap, ops::Range, rc::Rc};
 pub enum Resolved {
     Call(u64),
     Jump(u64),
+
     /// A direct branch made a call by a return address set just before it,
+
     /// as ARM's `mov lr, pc; b f`.
     LinkedJump(u64),
+
     /// A dispatch through a table: every target, and the runs of bytes its
     /// entries occupy (none when the targets are computed without one). A
     /// two-level dispatch, an index byte selecting a pointer, reads two
@@ -48,8 +51,10 @@ pub enum Resolved {
 pub enum Formed {
     /// Bytes read at this address.
     Read(u64, u64),
+
     /// Bytes written at this address.
     Write(u64, u64),
+
     /// Computed into a register (`add x1, x1, #0x9c3` after an `adrp`).
     Address(u64),
 }
@@ -406,15 +411,20 @@ fn bound(condition: &Rc<Expr>, index: &Rc<Expr>, memory: Memory) -> Option<u64> 
 /// Symbolic propagation state for one straight-line run.
 pub struct Propagator {
     big_endian: bool,
+
     /// Register values, keyed by (offset, size).
     registers: HashMap<(u64, u64), Rc<Expr>>,
+
     /// Conditions of the branches the run fell through, latest last.
     conditions: Vec<Rc<Expr>>,
+
     /// Where the previous instruction ended, to notice gaps.
     next: Option<u64>,
     symbols: u32,
+
     /// Values formed by the last stepped instruction.
     formed: Vec<Formed>,
+
     /// Known register values the instruction being stepped read.
     read_constants: Vec<u64>,
 }

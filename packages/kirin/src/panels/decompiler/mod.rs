@@ -79,11 +79,13 @@ pub struct DecompilerPanel {
     /// Editor subscriptions for the window that shows the panel.
     editor_watch: Vec<Subscription>,
     pinch: crate::widgets::pinch::Pinch,
+
     /// Editor scroll requested by a zoom that the editor has not laid out yet.
     ///
     /// Several wheel events can arrive before the next layout, and until then the
     /// editor still reports its previous offset.
     zoom_scroll: Option<Point<Pixels>>,
+
     /// Pointer x in the window during a zoom, and the code column under it.
     ///
     /// The column is measured in text sizes from the start of the text. Part of the
@@ -108,12 +110,14 @@ pub struct DecompilerPanel {
     baseline: Option<DecompilerOutput>,
     annotation_revision: Option<u64>,
     key: Option<(String, u64, u64)>,
+
     /// Program inputs read by the shown or pending decompilation.
     inputs: Option<kirin_app::decompile::Inputs>,
     pending: Option<DecompileRequest>,
     generation: u64,
     valid: bool,
     status: Option<Status>,
+
     /// Cached answer to whether the selected bytes are marked unclassified.
     ///
     /// Keyed by location, program revision and knowledge revision.
@@ -122,10 +126,13 @@ pub struct DecompilerPanel {
     synced_selection: Option<(u64, kirin_core::Selection, Option<u64>)>,
     last_text_selection: std::ops::Range<usize>,
     suggested: suggested_types::Cache,
+
     /// Code size as a factor of the theme code size, saved with the layout.
     zoom: f32,
+
     /// Scope read by type-name completion in declaration drafts.
     type_scope: type_completion::Shared,
+
     /// Address range of code outside every function, shown read-only as a preview.
     ///
     /// Set when the result comes from `decompile::preview` instead of a function.
@@ -1685,10 +1692,12 @@ fn empty_status(
 #[derive(Clone, PartialEq)]
 enum Status {
     NoFunction,
+
     /// Selection is in bytes the user marked unclassified.
     ///
     /// Holds the disassemble shortcut, if bound.
     Unclassified(Option<String>),
+
     /// Selection is code that belongs to no function.
     ///
     /// Holds the create function shortcut, if bound.

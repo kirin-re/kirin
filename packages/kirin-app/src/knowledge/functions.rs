@@ -18,11 +18,13 @@ pub struct FunctionEdit {
     /// If true, no function starts here, whatever analysis finds. The code itself stays.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub deleted: bool,
+
     /// Exclusive end address of the function.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub noreturn: Option<bool>,
+
     /// Instruction set, `arm` or `thumb`, for ARM raw images.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub isa: Option<String>,

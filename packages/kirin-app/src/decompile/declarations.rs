@@ -22,13 +22,16 @@ use tree_sitter::Node;
 pub struct Region {
     /// If true, the region is the function prototype rather than a local declaration.
     pub prototype: bool,
+
     /// Byte range from the first type word to the end of the declarator, excluding `;`.
     pub range: Range<usize>,
+
     /// Byte ranges of the names in the region, in order.
     ///
     /// A prototype lists the function name, then each parameter name. A local lists its
     /// variable name. Unnamed parameters are `None`.
     pub names: Vec<Option<Range<usize>>>,
+
     /// Local variable for each entry of `names`, or `None` where the name is not a local.
     pub fields: Vec<Option<LocalField>>,
 }
@@ -38,13 +41,16 @@ pub struct Region {
 pub struct Plan {
     /// New function name, if the prototype renames the function.
     pub function_name: Option<String>,
+
     /// New signature, if the prototype types changed.
     ///
     /// Parameters that are locals have empty names, because their names are saved as
     /// local names.
     pub signature: Option<Signature>,
+
     /// New type of a local, if a local declaration changed its type.
     pub retype: Option<(LocalField, TypeExpr)>,
+
     /// Locals renamed by the edit, with their new names.
     pub renames: Vec<(LocalField, String)>,
 }

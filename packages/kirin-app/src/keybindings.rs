@@ -23,8 +23,10 @@ use std::{collections::BTreeMap, path::PathBuf};
 pub enum Scope {
     /// Anywhere in the application, text fields included.
     Global,
+
     /// Anywhere in the workspace except text fields and dialogs.
     Workspace,
+
     /// In a program view, outside text fields and its toolbar.
     Program,
 }

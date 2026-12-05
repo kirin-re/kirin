@@ -11,15 +11,20 @@ use std::{
 pub struct Inputs {
     /// Address ranges the user classified.
     pub ranges: Vec<ClassifiedRange>,
+
     /// Seeds of the project, with the instruction set chosen for each one.
     pub seeds: BTreeMap<u64, Option<String>>,
+
     /// Starts of user-created functions.
     pub created: BTreeSet<u64>,
+
     /// If true, the baseline grew from a seed the project removed or changed, so the
     /// baseline must be rebuilt.
     pub reset: bool,
+
     /// If true, the project has seeds that the baseline has not grown from yet.
     pub unseeded: bool,
+
     /// If true, some functions still need signature matching.
     pub unmatched: bool,
 }
@@ -31,6 +36,7 @@ pub struct Inputs {
 pub struct Prepared {
     pub baseline: Arc<Program>,
     document: Arc<Knowledge>,
+
     /// Derived inputs, or the error from reading knowledge.
     pub result: Result<Inputs, String>,
 }

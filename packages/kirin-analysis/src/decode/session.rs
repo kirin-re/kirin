@@ -27,9 +27,11 @@ use std::{
 pub struct DecodeSession {
     kuna: Kuna,
     source: std::path::PathBuf,
+
     /// Stamp under which the content was hashed.
     stamp: crate::source::Stamp,
     image: String,
+
     /// Windows to fetch ahead in order, and the number of threads fetching them.
     ahead: std::sync::Arc<Ahead>,
 }

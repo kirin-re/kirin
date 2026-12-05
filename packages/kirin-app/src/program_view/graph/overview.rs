@@ -16,6 +16,7 @@ const EXACT_LIMIT: usize = 512;
 pub struct Rect {
     /// Top-left corner.
     pub origin: [f32; 2],
+
     /// Width and height.
     pub size: [f32; 2],
 }

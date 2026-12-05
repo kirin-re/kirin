@@ -18,6 +18,7 @@ struct Run {
     start: usize,
     category: Category,
     header: Option<Item>,
+
     /// Distance in pixels that the rows of this run are drawn above their slots.
     shift: f32,
 }

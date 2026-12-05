@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 pub struct PanelHub {
     pub annotation_drafts: std::collections::BTreeSet<u64>,
+
     /// Maps each program source to the pane that owns the current selection gesture.
     ///
     /// Not persisted.
@@ -31,10 +32,12 @@ pub struct PanelHub {
     pub sources: Sources,
     pub contexts: BTreeMap<PanelId, ProgramContext>,
     pub views: BTreeMap<PanelId, WeakEntity<ProgramPanel>>,
+
     /// Prototypes of functions decompiled this session, keyed by image and start address.
     ///
     /// The listing shows them in function headings. Not persisted.
     pub signatures: BTreeMap<(String, u64), String>,
+
     /// Post-import analysis runs keyed by image, including runs that failed.
     pub analyzing: BTreeMap<String, crate::project::analysis::Run>,
 }

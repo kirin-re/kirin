@@ -16,8 +16,10 @@ pub struct Member {
     /// Engine selector for the member, `name` or `name#K`.
     #[serde(rename = "name")]
     pub selector: String,
+
     /// Size of the member in bytes.
     pub size: u64,
+
     /// If true, the engine can load the member as an object file.
     pub object: bool,
 }

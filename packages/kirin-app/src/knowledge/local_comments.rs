@@ -14,9 +14,11 @@ const PREFIX: &str = "annotation.local-comment.";
 pub struct LocalComment {
     version: u32,
     engine: String,
+
     /// Name of the variable in the baseline output when the comment was saved.
     pub selector: String,
     pub text: String,
+
     /// Variable as reported in the baseline, normalized by `locals::evidence`.
     pub evidence: Variable,
 }

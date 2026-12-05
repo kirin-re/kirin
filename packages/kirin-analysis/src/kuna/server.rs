@@ -55,6 +55,7 @@ pub(crate) struct Key {
     /// Identity of the served program, so closing the program can stop its server.
     pub image: String,
     pub executable: PathBuf,
+
     /// Input path and load flags passed after `serve`.
     pub args: Vec<OsString>,
     pub types: EngineTypes,
@@ -81,6 +82,7 @@ struct Server {
     next: AtomicU64,
     dead: Arc<AtomicBool>,
     stderr: Arc<Mutex<Vec<u8>>>,
+
     /// Types the engine refused at load, as `(name, reason)` pairs.
     refused: Vec<(String, String)>,
     used: Mutex<Instant>,
@@ -117,10 +119,13 @@ pub fn stop_images(images: &[String]) {
 pub(crate) struct Reply {
     /// Document the engine returned for the request.
     pub document: Value,
+
     /// Types the engine refused when it loaded the program, as `(name, reason)` pairs.
     pub refused: Vec<(String, String)>,
+
     /// Outcome of each split in the request, `true` if it separated its value.
     pub splits: Vec<bool>,
+
     /// Outcome of each forced union field in the request, `true` if it held.
     pub facets: Vec<bool>,
 }

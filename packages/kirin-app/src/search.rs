@@ -6,6 +6,7 @@ use kirin_core::{Location, program::Program};
 #[derive(Clone, Debug)]
 pub struct Match {
     pub label: String,
+
     /// Description of the match without its address, which is shown separately.
     pub description: String,
     pub kind: MatchKind,
@@ -18,6 +19,7 @@ pub enum MatchKind {
     Address,
     Function,
     Data,
+
     /// Loader symbol that names neither a function nor data.
     Label,
     Annotation,
@@ -27,8 +29,10 @@ pub enum MatchKind {
 #[derive(Default)]
 pub struct Results {
     pub matches: Vec<Match>,
+
     /// If true, more matches were found than the limit allowed.
     pub truncated: bool,
+
     /// Message for the user when the query looks like an address that cannot be used.
     pub diagnostic: Option<String>,
 }

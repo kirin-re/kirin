@@ -42,6 +42,7 @@ pub struct DataEvidence {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DataSymbol {
     pub address: u64,
+
     /// Zero when the symbol table records no size.
     pub size: u64,
     pub name: String,
@@ -51,6 +52,7 @@ pub struct DataSymbol {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StringEvidence {
     pub address: u64,
+
     /// Bytes including the terminator.
     pub length: u64,
     pub encoding: Encoding,
@@ -72,8 +74,10 @@ pub enum Encoding {
     #[default]
     Ascii,
     Utf16,
+
     /// Byte string decoded as UTF-8; invalid sequences are escaped.
     Utf8,
+
     /// Four-byte code points in the program's byte order (`wchar_t` on
     /// Unix, `char32_t`).
     Utf32,
@@ -87,8 +91,10 @@ pub enum DataType {
         element: Scalar,
         count: u32,
     },
+
     /// One string occupying its whole range, terminator included when present.
     String(Encoding),
+
     /// `count` consecutive items of a user type (`count` is 1 for a single item).
     Typed {
         id: crate::types::TypeId,
@@ -409,6 +415,7 @@ impl DataType {
     /// Parses a type as people write it, including user types from `types`.
     ///
     /// Accepts a built-in (`u32`, `string`, `u8[16]`) or a user type by name (`Node`,
+
     /// `struct Node`, `Node[4]`).
     ///
     /// # Errors

@@ -16,6 +16,7 @@ pub struct Reached {
     /// Index into `program.linkage.imports`.
     pub import: usize,
     pub address: u64,
+
     /// If true, `address` is code, such as the import stub, and not a slot.
     pub function: bool,
 }

@@ -31,10 +31,13 @@ pub enum Jump {
     FunctionStart,
     NextFunction,
     PreviousFunction,
+
     /// Next basic block start in the containing function.
     NextBlock,
+
     /// Previous basic block start in the containing function.
     PreviousBlock,
+
     /// Single target that the selected instruction references.
     Target,
     NextUnclassified,
@@ -49,16 +52,20 @@ type Walk = (Jump, u64, Option<u64>);
 #[derive(Clone)]
 pub struct ProgramView {
     pub program: Arc<Program>,
+
     /// Number of hex digits in the address column: 8, or 16 if any region ends above 4 GiB.
     pub address_digits: usize,
     pub references: Arc<crate::references::Index>,
     pub listing: Arc<Listing>,
     pub overview: Arc<crate::program_view::minimap::Overview>,
     pub navigation: Navigation,
+
     /// Starts of the padding runs the user expanded. This is view state only.
     pub expanded_padding: Arc<std::collections::BTreeSet<u64>>,
+
     /// Starts of the arrays the user collapsed. This is view state only.
     pub collapsed_arrays: Arc<std::collections::BTreeSet<u64>>,
+
     /// Cached destinations of jumps that walk a run of code, keyed by jump and address.
     ///
     /// Menus ask for these destinations every time they draw, and a run in a large program

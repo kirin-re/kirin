@@ -7,6 +7,7 @@ use super::{Branch, Program, ReferenceKind};
 pub struct Index {
     /// Branches sorted by low endpoint, then high endpoint.
     branches: Vec<Branch>,
+
     /// Segment tree of the highest endpoint under each node, rooted at index 1.
     reach: Vec<u64>,
 }

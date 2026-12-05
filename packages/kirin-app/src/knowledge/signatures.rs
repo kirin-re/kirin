@@ -48,9 +48,11 @@ impl DeclarationRequest {
 pub struct LocalType {
     version: u32,
     engine: String,
+
     /// Name of the variable in the baseline output, which also forms the record key.
     pub selector: String,
     pub ty: TypeExpr,
+
     /// Variable as reported in the baseline, normalized by `locals::evidence`.
     pub evidence: Variable,
 }
@@ -60,8 +62,10 @@ pub struct LocalType {
 pub struct DeclarationParts<'a> {
     pub function_name: Option<&'a str>,
     pub signature: Option<&'a Signature>,
+
     /// Variable, selector and new type of a retyped local.
     pub retype: Option<(&'a Variable, &'a str, &'a TypeExpr)>,
+
     /// Variable, selector and new name of each renamed local.
     pub renames: Vec<(&'a Variable, &'a str, &'a str)>,
 }

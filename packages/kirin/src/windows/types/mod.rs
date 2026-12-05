@@ -210,6 +210,7 @@ pub fn commit(
 // C source to import, pasted or opened from a file, with a preview of what it defines.
 struct Import {
     code: Entity<EditorState>,
+
     /// Origin of the text, recorded as provenance.
     source: String,
     preview: Result<c::Parsed, String>,
@@ -269,46 +270,64 @@ struct TypesWindow {
     name: Entity<InputState>,
     size: Entity<InputState>,
     comment: Entity<InputState>,
+
     /// Input for the target type of a typedef.
     target: Entity<InputState>,
     code: Entity<EditorState>,
+
     /// Cell cursor of the layout table.
     cursor: Option<grid::Cursor>,
+
     /// Layout table cell being edited, if any.
     editing: Option<grid::Cursor>,
+
     /// Input for the layout table cell being edited.
     cell: Entity<InputState>,
     tab_origin: Option<grid::Column>,
+
     /// Indices of the fields or members selected in addition to the cursor row.
     marked: std::collections::BTreeSet<usize>,
+
     /// Row where a Shift range selection started.
     anchor: Option<grid::Key>,
+
     /// Cell edits typed while a save was still landing, applied in order afterwards.
     queued: Vec<(grid::Cursor, String, grid::Move)>,
+
     /// Type-name completion for the Type cell.
     cell_types: Entity<ListState<TypeList>>,
+
     /// Type-name completion for the typedef target.
     target_types: Entity<ListState<TypeList>>,
     grid_focus: FocusHandle,
     grid_scroll: UniformListScrollHandle,
+
     /// Bounds of the layout bar.
     bar_bounds: Bounds<Pixels>,
+
     /// Index of the field under the pointer in the layout bar.
     bar_hover: Option<usize>,
+
     /// Sidebar width and the width left for the editor, derived from the window size.
     widths: (f32, f32),
+
     /// Import C page, or `None` while it is closed.
     import: Option<Import>,
+
     /// Text the C view last showed, used to tell user edits from a reload.
     code_shown: String,
+
     /// Definition that the inputs were loaded from.
     loaded: Option<(TypeId, TypeDef)>,
     revision: u64,
     busy: bool,
+
     /// If true, the project changed underneath and the window reloads on the next frame.
     stale: bool,
+
     /// If true, the name input is selected for typing once the type being created is saved.
     name_next: bool,
+
     /// If true, a truncation awaits confirmation, and header inputs do not save on blur.
     truncating: bool,
     error: Option<String>,

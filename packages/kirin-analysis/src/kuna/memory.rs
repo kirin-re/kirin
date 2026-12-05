@@ -44,6 +44,7 @@ pub enum MemoryPolicy {
     /// 40% of the memory available when the engine starts, at least 512 MiB.
     #[default]
     Automatic,
+
     /// Fixed cap in bytes, raised to at least `MINIMUM_LIMIT`.
     Limit(u64),
     Unlimited,

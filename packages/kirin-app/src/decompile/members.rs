@@ -22,8 +22,10 @@ use tree_sitter::Node;
 pub struct Member {
     /// Byte range of the member name in the result text.
     pub range: Range<usize>,
+
     /// The structure or union declaring the field.
     pub owner: TypeId,
+
     /// Position of the field in the declaring type.
     pub index: usize,
 }

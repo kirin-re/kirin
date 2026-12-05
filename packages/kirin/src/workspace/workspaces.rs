@@ -58,6 +58,7 @@ pub struct WindowState {
     pub width: f32,
     pub height: f32,
     pub dock: DockAreaState,
+
     /// Detached windows that belong to this main window, see `detached.rs`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub detached: Vec<DetachedState>,
@@ -76,6 +77,7 @@ struct App_ {
     /// Every main window and its workspace, in the order they were opened.
     windows: Vec<(AnyWindowHandle, WeakEntity<Workspace>)>,
     session: Arc<Writer>,
+
     /// If false, the saved session could not be read and is kept unchanged on disk.
     session_writable: bool,
     pending_save: Option<Task<()>>,
@@ -93,6 +95,7 @@ pub struct Recent {
 /// Contents of the saved session, read before any window opens.
 pub struct Startup {
     pub windows: Vec<WindowState>,
+
     /// Problem to show in the first window, as a title and a message.
     pub warning: Option<(&'static str, String)>,
 }

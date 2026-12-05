@@ -17,10 +17,13 @@ use super::references::Reference;
 pub enum Outcome {
     /// One mapped address.
     Address(u64),
+
     /// More than one place has this name.
     Ambiguous(usize),
+
     /// An address outside every mapped region.
     Unmapped(u64),
+
     /// Nothing in the program has this name.
     Unknown,
 }
@@ -30,8 +33,10 @@ pub enum Outcome {
 pub struct Token {
     /// Byte range of the token in the decompiled text.
     pub range: Range<usize>,
+
     /// Text of the token.
     pub text: String,
+
     /// What the token resolves to.
     pub outcome: Outcome,
 }

@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, HashSet};
 pub struct Branch {
     /// Address of the branch instruction.
     pub from: u64,
+
     /// Target address.
     pub to: u64,
     pub conditional: bool,
@@ -38,6 +39,7 @@ impl Branch {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Arrow {
     pub branch: Branch,
+
     /// Lane index, where lane 0 is nearest the listing text.
     pub lane: usize,
 }
@@ -142,8 +144,10 @@ pub fn compact_through(arrows: &mut Vec<Arrow>, low: u64, high: u64, cursor: u64
 pub enum Segment {
     /// Leaves the branch instruction, and the line runs up or down from here.
     From { down: bool },
+
     /// Arrives at the target, and the line comes from above or below.
     To { from_above: bool },
+
     /// Runs through the row.
     Through,
 }

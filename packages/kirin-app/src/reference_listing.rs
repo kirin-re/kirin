@@ -10,18 +10,25 @@ use kirin_core::program::Program;
 pub struct Row {
     /// If true, the reference points to the selection, otherwise it leaves the selection.
     pub incoming: bool,
+
     /// Address at the other end of the reference: its source if incoming, otherwise its target.
     pub address: u64,
+
     /// Display label for the reference kind, with an offcut suffix when it applies.
     pub kind: String,
+
     /// Reference kind, for presentation such as colour.
     pub reference: kirin_core::program::ReferenceKind,
+
     /// Name of `address`, or `function+0xN` inside a function, or empty if neither applies.
     pub symbol: String,
+
     /// Assembly of the referring instruction, or the source text of a data reference.
     pub instruction: String,
+
     /// Byte length of the leading mnemonic when `instruction` is assembly.
     pub mnemonic: Option<usize>,
+
     /// If true, `address` lies inside a memory region.
     pub mapped: bool,
 }

@@ -7,10 +7,13 @@ use serde::{Deserialize, Serialize};
 pub struct RawImage {
     /// Target id from [`TARGETS`], `processor:endian:size:variant:compiler`.
     pub target: String,
+
     /// Instruction set chosen from [`instruction_sets`], required where the target has any.
     pub isa: Option<String>,
+
     /// Content identity of the imported file.
     pub source_identity: String,
+
     /// Memory regions describing how file bytes or zero-fill are mapped.
     ///
     /// The initial entry point is stored separately in `AnalysisOptions::entry`.
@@ -24,19 +27,23 @@ pub struct RawImage {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RawRegion {
     pub name: String,
+
     /// File offset of the first byte of the region.
     pub offset: u64,
     pub length: u64,
     pub readable: bool,
     pub writable: bool,
     pub executable: bool,
+
     /// Load address of the first byte of the region.
     pub address: u64,
+
     /// Number of bytes read from `offset`, with the rest of the region zero-filled.
     ///
     /// If `None`, the whole region reads from the file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub initialized: Option<u64>,
+
     /// Content identity (`sha256:<hex>`) of the file that `offset` refers to.
     ///
     /// `None` means the imported file.

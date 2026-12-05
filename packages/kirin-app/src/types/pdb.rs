@@ -35,6 +35,7 @@ pub struct Record {
     /// GUID bytes in the mixed-endian Microsoft layout stored in the record.
     pub guid: [u8; 16],
     pub age: u32,
+
     /// PDB path written by the linker, often a Windows path.
     pub path: String,
 }

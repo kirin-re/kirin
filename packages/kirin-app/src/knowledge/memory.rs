@@ -34,6 +34,7 @@ impl Knowledge {
     /// with `None`.
     ///
     /// `source` is the original binary, if any. The layout is applied to `baseline` first,
+
     /// so an invalid layout is never committed.
     ///
     /// # Errors

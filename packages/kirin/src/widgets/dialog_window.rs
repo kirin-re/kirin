@@ -37,8 +37,10 @@ type Busy = Box<dyn Fn(&App) -> bool>;
 /// Content that a form puts in its window.
 pub struct Content {
     view: AnyView,
+
     /// Builds the buttons along the bottom on each frame.
     footer: Option<Footer>,
+
     /// Returns `true` while the window must stay open, such as during a save.
     busy: Option<Busy>,
 }

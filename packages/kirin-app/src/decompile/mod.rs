@@ -129,6 +129,7 @@ mod signature_tests {
 pub struct Decompilation {
     /// Immutable result before user assertions, used to reconcile local identity.
     pub baseline: DecompilerOutput,
+
     /// Result shown to the user, with saved annotations, labels and comments applied.
     pub display: DecompilerOutput,
 }

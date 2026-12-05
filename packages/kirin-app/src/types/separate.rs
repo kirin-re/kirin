@@ -149,6 +149,7 @@ pub fn register(path: &Path) {
 pub struct Found {
     pub path: PathBuf,
     pub bytes: kirin_core::bytes::Bytes,
+
     /// Supplementary dwz file with its path, if the debug file names one.
     pub sup: Option<(PathBuf, kirin_core::bytes::Bytes)>,
 }
@@ -156,6 +157,7 @@ pub struct Found {
 /// Result of searching for the separate debug file of a program.
 pub enum Located {
     Found(Found),
+
     /// Debug file that is named but not found, with the file name to look for.
     Missing(String),
 }

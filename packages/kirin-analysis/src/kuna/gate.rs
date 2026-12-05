@@ -16,10 +16,12 @@ struct Slots {
     foreground: usize,
     background: usize,
     foreground_waiters: usize,
+
     /// Background runs that a current job waits for or soon will.
     ///
     /// These start before windows fetched ahead for later jobs (`fetch_ahead_here`).
     urgent_waiters: usize,
+
     /// If true, a background engine runs alone with the whole background budget.
     exclusive: bool,
 }
@@ -50,6 +52,7 @@ pub(crate) fn fetch_ahead_here() {
 pub(crate) struct Permit {
     pub(super) background: bool,
     exclusive: bool,
+
     /// If true, the automatic cap was divided between background engines.
     pub(super) shared: bool,
     pub(crate) limit: Option<u64>,
@@ -162,6 +165,7 @@ pub enum EngineCount {
     /// Count adjusted while decoding runs (`adjust_background`).
     #[default]
     Automatic,
+
     /// At most this many engines, as memory allows.
     Fixed(usize),
 }

@@ -13,8 +13,10 @@ use std::collections::HashMap;
 pub enum Evidence {
     /// Pointer-sized words that point at the start of a string.
     Strings,
+
     /// Absolute call targets that land just after a return instruction, where functions start.
     Calls,
+
     /// Cortex-M vector table handlers that land on an instruction a handler starts with.
     ///
     /// `handlers` counts the distinct handler addresses in the table.
@@ -26,6 +28,7 @@ pub enum Evidence {
 pub struct LoadAddressGuess {
     /// Address where the first byte of the file is loaded.
     pub address: u64,
+
     /// Number of addresses that land where they should at this base.
     pub matches: usize,
     pub evidence: Evidence,

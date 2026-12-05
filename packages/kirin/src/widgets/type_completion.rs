@@ -36,6 +36,7 @@ pub struct TypeList {
     source: Source,
     completion: Option<Completion>,
     selected: Option<usize>,
+
     /// If true, Escape or an insertion has closed the rows since the last search.
     closed: bool,
 }

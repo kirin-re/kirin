@@ -10,8 +10,10 @@ use serde::{Deserialize, Serialize};
 pub struct Linkage {
     /// Imported symbols in the order listed by the image.
     pub imports: Vec<Import>,
+
     /// Exported symbols sorted by address, then name.
     pub exports: Vec<Export>,
+
     /// Diagnostics recorded when linkage metadata could not be read completely.
     #[serde(default)]
     pub notes: Vec<String>,
@@ -22,24 +24,29 @@ pub struct Linkage {
 pub struct Import {
     /// Symbol name, or `#N` for a PE import by ordinal.
     pub name: String,
+
     /// Module expected to provide this symbol, if specified by the image.
     #[serde(default)]
     pub library: Option<String>,
     #[serde(default)]
     pub kind: SymbolKind,
+
     /// Address of the loader-populated slot (GOT or import address table entry), if known.
     #[serde(default)]
     pub slot: Option<u64>,
+
     /// Address of the stub through which code calls this import, if the image says.
     ///
     /// Only some formats record it, such as Mach-O `__stubs`. When `None`, callers find
     /// the stub as the function named after the import.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stub: Option<u64>,
+
     /// Synthetic address assigned by the engine when an external symbol has no bytes
     /// in the image, such as an import of a relocatable object.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<u64>,
+
     /// Function name as the engine spells it, if that differs from `name`.
     ///
     /// The engine name is demangled with `kuna demangle` and drops the leading `_` of
@@ -62,6 +69,7 @@ pub struct Export {
     pub address: u64,
     #[serde(default)]
     pub kind: SymbolKind,
+
     /// Function name as the engine spells it, if that differs from `name`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub demangled: Option<String>,
@@ -79,6 +87,7 @@ impl Export {
 pub enum SymbolKind {
     Function,
     Data,
+
     /// The image does not record the kind.
     #[default]
     Unknown,

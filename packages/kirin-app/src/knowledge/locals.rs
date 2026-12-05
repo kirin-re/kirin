@@ -15,9 +15,11 @@ const PREFIX: &str = "annotation.local-name.";
 pub struct LocalName {
     version: u32,
     engine: String,
+
     /// Name of the variable in the baseline output, which also forms the record key.
     pub selector: String,
     pub name: String,
+
     /// Variable as reported in the baseline, normalized by `evidence`.
     pub evidence: Variable,
 }
@@ -27,6 +29,7 @@ pub struct LocalName {
 pub struct ResolvedNames {
     /// Names that match exactly one variable of the baseline.
     pub names: Vec<LocalName>,
+
     /// Saved records that stay in the project but need explicit reconciliation.
     pub unresolved: Vec<LocalName>,
 }

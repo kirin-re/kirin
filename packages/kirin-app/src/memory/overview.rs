@@ -11,6 +11,7 @@ const BIN_COUNT: usize = 512;
 pub struct Overview {
     /// Captions for the layout blocks, indexed like `Layout::blocks`.
     pub labels: Arc<Vec<String>>,
+
     /// Overview of each address space, keyed by space name.
     pub spaces: BTreeMap<String, Arc<Space>>,
 }
@@ -19,10 +20,13 @@ pub struct Overview {
 pub struct Space {
     /// Lowest block start in the space.
     pub start: u64,
+
     /// Highest block end in the space, exclusive.
     pub end: u64,
+
     /// Block index covering the most of each bin, or `None` for a gap.
     pub bins: Vec<Option<usize>>,
+
     /// Block extents as `(start, end, block index)`, sorted by start.
     spans: Vec<(u64, u64, usize)>,
 }

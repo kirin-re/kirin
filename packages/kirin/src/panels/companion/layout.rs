@@ -16,8 +16,10 @@
 pub struct Node {
     /// Height of all rows in the group, or 0 if it has none.
     pub demand: f32,
+
     /// If true, the group is open or opening.
     pub open: bool,
+
     /// Animation progress toward `open`, from 0 to 1.
     ///
     /// It is `None` when the group is not animating.
@@ -29,6 +31,7 @@ pub struct Node {
 pub struct Placed {
     /// Height of the group including its header. Content beyond it is clipped.
     pub height: f32,
+
     /// Height of the list viewport, or 0 if the group shows no list.
     pub list: f32,
 }
@@ -36,6 +39,7 @@ pub struct Placed {
 /// Fixed sizes used by `layout`, in pixels.
 pub struct Metrics {
     pub header: f32,
+
     /// Space between groups.
     pub gap: f32,
 }

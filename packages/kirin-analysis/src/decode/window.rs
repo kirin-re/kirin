@@ -133,11 +133,14 @@ pub(super) fn lifts_past(program: &Program) -> bool {
 #[derive(Clone)]
 pub(crate) struct Window {
     notes: Vec<String>,
+
     /// Where and why the engine stopped early.
     error: Option<(u64, String)>,
     truncated: bool,
+
     /// The instructions, or why the listing could not be read.
     decoded: std::result::Result<Vec<(Instruction, flow::Flow)>, String>,
+
     /// With `--past-undecodable`: what the engine lifted after the first
     /// unit that did not lift, as it printed it, and the units that did not
     /// lift. `decoded` ends where a plain run would have stopped.
@@ -161,6 +164,7 @@ impl Window {
     /// tables in `.text` or a marker word, therefore needs no engine run of its own.
     ///
     /// Returns `None` if `range.start` is not where an instruction or skipped unit begins,
+
     /// or if the listing ends before the range does.
     pub(super) fn serve(&self, range: &Range<u64>) -> Option<Vec<wire::Instruction>> {
         if self.skipped.contains(&range.start) {
@@ -523,6 +527,7 @@ pub(super) mod cache {
     static FETCHED: Condvar = Condvar::new();
     /// Since `signals` last read them: analysis waited for an engine (a
     /// window still being fetched, or one it reached before the fetchers),
+
     /// and fetched windows waited for analysis (no room to fetch more).
     static ANALYSIS_WAITED: AtomicBool = AtomicBool::new(false);
     static WINDOWS_WAITED: AtomicBool = AtomicBool::new(false);

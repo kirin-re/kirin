@@ -21,12 +21,16 @@ use std::{
 /// Program opened by one of the `Kuna` analysis entry points.
 pub struct Analysis {
     pub program: Program,
+
     /// Canonical path of the input file.
     pub input: PathBuf,
+
     /// Entry address of the program.
     pub entry: u64,
+
     /// Version string reported by the engine that produced the analysis.
     pub engine_version: String,
+
     /// Messages for the user about parts of the analysis that were limited or unavailable.
     pub notes: Vec<String>,
 }
@@ -43,6 +47,7 @@ impl Kuna {
     /// Loads the program at `input` as its loader reads it, without function discovery.
     ///
     /// `member` selects a member when `input` is an archive. The result holds the bytes,
+
     /// the regions, loader symbols as labels and, for a relocatable object, the relocated
     /// bytes. Analysis follows later with the options the user chooses.
     pub fn load(

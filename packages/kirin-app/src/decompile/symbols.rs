@@ -9,6 +9,7 @@ use std::ops::Range;
 pub struct Field {
     /// Byte range of the symbol in the text.
     pub range: Range<usize>,
+
     /// Native address that the symbol names.
     pub address: u64,
 }

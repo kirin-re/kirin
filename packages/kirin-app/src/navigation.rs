@@ -20,6 +20,7 @@ fn default_linear_scale() -> f32 {
 pub struct Viewport {
     /// Address of the first row shown in the linear listing.
     pub linear_top: u64,
+
     /// Horizontal scroll offset of the linear listing, in pixels.
     #[serde(default)]
     pub linear_left: f32,
@@ -27,6 +28,7 @@ pub struct Viewport {
     pub linear_scale: f32,
     pub graph_center: [f32; 2],
     pub graph_scale: f32,
+
     /// Entry address of the function that `graph_center` and `graph_scale` belong to.
     #[serde(default)]
     pub graph_function: Option<u64>,
@@ -168,11 +170,13 @@ pub type WindowId = u64;
 pub enum Binding {
     /// Follows the program panel that was last active in the panel's window.
     FollowActive,
+
     /// Follows the active program panel, using the given panel until the window has one.
     ///
     /// [`crate::context::BoundContext::refresh`] turns this binding into `FollowActive`
     /// once the window has an active program panel with a registered context.
     FollowView(PanelId),
+
     /// Keeps showing a fixed selection instead of following any program panel.
     ///
     /// The UI calls this state "unlinked".

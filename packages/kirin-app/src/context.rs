@@ -27,8 +27,10 @@ impl ProgramContext {
 /// Binding of a dependent panel together with the context it currently shows.
 pub struct BoundContext {
     pub binding: Binding,
+
     /// Context shown by the panel, kept after its source panel closes.
     pub retained: Option<ProgramContext>,
+
     /// If true, the program panel behind `retained` has closed.
     pub source_closed: bool,
 }
@@ -50,6 +52,7 @@ impl BoundContext {
     /// changes in ordinary controls.
     ///
     /// - A pinned binding restores its selection from a context with the same image,
+
     ///   address space and revision, and otherwise keeps what it retained.
     /// - Other bindings retain the context of the panel they resolve to, and keep the
     ///   previous context with `source_closed` set if that panel is gone.

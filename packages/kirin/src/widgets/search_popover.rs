@@ -32,6 +32,7 @@ pub struct Entry {
     pub detail: Option<SharedString>,
     pub checked: bool,
     pub pick: Handler,
+
     /// Action of the close button shown on hover.
     ///
     /// The popover closes before the action runs.
@@ -80,6 +81,7 @@ pub struct Options {
     pub anchor: Anchor,
     pub placeholder: &'static str,
     pub empty: &'static str,
+
     /// Tooltip and accessibility label that describe what the close button of a row does.
     pub close_label: &'static str,
 }

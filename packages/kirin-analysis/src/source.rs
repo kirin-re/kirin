@@ -63,6 +63,7 @@ impl Stamp {
 pub struct Source {
     pub bytes: Bytes,
     pub(crate) stamp: Stamp,
+
     /// Content hash in the form `sha256:<hex>`.
     pub identity: String,
 }

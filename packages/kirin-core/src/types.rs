@@ -23,12 +23,14 @@ pub struct TypeId(pub u32);
 pub enum TypeExpr {
     Void,
     Bool,
+
     /// C `char`, one byte wide and shown as text in arrays.
     Char,
     Scalar(Scalar),
     Named(TypeId),
     Pointer(Box<TypeExpr>),
     Array(Box<TypeExpr>, u32),
+
     /// Function type, only meaningful behind a pointer, as in a function pointer field.
     Function(Box<Signature>),
 }
@@ -75,6 +77,7 @@ pub struct Field {
     pub ty: TypeExpr,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub comment: String,
+
     /// Bit range within the storage unit at `offset`, for a bit-field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bits: Option<Bits>,
@@ -94,6 +97,7 @@ pub struct EngineTypes {
 pub struct EngineRecord {
     /// Name of the record in C.
     pub name: String,
+
     /// If true, the fields overlap as in a C union.
     pub union: bool,
     pub size: u64,
@@ -145,6 +149,7 @@ pub enum TypeKind {
         size: u64,
         fields: Vec<Field>,
     },
+
     /// Every field at offset 0, inside `size` bytes.
     Union {
         size: u64,
@@ -158,9 +163,11 @@ pub enum TypeKind {
         flags: bool,
         members: Vec<EnumMember>,
     },
+
     /// Another name for a type.
     Typedef(TypeExpr),
     Function(Signature),
+
     /// Name with no body yet, like `FILE`, whose size may be known.
     Opaque {
         size: Option<u64>,
@@ -175,8 +182,10 @@ pub enum TypeKind {
 pub enum Provenance {
     #[default]
     User,
+
     /// Adopted from an engine suggestion, keeping its original name.
     Adopted(String),
+
     /// Imported from the named source, such as a header file, `pasted C` or `debug info`.
     Imported(String),
 }
@@ -197,8 +206,10 @@ pub struct TypeDef {
 pub enum Spelling {
     /// Kirin's short names (`u32`, `i8`, `ptr`), used in tables and the listing.
     Short,
+
     /// Standard C (`unsigned int`), used by the C view.
     C,
+
     /// C for the engine: aliases and named signatures expanded, since Kuna
     /// accepts neither a plain alias nor a function typedef.
     Engine,
@@ -273,6 +284,7 @@ pub const DERIVED_BASE: u32 = 0x8000_0000;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DebugLocal {
     pub name: String,
+
     /// Offset from the stack pointer at function entry, as the engine prints stack offsets.
     pub offset: i64,
     pub ty: TypeExpr,
@@ -285,24 +297,30 @@ pub struct DebugLocal {
 pub struct DebugInfo {
     /// Types with identities starting at [`DERIVED_BASE`].
     pub types: TypeTable,
+
     /// Function signatures keyed by entry address.
     pub functions: BTreeMap<u64, Signature>,
+
     /// Function names keyed by entry address.
     ///
     /// These name program functions still called `sub_…`. That happens with a PDB the
     /// engine did not find, or with DWARF in a file stripped of its symbol table.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub names: BTreeMap<u64, String>,
+
     /// Name and type of each variable at a fixed address, keyed by that address.
     pub globals: BTreeMap<u64, (String, TypeExpr)>,
+
     /// Named stack locals of functions, keyed by function entry address.
     #[serde(default)]
     pub locals: BTreeMap<u64, Vec<DebugLocal>>,
+
     /// Content identities of separate files the debug info was read from, such as a PDB.
     ///
     /// A project embeds these files beside the program.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<String>,
+
     /// Language whose debug info only the engine can model, such as C++, Rust or Go.
     ///
     /// When set, the engine reads the debug info itself and these types are for
@@ -877,6 +895,7 @@ impl TypeTable {
     /// Returns a C declaration of `name` with type `ty`.
     ///
     /// `name` may be empty for an abstract declarator. Examples are `char *name`,
+
     /// `int (*callback)(void *)` and `struct Node items[4]`.
     pub fn declare(&self, ty: &TypeExpr, name: &str, spelling: Spelling) -> String {
         self.declarator(ty, name.to_owned(), spelling, 0)
@@ -1832,13 +1851,17 @@ pub struct FieldLine {
     /// Byte offset from the start of the item.
     pub offset: u64,
     pub size: u64,
+
     /// Nesting level, 0 for the fields of the item itself.
     pub depth: u8,
+
     /// Field path such as `name`, `header.flags` or `entries[3].next`, empty for gaps.
     pub path: String,
+
     /// Type in short spelling, such as `u32`, `struct Node *` or `char[16]`.
     pub type_text: String,
     pub value: Value,
+
     /// Field comment from the type definition.
     pub comment: String,
 }
@@ -1849,6 +1872,7 @@ pub enum Value {
     /// Nested record or array whose members follow, one level deeper.
     Open,
     Scalar(Scalar),
+
     /// Bit-field read from a storage unit of this scalar type.
     Bits(Scalar, Bits),
     Enum {
@@ -1856,10 +1880,13 @@ pub enum Value {
         scalar: Scalar,
         flags: bool,
     },
+
     /// Character array shown as text.
     Text,
+
     /// Bytes without a value interpretation, shown in hex.
     Bytes,
+
     /// Bytes no field covers.
     Gap,
 }

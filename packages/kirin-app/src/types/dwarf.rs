@@ -22,22 +22,29 @@ use std::{
 pub struct Declarations {
     /// C text defining every written type.
     pub text: String,
+
     /// Number of types written to `text`.
     pub count: usize,
+
     /// Number of definitions skipped because an earlier, different definition had the name.
     pub duplicates: usize,
+
     /// Functions with code, declared in C against the types in `text`.
     ///
     /// An example declaration is `long sum(struct node *list)`.
     pub functions: Vec<Entity>,
+
     /// Variables at fixed addresses, declared in C, such as `struct cfg config`.
     pub globals: Vec<Entity>,
+
     /// Distinct source languages of the compilation units, such as `DW_LANG_C99`.
     pub languages: Vec<String>,
+
     /// If true, the object is relocatable.
     ///
     /// Its addresses are section offsets, so entities are matched to the program by name.
     pub relocatable: bool,
+
     /// Offset of the call frame address from the stack pointer at function entry.
     ///
     /// The offset follows the engine convention for the architecture. `None` means the
@@ -50,8 +57,10 @@ pub struct Declarations {
 pub struct Entity {
     pub name: String,
     pub address: u64,
+
     /// C declaration of the entity.
     pub declaration: String,
+
     /// Named stack locals of a function: name, frame-base offset and declaration.
     ///
     /// The offset comes from `DW_OP_fbreg`. Only direct children of the function are
@@ -86,19 +95,24 @@ pub(super) enum Tag {
     Pointer,
     Array,
     Function,
+
     /// Qualifier such as const, volatile, restrict or atomic, wrapping the type behind it.
     Qualifier,
     Member,
+
     /// C++ base class, written as a member that holds the base fields.
     Inheritance,
+
     /// C++ pointer to member: an offset, or a function pointer and an adjustment.
     MemberPointer,
     Enumerator,
     Parameter,
     Variadic,
     Subrange,
+
     /// Function with code, holding its address, return type and parameters.
     Subprogram,
+
     /// Variable, holding its address if it has a fixed address.
     Variable,
     #[default]
@@ -116,19 +130,26 @@ pub(super) struct Die {
     pub(super) ty: Option<usize>,
     pub(super) declaration: bool,
     pub(super) encoding: Option<gimli::DwAte>,
+
     /// Byte offset of a member, or the value of an enumerator.
     pub(super) location: Option<i64>,
     pub(super) bit_size: Option<u64>,
+
     /// Bit offset from the start of the containing record (DWARF 4 and later).
     pub(super) data_bit_offset: Option<u64>,
+
     /// Element count of a subrange.
     pub(super) count: Option<u64>,
+
     /// If false, a function type without parameters takes any arguments.
     pub(super) prototyped: bool,
+
     /// Entry address of a subprogram, or the fixed address of a variable.
     pub(super) address: Option<u64>,
+
     /// Offset of a local from the frame base (`DW_OP_fbreg`).
     pub(super) frame_offset: Option<i64>,
+
     /// Entry that this entry completes or copies.
     ///
     /// This is the declaration it completes (`DW_AT_specification`), or the abstract

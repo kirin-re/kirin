@@ -52,6 +52,7 @@ struct Function {
     variables: Vec<Variable>,
     #[serde(default)]
     types: Vec<EngineType>,
+
     /// `--tokens`: the verified token map (empty with `tokens_error` when the
     /// engine could not verify one).
     #[serde(default)]
@@ -602,6 +603,7 @@ impl Kuna {
     /// `isa` with `types`.
     ///
     /// Other requests about the program, such as signature matching, use the same key,
+
     /// so the program is loaded once.
     pub(crate) fn server_key(
         &self,

@@ -16,8 +16,10 @@ pub struct Location {
 pub enum Selection {
     /// Cursor on the item at a single address.
     Object(Location),
+
     /// One contiguous byte range of `length` bytes from `start`.
     Range { start: Location, length: u64 },
+
     /// Sorted, non-overlapping byte ranges, where `start` is at the first range.
     Ranges {
         start: Location,
@@ -82,6 +84,7 @@ impl Selection {
     /// # Returns
     ///
     /// Returns `None` for an `Object` selection, and for a range selection that is empty,
+
     /// overflows, or is not sorted and disjoint.
     pub fn byte_ranges(&self) -> Option<Vec<std::ops::Range<u64>>> {
         match self {

@@ -26,20 +26,27 @@ fn filler(instruction: &Instruction) -> bool {
 pub(super) struct Reach {
     pub(super) instructions: Vec<Instruction>,
     pub(super) flows: BTreeMap<u64, flow::Flow>,
+
     /// Functions whose flow is fully known, with the end of their reachable code.
     pub(super) extents: Vec<(u64, u64)>,
     pub(super) notes: Vec<String>,
+
     /// The decoded part of the range: functions from here on were deferred.
     pub(super) end: u64,
+
     /// Bytes reachable code reads or writes, start to end.
     pub(super) data: BTreeMap<u64, u64>,
+
     /// Functions known not to return.
     pub(super) noreturn: BTreeSet<u64>,
+
     /// Raw-image function starts that turned out to be inside another
     /// function's flow (`weak_starts`).
     pub(super) absorbed: BTreeSet<u64>,
+
     /// The instruction set each crawled function was accepted in.
     pub(super) crawled: BTreeMap<u64, Option<String>>,
+
     /// A crawl candidate the resume budget did not reach.
     pub(super) crawl_stop: Option<u64>,
 }

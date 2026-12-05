@@ -60,20 +60,28 @@ pub fn infer(program: &mut Program) {
 struct Inference<'a> {
     program: &'a Program,
     pointer: u64,
+
     /// Widest direct access recorded at each address.
     widths: BTreeMap<u64, u64>,
+
     /// Addresses that instructions name directly. Each one starts a separate object.
     referenced: BTreeSet<u64>,
+
     /// Symbol starts and ends. Inferred objects never cross them.
     boundaries: BTreeSet<u64>,
+
     /// Branch, call, and function entry targets. Data never covers them.
     code: BTreeSet<u64>,
+
     /// Merged known function extents, mapping start to end.
     functions: BTreeMap<u64, u64>,
+
     /// Addresses whose contents code reads or whose address code forms.
     string_candidates: BTreeSet<u64>,
+
     /// Labels for placed items, from symbols and import slots.
     names: BTreeMap<u64, std::borrow::Cow<'a, str>>,
+
     /// Ranges already taken by placed items, mapping start to end.
     occupied: BTreeMap<u64, u64>,
     items: Vec<DefinedData>,
@@ -349,6 +357,7 @@ impl<'a> Inference<'a> {
     /// Places an item for each data symbol.
     ///
     /// The symbol gives the name and extent of the object. Evidence inside the extent,
+
     /// such as relocations, strings, and access widths, gives its type.
     fn symbols(&mut self) {
         for symbol in &self.program.evidence.symbols {
@@ -634,10 +643,13 @@ fn printable(unit: u32) -> bool {
 struct Run {
     /// Bytes in the run.
     length: usize,
+
     /// Characters in the run.
     chars: usize,
+
     /// If true, some character in the run takes more than one byte.
     multibyte: bool,
+
     /// If true, the run reached the end of `bytes`, either inside a character or after one.
     open: bool,
 }

@@ -16,6 +16,7 @@ pub enum Kind {
     Punctuation,
     Keyword,
     Comment,
+
     /// Row address, as shown in the listing address column.
     Address,
 }
@@ -24,6 +25,7 @@ pub enum Kind {
 #[derive(Clone, Debug)]
 pub struct Line {
     pub text: String,
+
     /// Byte ranges into `text` with their kinds, in order and without overlap.
     pub tokens: Vec<(Range<usize>, Kind)>,
 }

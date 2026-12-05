@@ -10,6 +10,7 @@ pub struct Command {
     pub id: String,
     pub label: String,
     pub description: String,
+
     /// Context names, such as `program` or `knowledge`, that must be available for the
     /// command to run. The desktop host decides what each name requires.
     pub required_capabilities: Vec<String>,
@@ -749,6 +750,7 @@ mod menu_tests {
 
     /// GPUI Kit makes a menu of more than 20 entries (separators count)
     /// scrollable, and a scrollable menu opens scrolled to its checked item,
+
     /// as a picker does: the View menu opened scrolled to Graph view.
     #[test]
     fn menus_stay_short_enough_not_to_scroll() {
