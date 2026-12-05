@@ -70,7 +70,7 @@ fn resolve(
 
 /// Font preferences take precedence over color themes, including reloads.
 pub fn apply(cx: &mut App) {
-    let values = crate::preferences_ui::values(cx);
+    let values = crate::windows::preferences::values(cx);
     let fonts = cx.global::<Fonts>();
     let sans = resolve(
         &values.ui_font,

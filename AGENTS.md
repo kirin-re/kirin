@@ -91,7 +91,42 @@ network probes explicit timeouts and clean up only processes you started.
 - **kirin-application**: headless workflows, commands, knowledge composition,
   selection/navigation behavior, caching, background scheduling, projections.
 - **kirin** (the desktop application): GPUI entities, windows, focus, rendering and interaction.
-  Prefer small feature modules over growing `main.rs` or panel implementations.
+  Its modules are grouped by kind:
+  - At the top level, what the process shares: `assets`, `fonts`, `themes`,
+    `keybindings`, `command_actions`, `retire`, `panel_hub`.
+  - `workspace/`: a main window. `workspace/mod.rs` holds `Workspace`; its
+    children hold every other `impl Workspace` (`commands`, `layout`, `tabs`,
+    `menus`, `detached`, `project_files`, the import flows) and
+    `workspaces`, the registry of windows.
+  - `project/`: project state shared by the windows (`knowledge`,
+    `analysis`, `recovery`, `cleanup`).
+  - `panels/`: the dock's panels (`program`, `decompiler`, `companion`,
+    `welcome`, `placeholder`); `panels/mod.rs` registers each kind for
+    saved layouts. The program view's parts (`graph_view`, `decode`,
+    `classification`, `linear_*`, `listing_selection`, `context_menu`) are
+    children of `program`.
+  - `windows/` (windows of their own: `types`, `strings`, `references`,
+    `memory`, `preferences`, `shortcuts`, `about`), `forms/` (dialog forms
+    that edit one thing: `function`, `field`, `signature`,
+    `classification`) and `widgets/` (components the others share).
+
+  A module's folder says what kind of thing it is, so names carry no `_ui`,
+  `_panel` or `_form` suffix. Several share a name with the
+  `kirin_application` module they present (`project::knowledge`,
+  `windows::types`, `panels::program::decode`): where both are in scope,
+  write the desktop one by its `crate::` path. Below, such a module is
+  named with its group (`project::analysis::start`); the rest by file name
+  alone (`detached.rs`).
+
+  `Workspace`'s fields are private to `workspace/` and `ProgramPanel`'s
+  (all but `view` and `focus`) to `panels/program/`: put a new `impl`
+  block of either in that family instead of widening a field. `main.rs`
+  holds startup only. Prefer small feature modules over growing panel
+  implementations.
+
+In every package, a module with children is `name/mod.rs`. Do not put
+`name.rs` beside a `name/` folder; the user prefers the module's code inside
+its folder.
 
 Kuna is the sole analysis backend. Ghidra is a comparison/reference implementation,
 not a second backend or a project-format compatibility target. Do not build a
@@ -135,15 +170,15 @@ File choice and Add file… embed files (`project::add_source`; the import
 wizard uses `project::identify`, and `project::create` embeds what the
 import's regions read). Remapping an object's region to another file excludes
 that range from native analysis, like any other remapping.
-Desktop project state (file, saved revision, modified) is `knowledge_ui::State`
-keyed by image; `project_ui.rs` holds the commands and prompts. Session restore
+Desktop project state (file, saved revision, modified) is `project::knowledge::State`
+keyed by image; `workspace/project_files.rs` holds the commands and prompts. Session restore
 reopens saved projects only (an untitled project's window comes back empty). The old hidden per-binary projects under
 `$XDG_DATA_HOME/kirin/projects` are ignored: never read, move or delete them.
 A working copy in use is locked by its process (`COPY.lock`, `File::try_lock`),
 and `COPY.json` (`project::Owner`) names its project file and the revision
 that file holds; Save rewrites it. At startup `project::orphans` lists
 unlocked copies whose revision differs (unchanged ones are deleted quietly)
-and `recovery_ui.rs` offers Recover (`project::recover`: opened as its
+and `project/recovery.rs` offers Recover (`project::recover`: opened as its
 project, changes still unsaved; untitled stays untitled) or Discard (two
 clicks). Copies left as they are are offered again.
 
@@ -169,7 +204,7 @@ rowid`); `project::open` returns `Opened::programs` (each with name, source,
 raw settings from `kirin.raw-import` and `member` selector from
 `kirin.members`, both keyed by image) and `project::add_program` adds one,
 embedding its source and the files its raw regions read. The desktop's
-`hub.knowledge` is `knowledge_ui::Projects`: one `State` found by any of its
+`hub.knowledge` is `project::knowledge::Projects`: one `State` found by any of its
 images (`State::images`, per-image `sources` and `names`); closing a project
 closes every view of all its programs, and their tabs read "project › member".
 
@@ -509,7 +544,7 @@ decompilation until the original mapping is restored. Do not conceal this limit.
 ## Static libraries and object files
 
 Import binary on an `ar` archive (`open::is_archive`) lists its members
-(`kuna functions LIB --member --json`) in a picker (`archive_import_ui.rs`:
+(`kuna functions LIB --member --json`) in a picker (`workspace/archive_import.rs`:
 filter, checkboxes, Select all/none; non-objects disabled) and imports the
 chosen ones into **one** untitled project, a view per member. The user
 rejected a project-per-member option. Members are named by the engine's
@@ -570,7 +605,7 @@ relocated bytes; no inventory, strings, data inference or debug layer.
 Background decoding of such a program (it still decodes what the user
 disassembles) runs no strings inventory or data inference either.
 `Program::analysis` is `None` until it is analyzed. The view opens at once
-and the Analysis options dialog (`analysis_ui.rs`, modal) appears over it:
+and the Analysis options dialog (`project/analysis.rs`, modal) appears over it:
 DWARF and PDB types (`AnalysisOptions::dwarf`/`pdb`, read by
 `types::debug::layer`; DWARF off also passes `--option dwarf off` to the
 decompiler; each row appears only when the file has it,
@@ -588,7 +623,7 @@ program… (`kirin.analyze`). The notice's × labels the program by hand
 clears it), so it stops asking. On an analyzed program the dialog starts
 from that program's options (`AnalysisOptions::folder` says whether the
 folder was used; its own files are those outside the folder) and offers
-Cancel, Reanalyze and Apply: Apply (`analysis_ui::apply`) changes only how
+Cancel, Reanalyze and Apply: Apply (`project::analysis::apply`) changes only how
 functions are named from now on, without analyzing again: a new baseline
 revision with the options, `identified` cleared when files were added, the
 cache checkpointed and the options recorded. Matches whose file is no
@@ -604,10 +639,10 @@ asks where analysis starts (Entry point, optional, hexadecimal, checked by
 `RawImage::validate_entry`: code from a file, aligned) and hides Function
 discovery, which never runs on raw images.
 
-`analysis_ui::start` runs `OpenRequest::analyze` in the background
+`project::analysis::start` runs `OpenRequest::analyze` in the background
 (`PanelHub::analyzing`, a notice with Cancel in the view, Analysis → Cancel
 analysis); the result replaces the loaded baseline with a later revision
-(`decode_ui::replace_baseline`, as a seed rebuild does). The cache is reused
+(`panels::program::decode::replace_baseline`, as a seed rebuild does). The cache is reused
 only when its `Program::analysis` equals the options asked for. The project
 records each analyzed program's options, with signature files resolved to
 paths (`kirin.analysis` extension, `project::record_analysis`, which also
@@ -640,7 +675,7 @@ matches again once its queue drains with unmatched placeholders
 (`open::identification_owed`): raw images, objects and functions found later
 are named that way. On 32-bit ARM each instruction set gets its own request.
 Missing or unusable files become notes. File → Export →
-FLIRT signatures… and Function ID database… (`signature_export_ui.rs`,
+FLIRT signatures… and Function ID database… (`workspace/signature_export.rs`,
 `kirin_application::signature_export`, `kirin_analysis::signature_export`)
 write the active program's functions to a file: those whose name is their
 own (`Function::name_source`: symbol, debug info or signature match, not
@@ -663,7 +698,7 @@ file. The wizard is keyboard-driven: Enter advances each step (the dialog's
 steps without a text field).
 
 Steps: processor (with the instruction set below the list on ARM), then the
-memory map in the shared region editor (`region_editor.rs`, `spaces:
+memory map in the shared region editor (`region_editor/mod.rs`, `spaces:
 false`), which adds, splits and removes named regions, places file bytes at
 any address, adds zero-filled RAM and leaves parts of the file unmapped.
 There is no base address: the map opens as the whole file in one region at
@@ -731,7 +766,7 @@ the heading prototype are off, and a notice names the create-function key.
 Code a run does not start at a seed or label shows "Not in a function". This works on every program, not only raw images. `Program::seeds` records
 the seeds a baseline grew from: one the project no longer has (undo, or a
 project closed unsaved) rebuilds the baseline from a fresh analysis
-(`OpenRequest::reanalyze`, `decode_ui::rebuild`) with a later revision. Raw
+(`OpenRequest::reanalyze`, `panels::program::decode::rebuild`) with a later revision. Raw
 call targets in the first page count (firmware based at zero).
 
 The processor list is `kirin-model/src/raw_targets.rs`, generated by
@@ -999,8 +1034,8 @@ per-batch whole-program work (clone, listing rows, minimap), during which
 no engine runs.
 
 Relevant files: `kirin-model/src/raw_image.rs`,
-`kirin-analysis/src/raw_image.rs`, `kirin-application/src/open.rs`, `knowledge.rs`, `recent.rs`, and
-`kirin/src/raw_import_ui.rs` (all under `packages/`). Tests cover nine processor
+`kirin-analysis/src/raw_image.rs`, `kirin-application/src/open.rs`, `knowledge/mod.rs`, `recent.rs`, and
+`kirin/src/workspace/raw_import.rs` (all under `packages/`). Tests cover nine processor
 presets, rebasing identity isolation, source changes, background decoding,
 undecodable input, SQLite cache-loss recovery, and preserved memory edits.
 
@@ -1018,7 +1053,7 @@ ARM and Thumb stay distinguishable.
   (command, key in GPUI syntax, scope). User overrides live in
   `keybindings.json` beside `preferences.json`; `kirin/src/keybindings.rs`
   rebuilds only command bindings in GPUI's keymap, and menus, the palette, the
-  welcome screen and Help → Keyboard shortcuts (the editor, `shortcuts_ui.rs`)
+  welcome screen and Help → Keyboard shortcuts (the editor, `windows/shortcuts.rs`)
   read the effective table. Never hard-code a shortcut string or bind a command
   key elsewhere. Panel keys that are not commands (cursor motion, zoom, copy)
   stay fixed and are listed in `commands::listing_keys`. A key without
@@ -1106,7 +1141,7 @@ ARM and Thumb stay distinguishable.
 - Cursor movement extends on the live Shift state (`window.modifiers()`), not the
   binding, because key repeat re-sends the original keystroke.
 - User types live in project assertions (`kirin.types`) and are edited in the
-  per-program Types window (`types_ui.rs`), not a dock panel. Decompile
+  per-program Types window (`windows/types/mod.rs`), not a dock panel. Decompile
   directives read `Knowledge::types`, not the composed program's table, so
   edits apply before recomposition. Kuna's `data` directive takes no trailing
   semicolon; `type` needs the printed selector (`a0`). Engine `struct_N`
@@ -1245,15 +1280,15 @@ ARM and Thumb stay distinguishable.
   `window.remove_window()`). Keep confirmations, panel moves and the
   raw-import wizard modal. Go to is part of the finder (`kirin.find`, G and
   Ctrl+P): `commands::go_to` resolves `goto::resolve` expressions
-  synchronously, so Enter never waits for the background search. Type fields use `type_complete::list` with
+  synchronously, so Enter never waits for the background search. Type fields use `type_completion::list` with
   `Input::list`; the decompiler offers types in declaration drafts through
-  `decompiler_panel/type_completion.rs`.
-- The listing hover card (`program_panel/hover.rs`) is clickable: lines carry
+  `panels/decompiler/type_completion.rs`.
+- The listing hover card (`panels/program/hover.rs`) is clickable: lines carry
   addresses and assembly tokens (`preview::Line`); keep it open while the
   pointer is inside it.
 - Use GPUI Kit components for tabs, toolbars, menus and standard controls where
   their behavior fits. Do not recreate a menubar as independent click-only buttons.
-- Alerts share one vocabulary (`kirin/src/alerts.rs`): tones Progress,
+- Alerts share one vocabulary (`kirin/src/widgets/alerts.rs`): tones Progress,
   Info, Warning, Error with toast-matching icons and colours. Workspace banners
   (import progress, import failures, layout/session problems) and panel notices
   are `alerts::strip`; action outcomes are `alerts::toast`. The status bar's
@@ -1303,7 +1338,7 @@ ARM and Thumb stay distinguishable.
   motion as groups: their rows share one height, so the first rows that fit
   are shown, the last partly, and later rows are drawn that much higher
   (`symbol_shifts` in `inventory_sections`; the sticky header follows them). Heights are computed, not flexed
-  (`companion_panel/layout.rs`): each open list gets an equal share of the
+  (`panels/companion/layout.rs`): each open list gets an equal share of the
   height, up to its rows; an animating group's height moves linearly between
   its layouts before and after, with its content laid out open and clipped.
   The scrollbar gutter follows the computed layout, never a measurement.
@@ -1388,7 +1423,7 @@ ARM and Thumb stay distinguishable.
 - Override call signature… (Ghidra's "Override Signature", Binary
   Ninja's "Override Call Type"; the decompiler's context menu on any token
   of a call expression, `Token::call`) opens the signature form
-  (`signature_ui::override_call_signature`) starting from the prototype
+  (`forms::signature::override_call_signature`) starting from the prototype
   the call is read with. Saved per function by call instruction
   (`annotation.call-signature.`, `knowledge/call_signatures.rs`, one undo
   step) and sent as `callproto` directives with the annotated decompile
@@ -1413,7 +1448,7 @@ ARM and Thumb stay distinguishable.
   type… on data. Delete items use the kit's `.danger()`; the menubar and the
   decompiler's native menu cannot. One verb for setting a type everywhere:
   Change type… (Y, Binary Ninja's word). Edit signature (`kirin.edit-signature`,
-  Analysis menu, `signature_ui::edit_function`) works from anywhere, starting
+  Analysis menu, `forms::signature::edit_function`) works from anywhere, starting
   from the prototype last decompiled this session (`PanelHub::signatures`).
   View's panel items (Program view, Inventory, Context, Decompiler) each
   add a panel of that kind, always. Tab and F5 are Navigate ▸ Show
@@ -1464,12 +1499,12 @@ ARM and Thumb stay distinguishable.
   Wide units are printable ASCII; UTF-32 also takes any other non-control
   character while at least half the run is ASCII.
 - Strings are listed in a nonmodal window per program view
-  (`strings_ui.rs`, `kirin.strings`, Shift+F12), built from the composed
+  (`windows/strings.rs`, `kirin.strings`, Shift+F12), built from the composed
   program's string data items (`kirin_application::strings`), so user
   classifications appear and the table rebuilds when analysis or knowledge
   change, keeping sort, filter and the selected string. Selecting a row
   navigates. Strings are not an Inventory group, at the user's request.
-- References use one `reference_ui::ReferenceTable` component, both in the Context
+- References use one `windows::references::ReferenceTable` component, both in the Context
   panel's References tab (compact; navigates on double-click/Enter) and in a
   persistent nonmodal table window, preserving selected reference
   identity through sorting. Numeric addresses sort numerically. Following selection

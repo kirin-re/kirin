@@ -1,5 +1,5 @@
 //! Maps headless panel bindings to live GPUI panel handles.
-use crate::program_panel::ProgramPanel;
+use crate::panels::program::ProgramPanel;
 use gpui_kit::*;
 use kirin_application::{
     context::ProgramContext,
@@ -13,7 +13,7 @@ pub struct PanelHub {
     /// Program source → pane owning the current selection gesture. Not persisted.
     pub selection_owners: BTreeMap<PanelId, PanelId>,
     pub activity: BTreeMap<u64, String>,
-    pub classifications: BTreeMap<String, crate::classification_ui::State>,
+    pub classifications: BTreeMap<String, crate::panels::program::classification::State>,
     pub expanded: BTreeMap<
         String,
         (
@@ -22,8 +22,8 @@ pub struct PanelHub {
         ),
     >,
     pub decoding: std::collections::BTreeSet<String>,
-    pub analysis: BTreeMap<String, crate::decode_ui::State>,
-    pub knowledge: crate::knowledge_ui::Projects,
+    pub analysis: BTreeMap<String, crate::panels::program::decode::State>,
+    pub knowledge: crate::project::knowledge::Projects,
     pub sources: Sources,
     pub contexts: BTreeMap<PanelId, ProgramContext>,
     pub views: BTreeMap<PanelId, WeakEntity<ProgramPanel>>,
@@ -31,7 +31,7 @@ pub struct PanelHub {
     /// for the listing's function headings. Not persisted.
     pub signatures: BTreeMap<(String, u64), String>,
     /// Analyses running (or failed) after import, by image.
-    pub analyzing: BTreeMap<String, crate::analysis_ui::Run>,
+    pub analyzing: BTreeMap<String, crate::project::analysis::Run>,
 }
 struct SharedHub(Entity<PanelHub>);
 impl Global for SharedHub {}
@@ -47,9 +47,9 @@ pub fn allow_discarding_views(window: &mut Window, cx: &mut App) -> bool {
     if hub(cx).read(cx).annotation_drafts.is_empty() {
         return true;
     }
-    crate::alerts::toast(
+    crate::widgets::alerts::toast(
         window,
-        crate::alerts::Tone::Warning,
+        crate::widgets::alerts::Tone::Warning,
         "Save or cancel the decompiler edit first.",
         cx,
     );

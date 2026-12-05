@@ -204,7 +204,7 @@ fn install(cx: &mut App) {
             }
         }
         // The in-window menubar's key hints; macOS has none.
-        if !crate::menus::NATIVE
+        if !crate::workspace::menus::NATIVE
             && binding.scope != Scope::Global
             && let Ok(hint) = KeyBinding::load(
                 &binding.key,
