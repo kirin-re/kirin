@@ -407,7 +407,7 @@ pub(crate) fn terminate(child: &mut std::process::Child) {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use crate::kuna::memory::memory_limit;
+    use crate::kuna::memory::{MINIMUM_LIMIT, MemoryPolicy, memory_limit, set_memory_policy};
     #[test]
     fn cancellation_reaps_a_running_process_and_its_descendants() {
         let cancel = Cancellation::default();
@@ -429,9 +429,8 @@ mod tests {
 
     #[test]
     fn the_memory_cap_applies_to_engines_and_reports_exhaustion() {
-        // SAFETY: only this test reads or writes this variable.
-        unsafe { std::env::set_var("KIRIN_KUNA_MEMORY_MIB", "64") };
-        assert_eq!(memory_limit(), Some(64 << 20));
+        set_memory_policy(MemoryPolicy::Limit(MINIMUM_LIMIT));
+        assert_eq!(memory_limit(), Some(MINIMUM_LIMIT));
         let output = run_output(
             Path::new("/bin/sh"),
             &[OsStr::new("-c"), OsStr::new("ulimit -d; ulimit -c")],
@@ -440,12 +439,12 @@ mod tests {
         )
         .unwrap();
 
-        // A 96 MiB data backstop (none on macOS) and no core file.
+        // A data backstop 50% above the cap (none on macOS) and no core file.
         let limits = String::from_utf8_lossy(&output.stdout);
         if cfg!(target_os = "macos") {
             assert!(limits.ends_with("\n0\n"), "{limits}");
         } else {
-            assert_eq!(limits, "98304\n0\n");
+            assert_eq!(limits, format!("{}\n0\n", MINIMUM_LIMIT / 2048 * 3));
         }
 
         // The watchdog, not the backstop, stops a process resident above the cap.
@@ -455,7 +454,7 @@ mod tests {
                 Path::new("/usr/bin/python3"),
                 &[
                     OsStr::new("-c"),
-                    OsStr::new("import time; b = bytearray(80 << 20); time.sleep(10)"),
+                    OsStr::new("import time; b = bytearray(300 << 20); time.sleep(10)"),
                 ],
                 &Cancellation::default(),
                 Duration::from_secs(20),
@@ -472,9 +471,9 @@ mod tests {
             &Cancellation::default(),
             Duration::from_secs(5),
         );
-        assert!(matches!(exhausted, Err(Error::Memory { limit }) if limit == 64 << 20));
+        assert!(matches!(exhausted, Err(Error::Memory { limit }) if limit == MINIMUM_LIMIT));
 
-        unsafe { std::env::remove_var("KIRIN_KUNA_MEMORY_MIB") };
+        set_memory_policy(MemoryPolicy::Automatic);
         assert!(memory_limit().is_some_and(|limit| limit >= 512 << 20));
     }
 }

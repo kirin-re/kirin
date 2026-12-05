@@ -895,7 +895,6 @@ impl TypeTable {
     /// Returns a C declaration of `name` with type `ty`.
     ///
     /// `name` may be empty for an abstract declarator. Examples are `char *name`,
-
     /// `int (*callback)(void *)` and `struct Node items[4]`.
     pub fn declare(&self, ty: &TypeExpr, name: &str, spelling: Spelling) -> String {
         self.declarator(ty, name.to_owned(), spelling, 0)

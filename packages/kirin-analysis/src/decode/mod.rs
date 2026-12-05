@@ -98,7 +98,6 @@ impl Kuna {
     /// Returns the half-open code ranges reachable from `start` through fall-through and jumps.
     ///
     /// Only direct jumps are followed. The walk stops at calls, computed jumps, data items,
-
     /// function starts and after 16 KiB. If `into_code` is false, it also stops at
     /// instructions that are already decoded. The "Disassemble here" command uses this.
     pub fn reachable_code(

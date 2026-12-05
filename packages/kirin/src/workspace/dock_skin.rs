@@ -21,7 +21,6 @@ thread_local! {
     /// Panel drags handed from a tab bar to the tab title it renders, keyed by panel.
     ///
     /// Only the sole panel of a detached window gets an entry. Its header moves the window,
-
     /// so the title text is the only place that can start a panel drag.
     static TITLE_DRAG: RefCell<HashMap<EntityId, TitleDrag>> = RefCell::default();
 }

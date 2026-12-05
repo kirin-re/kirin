@@ -511,7 +511,6 @@ impl DecompileRequest {
     /// # Errors
     ///
     /// Returns an error, saving nothing, if the engine cannot split the variable there,
-
     /// the engine fails, or the request is cancelled.
     pub fn split_local(
         &self,
@@ -608,7 +607,6 @@ impl DecompileRequest {
     /// # Errors
     ///
     /// Returns an error, saving nothing, if an enumeration names no member for the value,
-
     /// the engine cannot print the constant that way, the engine fails, or the request is
     /// cancelled.
     pub fn display_constant(
@@ -732,7 +730,6 @@ impl DecompileRequest {
     /// # Errors
     ///
     /// Returns an error, saving nothing, if the result is stale, the text does not parse,
-
     /// a name is invalid or collides, or the request is cancelled.
     pub fn edit_declaration(
         &self,

@@ -19,15 +19,7 @@ use std::time::{Duration, Instant};
 ///   available when each engine starts.
 /// - Background engines running together divide one such cap (`background_parallelism`).
 ///
-/// `KIRIN_KUNA_MEMORY_MIB` overrides the preference, and `0` removes the cap.
 pub(crate) fn memory_limit() -> Option<u64> {
-    if let Some(mebibytes) = std::env::var("KIRIN_KUNA_MEMORY_MIB")
-        .ok()
-        .and_then(|value| value.trim().parse::<u64>().ok())
-    {
-        return (mebibytes > 0).then(|| mebibytes.saturating_mul(1 << 20));
-    }
-
     match *POLICY.read().unwrap() {
         MemoryPolicy::Automatic => automatic_limit(),
         MemoryPolicy::Limit(bytes) => Some(bytes.max(MINIMUM_LIMIT)),
@@ -70,11 +62,13 @@ fn available_memory() -> Option<u64> {
     Some(system.available_memory()).filter(|&bytes| bytes > 0)
 }
 
-// Returns the cap set by the user or the environment, or `None` under the automatic policy.
+// Returns the cap set by the user, or `None` under the automatic policy.
 fn fixed_limit() -> Option<u64> {
-    let automatic = std::env::var("KIRIN_KUNA_MEMORY_MIB").is_err()
-        && *POLICY.read().unwrap() == MemoryPolicy::Automatic;
-    if automatic { None } else { memory_limit() }
+    if *POLICY.read().unwrap() == MemoryPolicy::Automatic {
+        None
+    } else {
+        memory_limit()
+    }
 }
 
 // Returns the cap for a background engine while `share` engines split the budget, and

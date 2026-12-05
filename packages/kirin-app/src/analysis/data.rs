@@ -357,7 +357,6 @@ impl<'a> Inference<'a> {
     /// Places an item for each data symbol.
     ///
     /// The symbol gives the name and extent of the object. Evidence inside the extent,
-
     /// such as relocations, strings, and access widths, gives its type.
     fn symbols(&mut self) {
         for symbol in &self.program.evidence.symbols {

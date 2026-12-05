@@ -750,7 +750,6 @@ mod menu_tests {
 
     /// GPUI Kit makes a menu of more than 20 entries (separators count)
     /// scrollable, and a scrollable menu opens scrolled to its checked item,
-
     /// as a picker does: the View menu opened scrolled to Graph view.
     #[test]
     fn menus_stay_short_enough_not_to_scroll() {

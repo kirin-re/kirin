@@ -672,6 +672,31 @@ fn analysis_memory_group(cx: &App) -> SettingGroup {
     group
 }
 
+// Returns the item that sets the Kuna executable, or clears it to search for one.
+fn engine_path_item() -> SettingItem {
+    SettingItem::new(
+        "Engine path",
+        SettingField::input(
+            |cx| {
+                values(cx)
+                    .engine_path
+                    .map_or_else(String::new, |path| path.display().to_string())
+                    .into()
+            },
+            |text, cx| {
+                update(cx, |values| {
+                    let text = text.trim();
+                    values.engine_path = (!text.is_empty()).then(|| text.into());
+                })
+            },
+        ),
+    )
+    .description(
+        "Path of the Kuna executable. Leave empty to use KIRIN_KUNA, a kuna beside Kirin, or \
+         kuna on the search path.",
+    )
+}
+
 // Returns the group that sets how many engines decode in the background at once.
 fn engines_group(cx: &App) -> SettingGroup {
     use kirin_app::preferences::BackgroundEngines;
@@ -679,7 +704,10 @@ fn engines_group(cx: &App) -> SettingGroup {
 
     // A custom count starts at half the automatic ceiling.
     let start = (ceiling / 2).max(1);
-    let mut group = SettingGroup::new().title("Engine processes").item(
+    let mut group = SettingGroup::new()
+        .title("Engine processes")
+        .item(engine_path_item())
+        .item(
         SettingItem::new(
             "Engines",
             SettingField::dropdown(

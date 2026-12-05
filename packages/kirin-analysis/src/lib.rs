@@ -23,7 +23,7 @@ pub use kuna::{
     gate::{EngineCount, background_parallelism, engine_ceiling, set_engine_count},
     memory::{MINIMUM_LIMIT, Memory, MemoryPolicy, automatic_limit, memory_now, set_memory_policy},
     process::Cancellation,
-    server,
+    server, set_engine_path,
 };
 pub use load::archive;
 

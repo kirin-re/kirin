@@ -84,7 +84,6 @@ impl Selection {
     /// # Returns
     ///
     /// Returns `None` for an `Object` selection, and for a range selection that is empty,
-
     /// overflows, or is not sorted and disjoint.
     pub fn byte_ranges(&self) -> Option<Vec<std::ops::Range<u64>>> {
         match self {

@@ -308,7 +308,6 @@ impl OpenRequest {
     /// Imports the member `selector` of the static library at `path` with default options.
     ///
     /// A member of a thin archive is the file it names and is imported as that file,
-
     /// so the project embeds that file instead of the archive. Must run on a worker.
     pub fn import_member(&self, path: &Path, selector: &str) -> Result<OpenedProgram, String> {
         self.import_member_with(path, selector, Some(&Default::default()))

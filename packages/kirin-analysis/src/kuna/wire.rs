@@ -186,7 +186,6 @@ impl Instruction {
     /// Returns the memory references of the instruction.
     ///
     /// Explicit RAM varnodes are memory accesses. Constants are not assumed to be pointers,
-
     /// except the address an x86 `LEA` forms. Control-flow targets are not references.
     pub fn memory_references(
         &self,

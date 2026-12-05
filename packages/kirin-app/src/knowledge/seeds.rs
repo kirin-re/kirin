@@ -47,7 +47,6 @@ impl Knowledge {
     /// # Errors
     ///
     /// Returns a message if the revision is stale, `address` is not in executable memory,
-
     /// `isa` is unknown, the same seed already exists, or the commit fails.
     pub fn add_seed(
         &self,

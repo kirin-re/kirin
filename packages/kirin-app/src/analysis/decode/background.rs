@@ -169,7 +169,6 @@ impl BackgroundAnalysis {
     /// Sets the job to run next, usually the function the user is viewing.
     ///
     /// After eight consecutive priority jobs, the next job comes from queue order instead,
-
     /// so the rest of the queue keeps moving.
     pub fn prioritize(&self, address: Option<u64>) {
         self.queue.lock().unwrap().priority = address;
@@ -425,7 +424,6 @@ impl BackgroundAnalysis {
     /// # Errors
     ///
     /// Returns an error if the decode session cannot start or no longer matches `baseline`,
-
     /// if analysis is cancelled, if an engine runs out of memory (which also pauses
     /// analysis), or if signature matching fails.
     pub fn run_batch(

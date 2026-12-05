@@ -402,9 +402,6 @@ fn executable_regions(program: &kirin_core::program::Program) -> Vec<RawRegion> 
 }
 
 fn directory() -> PathBuf {
-    if let Some(path) = std::env::var_os("KIRIN_ENGINE_INPUTS") {
-        return path.into();
-    }
     crate::paths::cache().join("engine-inputs-v1")
 }
 
@@ -868,8 +865,10 @@ mod tests {
             crate::source::identity(&source_path, &Cancellation::default()).unwrap();
         let image = crate::load::raw_image::identity(&raw).unwrap();
 
-        // SAFETY: tests that read this variable run in this process only here.
-        unsafe { std::env::set_var("KIRIN_ENGINE_INPUTS", dir.path().join("inputs")) };
+        // Keeps the generated containers out of the real cache folder on Linux, where the
+        // cache folder follows this variable.
+        // SAFETY: no other test in this crate reads or writes this variable.
+        unsafe { std::env::set_var("XDG_CACHE_HOME", dir.path().join("cache")) };
         let input = raw_input(&source_path, &raw, &image, &Cancellation::default()).unwrap();
         let built = std::fs::read(&input.path).unwrap();
         std::fs::write(&input.path, &built[..built.len() - 1]).unwrap();

@@ -32,7 +32,6 @@ pub enum Resolved {
     Jump(u64),
 
     /// A direct branch made a call by a return address set just before it,
-
     /// as ARM's `mov lr, pc; b f`.
     LinkedJump(u64),
 

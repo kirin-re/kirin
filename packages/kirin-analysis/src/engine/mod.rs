@@ -111,7 +111,6 @@ impl Kuna {
     }
 
     /// Gives the loader's names in `program` (import and export names,
-
     /// labels) the spelling the engine gives function names (`kuna
     /// demangle`), since the container's are the linker's:
     /// `__ZNSt3__14coutE` reads `std::__1::cout`. Mach-O prefixes every

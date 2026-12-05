@@ -415,7 +415,6 @@ impl DataType {
     /// Parses a type as people write it, including user types from `types`.
     ///
     /// Accepts a built-in (`u32`, `string`, `u8[16]`) or a user type by name (`Node`,
-
     /// `struct Node`, `Node[4]`).
     ///
     /// # Errors

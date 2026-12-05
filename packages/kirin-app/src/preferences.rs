@@ -23,6 +23,9 @@ pub struct Preferences {
 
     /// Controls whether the linear listing shows branch arrows.
     pub linear_arrows: bool,
+
+    /// Path of the Kuna engine executable, or `None` to search for it.
+    pub engine_path: Option<PathBuf>,
     pub engine_memory: EngineMemory,
     pub background_engines: BackgroundEngines,
     pub analysis_memory: AnalysisMemory,
@@ -130,6 +133,7 @@ impl Default for Preferences {
             linear_comments: true,
             linear_minimap: true,
             linear_arrows: true,
+            engine_path: None,
             engine_memory: EngineMemory::Automatic,
             background_engines: BackgroundEngines::Automatic,
             analysis_memory: AnalysisMemory::Automatic,
@@ -150,6 +154,7 @@ pub fn engine_ceiling() -> usize {
 
 /// Applies the preferences that take effect outside the GUI, such as engine limits.
 pub fn apply(preferences: &Preferences) {
+    kirin_analysis::set_engine_path(preferences.engine_path.clone());
     kirin_analysis::set_memory_policy(preferences.engine_memory.policy());
     kirin_analysis::set_engine_count(preferences.background_engines.count());
     crate::analysis::decode::background::set_allowance(preferences.analysis_memory.allowance());

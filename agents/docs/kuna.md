@@ -19,9 +19,10 @@ The analysis cache also records the engine version, so a cache written by anothe
 
 `Kuna::discover` looks in this order:
 
-1. The path in the `KIRIN_KUNA` environment variable.
-2. A file named `kuna` beside the Kirin executable.
-3. `kuna` on the search path.
+1. The engine path in Preferences → Analysis, applied through `set_engine_path`.
+2. The path in the `KIRIN_KUNA` environment variable.
+3. A file named `kuna` beside the Kirin executable.
+4. `kuna` on the search path.
 
 A development checkout keeps the engine at `runtime/kuna/kuna`. That folder is not tracked by Git, so a fresh clone has no engine. This command downloads the pinned version for the current platform:
 
@@ -51,7 +52,7 @@ There are three ways a request reaches the engine:
 
 ## Limits on engine runs
 
-- **Memory.** Every engine process runs under a cap. A watchdog samples resident memory and stops a process that passes the cap, and on Unix a data limit backs the watchdog up. The cap comes from Preferences → Analysis. `KIRIN_KUNA_MEMORY_MIB` overrides it, and `0` removes it.
+- **Memory.** Every engine process runs under a cap. A watchdog samples resident memory and stops a process that passes the cap, and on Unix a data limit backs the watchdog up. The cap comes from Preferences → Analysis.
 - **Concurrency.** At most two foreground engines run at once. Background engines run only while no foreground engine runs or waits. Their number follows the user's setting and the memory available.
 - **Time and output.** A run has a time limit and an output size limit. Passing either one is reported as an error for that run.
 
@@ -65,7 +66,7 @@ The engine reads most programs from their own file. In three cases Kirin gives i
 - **Decoding of linked ELF and PE programs.** Decoding runs read an ELF container that holds only the executable regions of the program, which loads much faster than the original file. Discovery, strings and decompilation still read the original file. Programs for 32-bit ARM and relocatable objects are decoded from their own file.
 - **Archive members.** The engine reads the archive and is told which member to load.
 
-Generated containers are cached under the cache folder (`engine-inputs-v1`) and are rebuilt when missing. `KIRIN_ENGINE_INPUTS` moves that folder.
+Generated containers are cached under the cache folder (`engine-inputs-v1`) and are rebuilt when missing.
 
 ## The fork
 

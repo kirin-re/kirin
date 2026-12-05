@@ -19,6 +19,13 @@ use crate::{Cancellation, Error, Result, TESTED_VERSION};
 use kirin_core::program::Program;
 use std::{ffi::OsStr, path::PathBuf, time::Duration};
 
+static ENGINE_PATH: std::sync::RwLock<Option<PathBuf>> = std::sync::RwLock::new(None);
+
+/// Sets the engine executable that [`Kuna::discover`] returns, or `None` to search for one.
+pub fn set_engine_path(path: Option<PathBuf>) {
+    *ENGINE_PATH.write().unwrap() = path;
+}
+
 /// Handle to a Kuna executable, through which every engine request runs.
 #[derive(Clone)]
 pub struct Kuna {
@@ -39,10 +46,14 @@ impl Kuna {
     ///
     /// The search order is:
     ///
-    /// 1. The path in the `KIRIN_KUNA` environment variable.
-    /// 2. A `kuna` executable beside the running executable.
-    /// 3. `kuna` on the search path.
+    /// 1. The path set with [`set_engine_path`], which comes from the user preferences.
+    /// 2. The path in the `KIRIN_KUNA` environment variable.
+    /// 3. A `kuna` executable beside the running executable.
+    /// 4. `kuna` on the search path.
     pub fn discover() -> Self {
+        if let Some(path) = ENGINE_PATH.read().unwrap().clone() {
+            return Self::new(path);
+        }
         if let Some(path) = std::env::var_os("KIRIN_KUNA") {
             return Self::new(path);
         }

@@ -47,7 +47,6 @@ impl Kuna {
     /// Loads the program at `input` as its loader reads it, without function discovery.
     ///
     /// `member` selects a member when `input` is an archive. The result holds the bytes,
-
     /// the regions, loader symbols as labels and, for a relocatable object, the relocated
     /// bytes. Analysis follows later with the options the user chooses.
     pub fn load(

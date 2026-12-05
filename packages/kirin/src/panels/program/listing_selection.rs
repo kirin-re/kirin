@@ -309,7 +309,6 @@ impl ListingSelection {
     ///
     /// Place it before the list. Visible runs then replace these registrations with their
     /// normal text hitboxes. Selected offscreen runs keep their identity and cached copy text,
-
     /// so no offscreen row elements need to survive.
     pub fn retain(
         &self,

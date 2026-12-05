@@ -603,7 +603,6 @@ impl Kuna {
     /// `isa` with `types`.
     ///
     /// Other requests about the program, such as signature matching, use the same key,
-
     /// so the program is loaded once.
     pub(crate) fn server_key(
         &self,

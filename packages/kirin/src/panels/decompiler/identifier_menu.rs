@@ -119,7 +119,6 @@ impl DecompilerPanel {
     }
 
     /// Returns the union edge of the field token at `offset` and the field forced there,
-
     /// if any.
     fn union_edge_at(
         &self,
@@ -215,7 +214,6 @@ impl DecompilerPanel {
     }
 
     /// Returns the constant printed by the token at `offset` and its saved display format,
-
     /// if any.
     fn constant_at(
         &self,

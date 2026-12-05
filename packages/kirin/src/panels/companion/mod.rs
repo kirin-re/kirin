@@ -1024,7 +1024,6 @@ impl CompanionPanel {
     /// Renders the Details tab for `address`.
     ///
     /// The tab shows the selected location, then what is at that address, then annotations,
-
     /// then program-wide facts.
     fn details(
         &self,
