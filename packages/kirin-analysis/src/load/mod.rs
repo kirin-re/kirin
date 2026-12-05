@@ -13,7 +13,7 @@ mod segment_memory;
 pub(crate) mod unwind;
 use crate::{
     Cancellation, Error, Kuna, Result,
-    engine::{input, wire},
+    kuna::{input, wire},
     source,
 };
 use kirin_model::program::Program;

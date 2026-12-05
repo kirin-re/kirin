@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     Cancellation, Error, Kuna, Result,
-    engine::{gate, process, wire},
+    kuna::{gate, process, wire},
 };
 use kirin_model::program::Program;
 use std::{
@@ -115,7 +115,7 @@ impl DecodeSession {
         Ok(())
     }
     pub fn discover_strings(&self, program: &mut Program, cancel: &Cancellation) -> Result<()> {
-        let engine = crate::engine::input::for_program(&self.source, program, cancel)?;
+        let engine = crate::kuna::input::for_program(&self.source, program, cancel)?;
         let bytes = process::run_output_with_priority(
             &self.kuna.executable,
             &[
@@ -157,7 +157,7 @@ impl DecodeSession {
         if seeds.is_empty() {
             return Ok(vec![]);
         }
-        let engine = crate::engine::input::for_program(&self.source, program, cancel)?;
+        let engine = crate::kuna::input::for_program(&self.source, program, cancel)?;
         let mut list = tempfile::NamedTempFile::new()?;
         for seed in seeds {
             writeln!(list, "0x{seed:x}")?;
@@ -337,7 +337,7 @@ impl DecodeSession {
         if program.image != self.image || jobs.is_empty() {
             return;
         }
-        let Ok(engine) = crate::engine::input::decode_input(&self.source, program, cancel) else {
+        let Ok(engine) = crate::kuna::input::decode_input(&self.source, program, cancel) else {
             return;
         };
         // Prefetch threads convert what they fetch, reading these facts.

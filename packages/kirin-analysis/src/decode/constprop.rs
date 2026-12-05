@@ -21,7 +21,7 @@
 //! only within a run of instructions flow passes in order: a gap in the
 //! listing, an unconditional transfer or a call starts over. A conditional
 //! branch keeps them, since its fall-through continues the run.
-use crate::engine::wire::{Instruction, Varnode};
+use crate::kuna::wire::{Instruction, Varnode};
 use std::{collections::HashMap, ops::Range, rc::Rc};
 
 /// A computed transfer the propagated values resolve.
@@ -677,7 +677,7 @@ impl Propagator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::wire::Op;
+    use crate::kuna::wire::Op;
 
     fn v(space: &str, offset: u64, size: u64) -> Varnode {
         Varnode {

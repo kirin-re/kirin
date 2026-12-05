@@ -172,11 +172,11 @@ pub(crate) fn run_output_with_priority(
     timeout: Duration,
     background: bool,
 ) -> Result<std::process::Output> {
-    if crate::engine::server::decodes()
+    if crate::kuna::server::decodes()
         && args
             .first()
             .is_some_and(|command| *command == "raw-pcode" || *command == "disassemble")
-        && let Some(result) = crate::engine::server::decode(
+        && let Some(result) = crate::kuna::server::decode(
             executable,
             args,
             cancel,
@@ -381,7 +381,7 @@ pub(crate) fn terminate(child: &mut std::process::Child) {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use crate::engine::memory::memory_limit;
+    use crate::kuna::memory::memory_limit;
     #[test]
     fn cancellation_reaps_a_running_process_and_its_descendants() {
         let cancel = Cancellation::default();

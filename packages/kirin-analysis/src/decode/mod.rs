@@ -113,7 +113,7 @@ impl Kuna {
         }
         self.version(cancel)?;
         crate::source::verify(input, program.source_identity(), cancel)?;
-        let engine = crate::engine::input::decode_input(input, program, cancel)?;
+        let engine = crate::kuna::input::decode_input(input, program, cancel)?;
         let mut notes = Vec::new();
         let isa = crate::decode::isa::at(program, start);
         let linear = self.linear(
@@ -224,7 +224,7 @@ impl Kuna {
             self.version(cancel)?;
             verify()?;
         }
-        let engine = crate::engine::input::decode_input(input, program, cancel)?;
+        let engine = crate::kuna::input::decode_input(input, program, cancel)?;
         let mut notes = Vec::new();
         let pass_isa = crate::decode::isa::at(program, requested.start);
         // A raw image's extents may run over its data; flow and the crawl

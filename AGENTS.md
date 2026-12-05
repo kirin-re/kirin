@@ -87,7 +87,7 @@ network probes explicit timeouts and clean up only processes you started.
   loader metadata, validation, instruction conversion, decoding and
   decompilation. Do not make desktop widgets construct engine command lines.
   Its modules are grouped by what they do:
-  - `engine/`: running Kuna. `mod.rs` holds `Kuna` (discovery, version,
+  - `kuna/`: running the engine. `mod.rs` holds `Kuna` (discovery, version,
     queries); `process` is one bounded, cancellable run, `memory` the
     memory policy and watchdog, `gate` which runs may start and how many,
     `server` the resident servers, `wire` the engine's JSON, and `input`
@@ -427,7 +427,7 @@ default output stays upstream's. Today there are twelve:
 (Branch `kirin`, PATCHLEVEL 2, holds the older grammar patch for
 `__attribute__((packed))`; the server replaced it.)
 
-Decompiles go through the server (`kirin-analysis/src/engine/server.rs`). Servers are
+Decompiles go through the server (`kirin-analysis/src/kuna/server.rs`). Servers are
 pooled (two at most, ten idle minutes) by engine, input, load flags and
 `EngineTypes`, so a type edit loads a new one (about a second for a few MiB
 of code; a request after that costs only its function). Requests take an
@@ -814,7 +814,7 @@ Cortex, v8-m and v8T). The resolved mode is stored, never "automatic". Persist
 stable target/ISA identifiers, not presentation labels; `target_index` also
 resolves an older compiler spec of the same language.
 
-The engine never sees the raw file directly. `kirin-analysis/src/engine/input.rs`
+The engine never sees the raw file directly. `kirin-analysis/src/kuna/input.rs`
 wraps it in a generated ELF (one PT_LOAD and section per region with its permissions,
 NOBITS for zero fill, an ARM `$a`/`$t` mapping symbol at the first code, no
 ELF entry), cached under
@@ -920,7 +920,7 @@ other-mode retries (46 Thumb runs, 5.6 s of 14.5 s, on an all-ARM image).
 
 Background decoding fetches engine windows in parallel, but Kirin's flow
 analysis consumes them in job order, so results never depend on timing.
-- The engine gate (`engine/gate.rs`) runs two foreground engines at most.
+- The engine gate (`kuna/gate.rs`) runs two foreground engines at most.
   Background engines start only while no foreground engine runs or waits,
   as many as `background_parallelism` allows, never more than fit in
   memory: that many at twice the largest recent background peak in 40% of

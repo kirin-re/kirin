@@ -461,7 +461,7 @@ impl Server {
                 return Err(if cancel.is_cancelled() {
                     Error::Cancelled
                 } else {
-                    Error::Engine(crate::engine::process::TIMED_OUT.into())
+                    Error::Engine(crate::kuna::process::TIMED_OUT.into())
                 });
             }
         }

@@ -57,13 +57,13 @@ impl Kuna {
                 .or_default()
                 .push(json!({ "address": start, "name": name }));
         }
-        let lanes = crate::engine::gate::engine_ceiling().max(1);
+        let lanes = crate::kuna::gate::engine_ceiling().max(1);
         let mut records: Vec<Value> = Vec::new();
         let mut last = None;
         for (isa, named) in by_isa {
             let key = self.server_key(input, program, isa.as_deref(), types, cancel)?;
             let request = json!({ "op": "signature-records", "functions": named, "lanes": lanes });
-            let (answer, _) = crate::engine::server::ask(&key, request, cancel, TIMEOUT, false)?;
+            let (answer, _) = crate::kuna::server::ask(&key, request, cancel, TIMEOUT, false)?;
             if let Some(Value::Array(found)) = answer.get("records") {
                 records.extend(found.iter().cloned());
             }
@@ -101,7 +101,7 @@ impl Kuna {
             destination: partial,
             "library": library,
         });
-        let written = crate::engine::server::ask(&key, request, cancel, TIMEOUT, false)
+        let written = crate::kuna::server::ask(&key, request, cancel, TIMEOUT, false)
             .and_then(|(answer, _)| {
                 std::fs::rename(&partial, path)?;
                 Ok(answer)

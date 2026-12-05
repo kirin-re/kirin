@@ -2,7 +2,7 @@
 //! references, the addresses instructions form, and delay-slot branches
 //! split from their slots.
 use super::{computed::resolve_computed, flow};
-use crate::{Cancellation, Error, Kuna, Result, engine::wire};
+use crate::{Cancellation, Error, Kuna, Result, kuna::wire};
 use kirin_model::program::{Instruction, MemoryReference, Program, ReferenceKind};
 use std::{ffi::OsStr, ops::Range};
 
@@ -57,7 +57,7 @@ impl Kuna {
     /// two instructions disassembly shows (`split_bundles`).
     pub(crate) fn unbundle(
         &self,
-        engine: &crate::engine::input::Input,
+        engine: &crate::kuna::input::Input,
         program: &Program,
         isa: Option<&str>,
         decoded: Vec<(Instruction, flow::Flow)>,

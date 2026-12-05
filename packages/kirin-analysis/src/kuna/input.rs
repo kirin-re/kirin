@@ -69,7 +69,7 @@ impl Input {
         };
         // A decode server loads its input once, so a slice would only
         // load another program.
-        if crate::engine::server::decodes() {
+        if crate::kuna::server::decodes() {
             return Ok(whole());
         }
         let start = range.start - range.start % SLICE;

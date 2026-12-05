@@ -191,7 +191,7 @@ fn relocatable(
 
 pub fn add_strings(
     program: &mut Program,
-    mut strings: Vec<crate::engine::wire::StringEntry>,
+    mut strings: Vec<crate::kuna::wire::StringEntry>,
 ) -> Result<()> {
     use kirin_model::{
         data::{Encoding, StringEvidence},

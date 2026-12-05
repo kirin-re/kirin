@@ -549,8 +549,8 @@ impl Kuna {
         isa: Option<&str>,
         types: &EngineTypes,
         cancel: &Cancellation,
-    ) -> Result<crate::engine::server::Key> {
-        let engine = crate::engine::input::for_program(input, program, cancel)?;
+    ) -> Result<crate::kuna::server::Key> {
+        let engine = crate::kuna::input::for_program(input, program, cancel)?;
         let mut arguments: Vec<OsString> = vec![
             engine.path.clone().into(),
             // Report the types the function names; the preamble this prints
@@ -570,7 +570,7 @@ impl Kuna {
         }
         arguments.extend(engine.args().map(OsString::from));
         arguments.extend(crate::decode::isa::args(isa));
-        Ok(crate::engine::server::Key {
+        Ok(crate::kuna::server::Key {
             image: program.image.clone(),
             executable: self.executable.clone(),
             args: arguments,
@@ -678,7 +678,7 @@ impl Kuna {
             })).collect::<Vec<_>>(),
         });
         let reply =
-            crate::engine::server::decompile(&key, request, cancel, Duration::from_secs(120))?;
+            crate::kuna::server::decompile(&key, request, cancel, Duration::from_secs(120))?;
         let mut response: Response = serde_json::from_value(reply.document)?;
         verify()?;
         if let Some(error) = response.error {

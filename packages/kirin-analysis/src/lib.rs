@@ -6,15 +6,15 @@
 mod analyze;
 mod decode;
 mod decompile;
-mod engine;
 pub mod identifier;
+mod kuna;
 mod load;
 pub mod paths;
 pub mod signatures;
 pub mod source;
 pub use analyze::Analysis;
 pub use decode::{DecodeSession, free_seeds, isa};
-pub use engine::{
+pub use kuna::{
     Kuna,
     gate::{EngineCount, background_parallelism, engine_ceiling, set_engine_count},
     memory::{MINIMUM_LIMIT, Memory, MemoryPolicy, automatic_limit, memory_now, set_memory_policy},

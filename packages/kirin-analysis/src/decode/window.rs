@@ -4,7 +4,7 @@
 use super::{convert::convert_instructions, flow};
 use crate::{
     Cancellation, Error, Kuna, Result,
-    engine::{process, wire},
+    kuna::{process, wire},
 };
 use kirin_model::program::{Instruction, MemoryReference, Program};
 use std::{
@@ -19,7 +19,7 @@ impl Kuna {
     /// One linear decode from `range.start`, stopping where Kuna stops.
     pub(super) fn linear(
         &self,
-        engine: &crate::engine::input::Input,
+        engine: &crate::kuna::input::Input,
         program: &Program,
         window: (Range<u64>, Option<&str>),
         cancel: &Cancellation,
@@ -36,7 +36,7 @@ impl Kuna {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn linear_window(
         &self,
-        engine: &crate::engine::input::Input,
+        engine: &crate::kuna::input::Input,
         program: &Program,
         (requested, isa): (Range<u64>, Option<&str>),
         cancel: &Cancellation,
@@ -82,7 +82,7 @@ type Linear = Vec<(Instruction, flow::Flow)>;
 
 /// The engine arguments of a linear decode of `range` in mode `isa`.
 pub(super) fn window_args(
-    engine: &crate::engine::input::Input,
+    engine: &crate::kuna::input::Input,
     program: &Program,
     range: Range<u64>,
     isa: Option<&str>,

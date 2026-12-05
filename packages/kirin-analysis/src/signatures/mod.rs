@@ -156,10 +156,9 @@ impl Kuna {
                 "functions": functions,
                 "flirt": flirt,
                 "fid": fid,
-                "lanes": lanes.unwrap_or_else(|| crate::engine::gate::engine_ceiling().max(1)),
+                "lanes": lanes.unwrap_or_else(|| crate::kuna::gate::engine_ceiling().max(1)),
             });
-            let (answer, _) =
-                crate::engine::server::ask(&key, request, cancel, TIMEOUT, background)?;
+            let (answer, _) = crate::kuna::server::ask(&key, request, cancel, TIMEOUT, background)?;
             let answer: Answer = serde_json::from_value(answer)?;
             for report in answer.signatures.iter().chain(&answer.fid_databases) {
                 if report.status != "loaded" && reported.insert(report.path.clone()) {

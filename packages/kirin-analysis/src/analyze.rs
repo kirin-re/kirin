@@ -5,7 +5,7 @@
 use crate::{
     Cancellation, Error, Kuna, Result,
     decode::{self, constprop, decode_listing, flow},
-    engine::{input, process, wire},
+    kuna::{input, process, wire},
     load::{container, load_object, raw_image, relocatable, unwind},
     source,
 };
