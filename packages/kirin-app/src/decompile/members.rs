@@ -64,7 +64,7 @@ pub fn members(result: &DecompilerOutput, table: &TypeTable, layout: DataLayout)
     members
 }
 
-/// Returns the members found from the C text, using the base expression's declared type.
+// Returns the members found from the C text, using the base expression's declared type.
 fn from_text(result: &DecompilerOutput, table: &TypeTable, layout: DataLayout) -> Vec<Member> {
     if result.language != "c" {
         return Vec::new();
@@ -108,11 +108,11 @@ fn from_text(result: &DecompilerOutput, table: &TypeTable, layout: DataLayout) -
     members
 }
 
-/// Returns the members found from the engine's field tokens.
-///
-/// A token names its owner as the engine spells it and the field's offset, which is a
-/// union's member position. The owner is resolved through typedefs, then the field at
-/// that offset.
+// Returns the members found from the engine's field tokens.
+//
+// A token names its owner as the engine spells it and the field's offset, which is a
+// union's member position. The owner is resolved through typedefs, then the field at
+// that offset.
 fn from_tokens(result: &DecompilerOutput, table: &TypeTable) -> Vec<Member> {
     use kirin_core::decompiler::TokenKind;
     let owner = |name: &str| {
@@ -184,7 +184,7 @@ pub fn validate_rename(
     Ok(())
 }
 
-/// Returns each declared name's type, for parameters and locals as their text parses.
+// Returns each declared name's type, for parameters and locals as their text parses.
 fn declarations(
     code: &str,
     function: Node<'_>,
@@ -232,10 +232,10 @@ fn declarations(
     locals
 }
 
-/// Parses a declaration as the engine spells it.
-///
-/// User structures appear by their bare names (`Node *list`) because Kirin declares them
-/// with typedefs, so the tag form is tried when the bare form fails.
+// Parses a declaration as the engine spells it.
+//
+// User structures appear by their bare names (`Node *list`) because Kirin declares them
+// with typedefs, so the tag form is tried when the bare form fails.
 fn parse_declaration(
     text: &str,
     table: &TypeTable,
@@ -253,8 +253,8 @@ fn parse_type(text: &str, table: &TypeTable, layout: DataLayout) -> Option<TypeE
         .or_else(|| c::parse_type(&tag(text, table)?, table, layout).ok())
 }
 
-/// Rewrites `Node *list` as `struct Node *list` when its first word names a user
-/// structure or union.
+// Rewrites `Node *list` as `struct Node *list` when its first word names a user
+// structure or union.
 fn tag(text: &str, table: &TypeTable) -> Option<String> {
     let text = text.trim_start();
     let qualifiers = ["const ", "volatile "];
@@ -318,7 +318,7 @@ impl Resolver<'_> {
         Some((*id, fields.iter().position(|f| f.name == name)?))
     }
 
-    /// Returns the only user structure or union with a field called `name`.
+    // Returns the only user structure or union with a field called `name`.
     fn unique(&self, name: &str) -> Option<(TypeId, usize)> {
         let mut found = self.table.iter().filter_map(|(id, def)| {
             let index = match &def.kind {

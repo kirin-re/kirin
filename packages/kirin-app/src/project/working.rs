@@ -209,7 +209,7 @@ pub fn recover(orphan: &Orphan) -> Result<Opened, String> {
     recover_in(&Directories::standard()?, orphan)
 }
 
-/// Opens `orphan` with `dirs` as its directories, as [`recover`] does.
+/// Opens `orphan` like [`recover`], with `dirs` as its directories.
 pub fn recover_in(dirs: &Directories, orphan: &Orphan) -> Result<Opened, String> {
     let opened = open_in(dirs, &orphan.working)?;
     record_owner(

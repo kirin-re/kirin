@@ -48,7 +48,7 @@ pub fn binding_toggle<T: 'static>(
         )
 }
 
-/// How a source panel chooses the source it shows.
+/// Mode that decides which source a source panel shows.
 #[derive(Clone, Copy)]
 pub enum SourceMode {
     Linked,

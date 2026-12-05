@@ -31,9 +31,10 @@ impl Kuna {
             .map(|(decoded, _)| decoded)
     }
 
-    /// `linear`, and the window it read. With `past` (flow decoding), the
-    /// engine also lifts past the bytes the decode stopped at
-    /// (`Window::serve`).
+    /// Decodes linearly like `linear` and also returns the window it read.
+    ///
+    /// If `past` is true (flow decoding), the engine also lifts past the bytes where the
+    /// decode stopped (see `Window::serve`).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn linear_window(
         &self,
@@ -115,14 +116,12 @@ pub(super) fn window_args(
     .collect()
 }
 
-/// Returns whether flow decoding of `program` lifts past bytes that do not decode
-/// (`Window::serve`).
+/// Returns `true` if flow decoding of `program` may reuse the part of a window lifted past
+/// undecodable bytes (see `Window::serve`).
 ///
-/// The answer is no on 32-bit ARM, where a run carries context from one instruction to
-/// the next (the mode, an IT block's conditions), so a served resume can differ from a
-/// run of its own. On the ARM raw corpus image, 1 of 13 served resumes differed (Thumb, 9
-/// instructions against 84), and with the walk stepping a byte past each skipped word,
-/// few resumes landed where the window held an instruction.
+/// This is false on 32-bit ARM. A run there carries context from one instruction to the
+/// next, such as the mode and the conditions of an IT block. A resume served from an
+/// earlier window can therefore differ from a run that starts at the resume address.
 pub(super) fn lifts_past(program: &Program) -> bool {
     !program.arm32()
 }
@@ -147,17 +146,22 @@ pub(crate) struct Window {
 }
 
 impl Window {
-    /// Returns the listing that a plain linear run over `range` would print, when this
-    /// window's engine output holds it.
+    /// Returns the listing that a plain linear run over `range` would print, if the engine
+    /// output of this window holds it.
     ///
-    /// The listing holds the instructions from `range.start`, one after another, up to
-    /// a unit that does not lift, an instruction that would cross `range.end`, or
-    /// `range.end`. A run from elsewhere lifts each instruction exactly as one starting
-    /// there, so flow resuming past where the window's decode stopped (MSVC jump tables
-    /// in `.text`, a marker word) needs no engine run of its own.
+    /// The listing holds the instructions from `range.start`, one after another, up to the
+    /// first of these:
     ///
-    /// Returns `None` when the output does not hold the listing: `range.start` is not
-    /// where an instruction or skipped unit begins, or the listing ends first.
+    /// - A unit that does not lift.
+    /// - An instruction that would cross `range.end`.
+    /// - `range.end`.
+    ///
+    /// A run from elsewhere lifts each instruction exactly as one starting there. Flow that
+    /// resumes past the point where the decode of the window stopped, such as MSVC jump
+    /// tables in `.text` or a marker word, therefore needs no engine run of its own.
+    ///
+    /// Returns `None` if `range.start` is not where an instruction or skipped unit begins,
+    /// or if the listing ends before the range does.
     pub(super) fn serve(&self, range: &Range<u64>) -> Option<Vec<wire::Instruction>> {
         if self.skipped.contains(&range.start) {
             return Some(Vec::new());
@@ -188,10 +192,10 @@ impl Window {
         self.skipped.contains(&cursor).then_some(listing)
     }
 
-    /// Returns the window as a plain run, without what it lifted past where that run
-    /// would have stopped.
-    ///
-    /// Returns `None` when it lifted nothing past that point.
+    // Returns the window as a plain run, without what it lifted past where that run
+    // would have stopped.
+    //
+    // Returns `None` when it lifted nothing past that point.
     fn plain(&self) -> Option<Window> {
         if self.beyond.is_empty() && self.skipped.is_empty() {
             return None;
@@ -206,7 +210,7 @@ impl Window {
         })
     }
 
-    /// Estimates how much memory the window holds.
+    // Estimates how much memory the window holds.
     fn size(&self) -> usize {
         let beyond: usize = self
             .beyond
@@ -260,12 +264,12 @@ pub(super) fn run_window(
     Ok((std::sync::Arc::new(window), size))
 }
 
-/// Runs one linear decode and returns its output.
-///
-/// Dense code can print more than the runner keeps, since a 64 KiB window of QEMU's
-/// x86-64 code prints over 64 MB of p-code. A run that overflows is read again in
-/// halves, the second from where the first stopped at its end, which produces the same
-/// listing in two runs.
+// Runs one linear decode and returns its output.
+//
+// Dense code can print more than the runner keeps, since a 64 KiB window of QEMU's
+// x86-64 code prints over 64 MB of p-code. A run that overflows is read again in
+// halves, the second from where the first stopped at its end, which produces the same
+// listing in two runs.
 fn run_listing(
     executable: &Path,
     args: &[&OsStr],
@@ -310,12 +314,17 @@ fn run_listing(
 //
 // MARK: Listings
 //
-/// Initial time limit for a background decoding window, so a stuck one does not hold a
-/// job, and the time limit for any window.
+/// Time limit for the first attempt at a background decoding window.
+///
+/// It keeps a stuck window from holding a job.
 const BACKGROUND_TIME: Duration = Duration::from_secs(2);
+
+/// Time limit for a decoding window run in the foreground.
 const FOREGROUND_TIME: Duration = Duration::from_secs(120);
 
-/// Halves no shorter than this; a shorter run that overflows fails.
+/// Shortest run, in bytes, that is split in halves after overflowing the output limit.
+///
+/// A shorter run that overflows fails.
 const MIN_SPLIT: u64 = 1024;
 
 /// Length of the consecutive runs that make up a longer window.
@@ -324,10 +333,10 @@ const MIN_SPLIT: u64 = 1024;
 /// and be read again in halves, each overflowing in turn.
 const PIECE: u64 = 64 * 1024;
 
-/// Reads `range` as a run up to `middle` and one from where that stopped.
-///
-/// The result is the same listing as one run, which a decode stops at the first byte it
-/// cannot read either way.
+// Reads `range` as a run up to `middle` and one from where that stopped.
+//
+// The result is the listing a single run would give. A single run also stops at the first
+// byte it cannot read.
 fn split_listing(
     executable: &Path,
     args: &[&OsStr],
@@ -379,7 +388,7 @@ fn split_listing(
     Ok(first)
 }
 
-/// Returns the `args` of a linear decode (`window_args`) for `range` instead.
+// Returns the `args` of a linear decode (`window_args`) for `range` instead.
 fn with_range(args: &[&OsStr], range: &Range<u64>) -> Vec<OsString> {
     let length = (range.end - range.start).to_string();
     let mut out: Vec<OsString> = args.iter().map(|arg| arg.to_os_string()).collect();
@@ -393,8 +402,8 @@ fn with_range(args: &[&OsStr], range: &Range<u64>) -> Vec<OsString> {
     out
 }
 
-/// Converts one linear decode from `requested.start` into instructions and flow, as far
-/// as the engine went.
+// Converts one linear decode from `requested.start` into instructions and flow, as far
+// as the engine went.
 fn convert_window(
     mut listing: wire::Disassembly,
     program: &Program,
@@ -431,7 +440,7 @@ fn convert_window(
     window
 }
 
-/// Parses a decode run's output.
+/// Parses the output of a decode run.
 ///
 /// Kuna keeps valid instructions in its JSON when the walk reaches an undecodable byte
 /// or cuts through an instruction. Only that documented partial result is usable.
@@ -550,10 +559,10 @@ pub(super) mod cache {
         }
     }
 
-    /// Returns the window's listing, kept, fetched by another caller (and waited for), or
-    /// run here.
+    /// Returns the listing of the window for `key`.
     ///
-    /// `run` returns the listing and the size of its output.
+    /// The listing comes from the cache, from another caller that is already fetching it, or
+    /// from `run`, in that order. `run` returns the listing and the size of its output.
     pub fn fetch(
         key: Option<Key>,
         run: impl FnOnce() -> Result<(Disassembly, usize)>,
@@ -592,11 +601,11 @@ pub(super) mod cache {
         Ok(listing)
     }
 
-    /// Keeps a window too large to hold whole as the plain run it contains, without
-    /// what it lifted past where that run stopped, when that part is small.
-    ///
-    /// A later job reading it again (a recrawl) then gets the same instructions and runs
-    /// the engine only for resumes past the stop.
+    // Keeps a window too large to hold whole as the plain run it contains, without
+    // what it lifted past where that run stopped, when that part is small.
+    //
+    // A later job reading it again (a recrawl) then gets the same instructions and runs
+    // the engine only for resumes past the stop.
     fn keep_plain(cache: &mut Cache, key: &Key, listing: &Disassembly) {
         if let Some(plain) = listing.plain() {
             let size = plain.size();
@@ -606,7 +615,7 @@ pub(super) mod cache {
         }
     }
 
-    /// Returns the bytes of windows fetched ahead and not yet read.
+    // Returns the bytes of windows fetched ahead and not yet read.
     fn waiting(cache: &Cache) -> usize {
         cache
             .entries

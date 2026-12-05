@@ -166,7 +166,7 @@ fn estimate_width(
     }
 }
 
-/// Returns the widest text of a single array row, without rendering every element.
+// Returns the widest text of a single array row, without rendering every element.
 fn array_row_columns(
     element: kirin_core::data::Scalar,
     layout: kirin_core::data::DataLayout,

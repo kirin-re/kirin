@@ -147,7 +147,7 @@ impl DecompilerPanel {
         let reference = match self.token_at(event.position, cx) {
             Some(Ok(reference)) => reference,
             Some(Err(token)) => {
-                // Explain why nothing happens instead of ignoring the click.
+                // Tell the user why the click does nothing.
                 if let Some(message) = token.explanation() {
                     window.prevent_default();
                     cx.stop_propagation();

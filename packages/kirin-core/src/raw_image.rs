@@ -99,6 +99,7 @@ pub use crate::raw_targets::TARGETS;
 //
 // MARK: Target lookup
 //
+
 fn language(target: &str) -> &str {
     target
         .rsplit_once(':')

@@ -54,7 +54,7 @@ pub enum Formed {
     Address(u64),
 }
 
-/// Returns `loads` as sorted runs, joining only those that touch or overlap.
+// Returns `loads` as sorted runs, joining only those that touch or overlap.
 fn runs(mut loads: Vec<Range<u64>>) -> Vec<Range<u64>> {
     loads.sort_unstable_by_key(|r| r.start);
     let mut runs: Vec<Range<u64>> = Vec::new();
@@ -321,7 +321,7 @@ fn evaluate(
     }
 }
 
-/// Collects the subexpressions a condition compares as candidates for a bounded index.
+// Collects the subexpressions a condition compares as candidates for a bounded index.
 fn compared(expr: &Rc<Expr>, out: &mut Vec<Rc<Expr>>) {
     if let Expr::Op { code, args, .. } = &**expr {
         if code.compares() {
@@ -352,11 +352,11 @@ fn compared(expr: &Rc<Expr>, out: &mut Vec<Rc<Expr>>) {
     }
 }
 
-/// Returns how many index values fall through a branch on `condition`, which is taken
-/// when nonzero.
-///
-/// Returns `n` when exactly `0..n` values do, or `None` when the condition depends on
-/// anything else or does not bound the index from above.
+// Returns how many index values fall through a branch on `condition`, which is taken
+// when nonzero.
+//
+// Returns `n` when exactly `0..n` values do, or `None` when the condition depends on
+// anything else or does not bound the index from above.
 fn bound(condition: &Rc<Expr>, index: &Rc<Expr>, memory: Memory) -> Option<u64> {
     let mut loads = Vec::new();
     let mut taken =
@@ -436,8 +436,8 @@ impl Propagator {
     /// Returns the addresses that the last stepped instruction formed from values
     /// propagated into it.
     ///
-    /// A constant the instruction holds itself, such as an `adrp` page or an immediate,
-    /// is not one.
+    /// A constant that the instruction holds itself, such as an `adrp` page or an
+    /// immediate, is not included.
     pub fn formed(&self) -> &[Formed] {
         &self.formed
     }
@@ -566,8 +566,8 @@ impl Propagator {
         }
     }
 
-    /// Returns the targets of a computed jump to `target`, an expression of an index
-    /// that a remembered condition bounds.
+    // Returns the targets of a computed jump to `target`, an expression of an index
+    // that a remembered condition bounds.
     fn table(&self, target: &Rc<Expr>, memory: Memory) -> Option<Resolved> {
         for condition in self.conditions.iter().rev() {
             let mut candidates = Vec::new();

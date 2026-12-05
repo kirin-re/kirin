@@ -145,7 +145,7 @@ pub fn create(program: &Program, source: Option<&Path>) -> Result<Knowledge, Str
     create_in(&Directories::standard()?, program, source)
 }
 
-/// Creates an untitled project as [`create`] does, with its working copy in `dirs`.
+/// Creates an untitled project like [`create`], with its working copy in `dirs`.
 ///
 /// # Errors
 ///
@@ -573,7 +573,7 @@ pub fn open(file: &Path) -> Result<Opened, String> {
     open_in(&Directories::standard()?, file)
 }
 
-/// Opens a project as [`open`] does, with its working copy and unpacked sources in `dirs`.
+/// Opens a project like [`open`], with its working copy and unpacked sources in `dirs`.
 ///
 /// # Errors
 ///

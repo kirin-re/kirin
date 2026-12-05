@@ -2,7 +2,8 @@
 //!
 //! - `layout` holds the memory blocks that the user edits.
 //! - `overview` downsamples the layout for painting.
-//! - `labels` builds the captions shown for blocks.
+//!
+//! [`labels`] builds the captions shown for blocks.
 
 pub mod layout;
 pub mod overview;

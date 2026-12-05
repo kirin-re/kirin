@@ -136,11 +136,11 @@ fn selectable(row: &Row) -> bool {
     )
 }
 
-/// Returns the address where the cursor lands in `row`.
-///
-/// - If `last` is true in an unclassified or padding row, the cursor lands on its last byte.
-/// - In an unclassified row, it lands on `column`, clamped to the bytes of the row.
-/// - Otherwise it lands on the start of the item.
+// Returns the address where the cursor lands in `row`.
+//
+// - If `last` is true in an unclassified or padding row, the cursor lands on its last byte.
+// - In an unclassified row, it lands on `column`, clamped to the bytes of the row.
+// - Otherwise it lands on the start of the item.
 fn land(row: &Row, column: Option<u64>, last: bool) -> u64 {
     match *row {
         Row::Undefined { end, .. } | Row::Padding { end, .. } if last => end - 1,
@@ -151,9 +151,9 @@ fn land(row: &Row, column: Option<u64>, last: bool) -> u64 {
     }
 }
 
-/// Returns the nearest selectable row at or beyond `index` in the `forward` direction.
-///
-/// If there is none in that direction, searches the other way.
+// Returns the nearest selectable row at or beyond `index` in the `forward` direction.
+//
+// If there is none in that direction, searches the other way.
 fn nearest(listing: &Listing, index: u64, forward: bool) -> Option<(u64, Row)> {
     let ahead = |forward: bool| {
         let mut at = index as i64;
@@ -236,9 +236,8 @@ mod tests {
     use super::*;
     use kirin_core::program::{DefinedData, Instruction, MemoryBlock, ReferenceKind};
 
-    /// Builds a program with a 3-byte instruction at 0x1000, unclassified bytes from
-    /// 0x1003 to 0x1030, a u32 at 0x1030,
-    /// 0x1034..0x1040 unclassified.
+    // Builds a program with a 3-byte instruction at 0x1000, unclassified bytes from 0x1003
+    // to 0x1030, a u32 at 0x1030, and unclassified bytes from 0x1034 to 0x1040.
     fn program() -> Program {
         let mut program = kirin_core::program::sample();
         program.regions.truncate(1);

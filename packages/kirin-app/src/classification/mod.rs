@@ -55,7 +55,8 @@ pub fn cycled_integer(program: &Program, address: u64, forward: bool) -> DataTyp
 /// Returns a type for "define array" at `address`.
 ///
 /// The element is the item there, an integer or u8 for unclassified bytes. The count
-/// fills `length` bytes or else runs to the next item, region end or 4 KiB.
+/// fills `length` bytes. Without a `length`, the array runs to the next item, the end of
+/// the region, or 4 KiB, whichever comes first.
 pub fn suggested_array(program: &Program, address: u64, length: Option<u64>) -> String {
     use kirin_core::data::Scalar;
     let element = program

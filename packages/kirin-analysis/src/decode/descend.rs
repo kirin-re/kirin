@@ -10,14 +10,14 @@ use std::{
     ops::Range,
 };
 
-/// Returns `true` for alignment filler between functions, which no function starts at.
+// Returns `true` for alignment filler between functions, which no function starts at.
 fn padding(instruction: &Instruction) -> bool {
     filler(instruction) || instruction.bytes.iter().all(|byte| *byte == 0)
 }
 
-/// Returns `true` for an instruction that only fills space.
-///
-/// Zero words are not included because they are also data, such as a literal pool's.
+// Returns `true` for an instruction that only fills space.
+//
+// Zero words are not included because they are also data, such as a literal pool's.
 fn filler(instruction: &Instruction) -> bool {
     let mnemonic = instruction.mnemonic.to_ascii_lowercase();
     mnemonic.starts_with("nop") || mnemonic == "int3" || mnemonic == "udf"
@@ -44,14 +44,18 @@ pub(super) struct Reach {
     pub(super) crawl_stop: Option<u64>,
 }
 
-/// Returns a raw image's function starts that only discovery's gap walk proposed.
-///
-/// These are not the entry or a seed, no call or loaded address names them, no pointer
-/// in data holds them, and no one named them. Discovery starts a function after each
-/// return it walks past, so blocks laid out after a function's return (cold paths, the
-/// rest of a predicated return) read as functions of their own. Flow that falls or
-/// branches conditionally into one continues the function, while a jump or a call still
-/// enters it.
+// Returns the function starts of a raw image that only the gap walk of discovery proposed.
+//
+// A weak start still has its placeholder name `sub_<address>` and is none of the following:
+//
+// - The entry or a seed.
+// - The target of a call or a loaded address.
+// - A pointer held in data.
+//
+// Discovery starts a function after each return it walks past. Blocks laid out after
+// the return of a function, such as cold paths or the rest of a predicated return, then
+// read as functions of their own. Flow that falls or branches conditionally into a weak
+// start continues the function, while a jump or a call still enters it.
 fn weak_starts(program: &Program, linear: &[(Instruction, flow::Flow)]) -> BTreeSet<u64> {
     use kirin_core::data::{DataType, Scalar};
     if program.raw_image.is_none() {

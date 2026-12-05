@@ -175,7 +175,7 @@ fn mapped(program: &Program, address: u64) -> bool {
         .any(|region| region.contains(address))
 }
 
-/// Returns `true` for a declarator's own name, which is a declaration rather than a use.
+// Returns `true` for a declarator's own name, which is a declaration rather than a use.
 fn declared(node: tree_sitter::Node<'_>) -> bool {
     node.parent().is_some_and(|parent| {
         matches!(
@@ -190,7 +190,7 @@ fn declared(node: tree_sitter::Node<'_>) -> bool {
     })
 }
 
-/// Parses an integer literal such as `0x401000`, `4096`, `0x10U` or `0x10ULL`.
+// Parses an integer literal such as `0x401000`, `4096`, `0x10U` or `0x10ULL`.
 fn integer(text: &str) -> Option<u64> {
     let text = text.replace(['_', '\''], "");
     let text = text.trim_end_matches(['u', 'U', 'l', 'L']);
@@ -208,7 +208,7 @@ fn integer(text: &str) -> Option<u64> {
     }
 }
 
-/// All names that places in the program have, as Inventory lists them.
+// Names of every place in the program, as the Inventory lists them.
 struct Names {
     by_name: BTreeMap<String, BTreeSet<u64>>,
     user: Vec<String>,
@@ -252,9 +252,9 @@ impl Names {
             }
         }
 
-        // Exports by their link names, and demangled as the Inventory shows
-        // them. An import's name means the one place the Inventory shows it
-        // at (its stub, else its slot), even where the engine also named the
+        // Exports by their link names, and demangled as the Inventory shows them.
+        // An import's name means the one place the Inventory shows it, which is
+        // its stub or otherwise its slot, even where the engine also named the
         // slot after it.
         for export in &program.linkage.exports {
             for name in std::iter::once(&export.name).chain(&export.demangled) {
@@ -310,8 +310,8 @@ impl Names {
     }
 }
 
-/// Returns the address encoded in a name that the engine or Kirin generates for an
-/// unnamed place.
+// Returns the address encoded in a name that the engine or Kirin generates for an
+// unnamed place.
 fn generated(name: &str) -> Option<u64> {
     let suffix = [
         "dat_", "s_", "sub_", "fun_", "loc_", "label_", "lab_", "ptr_",

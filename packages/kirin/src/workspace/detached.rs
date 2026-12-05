@@ -1,7 +1,7 @@
 //! Detached windows: secondary windows that hold panels moved out of a main window.
 //!
 //! A panel gets here through Detach panel or by dragging its tab out of its window, like the
-//! auxiliary editor windows of VS Code. Each detached window belongs to one main window:
+//! auxiliary editor windows of VS Code. Each detached window belongs to a single main window:
 //!
 //! - Its panels count as panels of the main window. `workspaces::id` returns the main window
 //!   id, so a detached decompiler follows the program view in the main window.
@@ -68,7 +68,7 @@ thread_local! {
 /// starting at 9 px.
 const TRAFFIC_LIGHTS: Pixels = px(72.);
 
-/// Returns the window buttons for one side (`left`) of a detached window's tab bars.
+/// Returns the window buttons for the left or right side (`left`) of the tab bars in a detached window.
 ///
 /// The buttons follow the order and side that the desktop asks for, limited to those the
 /// window manager supports. Returns `None` when the window manager draws its own
@@ -76,7 +76,7 @@ const TRAFFIC_LIGHTS: Pixels = px(72.);
 /// and bottom border of the tab strip.
 pub fn window_buttons(left: bool, tabs: bool, window: &Window, cx: &App) -> Option<AnyElement> {
     // macOS draws the traffic lights itself over the top left corner. The left group only
-    // leaves room for them, and fullscreen windows have none.
+    // leaves room for them, and fullscreen windows do not draw them.
     if cfg!(target_os = "macos") {
         if !left || window.is_fullscreen() {
             return None;
@@ -750,7 +750,7 @@ pub fn close_all(owner: u64, cx: &mut App) {
     }
 }
 
-/// Closes the detached `window` by closing each of its panels like their tabs would.
+/// Closes the detached `window` by closing each of its panels as their tab close buttons do.
 ///
 /// If the window holds the last view of a project, the user is asked about unsaved changes
 /// first, and Cancel keeps the remaining panels open. The window closes once it is empty.

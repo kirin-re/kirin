@@ -52,7 +52,7 @@ const RANKED: usize = 64;
 ///
 /// # Returns
 ///
-/// Returns `None` when no base clearly beats every other, or when the target has no
+/// Returns `None` when no base clearly beats every other base, or when the target has no
 /// supported heuristic.
 pub fn guess(bytes: &[u8], target: &str) -> Option<LoadAddressGuess> {
     let mut parts = target.split(':');

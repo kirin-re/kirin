@@ -25,7 +25,7 @@ pub struct AnalysisOptions {
     /// Signature files naming library functions (FLIRT `.sig`, Kuna `.fid`).
     ///
     /// Resolved when analysis is configured, combining files from the signature
-    /// folder (when `folder` is enabled) with any chosen for this program alone.
+    /// folder (when `folder` is enabled) with files chosen for this program alone.
     pub signatures: Vec<PathBuf>,
 
     /// Optional entry point for a raw image.

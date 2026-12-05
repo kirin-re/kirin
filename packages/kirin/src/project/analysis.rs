@@ -650,7 +650,7 @@ struct Form {
     mode: Entity<SelectState<SearchableVec<String>>>,
     /// Lane count used in custom mode.
     count: Entity<InputState>,
-    /// Entry point of a raw image in hexadecimal, or empty for none.
+    /// Entry point of a raw image in hexadecimal, or empty if not set.
     ///
     /// `None` for programs that are not raw images.
     entry: Option<Entity<InputState>>,

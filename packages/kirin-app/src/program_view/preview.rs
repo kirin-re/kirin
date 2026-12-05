@@ -41,7 +41,7 @@ impl Line {
     }
 }
 
-/// Appends `line` to `out`, shifting its tokens.
+// Appends `line` to `out`, shifting its tokens.
 fn push(out: &mut assembly::Line, line: assembly::Line) {
     let start = out.text.len();
     out.text.push_str(&line.text);
@@ -58,7 +58,7 @@ fn push_kind(out: &mut assembly::Line, text: &str, kind: Kind) {
     out.tokens.push((start..out.text.len(), kind));
 }
 
-/// Returns a listing row with the same tokens as the listing, without its address.
+// Returns a listing row with the same tokens as the listing, without its address.
 fn row_text(program: &Program, knowledge: Option<&Knowledge>, row: &Row) -> assembly::Line {
     let [label, _, comment] =
         crate::program_view::linear::selection_parts(program, row, knowledge, true);

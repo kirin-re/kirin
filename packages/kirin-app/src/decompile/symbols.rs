@@ -189,15 +189,18 @@ pub(super) fn apply(
     }
 }
 
-/// Returns Kirin's label for a function or data that the engine printed under a
-/// placeholder (`dat_7ee0`, `sub_402000`), when analysis gave it a real name.
-///
-/// An import's slot reads as `__imp_write`, and an object's external or a function named
-/// only by its symbol reads as that name, as the listing shows them. Kirin's own
-/// placeholders (`sub_…`, `dat_…`, `str_…`) are not names. A slot is renamed whatever the
-/// engine printed because the engine names a slot after its import. Without this, a
-/// Mach-O stub that jumps through its slot read as calling itself (`__cxa_throw` calling
-/// `__cxa_throw`).
+// Returns Kirin's label for a function or data that the engine printed under a
+// placeholder (`dat_7ee0`, `sub_402000`), when analysis gave it a real name.
+//
+// Names follow the listing:
+//
+// - An import's slot reads as `__imp_write`.
+// - An object's external, or a function named only by its symbol, reads as that name.
+// - Kirin's own placeholders (`sub_…`, `dat_…`, `str_…`) are not names.
+//
+// A slot is renamed whatever the engine printed, because the engine names a slot after
+// its import. Otherwise a Mach-O stub that jumps through its slot would read as calling
+// itself (`__cxa_throw` calling `__cxa_throw`).
 fn derived_label<'a>(
     result: &DecompilerOutput,
     program: &'a Program,

@@ -463,7 +463,7 @@ fn default_language() -> String {
 
 /// Language the decompiler prints a function in.
 ///
-/// When none is chosen, the engine follows the binary. It picks Rust for an image with
+/// When no language is chosen, the engine follows the binary. It picks Rust for an image with
 /// Rust code in it and C otherwise. C++ prints as C.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum OutputLanguage {

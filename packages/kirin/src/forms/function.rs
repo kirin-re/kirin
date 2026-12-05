@@ -105,7 +105,7 @@ pub fn create(context: ProgramContext, source: Option<PathBuf>, window: &mut Win
         return;
     };
 
-    // Inherit the ISA mode of the surrounding function on images where functions have one.
+    // Inherit the ISA mode of the surrounding function on images where functions have a mode.
     let isa = program.function_at(start).and_then(|f| f.isa.clone());
     let decoded = program
         .instructions

@@ -116,7 +116,7 @@ impl Projects {
         Some(self.0.remove(index))
     }
 
-    /// Returns the project that holds `image`, creating an empty project if none holds it.
+    /// Returns the project that holds `image`, creating an empty project if no project holds it.
     pub fn get_or_default(&mut self, image: &str) -> &mut State {
         if !self.contains_key(image) {
             self.insert(image.into(), State::default());

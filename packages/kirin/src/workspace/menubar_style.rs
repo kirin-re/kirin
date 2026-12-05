@@ -127,7 +127,7 @@ pub fn render(
 
 /// Renders a hidden copy of the menu titles that measures the natural menubar width.
 ///
-/// The titles are laid out like `AppMenuBar` lays them out, but clipped away. When the
+/// The titles are laid out the same way as in `AppMenuBar`, but clipped away. When the
 /// measurement changes the collapse decision, the window redraws on the next frame.
 fn measure(menus: &[OwnedMenu], fit: &Rc<Fit>) -> impl IntoElement {
     let fit = fit.clone();

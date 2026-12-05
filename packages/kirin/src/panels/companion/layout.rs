@@ -20,7 +20,7 @@ pub struct Node {
     pub open: bool,
     /// Animation progress toward `open`, from 0 to 1.
     ///
-    /// `None` when the group is not animating.
+    /// It is `None` when the group is not animating.
     pub progress: Option<f32>,
 }
 

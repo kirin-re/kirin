@@ -230,6 +230,7 @@ pub(crate) fn macho(
 //
 // MARK: Resolution
 //
+
 fn resolve_mappings(
     mappings: &[Mapping],
     bytes: &Bytes,

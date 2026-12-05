@@ -1,4 +1,4 @@
-//! Dock panel that shows a program's disassembly listing and follows its cursor,
+//! Dock panel that shows the disassembly listing of a program and follows its cursor,
 //! selection and navigation.
 
 pub(crate) mod classification;
@@ -46,7 +46,7 @@ actions!(
         ResetZoom,
         CopySelection,
         FollowEdge,
-        /// Collapses a range selection to its cursor, or goes back in history without one.
+        /// Collapses a range selection to its cursor, or goes back in history if there is no range selection.
         Escape,
     ]
 );
@@ -78,7 +78,7 @@ enum Motion {
     PageDown,
 }
 
-/// Installs the listing keys and the view's command handlers.
+/// Installs the listing keys and the command handlers of the view.
 pub fn init(cx: &mut App) {
     let context = Some("Program && !ProgramControls");
 

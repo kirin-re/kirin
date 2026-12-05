@@ -5,10 +5,10 @@ use kirin_core::Location;
 use std::path::PathBuf;
 struct Database(PathBuf);
 impl Database {
-    /// Returns a path of its own.
-    ///
-    /// Tests run in parallel, and macOS's clock reads in microseconds, so the time alone
-    /// can give two tests the same file.
+    // Returns a database path unique to this call.
+    //
+    // Tests run in parallel and the macOS clock reads in microseconds, so the time alone
+    // can give two tests the same file.
     fn new() -> Self {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         Self(std::env::temp_dir().join(format!(

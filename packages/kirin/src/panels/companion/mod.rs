@@ -1,5 +1,5 @@
-//! Dock panel that lists a program's Inventory groups and shows the selected symbol's
-//! Context details.
+//! Dock panel that lists the Inventory groups of a program and shows the Context details
+//! of the selected symbol.
 
 mod items;
 mod layout;
@@ -471,7 +471,6 @@ impl CompanionPanel {
         }
         let symbol_hidden = shift;
 
-        // Records the shift for the position one past the end of the list.
         symbol_items.finish(shift);
         let symbol_count = symbol_items.len();
         let mut symbol_items = Some(symbol_items);
@@ -1795,6 +1794,7 @@ impl Render for CompanionPanel {
 //
 // MARK: Detail helpers
 //
+
 fn section_title(label: &'static str, cx: &App) -> Div {
     div()
         .flex()

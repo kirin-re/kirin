@@ -94,7 +94,7 @@ pub struct EngineTypes {
 pub struct EngineRecord {
     /// Name of the record in C.
     pub name: String,
-    /// Whether the fields overlap as in a C union.
+    /// If true, the fields overlap as in a C union.
     pub union: bool,
     pub size: u64,
     pub align: u64,
@@ -1321,10 +1321,15 @@ impl TypeTable {
         (out, approximated)
     }
 
-    // Returns the layout of one record for the engine: every field at its offset, each
-    // bit-field in its unit, the size and the alignment it can have. What the engine
-    // cannot hold is left out and reported in the notes: overlapping fields, flexible
-    // array members, and bit-fields in unions or outside their unit.
+    // Returns the layout of one record for the engine, with notes for what it leaves out.
+    //
+    // Every field is placed at its offset, each bit-field in its storage unit, together
+    // with the size and the alignment the record can have. The engine cannot hold these,
+    // so they are left out and reported in the notes:
+    //
+    // - Overlapping fields.
+    // - Flexible array members.
+    // - Bit-fields in unions or outside their unit.
     fn engine_record(&self, id: TypeId, layout: DataLayout) -> (EngineRecord, Vec<String>) {
         let def = self.get(id).expect("caller checked");
 

@@ -64,7 +64,7 @@ impl Row {
     }
 }
 
-/// Builds the inventory rows without user knowledge, as [`rows_with_knowledge`] with `None`.
+/// Builds the inventory rows like [`rows_with_knowledge`] with no user knowledge.
 pub fn rows(program: &Program, query: &str) -> Vec<Row> {
     rows_with_knowledge(program, None, query)
 }

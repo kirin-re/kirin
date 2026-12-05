@@ -607,7 +607,7 @@ impl ListingObject<'_> {
     }
 }
 
-/// Returns the rows of an unclassified run: one per 16-byte-aligned line it touches.
+// Returns the rows of an unclassified run: one per 16-byte-aligned line it touches.
 fn undefined_rows(start: u64, length: u64) -> u64 {
     match length {
         0 => 0,
@@ -625,7 +625,7 @@ impl Span {
         }
     }
 
-    /// Returns the rows per element of an expanded composite, element row included.
+    // Returns the rows per element of an expanded composite, element row included.
     fn per_element(count: u64, lines: usize) -> u64 {
         lines as u64 + u64::from(count > 1)
     }
@@ -1152,10 +1152,10 @@ impl Listing {
         changed
     }
 
-    /// Applies `change` to the first span at `start` it accepts, then moves the
-    /// later spans by the change in its row count.
-    ///
-    /// Nothing else is rebuilt.
+    // Applies `change` to the first span at `start` it accepts, then moves the
+    // later spans by the change in its row count.
+    //
+    // Nothing else is rebuilt.
     fn reshape(&mut self, start: u64, mut change: impl FnMut(&mut Span) -> bool) -> bool {
         let first = self
             .spans

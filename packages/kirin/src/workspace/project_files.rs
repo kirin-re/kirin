@@ -217,7 +217,7 @@ impl Workspace {
     /// Opens a project file.
     ///
     /// If the project is already open, shows it. Otherwise, opens it in this window, or in a
-    /// new window when this one is occupied.
+    /// new window when this window is occupied.
     pub(crate) fn open_project(
         &mut self,
         file: PathBuf,
@@ -303,7 +303,7 @@ impl Workspace {
 
     /// Recovers a working copy left behind by a Kirin process that stopped.
     ///
-    /// The project opens in this window, or in a new window when this one is occupied.
+    /// The project opens in this window, or in a new window when this window is occupied.
     pub(crate) fn recover_project(
         &mut self,
         orphan: project::Orphan,

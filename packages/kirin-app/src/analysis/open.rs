@@ -511,6 +511,7 @@ pub fn is_archive(path: &Path) -> bool {
 //
 // MARK: Cache
 //
+
 fn cache_path(image: &str) -> Result<PathBuf, String> {
     let hash = image
         .strip_prefix("sha256:")

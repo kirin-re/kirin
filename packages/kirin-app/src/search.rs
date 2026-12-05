@@ -33,7 +33,7 @@ pub struct Results {
     pub diagnostic: Option<String>,
 }
 
-/// Searches `program` without user knowledge, as [`search_with_knowledge`] does with `None`.
+/// Searches `program` like [`search_with_knowledge`] with no user knowledge.
 pub fn search(program: &Program, query: &str, limit: usize) -> Results {
     search_with_knowledge(program, None, query, limit)
 }

@@ -143,10 +143,10 @@ impl EngineSplit {
 //
 // MARK: Tokens
 //
-/// Returns the tokens as byte ranges of `code`, or none at all if one does not read its
-/// own text there.
-///
-/// A map that does not match the text is worse than no map.
+// Returns the tokens as byte ranges of `code`, or an empty list if any token does not
+// read its own text at that range.
+//
+// A map that does not match the text is worse than no map.
 fn tokens(code: &str, tokens: Vec<EngineToken>) -> Vec<kirin_core::decompiler::Token> {
     let starts: Vec<usize> = std::iter::once(0)
         .chain(code.match_indices('\n').map(|(i, _)| i + 1))
@@ -208,6 +208,7 @@ struct BodyRange {
 //
 // MARK: Annotations
 //
+
 fn directive(annotation: &Annotation) -> Result<String> {
     fn identifier(value: &str) -> bool {
         let mut chars = value.chars();
@@ -276,11 +277,11 @@ fn directive(annotation: &Annotation) -> Result<String> {
     }
 }
 
-/// Returns the type name a refused type declares.
-///
-/// This is a record name as given, or the name a declaration introduces:
-/// `typedef enum Color …` declares `Color`, and `typedef int count_t;` declares
-/// `count_t`.
+// Returns the type name a refused type declares.
+//
+// This is a record name as given, or the name a declaration introduces:
+// `typedef enum Color …` declares `Color`, and `typedef int count_t;` declares
+// `count_t`.
 fn declared_name(text: &str) -> &str {
     let words: Vec<&str> = text
         .split(|c: char| !(c == '_' || c.is_alphanumeric()))
@@ -305,7 +306,7 @@ fn declared_name(text: &str) -> &str {
     words.last().copied().unwrap_or(text)
 }
 
-/// Checks that a declaration is one line of C without control characters.
+// Checks that a declaration is one line of C without control characters.
 fn declaration(text: &str) -> Result<()> {
     if text.trim().is_empty() || text.len() > 65536 || text.chars().any(char::is_control) {
         return Err(Error::Unsupported("Invalid type declaration".into()));
@@ -313,11 +314,11 @@ fn declaration(text: &str) -> Result<()> {
     Ok(())
 }
 
-/// Removes the type definitions that `structdefs` prints above a function.
-///
-/// The preamble holds forward declarations, opaque shells and record or enum bodies,
-/// with the blank lines between them. Every line-based result moves up by the lines
-/// removed. The definitions themselves arrive in `types`.
+// Removes the type definitions that `structdefs` prints above a function.
+//
+// The preamble holds forward declarations, opaque shells and record or enum bodies,
+// with the blank lines between them. Every line-based result moves up by the lines
+// removed. The definitions themselves arrive in `types`.
 fn strip_preamble(function: &mut Function) {
     let Some(code) = &function.code else { return };
     let mut removed = 0usize;
@@ -381,11 +382,11 @@ fn comment_marker(address: u64, text: &str) -> String {
     )
 }
 
-/// Restores comments whose text spans several lines.
-///
-/// Kuna counts an inserted comment as one line even when its text has newlines. The
-/// request sends one-line placeholders, and this expands their standalone comment lines
-/// and translates every line-based result through the same expansion map.
+// Restores comments whose text spans several lines.
+//
+// Kuna counts an inserted comment as one line even when its text has newlines. The
+// request sends one-line placeholders, and this expands their standalone comment lines
+// and translates every line-based result through the same expansion map.
 fn restore_comments(
     function: &mut Function,
     annotations: &[Annotation],
@@ -484,10 +485,10 @@ fn restore_comments(
     Ok(spans)
 }
 
-/// Confirms that every requested directive was answered.
-///
-/// A directive marked in `soft` may be declined, and its reason is returned instead of
-/// failing the request.
+// Confirms that every requested directive was answered.
+//
+// A directive marked in `soft` may be declined, and its reason is returned instead of
+// failing the request.
 fn check_assertions(
     requested: &[String],
     soft: &[bool],

@@ -83,7 +83,7 @@ impl Navigation {
         self.forward.clear();
     }
 
-    /// Returns to the previous visit, or returns `false` if there is no previous visit.
+    /// Moves to the previous visit, returning `false` if there is no previous visit.
     pub fn back(&mut self) -> bool {
         let Some(previous) = self.back.pop() else {
             return false;

@@ -449,11 +449,11 @@ impl Graph {
 //
 // MARK: Placement
 //
-/// Places `nodes` (sized, at the origin) and routes the function's edges with triskel.
-///
-/// Single-entry, single-exit regions, such as an `if` or a loop body, are laid out as
-/// units, so nesting reads as nesting, and edges are orthogonal. Returns the edges and
-/// the drawing's size.
+// Places `nodes` (sized, at the origin) and routes the function's edges with triskel.
+//
+// Single-entry, single-exit regions, such as an `if` or a loop body, are laid out as
+// units, so nesting reads as nesting, and edges are orthogonal. Returns the edges and
+// the drawing's size.
 fn place(
     function: &Function,
     indices: &BTreeMap<u64, usize>,
@@ -519,9 +519,9 @@ fn place(
     (edges, [layout.size.width as f32, layout.size.height as f32])
 }
 
-/// Lays out blocks in one column in address order, with edges drawn directly.
-///
-/// This is what the graph shows if triskel fails.
+// Lays out blocks in one column in address order, with edges drawn directly.
+//
+// This is what the graph shows if triskel fails.
 fn stacked(
     function: &Function,
     indices: &BTreeMap<u64, usize>,

@@ -95,7 +95,7 @@ fn occurrences(text: &str, token: &str) -> Vec<std::ops::Range<usize>> {
 #[derive(Clone, Default)]
 pub struct ListingSelection(Rc<RefCell<State>>);
 impl ListingSelection {
-    /// Returns `true` if one of this view's runs holds the active selection.
+    /// Returns `true` if a run of this view holds the active selection.
     pub fn owns_active_selection(&self, cx: &App) -> bool {
         let state = self.0.borrow();
         state

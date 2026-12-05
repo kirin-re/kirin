@@ -1088,6 +1088,7 @@ impl TypesWindow {
 //
 // MARK: Helpers
 //
+
 fn parse_number(text: &str) -> Option<u64> {
     let text = text.trim();
     if let Some(hex) = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {

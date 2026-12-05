@@ -1120,6 +1120,7 @@ impl Render for RegionEditor {
 //
 // MARK: Helpers
 //
+
 fn size_text(bytes: u64) -> String {
     match bytes {
         1 => "1 byte".into(),

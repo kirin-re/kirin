@@ -1,4 +1,4 @@
-//! Renders the type list, the selected type's header, its layout or C body, and the
+//! Renders the type list, the header of the selected type, its layout or C body, and the
 //! window frame.
 
 use super::*;
@@ -158,8 +158,8 @@ impl TypesWindow {
             )
     }
 
-    /// Renders the type's identity, kind, name, size and description, with the view
-    /// switch and the type's less common actions.
+    /// Renders the identity, kind, name, size and description of the type, with the view
+    /// switch and the less common actions for the type.
     fn header(&self, def: &TypeDef, ready: bool, cx: &mut Context<Self>) -> Div {
         let theme = cx.theme().clone();
         let sized = matches!(
@@ -502,7 +502,7 @@ impl TypesWindow {
 }
 
 impl TypesWindow {
-    /// Renders a typedef's target, with type-name completion under it.
+    /// Renders the target of a typedef, with type-name completion under it.
     fn target_field(&self, ready: bool, cx: &mut Context<Self>) -> Div {
         div().flex_1().max_w(px(420.)).child(
             Input::new(&self.target)

@@ -587,8 +587,8 @@ mod engine_error_tests {
     fn previews_code_outside_functions_from_where_it_starts() {
         let mut program = sample();
 
-        // The code of the first function, with the function removed: a run of contiguous
-        // instructions.
+        // Removes the first function but keeps its contiguous instructions, which form a
+        // run outside every function.
         let main = program.functions.remove(0);
         let run: Vec<_> = program
             .instructions

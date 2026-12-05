@@ -27,7 +27,7 @@ pub(crate) enum Kind {
     References,
 }
 
-/// Preview request: the address, the kind, the hovered text bounds, and the card anchor.
+/// Request to preview an address: its kind, the bounds of the hovered text, and the card anchor.
 ///
 /// The text bounds are `None` for buttons, which report the pointer leaving themselves.
 pub(crate) type Item = (u64, Kind, Option<Bounds<Pixels>>, Point<Pixels>);

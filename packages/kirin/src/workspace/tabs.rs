@@ -302,8 +302,8 @@ impl Workspace {
                 return;
             }
 
-            // The group keeps the last panel of a dock, so it is closed like the header close
-            // button does. Unsaved edits in a program view are settled first.
+            // The group keeps the last panel of a dock, so it is closed the same way as by the
+            // header close button. Unsaved edits in a program view are settled first.
             let program = group
                 .panels()
                 .iter()

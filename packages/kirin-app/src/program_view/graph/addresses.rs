@@ -56,7 +56,7 @@ impl Addresses {
 
     /// Returns the block containing `address`.
     ///
-    /// As in the original scan, the first block in layout order owns overlaps.
+    /// If blocks overlap, the first block in layout order owns the address.
     pub fn at(&self, address: u64) -> Option<usize> {
         let end = self.spans.partition_point(|span| span.0 <= address);
         self.spans[..end]

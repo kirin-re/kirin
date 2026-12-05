@@ -148,7 +148,7 @@ pub fn scroll_row(
     ((fraction * last_top(rows, visible_rows)).round() as u64).min(rows.saturating_sub(1))
 }
 
-/// Returns the first top row at which the final row is on screen.
+// Returns the first top row at which the final row is on screen.
 fn last_top(rows: u64, visible_rows: f32) -> f32 {
     (rows as f32 - visible_rows.max(0.)).max(0.).ceil()
 }
