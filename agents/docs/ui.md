@@ -68,7 +68,7 @@ All alerts share four tones with fixed icons and colors: Progress (spinner), Inf
 - **Spacing** uses the 4-pixel scale of the kit. Most rows use `gap_2` and `px_2`. Groups of controls use `gap_3`.
 - **Icons** come from the kit's `IconName`. Icons that the kit lacks are registered in `assets.rs`. Sidebar rows carry an icon colored by kind: function, data, string or label.
 - **Selection** uses the same color in the listing, the decompiler and the sidebars. The program view and the decompiler share one address selection.
-- **Themes** are loaded by `themes.rs`. The bundled themes are in `packages/kirin/themes/starters.json`.
+- **Themes** are loaded by `themes.rs`. The bundled themes are in `packages/kirin/themes`, one JSON file per theme. `STARTERS` in `themes.rs` lists the files to bundle.
 
 ## Sizing and scrolling
 

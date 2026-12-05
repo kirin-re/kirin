@@ -8,7 +8,44 @@ use std::{
     path::{Path, PathBuf},
     rc::Rc,
 };
-const STARTERS: &str = include_str!("../themes/starters.json");
+// A file in `themes/` is bundled only when it is listed here. Each file holds
+// a single theme in the format of a custom theme file.
+const STARTERS: &[&str] = &[
+    include_str!("../themes/ayu-dark.json"),
+    include_str!("../themes/ayu-light.json"),
+    include_str!("../themes/ayu-mirage.json"),
+    include_str!("../themes/catppuccin-frappe.json"),
+    include_str!("../themes/catppuccin-latte.json"),
+    include_str!("../themes/catppuccin-macchiato.json"),
+    include_str!("../themes/catppuccin-mocha.json"),
+    include_str!("../themes/darcula.json"),
+    include_str!("../themes/dracula.json"),
+    include_str!("../themes/everforest-dark.json"),
+    include_str!("../themes/everforest-light.json"),
+    include_str!("../themes/github-dark.json"),
+    include_str!("../themes/github-dark-dimmed.json"),
+    include_str!("../themes/github-light.json"),
+    include_str!("../themes/gruvbox-dark.json"),
+    include_str!("../themes/gruvbox-light.json"),
+    include_str!("../themes/jetbrains-dark.json"),
+    include_str!("../themes/jetbrains-light.json"),
+    include_str!("../themes/kanagawa-dragon.json"),
+    include_str!("../themes/kanagawa-lotus.json"),
+    include_str!("../themes/kanagawa-wave.json"),
+    include_str!("../themes/lume.json"),
+    include_str!("../themes/monokai-pro.json"),
+    include_str!("../themes/nord.json"),
+    include_str!("../themes/nord-light.json"),
+    include_str!("../themes/one-dark.json"),
+    include_str!("../themes/rose-pine.json"),
+    include_str!("../themes/rose-pine-dawn.json"),
+    include_str!("../themes/rose-pine-moon.json"),
+    include_str!("../themes/solarized-dark.json"),
+    include_str!("../themes/solarized-light.json"),
+    include_str!("../themes/tokyo-night.json"),
+    include_str!("../themes/vs-code-dark.json"),
+    include_str!("../themes/vs-code-light.json"),
+];
 pub struct Catalog {
     pub themes: BTreeMap<String, Rc<ThemeConfig>>,
     pub errors: Vec<String>,
@@ -110,11 +147,13 @@ pub fn reload(cx: &mut App) {
         errors: Vec::new(),
         base,
     };
-    add(
-        &mut catalog,
-        parse(STARTERS).expect("valid embedded starter themes"),
-        "Built-in themes",
-    );
+    for starter in STARTERS {
+        add(
+            &mut catalog,
+            parse(starter).expect("valid embedded starter themes"),
+            "Built-in themes",
+        );
+    }
     load_files(&mut catalog, &directory());
     cx.set_global(catalog);
     apply(None, cx);
@@ -197,8 +236,9 @@ mod tests {
     /// Inactive tabs are transparent over the tab bar.
     #[test]
     fn starter_active_tabs_match_the_panel_background() {
-        let set: serde_json::Value = serde_json::from_str(STARTERS).unwrap();
-        for theme in set["themes"].as_array().unwrap() {
+        for starter in STARTERS {
+            let set: serde_json::Value = serde_json::from_str(starter).unwrap();
+            let theme = &set["themes"][0];
             let colors = &theme["colors"];
             assert_eq!(
                 colors["tab.active.background"], colors["background"],
@@ -211,6 +251,17 @@ mod tests {
                 theme["name"]
             );
         }
+    }
+    #[test]
+    fn every_theme_file_in_the_themes_folder_is_bundled() {
+        let files = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/themes"))
+            .unwrap()
+            .filter(|entry| {
+                let path = entry.as_ref().unwrap().path();
+                path.extension().is_some_and(|ext| ext == "json")
+            })
+            .count();
+        assert_eq!(files, STARTERS.len());
     }
     #[test]
     fn reload_is_deterministic_and_removes_deleted_custom_themes() {
@@ -251,7 +302,10 @@ mod tests {
     }
     #[test]
     fn omitted_colors_and_syntax_inherit_from_the_matching_mode() {
-        let defaults = parse(STARTERS).unwrap().themes.remove(0);
+        let defaults = parse(include_str!("../themes/catppuccin-mocha.json"))
+            .unwrap()
+            .themes
+            .remove(0);
         let custom = parse(r##"{"themes":[{"name":"Custom","mode":"dark","colors":{"background":"#102030"},"highlight":{"syntax":{"keyword":{"color":"#ffcc00"}}}}]}"##).unwrap().themes.remove(0);
         let resolved = resolve(&custom, &defaults);
         let value = serde_json::to_value(resolved).unwrap();
@@ -262,7 +316,9 @@ mod tests {
     }
     #[test]
     fn starter_and_custom_themes_validate_without_silently_accepting_bad_colors() {
-        assert_eq!(parse(STARTERS).unwrap().themes.len(), 34);
+        for starter in STARTERS {
+            assert_eq!(parse(starter).unwrap().themes.len(), 1);
+        }
         assert!(parse(r##"{"themes":[{"name":"Custom","mode":"dark","colors":{"background":"#102030"}}]}"##).is_ok());
         assert!(
             parse(r#"{"themes":[{"name":"Custom","mode":"dark","colors":{"background":"oops"}}]}"#)
