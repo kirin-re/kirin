@@ -151,6 +151,7 @@ impl RegionEditor {
                                             ),
                                             color,
                                         ));
+
                                         if x > 0. {
                                             window.paint_quad(fill(
                                                 Bounds::new(
@@ -192,6 +193,7 @@ impl RegionEditor {
                             f32::from(event.position.x - this.map_bounds.left()) as f64
                                 / width as f64,
                         );
+
                         if this.map_hover != hit {
                             this.map_hover = hit;
                             cx.notify();
@@ -206,6 +208,7 @@ impl RegionEditor {
                         MouseButton::Left,
                         cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                             let width = f32::from(this.map_bounds.size.width);
+
                             if let Some(index) = space.hit(
                                 f32::from(event.position.x - this.map_bounds.left()) as f64
                                     / width as f64,

@@ -154,6 +154,7 @@ impl Form {
                     form.error = error.clone();
                     cx.notify();
                 });
+
                 if error.is_none() {
                     window.remove_window();
                 }

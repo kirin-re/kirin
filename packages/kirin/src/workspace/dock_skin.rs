@@ -252,6 +252,7 @@ pub fn close_sole_panel(
     let Some(placement) = placement else {
         return false;
     };
+
     if placement == DockPlacement::Center {
         area.set_dock(placement, DockLayout::tabs(), window, cx);
     } else {
@@ -370,6 +371,7 @@ impl TabGroupRenderer for PanelHeaders {
         // the top corners hold its window buttons.
         let detached = super::detached::host(super::workspaces::own_id(window), cx).is_some();
         let bar = self.tab_bar(group, detached, window, cx);
+
         if !detached {
             return bar;
         }
@@ -471,6 +473,7 @@ impl PanelHeaders {
         let [(index, panel)] = visible.as_slice() else {
             return bar;
         };
+
         if self
             .area
             .upgrade()
@@ -539,6 +542,7 @@ impl PanelHeaders {
                                     let handled = area.update(cx, |area, cx| {
                                         close_sole_panel(area, id, window, cx)
                                     });
+
                                     if matches!(handled, Ok(false)) {
                                         group.close(id, window, cx);
                                     }

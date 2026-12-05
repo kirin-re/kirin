@@ -43,6 +43,7 @@ pub fn resolve(program: &Program) -> Resolved {
                 .or_insert(function.start);
         }
     }
+
     let imports: Vec<Reached> = linkage
         .imports
         .iter()
@@ -98,6 +99,7 @@ impl Link<'_> {
 /// make for every row.
 pub fn at(program: &Program, address: u64) -> Option<Link<'_>> {
     let imports = &program.linkage.imports;
+
     if let Some(import) = imports.iter().find(|import| {
         import.slot == Some(address)
             || import.stub == Some(address)
@@ -105,6 +107,7 @@ pub fn at(program: &Program, address: u64) -> Option<Link<'_>> {
     }) {
         return Some(Link::Import(import));
     }
+
     if let Some(function) = program
         .functions
         .binary_search_by_key(&address, |function| function.start)
@@ -114,6 +117,7 @@ pub fn at(program: &Program, address: u64) -> Option<Link<'_>> {
     {
         return Some(Link::Import(import));
     }
+
     program
         .linkage
         .exports
@@ -160,6 +164,7 @@ mod tests {
         assert_eq!(short_library("/usr/lib/libSystem.B.dylib"), "libSystem.B");
         assert_eq!(short_library("libsomething.socket"), "libsomething.socket");
     }
+
     use kirin_core::linkage::{Export, Import, Linkage, SymbolKind};
 
     fn import(name: &str, slot: Option<u64>) -> Import {
@@ -179,6 +184,7 @@ mod tests {
         let mut program = kirin_core::program::sample();
         let stub = program.functions[0].start;
         let name = program.functions[0].name.clone();
+
         program.linkage = Linkage {
             imports: vec![
                 import(&name, Some(0x9000)),
@@ -193,6 +199,7 @@ mod tests {
             }],
             notes: vec![],
         };
+
         let resolved = resolve(&program);
         let shown: Vec<_> = resolved
             .imports

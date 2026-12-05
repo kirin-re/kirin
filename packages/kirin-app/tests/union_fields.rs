@@ -26,6 +26,7 @@ fn a_forced_union_field_is_read_until_automatic_or_undo() {
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("fixture.c");
     let binary = fixture.0.join("fixture.so");
+
     // `put` stores through `.u`; the decompiler reads the int as `.i`.
     std::fs::write(
         &source,
@@ -34,6 +35,7 @@ fn a_forced_union_field_is_read_until_automatic_or_undo() {
          void put(struct box *b, int x) { b->v.u = x; b->tag = 1; }\n",
     )
     .unwrap();
+
     assert!(
         Command::new("cc")
             .args(["-O1", "-g", "-shared", "-fPIC", "-Wl,--build-id=none"])
@@ -44,6 +46,7 @@ fn a_forced_union_field_is_read_until_automatic_or_undo() {
             .unwrap()
             .success()
     );
+
     let program = Kuna::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap()
@@ -61,11 +64,13 @@ fn a_forced_union_field_is_read_until_automatic_or_undo() {
     let first = request
         .run_with_knowledge(&binary, &program, function, Some(&knowledge))
         .unwrap();
+
     assert!(
         first.display.code.contains(".i = x;"),
         "{}",
         first.display.code
     );
+
     let edge = first
         .display
         .tokens
@@ -89,6 +94,7 @@ fn a_forced_union_field_is_read_until_automatic_or_undo() {
             .unwrap()
     };
     let (forced, output) = force(&knowledge, Some(2));
+
     assert_eq!(forced.union_fields(&location), vec![edge.force(2)]);
     assert!(
         output.display.code.contains(".u = x;"),
@@ -100,6 +106,7 @@ fn a_forced_union_field_is_read_until_automatic_or_undo() {
         "{:?}",
         output.display.warnings
     );
+
     // Automatic lets the decompiler choose again.
     let (automatic, output) = force(&forced, None);
     assert!(automatic.union_fields(&location).is_empty());
@@ -108,12 +115,14 @@ fn a_forced_union_field_is_read_until_automatic_or_undo() {
         "{}",
         output.display.code
     );
+
     // Undo restores the forced field.
     let undone = automatic.undo(automatic.revision()).unwrap();
     assert_eq!(undone.union_fields(&location), vec![edge.force(2)]);
     let output = request
         .run_with_knowledge(&binary, &program, function, Some(&undone))
         .unwrap();
+
     assert!(
         output.display.code.contains(".u = x;"),
         "{}",

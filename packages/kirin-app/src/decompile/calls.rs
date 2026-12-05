@@ -170,6 +170,7 @@ mod tests {
             .find(|i| i.address == 0x1009)
             .unwrap()
             .reference_kind = ReferenceKind::Branch;
+
         assert!(resolve(&result, &program, |_| None).calls.is_empty());
     }
 
@@ -327,6 +328,7 @@ mod tests {
                 .calls
                 .is_empty()
         );
+
         result.mappings.clear();
         assert!(
             resolve(&result, &program, |_| Some("shared".into()))

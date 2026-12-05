@@ -19,6 +19,7 @@ fn automatic_queue_finishes_without_navigation_preserves_override_and_detects_mu
     let analysis = BackgroundAnalysis::default();
     let mut program = std::sync::Arc::new(opened.program);
     let started = std::time::Instant::now();
+
     while !analysis.idle() {
         let batch = analysis
             .run_batch(
@@ -32,6 +33,7 @@ fn automatic_queue_finishes_without_navigation_preserves_override_and_detects_mu
         program = batch.view.program;
         assert!(started.elapsed() < std::time::Duration::from_secs(30));
     }
+
     assert!(undecoded_function(&program, excluded.start).is_some());
     assert!(
         !program

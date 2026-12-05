@@ -151,6 +151,7 @@ pub fn snapshot(image: &str, cx: &App) -> Option<Arc<Knowledge>> {
 /// a background thread.
 pub fn ensure(program: Arc<Program>, source: Option<PathBuf>, window: u64, cx: &mut App) {
     let hub = panel_hub::hub(cx);
+
     if hub.read(cx).knowledge.contains_key(&program.image) {
         return;
     }
@@ -568,6 +569,7 @@ impl EditForm {
             return;
         }
         let image = self.context.program.image.clone();
+
         if !ready(&image, cx) {
             self.error = Some(
                 "Project is busy or unavailable; reload annotations and reopen this form.".into(),
@@ -576,6 +578,7 @@ impl EditForm {
             return;
         }
         let current = snapshot(&image, cx).unwrap();
+
         if current.revision() != self.document.revision() {
             self.error = Some("Project changed; reopen the form before saving.".into());
             cx.notify();
@@ -602,6 +605,7 @@ impl EditForm {
                 let _ = this.update(cx, |this, cx| {
                     this.busy = false;
                     this.error = error;
+
                     if this.error.is_none() {
                         window.remove_window();
                     } else {

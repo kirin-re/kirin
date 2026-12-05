@@ -442,6 +442,9 @@ fn callee_name(program: &Program, knowledge: &crate::knowledge::Knowledge, addre
         .map_or_else(|| format!("fun_{address:x}"), str::to_owned)
 }
 
+//
+// MARK: Debug layer
+//
 // Builds debug-info directives for decompiling `function` without user knowledge.
 // They cover the signatures of the function and its callees and the types of the globals
 // it uses. Returns nothing unless Kirin supplies the debug info to the decompiler (C).
@@ -580,6 +583,7 @@ fn referenced(program: &Program, function: u64) -> std::collections::BTreeSet<u6
     let Some(found) = program.functions.starting_at(function) else {
         return used;
     };
+
     let ranges: Vec<std::ops::Range<u64>> = if found.blocks.is_empty() {
         std::iter::once(found.start..found.end).collect()
     } else {
@@ -598,6 +602,7 @@ fn referenced(program: &Program, function: u64) -> std::collections::BTreeSet<u6
             used.extend(instruction.memory_references.iter().map(|r| r.address));
         }
     }
+
     used
 }
 
@@ -778,6 +783,7 @@ mod tests {
                 )
                 .unwrap();
         }
+
         let baseline = DecompilerOutput {
             tokens: Vec::new(),
             rejected: Vec::new(),
@@ -812,6 +818,7 @@ mod tests {
             knowledge.value(&program.location(0x1002), Property::Comment),
             Some("unmapped")
         );
+
         let mut split = baseline.clone();
         split.body = vec![0x1000..0x1010, 0x1040..0x1041];
         split.mappings[0].addresses.push(0x1040);
@@ -820,6 +827,7 @@ mod tests {
             address: 0x1040,
             text: "other function".into(),
         }));
+
         let _ = std::fs::remove_file(path);
     }
 }

@@ -137,6 +137,7 @@ impl TypesWindow {
                                         let left = (width * fraction(*start)).floor();
                                         let right = (width * fraction(*end)).ceil().max(left + 1.);
                                         quad(left, right - left, *color, window);
+
                                         if left > 0. {
                                             quad(left, 1., boundary, window);
                                         }
@@ -174,6 +175,7 @@ impl TypesWindow {
                             let width = f32::from(this.bar_bounds.size.width).max(1.);
                             let x = f32::from(event.position.x - this.bar_bounds.left()) / width;
                             let found = hit(&hit_spans, x);
+
                             if this.bar_hover != found {
                                 this.bar_hover = found;
                                 cx.notify();

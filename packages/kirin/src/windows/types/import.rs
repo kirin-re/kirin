@@ -69,6 +69,7 @@ impl TypesWindow {
                         return;
                     }
                 };
+
                 if let Some(import) = &mut this.import {
                     import.source = name;
                     import
@@ -143,6 +144,7 @@ impl TypesWindow {
         else {
             return;
         };
+
         if parsed.types.is_empty() {
             return;
         }
@@ -189,6 +191,7 @@ impl TypesWindow {
                     .map(|(_, d)| d.name.as_str())
                     .collect();
                 let mut text = format!("{}: {}", count(names.len(), "type"), preview_list(&names));
+
                 if !replaced.is_empty() {
                     text.push_str(&format!(". Replaces {}", preview_list(&replaced)));
                 }

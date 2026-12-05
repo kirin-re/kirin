@@ -71,6 +71,7 @@ fn fetch_ahead(ahead: &std::sync::Arc<Ahead>, executable: &Path, cancel: &Cancel
                     }
                     next
                 };
+
                 let Some((key, args, window, facts)) = next else {
                     break;
                 };
@@ -118,12 +119,14 @@ impl DecodeSession {
             ahead: Default::default(),
         })
     }
+
     fn unchanged(&self) -> Result<()> {
         if crate::source::Stamp::read(&self.source)? != self.stamp {
             return Err(crate::source::changed());
         }
         Ok(())
     }
+
     /// Reads the engine string inventory and adds it to `program` as string data.
     pub fn discover_strings(&self, program: &mut Program, cancel: &Cancellation) -> Result<()> {
         let engine = crate::kuna::input::for_program(&self.source, program, cancel)?;
@@ -148,8 +151,10 @@ impl DecodeSession {
         self.unchanged()?;
         crate::load::container::add_strings(program, strings.strings)?;
         program.revision += 1;
+
         Ok(())
     }
+
     /// Runs discovery again with `seeds` as declared entries and adds the functions it finds.
     ///
     /// ARM code pointers in `seeds` keep their Thumb bit. Only functions that start in
@@ -198,6 +203,7 @@ impl DecodeSession {
         )?;
         let inventory: wire::Inventory = serde_json::from_slice(&process::checked_output(output)?)?;
         self.unchanged()?;
+
         if let Some(error) = inventory.error {
             return Err(Error::Engine(error));
         }
@@ -215,9 +221,11 @@ impl DecodeSession {
                     .last()
                     .is_some_and(|i| i.address < start && start < i.address + i.bytes.len() as u64)
             };
+
             let Some(mapped) = program.mapped_end(start, true) else {
                 continue;
             };
+
             if known || inside_instruction || !accept(start) {
                 continue;
             }
@@ -233,6 +241,7 @@ impl DecodeSession {
                 .saturating_add(function.size.max(1))
                 .min(mapped)
                 .min(next);
+
             // An ARM seed with the Thumb bit set names a Thumb function.
             let isa = crate::decode::isa::seed(program, seeds, start);
             let name_source =
@@ -248,12 +257,15 @@ impl DecodeSession {
             });
             added.push(start);
         }
+
         if !added.is_empty() {
             program.functions.sort_by_key(|f| f.start);
             program.revision += 1;
         }
+
         Ok(added)
     }
+
     /// Checks that `program` belongs to this session and that the source file is unchanged.
     pub fn verify(&self, program: &Program) -> Result<()> {
         if program.image != self.image {
@@ -261,6 +273,7 @@ impl DecodeSession {
         }
         self.unchanged()
     }
+
     /// Decodes the known function starting at `address` as a single job.
     ///
     /// # Errors
@@ -280,6 +293,7 @@ impl DecodeSession {
             .iter()
             .find(|f| f.start == address)
             .ok_or_else(|| Error::Protocol("Unknown function".into()))?;
+
         if function.end - function.start > LARGEST_FUNCTION {
             return Err(Error::Unsupported("Function exceeds the automatic 1 MiB job budget; use manual disassembly for a bounded range".into()));
         }
@@ -287,6 +301,7 @@ impl DecodeSession {
         self.decode_functions(program, range, cancel)
             .map(|(notes, _)| notes)
     }
+
     /// Decodes `range` linearly, without inferring function boundaries.
     ///
     /// # Errors
@@ -309,8 +324,10 @@ impl DecodeSession {
             .decode_range_mut(&self.source, program, range, cancel, true, Decoding::Linear)?
             .notes;
         self.unchanged()?;
+
         Ok(notes)
     }
+
     /// Moves the background engine count based on what fetching saw since the last call.
     ///
     /// Runs once per batch.
@@ -350,6 +367,7 @@ impl DecodeSession {
         let alone = program.functions[first..]
             .get(1)
             .is_none_or(|next| next.start >= range.end);
+
         if size > LARGEST_FUNCTION || (size > 64 * 1024 && !alone) {
             return Err(Error::Unsupported("Function exceeds the automatic 1 MiB job budget; disassemble a smaller range manually".into()));
         }
@@ -362,8 +380,10 @@ impl DecodeSession {
             Decoding::Functions,
         )?;
         self.unchanged()?;
+
         Ok((decoded.notes, decoded.crawl_stop))
     }
+
     /// Starts fetching the first engine window of each job in `jobs` and returns at once.
     ///
     /// Each window is the one that `decode_functions` or `decode_seed` would read. Windows
@@ -424,6 +444,7 @@ impl DecodeSession {
         }
         fetch_ahead(&self.ahead, &self.kuna.executable, cancel);
     }
+
     /// Decodes by control flow from `range.start`, a seed outside every function.
     ///
     /// Decoding stops at `range.end`. The code of the seed belongs to no function, but its
@@ -455,6 +476,7 @@ impl DecodeSession {
             Decoding::Seed,
         )?;
         self.unchanged()?;
+
         Ok((decoded.notes, decoded.crawl_stop))
     }
 }

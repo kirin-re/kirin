@@ -81,6 +81,7 @@ pub fn suggested_array(program: &Program, address: u64, length: Option<u64>) -> 
         let end = program.mapped_end(address, false).unwrap_or(address);
         next.min(end).min(address.saturating_add(4096)) - address
     });
+
     format!("{element}[{}]", (length / size).max(1))
 }
 
@@ -104,21 +105,27 @@ pub fn reachable_code(
         )
         .map_err(|e| e.to_string())
 }
+
 /// Checks that `range` can be marked undefined.
 pub fn validate_undefine(program: &Program, range: Range<u64>) -> Result<(), String> {
     validate_clear(program, &range)
 }
 
+//
+// MARK: Requests
+//
 /// Request that composes a classified view from a program and its knowledge.
 #[derive(Clone, Default)]
 pub struct ClassificationRequest {
     cancellation: kirin_analysis::Cancellation,
 }
+
 impl ClassificationRequest {
     /// Cancels the request.
     pub fn cancel(&self) {
         self.cancellation.cancel();
     }
+
     /// Runs the request against `baseline` and returns the composed program and warnings.
     pub fn run(
         &self,
@@ -238,12 +245,14 @@ fn define(program: &mut Program, start: u64, bytes: &[u8], kind: DataType) {
     if unit.is_none() && matches!(kind, DataType::Typed { .. }) {
         return;
     }
+
     let unit = unit
         .and_then(|unit| usize::try_from(unit).ok())
         .unwrap_or(bytes.len());
     if unit == 0 {
         return;
     }
+
     for (index, bytes) in bytes.chunks_exact(unit).enumerate() {
         let address = start + (index * unit) as u64;
 
@@ -308,6 +317,7 @@ pub fn item_range(program: &Program, address: u64, kind: DataType) -> Result<Ran
             )
             .ok_or("Address overflow")?,
     };
+
     Ok(address..end)
 }
 
@@ -352,6 +362,7 @@ fn validate_clear(program: &Program, range: &Range<u64>) -> Result<(), String> {
             );
         }
     }
+
     Ok(())
 }
 
@@ -392,12 +403,14 @@ mod tests {
         assert_eq!(suggested_array(&program, 0x2000, Some(32)), "u64[4]");
         assert_eq!(suggested_array(&program, 0x1fff, Some(3)), "u8[3]");
     }
+
     struct Database(std::path::PathBuf);
     impl Drop for Database {
         fn drop(&mut self) {
             let _ = std::fs::remove_file(&self.0);
         }
     }
+
     fn fixture() -> (Program, Knowledge, Database) {
         let mut program = kirin_core::program::sample();
         program.memory = program
@@ -413,11 +426,13 @@ mod tests {
                 bytes: bytes.into(),
             })
             .collect();
+
         program.memory.sort_by_key(|block| block.start);
         let database = Database(
             std::env::temp_dir().join(format!("kirin-compose-{}.kirin", crate::scratch::unique())),
         );
         let knowledge = Knowledge::load_at(&program, None, database.0.clone()).unwrap();
+
         (program, knowledge, database)
     }
 
@@ -480,6 +495,7 @@ mod tests {
             knowledge::{FunctionEdit, types::TypeEdit},
             program_view::ProgramView,
         };
+
         use kirin_core::types::{TypeDef, TypeId, TypeKind};
         use std::sync::Arc;
         let (program, knowledge, _database) = fixture();
@@ -525,6 +541,7 @@ mod tests {
         let functions = request
             .prepare(None, &baseline, vec![], &edited, Some(&types), Some(3))
             .unwrap();
+
         assert!(
             functions
                 .view
@@ -534,11 +551,13 @@ mod tests {
                 .unwrap()
                 .noreturn
         );
+
         let mut layout = crate::memory::layout::Layout::from_program(&baseline.program);
 
         for block in &mut layout.blocks {
             block.backing = crate::memory::layout::Backing::Unavailable;
         }
+
         layout.blocks[0].name = "Renamed region".into();
         let mapped = edited
             .edit_memory_layout(edited.revision(), &baseline.program, None, Some(layout))
@@ -590,6 +609,7 @@ mod tests {
             crate::symbols::name(&composed, Some(&reopened), first.start),
             Some("entry_point")
         );
+
         let deleted = reopened
             .edit_function(
                 reopened.revision(),
@@ -617,6 +637,7 @@ mod tests {
             None
         );
     }
+
     fn without_engine(program: &Program, knowledge: &Knowledge) -> Program {
         compose(
             program,
@@ -628,6 +649,7 @@ mod tests {
         .unwrap()
         .0
     }
+
     #[test]
     fn undefine_preserves_bytes_and_undo_restores_original_analysis() {
         let (baseline, knowledge, _database) = fixture();
@@ -647,6 +669,7 @@ mod tests {
         for address in 0x1000..0x1004 {
             assert_eq!(composed.byte_at(address), baseline.byte_at(address));
         }
+
         assert_eq!(serde_json::to_value(&baseline).unwrap(), before);
         let restored = without_engine(&baseline, &undefined.undo(1).unwrap());
         assert_eq!(serde_json::to_value(restored).unwrap(), before);
@@ -658,6 +681,7 @@ mod tests {
         );
         assert!(data.is_err(), "stale knowledge cannot edit after undo");
     }
+
     #[test]
     fn disjoint_classifications_recompose_through_undo_redo_and_annotation_history() {
         use crate::knowledge::Property;
@@ -667,6 +691,7 @@ mod tests {
             .classify_ranges(0, &baseline, &selected, Some(Classification::Undefined))
             .unwrap();
         let removed = without_engine(&baseline, &undefined);
+
         assert!(
             removed
                 .instructions
@@ -684,6 +709,7 @@ mod tests {
             )
             .unwrap();
         let undo_name = named.undo(2).unwrap();
+
         assert_eq!(
             undo_name.value(&baseline.location(0x1009), Property::Name),
             None
@@ -692,16 +718,19 @@ mod tests {
             serde_json::to_value(without_engine(&baseline, &undo_name)).unwrap(),
             serde_json::to_value(&removed).unwrap()
         );
+
         let undo_ranges = undo_name.undo(3).unwrap();
         assert_eq!(
             serde_json::to_value(without_engine(&baseline, &undo_ranges)).unwrap(),
             serde_json::to_value(&baseline).unwrap()
         );
+
         let redo_ranges = undo_ranges.redo(4).unwrap();
         assert_eq!(
             serde_json::to_value(without_engine(&baseline, &redo_ranges)).unwrap(),
             serde_json::to_value(&removed).unwrap()
         );
+
         let redo_name = redo_ranges.redo(5).unwrap();
         assert_eq!(
             redo_name.value(&baseline.location(0x1009), Property::Name),
@@ -750,8 +779,10 @@ mod tests {
             serde_json::to_value(without_engine(&baseline, &undo_code)).unwrap(),
             serde_json::to_value(&removed).unwrap()
         );
+
         let reloaded = Knowledge::load_at(&baseline, None, database.0.clone()).unwrap();
         let redo_code = reloaded.redo(8).unwrap();
+
         assert_eq!(
             redo_code.value(&baseline.location(0x1009), Property::Name),
             Some("dispatch")
@@ -767,6 +798,7 @@ mod tests {
             }
         }
     }
+
     #[test]
     fn code_replaces_data_and_adjacent_undefined_is_not_redecoded() {
         let (baseline, knowledge, _database) = fixture();
@@ -800,11 +832,13 @@ mod tests {
             || false,
         )
         .unwrap();
+
         assert_eq!(calls, vec![0x2000..0x2001]);
         assert_eq!(notes, ["decoder diagnostic"]);
         assert_eq!(composed.byte_at(0x2002), baseline.byte_at(0x2002));
         assert!(composed.listing().is_ok());
     }
+
     #[test]
     fn layout_removal_suspends_saved_code_and_undo_restores_intent() {
         let (baseline, knowledge, _database) = fixture();
@@ -825,6 +859,7 @@ mod tests {
             || false,
         )
         .unwrap();
+
         assert!(program.instructions.is_empty());
         assert_eq!(notes.len(), 1);
         assert_eq!(edited.classifications(&program).unwrap().len(), 1);
@@ -843,8 +878,10 @@ mod tests {
             || false,
         )
         .unwrap();
+
         assert!(decoded);
     }
+
     #[test]
     fn cancellation_and_unbacked_snapshots_leave_baseline_untouched() {
         let (mut baseline, knowledge, _database) = fixture();
@@ -856,11 +893,13 @@ mod tests {
                 Some(Classification::Undefined),
             )
             .unwrap();
+
         assert!(
             compose(&baseline, None, &undefined, |_, _| unreachable!(), || true)
                 .unwrap_err()
                 .contains("cancelled")
         );
+
         baseline.memory.clear();
         let before = serde_json::to_value(&baseline).unwrap();
         assert!(
@@ -893,6 +932,7 @@ mod tests {
         });
         (program, knowledge, database)
     }
+
     #[test]
     fn typed_data_tiles_ranges_reads_backing_and_indexes_pointers() {
         use kirin_core::data::{DataType, Encoding, Scalar};
@@ -928,6 +968,7 @@ mod tests {
             .iter()
             .map(|d| (d.address, d.label.as_str(), d.display.as_str()))
             .collect();
+
         assert_eq!(
             shown,
             vec![
@@ -940,8 +981,10 @@ mod tests {
                 (0x2028, "str_2028", "u\"ok\""),
             ]
         );
+
         let index = crate::references::Index::new(&program);
         let pointer = index.incoming(0x1009);
+
         assert!(
             pointer.iter().any(
                 |r| r.source == 0x2010 && r.kind == kirin_core::program::ReferenceKind::Pointer
@@ -969,6 +1012,7 @@ mod tests {
             .filter(|d| (0x2018..0x2028).contains(&d.address))
             .map(|d| (d.address, d.bytes.len()))
             .collect();
+
         assert_eq!(
             around,
             vec![(0x2018, 4), (0x201d, 1), (0x2020, 4), (0x2024, 4)]
@@ -977,17 +1021,20 @@ mod tests {
         let undone = without_engine(&baseline, &changed.undo(4).unwrap());
         assert_eq!(undone.data.len(), 7);
     }
+
     #[test]
     fn arrays_are_one_object_and_list_rows_of_elements() {
         use kirin_core::{
             data::{DataType, Scalar},
             program::Row,
         };
+
         let (baseline, initial, _database) = typed();
         let array = DataType::Array {
             element: Scalar::Signed(4),
             count: 4,
         };
+
         assert!(
             initial
                 .classify(
@@ -1008,6 +1055,7 @@ mod tests {
                 )
                 .is_err()
         );
+
         let document = initial
             .classify(
                 0,
@@ -1034,18 +1082,21 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
+
         let reopened = Knowledge::load_at(&baseline, None, _database.0.clone()).unwrap();
         assert_eq!(
             reopened.classifications(&baseline).unwrap()[0].classification,
             Classification::Data(array)
         );
     }
+
     #[test]
     fn pointer_arrays_list_one_element_per_row_with_targets() {
         use kirin_core::{
             data::{DataType, Scalar},
             program::Row,
         };
+
         let (baseline, initial, _database) = typed();
         let document = initial
             .classify(
@@ -1065,6 +1116,7 @@ mod tests {
         let Some(Row::Data { label, target, .. }) = listing.row(first + 1) else {
             panic!()
         };
+
         assert_eq!(label, "[1]");
 
         // 0x2_0000_0001 is not mapped, so it is a value rather than a reference.
@@ -1078,6 +1130,7 @@ mod tests {
             None,
             false,
         );
+
         assert!(
             text[1].as_ref().unwrap().contains("; → loc_1009"),
             "{text:?}"

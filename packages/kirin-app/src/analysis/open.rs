@@ -56,6 +56,7 @@ pub struct PreparedProgram {
     pub engine_version: String,
     pub notes: Vec<String>,
 }
+
 impl OpenedProgram {
     /// Builds the program view and selects the entry address.
     ///
@@ -108,10 +109,12 @@ impl OpenRequest {
     pub fn cancel(&self) {
         self.cancellation.cancel();
     }
+
     /// Returns `true` if the request was cancelled.
     pub fn is_cancelled(&self) -> bool {
         self.cancellation.is_cancelled()
     }
+
     /// Opens the raw image `raw` of `path`, analyzed with `options`.
     ///
     /// - With `options` set to `None`, the image is only loaded.
@@ -141,6 +144,7 @@ impl OpenRequest {
         let opened = self.fresh_raw(path, raw, options)?;
         Ok(saved(opened))
     }
+
     fn loaded_raw(
         &self,
         path: &Path,
@@ -151,6 +155,7 @@ impl OpenRequest {
             .map_err(|e| e.to_string())?;
         self.opened(result)
     }
+
     fn fresh_raw(
         &self,
         path: &Path,
@@ -167,6 +172,7 @@ impl OpenRequest {
         crate::analysis::data::infer(&mut result.program);
         self.opened(result)
     }
+
     fn opened(&self, result: kirin_analysis::Analysis) -> Result<OpenedProgram, String> {
         if self.cancellation.is_cancelled() {
             return Err("Analysis cancelled".into());
@@ -180,6 +186,7 @@ impl OpenRequest {
             notes: result.notes,
         })
     }
+
     /// Analyzes `program` again from `source`, ignoring its cache.
     ///
     /// This rebuilds the baseline when the project drops a seed that the baseline grew from.
@@ -207,6 +214,7 @@ impl OpenRequest {
             None => opened,
         })
     }
+
     /// Analyzes `program`, which was only loaded so far, with `options`.
     ///
     /// Reuses the cached analysis if it ran with the same options, and otherwise runs a
@@ -249,6 +257,7 @@ impl OpenRequest {
         opened.program.revision = opened.program.revision.max(program.revision + 1);
         Ok(saved(opened))
     }
+
     /// Returns the cached analysis of `image` if it ran with `options` under this engine.
     ///
     /// `None` options match a cache of a program that was only loaded.
@@ -270,6 +279,7 @@ impl OpenRequest {
         cached.source = source.canonicalize().map_err(|e| e.to_string())?;
         Ok(Some(cached))
     }
+
     fn fresh(
         &self,
         source: &Path,
@@ -281,12 +291,14 @@ impl OpenRequest {
             .map_err(|e| e.to_string())?;
         self.derived(result)
     }
+
     fn loaded(&self, source: &Path, member: Option<&str>) -> Result<OpenedProgram, String> {
         let result = kirin_analysis::Kuna::discover()
             .load(source, member, &self.cancellation)
             .map_err(|e| e.to_string())?;
         self.opened(result)
     }
+
     /// Imports the member `selector` of the static library at `path` with default options.
     ///
     /// A member of a thin archive is the file it names and is imported as that file,
@@ -294,6 +306,7 @@ impl OpenRequest {
     pub fn import_member(&self, path: &Path, selector: &str) -> Result<OpenedProgram, String> {
         self.import_member_with(path, selector, Some(&Default::default()))
     }
+
     /// Imports the member `selector` like `import_member`, analyzed with `options`.
     ///
     /// With `options` set to `None`, the member is only loaded.
@@ -308,12 +321,14 @@ impl OpenRequest {
             None => self.open_member(path, selector, options),
         }
     }
+
     /// Opens the member `selector` of the static library at `path` with default options.
     ///
     /// Must run on a worker.
     pub fn run_member(&self, path: &Path, selector: &str) -> Result<OpenedProgram, String> {
         self.open_member(path, selector, Some(&Default::default()))
     }
+
     /// Opens the member `selector` of the static library at `path`, analyzed with `options`.
     ///
     /// With `options` set to `None`, the member is only loaded. Must run on a worker.
@@ -327,6 +342,7 @@ impl OpenRequest {
             kirin_analysis::Kuna::member_identity(path, selector).map_err(|e| e.to_string())?;
         self.open_image(&image, path, Some(selector), options)
     }
+
     fn open_image(
         &self,
         image: &str,
@@ -342,6 +358,7 @@ impl OpenRequest {
         }
         Ok(saved(self.fresh(path, member, options)?))
     }
+
     /// Opens a program of an opened project, analyzed the way it was imported.
     ///
     /// A program that the project never analyzed is only loaded.
@@ -365,6 +382,7 @@ impl OpenRequest {
         }
         Ok(opened)
     }
+
     /// Opens a program of an opened project without waiting for a fresh analysis.
     ///
     /// Uses the cached analysis if it matches how the project analyzed the program.
@@ -398,12 +416,14 @@ impl OpenRequest {
         }
         Ok((opened, pending))
     }
+
     /// Returns the members of the static library at `path`, in archive order.
     pub fn members(&self, path: &Path) -> Result<Vec<kirin_analysis::archive::Member>, String> {
         kirin_analysis::Kuna::discover()
             .archive_members(path, &self.cancellation)
             .map_err(|e| e.to_string())
     }
+
     /// Completes an engine analysis with data inference, the debug layer, and signature
     /// matching.
     fn derived(&self, mut result: kirin_analysis::Analysis) -> Result<OpenedProgram, String> {
@@ -420,6 +440,7 @@ impl OpenRequest {
             }
             Err(error) => result.notes.push(error),
         }
+
         let (program, notes) = (&mut result.program, &mut result.notes);
         identify(
             program,
@@ -429,14 +450,17 @@ impl OpenRequest {
             &self.cancellation,
             false,
         )?;
+
         self.opened(result)
     }
+
     /// Opens the program at `path` with default analysis options.
     ///
     /// Must run on a worker. This never calls GUI code.
     pub fn run(&self, path: &Path) -> Result<OpenedProgram, String> {
         self.open(path, Some(&Default::default()))
     }
+
     /// Opens the program at `path`, analyzed with `options`.
     ///
     /// With `options` set to `None`, the program is only loaded. Must run on a worker.
@@ -464,6 +488,7 @@ impl OpenRequest {
         result
     }
 }
+
 fn member_of(program: &Program) -> Option<&str> {
     program
         .member
@@ -481,6 +506,10 @@ pub fn is_archive(path: &Path) -> bool {
         .and_then(|mut file| file.read_exact(&mut header))
         .is_ok_and(|_| kirin_analysis::archive::is_archive(&header))
 }
+
+//
+// MARK: Cache
+//
 fn cache_path(image: &str) -> Result<PathBuf, String> {
     let hash = image
         .strip_prefix("sha256:")
@@ -510,6 +539,7 @@ pub fn restore(image: &str) -> Result<OpenedProgram, String> {
 pub fn restore_from(image: &str, source: &Path) -> Result<OpenedProgram, String> {
     restore_at(image, Some(source))
 }
+
 fn restore_at(image: &str, source: Option<&Path>) -> Result<OpenedProgram, String> {
     let data = std::fs::read(cache_path(image)?).map_err(|e| {
         format!("Cached analysis unavailable: {e}. Reopen the binary to rebuild it.")
@@ -522,9 +552,11 @@ fn restore_at(image: &str, source: Option<&Path>) -> Result<OpenedProgram, Strin
     {
         return Err("Cached analysis is incompatible; reopen the binary to rebuild it".into());
     }
+
     if let Some(source) = source {
         opened.source = source.canonicalize().map_err(|e| e.to_string())?;
     }
+
     if opened.program.memory.is_empty() {
         let memory = match &opened.program.raw_image {
             Some(raw) => kirin_analysis::Kuna::raw_memory(&opened.source, raw),
@@ -541,6 +573,7 @@ fn restore_at(image: &str, source: Option<&Path>) -> Result<OpenedProgram, Strin
             );
         }
     }
+
     Ok(opened)
 }
 
@@ -576,6 +609,7 @@ fn saved(mut opened: OpenedProgram) -> OpenedProgram {
 pub fn save_cache(opened: &OpenedProgram) -> Result<(), String> {
     save_cache_at(&cache_path(&opened.program.image)?, opened)
 }
+
 fn save_cache_at(path: &Path, opened: &OpenedProgram) -> Result<(), String> {
     static WRITES: std::sync::Mutex<Option<std::collections::BTreeMap<PathBuf, u64>>> =
         std::sync::Mutex::new(None);
@@ -608,9 +642,11 @@ fn save_cache_at(path: &Path, opened: &OpenedProgram) -> Result<(), String> {
         };
         &stripped
     };
+
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
+
     crate::session::atomic_write_with(path, |file| {
         use std::io::Write;
 
@@ -620,7 +656,9 @@ fn save_cache_at(path: &Path, opened: &OpenedProgram) -> Result<(), String> {
         writer.flush()
     })
     .map_err(|e| e.to_string())?;
+
     revisions.insert(path.to_path_buf(), opened.program.revision);
+
     Ok(())
 }
 
@@ -714,6 +752,7 @@ mod tests {
         let old: OpenedProgram = serde_json::from_value(value).unwrap();
         assert_ne!(old.analysis_version, ANALYSIS_VERSION);
     }
+
     #[test]
     fn older_checkpoints_cannot_replace_newer_published_snapshots() {
         let path = std::env::temp_dir().join(format!(
@@ -742,6 +781,7 @@ mod tests {
             std::fs::read(&path).unwrap(),
             serde_json::to_vec(&opened).unwrap()
         );
+
         std::fs::remove_file(path).unwrap();
     }
 }

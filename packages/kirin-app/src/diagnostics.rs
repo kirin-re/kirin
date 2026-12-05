@@ -101,6 +101,7 @@ fn write_line(
 /// before anything else in the process.
 pub fn init(echo: bool) {
     let logger = Logger::with(specification()).format(line);
+
     let logger = match logs_directory() {
         Some(dir) => logger
             .log_to_file(
@@ -125,6 +126,7 @@ pub fn init(echo: bool) {
         None if echo => logger.log_to_stderr(),
         None => logger.do_not_log(),
     };
+
     let stderr_format = if std::env::var_os("NO_COLOR").is_some_and(|value| !value.is_empty()) {
         line
     } else {
@@ -133,6 +135,7 @@ pub fn init(echo: bool) {
     if let Ok(handle) = logger.format_for_stderr(stderr_format).start() {
         let _ = LOGGER.set(handle);
     }
+
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let path = write_report(info);
@@ -146,6 +149,7 @@ pub fn init(echo: bool) {
         log::logger().flush();
         previous(info);
     }));
+
     log::info!(
         target: "kirin",
         "Kirin {} started (engine {}, {})",
@@ -218,6 +222,7 @@ fn write_report(info: &std::panic::PanicHookInfo) -> Option<PathBuf> {
     let path = dir.join(format!("crash-{seconds}-{}.txt", std::process::id()));
     std::fs::write(&path, report).ok()?;
     prune(&dir);
+
     Some(path)
 }
 
@@ -260,6 +265,7 @@ fn reports_in(dir: &Path) -> Vec<CrashReport> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
+
     entries
         .flatten()
         .map(|entry| entry.path())

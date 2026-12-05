@@ -46,6 +46,7 @@ impl Workspace {
                             }
                             _ => 0,
                         };
+
                         if state.panel_name == "kirin.program"
                             && data.and_then(|value| value["id"].as_u64()) == active_source
                         {
@@ -122,6 +123,7 @@ impl Workspace {
                     dock.set_dock(placement, DockLayout::tabs(), window, cx);
                 }
                 let anchor = panels[0];
+
                 if dock
                     .layout(placement)
                     .and_then(|tree| tree.find_panel_node(anchor))
@@ -161,6 +163,7 @@ impl Workspace {
 
             for (placement, width) in [(DockPlacement::Left, 240.), (DockPlacement::Right, 400.)] {
                 dock.set_dock_size(placement, px(width), window, cx);
+
                 if !dock.is_dock_open(placement) {
                     dock.toggle_dock(placement, window, cx);
                 }
@@ -236,6 +239,7 @@ fn retain_open_panels(
     if let Some(key) = panel_key(&state) {
         let count = restored.get(&key).copied().unwrap_or_default();
         let limit = open.get(&key).copied().unwrap_or_default();
+
         if count >= limit {
             return None;
         }
@@ -342,6 +346,7 @@ impl Workspace {
                     for id in tree.panels() {
                         if let Some(panel) = dock.panel(id) {
                             let state = panel.dump(cx);
+
                             if let Some(key) = panel_key(&state) {
                                 reused
                                     .0
@@ -389,6 +394,7 @@ impl Workspace {
                     return true;
                 };
                 let count = remaining.entry(key).or_default();
+
                 if *count == 0 {
                     true
                 } else {

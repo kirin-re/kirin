@@ -108,6 +108,7 @@ pub(crate) fn pointer_seeds(program: &Program) -> Vec<u64> {
     if program.raw_image.is_none() {
         return vec![];
     }
+
     let arm = program.arm32();
     let partitioned = program.regions.iter().any(|r| !r.executable);
     let executable = |address: u64| code_span(program, address);
@@ -141,6 +142,7 @@ pub(crate) fn pointer_seeds(program: &Program) -> Vec<u64> {
             seeds.insert(value);
         }
     }
+
     seeds.into_iter().collect()
 }
 
@@ -174,6 +176,7 @@ pub(crate) fn call_targets(program: &mut Program) -> CallTargets {
         let isa = kirin_analysis::isa::call_target(program, instruction);
         targets.entry(target).or_insert(isa);
     }
+
     let mut result = CallTargets {
         added: vec![],
         changed: vec![],
@@ -261,12 +264,17 @@ pub(crate) fn call_targets(program: &mut Program) -> CallTargets {
         );
         result.added.push(target);
     }
+
     if !result.added.is_empty() || !result.changed.is_empty() {
         program.revision += 1;
     }
+
     result
 }
 
+//
+// MARK: Seeds
+//
 /// Returns the job to queue for the user seed at `start`.
 ///
 /// - If a function extent contains the seed, the job is that function, which decodes the
@@ -285,7 +293,9 @@ pub(crate) fn seed_job(program: &mut Program, start: u64, isa: Option<&str>) -> 
     {
         return None;
     }
+
     let index = program.functions.partition_point(|f| f.start < start);
+
     if program
         .functions
         .get(index)
@@ -302,9 +312,11 @@ pub(crate) fn seed_job(program: &mut Program, start: u64, isa: Option<&str>) -> 
         }
         return None;
     }
+
     if decoded_at(program, start) {
         return None;
     }
+
     Some(program.function_at(start).map_or(start, |f| f.start))
 }
 
@@ -362,11 +374,13 @@ pub(crate) fn absorb_branch_targets(program: &mut Program) -> Vec<u64> {
     if program.raw_image.is_none() {
         return vec![];
     }
+
     let mut entries: std::collections::BTreeSet<u64> = program
         .raw_entry()
         .into_iter()
         .chain(program.seeds.keys().copied())
         .collect();
+
     for instruction in &program.instructions {
         if instruction.reference_kind == ReferenceKind::Call
             && let Some(target) = instruction.target
@@ -379,6 +393,7 @@ pub(crate) fn absorb_branch_targets(program: &mut Program) -> Vec<u64> {
             }
         }
     }
+
     let arm = program.arm32();
 
     for item in &program.data {
@@ -388,6 +403,7 @@ pub(crate) fn absorb_branch_targets(program: &mut Program) -> Vec<u64> {
             entries.insert(if arm { value & !1 } else { value });
         }
     }
+
     let mut grown = Vec::new();
     let mut index = 1;
 
@@ -425,9 +441,11 @@ pub(crate) fn absorb_branch_targets(program: &mut Program) -> Vec<u64> {
         }
         index += 1;
     }
+
     if !grown.is_empty() {
         program.revision += 1;
     }
+
     grown
 }
 
@@ -449,13 +467,16 @@ fn set_mode(program: &mut Program, start: u64, isa: &str) -> bool {
     else {
         return false;
     };
+
     if function.isa.is_some() {
         return false;
     }
+
     function.isa = Some(isa.into());
     if previous.as_deref() == Some(isa) {
         return false;
     }
+
     function.blocks.clear();
     function.noreturn = false;
     let decoded_end = function.end;
@@ -474,6 +495,7 @@ fn set_mode(program: &mut Program, start: u64, isa: &str) -> bool {
     program
         .instructions
         .retain(|i| i.address < start || i.address >= end);
+
     true
 }
 
@@ -489,6 +511,7 @@ pub(crate) fn pointer_modes(program: &mut Program) -> Vec<u64> {
     if !kirin_analysis::isa::modal(program) {
         return vec![];
     }
+
     let partitioned = program.regions.iter().any(|r| !r.executable);
     let modes: Vec<_> = program
         .data
@@ -502,6 +525,7 @@ pub(crate) fn pointer_modes(program: &mut Program) -> Vec<u64> {
         })
         .filter(|(start, _)| program.functions.starting_at(*start).is_some())
         .collect();
+
     modes
         .into_iter()
         .filter(|(start, isa)| set_mode(program, *start, isa))
@@ -540,16 +564,21 @@ pub(crate) fn start_excluded(start: u64, ranges: &[crate::knowledge::ClassifiedR
     })
 }
 
+//
+// MARK: Requests
+//
 /// Cancellable request that decodes a single function in a one-off engine run.
 #[derive(Clone, Default)]
 pub struct DecodeRequest {
     cancellation: kirin_analysis::Cancellation,
 }
+
 impl DecodeRequest {
     /// Cancels the request, including engine work in progress.
     pub fn cancel(&self) {
         self.cancellation.cancel();
     }
+
     /// Decodes `function` in `program` and returns the new view with its notes.
     ///
     /// The decoded program also replaces the analysis cache of the image. A failure to
@@ -594,6 +623,7 @@ impl DecodeRequest {
         Ok((ProgramView::new(program).map_err(str::to_owned)?, notes))
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -622,6 +652,7 @@ mod tests {
             assert!(target(range.clone(), Classification::Undefined).is_err());
             assert_eq!(target(range, Classification::Code), Ok(0x1000));
         }
+
         for classification in [Classification::Code, Classification::Undefined] {
             for range in [0x1006..0x1007, 0xff0..0x1000, end..end + 1] {
                 assert_eq!(
@@ -647,6 +678,7 @@ mod tests {
         for function in &mut program.functions {
             function.blocks.clear();
         }
+
         let first = program.functions[0].clone();
         let inner = first.start + 2;
         let count = program.functions.len();
@@ -678,6 +710,7 @@ mod tests {
         // A seed outside executable memory yields no job.
         assert_eq!(seed_job(&mut program, 0x10, None), None);
     }
+
     #[test]
     fn call_targets_split_engine_extents_and_switch_arm_modes() {
         use kirin_core::program::{Function, ReferenceKind};
@@ -709,6 +742,7 @@ mod tests {
             },
         ]
         .into();
+
         program.instructions.retain(|i| i.address < 0x1010);
 
         for (instruction, (mnemonic, target)) in program
@@ -720,6 +754,7 @@ mod tests {
             instruction.target = Some(target);
             instruction.reference_kind = ReferenceKind::Call;
         }
+
         let found = call_targets(&mut program);
         assert_eq!(found.added, [0x1060]);
         assert!(found.changed.is_empty());
@@ -728,6 +763,7 @@ mod tests {
             .iter()
             .map(|f| (f.start, f.end, f.isa.as_deref()))
             .collect();
+
         assert_eq!(
             extents,
             [

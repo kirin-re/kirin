@@ -56,6 +56,7 @@ pub fn field_at(program: &Program, table: &TypeTable, address: u64) -> Option<Fi
     if address == item.address {
         return None;
     }
+
     let DataType::Typed { id, .. } = item.kind else {
         return None;
     };
@@ -68,6 +69,7 @@ pub fn field_at(program: &Program, table: &TypeTable, address: u64) -> Option<Fi
         .filter(|line| line.offset == offset && !line.path.is_empty())
         .max_by_key(|line| line.depth)?;
     let (owner, index) = table.field_owner(&TypeExpr::Named(id), &line.path)?;
+
     Some(FieldTarget {
         owner,
         index,

@@ -142,6 +142,7 @@ impl ListingSelection {
         };
         let first = anchor.min(cursor);
         let last = anchor.max(cursor);
+
         if last - first >= 4096 * 3 {
             return Err(());
         }
@@ -160,6 +161,7 @@ impl ListingSelection {
             let Some(part) = part.filter(|part| !part.is_empty()) else {
                 continue;
             };
+
             if text.len() + part.len() + 1 > 1024 * 1024 {
                 return Err(());
             }
@@ -197,6 +199,7 @@ impl ListingSelection {
                     refresh: None,
                 }
             });
+
             if run.text != text {
                 run.text = text.clone();
                 run.handle = TextSelectionHandle::new(text.clone(), cx);
@@ -215,10 +218,12 @@ impl ListingSelection {
                             return String::new();
                         };
                         let owner = owner.borrow();
+
                         if !owns_selection(&owner, order, cx) {
                             return String::new();
                         }
                         let run = &owner.runs[&order];
+
                         if run
                             .handle
                             .snapshot(cx)
@@ -258,6 +263,7 @@ impl ListingSelection {
                     move |bounds, _, _| {
                         let mut state = state.borrow_mut();
                         let origin = state.origin;
+
                         if let Some(run) = state.runs.get_mut(&order) {
                             run.bounds = Some(bounds);
                             run.offset = ScrollPosition {
@@ -486,6 +492,7 @@ impl Element for SelectionText {
             ));
         }
         let token = self.owner.borrow().token.clone();
+
         if let Some(token) = &token {
             for range in occurrences(&self.text, token) {
                 if let (Some(start), Some(end)) = (
@@ -527,6 +534,7 @@ impl Element for SelectionText {
                     .and(token_at(&text, index))
                     .map(str::to_owned);
                 let mut owner = owner.borrow_mut();
+
                 if owner.token != token {
                     owner.token = token;
                     window.refresh();
@@ -550,6 +558,7 @@ impl Element for SelectionText {
                 })
                 .collect();
             let hovered = control_only(window.modifiers()) && hitbox.is_hovered(window);
+
             if hovered {
                 for (rect, _) in &ranges {
                     if rect.contains(&window.mouse_position()) {

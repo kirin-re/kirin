@@ -61,11 +61,13 @@ impl Kuna {
             )
         })?;
         notes.extend(window.notes.iter().cloned());
+
         if let Some((address, message)) = &window.error {
             notes.push(format!(
                 "Decoding {range} stopped at 0x{address:x}: {message}"
             ));
         }
+
         if window.truncated {
             notes.push(format!("Decoding {range} is incomplete"));
         }
@@ -77,6 +79,9 @@ impl Kuna {
     }
 }
 
+//
+// MARK: Windows
+//
 /// Instructions and flow operations produced by a linear decode.
 type Linear = Vec<(Instruction, flow::Flow)>;
 
@@ -139,6 +144,7 @@ pub(crate) struct Window {
     beyond: Vec<wire::Instruction>,
     skipped: BTreeSet<u64>,
 }
+
 impl Window {
     /// Returns the listing that a plain linear run over `range` would print, when this
     /// window's engine output holds it.
@@ -172,10 +178,12 @@ impl Window {
             }
             listing.push(instruction.clone());
             cursor = end;
+
             if cursor == range.end {
                 return Some(listing);
             }
         }
+
         self.skipped.contains(&cursor).then_some(listing)
     }
 
@@ -294,9 +302,13 @@ fn run_listing(
         }
         output => output?,
     };
+
     decode_listing(output)
 }
 
+//
+// MARK: Listings
+//
 /// Initial time limit for a background decoding window, so a stuck one does not hold a
 /// job, and the time limit for any window.
 const BACKGROUND_TIME: Duration = Duration::from_secs(2);
@@ -341,6 +353,7 @@ fn split_listing(
         .instructions
         .last()
         .map_or(range.start, |i| i.address + i.size);
+
     // The first half stops at its end, before an instruction that crosses
     // it, or where the whole run would have stopped too.
     let resume = match &first.error {
@@ -350,6 +363,7 @@ fn split_listing(
         None if end >= middle => Some(end),
         _ => None,
     };
+
     let Some(resume) = resume.filter(|resume| *resume < range.end) else {
         return Ok(first);
     };
@@ -360,6 +374,7 @@ fn split_listing(
     first.error = second.error;
     first.stop_reason = second.stop_reason;
     first.truncated = second.truncated;
+
     Ok(first)
 }
 
@@ -411,6 +426,7 @@ fn convert_window(
             other => other.to_string(),
         },
     );
+
     window
 }
 
@@ -431,9 +447,13 @@ pub(crate) fn decode_listing(output: std::process::Output) -> Result<wire::Disas
         return Ok(listing);
     }
     process::checked_output(output)?;
+
     unreachable!("unsuccessful output is rejected")
 }
 
+//
+// MARK: Cache
+//
 /// Parsed engine output of decoding windows. Background jobs each begin
 /// with nothing decoded, so a function decoded again (a recrawl, or a job
 /// after the one that found it) would otherwise run the engine once more
@@ -567,6 +587,7 @@ pub(super) mod cache {
         } else {
             keep_plain(&mut cache, &key, &listing);
         }
+
         Ok(listing)
     }
 
@@ -646,10 +667,12 @@ pub(super) mod cache {
                     .unwrap()
                     .0;
             }
+
             if cache.fetching.contains(&key) {
                 // The job got here first: the fetchers fell behind.
                 ANALYSIS_WAITED.store(true, Ordering::Relaxed);
             }
+
             if cancel.is_cancelled()
                 || cache.fetching.contains(&key)
                 || cache.entries.iter().any(|e| e.key == key)
@@ -661,6 +684,7 @@ pub(super) mod cache {
         let result = run();
         let mut cache = CACHE.lock().unwrap();
         cache.fetching.retain(|fetching| *fetching != key);
+
         if let Ok((listing, size)) = result
             && size <= CAPACITY / 4
         {

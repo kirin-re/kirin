@@ -226,6 +226,7 @@ mod tests {
                 .virtual_address,
             0x1001
         );
+
         let unmapped = search(&program, "0x9999", 20);
         assert!(unmapped.matches.is_empty() && unmapped.diagnostic.is_some());
         assert!(

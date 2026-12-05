@@ -146,6 +146,9 @@ pub fn cancel(image: &str, cx: &mut App) {
 
 static RUNS: AtomicU64 = AtomicU64::new(1 << 48);
 
+//
+// MARK: Running
+//
 /// Analyzes each of `targets` with `choice` on a background thread.
 ///
 /// Targets that are already being analyzed are skipped.
@@ -185,6 +188,7 @@ pub fn start(targets: Vec<Target>, choice: Choice, cx: &mut App) {
             let result = work.await;
             let published = entity.update(cx, |hub, cx| {
                 cx.notify();
+
                 if !matches!(hub.analyzing.get(&image), Some(Run::Running { id: current, .. }) if *current == id)
                 {
                     return None;
@@ -220,6 +224,7 @@ pub fn start(targets: Vec<Target>, choice: Choice, cx: &mut App) {
                     }
                 }
             });
+
             if let Some(program) = published {
                 record(image, program, cx).await;
             }
@@ -240,6 +245,7 @@ pub fn apply(targets: Vec<Target>, choice: Choice, cx: &mut App) {
         let Some(program) = baseline(&target.image, cx) else {
             continue;
         };
+
         if program.analysis.is_none() || running(&target.image, cx) {
             continue;
         }
@@ -256,6 +262,7 @@ pub fn apply(targets: Vec<Target>, choice: Choice, cx: &mut App) {
             let options = worker_choice.resolve();
             let mut program = (*program).clone();
             let old = program.analysis.take().unwrap_or_default();
+
             if options
                 .signatures
                 .iter()
@@ -303,11 +310,13 @@ pub fn apply(targets: Vec<Target>, choice: Choice, cx: &mut App) {
                 cx.notify();
                 false
             });
+
             if stale {
                 cx.update(|cx| apply(vec![target], choice, cx));
                 return;
             }
             let program = cx.update(|cx| baseline(&image, cx));
+
             if let Some(program) = program {
                 record(image, program, cx).await;
             }
@@ -402,6 +411,9 @@ async fn record(image: String, program: Arc<Program>, cx: &mut AsyncApp) {
     });
 }
 
+//
+// MARK: Notice
+//
 /// Returns the notice that a program view shows above its listing.
 ///
 /// The notice reports a running or failed analysis, or offers analysis for a program that has
@@ -471,6 +483,9 @@ fn analyze_button(label: &'static str, target: Target) -> Button {
         .on_click(move |_, window, cx| prompt(vec![target.clone()], window, cx))
 }
 
+//
+// MARK: Options dialog
+//
 /// Opens the Analysis options dialog for `targets`.
 pub fn prompt(targets: Vec<Target>, window: &mut Window, cx: &mut App) {
     if targets.is_empty() {
@@ -560,6 +575,7 @@ pub fn prompt(targets: Vec<Target>, window: &mut Window, cx: &mut App) {
             },
         )
         .detach();
+
         if let Some(entry) = &entry {
             // Rerender on each change, because Apply and Reanalyze depend on the entry point.
             cx.subscribe(entry, |form: &mut Form, _, event: &InputEvent, cx| {

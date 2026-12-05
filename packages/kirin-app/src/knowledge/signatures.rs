@@ -19,11 +19,13 @@ const SIGNATURE: &str = "annotation.signature";
 pub struct DeclarationRequest {
     cancellation: kirin_analysis::Cancellation,
 }
+
 impl DeclarationRequest {
     /// Cancels the request, so that a running or later [`Self::run`] returns `None`.
     pub fn cancel(&self) {
         self.cancellation.cancel();
     }
+
     /// Returns the C declaration of every function with a saved signature, by start address.
     ///
     /// Runs on a worker thread, because types and signatures may be large.
@@ -447,6 +449,7 @@ fn missing_type(table: &kirin_core::types::TypeTable, ty: &TypeExpr) -> Option<S
         .find(|id| table.get(*id).is_none())
         .map(|id| format!("Type #{} no longer exists", id.0))
 }
+
 fn collect(ty: &TypeExpr, out: &mut Vec<kirin_core::types::TypeId>) {
     match ty {
         TypeExpr::Named(id) => out.push(*id),

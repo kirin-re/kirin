@@ -120,6 +120,7 @@ fn calls(processor: &str) -> Option<Calls> {
 fn by_calls(bytes: &[u8], calls: &Calls) -> Option<LoadAddressGuess> {
     const SPACE: u64 = 1 << 16;
     let n = bytes.len() as u64;
+
     if n == 0 || n > SPACE {
         return None;
     }
@@ -152,6 +153,7 @@ fn by_calls(bytes: &[u8], calls: &Calls) -> Option<LoadAddressGuess> {
         .collect();
     starts.sort_unstable();
     starts.dedup();
+
     if (targets.len() as u64) * (starts.len() as u64) > VOTES {
         return None;
     }
@@ -185,6 +187,7 @@ fn by_strings(
 ) -> Option<LoadAddressGuess> {
     let n = bytes.len() as u64;
     let strings = string_starts(bytes);
+
     if strings.len() < 4 {
         return None;
     }
@@ -285,6 +288,7 @@ fn by_vector_table(bytes: &[u8], little: bool) -> Option<LoadAddressGuess> {
     let n = bytes.len() as u64;
     let stack = word(0)?;
     let reset = word(1)?;
+
     if stack == 0 || stack % 4 != 0 || reset % 2 != 1 {
         return None;
     }
@@ -296,6 +300,7 @@ fn by_vector_table(bytes: &[u8], little: bool) -> Option<LoadAddressGuess> {
         .take_while(|&i| word(i).is_some_and(|w| w == 0 || (w % 2 == 1 && w.abs_diff(reset) < n)))
         .count()
         + 1;
+
     if entries < 16 {
         return None;
     }
@@ -317,6 +322,7 @@ fn by_vector_table(bytes: &[u8], little: bool) -> Option<LoadAddressGuess> {
     // table is aligned to 128 bytes at least.
     let first = reset.saturating_sub(n).next_multiple_of(0x80);
     let last = (reset - 1).checked_sub(table)?;
+
     if first > last || (last - first) / 0x80 * handlers.len() as u64 > VOTES {
         return None;
     }
@@ -393,6 +399,7 @@ fn string_starts(bytes: &[u8]) -> Vec<u64> {
             run = None;
         }
     }
+
     starts
 }
 
@@ -427,6 +434,7 @@ fn pick(
         .filter(|(_, base, _)| keep(*base));
     let (excess, base, matches) = kept.next()?;
     let next = kept.next().map_or(0.0, |(excess, ..)| excess);
+
     (excess >= MIN_EXCESS && excess >= MARGIN * next.max(1.0)).then_some((base, matches))
 }
 
@@ -464,6 +472,7 @@ mod tests {
             image[at..at + text.len()].copy_from_slice(text.as_bytes());
             starts.push(at);
         }
+
         for (i, start) in starts.iter().enumerate() {
             let at = 0x2f000 + i * 4;
             image[at..at + 4].copy_from_slice(&((base + *start as u64) as u32).to_le_bytes());
@@ -516,9 +525,11 @@ mod tests {
                 _ => (base + handlers[i % handlers.len()] + 1) as u32,
             });
         }
+
         for (i, entry) in table.iter().enumerate() {
             image[i * 4..i * 4 + 4].copy_from_slice(&entry.to_le_bytes());
         }
+
         for (offset, instruction) in handlers
             .iter()
             .zip([0xe7fe, 0xe7fe, 0xe7fe, 0x4770, 0xb510, 0xb5f7, 0xb570u16])
@@ -526,6 +537,7 @@ mod tests {
             let at = *offset as usize;
             image[at..at + 2].copy_from_slice(&instruction.to_le_bytes());
         }
+
         image
     }
 
@@ -555,6 +567,7 @@ mod tests {
         for entry in [2, 3, 11, 14] {
             table[entry] = 0xb5; // the shared default
         }
+
         for (i, entry) in table.iter().enumerate() {
             image[i * 4..i * 4 + 4].copy_from_slice(&entry.to_le_bytes());
         }

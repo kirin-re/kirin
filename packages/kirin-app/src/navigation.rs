@@ -69,6 +69,7 @@ impl Navigation {
             forward: vec![],
         }
     }
+
     /// Makes `destination` the current visit and clears the forward history.
     ///
     /// Does nothing if `destination` equals the current visit.
@@ -80,6 +81,7 @@ impl Navigation {
             .push(std::mem::replace(&mut self.current, destination));
         self.forward.clear();
     }
+
     /// Returns to the previous visit, or returns `false` if there is no previous visit.
     pub fn back(&mut self) -> bool {
         let Some(previous) = self.back.pop() else {
@@ -89,6 +91,7 @@ impl Navigation {
             .push(std::mem::replace(&mut self.current, previous));
         true
     }
+
     /// Moves to the next visit, or returns `false` if there is no next visit.
     pub fn forward(&mut self) -> bool {
         let Some(next) = self.forward.pop() else {
@@ -97,6 +100,7 @@ impl Navigation {
         self.back.push(std::mem::replace(&mut self.current, next));
         true
     }
+
     /// Removes back and forward visits that fail `valid`, leaving the current visit alone.
     ///
     /// Used after a memory-layout edit removes addresses that older visits point to.
@@ -104,14 +108,17 @@ impl Navigation {
         self.back.retain(|visit| valid(visit));
         self.forward.retain(|visit| valid(visit));
     }
+
     /// Returns `true` if there is a previous visit.
     pub fn can_go_back(&self) -> bool {
         !self.back.is_empty()
     }
+
     /// Returns `true` if there is a next visit.
     pub fn can_go_forward(&self) -> bool {
         !self.forward.is_empty()
     }
+
     /// Returns a copy of the current visit with empty back and forward history.
     pub fn duplicate(&self) -> Self {
         Self {
@@ -120,14 +127,17 @@ impl Navigation {
             forward: vec![],
         }
     }
+
     /// Changes the selection of the current visit without adding a history entry.
     pub fn select(&mut self, selection: Selection) {
         self.current.selection = selection;
     }
+
     /// Scrolls the linear listing of the current visit without adding a history entry.
     pub fn scroll_linear(&mut self, top: u64) {
         self.current.viewport.linear_top = top;
     }
+
     /// Switches the current visit to `mode`.
     ///
     /// # Errors
@@ -179,6 +189,7 @@ pub struct Sources {
     pub programs: BTreeMap<PanelId, WindowId>,
     pub last_active: BTreeMap<WindowId, PanelId>,
 }
+
 impl Sources {
     /// Records `panel` as the active program panel of its window.
     ///
@@ -188,6 +199,7 @@ impl Sources {
             self.last_active.insert(*window, panel);
         }
     }
+
     /// Returns the program panel that `binding` follows in `window`.
     ///
     /// # Returns
@@ -205,6 +217,7 @@ impl Sources {
         };
         (self.programs.get(&id) == Some(&window)).then_some(id)
     }
+
     /// Unregisters a closed program panel.
     pub fn close(&mut self, panel: PanelId) {
         self.programs.remove(&panel);
@@ -221,6 +234,7 @@ mod tests {
             virtual_address: address,
         }
     }
+
     #[test]
     fn reference_history_restores_graph_and_viewport_and_branches() {
         let mut nav = Navigation::new(location(0x1000));
@@ -237,6 +251,7 @@ mod tests {
         assert!(!nav.forward());
         assert!(!nav.duplicate().back());
     }
+
     #[test]
     fn viewport_zoom_survives_session_roundtrip_and_defaults_for_old_sessions() {
         let mut nav = Navigation::new(location(0x1000));
@@ -249,6 +264,7 @@ mod tests {
         let restored: Viewport = serde_json::from_value(old).unwrap();
         assert_eq!(restored.linear_scale, 1.);
     }
+
     #[test]
     fn scrolling_and_selection_do_not_add_visits() {
         let mut nav = Navigation::new(location(0x1000));
@@ -258,6 +274,7 @@ mod tests {
         assert!(!nav.back());
         assert!(nav.set_presentation(Presentation::Graph, false).is_err());
     }
+
     #[test]
     fn linked_panels_follow_the_active_program_in_their_window() {
         let mut sources = Sources::default();

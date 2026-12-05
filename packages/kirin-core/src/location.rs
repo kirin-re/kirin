@@ -32,10 +32,12 @@ impl Selection {
             Self::Range { start, .. } | Self::Ranges { start, .. } => start,
         }
     }
+
     /// Returns `true` if the selection covers byte ranges rather than a single object.
     pub fn is_range(&self) -> bool {
         !matches!(self, Self::Object(_))
     }
+
     /// Builds a selection from half-open byte ranges without filling the gaps between them.
     ///
     /// Sorts and merges overlapping or adjacent ranges, and moves `start` to the first range.
@@ -60,6 +62,7 @@ impl Selection {
             }
         }
         start.virtual_address = merged[0].start;
+
         if merged.len() == 1 {
             Some(Self::Range {
                 start,
@@ -72,6 +75,7 @@ impl Selection {
             })
         }
     }
+
     /// Returns the selected byte ranges.
     ///
     /// # Returns
@@ -96,12 +100,14 @@ impl Selection {
             _ => None,
         }
     }
+
     /// Returns the total number of selected bytes, or `None` where `byte_ranges` returns `None`.
     pub fn byte_len(&self) -> Option<u64> {
         self.byte_ranges()?.iter().try_fold(0u64, |length, range| {
             length.checked_add(range.end - range.start)
         })
     }
+
     /// Returns `true` if `address` falls within this selection.
     pub fn contains(&self, address: u64) -> bool {
         match self {
@@ -129,6 +135,7 @@ mod tests {
             virtual_address: 0,
         }
     }
+
     #[test]
     fn ranges_are_canonical_and_preserve_gaps() {
         let selection = Selection::from_ranges(location(), vec![20..24, 2..4, 4..8, 3..6]).unwrap();

@@ -91,6 +91,7 @@ impl DecompilerPanel {
         let Some(document) = crate::project::knowledge::snapshot(&image, cx) else {
             return;
         };
+
         if !crate::project::knowledge::ready(&image, cx) {
             return;
         }
@@ -169,6 +170,7 @@ impl DecompilerPanel {
         let Some(document) = crate::project::knowledge::snapshot(&image, cx) else {
             return;
         };
+
         if !crate::project::knowledge::ready(&image, cx) {
             return;
         }
@@ -198,6 +200,7 @@ impl DecompilerPanel {
                     Ok((knowledge, added, conflicts)) => (Ok(knowledge), Some((added, conflicts))),
                     Err(error) => (Err(error), None),
                 };
+
                 if let Some(error) = crate::project::knowledge::finish(&image, result, false, cx) {
                     crate::widgets::alerts::toast(
                         window,
@@ -215,6 +218,7 @@ impl DecompilerPanel {
                     1 => "Added 1 field".to_owned(),
                     n => format!("Added {n} fields"),
                 };
+
                 if !conflicts.is_empty() {
                     message.push_str(&format!(
                         ". {} access{} disagree{} with existing fields: {}",
@@ -234,6 +238,7 @@ impl DecompilerPanel {
                     message,
                     cx,
                 );
+
                 if added > 0 {
                     crate::windows::types::open(context, Some(id), cx);
                 }

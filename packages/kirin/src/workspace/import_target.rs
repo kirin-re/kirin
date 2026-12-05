@@ -55,6 +55,7 @@ impl Workspace {
                     let (Some(add), Some(start)) = (add, start.borrow_mut().take()) else {
                         return;
                     };
+
                     if add {
                         let project = project.clone();
                         let _ = workspace.update(cx, |this, cx| {

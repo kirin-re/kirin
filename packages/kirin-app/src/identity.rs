@@ -38,6 +38,7 @@ pub fn restore(saved: Option<u64>) -> u64 {
         allocate()
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;

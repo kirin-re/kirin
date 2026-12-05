@@ -170,6 +170,7 @@ fn memory(
             .zip(loaded)
             .and_then(|(offset, loaded)| bytes.slice(offset..offset.checked_add(loaded)?))
             .ok_or_else(|| Error::Unsupported("Region lies outside the file".into()))?;
+
         if let Some(last) = blocks.last_mut()
             && last.source == source
             && last.bytes.len() as u64 == last.length
@@ -192,6 +193,7 @@ fn memory(
             bytes: window,
         });
     }
+
     Ok(blocks)
 }
 

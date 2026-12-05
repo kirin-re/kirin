@@ -35,6 +35,7 @@ pub enum Property {
     Comment,
     FunctionComment,
 }
+
 impl Property {
     fn key(self) -> &'static str {
         match self {
@@ -43,6 +44,7 @@ impl Property {
             Self::FunctionComment => "annotation.function-comment",
         }
     }
+
     /// Returns the lowercase display name of the property, such as `function comment`.
     pub fn label(self) -> &'static str {
         match self {
@@ -74,11 +76,13 @@ pub struct Knowledge {
     project: Project,
     path: PathBuf,
 }
+
 impl Knowledge {
     /// Returns the path of the project database.
     pub fn project_path(&self) -> &Path {
         &self.path
     }
+
     /// Opens an existing project database, which is the working copy of a project.
     ///
     /// # Errors
@@ -96,14 +100,17 @@ impl Knowledge {
             path: path.to_owned(),
         })
     }
+
     /// Returns the source files embedded in the project.
     pub fn sources(&self) -> &[kirin_project::SourceFile] {
         &self.project.sources
     }
+
     /// Returns the programs of the project, in the order they were added.
     pub fn images(&self) -> &[kirin_project::ImageIdentity] {
         &self.project.images
     }
+
     /// Opens the database at `path` for `program`, creating it without sources if absent.
     ///
     /// Tests and tools use this function. The application opens projects through
@@ -152,6 +159,7 @@ impl Knowledge {
         }
         Ok(Self { project, path })
     }
+
     /// Returns the annotations of `program` that lie in its mapped regions.
     pub fn annotations<'a>(
         &'a self,
@@ -179,10 +187,12 @@ impl Knowledge {
                 Some((location, property, assertion.value.as_str()))
             })
     }
+
     /// Returns the project revision, which increases with every committed edit.
     pub fn revision(&self) -> u64 {
         self.project.revision
     }
+
     /// Returns the annotation of kind `property` at `location`.
     pub fn value(&self, location: &Location, property: Property) -> Option<&str> {
         self.project
@@ -192,14 +202,17 @@ impl Knowledge {
             })
             .map(|a| a.value.as_str())
     }
+
     /// Returns the label of the edit that redo would restore.
     pub fn redo_label(&self) -> Option<&str> {
         self.project.redo_label()
     }
+
     /// Returns the label of the edit that undo would revert.
     pub fn undo_label(&self) -> Option<&str> {
         self.project.undo_label()
     }
+
     /// Sets the annotation of kind `property` at `location`, or clears it if `value` is blank.
     ///
     /// Names are trimmed. Returns an unchanged snapshot if the annotation already holds
@@ -306,6 +319,7 @@ impl Knowledge {
             path: self.path.clone(),
         })
     }
+
     /// Reverts the last edit and returns the new snapshot.
     ///
     /// # Errors
@@ -320,6 +334,7 @@ impl Knowledge {
             path: self.path.clone(),
         })
     }
+
     /// Restores the last undone edit and returns the new snapshot.
     ///
     /// # Errors
@@ -369,11 +384,13 @@ mod tests {
                 )
                 .is_err()
         );
+
         let loaded = Knowledge::load_at(&program, None, path.clone()).unwrap();
         assert_eq!(
             loaded.value(&location, Property::Name),
             Some("entry_checked")
         );
+
         let commented = loaded
             .edit(
                 1,
@@ -429,6 +446,7 @@ mod tests {
             crate::symbols::operands(&program, Some(&commented), 0, "0x1012", Some(0x1012)),
             "loc_1012"
         );
+
         let original = crate::inventory::rows_with_knowledge(&program, Some(&commented), "main");
         assert_eq!(original[1].label, "entry_checked");
         let limited = crate::search::search_with_knowledge(&program, Some(&commented), "entry", 1);
@@ -468,6 +486,7 @@ mod tests {
                 )
                 .is_err()
         );
+
         let reloaded = Knowledge::load_at(&program, None, path.clone()).unwrap();
         assert!(reloaded.redo_label().is_some());
         assert!(reloaded.redo(2).is_err());
@@ -483,6 +502,7 @@ mod tests {
             reloaded.value(&location, Property::Comment),
             Some("Validated entry")
         );
+
         std::fs::remove_file(path).unwrap();
     }
 }

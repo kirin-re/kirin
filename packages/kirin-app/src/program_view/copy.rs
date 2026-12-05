@@ -151,10 +151,12 @@ mod tests {
             vec![0x1000..0x1001, 0x1045..0x1046],
         )
         .unwrap();
+
         assert_eq!(
             super::selected_bytes(&program, &selection),
             Some(vec![0x55, 0xc3])
         );
+
         let unknown = Selection::from_ranges(
             program.location(0x1000),
             vec![0x1000..0x1001, 0x2010..0x2011],
@@ -184,6 +186,7 @@ mod tests {
             .is_none()
         );
     }
+
     #[test]
     fn disjoint_selection_does_not_copy_intervening_rows() {
         let program = sample();
@@ -198,6 +201,7 @@ mod tests {
         assert!(text.ends_with("1045  ret\n"), "{text}");
         assert_eq!(text.lines().count(), 2, "{text}");
     }
+
     #[test]
     fn whole_function_includes_heading_and_final_instruction_but_not_other_rows() {
         let program = sample();
@@ -207,6 +211,7 @@ mod tests {
             length: 6,
         };
         let text = selected_rows(&program, &listing, &selection, None).unwrap();
+
         assert!(
             text.starts_with("1040  FUNCTION helper\n1040  mov"),
             "{text}"
@@ -221,6 +226,7 @@ mod tests {
         assert!(text.contains("mov"));
         assert!(!text.contains("ret"));
     }
+
     #[test]
     fn raw_selection_clips_to_its_bounds_and_preserves_unknown_bytes() {
         let program = sample();
@@ -229,10 +235,12 @@ mod tests {
             start: program.location(0x2011),
             length: 3,
         };
+
         assert_eq!(
             selected_rows(&program, &listing, &selection, None).unwrap(),
             "2011  ?? ?? ??  |???|\n"
         );
+
         let mut foreign = program.location(0x1040);
         foreign.image = "other".into();
         assert!(

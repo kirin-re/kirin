@@ -55,6 +55,7 @@ fn builds(dir: &Path) -> Vec<(String, PathBuf)> {
     let [first, second] = fixtures();
     let mut out = Vec::new();
     let common = ["-g", "-fno-stack-protector", "-nostdlib", "-no-pie", "-w"];
+
     for (name, flags) in [
         ("gcc-x86_64-O0", vec!["-O0"]),
         ("gcc-x86_64-O2", vec!["-O2"]),
@@ -72,7 +73,9 @@ fn builds(dir: &Path) -> Vec<(String, PathBuf)> {
             out.push((name.into(), binary));
         }
     }
+
     let object = dir.join("gcc-x86_64-O1.o");
+
     if run(Command::new("gcc")
         .args(["-g", "-O1", "-fno-stack-protector", "-w", "-c"])
         .arg(&first)
@@ -81,11 +84,13 @@ fn builds(dir: &Path) -> Vec<(String, PathBuf)> {
     {
         out.push(("gcc-x86_64-O1.o".into(), object));
     }
+
     let Some(lld) = rust_lld() else {
         return out;
     };
     let script = dir.join("link.ld");
     std::fs::write(&script, LINK).unwrap();
+
     for (name, target) in [
         // Hard float throughout: soft float would need a runtime to link.
         (
@@ -150,9 +155,11 @@ fn builds(dir: &Path) -> Vec<(String, PathBuf)> {
             out.push((name.into(), binary));
         }
     }
+
     // PE programs with a PDB: clang-cl, linked by rust-lld as link.exe.
     let stub = dir.join("fltused.c");
     std::fs::write(&stub, "int _fltused = 0;\n").unwrap();
+
     for (name, target) in [
         ("clang-cl-x86_64-O1", "--target=x86_64-pc-windows-msvc"),
         ("clang-cl-i686-O1", "--target=i686-pc-windows-msvc"),
@@ -185,6 +192,7 @@ fn builds(dir: &Path) -> Vec<(String, PathBuf)> {
             out.push((name.into(), binary));
         }
     }
+
     out
 }
 
@@ -210,6 +218,7 @@ fn compare(name: &str, binary: &Path, report: &Path) -> Tally {
         "{name}: expected C debug info, got {:?}",
         program.debug.engine_language
     );
+
     let mut engine_reads = program.clone();
     engine_reads.debug = Default::default();
     let mut tally = Tally::default();
@@ -224,6 +233,7 @@ fn compare(name: &str, binary: &Path, report: &Path) -> Tally {
     let _ = std::fs::remove_file(&project);
     let knowledge =
         kirin_app::knowledge::Knowledge::load_at(&program, Some(binary), project.clone()).unwrap();
+
     for function in &program.functions {
         if !program.debug.functions.contains_key(&function.start) {
             continue;
@@ -263,9 +273,11 @@ fn compare(name: &str, binary: &Path, report: &Path) -> Tally {
             (Err(_), _) => {}
         }
     }
+
     let _ = std::fs::remove_file(&project);
     text.push_str(&format!("{tally:#?}\n"));
     std::fs::write(report, text).unwrap();
+
     tally
 }
 
@@ -278,6 +290,7 @@ fn kirins_debug_info_reads_as_well_as_the_engines() {
     std::fs::create_dir_all(&reports).unwrap();
     let mut inputs = builds(&dir);
     assert!(!inputs.is_empty(), "no fixture could be built");
+
     if let Ok(extra) = std::env::var("KIRIN_PARITY_INPUT") {
         let path = PathBuf::from(extra);
         inputs.push((
@@ -285,7 +298,9 @@ fn kirins_debug_info_reads_as_well_as_the_engines() {
             path,
         ));
     }
+
     let mut failures = Vec::new();
+
     for (name, binary) in &inputs {
         let tally = compare(name, binary, &reports.join(format!("{name}.txt")));
         println!(
@@ -302,6 +317,7 @@ fn kirins_debug_info_reads_as_well_as_the_engines() {
         failures.extend(tally.lost.iter().map(|l| format!("{name}: lost {l}")));
         failures.extend(tally.refused.iter().map(|r| format!("{name}: refused {r}")));
     }
+
     let _ = std::fs::remove_dir_all(&dir);
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
@@ -322,6 +338,7 @@ fn other_languages_debug_info_is_the_engines() {
          extern \"C\" void _start() { Shape s; s.sides = 3; for (;;) measure(&s); }\n",
     )
     .unwrap();
+
     let rust = dir.join("shapes.rs");
     std::fs::write(
         &rust,
@@ -331,8 +348,10 @@ fn other_languages_debug_info_is_the_engines() {
          #[panic_handler] fn panic(_: &core::panic::PanicInfo) -> ! { loop {} }\n",
     )
     .unwrap();
+
     let mut inputs = Vec::new();
     let binary = dir.join("shapes-cpp");
+
     if run(Command::new("g++")
         .args([
             "-g",
@@ -349,7 +368,9 @@ fn other_languages_debug_info_is_the_engines() {
     {
         inputs.push(("C++", binary));
     }
+
     let object = dir.join("shapes-rs.o");
+
     if run(Command::new("rustc")
         .args([
             "-g",
@@ -364,12 +385,15 @@ fn other_languages_debug_info_is_the_engines() {
     {
         inputs.push(("Rust", object));
     }
+
     assert!(!inputs.is_empty(), "neither g++ nor rustc built a fixture");
     println!(
         "engine languages: {:?}",
         inputs.iter().map(|(l, _)| l).collect::<Vec<_>>()
     );
+
     let cancel = Cancellation::default();
+
     for (language, binary) in &inputs {
         let mut analysis = Kuna::discover().analyze(binary, &cancel).unwrap();
         let debug = kirin_app::types::debug::layer(&analysis.program, binary).unwrap();
@@ -419,6 +443,7 @@ fn other_languages_debug_info_is_the_engines() {
         assert!(output.code.contains("measure("), "{}", output.code);
         assert!(output.code.contains("sides"), "{language}: {}", output.code);
     }
+
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -455,13 +480,16 @@ fn a_pdb_travels_with_its_project() {
         unpacked: dir.join("unpacked"),
     };
     let knowledge = project::create_in(&dirs, &analysis.program, Some(&binary)).unwrap();
+
     assert!(
         knowledge.sources().iter().any(|s| s.name.ends_with(".pdb")),
         "{:?}",
         knowledge.sources()
     );
+
     let file = dir.join("p.kirin");
     project::save(&knowledge, &file).unwrap();
+
     // The program moves; its PDB stays behind and is then gone.
     let moved = dir.join("elsewhere");
     std::fs::create_dir_all(&moved).unwrap();
@@ -472,6 +500,7 @@ fn a_pdb_travels_with_its_project() {
         !layer(&analysis.program, &copy).unwrap().from_kirin(),
         "the PDB was found without the project"
     );
+
     let opened = project::open_in(&dirs, &file).unwrap();
     assert_eq!(opened.programs.len(), 1);
     let found = layer(&analysis.program, &copy).unwrap();
@@ -479,6 +508,7 @@ fn a_pdb_travels_with_its_project() {
         found.functions.contains_key(&sum),
         "the embedded PDB was not found"
     );
+
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -503,6 +533,7 @@ fn a_chosen_pdb_must_match_its_program() {
     let cancel = Cancellation::default();
     let program = Kuna::discover().analyze(&binary, &cancel).unwrap().program;
     let pdb = binary.with_extension("pdb");
+
     assert_eq!(
         available(&program, &binary),
         Available {
@@ -511,6 +542,7 @@ fn a_chosen_pdb_must_match_its_program() {
             pdb: Some(DebugFile::Found(pdb.clone()))
         }
     );
+
     // Moved away under another name, so no search finds it.
     let hidden = dir.join("hidden");
     std::fs::create_dir_all(&hidden).unwrap();
@@ -536,19 +568,24 @@ fn a_chosen_pdb_must_match_its_program() {
         available(&program, &binary).pdb,
         Some(DebugFile::Found(chosen))
     );
+
     let read = layer(&program, &binary).unwrap();
     assert!(read.from_kirin(), "the chosen PDB was not read");
+
     // Where the engine does not find it, its functions are named from it.
     let mut named = program.clone();
     for function in named.functions.iter_mut() {
         function.name = format!("sub_{:x}", function.start);
     }
+
     named.debug = std::sync::Arc::new(read);
     kirin_app::types::debug::name_functions(&mut named);
     assert!(named.functions.iter().any(|f| f.name == "sum"));
+
     // An ELF with DWARF offers DWARF and no PDB; stripped, nothing.
     let elf = exe("gcc-x86_64-O0");
     let program = Kuna::discover().analyze(&elf, &cancel).unwrap().program;
+
     assert_eq!(
         available(&program, &elf),
         Available {
@@ -557,6 +594,7 @@ fn a_chosen_pdb_must_match_its_program() {
             pdb: None
         }
     );
+
     let stripped = dir.join("stripped");
     assert!(run(Command::new("strip")
         .arg("-o")

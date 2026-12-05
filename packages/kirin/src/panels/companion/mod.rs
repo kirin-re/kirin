@@ -99,6 +99,7 @@ impl UniformListDecoration for SubgroupSticky {
     ) -> AnyElement {
         let height = f32::from(item_height);
         let scroll_top = -f32::from(scroll_offset.y);
+
         if scroll_top <= 0. || height <= 0. {
             return div().into_any_element();
         }
@@ -407,6 +408,10 @@ impl CompanionPanel {
             crate::windows::types::open(context.clone(), select, cx);
         }
     }
+
+    //
+    // MARK: Inventory
+    //
     fn inventory_sections(
         &mut self,
         selected: u64,
@@ -519,6 +524,7 @@ impl CompanionPanel {
                 canvas(
                     move |bounds, _, cx| {
                         let height = f32::from(bounds.size.height);
+
                         if (cell.get() - height).abs() > 0.5 {
                             cell.set(height);
                             let _ = view.update(cx, |_, cx| cx.notify());
@@ -845,6 +851,7 @@ impl CompanionPanel {
                         let address = row.address.expect("section entries have addresses");
                         let function = row.function;
                         let weak = weak.clone();
+
                         if let Some((_, _, input, busy)) = renaming
                             .as_ref()
                             .filter(|(kind, editing, ..)| *kind == row.category && *editing == address)
@@ -962,6 +969,7 @@ impl CompanionPanel {
                                         let _ = view.update(cx, |this, cx| this.manage_memory(Some(address), cx));
                                     }) as crate::widgets::location_menu::InlineRename
                                 });
+
                                 if let Some(context) = &menu_context {
                                     crate::widgets::location_menu::build(context.clone(), address, function, rename, edit_region, menu, cx)
                                 } else { menu }
@@ -969,6 +977,7 @@ impl CompanionPanel {
                     };
                     range.map(|position| {
                         let shift = |position: usize| items.shift(position);
+
                         if shift(position) <= 0. {
                             return render(position, cx);
                         }
@@ -993,6 +1002,10 @@ impl CompanionPanel {
                 .when_some(sticky, |list, sticky| list.with_decoration(sticky))
             ).vertical_scrollbar(scroll))
     }
+
+    //
+    // MARK: Context details
+    //
     /// Renders the Details tab for `address`.
     ///
     /// The tab shows the selected location, then what is at that address, then annotations,
@@ -1060,6 +1073,7 @@ impl CompanionPanel {
                     )
                 }),
         );
+
         if let Some(function) = program.function_at(address) {
             let name = kirin_app::symbols::name(program, knowledge.as_deref(), function.start)
                 .unwrap_or(&function.name)
@@ -1106,6 +1120,7 @@ impl CompanionPanel {
                 cx,
             );
             let mut text = link.describe();
+
             if let Some(first) = text.get_mut(..1) {
                 first.make_ascii_uppercase();
             }
@@ -1358,6 +1373,7 @@ impl CompanionPanel {
                 .map(str::to_owned)
         };
         let (name, comment) = (value(Property::Name), value(Property::Comment));
+
         if name.is_none() && comment.is_none() {
             details = details.child(
                 div()
@@ -1461,6 +1477,10 @@ impl CompanionPanel {
         }
     }
 }
+
+//
+// MARK: Panel traits
+//
 impl Focusable for CompanionPanel {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
@@ -1532,6 +1552,9 @@ impl Panel for CompanionPanel {
 }
 const GROUP_MOTION: std::time::Duration = std::time::Duration::from_millis(160);
 
+//
+// MARK: Render
+//
 impl Render for CompanionPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let hub = panel_hub::hub(cx);
@@ -1585,6 +1608,7 @@ impl Render for CompanionPanel {
                 )
             });
         };
+
         if self.state.source_closed {
             content = content.child(panel_state::notice(
                 if pinned {
@@ -1607,6 +1631,7 @@ impl Render for CompanionPanel {
                 knowledge.as_ref().map(|document| document.revision()),
                 query.clone(),
             );
+
             if self.inventory_key.as_ref() != Some(&key) {
                 if self
                     .inventory_key
@@ -1643,6 +1668,7 @@ impl Render for CompanionPanel {
                     let (rows, grouped) = work.await;
                     let _ = this.update(cx, |this, cx| {
                         this.inventory_running = false;
+
                         if generation != this.inventory_generation {
                             cx.notify();
                             return;
@@ -1657,6 +1683,7 @@ impl Render for CompanionPanel {
                         crate::retire::retire(replaced);
                         this.loading = false;
                         panel_hub::activity(this.id, None, cx);
+
                         if this.inventory_published.as_ref() != Some(&published) {
                             for scroll in this.group_scroll.values() {
                                 scroll.scroll_to_item(0, ScrollStrategy::Top);
@@ -1694,6 +1721,7 @@ impl Render for CompanionPanel {
                     window,
                     cx,
                 );
+
                 if !self.group_motion.is_empty() {
                     window.request_animation_frame();
                 }
@@ -1728,6 +1756,7 @@ impl Render for CompanionPanel {
                         cx.notify();
                     })),
             );
+
             if self.references_tab {
                 let table = self.reference_table(window, cx);
                 table.update(cx, |table, cx| table.show(context.clone(), address, cx));
@@ -1748,6 +1777,9 @@ impl Render for CompanionPanel {
     }
 }
 
+//
+// MARK: Detail helpers
+//
 fn section_title(label: &'static str, cx: &App) -> Div {
     div()
         .flex()
@@ -1820,6 +1852,7 @@ fn types_menu(
             let _ = edit.update(cx, |panel, cx| panel.manage_types(Some(id), cx));
         },
     ));
+
     if let Some(context) = context {
         let copy = context.program.clone();
         menu = menu
@@ -1839,6 +1872,9 @@ fn types_menu(
     menu
 }
 
+//
+// MARK: Grouping
+//
 /// Inventory row indices by group, with the number of distinct symbol addresses.
 #[derive(Default)]
 struct Grouped {

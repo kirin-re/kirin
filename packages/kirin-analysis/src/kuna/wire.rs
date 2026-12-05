@@ -8,6 +8,7 @@ pub struct Inventory {
     pub error: Option<String>,
     pub functions: Vec<Function>,
 }
+
 /// A function in the engine's inventory.
 #[derive(Clone, Deserialize)]
 pub struct Function {
@@ -48,6 +49,7 @@ pub struct Disassembly {
 pub struct PlainListing {
     pub instructions: Vec<PlainInstruction>,
 }
+
 /// An instruction from the engine without p-code.
 #[derive(Clone, Deserialize)]
 pub struct PlainInstruction {
@@ -56,12 +58,14 @@ pub struct PlainInstruction {
     pub mnemonic: String,
     pub operands: String,
 }
+
 /// A unit that the engine could not decode.
 #[derive(Clone, Deserialize)]
 pub struct DecodeError {
     pub address: u64,
     pub message: String,
 }
+
 /// A decoded instruction with its p-code operations.
 #[derive(Clone, Deserialize)]
 pub struct Instruction {
@@ -95,32 +99,38 @@ pub fn hex_bytes(hex: &str) -> Result<Vec<u8>> {
 /// for later resumes (`--past-undecodable`) holds far less memory.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct Name(std::sync::Arc<str>);
+
 impl Name {
     /// Returns the name as a string slice.
     pub fn as_str(&self) -> &str {
         &self.0
     }
 }
+
 impl From<&str> for Name {
     fn from(text: &str) -> Self {
         Name(text.into())
     }
 }
+
 impl PartialEq<str> for Name {
     fn eq(&self, other: &str) -> bool {
         &*self.0 == other
     }
 }
+
 impl PartialEq<&str> for Name {
     fn eq(&self, other: &&str) -> bool {
         &*self.0 == *other
     }
 }
+
 impl std::fmt::Debug for Name {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.0.fmt(f)
     }
 }
+
 impl<'de> Deserialize<'de> for Name {
     fn deserialize<D: serde::Deserializer<'de>>(
         deserializer: D,
@@ -131,6 +141,7 @@ impl<'de> Deserialize<'de> for Name {
             fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                 f.write_str("a name")
             }
+
             fn visit_str<E: serde::de::Error>(self, text: &str) -> std::result::Result<Name, E> {
                 thread_local! {
                     static NAMES: std::cell::RefCell<std::collections::HashSet<std::sync::Arc<str>>> =
@@ -146,6 +157,7 @@ impl<'de> Deserialize<'de> for Name {
                 })))
             }
         }
+
         deserializer.deserialize_str(Visitor)
     }
 }
@@ -157,6 +169,7 @@ pub struct Op {
     pub output: Option<Varnode>,
     pub inputs: Vec<Varnode>,
 }
+
 /// One input or output of a p-code operation.
 #[derive(Clone, Deserialize)]
 pub struct Varnode {
@@ -165,6 +178,7 @@ pub struct Varnode {
     #[serde(default)]
     pub size: u64,
 }
+
 impl Instruction {
     /// Returns the memory references of the instruction.
     ///
@@ -207,6 +221,7 @@ impl Instruction {
             {
                 push(input.offset, ReferenceKind::Address, 0);
             }
+
             for (index, input) in op.inputs.iter().enumerate() {
                 let control_target =
                     index == 0 && matches!(op.opcode.as_str(), "CALL" | "BRANCH" | "CBRANCH");
@@ -214,12 +229,14 @@ impl Instruction {
                     push(input.offset, ReferenceKind::Read, input.size);
                 }
             }
+
             if let Some(output) = &op.output
                 && output.space == "ram"
             {
                 push(output.offset, ReferenceKind::Write, output.size);
             }
         }
+
         references
     }
 
@@ -244,6 +261,7 @@ impl Instruction {
             .collect();
         constants.sort_unstable();
         constants.dedup();
+
         constants
     }
 
@@ -296,6 +314,7 @@ impl Instruction {
                 _ => {}
             }
         }
+
         accesses
     }
 
@@ -316,6 +335,7 @@ impl Instruction {
                     .first()
                     .is_some_and(|input| input.space != "ram" || input.offset == next)
         });
+
         if local {
             for op in self.ops.iter().rev() {
                 let target = op
@@ -333,6 +353,7 @@ impl Instruction {
             }
             return Flow::Next;
         }
+
         for op in self.ops.iter().rev() {
             let target = op
                 .inputs
@@ -348,6 +369,7 @@ impl Instruction {
                 _ => {}
             }
         }
+
         Flow::Next
     }
 }
@@ -357,6 +379,7 @@ impl Instruction {
 pub struct Strings {
     pub strings: Vec<StringEntry>,
 }
+
 /// A string in the engine's string inventory.
 #[derive(Clone, Deserialize)]
 pub struct StringEntry {
@@ -401,6 +424,7 @@ mod tests {
             crate::decode::flow::Flow::Indirect
         ));
     }
+
     #[test]
     fn memory_references_use_ram_varnodes_not_constants_or_flow_targets() {
         use kirin_core::program::{MemoryReference, ReferenceKind};
@@ -429,6 +453,7 @@ mod tests {
             ]
         );
     }
+
     #[test]
     fn address_formation_is_not_a_read_or_a_scalar_pointer_guess() {
         let mut instruction: Instruction = serde_json::from_value(serde_json::json!({
@@ -446,6 +471,7 @@ mod tests {
         instruction.ops[0].inputs[0].space = "unique".into();
         assert!(instruction.memory_references("X86_64").is_empty());
     }
+
     #[test]
     fn invalid_byte_encodings_are_rejected() {
         assert!(hex_bytes("0").is_err());
@@ -453,6 +479,7 @@ mod tests {
         assert!(hex_bytes("é").is_err());
         assert_eq!(hex_bytes("48 89 e5").unwrap(), [0x48, 0x89, 0xe5]);
     }
+
     #[test]
     fn instruction_local_conditions_continue_to_the_next_instruction() {
         let instruction: Instruction = serde_json::from_value(serde_json::json!({

@@ -33,6 +33,7 @@ impl Line {
             },
         }
     }
+
     /// Returns the line text without tokens.
     pub fn as_str(&self) -> &str {
         &self.text.text
@@ -65,10 +66,12 @@ fn row_text(program: &Program, knowledge: Option<&Knowledge>, row: &Row) -> asse
         text: String::new(),
         tokens: Vec::new(),
     };
+
     if let Some(label) = label {
         push_kind(&mut out, &label, Kind::Symbol);
         out.text.push(' ');
     }
+
     let body = match row {
         Row::Instruction {
             address,
@@ -109,16 +112,19 @@ fn row_text(program: &Program, knowledge: Option<&Knowledge>, row: &Row) -> asse
         }
     };
     push(&mut out, body);
+
     if let Some(comment) = comment.filter(|c| !c.is_empty()) {
         out.text.push_str("  ");
         push_kind(&mut out, &comment, Kind::Comment);
     }
+
     let trimmed = out.text.trim_end().len();
     out.text.truncate(trimmed);
     out.tokens.retain_mut(|(range, _)| {
         range.end = range.end.min(trimmed);
         range.start < range.end
     });
+
     out
 }
 
@@ -310,6 +316,7 @@ mod tests {
                 .len()
                 == 1
         );
+
         let data = target(&program, None, &listing, 0x2000, 5);
         assert_eq!(data.title, "greeting");
         assert!(data.lines[0].as_str().contains("greeting"));
@@ -340,6 +347,7 @@ mod tests {
             preview.lines[0].address,
             Some(index.incoming(helper.start)[0].source)
         );
+
         let short = references(&program, None, &listing, &index, helper.start, 0);
         assert_eq!(short.lines.len(), 1);
         assert_eq!(short.lines[0].as_str(), format!("+{count} more"));

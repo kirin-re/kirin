@@ -15,6 +15,7 @@ struct Permissions {
     write: bool,
     execute: bool,
 }
+
 #[derive(Clone, Debug)]
 struct Mapping {
     name: String,
@@ -30,11 +31,13 @@ struct Mapping {
     /// `__TEXT`. ELF sections take the permissions of their segment.
     narrows: bool,
 }
+
 impl Mapping {
     fn file_at(&self, address: u64) -> Option<u64> {
         (address - self.start < self.file_size).then(|| self.file_offset + address - self.start)
     }
 }
+
 #[derive(Clone)]
 struct Piece {
     owner: usize,
@@ -44,10 +47,14 @@ struct Piece {
     file_size: u64,
     permissions: Permissions,
 }
+
 fn invalid(message: impl Into<String>) -> Error {
     Error::Unsupported(message.into())
 }
 
+//
+// MARK: Formats
+//
 /// Maps the `PT_LOAD` segments and allocated sections of an ELF image.
 ///
 /// Returns the primary regions and memory, and an overlay for each conflicting view.
@@ -83,11 +90,13 @@ pub(crate) fn elf(
             narrows: false,
         });
     }
+
     if mappings.is_empty() {
         return Err(invalid(
             "ELF has no load segments; relocatable object loading is not supported",
         ));
     }
+
     for section in object.sections() {
         let SectionFlags::Elf { sh_flags } = section.flags() else {
             continue;
@@ -122,6 +131,7 @@ pub(crate) fn elf(
             narrows: false,
         });
     }
+
     resolve_mappings(&mappings, bytes, "elf")
 }
 
@@ -169,9 +179,11 @@ pub(crate) fn macho(
             narrows: false,
         });
     }
+
     if mappings.is_empty() {
         return Err(invalid("This Mach-O image has no mapped segments"));
     }
+
     for section in object.sections() {
         let SectionFlags::MachO { flags } = section.flags() else {
             continue;
@@ -210,9 +222,13 @@ pub(crate) fn macho(
             narrows: true,
         });
     }
+
     resolve_mappings(&mappings, bytes, "macho")
 }
 
+//
+// MARK: Resolution
+//
 fn resolve_mappings(
     mappings: &[Mapping],
     bytes: &Bytes,
@@ -239,6 +255,7 @@ fn resolve_mappings(
         }
         events.entry(mapping.start).or_default().push((index, true));
         events.entry(mapping.end).or_default().push((index, false));
+
         if mapping.file_size > 0 && mapping.file_size < mapping.end - mapping.start {
             events.entry(mapping.start + mapping.file_size).or_default();
         }
@@ -262,9 +279,11 @@ fn resolve_mappings(
                 active.remove(&index);
             }
         }
+
         let Some(&(end, _)) = events.peek() else {
             break;
         };
+
         let Some(&backing) = segments.last() else {
             // `SHF_ALLOC` alone does not make bytes part of the runtime image, so ranges
             // described only by sections go to alternative address spaces.
@@ -359,6 +378,7 @@ fn resolve_mappings(
             }
         })
         .collect();
+
     Ok((regions, memory, overlays))
 }
 
@@ -373,6 +393,7 @@ fn narrowed(segment: Permissions, owner: &Mapping) -> Permissions {
         execute: segment.execute && owner.permissions.execute,
     }
 }
+
 fn push_piece(pieces: &mut Vec<Piece>, piece: Piece) {
     if let Some(last) = pieces.last_mut()
         && last.owner == piece.owner
@@ -388,6 +409,7 @@ fn push_piece(pieces: &mut Vec<Piece>, piece: Piece) {
         pieces.push(piece);
     }
 }
+
 fn materialize(
     pieces: &[Piece],
     mappings: &[Mapping],
@@ -421,6 +443,7 @@ fn materialize(
             bytes: initialized,
         });
     }
+
     (regions, memory)
 }
 
@@ -456,6 +479,7 @@ mod tests {
             narrows: false,
         }
     }
+
     #[test]
     fn mach_o_sections_narrow_their_segment() {
         let section = |name: &str, start, end, execute| Mapping {
@@ -497,6 +521,7 @@ mod tests {
         );
         assert!(overlays.is_empty());
     }
+
     #[test]
     fn sections_split_segments_reuse_file_mapping_and_inherit_permissions() {
         let mappings = vec![
@@ -537,6 +562,7 @@ mod tests {
             );
         }
     }
+
     #[test]
     fn preserves_zero_fill_and_conflicting_file_offsets_as_overlays() {
         let mappings = vec![
@@ -561,6 +587,7 @@ mod tests {
         assert_eq!(overlays[1].memory[0].length, 0x10);
         assert_ne!(overlays[0].address_space, overlays[1].address_space);
     }
+
     #[test]
     fn later_sections_win_and_segment_conflicts_do_not_duplicate_primary_bytes() {
         let mappings = vec![
@@ -578,6 +605,7 @@ mod tests {
         assert_eq!(overlays[0].memory[0].start, 0x1020);
         assert_eq!(overlays[0].memory[0].file_offset, 0x20);
     }
+
     #[test]
     fn alternative_aliases_reuse_bytes_with_later_names_winning() {
         let mappings = vec![
@@ -597,6 +625,7 @@ mod tests {
         assert_eq!(overlays[0].memory.len(), 2);
         assert_eq!(overlays[1].regions[0].name, "late");
     }
+
     #[test]
     fn allocated_sections_outside_load_segments_are_inspectable_overlays() {
         let mappings = vec![
@@ -610,6 +639,7 @@ mod tests {
         assert_eq!(overlays[0].regions[0].start, 0x2000);
         assert_eq!(overlays[0].memory[0].bytes.len(), 0x20);
     }
+
     #[test]
     fn validates_bounds_without_allocating_zero_filled_virtual_memory() {
         assert!(
@@ -638,6 +668,7 @@ mod tests {
         assert_eq!(memory[0].bytes.len(), 1);
         assert_eq!(memory[0].length, (1 << 40) - 0x1000);
     }
+
     #[test]
     fn handles_large_section_inventories_with_one_copy_of_each_primary_byte() {
         let count = 10_000;
@@ -668,6 +699,7 @@ mod tests {
         );
         assert!(overlays.is_empty());
     }
+
     #[test]
     #[ignore = "requires installed ELF binaries"]
     fn installed_elfs_have_section_names_and_segment_mapping_bytes() {

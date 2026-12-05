@@ -88,6 +88,7 @@ impl SignatureKind {
             _ => None,
         }
     }
+
     /// Returns the human-readable format name.
     pub fn label(self) -> &'static str {
         match self {
@@ -120,6 +121,7 @@ impl LibraryMatch {
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_else(|| self.by.label().to_owned())
     }
+
     /// Formats a lowercase phrase for headings and titles (e.g. `"matched by libc.sig"`).
     pub fn describe(&self) -> String {
         format!("matched by {}", self.source())

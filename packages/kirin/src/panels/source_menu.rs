@@ -91,6 +91,7 @@ pub fn source_menu<T: 'static>(
     let mode = next_mode(state);
     let weak = cx.entity().downgrade();
     menu = menu.separator();
+
     if let Some(context) = &state.retained {
         menu = menu.label(format!(
             "{} at 0x{:x}{}",

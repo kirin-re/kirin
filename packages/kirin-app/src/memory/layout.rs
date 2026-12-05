@@ -37,11 +37,13 @@ pub struct Block {
     pub executable: bool,
     pub backing: Backing,
 }
+
 impl Block {
     /// Returns the exclusive end address, or `None` if it overflows.
     pub fn end(&self) -> Option<u64> {
         self.start.checked_add(self.length)
     }
+
     fn at(&self, address: u64) -> Option<ByteSource> {
         if address < self.start || address - self.start >= self.length {
             return None;
@@ -58,6 +60,7 @@ impl Block {
             Backing::Unavailable => ByteSource::Unavailable,
         })
     }
+
     /// Splits the block at `address` into two blocks with the same permissions.
     ///
     /// The second block gets the name suffix ` (2)` and continues the file bytes of the
@@ -71,12 +74,15 @@ impl Block {
         if address <= self.start || address >= end {
             return Err("Split address must be inside the region".into());
         }
+
         let mut left = self.clone();
         let mut right = self.clone();
+
         left.length = address - self.start;
         right.start = address;
         right.length = end - address;
         right.name = format!("{} (2)", self.name);
+
         if let Backing::File {
             source,
             offset,
@@ -99,8 +105,10 @@ impl Block {
                 Backing::Zero
             };
         }
+
         Ok((left, right))
     }
+
     /// Joins this block with `next`, which must immediately follow it.
     ///
     /// The result keeps the name and permissions of this block.
@@ -113,10 +121,12 @@ impl Block {
         if next.space != self.space || self.end() != Some(next.start) {
             return Err("Only adjacent regions in one address space can be merged".into());
         }
+
         let length = self
             .length
             .checked_add(next.length)
             .ok_or("Region address overflow")?;
+
         let backing = match (&self.backing, &next.backing) {
             (
                 Backing::File {
@@ -159,6 +169,7 @@ impl Block {
                 );
             }
         };
+
         Ok(Self {
             length,
             backing,
@@ -174,12 +185,14 @@ pub struct Layout {
     pub version: u32,
     pub blocks: Vec<Block>,
 }
+
 #[derive(Clone, PartialEq, Eq)]
 enum ByteSource {
     File(Option<String>, u64),
     Zero,
     Unavailable,
 }
+
 impl Layout {
     /// Describes the regions and overlays of `program` as a sorted layout.
     pub fn from_program(program: &Program) -> Self {
@@ -196,11 +209,13 @@ impl Layout {
         layout.sort();
         layout
     }
+
     /// Sorts blocks by address space name, then by start address.
     pub fn sort(&mut self) {
         self.blocks
             .sort_by(|a, b| (&a.space, a.start).cmp(&(&b.space, b.start)));
     }
+
     /// Checks that the layout can be applied to a program whose main space is `primary`.
     ///
     /// # Errors
@@ -212,9 +227,11 @@ impl Layout {
         if self.version != 1 {
             return Err("Unsupported memory layout version".into());
         }
+
         if !self.blocks.iter().any(|b| b.space == primary) {
             return Err("Keep at least one region in the primary address space".into());
         }
+
         let mut ordered: Vec<_> = self.blocks.iter().collect();
         ordered.sort_by(|a, b| (&a.space, a.start).cmp(&(&b.space, b.start)));
         let mut previous: Option<(&str, u64)> = None;
@@ -257,8 +274,10 @@ impl Layout {
             }
             previous = Some((&block.space, end));
         }
+
         Ok(())
     }
+
     /// Returns `baseline` with its memory replaced by this layout.
     ///
     /// `baseline` must be the unedited loader baseline. File mappings that match the
@@ -274,6 +293,7 @@ impl Layout {
         if !baseline.analysis_exclusions.is_empty() {
             return Err("Memory edits require the original loader baseline".into());
         }
+
         self.validate(&baseline.address_space)?;
         let original = Self::from_program(baseline);
         let exclusions = changed_ranges(&original, self, &baseline.address_space);
@@ -425,20 +445,25 @@ impl Layout {
                     .is_none_or(|range| range.start >= end)
             })
         };
+
         result
             .instructions
             .retain(|i| retained(i.address, i.bytes.len() as u64));
+
         result
             .data
             .retain(|d| retained(d.address, d.bytes.len() as u64));
+
         result
             .functions
             .retain(|f| retained(f.start, f.end.saturating_sub(f.start)));
 
         result.listing().map_err(str::to_owned)?;
+
         Ok(result)
     }
 }
+
 fn describe(space: &str, regions: &[Region], memory: &[MemoryBlock]) -> Vec<Block> {
     regions
         .iter()
@@ -481,6 +506,7 @@ fn describe(space: &str, regions: &[Region], memory: &[MemoryBlock]) -> Vec<Bloc
         })
         .collect()
 }
+
 fn changed_ranges(before: &Layout, after: &Layout, primary: &str) -> Vec<Range<u64>> {
     let ordered = |layout: &Layout| {
         let mut blocks: Vec<_> = layout
@@ -526,6 +552,7 @@ fn changed_ranges(before: &Layout, after: &Layout, primary: &str) -> Vec<Range<u
             }
         }
     }
+
     ranges
 }
 
@@ -554,11 +581,13 @@ mod tests {
             assert_eq!(left.merge(&right).unwrap(), block);
             assert!(right.merge(&left).is_err());
         }
+
         let mut zero = block.clone();
         zero.start = 0x1100;
         zero.backing = Backing::Unavailable;
         assert!(block.merge(&zero).is_err());
     }
+
     fn backed() -> Program {
         let mut program = kirin_core::program::sample();
         program.memory.push(MemoryBlock {
@@ -570,6 +599,7 @@ mod tests {
         });
         program
     }
+
     #[test]
     fn metadata_edits_share_backing_and_preserve_analysis() {
         let program = backed();
@@ -586,6 +616,7 @@ mod tests {
         ));
         assert_eq!(changed.regions[0].name, "renamed");
     }
+
     #[test]
     fn changed_backing_removes_only_affected_facts_and_marks_native_analysis_unsafe() {
         let program = backed();
@@ -613,6 +644,7 @@ mod tests {
                 .contains("changed memory")
         );
     }
+
     #[test]
     fn split_preserves_file_prefix_zero_tail_and_primary_removal_is_rejected() {
         let mut layout = Layout::from_program(&backed());
@@ -621,6 +653,7 @@ mod tests {
             offset: 7,
             initialized: 0x20,
         };
+
         let (left, right) = layout.blocks[0].split(0x1040).unwrap();
         assert_eq!(
             left.backing,
@@ -636,6 +669,7 @@ mod tests {
         layout.blocks.clear();
         assert!(layout.validate("ram").is_err());
     }
+
     #[test]
     fn overlays_remain_separate_and_do_not_disable_primary_analysis() {
         let program = backed();
@@ -650,6 +684,7 @@ mod tests {
         assert_eq!(changed.overlays[0].address_space, "alternative");
         assert_eq!(changed.overlays[0].memory[0].bytes.len(), 0);
     }
+
     #[test]
     fn rejects_overlap_overflow_and_file_bytes_outside_block() {
         let mut layout = Layout::from_program(&backed());

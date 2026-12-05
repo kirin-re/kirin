@@ -66,6 +66,7 @@ pub fn directory() -> PathBuf {
 fn parse(content: &str) -> Result<ThemeSet, String> {
     let value: serde_json::Value = serde_json::from_str(content).map_err(|e| e.to_string())?;
     let set: ThemeSet = serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+
     if set.themes.is_empty() {
         return Err("Theme file has no themes".into());
     }
@@ -206,6 +207,7 @@ fn resolve(config: &ThemeConfig, defaults: &ThemeConfig) -> ThemeConfig {
 pub fn apply(window: Option<&mut Window>, cx: &mut App) {
     let name = crate::windows::preferences::values(cx).theme;
     let base = cx.global::<Catalog>().base.clone();
+
     if name == "System" {
         let registry = ThemeRegistry::global(cx);
         let light = registry.default_light_theme().clone();

@@ -131,6 +131,7 @@ pub fn options(
         &fonts.system_ui
     };
     let mut options = Vec::new();
+
     if monospace {
         options.push(("bundled".into(), format!("{MONO} (bundled)").into()));
     }
@@ -141,6 +142,7 @@ pub fn options(
             .iter()
             .map(|name| (format!("family:{name}").into(), name.clone().into())),
     );
+
     if let FontChoice::Family(name) = current
         && !fonts.families.contains(name)
     {

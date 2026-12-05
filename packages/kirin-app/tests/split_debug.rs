@@ -89,16 +89,20 @@ fn a_separate_debug_file_is_found_checked_and_chosen() {
     let other = build(&dir, "b", "sides_of", &[]);
     let debug = dir.join("a.debug");
     let stripped = dir.join("a.stripped");
+
     run(Command::new("objcopy")
         .arg("--only-keep-debug")
         .arg(&full)
         .arg(&debug));
+
     run(Command::new("objcopy")
         .arg("--strip-debug")
         .arg(format!("--add-gnu-debuglink={}", debug.display()))
         .arg(&full)
         .arg(&stripped));
+
     let loaded = program(&stripped);
+
     // Found beside it by its link.
     assert_eq!(
         available(&loaded, &stripped),
@@ -108,6 +112,7 @@ fn a_separate_debug_file_is_found_checked_and_chosen() {
             pdb: None
         }
     );
+
     let info = layer(&loaded, &stripped).unwrap();
     assert!(
         !info.functions.is_empty(),
@@ -141,6 +146,7 @@ fn a_separate_debug_file_is_found_checked_and_chosen() {
     let hidden = dir.join("elsewhere.debug");
     std::fs::rename(&debug, &hidden).unwrap();
     std::fs::copy(&hidden, &by_id).unwrap();
+
     match separate::locate_in(&bytes, &stripped, &[root]) {
         Some(Located::Found(found)) => assert_eq!(found.path, by_id),
         _ => panic!("not found by build ID"),
@@ -153,6 +159,7 @@ fn a_separate_debug_file_is_found_checked_and_chosen() {
             name: "a.debug".into()
         })
     );
+
     let refused = choose_debug_file(&stripped, &other).unwrap_err();
     assert!(refused.contains("different build"), "{refused}");
     let refused = choose_debug_file(&stripped, &stripped).unwrap_err();
@@ -172,6 +179,7 @@ fn dwz_supplementary_files_are_followed() {
     let dir = directory("dwz");
     let a = build(&dir, "a", "area_of", &[]);
     let b = build(&dir, "b", "sides_of", &[]);
+
     run(Command::new("dwz").current_dir(&dir).args([
         "-m",
         "common.dwz",
@@ -180,6 +188,7 @@ fn dwz_supplementary_files_are_followed() {
         "a",
         "b",
     ]));
+
     // The shared types moved into the supplementary file.
     let text = types_text(&a);
     assert!(text.contains("struct shape"), "{text}");
@@ -191,15 +200,18 @@ fn dwz_supplementary_files_are_followed() {
     // Split too: the debug file names the supplementary file.
     let debug = dir.join("a.debug");
     let stripped = dir.join("a.stripped");
+
     run(Command::new("objcopy")
         .arg("--only-keep-debug")
         .arg(&a)
         .arg(&debug));
+
     run(Command::new("objcopy")
         .arg("--strip-debug")
         .arg(format!("--add-gnu-debuglink={}", debug.display()))
         .arg(&a)
         .arg(&stripped));
+
     let info = layer(&program(&stripped), &stripped).unwrap();
     assert_eq!(info.files.len(), 2, "debug file and supplementary file");
     assert!(types_text(&stripped).contains("struct point"));
@@ -212,6 +224,7 @@ fn dwz_supplementary_files_are_followed() {
             name: "common.dwz".into()
         })
     );
+
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -225,15 +238,18 @@ fn a_separate_debug_file_travels_with_its_project() {
     let full = build(&dir, "a", "area_of", &[]);
     let debug = dir.join("a.debug");
     let stripped = dir.join("a.stripped");
+
     run(Command::new("objcopy")
         .arg("--only-keep-debug")
         .arg(&full)
         .arg(&debug));
+
     run(Command::new("objcopy")
         .arg("--strip-debug")
         .arg(format!("--add-gnu-debuglink={}", debug.display()))
         .arg(&full)
         .arg(&stripped));
+
     let mut loaded = program(&stripped);
     let info = layer(&loaded, &stripped).unwrap();
     assert!(info.from_kirin());
@@ -243,11 +259,13 @@ fn a_separate_debug_file_travels_with_its_project() {
         unpacked: dir.join("unpacked"),
     };
     let knowledge = project::create_in(&dirs, &loaded, Some(&stripped)).unwrap();
+
     assert!(
         knowledge.sources().iter().any(|s| s.name == "a.debug"),
         "{:?}",
         knowledge.sources()
     );
+
     let file = dir.join("p.kirin");
     project::save(&knowledge, &file).unwrap();
     let moved = dir.join("elsewhere");
@@ -259,10 +277,12 @@ fn a_separate_debug_file_travels_with_its_project() {
         !layer(&loaded, &copy).unwrap().from_kirin(),
         "found without the project"
     );
+
     project::open_in(&dirs, &file).unwrap();
     assert!(
         layer(&loaded, &copy).unwrap().from_kirin(),
         "the embedded debug file was not found"
     );
+
     let _ = std::fs::remove_dir_all(&dir);
 }

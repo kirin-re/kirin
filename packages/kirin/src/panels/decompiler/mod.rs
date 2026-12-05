@@ -168,6 +168,7 @@ impl DecompilerPanel {
                     let within_draft = this.edit_state.as_ref().is_none_or(|edit| {
                         edit.draft.contains_proposed_selection(&text, selection)
                     });
+
                     if !within_draft || !this.accept_edit(&text, cx) {
                         let previous = this
                             .edit_state
@@ -177,6 +178,7 @@ impl DecompilerPanel {
                             .unwrap_or_default();
                         let offset = editor.read(cx).scroll_offset();
                         let mut position = this.last_text_selection.start.min(previous.len());
+
                         if let Some(edit) = &this.edit_state {
                             let field = edit.draft.range();
                             position = position.clamp(field.start, field.end);
@@ -202,6 +204,7 @@ impl DecompilerPanel {
             let text_selection = editor.read(cx).selected_range();
             let changed = text_selection != this.last_text_selection;
             this.last_text_selection = text_selection.clone();
+
             if changed
                 && editor.focus_handle(cx).is_focused(window)
                 && this.edit_state.as_ref().is_some_and(|edit| {
@@ -228,6 +231,7 @@ impl DecompilerPanel {
                     &hub.contexts,
                     crate::workspace::workspaces::id(window),
                 );
+
                 if let (Some(result), Some(context)) = (&this.result, &this.state.retained)
                     && result.function.image == context.program.image
                     && result.revision == context.program.revision
@@ -269,6 +273,7 @@ impl DecompilerPanel {
                 cx.notify();
             });
             panel_hub::activity(this.id, None, cx);
+
             if let Some(request) = this.pending.take() {
                 request.cancel();
             }
@@ -348,6 +353,10 @@ impl DecompilerPanel {
             .map_or(1., |zoom| (zoom as f32).clamp(*ZOOM.start(), *ZOOM.end()));
         panel
     }
+
+    //
+    // MARK: Zoom
+    //
     fn text_size(&self, zoom: f32, cx: &App) -> f32 {
         f32::from(cx.theme().mono_font_size) * zoom
     }
@@ -411,6 +420,7 @@ impl DecompilerPanel {
         let zoom = factor.map_or(1., |factor| {
             (self.zoom * factor).clamp(*ZOOM.start(), *ZOOM.end())
         });
+
         if zoom != self.zoom {
             // Keep the column under the pointer for the later correction. Measure it
             // only from a layout at the current zoom.
@@ -481,6 +491,10 @@ impl DecompilerPanel {
             cx.notify();
         }
     }
+
+    //
+    // MARK: Refresh
+    //
     fn refresh(&mut self, retry: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.edit_state.is_some() {
             return;
@@ -531,6 +545,7 @@ impl DecompilerPanel {
                 .is_some_and(|(c, k)| {
                     let location = c.program.location(c.address());
                     let revision = c.program.revision;
+
                     if let Some((old_location, old_revision, old_knowledge, value)) =
                         &self.unclassified
                         && *old_location == location
@@ -546,6 +561,7 @@ impl DecompilerPanel {
                 });
             empty_status(context.as_ref(), unclassified, cx)
         });
+
         if self.key == key
             && self.annotation_revision == annotation_revision
             && !retry
@@ -576,6 +592,7 @@ impl DecompilerPanel {
         {
             let revision = new.1;
             self.key = key;
+
             if self.valid {
                 for result in self.result.iter_mut().chain(self.baseline.iter_mut()) {
                     kirin_app::decompile::rebase(result, revision);
@@ -591,6 +608,7 @@ impl DecompilerPanel {
         self.generation += 1;
         self.warnings_open = false;
         self.valid = false;
+
         if let Some(request) = self.pending.take() {
             request.cancel();
         }
@@ -700,6 +718,7 @@ impl DecompilerPanel {
                             editor.set_highlighter(result.language.clone(), cx);
                             editor.set_value(result.code.clone(), window, cx);
                             editor.set_selected_range(position..position, cx);
+
                             if let Some((offset, _)) = retained_viewport {
                                 editor.set_scroll_offset(offset, cx);
                             }
@@ -721,6 +740,7 @@ impl DecompilerPanel {
                         );
                         this.result = Some(result);
                         this.valid = true;
+
                         if retained_viewport.is_none() {
                             this.synced_selection = None;
                         }
@@ -764,6 +784,10 @@ impl DecompilerPanel {
             && self.pending.is_none()
     }
 }
+
+//
+// MARK: Panel traits
+//
 impl Focusable for DecompilerPanel {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
         self.editor.focus_handle(cx)
@@ -846,6 +870,10 @@ impl Panel for DecompilerPanel {
         )
     }
 }
+
+//
+// MARK: Render
+//
 impl Render for DecompilerPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.correct_zoom_anchor(cx);
@@ -853,6 +881,7 @@ impl Render for DecompilerPanel {
         // The editor lays out and applies any zoom scroll in this frame, and the
         // anchor correction needs one more render after that.
         self.zoom_scroll = None;
+
         if self.zoom_anchor_x.is_some() {
             window.request_animation_frame();
         }
@@ -877,6 +906,7 @@ impl Render for DecompilerPanel {
         } else {
             vec![]
         };
+
         if current
             && self.edit_state.is_none()
             && !self.state.source_closed
@@ -889,6 +919,7 @@ impl Render for DecompilerPanel {
                 .get(&context.source)
                 .copied();
             let target = (context.source, context.selection.clone(), owner);
+
             if self.synced_selection.as_ref() != Some(&target) {
                 self.synced_selection = Some(target);
                 let cursor = self.editor.read(cx).cursor();
@@ -933,6 +964,7 @@ impl Render for DecompilerPanel {
             background_color: Some(cx.theme().selection),
             ..Default::default()
         };
+
         if let Some(decorations) =
             self.semantic_cache
                 .update(&self.semantic_spans, self.edit_state.as_ref(), cx)
@@ -941,6 +973,7 @@ impl Render for DecompilerPanel {
         }
         let mut decorations = Vec::new();
         decorations.extend(ranges.into_iter().map(|r| TextDecoration::new(r, style)));
+
         if let Some(edit) = &self.edit_state {
             for range in &edit.occurrences {
                 if let Some(range) = edit.draft.unchanged_range(range.clone()) {
@@ -971,6 +1004,7 @@ impl Render for DecompilerPanel {
             ));
         }
         self.hover_reference(window.mouse_position(), window.modifiers(), cx);
+
         if let Some(reference) = &self.reference_navigation.hovered {
             decorations.push(TextDecoration::new(
                 reference.range.clone(),
@@ -1600,6 +1634,9 @@ impl Render for DecompilerPanel {
     }
 }
 
+//
+// MARK: Status
+//
 /// Returns the status explaining why there is nothing to decompile at the selection.
 fn empty_status(
     context: Option<&kirin_app::context::ProgramContext>,
@@ -1619,6 +1656,7 @@ fn empty_status(
             .last()
             .is_some_and(|i| address < i.address.saturating_add(i.bytes.len() as u64))
     });
+
     if unclassified {
         Status::Unclassified(crate::keybindings::first_text("kirin.disassemble", cx))
     } else if code {

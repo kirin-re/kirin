@@ -57,6 +57,7 @@ pub struct Writer {
     generation: std::sync::atomic::AtomicU64,
     lock: std::sync::Mutex<()>,
 }
+
 impl Writer {
     /// Creates a writer for the file at `path`.
     pub fn new(path: std::path::PathBuf) -> Self {
@@ -66,6 +67,7 @@ impl Writer {
             lock: std::sync::Mutex::new(()),
         }
     }
+
     /// Starts a new save request and returns its generation.
     ///
     /// Every earlier generation becomes stale, so its [`Writer::write`] call does nothing.
@@ -74,6 +76,7 @@ impl Writer {
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
             + 1
     }
+
     /// Writes `state` if `generation` is still the latest request.
     ///
     /// Returns `Ok(true)` if the file was written and `Ok(false)` if a newer request

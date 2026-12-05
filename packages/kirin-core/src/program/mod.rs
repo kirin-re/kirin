@@ -8,9 +8,13 @@ use crate::{
     Location,
     data::{DataLayout, DataType, Scalar},
 };
+
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
 
+//
+// MARK: Image model
+//
 /// Loader memory region with its permissions.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Region {
@@ -23,14 +27,17 @@ pub struct Region {
     pub writable: bool,
     pub executable: bool,
 }
+
 fn default_readable() -> bool {
     true
 }
+
 impl Region {
     /// Returns the exclusive end address, or `None` if it overflows.
     pub fn end(&self) -> Option<u64> {
         self.start.checked_add(self.length)
     }
+
     /// Returns `true` if `address` lies inside the region.
     pub fn contains(&self, address: u64) -> bool {
         address >= self.start && address - self.start < self.length
@@ -144,6 +151,7 @@ pub enum NameSource {
     /// Name from a signature file match, recorded in `Program::library_functions`.
     Library,
 }
+
 impl NameSource {
     /// Returns `true` for [`NameSource::Generated`].
     pub fn is_generated(&self) -> bool {
@@ -292,6 +300,10 @@ pub struct Program {
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub identified: std::collections::BTreeSet<u64>,
 }
+
+//
+// MARK: Listing rows
+//
 /// One row in a program listing.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Row {
@@ -382,8 +394,10 @@ pub fn is_filler(mnemonic: &str) -> bool {
             .get(..prefix.len())
             .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
     };
+
     starts(b"nop") || mnemonic.eq_ignore_ascii_case(b"int3") || starts(b"udf")
 }
+
 impl Program {
     /// Returns the content identity of the file backing this program's bytes.
     pub fn source_identity(&self) -> &str {
@@ -395,6 +409,7 @@ impl Program {
             .map_or(&self.image, |raw| &raw.source_identity)
     }
 }
+
 impl Row {
     /// Returns the number of bytes the row covers.
     ///
@@ -411,6 +426,7 @@ impl Row {
             | Self::Region { .. } => 0,
         }
     }
+
     /// Returns the first address of the row.
     pub fn address(&self) -> u64 {
         match self {
@@ -437,6 +453,7 @@ struct InstructionRow {
     operands: std::sync::Arc<str>,
     target: Option<u64>,
 }
+
 impl InstructionRow {
     fn row(&self) -> Row {
         Row::Instruction {
@@ -448,6 +465,7 @@ impl InstructionRow {
         }
     }
 }
+
 const INSTRUCTION_CHUNK: usize = 4096;
 
 #[derive(Clone, Debug)]
@@ -503,6 +521,7 @@ enum ListingObject<'a> {
     Instruction(&'a Instruction),
     Data(&'a DefinedData),
 }
+
 impl ListingObject<'_> {
     fn address(&self) -> u64 {
         match self {
@@ -510,12 +529,14 @@ impl ListingObject<'_> {
             Self::Data(value) => value.address,
         }
     }
+
     fn length(&self) -> u64 {
         match self {
             Self::Instruction(value) => value.bytes.len() as u64,
             Self::Data(value) => value.bytes.len() as u64,
         }
     }
+
     fn span(self, layout: DataLayout, types: &std::sync::Arc<crate::types::TypeTable>) -> Span {
         if let Self::Data(DefinedData {
             address,
@@ -542,6 +563,7 @@ impl ListingObject<'_> {
                 types: types.clone(),
             };
         }
+
         match self {
             Self::Data(DefinedData {
                 address,
@@ -561,6 +583,7 @@ impl ListingObject<'_> {
             object => Span::Single(object.row(layout)),
         }
     }
+
     fn row(self, layout: DataLayout) -> Row {
         match self {
             Self::Instruction(value) => Row::Instruction {
@@ -591,6 +614,7 @@ fn undefined_rows(start: u64, length: u64) -> u64 {
         _ => (start + (length - 1)) / 16 - start / 16 + 1,
     }
 }
+
 impl Span {
     fn address(&self) -> u64 {
         match self {
@@ -600,10 +624,12 @@ impl Span {
             Self::Array { address, .. } | Self::Composite { address, .. } => *address,
         }
     }
+
     /// Returns the rows per element of an expanded composite, element row included.
     fn per_element(count: u64, lines: usize) -> u64 {
         lines as u64 + u64::from(count > 1)
     }
+
     fn rows(&self) -> u64 {
         match self {
             Self::Single(_) => 1,
@@ -637,6 +663,7 @@ impl Span {
             }
         }
     }
+
     fn row(&self, offset: u64) -> Row {
         match self {
             Self::Single(row) => row.clone(),
@@ -794,12 +821,16 @@ impl Span {
     }
 }
 
+//
+// MARK: Listing
+//
 /// Indexes spans instead of allocating one row per byte of a mapped image.
 #[derive(Clone, Debug)]
 pub struct Listing {
     spans: Vec<(u64, Span)>,
     rows: u64,
 }
+
 /// Category of a semantic run in a listing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListingKind {
@@ -809,6 +840,7 @@ pub enum ListingKind {
     Undefined,
     Unmapped,
 }
+
 impl Listing {
     /// Iterates over semantic runs, without expanding large undecoded spans into individual rows.
     pub fn runs(&self) -> impl Iterator<Item = (u64, u64, ListingKind)> + '_ {
@@ -839,10 +871,12 @@ impl Listing {
     pub fn len(&self) -> u64 {
         self.rows
     }
+
     /// Returns `true` if the listing has no rows.
     pub fn is_empty(&self) -> bool {
         self.rows == 0
     }
+
     /// Returns the row at `index`.
     pub fn row(&self, index: u64) -> Option<Row> {
         if index >= self.rows {
@@ -855,12 +889,14 @@ impl Listing {
         let (start, span) = &self.spans[span_index];
         Some(span.row(index - start))
     }
+
     /// Returns the rows in `range`, truncated at the end of the listing.
     pub fn page(&self, range: Range<u64>) -> Vec<Row> {
         (range.start..range.end.min(self.rows))
             .filter_map(|i| self.row(i))
             .collect()
     }
+
     /// Returns the heading row of the memory region that starts at `address`.
     pub fn region_heading(&self, address: u64) -> Option<u64> {
         let first = self
@@ -873,6 +909,7 @@ impl Listing {
                 matches!(span, Span::Single(Row::Region { .. })).then_some(*index)
             })
     }
+
     /// Returns the index of the row that shows `address`.
     pub fn row_for_address(&self, address: u64) -> Option<u64> {
         // Spans are built in address order. Lower-bound preserves the function
@@ -881,6 +918,7 @@ impl Listing {
         let next = self
             .spans
             .partition_point(|(_, span)| span.address() < address);
+
         let candidate = if self
             .spans
             .get(next)
@@ -978,11 +1016,13 @@ impl Listing {
             _ => None,
         }
     }
+
     /// Returns the heading row and byte range of the unclassified run containing `address`.
     pub fn gap_at(&self, address: u64) -> Option<(u64, Range<u64>)> {
         let mut index = self
             .spans
             .partition_point(|(_, span)| span.address() <= address);
+
         while index > 0 {
             index -= 1;
 
@@ -994,8 +1034,10 @@ impl Listing {
                 _ => return None,
             }
         }
+
         None
     }
+
     /// Returns the byte range and expansion state of the padding run containing `address`.
     pub fn padding_at(&self, address: u64) -> Option<(Range<u64>, bool)> {
         let index = self
@@ -1012,6 +1054,7 @@ impl Listing {
             _ => None,
         }
     }
+
     /// Expands or collapses the padding run starting at `start`.
     ///
     /// Shifts subsequent spans' row offsets in place and returns `true` if the state changed.
@@ -1024,12 +1067,14 @@ impl Listing {
             _ => false,
         })
     }
+
     /// Returns the byte range and expansion state of the array item starting at `address`.
     pub fn array_at(&self, address: u64) -> Option<(Range<u64>, bool)> {
         let index = self
             .spans
             .partition_point(|(_, span)| span.address() <= address)
             .checked_sub(1)?;
+
         match &self.spans[index].1 {
             Span::Array {
                 collapsed,
@@ -1053,6 +1098,7 @@ impl Listing {
             _ => None,
         }
     }
+
     /// Expands or collapses the array starting at `start`, like padding.
     pub fn set_array_expanded(&mut self, start: u64, expand: bool) -> bool {
         self.reshape(start, |span| match span {
@@ -1065,6 +1111,7 @@ impl Listing {
             _ => false,
         })
     }
+
     /// Restores view expansion choices in one pass.
     ///
     /// Repeated single-item reshapes would shift the same suffix once for each saved choice.
@@ -1101,8 +1148,10 @@ impl Listing {
             rows += span.rows();
         }
         self.rows = rows;
+
         changed
     }
+
     /// Applies `change` to the first span at `start` it accepts, then moves the
     /// later spans by the change in its row count.
     ///
@@ -1126,8 +1175,10 @@ impl Listing {
             }
             index += 1;
         }
+
         false
     }
+
     fn push(&mut self, span: Span) {
         if let Span::Single(Row::Instruction {
             address,
@@ -1163,11 +1214,15 @@ impl Listing {
     }
 }
 
+//
+// MARK: Listing construction
+//
 /// Unclassified runs at least this long get a heading row.
 pub const GAP_HEADING_BYTES: u64 = 32;
 
 /// Filler runs of at least this many whole lines collapse.
 const PADDING_LINES: u64 = 4;
+
 impl Program {
     fn push_unclassified(&self, listing: &mut Listing, start: u64, end: u64) {
         if end - start >= GAP_HEADING_BYTES {
@@ -1191,6 +1246,7 @@ impl Program {
             });
             cursor = to;
         }
+
         if cursor < end {
             listing.push(Span::Undefined {
                 start: cursor,
@@ -1198,6 +1254,7 @@ impl Program {
             });
         }
     }
+
     /// Runs of whole 16-byte lines of one filler byte (00, ff or cc) in
     /// `start..end`, at least `PADDING_LINES` long. Retained bytes are checked
     /// line by line; a block's zero-fill tail is known zero and costs nothing.
@@ -1207,6 +1264,7 @@ impl Program {
         let (Some(first), last) = (start.checked_next_multiple_of(16), end & !15) else {
             return runs;
         };
+
         if last <= first || (last - first) / 16 < PADDING_LINES {
             return runs;
         }
@@ -1277,8 +1335,13 @@ impl Program {
             }
         }
         step(&mut runs, at.min(last), None);
+
         runs
     }
+
+    //
+    // MARK: Image queries
+    //
     /// Reads a byte from the loaded image, including loader-defined zero fill.
     ///
     /// When the address has no memory backing, falls back to the bytes retained by a
@@ -1287,6 +1350,7 @@ impl Program {
         if !self.regions.iter().any(|region| region.contains(address)) {
             return None;
         }
+
         if let Some(block) = self
             .memory
             .iter()
@@ -1306,6 +1370,7 @@ impl Program {
         // common in firmware MMIO regions; scanning every decoded object for
         // each displayed unknown byte makes those views stall after analysis.
         let instruction = self.instructions.partition_point(|i| i.address <= address);
+
         instruction
             .checked_sub(1)
             .and_then(|index| {
@@ -1334,6 +1399,7 @@ impl Program {
         self.raw_image.as_ref()?;
         self.analysis.as_ref()?.entry
     }
+
     /// Returns `true` for 32-bit ARM.
     ///
     /// The instruction set is named by a Sleigh language ID (`ARM:LE:32:v8`, raw images)
@@ -1342,11 +1408,13 @@ impl Program {
     pub fn arm32(&self) -> bool {
         self.architecture.starts_with("ARM") || self.architecture == "Arm"
     }
+
     /// Returns the data item starting at `address` (data items are sorted by address).
     pub fn data_at(&self, address: u64) -> Option<&DefinedData> {
         let index = self.data.partition_point(|d| d.address < address);
         self.data.get(index).filter(|d| d.address == address)
     }
+
     /// Clones loader facts (identity, architecture, layout, regions, and shared memory)
     /// without functions, instructions, data, or analysis evidence.
     pub fn facts(&self) -> Program {
@@ -1379,6 +1447,7 @@ impl Program {
             identified: Default::default(),
         }
     }
+
     /// Returns the bytes in `range`, borrowing directly when contained in a single memory block.
     pub fn bytes(&self, range: Range<u64>) -> Option<std::borrow::Cow<'_, [u8]>> {
         let index = self
@@ -1393,6 +1462,7 @@ impl Program {
         }
         self.read(range).map(std::borrow::Cow::Owned)
     }
+
     /// Copies a mapped range, including loader-defined zero fill.
     ///
     /// Returns `None` when any byte is unmapped or has no retained backing.
@@ -1404,6 +1474,7 @@ impl Program {
             .memory
             .partition_point(|block| block.start <= cursor)
             .checked_sub(1)?;
+
         while cursor < range.end {
             let block = self.memory.get(index)?;
             let offset = cursor
@@ -1422,6 +1493,7 @@ impl Program {
             cursor = end;
             index += 1;
         }
+
         Some(result)
     }
 
@@ -1433,12 +1505,14 @@ impl Program {
             virtual_address: address,
         }
     }
+
     /// Returns the innermost function containing `address` using an indexed lookup.
     ///
     /// When function extents overlap, selects the one with the latest start address.
     pub fn function_at(&self, address: u64) -> Option<&Function> {
         self.functions.at(address)
     }
+
     /// Returns the end of the contiguous mapped run containing an address.
     ///
     /// Loader and composed snapshots keep regions sorted, and section names do not break
@@ -1458,6 +1532,7 @@ impl Program {
         }
         Some(end)
     }
+
     /// Returns `true` if `range` lies entirely in one contiguous mapped run.
     pub fn contains_range(&self, range: &Range<u64>) -> bool {
         !range.is_empty()
@@ -1465,6 +1540,7 @@ impl Program {
                 .mapped_end(range.start, false)
                 .is_some_and(|end| range.end <= end)
     }
+
     /// Returns the semantic listing of the program's rows.
     ///
     /// # Errors
@@ -1543,9 +1619,11 @@ impl Program {
         };
         let mut next_function = 0;
         let mut objects = Vec::with_capacity(self.instructions.len() + self.data.len());
+
         if self.instructions.iter().any(|i| i.bytes.is_empty()) {
             return Err("Empty instruction");
         }
+
         for data in &self.data {
             if data.bytes.is_empty() {
                 return Err("Empty data object");
@@ -1714,6 +1792,7 @@ impl Program {
             }
             previous_end = Some(end);
         }
+
         Ok(listing)
     }
 }
@@ -1974,6 +2053,7 @@ mod tests {
         functions.clear();
         assert!(functions.at(0x130).is_none());
     }
+
     #[test]
     fn function_lookup_skips_many_expired_inner_extents() {
         let prototype = sample().functions[0].clone();
@@ -1985,6 +2065,7 @@ mod tests {
                 function
             })
             .collect();
+
         for address in [400_000, 1_000_000, u64::MAX - 1] {
             assert_eq!(functions.at(address).map(|f| f.start), Some(0));
         }
@@ -2036,6 +2117,7 @@ mod tests {
         assert_eq!(undefined_rows(0x100f, 2), 2);
         assert_eq!(undefined_rows(u64::MAX - 15, 16), 1);
     }
+
     #[test]
     fn long_unclassified_runs_get_a_heading_and_padding_collapses() {
         let mut program = sample();
@@ -2102,6 +2184,7 @@ mod tests {
         assert_eq!(listing.gap_at(0x1000), Some((1, 0x1000..0x1080)));
         assert_eq!(listing.padding_at(0x101f), None);
     }
+
     #[test]
     fn filler_between_functions_collapses_and_expands_to_its_instructions() {
         let mut program = sample();
@@ -2158,6 +2241,7 @@ mod tests {
             Row::Instruction { .. }
         ));
     }
+
     #[test]
     fn batch_expansion_matches_individual_changes_and_restores_defaults() {
         let mut original = Listing {
@@ -2201,6 +2285,7 @@ mod tests {
         for start in &padding {
             assert!(individual.set_padding_expanded(*start, true));
         }
+
         for start in &arrays {
             assert!(individual.set_array_expanded(*start, false));
         }
@@ -2229,6 +2314,7 @@ mod tests {
             assert_eq!(batch.row(*row), original.row(*row));
         }
     }
+
     #[test]
     fn arrays_collapse_to_one_row_and_expand_back() {
         let mut program = sample();
@@ -2258,6 +2344,7 @@ mod tests {
         assert!(listing.set_array_expanded(0x1020, true));
         assert_eq!(listing.len(), total);
     }
+
     #[test]
     fn composite_items_list_their_fields_map_addresses_and_collapse() {
         use crate::types::{Field, TypeDef, TypeExpr, TypeId, TypeKind, TypeTable};
@@ -2340,6 +2427,7 @@ mod tests {
             Row::Data { ref display, .. } if display == "struct Pair[2] {…}"
         ));
     }
+
     #[test]
     fn large_typed_tables_list_without_materializing_rows() {
         use crate::types::{Field, TypeDef, TypeExpr, TypeId, TypeKind, TypeTable};
@@ -2460,6 +2548,7 @@ mod tests {
             started.elapsed()
         );
     }
+
     #[test]
     fn compact_instruction_runs_preserve_navigation_and_share_clones() {
         let mut listing = Listing {
@@ -2543,6 +2632,7 @@ mod tests {
         );
         assert_eq!(listing.row_for_address(0x1800), None);
     }
+
     #[test]
     fn memory_reads_file_bytes_zero_fill_and_gaps_without_allocating_the_tail() {
         let mut program = sample();
@@ -2567,6 +2657,7 @@ mod tests {
         program.memory[0].start = u64::MAX;
         assert!(program.listing().is_err());
     }
+
     #[test]
     fn listing_crosses_functions_data_and_unmapped_space() {
         let program = sample();
@@ -2593,6 +2684,7 @@ mod tests {
         assert!(program.function_at(0x2000).is_none());
         assert!(listing.row_for_address(0x1800).is_none());
     }
+
     #[test]
     fn listing_and_snapshots_share_instruction_text_without_aliasing_edits() {
         use std::sync::Arc;
@@ -2619,6 +2711,7 @@ mod tests {
         assert_eq!(&*operands, &*original.operands);
         assert_ne!(replacement.instructions[1].operands, original.operands);
     }
+
     #[test]
     fn address_lookup_preserves_headings_interiors_and_region_boundaries() {
         let program = sample();
@@ -2661,6 +2754,7 @@ mod tests {
             assert_eq!(listing.row_for_address(address), expected, "{address:x}");
         }
     }
+
     #[test]
     fn named_block_splits_preserve_crossing_instructions_and_backing() {
         let mut program = sample();
@@ -2756,6 +2850,7 @@ mod tests {
         assert!(listing.set_padding_expanded(0x1010, true));
         assert_eq!(listing.len(), 2 + (1 << 36));
     }
+
     #[test]
     fn malformed_ranges_are_rejected() {
         let mut program = sample();
@@ -2766,6 +2861,9 @@ mod tests {
     }
 }
 
+//
+// MARK: Function index
+//
 /// A program's functions: a list that keeps an index for [`Program::function_at`].
 /// Any mutable access drops the index (it is rebuilt on the next lookup), so
 /// no edit can leave it stale.
@@ -2815,6 +2913,7 @@ impl Functions {
             FunctionIndex { extents, reach }
         })
     }
+
     /// Returns the function containing `address` with the latest start address.
     ///
     /// Ties at the same start address resolve to the last matching entry in the list.
@@ -2831,12 +2930,14 @@ impl Functions {
         let cursor = index.extents.partition_point(|e| e.0 <= address);
         index.extents.get(cursor).map(|e| e.0)
     }
+
     /// Returns the highest function start address strictly less than `address`.
     pub fn previous_start(&self, address: u64) -> Option<u64> {
         let index = self.index();
         let cursor = index.extents.partition_point(|e| e.0 < address);
         cursor.checked_sub(1).map(|cursor| index.extents[cursor].0)
     }
+
     /// Returns the first function in the list that starts at `address`.
     pub fn starting_at(&self, address: u64) -> Option<&Function> {
         let index = self.index();

@@ -51,6 +51,7 @@ pub enum Error {
     },
     Cancelled,
 }
+
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -68,12 +69,14 @@ impl fmt::Display for Error {
         }
     }
 }
+
 impl std::error::Error for Error {}
 impl From<std::io::Error> for Error {
     fn from(error: std::io::Error) -> Self {
         Self::Io(error)
     }
 }
+
 impl From<serde_json::Error> for Error {
     fn from(error: serde_json::Error) -> Self {
         Self::Protocol(format!("Invalid Kuna response: {error}"))

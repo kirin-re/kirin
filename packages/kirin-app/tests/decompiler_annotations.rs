@@ -21,11 +21,13 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("source.S");
     let binary = fixture.0.join("example");
+
     std::fs::write(
         &source,
         include_str!("../../kirin-analysis/tests/fixtures/example.S"),
     )
     .unwrap();
+
     assert!(
         Command::new("cc")
             .args(["-nostdlib", "-no-pie", "-Wl,--build-id=none"])
@@ -36,6 +38,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
             .unwrap()
             .success()
     );
+
     let analysis = Kuna::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap();
@@ -67,6 +70,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
             },
         )
         .unwrap();
+
     assert!(renamed.display.code.contains("input_value"));
     assert!(
         request
@@ -90,6 +94,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
         1,
         "an engine rejection must not commit a project transaction"
     );
+
     let (knowledge, _) = request
         .edit_comment(
             &binary,
@@ -124,6 +129,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
             .addresses_for_selection(comment.range.clone()),
         [function.start]
     );
+
     let mapped = output
         .display
         .mappings
@@ -131,10 +137,12 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
         .find(|m| m.addresses.contains(&function.start))
         .unwrap();
     let line = output.display.line_range(mapped.line).unwrap();
+
     assert!(
         output.display.code[line].contains("if (input_value)"),
         "multiline comments must not leave instruction mappings on comment text"
     );
+
     for (code, selector) in [(&output.baseline, "a0"), (&output.display, "input_value")] {
         let fields = kirin_app::decompile::fields::local_fields(code).unwrap();
         assert_eq!(
@@ -146,6 +154,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
             && &code.code[field.range.clone()] == selector
             && code.variables[field.variable].arg_index == Some(0)));
     }
+
     assert!(
         output
             .display
@@ -153,6 +162,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
             .iter()
             .all(|m| output.display.line_range(m.line).is_some())
     );
+
     let undone = knowledge.undo(2).unwrap();
     let output = request
         .run_with_knowledge(&binary, program, function.start, Some(&undone))
@@ -164,6 +174,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
             .edit_local_name(3, program, &baseline, variable, "a0", "two words")
             .is_err()
     );
+
     // Seed an invalid annotation through storage, bypassing input validation, to verify
     // that rejected saved records remain recoverable.
     let mut store = kirin_project::Store::open(&path).unwrap();
@@ -189,6 +200,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
             },
         )
         .unwrap();
+
     let rejected = Knowledge::load_at(program, Some(&binary), path.clone()).unwrap();
     let output = request
         .run_with_knowledge(&binary, program, function.start, Some(&rejected))
@@ -201,11 +213,13 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
             .iter()
             .any(|w| w.contains("Saved local label"))
     );
+
     // The rejected record stays durable for correction, rather than disappearing.
     assert_eq!(
         rejected.local_names(&baseline.function).unwrap()[0].name,
         "two words"
     );
+
     let clean = rejected
         .edit_local_name(rejected.revision(), program, &baseline, variable, "a0", "")
         .unwrap();
@@ -233,6 +247,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
             },
         )
         .unwrap();
+
     assert!(output.display.comments.is_empty());
     assert!(!output.display.code.contains("Transient note"));
     assert!(
@@ -243,6 +258,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
             )
             .is_none()
     );
+
     let restored = removed.undo(removed.revision()).unwrap();
     assert_eq!(
         restored.value(
@@ -262,20 +278,24 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
             .revision(),
         restored.revision()
     );
+
     let (labeled, _) = request
         .rename_function(&binary, program, &restored, &baseline, "read_line.part.0")
         .unwrap();
+
     assert!(
         request
             .rename_function(&binary, program, &labeled, &baseline, "bad\nlabel")
             .is_err()
     );
+
     let unchanged = Knowledge::load_at(program, Some(&binary), path.clone()).unwrap();
     assert_eq!(unchanged.revision(), labeled.revision());
     assert_eq!(
         unchanged.value(&baseline.function, kirin_app::knowledge::Property::Name),
         Some("read_line.part.0")
     );
+
     let output = request
         .run_with_knowledge(&binary, program, function.start, Some(&labeled))
         .unwrap();
@@ -309,6 +329,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
             .len(),
         2
     );
+
     let invalid = labeled
         .edit(
             labeled.revision(),
@@ -329,6 +350,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
             .iter()
             .any(|warning| warning.contains("Saved function label was not applied"))
     );
+
     let (headed, output) = request
         .edit_function_comment(
             &binary,
@@ -338,6 +360,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
             "Function overview\nSecond line",
         )
         .unwrap();
+
     assert!(
         output
             .display
@@ -350,15 +373,18 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
         output.display.comments[0].kind,
         kirin_core::decompiler::CommentKind::Function
     );
+
     let mapped = output
         .display
         .mappings
         .iter()
         .find(|m| m.addresses.contains(&function.start))
         .unwrap();
+
     assert!(
         output.display.code[output.display.line_range(mapped.line).unwrap()].contains("if (a0)")
     );
+
     let reopened = Knowledge::load_at(program, Some(&binary), path.clone()).unwrap();
     assert_eq!(
         reopened.value(
@@ -367,9 +393,11 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
         ),
         Some("Function overview\nSecond line")
     );
+
     let (removed, output) = request
         .edit_function_comment(&binary, program, &headed, &baseline, "")
         .unwrap();
+
     assert!(!output.display.code.contains("Function overview"));
     assert!(output.display.code.contains("Transient note"));
     let restored = removed.undo(removed.revision()).unwrap();
@@ -392,6 +420,7 @@ fn local_comments_survive_engine_renames_and_reopen() {
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("source.c");
     let binary = fixture.0.join("example");
+
     std::fs::write(&source, "__attribute__((noinline)) long calculate(long a) { long sum = 0; for(long i = 0; i < a; i++) sum += i * 3; return sum; } int main(void) { return calculate(8); }").unwrap();
     assert!(
         Command::new("cc")
@@ -403,6 +432,7 @@ fn local_comments_survive_engine_renames_and_reopen() {
             .unwrap()
             .success()
     );
+
     let analysis = Kuna::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap();
@@ -433,6 +463,7 @@ fn local_comments_survive_engine_renames_and_reopen() {
             },
         )
         .unwrap();
+
     assert_eq!(
         &output.display.code[output.display.comments[0].range.clone()],
         "Loop index\nCounts iterations"
@@ -442,6 +473,7 @@ fn local_comments_survive_engine_renames_and_reopen() {
             .unwrap()
             .is_empty()
     );
+
     let (knowledge, output) = request
         .rename_local(
             &binary,
@@ -455,19 +487,23 @@ fn local_comments_survive_engine_renames_and_reopen() {
             },
         )
         .unwrap();
+
     assert!(output.display.code.contains("index"));
     assert_eq!(
         &output.display.code[output.display.comments[0].range.clone()],
         "Loop index\nCounts iterations"
     );
+
     let loaded = Knowledge::load_at(program, Some(&binary), path).unwrap();
     let output = request
         .run_with_knowledge(&binary, program, function.start, Some(&loaded))
         .unwrap();
+
     assert_eq!(
         &output.display.code[output.display.comments[0].range.clone()],
         "Loop index\nCounts iterations"
     );
+
     let (removed, output) = request
         .edit_local_comment(
             &binary,
@@ -481,6 +517,7 @@ fn local_comments_survive_engine_renames_and_reopen() {
             },
         )
         .unwrap();
+
     assert!(output.display.comments.is_empty());
     assert!(output.display.code.contains("index"));
     let restored = removed.undo(removed.revision()).unwrap();
@@ -500,11 +537,13 @@ fn call_and_global_edits_keep_caller_context_and_reapply_labels() {
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("source.S");
     let binary = fixture.0.join("example");
+
     std::fs::write(
         &source,
         include_str!("../../kirin-analysis/tests/fixtures/example.S"),
     )
     .unwrap();
+
     assert!(
         Command::new("cc")
             .args(["-nostdlib", "-no-pie", "-Wl,--build-id=none"])
@@ -515,6 +554,7 @@ fn call_and_global_edits_keep_caller_context_and_reapply_labels() {
             .unwrap()
             .success()
     );
+
     let analysis = Kuna::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap();
@@ -559,6 +599,7 @@ fn call_and_global_edits_keep_caller_context_and_reapply_labels() {
         )
     };
     let (knowledge, output) = rename(&knowledge, callee, "classify_input").unwrap();
+
     assert_eq!(output.display.function.virtual_address, caller);
     assert!(output.display.code.contains("classify_input("));
     assert!(output.baseline.code.contains("helper("));
@@ -580,18 +621,21 @@ fn call_and_global_edits_keep_caller_context_and_reapply_labels() {
             .revision(),
         knowledge.revision()
     );
+
     let (knowledge, output) = rename(&knowledge, global, "result_storage").unwrap();
     assert!(output.display.code.contains("result_storage ="));
     let loaded = Knowledge::load_at(program, Some(&binary), path).unwrap();
     let output = request
         .run_with_knowledge(&binary, program, caller, Some(&loaded))
         .unwrap();
+
     assert!(
         output
             .display
             .code
             .contains("result_storage = message_text[0]")
     );
+
     let target = request
         .run_with_knowledge(&binary, program, callee, Some(&loaded))
         .unwrap();
@@ -616,6 +660,7 @@ fn compiler_suffixes_resolve_in_original_output_and_remain_editable() {
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("source.S");
     let binary = fixture.0.join("example");
+
     std::fs::write(&source, include_str!("fixtures/identifiers/fixture.S")).unwrap();
     assert!(
         Command::new("cc")
@@ -627,6 +672,7 @@ fn compiler_suffixes_resolve_in_original_output_and_remain_editable() {
             .unwrap()
             .success()
     );
+
     let program = Kuna::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap()
@@ -659,6 +705,7 @@ fn compiler_suffixes_resolve_in_original_output_and_remain_editable() {
         &caller_baseline.code[fields[0].range.clone()],
         "read_line.part.0"
     );
+
     let (knowledge, output) = request
         .rename_symbol(
             &binary,
@@ -671,12 +718,14 @@ fn compiler_suffixes_resolve_in_original_output_and_remain_editable() {
             },
         )
         .unwrap();
+
     assert_eq!(output.display.function.virtual_address, caller);
     let fields = kirin_app::decompile::symbols::fields(&output.display, &program, &knowledge);
     assert_eq!(
         &output.display.code[fields[0].range.clone()],
         "module::読み込み.cold"
     );
+
     let reopened = request
         .run_with_knowledge(&binary, &program, callee, Some(&knowledge))
         .unwrap();
@@ -687,6 +736,7 @@ fn compiler_suffixes_resolve_in_original_output_and_remain_editable() {
             .len(),
         2
     );
+
     let field = &locals[0];
     let (knowledge, renamed_local) = request
         .rename_local(
@@ -701,6 +751,7 @@ fn compiler_suffixes_resolve_in_original_output_and_remain_editable() {
             },
         )
         .unwrap();
+
     assert_eq!(renamed_local.display.name, "module::読み込み.cold");
     assert!(
         kirin_app::decompile::fields::local_fields(&renamed_local.display)

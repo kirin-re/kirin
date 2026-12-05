@@ -25,6 +25,7 @@ pub struct Space {
     /// Block extents as `(start, end, block index)`, sorted by start.
     spans: Vec<(u64, u64, usize)>,
 }
+
 impl Overview {
     /// Builds the overview of every non-empty block in `layout`.
     pub fn new(layout: &Layout) -> Self {
@@ -40,6 +41,7 @@ impl Overview {
                     .push((block.start, end, index));
             }
         }
+
         Self {
             labels: Arc::new(crate::memory::labels(
                 layout
@@ -90,12 +92,14 @@ impl Overview {
         }
     }
 }
+
 impl Space {
     /// Returns the position of `address` within the space, from 0 to 1.
     pub fn fraction(&self, address: u64) -> f32 {
         (address.saturating_sub(self.start) as f64 / (self.end - self.start) as f64).clamp(0., 1.)
             as f32
     }
+
     /// Returns the block index at `fraction` of the space, or `None` for a gap.
     ///
     /// Hit testing uses real addresses rather than bins, so a bin painted for a block
@@ -114,6 +118,7 @@ impl Space {
         (start <= address && address < end).then_some(index)
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -130,6 +135,7 @@ mod tests {
             backing: Backing::Zero,
         }
     }
+
     #[test]
     fn isolates_overlays_preserves_gaps_and_half_open_ends() {
         let layout = Layout {
@@ -151,6 +157,7 @@ mod tests {
         assert_eq!(map.spaces["overlay"].hit(0.5), Some(2));
         assert!(space.bins.iter().any(Option::is_none));
     }
+
     #[test]
     fn a_single_byte_fills_its_address_space_without_rounding_gaps() {
         let map = Overview::new(&Layout {
@@ -159,6 +166,7 @@ mod tests {
         });
         assert!(map.spaces["ram"].bins.iter().all(|bin| *bin == Some(0)));
     }
+
     #[test]
     fn high_addresses_and_large_inventories_have_bounded_paint_data() {
         let start = u64::MAX - 100_000;

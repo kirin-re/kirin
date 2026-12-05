@@ -32,11 +32,13 @@ pub(crate) fn columns(text: &str) -> usize {
 pub struct WidthRequest {
     cancellation: kirin_analysis::Cancellation,
 }
+
 impl WidthRequest {
     /// Cancels the estimate.
     pub fn cancel(&self) {
         self.cancellation.cancel();
     }
+
     /// Estimates the width of `listing`, including comment widths if `comments` is true.
     ///
     /// Returns `None` if the request was cancelled, so no partial estimate is published.
@@ -428,6 +430,7 @@ mod tests {
                 )
             })
             .unwrap();
+
         assert_eq!(
             row_comment(&program, &heading, Some(&knowledge)),
             Some("Describe the whole function\nIncluding both branches")
@@ -447,6 +450,7 @@ mod tests {
             width_hint(&program, &listing, Some(&knowledge), true).text_columns
                 > width_hint(&program, &listing, Some(&knowledge), false).text_columns
         );
+
         let copied = crate::program_view::copy::selected_rows(
             &program,
             &listing,
@@ -468,6 +472,7 @@ mod tests {
         );
         let plain = crate::program_view::graph::Graph::layout(&program, &program.functions[0]);
         let entry = graph.node_at(0x1000).unwrap();
+
         assert!(
             entry
                 .function_comment
@@ -492,6 +497,7 @@ mod tests {
                 .filter(|node| node.start != 0x1000)
                 .all(|node| node.function_comment.is_none())
         );
+
         std::fs::remove_file(path).unwrap();
     }
 

@@ -10,6 +10,9 @@ use crate::data::{DataLayout, Scalar};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fmt::Write as _};
 
+//
+// MARK: Type model
+//
 /// Stable identity of a type in one project; names can change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct TypeId(pub u32);
@@ -247,6 +250,7 @@ impl TypeKind {
             Self::Opaque { .. } => "opaque",
         }
     }
+
     /// Returns the fields of a structure or union, or an empty slice for other kinds.
     pub fn fields(&self) -> &[Field] {
         match self {
@@ -261,6 +265,9 @@ impl TypeKind {
 /// User types are numbered from 1 and stay below it.
 pub const DERIVED_BASE: u32 = 0x8000_0000;
 
+//
+// MARK: Debug info
+//
 /// Stack local named by debug info.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DebugLocal {
@@ -301,11 +308,13 @@ pub struct DebugInfo {
     /// reference only. `None` means C, where these types are the ones the decompiler uses.
     pub engine_language: Option<String>,
 }
+
 impl DebugInfo {
     /// Returns `true` if the debug info holds no types, signatures or globals.
     pub fn is_empty(&self) -> bool {
         self.types.is_empty() && self.functions.is_empty() && self.globals.is_empty()
     }
+
     /// Returns `true` if Kirin supplies this debug info to the decompiler rather
     /// than letting the engine read it directly.
     pub fn from_kirin(&self) -> bool {
@@ -313,6 +322,9 @@ impl DebugInfo {
     }
 }
 
+//
+// MARK: Type table
+//
 /// User-defined and derived types indexed by [`TypeId`].
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TypeTable {
@@ -324,22 +336,27 @@ impl TypeTable {
     pub fn new(types: BTreeMap<TypeId, TypeDef>) -> Self {
         Self { types }
     }
+
     /// Returns `true` if the table holds no types.
     pub fn is_empty(&self) -> bool {
         self.types.is_empty()
     }
+
     /// Returns the number of types in the table.
     pub fn len(&self) -> usize {
         self.types.len()
     }
+
     /// Returns the definition of `id`.
     pub fn get(&self, id: TypeId) -> Option<&TypeDef> {
         self.types.get(&id)
     }
+
     /// Iterates over the definitions in identity order.
     pub fn iter(&self) -> impl Iterator<Item = (TypeId, &TypeDef)> {
         self.types.iter().map(|(id, def)| (*id, def))
     }
+
     /// Returns the identity of the first type, in identity order, named `name`.
     pub fn by_name(&self, name: &str) -> Option<TypeId> {
         self.types
@@ -347,6 +364,7 @@ impl TypeTable {
             .find(|(_, def)| def.name == name)
             .map(|(id, _)| *id)
     }
+
     /// Returns the next identity for a user type.
     ///
     /// Derived identities, [`DERIVED_BASE`] and above, are never handed out.
@@ -358,10 +376,12 @@ impl TypeTable {
                 .map_or(1, |(id, _)| id.0 + 1),
         )
     }
+
     /// Inserts `def` as the definition of `id`, replacing any previous definition.
     pub fn insert(&mut self, id: TypeId, def: TypeDef) {
         self.types.insert(id, def);
     }
+
     /// Removes `id` and returns its definition.
     pub fn remove(&mut self, id: TypeId) -> Option<TypeDef> {
         self.types.remove(&id)
@@ -382,6 +402,9 @@ impl TypeTable {
         }
     }
 
+    //
+    // MARK: Layout
+    //
     /// Returns the size of `ty` in bytes.
     ///
     /// # Errors
@@ -391,6 +414,7 @@ impl TypeTable {
     pub fn size_of(&self, ty: &TypeExpr, layout: DataLayout) -> Result<u64, String> {
         self.size_in(ty, layout, 0)
     }
+
     fn size_in(&self, ty: &TypeExpr, layout: DataLayout, depth: usize) -> Result<u64, String> {
         if depth > DEPTH {
             return Err("Type contains itself".into());
@@ -428,10 +452,12 @@ impl TypeTable {
     pub fn align_of(&self, ty: &TypeExpr, layout: DataLayout) -> u64 {
         self.align_in(ty, layout, 0)
     }
+
     fn align_in(&self, ty: &TypeExpr, layout: DataLayout, depth: usize) -> u64 {
         if depth > DEPTH {
             return 1;
         }
+
         match ty {
             TypeExpr::Void | TypeExpr::Bool | TypeExpr::Char | TypeExpr::Function(_) => 1,
             TypeExpr::Scalar(scalar) => scalar.size(layout).max(1),
@@ -465,6 +491,7 @@ impl TypeTable {
         if depth > DEPTH {
             return true;
         }
+
         match ty {
             TypeExpr::Named(id) if *id == target => true,
             TypeExpr::Named(id) => match self.get(*id).map(|def| &def.kind) {
@@ -494,6 +521,7 @@ impl TypeTable {
             _ => {}
         }
     }
+
     /// Returns the sorted, unique types that `def` names directly, pointers included.
     pub fn references(def: &TypeDef) -> Vec<TypeId> {
         let mut out = Vec::new();
@@ -512,8 +540,10 @@ impl TypeTable {
         }
         out.sort();
         out.dedup();
+
         out
     }
+
     /// Returns the other types in this table whose definitions name `id`.
     pub fn users(&self, id: TypeId) -> Vec<TypeId> {
         self.iter()
@@ -522,6 +552,9 @@ impl TypeTable {
             .collect()
     }
 
+    //
+    // MARK: Validation
+    //
     /// Returns the problems with `def` as the definition of `id` in this table.
     ///
     /// An empty list means the definition can be saved and applied.
@@ -529,6 +562,7 @@ impl TypeTable {
         let mut problems = Vec::new();
         let mut problem =
             |field: Option<usize>, message: String| problems.push(Problem { field, message });
+
         if !identifier(&def.name) {
             problem(
                 None,
@@ -697,6 +731,7 @@ impl TypeTable {
             }
             TypeKind::Opaque { .. } => {}
         }
+
         problems
     }
 
@@ -757,8 +792,10 @@ impl TypeTable {
                 }
             }
         }
+
         out
     }
+
     /// Lays out `fields` as C does and returns the record size.
     ///
     /// Bit fields fill a unit from its low bit, or from its high bit on a big-endian
@@ -829,9 +866,13 @@ impl TypeTable {
             field.offset = offset;
             end = offset + size;
         }
+
         end.max(1).div_ceil(align) * align
     }
 
+    //
+    // MARK: C rendering
+    //
     /// Returns a C declaration of `name` with type `ty`.
     ///
     /// `name` may be empty for an abstract declarator. Examples are `char *name`,
@@ -839,6 +880,7 @@ impl TypeTable {
     pub fn declare(&self, ty: &TypeExpr, name: &str, spelling: Spelling) -> String {
         self.declarator(ty, name.to_owned(), spelling, 0)
     }
+
     fn declarator(&self, ty: &TypeExpr, inner: String, spelling: Spelling, depth: usize) -> String {
         if depth > DEPTH {
             return format!("void {inner}").trim_end().to_owned();
@@ -928,11 +970,13 @@ impl TypeTable {
             return String::new();
         };
         let mut out = String::new();
+
         if !def.comment.is_empty() {
             for line in def.comment.lines() {
                 let _ = writeln!(out, "// {line}");
             }
         }
+
         match &def.kind {
             TypeKind::Struct { size, fields } | TypeKind::Union { size, fields } => {
                 let union = matches!(def.kind, TypeKind::Union { .. });
@@ -1049,9 +1093,13 @@ impl TypeTable {
                 );
             }
         }
+
         out
     }
 
+    //
+    // MARK: Engine types
+    //
     /// Returns `roots` and every type they need, pointers included, sorted by identity.
     pub fn closure(&self, roots: &[TypeId]) -> Vec<TypeId> {
         let mut seen = std::collections::BTreeSet::new();
@@ -1110,6 +1158,7 @@ impl TypeTable {
                 )
             })
             .collect();
+
         // Records left to the engine: approximated ones it holds exactly,
         // unless a record that is installed holds one by value, which the
         // engine could not then complete.
@@ -1118,6 +1167,7 @@ impl TypeTable {
             .copied()
             .filter(|id| engine_has(*id) && !self.engine_record(*id, layout).1.is_empty())
             .collect();
+
         loop {
             let mut needed = Vec::new();
 
@@ -1156,6 +1206,7 @@ impl TypeTable {
                 _ => {}
             }
         }
+
         for id in &ids {
             if let Some(TypeDef {
                 name,
@@ -1227,10 +1278,12 @@ impl TypeTable {
                     );
                 }
             }
+
             if skipped.contains(&id) {
                 return;
             }
             let (record, notes) = table.engine_record(id, layout);
+
             if !notes.is_empty() {
                 approximated.push((id, notes.join("; ")));
             }
@@ -1250,6 +1303,7 @@ impl TypeTable {
                 _ => {}
             }
         }
+
         for id in &ids {
             visit(
                 self,
@@ -1262,6 +1316,7 @@ impl TypeTable {
                 0,
             );
         }
+
         (out, approximated)
     }
 
@@ -1271,6 +1326,7 @@ impl TypeTable {
     // array members, and bit-fields in unions or outside their unit.
     fn engine_record(&self, id: TypeId, layout: DataLayout) -> (EngineRecord, Vec<String>) {
         let def = self.get(id).expect("caller checked");
+
         let (union, size, fields) = match &def.kind {
             TypeKind::Struct { size, fields } => (false, *size, fields),
             TypeKind::Union { size, fields } => (true, *size, fields),
@@ -1344,9 +1400,13 @@ impl TypeTable {
                 field.offset + field_size
             };
         }
+
         (record, notes)
     }
 
+    //
+    // MARK: Field lines
+    //
     /// Returns the listing lines of one item of type `id`, flattened in byte order.
     ///
     /// Stops at [`MAX_LINES`] lines.
@@ -1363,6 +1423,7 @@ impl TypeTable {
         );
         lines
     }
+
     #[allow(clippy::too_many_arguments)]
     fn flatten(
         &self,
@@ -1377,6 +1438,7 @@ impl TypeTable {
         if lines.len() >= MAX_LINES || guard > DEPTH {
             return;
         }
+
         match self.resolve(ty) {
             TypeExpr::Named(id) => {
                 let Some(def) = self.get(*id) else { return };
@@ -1439,6 +1501,7 @@ impl TypeTable {
             _ => self.field_line(ty, offset, depth, path, "", layout, lines, guard + 1),
         }
     }
+
     #[allow(clippy::too_many_arguments)]
     fn field_line(
         &self,
@@ -1526,6 +1589,7 @@ impl TypeTable {
             TypeExpr::Void | TypeExpr::Function(_) => lines.push(line(Value::Bytes)),
         }
     }
+
     /// Returns the structure or union declaring the field that a listing `path` names.
     ///
     /// `path` is relative to an item of type `ty`, such as `header.flags`, `[2].next` or
@@ -1559,6 +1623,7 @@ impl TypeTable {
                 ty = self.element(ty);
             }
         }
+
         owner
     }
 
@@ -1569,6 +1634,7 @@ impl TypeTable {
             _ => ty,
         }
     }
+
     /// Follows aliases to the type they name.
     pub fn resolve<'a>(&'a self, mut ty: &'a TypeExpr) -> &'a TypeExpr {
         for _ in 0..DEPTH {
@@ -1582,6 +1648,7 @@ impl TypeTable {
         }
         ty
     }
+
     fn integer(&self, ty: &TypeExpr) -> Scalar {
         match self.resolve(ty) {
             TypeExpr::Scalar(scalar) => *scalar,
@@ -1594,6 +1661,9 @@ impl TypeTable {
         }
     }
 
+    //
+    // MARK: Values
+    //
     /// Returns the value text of `line`, read from the bytes of its item.
     ///
     /// `bytes[0]` is the first byte of the item. Returns `?` when `bytes` is too short.
@@ -1662,6 +1732,7 @@ impl TypeTable {
             }
         }
     }
+
     /// Returns the names enum `id` gives a constant of `size` bytes holding `value`.
     ///
     /// The names are spelled as an equate:
@@ -1677,6 +1748,7 @@ impl TypeTable {
         let Some(TypeKind::Enum { members, flags, .. }) = self.get(id).map(|d| &d.kind) else {
             return None;
         };
+
         let mask = if size >= 8 {
             u64::MAX
         } else {
@@ -1701,8 +1773,10 @@ impl TypeTable {
             }
             (rest == 0 && !names.is_empty()).then(|| names.join("|"))
         };
+
         names(value & mask).or_else(|| names(!value & mask).map(|names| format!("~{names}")))
     }
+
     /// Returns the listing text of `value` in enum `id`.
     ///
     /// Gives a member name, or members joined by ` | ` when `flags` is set. Bits that no
@@ -1715,9 +1789,11 @@ impl TypeTable {
         let Some(TypeKind::Enum { members, .. }) = self.get(id).map(|d| &d.kind) else {
             return None;
         };
+
         if let Some(member) = members.iter().find(|m| m.value == value) {
             return Some(member.name.clone());
         }
+
         if !flags || value == 0 {
             return None;
         }
@@ -1731,12 +1807,15 @@ impl TypeTable {
                 rest &= !bits;
             }
         }
+
         if names.is_empty() {
             return None;
         }
+
         if rest != 0 {
             names.push(format!("0x{rest:x}"));
         }
+
         Some(names.join(" | "))
     }
 }
@@ -1778,6 +1857,7 @@ pub enum Value {
     /// Bytes no field covers.
     Gap,
 }
+
 impl FieldLine {
     fn gap(offset: u64, size: u64, depth: u8) -> Self {
         Self {
@@ -1790,6 +1870,7 @@ impl FieldLine {
             comment: String::new(),
         }
     }
+
     /// Returns `true` if the value of this line is a pointer that can be followed.
     pub fn is_pointer(&self) -> bool {
         self.value == Value::Scalar(Scalar::Pointer)
@@ -1815,6 +1896,7 @@ pub fn scalar_name(scalar: Scalar, spelling: Spelling) -> String {
             other => other.to_string(),
         };
     }
+
     match scalar {
         Scalar::Unsigned(1) => "unsigned char",
         Scalar::Unsigned(2) => "unsigned short",
@@ -1869,10 +1951,12 @@ mod tests {
         assert_eq!(table.field_owner(&item, "missing"), None);
         assert_eq!(table.field_owner(&item, "[2]"), None);
     }
+
     const LP64: DataLayout = DataLayout {
         pointer_bytes: 8,
         big_endian: false,
     };
+
     fn field(offset: u64, name: &str, ty: TypeExpr) -> Field {
         Field {
             offset,
@@ -1882,6 +1966,7 @@ mod tests {
             bits: None,
         }
     }
+
     fn def(name: &str, kind: TypeKind) -> TypeDef {
         TypeDef {
             name: name.into(),
@@ -1960,6 +2045,7 @@ mod tests {
                 },
             ),
         );
+
         table
     }
 
@@ -1976,6 +2062,7 @@ mod tests {
 
         // Holding itself by value, overlapping, past the end, bad names.
         let mut bad = table.get(TypeId(1)).unwrap().clone();
+
         if let TypeKind::Struct { fields, .. } = &mut bad.kind {
             fields.push(field(0x20, "self_", TypeExpr::Named(TypeId(1))));
             fields.push(field(4, "inside", TypeExpr::Scalar(Scalar::Unsigned(8))));

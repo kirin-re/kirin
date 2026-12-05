@@ -63,6 +63,7 @@ pub fn regions(result: &DecompilerOutput) -> Vec<Region> {
     if result.language != "c" {
         return Vec::new();
     }
+
     let Ok(tree) = super::syntax::parse(result, []) else {
         return Vec::new();
     };
@@ -73,6 +74,7 @@ pub fn regions(result: &DecompilerOutput) -> Vec<Region> {
     let field_at = |range: &Range<usize>| fields.iter().find(|f| f.range == *range).cloned();
     let one_line = |range: &Range<usize>| !result.code[range.clone()].contains('\n');
     let mut regions = Vec::new();
+
     if let (Some(declarator), Ok(name)) = (
         function.child_by_field_name("declarator"),
         super::labels::declaration_name(result),
@@ -99,6 +101,7 @@ pub fn regions(result: &DecompilerOutput) -> Vec<Region> {
             });
         }
     }
+
     let Some(body) = function.child_by_field_name("body") else {
         return regions;
     };
@@ -137,7 +140,9 @@ pub fn regions(result: &DecompilerOutput) -> Vec<Region> {
             });
         }
     }
+
     regions.sort_by_key(|region| region.range.start);
+
     regions
 }
 

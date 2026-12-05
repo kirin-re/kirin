@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 pub(super) struct Addresses {
     spans: Vec<(u64, u64, usize)>,
 }
+
 impl Addresses {
     /// Builds the index from block extents, in layout order.
     pub fn new(extents: impl Iterator<Item = (u64, u64)>) -> Self {
@@ -16,6 +17,7 @@ impl Addresses {
                 events.push((end, false, index));
             }
         }
+
         events.sort_unstable();
         let mut active = BTreeSet::new();
         let mut spans: Vec<(u64, u64, usize)> = Vec::new();
@@ -47,8 +49,10 @@ impl Addresses {
             }
             previous = address;
         }
+
         Self { spans }
     }
+
     /// Returns the block containing `address`.
     ///
     /// As in the original scan, the first block in layout order owns overlaps.
@@ -87,8 +91,10 @@ mod tests {
                 "{address:x}"
             );
         }
+
         assert!(Addresses::default().at(0).is_none());
     }
+
     #[test]
     fn nested_extents_resolve_to_one_span_instead_of_a_per_frame_scan() {
         let index = Addresses::new((0..100_000).map(|start| (start, 200_000 - start)));

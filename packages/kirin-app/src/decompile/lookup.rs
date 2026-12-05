@@ -218,6 +218,7 @@ impl Names {
         let mut by_name: BTreeMap<String, BTreeSet<u64>> = BTreeMap::new();
         let mut user = Vec::new();
         let mut renamed = BTreeSet::new();
+
         if let Some(knowledge) = knowledge {
             for (location, property, name) in knowledge.annotations(program) {
                 if property == Property::Name && !name.is_empty() {
@@ -240,6 +241,7 @@ impl Names {
                     .insert(function.start);
             }
         }
+
         for data in &program.data {
             if !data.label.is_empty() && !renamed.contains(&data.address) {
                 by_name
@@ -261,6 +263,7 @@ impl Names {
                     .insert(export.address);
             }
         }
+
         for reached in crate::linkage::resolve(program).imports {
             let import = &program.linkage.imports[reached.import];
 
@@ -275,11 +278,13 @@ impl Names {
                 }
             }
         }
+
         Self { by_name, user }
     }
 
     fn lookup(&self, language: &str, current: &str, printed: &str) -> Outcome {
         let mut found: BTreeSet<u64> = self.by_name.get(printed).cloned().unwrap_or_default();
+
         if found.is_empty() && language != "c" {
             for (name, addresses) in &self.by_name {
                 if kirin_analysis::identifier::reference_matches(language, name, current, printed) {
@@ -287,11 +292,13 @@ impl Names {
                 }
             }
         }
+
         if found.is_empty()
             && let Some(address) = generated(printed)
         {
             found.insert(address);
         }
+
         let mut found = found.into_iter();
 
         match (found.next(), found.len()) {
@@ -381,6 +388,7 @@ mod tests {
         if let Some((name, start)) = other {
             assert_eq!(find(&name), Some(Outcome::Address(start)));
         }
+
         assert_eq!(
             find(&format!("0x{inside:x}")),
             Some(Outcome::Address(inside))
@@ -429,6 +437,7 @@ mod tests {
             demangled: None,
             address: None,
         };
+
         program.linkage = Linkage {
             imports: vec![
                 import(
@@ -451,6 +460,7 @@ mod tests {
             }],
             notes: vec![],
         };
+
         let called = program.linkage.imports[0].name.clone();
         let code = format!(
             "void {own}(void)\n{{\n  long v1;\n\n  {called}();\n  v1 = environ + visible;\n  return;\n}}\n"
@@ -467,6 +477,7 @@ mod tests {
         assert_eq!(find("environ"), Some(Outcome::Address(region.start + 16)));
         assert_eq!(find("visible"), Some(Outcome::Address(region.start + 24)));
     }
+
     #[test]
     fn literals_parse_with_suffixes() {
         assert_eq!(integer("0x10U"), Some(16));

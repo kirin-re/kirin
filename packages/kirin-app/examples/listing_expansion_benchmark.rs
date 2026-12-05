@@ -20,6 +20,7 @@ fn main() {
         writable: false,
         executable: false,
     }];
+
     for index in 0..count {
         program.data.push(DefinedData {
             address: 0x1000 + index * 32,
@@ -32,25 +33,31 @@ fn main() {
             },
         });
     }
+
     let original = program.listing().unwrap();
     let arrays: BTreeSet<_> = program.data.iter().map(|d| d.address).collect();
     let mut individual = original.clone();
     let start = Instant::now();
+
     for address in &arrays {
         assert!(individual.set_array_expanded(*address, false));
     }
+
     let individual_time = start.elapsed();
     let mut batch = original.clone();
     let start = Instant::now();
+
     assert!(batch.restore_expansion(&BTreeSet::new(), &arrays));
     let batch_time = start.elapsed();
     assert_eq!(individual.len(), batch.len());
+
     for address in &arrays {
         assert_eq!(
             individual.row_for_address(*address),
             batch.row_for_address(*address)
         );
     }
+
     println!(
         "{count} synthetic arrays; expansion only (excludes construction, clone and minimap): individual {individual_time:?}, batched {batch_time:?}"
     );

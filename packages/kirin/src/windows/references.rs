@@ -45,6 +45,7 @@ pub fn open(
     cx: &mut App,
 ) {
     let key = (context.source, targets_only);
+
     if let Some((handle, entity)) = cx.global::<Windows>().0.get(&key).cloned()
         && entity
             .update(cx, |this, cx| {
@@ -120,6 +121,7 @@ impl Rows {
             let Some((column, direction)) = sort else {
                 return a.cmp(&b);
             };
+
             if direction == ColumnSort::Default {
                 return a.cmp(&b);
             }
@@ -391,6 +393,7 @@ impl ReferenceTable {
                     rows.selected = rows.visible.get(*index).copied();
                     std::mem::take(&mut rows.restoring_selection)
                 });
+
                 if !restoring && this.navigate_on_select {
                     this.activate(*index, cx);
                 }
@@ -664,6 +667,7 @@ impl Render for References {
             .tooltip("Show references for the program view's selection")
             .on_click(cx.listener(|this, checked: &bool, _, cx| {
                 this.follow = *checked;
+
                 if this.follow {
                     let context = this.context.clone();
                     let address = context.address();

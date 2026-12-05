@@ -435,6 +435,7 @@ mod tests {
         let main = program.functions[0].start;
         let inner = program.instructions[1].address;
         let data = program.data[0].address;
+
         program.labels.insert(inner, "loop".into());
         program.labels.insert(0x2030, "table".into());
 
@@ -466,6 +467,7 @@ mod tests {
         let at = |name: &str| rows.iter().position(|row| row.label == name).unwrap();
         assert!(at(&program.functions[0].name) < at("loop"));
     }
+
     #[test]
     fn selection_matches_overlapping_categories_and_groups_collapse_independently() {
         let program = kirin_core::program::sample();
@@ -487,6 +489,7 @@ mod tests {
                 .iter()
                 .any(|row| row.contains(0x1001))
         );
+
         let high = Row {
             symbol: None,
             aside: None,
@@ -500,11 +503,13 @@ mod tests {
         assert!(high.contains(u64::MAX));
         assert!(!high.contains(0));
     }
+
     #[test]
     fn imports_and_exports_read_demangled_and_filter_by_either_name() {
         use kirin_core::linkage::{Export, Import, Linkage, SymbolKind};
         let mut program = kirin_core::program::sample();
         let exported = program.functions[1].start;
+
         program.linkage = Linkage {
             imports: vec![Import {
                 name: "__ZNSt3__14coutE".into(),
@@ -523,6 +528,7 @@ mod tests {
             }],
             notes: vec![],
         };
+
         let labels = |query| -> Vec<(Category, String)> {
             rows(&program, query)
                 .into_iter()
@@ -549,6 +555,7 @@ mod tests {
         let mut program = kirin_core::program::sample();
         let stub = program.functions[0].clone();
         let exported = program.functions[1].start;
+
         program.linkage = Linkage {
             imports: vec![Import {
                 name: stub.name.clone(),
@@ -567,6 +574,7 @@ mod tests {
             }],
             notes: vec![],
         };
+
         let all = rows(&program, "");
         let import = all
             .iter()
@@ -579,10 +587,12 @@ mod tests {
             .iter()
             .find(|row| row.category == Category::Exports && row.address.is_some())
             .unwrap();
+
         assert_eq!(
             (export.label.as_str(), export.address),
             ("entry_point", Some(exported))
         );
+
         let symbol_at = |address| {
             all.iter()
                 .find(|row| row.category == Category::Code && row.address == Some(address))
@@ -600,6 +610,7 @@ mod tests {
                 .any(|row| row.category == Category::Imports)
         );
     }
+
     #[test]
     fn filters_content_and_addresses_and_removes_empty_categories() {
         let program = kirin_core::program::sample();

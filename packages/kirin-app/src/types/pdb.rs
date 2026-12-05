@@ -101,20 +101,25 @@ pub fn choose(object: &[u8], path: &Path) -> Result<(), String> {
     if !is_pdb(&bytes) {
         return Err(format!("{name} is not a PDB file."));
     }
+
     let (guid, age) =
         fingerprint(&bytes).ok_or_else(|| format!("{name} could not be read as a PDB."))?;
+
     if guid != record.guid {
         return Err(format!(
             "{name} belongs to a different build: this program was not linked with it."
         ));
     }
+
     if age != record.age {
         return Err(format!(
             "{name} is from another link of this program (age {age}, the program expects {}).",
             record.age
         ));
     }
+
     register(path);
+
     Ok(())
 }
 
@@ -139,12 +144,14 @@ pub fn locate(object: &[u8], source: &Path) -> Option<(PathBuf, Vec<u8>)> {
         .filter(|name| !name.is_empty())
         .map(str::to_owned);
     let mut candidates = vec![PathBuf::from(&record.path)];
+
     if let Some(directory) = source.parent() {
         candidates.extend(named.as_ref().map(|name| directory.join(name)));
         if let Some(stem) = source.file_stem() {
             candidates.push(directory.join(stem).with_extension("pdb"));
         }
     }
+
     if let Some(path) = REGISTERED
         .lock()
         .unwrap()
@@ -153,6 +160,7 @@ pub fn locate(object: &[u8], source: &Path) -> Option<(PathBuf, Vec<u8>)> {
     {
         candidates.push(path.clone());
     }
+
     candidates.into_iter().find_map(|path| {
         let bytes = std::fs::read(&path).ok()?;
         (fingerprint(&bytes)? == (record.guid, record.age)).then_some((path, bytes))
@@ -172,6 +180,7 @@ pub fn declarations(object: &[u8], pdb: &[u8]) -> Result<Declarations, String> {
     if file.kind() == ObjectKind::Relocatable {
         return Err("A PDB describes a linked program, not an object file".into());
     }
+
     let base = file.relative_address_base();
     let pointer = if file.is_64() { 8 } else { 4 };
     let x86 = matches!(file.architecture(), object::Architecture::I386);
@@ -203,6 +212,7 @@ pub fn declarations(object: &[u8], pdb: &[u8]) -> Result<Declarations, String> {
             _ => {}
         }
     }
+
     let information = pdb.debug_information().map_err(error)?;
     let mut modules = information.modules().map_err(error)?;
 
@@ -301,13 +311,18 @@ pub fn declarations(object: &[u8], pdb: &[u8]) -> Result<Declarations, String> {
             }
         }
     }
+
     let mut declarations = super::dwarf::write(&graph.dies, pointer as usize);
 
     // Local offsets are already relative to the stack pointer at entry.
     declarations.cfa = Some(0);
+
     Ok(declarations)
 }
 
+//
+// MARK: Symbols
+//
 const S_FRAMEPROC: u16 = 0x1012;
 const S_DEFRANGE_FRAMEPOINTER_REL: u16 = 0x1142;
 const S_DEFRANGE_FRAMEPOINTER_REL_FULL_SCOPE: u16 = 0x1144;
@@ -321,9 +336,11 @@ const CV_AMD64_RSP: u16 = 335;
 fn read_u16(bytes: &[u8], at: usize) -> Option<u16> {
     Some(u16::from_le_bytes(bytes.get(at..at + 2)?.try_into().ok()?))
 }
+
 fn read_u32(bytes: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
 }
+
 fn read_i32(bytes: &[u8], at: usize) -> Option<i32> {
     read_u32(bytes, at).map(|v| v as i32)
 }
@@ -343,6 +360,7 @@ struct Frame {
     locals: u32,
     parameters: u32,
 }
+
 impl Frame {
     fn read(bytes: &[u8]) -> Option<Self> {
         Some(Self {
@@ -378,6 +396,9 @@ struct Procedure {
     locals: Vec<Local>,
 }
 
+//
+// MARK: Types
+//
 // Entry graph under construction for the DWARF writer.
 //
 // Entries for type records are keyed by type index, which stays below `SYNTHETIC`.
@@ -452,6 +473,7 @@ impl<'t> Graph<'t> {
                 self.ty(index, 0);
             }
         }
+
         Ok(())
     }
 
@@ -490,19 +512,23 @@ impl<'t> Graph<'t> {
         if index.0 == 0 || depth > DEPTH {
             return None;
         }
+
         if index.0 < 0x1000 {
             return self.primitive(index);
         }
+
         let index = self.resolve(index);
         let key = index.0 as usize;
         if self.dies.contains_key(&key) {
             return Some(key);
         }
+
         let data = self.records.get(&index)?.clone();
 
         // Inserted before its parts are translated, so a record that reaches itself
         // through its own members resolves to this entry.
         self.dies.insert(key, Die::default());
+
         let die = match data {
             TypeData::Class(class) => {
                 let mut die = Die {
@@ -612,6 +638,7 @@ impl<'t> Graph<'t> {
             },
         };
         self.dies.insert(key, die);
+
         Some(key)
     }
 
@@ -648,6 +675,7 @@ impl<'t> Graph<'t> {
     // Methods get `this` first, and a trailing no-type argument becomes `...`.
     fn arguments(&mut self, list: TypeIndex, this: Option<TypeIndex>, depth: usize) -> Vec<usize> {
         let mut children = Vec::new();
+
         if let Some(this) = this {
             let ty = self.ty(this, depth + 1);
             children.push(self.synthetic(Die {
@@ -657,6 +685,7 @@ impl<'t> Graph<'t> {
                 ..Die::default()
             }));
         }
+
         let Some(TypeData::ArgumentList(arguments)) = self.records.get(&list).cloned() else {
             return children;
         };
@@ -681,6 +710,7 @@ impl<'t> Graph<'t> {
                 ..Die::default()
             }));
         }
+
         children
     }
 
@@ -753,6 +783,7 @@ impl<'t> Graph<'t> {
                 children.push(self.synthetic(die));
             }
         }
+
         children
     }
 
@@ -762,7 +793,9 @@ impl<'t> Graph<'t> {
         if self.dies.contains_key(&key) {
             return Some(key);
         }
+
         let mode = (index.0 >> 8) & 0xf;
+
         if mode != 0 {
             let target = self.primitive(TypeIndex(index.0 & 0xff));
             let size = match mode {
@@ -782,14 +815,17 @@ impl<'t> Graph<'t> {
             );
             return Some(key);
         }
+
         let kind = match self.finder.as_ref()?.find(index).ok()?.parse().ok()? {
             TypeData::Primitive(p) => p.kind,
             _ => return None,
         };
+
         use gimli::{
             DW_ATE_UTF, DW_ATE_boolean, DW_ATE_float, DW_ATE_signed, DW_ATE_signed_char,
             DW_ATE_unsigned, DW_ATE_unsigned_char,
         };
+
         let (name, encoding, size) = match kind {
             PrimitiveKind::NoType => return None,
             PrimitiveKind::Void => {
@@ -833,6 +869,7 @@ impl<'t> Graph<'t> {
             PrimitiveKind::Complex128 => ("complex128", DW_ATE_float, 32),
             _ => return None,
         };
+
         self.dies.insert(
             key,
             Die {
@@ -843,6 +880,7 @@ impl<'t> Graph<'t> {
                 ..Die::default()
             },
         );
+
         Some(key)
     }
 
@@ -879,6 +917,7 @@ impl<'t> Graph<'t> {
         if signature.tag != Tag::Function {
             return;
         }
+
         let ret = signature.ty;
         let parameters: Vec<usize> = signature.children.clone();
         let named: Vec<&Local> = procedure.locals.iter().filter(|l| l.param).collect();
@@ -906,6 +945,7 @@ impl<'t> Graph<'t> {
             }
             children.push(self.synthetic(die));
         }
+
         for local in procedure.locals.iter().filter(|l| !l.param) {
             let ty = self.ty(local.ty, 0);
             let frame_offset = self.entry_offset(&procedure, local.home, false);
@@ -917,6 +957,7 @@ impl<'t> Graph<'t> {
                 ..Die::default()
             }));
         }
+
         self.synthetic(Die {
             tag: Tag::Subprogram,
             name: Some(procedure.name),

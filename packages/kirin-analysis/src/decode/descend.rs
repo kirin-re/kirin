@@ -65,6 +65,7 @@ fn weak_starts(program: &Program, linear: &[(Instruction, flow::Flow)]) -> BTree
         .chain(program.seeds.keys().copied())
         .map(|start| start & if arm { !1 } else { !0 })
         .collect();
+
     for instruction in program
         .instructions
         .iter()
@@ -81,11 +82,13 @@ fn weak_starts(program: &Program, linear: &[(Instruction, flow::Flow)]) -> BTree
             }
         }
     }
+
     for (_, flow) in linear {
         if let flow::Flow::Call(target) = flow {
             strong.insert(*target);
         }
     }
+
     for item in &program.data {
         if item.kind == DataType::Scalar(Scalar::Pointer)
             && let Some(value) = Scalar::Pointer.read(&item.bytes, program.layout)
@@ -145,6 +148,7 @@ pub(super) fn descend(
         })
         .collect();
     functions.sort_unstable();
+
     if functions.is_empty() {
         functions.push((range.start, range.end, pass_isa.clone()));
     }
@@ -162,6 +166,7 @@ pub(super) fn descend(
         .chain(&program.inner_entries)
         .copied()
         .collect();
+
     if program.raw_image.is_some() {
         // Free seeds' code belongs to no function: none reaches past one.
         let starts: Vec<u64> = program
@@ -171,6 +176,7 @@ pub(super) fn descend(
             .filter(|s| !weak.contains(s))
             .chain(free_seeds(program))
             .collect();
+
         for (start, bound, _) in &mut functions {
             let next = starts
                 .iter()
@@ -211,6 +217,7 @@ pub(super) fn descend(
         .iter()
         .map(|s| (s.address, s.address.saturating_add(s.length)))
         .collect();
+
     // Where decoding can go on after a function's reachable code: past
     // padding and data its code reads, at a decoded instruction no function
     // reached.
@@ -251,6 +258,7 @@ pub(super) fn descend(
         .filter(|f| f.noreturn)
         .map(|f| f.start)
         .collect();
+
     // Function starts, and the targets of direct calls seen so far: flow
     // reaching one of these from another function enters a different
     // function, as after a call that does not return.
@@ -290,6 +298,7 @@ pub(super) fn descend(
             }
             let decoded = candidates.entry(isa.clone()).or_default();
             let mut pending = vec![start];
+
             if !speculative && bound > start {
                 pending.extend(roots.range(start + 1..bound));
             }
@@ -337,6 +346,7 @@ pub(super) fn descend(
                 {
                     continue;
                 }
+
                 if !decoded.contains_key(&address) && !undecodable.contains(&(isa.clone(), address))
                 {
                     // The crawl reads little beyond what is already decoded: a
@@ -390,6 +400,7 @@ pub(super) fn descend(
                         }
                     }
                 }
+
                 let Some((instruction, flow)) = decoded.get(&address) else {
                     missing = true;
                     break;
@@ -414,9 +425,11 @@ pub(super) fn descend(
                     }
                     _ => {}
                 }
+
                 if falls && next >= bound {
                     escaped = true;
                 }
+
                 if let flow::Flow::Jump(target)
                 | flow::Flow::Conditional(target)
                 | flow::Flow::Call(target) = flow
@@ -424,6 +437,7 @@ pub(super) fn descend(
                 {
                     escaped = true;
                 }
+
                 match flow {
                     flow::Flow::Stop => {}
                     flow::Flow::Jump(target) => {
@@ -462,6 +476,7 @@ pub(super) fn descend(
                     }
                 }
             }
+
             if start >= limit {
                 break;
             }
@@ -522,9 +537,11 @@ pub(super) fn descend(
                 // other paths; an object's extent comes from its symbols.
                 !missing && !overlapping && (!indirect || raw)
             };
+
             if accepted && !missing && !returns && noreturn.insert(start) {
                 learned = true;
             }
+
             if accepted {
                 extents.push((start, end));
                 if speculative {
@@ -687,6 +704,7 @@ pub(super) fn descend(
                 },
                 |(last, _)| last.address + last.bytes.len() as u64 == address,
             );
+
             if filler(instruction) && follows {
                 run.push(entry);
                 let end = address + instruction.bytes.len() as u64;

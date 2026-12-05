@@ -39,6 +39,7 @@ impl InstructionBytes {
             Self(Repr::Heap(bytes.into()))
         }
     }
+
     /// Returns the instruction bytes as a slice.
     pub fn as_slice(&self) -> &[u8] {
         match &self.0 {
@@ -46,6 +47,7 @@ impl InstructionBytes {
             Repr::Heap(bytes) => bytes,
         }
     }
+
     /// Keeps the bytes before `at` and returns the rest, like `Vec::split_off`.
     ///
     /// # Panics
@@ -151,6 +153,7 @@ impl References {
     pub fn as_slice(&self) -> &[MemoryReference] {
         self.0.as_deref().unwrap_or(&[])
     }
+
     /// Appends `reference` by rebuilding the shared list.
     pub fn push(&mut self, reference: MemoryReference) {
         let mut references = self.as_slice().to_vec();

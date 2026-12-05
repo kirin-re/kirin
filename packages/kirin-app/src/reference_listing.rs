@@ -25,6 +25,7 @@ pub struct Row {
     /// If true, `address` lies inside a memory region.
     pub mapped: bool,
 }
+
 impl Row {
     /// Returns the lowercase text that the table filter matches against.
     pub fn search_text(&self) -> String {
@@ -119,6 +120,7 @@ pub fn rows(
         })
         .collect()
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -149,11 +151,13 @@ mod tests {
             kind,
             size: 1,
         };
+
         program.instructions[0].memory_references = vec![
             access(0x2000, ReferenceKind::Address),
             access(0x2003, ReferenceKind::Read),
         ]
         .into();
+
         let index = Index::new(&program);
         let greeting = rows(&program, &index, 0x2000, false, None);
         let kinds: Vec<_> = greeting
@@ -175,6 +179,7 @@ mod tests {
         let mut program = kirin_core::program::sample();
         let instruction = &mut program.instructions[0];
         let address = instruction.address;
+
         instruction.target = None;
         instruction.memory_references = vec![
             MemoryReference {
@@ -189,6 +194,7 @@ mod tests {
             },
         ]
         .into();
+
         let index = Index::new(&program);
         let outgoing = rows(&program, &index, address, true, None);
         assert_eq!(outgoing.len(), 2);

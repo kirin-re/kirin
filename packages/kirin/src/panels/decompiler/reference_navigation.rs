@@ -57,6 +57,7 @@ impl DecompilerPanel {
         let context = self.state.retained.as_ref()?;
         let result = self.result.as_ref()?;
         let editor = self.editor.read(cx);
+
         if !editor
             .text_bounds()
             .is_some_and(|bounds| bounds.contains(&position))
@@ -68,6 +69,7 @@ impl DecompilerPanel {
             generation: self.generation,
             annotations: self.annotation_revision,
         };
+
         if self.reference_navigation.key.as_ref() != Some(&key) {
             let knowledge = crate::project::knowledge::snapshot(&context.program.image, cx);
             let mut links = references::resolve(result, &context.program, knowledge.as_deref());
@@ -100,6 +102,7 @@ impl DecompilerPanel {
                 .range_to_bounds(range)
                 .is_some_and(|bounds| bounds.contains(&position))
         };
+
         if let Some(reference) = self
             .reference_navigation
             .links

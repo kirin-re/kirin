@@ -130,9 +130,11 @@ impl Scroll {
         let mut state = self.state.get();
         state.position = None;
         let visible = f64::from((viewport / height).max(1.));
+
         if let Some((row, strategy, strict)) = state.pending.take() {
             let target = Position::at(row.min(rows.saturating_sub(1)));
             let distance = target.distance_from(top);
+
             if strict || distance < 0. || distance + 1. > visible {
                 let offset = match strategy {
                     ScrollStrategy::Top => 0.,
@@ -150,6 +152,7 @@ impl Scroll {
         state.height = height;
         self.state.set(state);
         let handle = &self.local.0.borrow().base_handle;
+
         if let Some(pixels) = state.window.pixels(top, height) {
             handle.set_offset(point(handle.offset().x, px(-pixels)));
         }

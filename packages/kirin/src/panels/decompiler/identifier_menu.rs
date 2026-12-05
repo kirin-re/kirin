@@ -160,6 +160,7 @@ impl DecompilerPanel {
         let Some(knowledge) = crate::project::knowledge::snapshot(&image, cx) else {
             return;
         };
+
         if !crate::project::knowledge::ready(&image, cx) {
             return;
         }
@@ -189,6 +190,7 @@ impl DecompilerPanel {
                 this.pending = None;
                 this.saving = false;
                 panel_hub::activity(this.id, None, cx);
+
                 if let Some(error) = crate::project::knowledge::finish(&image, result, false, cx) {
                     crate::widgets::alerts::toast(
                         window,
@@ -293,6 +295,7 @@ impl DecompilerPanel {
             .collect();
         enums.sort_by_key(|(label, _)| label.to_lowercase());
         let mut enumeration = NativeMenu::new();
+
         if enums.is_empty() {
             enumeration = enumeration.menu_with_disabled(
                 format!("No enumeration names 0x{:x}", constant.value),
@@ -327,6 +330,7 @@ impl DecompilerPanel {
         let Some(knowledge) = crate::project::knowledge::snapshot(&image, cx) else {
             return;
         };
+
         if !crate::project::knowledge::ready(&image, cx) {
             return;
         }
@@ -360,6 +364,7 @@ impl DecompilerPanel {
                 this.pending = None;
                 this.saving = false;
                 panel_hub::activity(this.id, None, cx);
+
                 if let Some(error) = crate::project::knowledge::finish(&image, result, false, cx) {
                     crate::widgets::alerts::toast(
                         window,
@@ -395,6 +400,7 @@ impl DecompilerPanel {
         let Some(knowledge) = crate::project::knowledge::snapshot(&image, cx) else {
             return;
         };
+
         if !crate::project::knowledge::ready(&image, cx) {
             return;
         }
@@ -423,6 +429,7 @@ impl DecompilerPanel {
                 this.pending = None;
                 this.saving = false;
                 panel_hub::activity(this.id, None, cx);
+
                 if let Some(error) = crate::project::knowledge::finish(&image, result, false, cx) {
                     crate::widgets::alerts::toast(
                         window,
@@ -502,6 +509,7 @@ impl DecompilerPanel {
         cx: &App,
     ) -> Option<kirin_app::decompile::references::Reference> {
         use kirin_app::decompile::{lookup, references};
+
         if self.edit_state.is_some()
             || self.saving
             || !self.is_current()
@@ -513,6 +521,7 @@ impl DecompilerPanel {
         let result = self.result.as_ref()?;
         let knowledge = crate::project::knowledge::snapshot(&context.program.image, cx);
         let links = references::resolve(result, &context.program, knowledge.as_deref());
+
         if let Some(link) = links.iter().find(|link| link.range.contains(&offset)) {
             return Some(link.clone());
         }
@@ -535,6 +544,7 @@ impl DecompilerPanel {
         cx: &mut Context<Self>,
     ) {
         use kirin_app::decompile::references::Target;
+
         if action.generation != self.generation {
             return;
         }
@@ -675,6 +685,7 @@ impl DecompilerPanel {
         };
         let mut menu = menu;
         let mut any = false;
+
         if identifier.is_some() {
             menu = menu.menu(label, Box::new(action(offset)));
             any = true;
@@ -805,6 +816,7 @@ impl DecompilerPanel {
                 .callee
                 .filter(|callee| Some(*callee) != function)
         });
+
         if self.can_edit_signature() {
             let callee_name = callee.zip(context).map(|(callee, context)| {
                 kirin_app::symbols::destination(&context.program, knowledge.as_deref(), callee)
@@ -820,6 +832,7 @@ impl DecompilerPanel {
                     offset: Some(offset),
                 }),
             );
+
             if self.call_at(offset).is_some() {
                 menu = menu.menu(
                     "Override call signature…",

@@ -59,6 +59,7 @@ impl Workspace {
         if matches!(id, "kirin.undo-knowledge" | "kirin.redo-knowledge") {
             let hub = panel_hub::hub(cx);
             let hub = hub.read(cx);
+
             if let Some(context) = hub
                 .sources
                 .last_active
@@ -117,6 +118,7 @@ impl Workspace {
                         return Some(OwnedMenuItem::Submenu(submenu));
                     }
                     self.registry.commands.get(id)?;
+
                     if !self.command_applies(id, cx) {
                         return None;
                     }
@@ -228,6 +230,7 @@ impl Workspace {
                 return Some("Open a program first".into());
             };
             let program = &panel.read(cx).view.program;
+
             if !program
                 .raw_image
                 .as_ref()
@@ -249,6 +252,7 @@ impl Workspace {
                 return Some("Open a program first".into());
             };
             let view = &view.read(cx).view;
+
             if view.navigation.current.presentation != kirin_app::navigation::Presentation::Graph
                 && view
                     .program
@@ -271,6 +275,7 @@ impl Workspace {
                 return Some("Open a program first".into());
             };
             let view = &view.read(cx).view;
+
             if id == "kirin.follow-target" {
                 return (!view
                     .references
@@ -342,6 +347,7 @@ impl Workspace {
                     else {
                         return Some("Open a program first".into());
                     };
+
                     if matches!(id, "kirin.edit-function-comment" | "kirin.edit-signature")
                         && context.program.function_at(context.address()).is_none()
                     {
@@ -350,6 +356,7 @@ impl Workspace {
                     let Some(state) = hub.knowledge.get(&context.program.image) else {
                         return Some("Annotations are loading".into());
                     };
+
                     if let Some(error) = &state.error {
                         return Some(error.clone());
                     }
@@ -359,6 +366,7 @@ impl Workspace {
                     let Some(document) = &state.document else {
                         return Some("Annotations are unavailable".into());
                     };
+
                     if capability == "undo-knowledge" && document.undo_label().is_none() {
                         Some("No project edit to undo")
                     } else if capability == "redo-knowledge" && document.redo_label().is_none() {
@@ -370,12 +378,17 @@ impl Workspace {
                 "program" | "layout" | "analysis" | "previous-layout" | "movable-panel" => None,
                 _ => Some("Required capability is unavailable"),
             };
+
             if let Some(reason) = reason {
                 return Some(reason.into());
             }
         }
         None
     }
+
+    //
+    // MARK: Execution
+    //
     pub(super) fn execute_command(
         &mut self,
         id: &str,
@@ -465,6 +478,7 @@ impl Workspace {
             "kirin.toggle-fullscreen" => window.toggle_fullscreen(),
             "kirin.toggle-graph" => {
                 let hub = panel_hub::hub(cx).read(cx);
+
                 if let Some(view) = hub
                     .sources
                     .last_active
@@ -554,6 +568,7 @@ impl Workspace {
                         if let Some(isa) = id.strip_prefix("kirin.disassemble-") {
                             let context = panel.context_at(panel.view.selected_address(), cx);
                             let image = context.program.image.clone();
+
                             if let Some(document) = crate::project::knowledge::snapshot(&image, cx)
                                 .filter(|_| crate::project::knowledge::ready(&image, cx))
                             {
@@ -681,6 +696,7 @@ impl Workspace {
                         program: panel.view.program.clone(),
                     })
                 });
+
                 if let Some(target) = target {
                     crate::project::analysis::prompt(vec![target], window, cx);
                 }
@@ -715,6 +731,7 @@ impl Workspace {
                         })
                     })
                 };
+
                 if let Some((placement, id, focus)) = found {
                     self.dock.update(cx, |dock, cx| {
                         if placement != DockPlacement::Center && !dock.is_dock_open(placement) {
@@ -769,6 +786,7 @@ impl Workspace {
                     let (view, notes, source) = view.read(cx).prepare_duplicate();
                     let panel = cx.new(|cx| {
                         let mut panel = program::ProgramPanel::from_view(view, notes, cx);
+
                         if let Some(source) = source {
                             panel.set_source(source);
                         }
@@ -851,6 +869,7 @@ impl Workspace {
             "kirin.copy-address" => {
                 let hub = panel_hub::hub(cx);
                 let hub = hub.read(cx);
+
                 if let Some(context) = hub
                     .sources
                     .last_active
@@ -872,6 +891,10 @@ impl Workspace {
         }
         cx.notify();
     }
+
+    //
+    // MARK: Palette
+    //
     fn open_palette(&mut self, find: bool, window: &mut Window, cx: &mut Context<Self>) {
         let previous_focus = window.focused(cx);
         let source = panel_hub::hub(cx)
@@ -932,6 +955,7 @@ impl Workspace {
             knowledge_revision: knowledge.as_ref().map(|document| document.revision()),
             query: palette.state.read(cx).query(cx).to_string(),
         };
+
         if palette.search_key.as_ref() == Some(&key) {
             return;
         }
@@ -990,12 +1014,15 @@ impl Workspace {
         let mut groups: Vec<CommandGroup> = Vec::new();
         let mut notice: Option<(alerts::Tone, String)> = None;
         let mut total = 0;
+
         if palette.find {
             let hub = panel_hub::hub(cx);
             let hub = hub.read(cx);
+
             if let Some(context) = palette.source.and_then(|id| hub.contexts.get(&id)) {
                 let query = palette.state.read(cx).query(cx).trim().to_owned();
                 let jump = go_to(context, &query, cx);
+
                 if let Err(error) = &jump {
                     notice = Some((alerts::Tone::Warning, error.clone()));
                 }
@@ -1026,6 +1053,7 @@ impl Workspace {
                         rows.push(Destination::Jump(result.destination.clone()));
                     }
                 };
+
                 if jump_first {
                     push_jump(&mut items, &mut rows);
                 }
@@ -1062,6 +1090,7 @@ impl Workspace {
                     push_jump(&mut items, &mut rows);
                 }
                 total = items.len();
+
                 if !items.is_empty() {
                     groups.push(CommandGroup::new().items(items));
                     destinations.push(rows);
@@ -1204,6 +1233,7 @@ impl Workspace {
                     // Search results must belong to the current query. A jump was resolved
                     // from the query directly, so it needs no results.
                     let jump = matches!(destination, Destination::Jump(_));
+
                     if find
                         && !this.palette.as_ref().is_some_and(|palette| {
                             palette.state.entity_id() == identity
@@ -1225,11 +1255,13 @@ impl Workspace {
                         Destination::Address(location) | Destination::Jump(location) => {
                             let hub = panel_hub::hub(cx);
                             let hub = hub.read(cx);
+
                             if let Some(context) = source.and_then(|id| hub.contexts.get(&id))
                                 && context.program.image == location.image
                                 && context.program.address_space == location.address_space
                             {
                                 let view = hub.views.get(&context.source).cloned();
+
                                 if let Some(view) = view {
                                     let _ = view.update(cx, |view, cx| {
                                         view.navigate(location.virtual_address, cx)
@@ -1275,6 +1307,9 @@ impl Workspace {
     }
 }
 
+//
+// MARK: Palette rows
+//
 /// Creates a palette row for a command.
 ///
 /// The row shows the label, then the reason the command is unavailable or its description,
@@ -1336,6 +1371,9 @@ fn keystroke(shortcut: &str, cx: &App) -> Option<Keystroke> {
     crate::keybindings::keystroke(shortcut, cx)
 }
 
+//
+// MARK: Search results
+//
 /// Resolves the Go to expression in `query` as a palette result.
 ///
 /// The expression can be an address, a symbol, `name+10`, `+20` from the cursor, or

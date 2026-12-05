@@ -170,6 +170,7 @@ impl RegionEditor {
             self.files.get(row).map(|file| file.id.clone())
         });
         self.files = files;
+
         if let Some(form) = &mut self.form {
             if select.is_some() {
                 form.backing = 0;
@@ -219,6 +220,7 @@ impl RegionEditor {
             return false;
         };
         let field = form.fields[2].clone();
+
         if form.page != Page::Edit
             || (!force && parse_hex(&field.read(cx).value()) != Some(block.start))
         {
@@ -227,6 +229,7 @@ impl RegionEditor {
         let focused = field.read(cx).focus_handle(cx).is_focused(window);
         field.update(cx, |input, cx| {
             input.set_value(format!("{start:x}"), window, cx);
+
             if focused {
                 input.select_all(window, cx);
             }
@@ -522,6 +525,7 @@ impl RegionEditor {
         };
         let result = (|| -> Result<(Layout, (String, u64)), String> {
             let mut layout = (*self.layout).clone();
+
             if form.page == Page::Split {
                 let index = form.index.ok_or("Select a region to split")?;
                 let at = hex(0, "split address")?;
@@ -545,6 +549,7 @@ impl RegionEditor {
             };
             block.name = text(0);
             [block.readable, block.writable, block.executable] = form.permissions;
+
             if self.options.structure {
                 if self.options.spaces {
                     block.space = text(1);
@@ -610,6 +615,9 @@ impl RegionEditor {
         self.propose(layout, Some((removed.space, removed.start)), cx);
     }
 
+    //
+    // MARK: Render
+    //
     fn render_list(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let weak = cx.entity().downgrade();
         let layout = self.layout.clone();
@@ -877,6 +885,7 @@ impl RegionEditor {
                 )
         };
         let mut body = div().flex().flex_col().gap_3();
+
         if form.page == Page::Split {
             body = body.child(field("Split at (hex)", 0, cx)).child(
                 div()
@@ -886,6 +895,7 @@ impl RegionEditor {
             );
         } else {
             body = body.child(field("Name", 0, cx));
+
             if self.options.structure {
                 if self.options.spaces {
                     body = body.child(field("Address space", 1, cx));
@@ -911,6 +921,7 @@ impl RegionEditor {
                         cx,
                     )),
             );
+
             if self.options.structure {
                 body = body.child(
                     div()
@@ -938,6 +949,7 @@ impl RegionEditor {
                                 })),
                         ),
                 );
+
                 if form.backing == 0 {
                     body = body
                         .child(
@@ -1091,6 +1103,9 @@ impl Render for RegionEditor {
     }
 }
 
+//
+// MARK: Helpers
+//
 fn size_text(bytes: u64) -> String {
     match bytes {
         1 => "1 byte".into(),

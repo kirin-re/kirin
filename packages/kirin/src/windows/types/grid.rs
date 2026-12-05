@@ -108,6 +108,7 @@ pub(super) fn rows(table: &TypeTable, def: &TypeDef, layout: DataLayout) -> Vec<
 
             for (index, field) in fields.iter().enumerate() {
                 let length = table.size_of(&field.ty, layout).unwrap_or(1);
+
                 if field.offset > end && !union {
                     rows.push(gap(end, field.offset - end));
                 }
@@ -321,6 +322,7 @@ pub(super) fn edit_cell(
 // Returns the cursor after moving by `step` in `rows`.
 fn stepped(cursor: Option<Cursor>, rows: &[Row], def: &TypeDef, step: Move) -> Option<Cursor> {
     let columns = editable(def);
+
     if rows.is_empty() || columns.is_empty() {
         return None;
     }
@@ -368,6 +370,9 @@ fn stepped(cursor: Option<Cursor>, rows: &[Row], def: &TypeDef, step: Move) -> O
     })
 }
 
+//
+// MARK: Grid interaction
+//
 impl TypesWindow {
     pub(super) fn item(&self) -> Option<usize> {
         match self.cursor {
@@ -470,10 +475,12 @@ impl TypesWindow {
                         field.offset,
                         table.declare(&field.ty, &field.name, Spelling::C)
                     );
+
                     if let Some(bits) = field.bits {
                         line.push_str(&format!(" : {}", bits.width));
                     }
                     line.push(';');
+
                     if !field.comment.is_empty() {
                         line.push_str(&format!(" // {}", field.comment.replace('\n', " ")));
                     }
@@ -484,6 +491,7 @@ impl TypesWindow {
             TypeKind::Enum { members, .. } => {
                 for member in selection.iter().filter_map(|i| members.get(*i)) {
                     text.push_str(&format!("{} = {},", member.name, member.value));
+
                     if !member.comment.is_empty() {
                         text.push_str(&format!(" // {}", member.comment.replace('\n', " ")));
                     }
@@ -523,6 +531,7 @@ impl TypesWindow {
             .filter(|c| columns.contains(c))
             .unwrap_or_else(|| first_column(&def));
         let modifiers = window.modifiers();
+
         if self.cursor.is_none() {
             self.cursor = Some(Cursor { key, column });
         }
@@ -585,6 +594,7 @@ impl TypesWindow {
         let (Some(cursor), Some((def, rows))) = (self.cursor, self.current_rows(cx)) else {
             return;
         };
+
         if !editable(&def).contains(&cursor.column) {
             return;
         }
@@ -731,6 +741,7 @@ impl TypesWindow {
                     },
                     cx,
                 );
+
                 if let Some((_, rows)) = self.current_rows(cx) {
                     self.extend_to_cursor(&rows);
                 }
@@ -767,6 +778,7 @@ impl TypesWindow {
                 else {
                     return;
                 };
+
                 if self.cursor.is_none() {
                     self.step(Move::Stay, cx);
                 }
@@ -776,6 +788,9 @@ impl TypesWindow {
         cx.stop_propagation();
     }
 
+    //
+    // MARK: Grid rendering
+    //
     /// Returns the layout table with its column headings and rows.
     pub(super) fn grid(
         &self,
@@ -1019,6 +1034,7 @@ impl TypesWindow {
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                             let again = this.cursor == Some(Cursor { key, column });
                             this.select_cell(key, Some(column), window, cx);
+
                             if event.click_count >= 2 || (again && key == Key::New) {
                                 this.start_edit(None, window, cx);
                             }
@@ -1066,6 +1082,7 @@ impl TypesWindow {
                     .disabled(many)
                     .on_click(run(|this, window, cx| this.start_edit(None, window, cx))),
                 );
+
                 if item.is_some() {
                     if movable {
                         menu = menu

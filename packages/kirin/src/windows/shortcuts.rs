@@ -122,6 +122,7 @@ impl Editor {
             return;
         };
         self._intercept = None;
+
         if cancel {
             cx.notify();
             return;
@@ -142,6 +143,7 @@ impl Editor {
                     notes.push(format!("{shown} was removed from {label}."));
                 }
                 let fixed = keybindings::fixed_uses(&key, cx);
+
                 if !fixed.is_empty() {
                     notes.push(format!(
                         "In program views {shown} also means {}; this shortcut takes precedence there.",
@@ -308,6 +310,7 @@ impl Render for Editor {
 
         // Bottom padding keeps the last section clear of the footer.
         let mut body = div().flex().flex_col().gap_4().pb_4();
+
         if let Some(problem) = keybindings::problem(cx) {
             body = body.child(crate::widgets::alerts::strip(
                 crate::widgets::alerts::Tone::Warning,

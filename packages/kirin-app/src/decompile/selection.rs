@@ -145,6 +145,7 @@ mod tests {
         let function = &captured["functions"][0];
         let mut program = sample();
         let template = program.functions[0].clone();
+
         program.functions = [
             (0x400fd7, 0x40103b, "create_virtual_keyboard.cold"),
             (0x405000, 0x405020, "other"),
@@ -159,6 +160,7 @@ mod tests {
             f
         })
         .collect();
+
         let mut output = DecompilerOutput {
             tokens: Vec::new(),
             rejected: Vec::new(),
@@ -189,6 +191,7 @@ mod tests {
             identifiers: Default::default(),
         };
         let line = output.line_range(11).unwrap();
+
         assert_eq!(
             output.addresses_for_selection(line.start..line.start),
             vec![0x401018]
@@ -205,6 +208,7 @@ mod tests {
                 Some(0x405000)
             );
         }
+
         assert_eq!(
             super::function_for_address(&program, 0x400fd7, Some(&output), false),
             Some(0x400fd7)
@@ -220,6 +224,7 @@ mod tests {
             super::function_for_address(&program, 0x401018, Some(&output), true),
             Some(0x410e50)
         );
+
         output.function.image = "another-image".into();
         assert_eq!(
             super::function_for_address(&program, 0x401018, Some(&output), true),
@@ -238,10 +243,12 @@ mod tests {
         ));
         let knowledge = Knowledge::load_at(&program, None, path.clone()).unwrap();
         let function = program.functions[0].clone();
+
         assert_eq!(
             unclassified_warning(&program, &knowledge, function.start, &[]),
             None
         );
+
         let inside = function.start + 1..function.start + 3;
         let knowledge = knowledge
             .classify(
@@ -296,6 +303,7 @@ mod tests {
                 },
             ],
         };
+
         assert_eq!(
             selection_for_text(&code, &program, 0..code.code.len()),
             Some(Selection::Ranges {

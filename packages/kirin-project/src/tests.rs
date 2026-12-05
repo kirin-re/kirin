@@ -21,11 +21,13 @@ impl Database {
         )))
     }
 }
+
 impl Drop for Database {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);
     }
 }
+
 fn image(id: &str) -> ImageIdentity {
     ImageIdentity {
         id: id.into(),
@@ -37,6 +39,7 @@ fn image(id: &str) -> ImageIdentity {
         primary_source: None,
     }
 }
+
 fn change(image: &str, address: u64, before: Option<&str>, after: Option<&str>) -> Change {
     let assertion = |v: &str| Assertion {
         value: v.into(),
@@ -55,12 +58,14 @@ fn change(image: &str, address: u64, before: Option<&str>, after: Option<&str>) 
         after: after.map(assertion),
     }
 }
+
 fn transaction(label: &str, changes: Vec<Change>) -> Transaction {
     Transaction {
         label: label.into(),
         changes,
     }
 }
+
 #[test]
 fn snapshot_lookup_keeps_sql_and_deserialized_key_order() {
     let path = Database::new();
@@ -109,6 +114,7 @@ fn snapshot_lookup_keeps_sql_and_deserialized_key_order() {
         changes[0].after.as_ref()
     );
 }
+
 #[test]
 fn file_is_sqlite_and_unsigned_addresses_are_qualified_by_image() {
     let path = Database::new();
@@ -129,6 +135,7 @@ fn file_is_sqlite_and_unsigned_addresses_are_qualified_by_image() {
     assert_eq!(store.assertion(&b.key).unwrap(), b.after);
     assert_eq!(store.snapshot().unwrap().images.len(), 2);
 }
+
 #[test]
 fn late_constraint_failure_rolls_back_changes_history_and_revision() {
     let path = Database::new();
@@ -153,6 +160,7 @@ fn late_constraint_failure_rolls_back_changes_history_and_revision() {
     );
     assert_eq!(store.revision().unwrap(), 0);
 }
+
 #[test]
 fn independent_connections_cannot_both_commit_the_same_revision() {
     let path = Database::new();
@@ -183,6 +191,7 @@ fn independent_connections_cannot_both_commit_the_same_revision() {
     );
     assert_eq!(Store::open(&path.0).unwrap().revision().unwrap(), 1);
 }
+
 #[test]
 fn history_survives_reopen_and_new_edits_discard_the_redo_branch() {
     let path = Database::new();
@@ -217,6 +226,7 @@ fn history_survives_reopen_and_new_edits_discard_the_redo_branch() {
     assert_eq!(snapshot.undo_label(), Some("Branch"));
     assert!(snapshot.redo_label().is_none());
 }
+
 #[test]
 fn extension_payloads_are_namespaced_versioned_and_revision_checked() {
     let path = Database::new();
@@ -232,6 +242,7 @@ fn extension_payloads_are_namespaced_versioned_and_revision_checked() {
     assert_eq!(snapshot.extensions["example.findings"].schema, 7);
     assert_eq!(snapshot.extensions["example.findings"].value, data.value);
 }
+
 #[test]
 fn json_and_future_schemas_are_rejected_without_rewriting() {
     let path = Database::new();

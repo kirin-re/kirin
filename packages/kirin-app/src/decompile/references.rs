@@ -339,11 +339,13 @@ mod tests {
                 kind: ReferenceKind::Read,
                 size: 0,
             });
+
         let result = output(
             &program,
             "long main() {\n return helper() + greeting + unknown; /* helper greeting */\n}",
         );
         let references = resolve(&result, &program, None);
+
         assert_eq!(
             references
                 .iter()
@@ -354,11 +356,13 @@ mod tests {
                 ("greeting", &Target::Address(0x2000)),
             ]
         );
+
         let generated = output(
             &program,
             "long main() {\n return dat_2000 + s_2000 + dat_2001 + dat_2000_tail;\n}",
         );
         let links = resolve(&generated, &program, None);
+
         assert_eq!(
             links
                 .iter()
@@ -371,6 +375,7 @@ mod tests {
                 .iter()
                 .all(|link| link.target == Target::Address(0x2000))
         );
+
         let mut folded = generated.clone();
         folded.mappings.clear();
         assert_eq!(resolve(&folded, &program, None).len(), 2);
@@ -381,6 +386,7 @@ mod tests {
             .find(|function| function.start == 0x1000)
             .unwrap()
             .end = 0x1009;
+
         assert!(resolve(&folded, &outside, None).is_empty());
         let shadowed_generated = output(&program, "long main(long s_2000) {\n return s_2000;\n}");
         assert!(resolve(&shadowed_generated, &program, None).is_empty());
@@ -408,6 +414,7 @@ mod tests {
                 kind: ReferenceKind::Read,
                 size: 0,
             });
+
         let ambiguous = output(&program, "long main() {\n return greeting;\n}");
         assert!(resolve(&ambiguous, &program, None).is_empty());
     }
@@ -426,6 +433,7 @@ mod tests {
                 kind: ReferenceKind::Read,
                 size: 0,
             });
+
         for (language, code, shadowed, member) in [
             (
                 "rust",
@@ -524,6 +532,7 @@ mod tests {
                 addresses: vec![0x1009],
             },
         ];
+
         let references = resolve(&result, &program, None);
         assert_eq!(references.len(), 2);
 
@@ -534,6 +543,7 @@ mod tests {
             assert!(declaration.start < reference.range.start);
             assert_eq!(result.code[declaration], result.code[reference.range]);
         }
+
         result.revision += 1;
         assert!(resolve(&result, &program, None).is_empty());
         result.revision = program.revision;
@@ -555,6 +565,7 @@ mod tests {
                 _ => None,
             })
             .collect();
+
         // label_1003 is not an instruction start; label_1040 is another function.
         assert_eq!(labels, [("label_1004", 0x1004), ("label_1004", 0x1004)]);
 
@@ -563,12 +574,14 @@ mod tests {
             crate::scratch::unique()
         ));
         let knowledge = Knowledge::load_at(&program, None, path.clone()).unwrap();
+
         assert!(
             super::super::symbols::validate(&result, &program, &knowledge, 0x1004, "a0").is_err()
         );
         assert!(
             super::super::symbols::validate(&result, &program, &knowledge, 0x1004, "retry").is_ok()
         );
+
         let mut renamed = result.clone();
         super::super::symbols::apply(&mut renamed, &program, &knowledge, Some((0x1004, "retry")));
         assert_eq!(

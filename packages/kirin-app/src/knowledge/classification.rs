@@ -31,6 +31,7 @@ impl Classification {
             Self::Data(kind) => format!("data:{kind}"),
         }
     }
+
     fn parse(value: &str) -> Option<Self> {
         match value {
             "code" => Some(Self::Code),
@@ -74,6 +75,7 @@ impl Classification {
             after.clamp(existing.start, existing.end)..existing.end,
         ]
     }
+
     /// Returns the undo label of an edit that applies this classification.
     pub fn label(self) -> &'static str {
         match self {
@@ -118,6 +120,7 @@ impl Knowledge {
                 fields.1 = Some(&assertion.value);
             }
         }
+
         let mut ranges: Vec<ClassifiedRange> = Vec::new();
 
         // The memory layout is the same for every range. Parsing and validating it per
@@ -148,6 +151,7 @@ impl Knowledge {
                 classification,
             });
         }
+
         Ok(ranges)
     }
 
@@ -291,6 +295,7 @@ fn validate_range(program: &Program, range: &Range<u64>) -> Result<(), String> {
     }
     Ok(())
 }
+
 fn validate_data(program: &Program, range: &Range<u64>, kind: DataType) -> Result<(), String> {
     let length = range.end - range.start;
 
@@ -327,6 +332,7 @@ fn string_unit(kind: DataType) -> u64 {
         _ => 1,
     }
 }
+
 fn assertions(program: &Program, ranges: &[ClassifiedRange]) -> BTreeMap<AssertionKey, Assertion> {
     ranges
         .iter()
@@ -360,12 +366,14 @@ mod tests {
             let _ = std::fs::remove_file(&self.0);
         }
     }
+
     fn database() -> Database {
         Database(std::env::temp_dir().join(format!(
             "kirin-classification-{}.kirin",
             crate::scratch::unique()
         )))
     }
+
     fn ranges(document: &Knowledge, program: &Program) -> Vec<(Range<u64>, Classification)> {
         document
             .classifications(program)
@@ -374,6 +382,7 @@ mod tests {
             .map(|r| (r.range, r.classification))
             .collect()
     }
+
     #[test]
     fn classification_splits_merges_reopens_and_undoes_with_annotations() {
         use Classification::{Code, Undefined};
@@ -386,6 +395,7 @@ mod tests {
         let middle = code
             .classify(1, &program, 0x1008..0x1010, Some(Undefined))
             .unwrap();
+
         assert_eq!(
             ranges(&middle, &program),
             vec![
@@ -394,6 +404,7 @@ mod tests {
                 (0x1010..0x1020, Code)
             ]
         );
+
         let reloaded = Knowledge::load_at(&program, None, database.0.clone()).unwrap();
         assert_eq!(ranges(&reloaded, &program), ranges(&middle, &program));
         assert_eq!(reloaded.undo_label(), Some("Undefine bytes"));
@@ -410,6 +421,7 @@ mod tests {
             ranges(&automatic, &program),
             vec![(0x1000..0x1008, Code), (0x1010..0x1020, Code)]
         );
+
         let named = automatic
             .edit(
                 6,
@@ -431,6 +443,7 @@ mod tests {
             b"SQLite format 3\0"
         );
     }
+
     #[test]
     fn saved_intent_survives_loader_section_refinement() {
         let mut program = kirin_core::program::sample();
@@ -440,6 +453,7 @@ mod tests {
             .classify(0, &program, 0x1000..0x1020, Some(Classification::Undefined))
             .unwrap();
         let mut remainder = program.regions[0].clone();
+
         program.regions[0].length = 0x10;
         remainder.start += 0x10;
         remainder.length -= 0x10;
@@ -449,6 +463,7 @@ mod tests {
             ranges(&saved, &program),
             vec![(0x1000..0x1020, Classification::Undefined)]
         );
+
         let reloaded = Knowledge::load_at(&program, None, database.0.clone()).unwrap();
         assert_eq!(ranges(&reloaded, &program), ranges(&saved, &program));
         assert!(program.contains_range(&(0x1000..0x1020)));
@@ -456,6 +471,7 @@ mod tests {
         assert!(!program.contains_range(&(0x1000..0x1020)));
         assert!(reloaded.classifications(&program).is_err());
     }
+
     #[test]
     fn disjoint_edits_preserve_gaps_and_undo_atomically() {
         use Classification::{Code, Undefined};
@@ -469,6 +485,7 @@ mod tests {
         let changed = code
             .classify_ranges(1, &program, &selected, Some(Undefined))
             .unwrap();
+
         assert_eq!(
             ranges(&changed, &program),
             vec![
@@ -479,6 +496,7 @@ mod tests {
                 (0x1014..0x1020, Code)
             ]
         );
+
         let undone = changed.undo(2).unwrap();
         assert_eq!(ranges(&undone, &program), ranges(&code, &program));
         assert!(
@@ -486,11 +504,13 @@ mod tests {
                 .classify_ranges(3, &program, &[0x1002..0x1004, 0..1], Some(Undefined))
                 .is_err()
         );
+
         let reloaded = Knowledge::load_at(&program, None, database.0.clone()).unwrap();
         assert_eq!(reloaded.revision(), 3);
         assert_eq!(ranges(&reloaded, &program), ranges(&code, &program));
         assert!(reloaded.classify_ranges(3, &program, &[], None).is_err());
     }
+
     #[test]
     fn rejects_stale_or_invalid_edits_and_does_not_add_noop_history() {
         let program = kirin_core::program::sample();
@@ -504,9 +524,11 @@ mod tests {
                     .is_err()
             );
         }
+
         let code = initial
             .classify(0, &program, 0x1000..0x1010, Some(Classification::Code))
             .unwrap();
+
         assert!(
             initial
                 .classify(0, &program, 0x1010..0x1020, Some(Classification::Code))

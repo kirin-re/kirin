@@ -22,12 +22,14 @@ pub struct Overview {
     /// Indexes into `regions`, largest region first.
     label_priority: Vec<usize>,
 }
+
 impl Overview {
     /// Builds the minimap overview of `listing` with labels for `regions`.
     pub fn new(listing: &Listing, regions: &[kirin_core::program::Region]) -> Self {
         let rows = listing.len();
         let count = rows.min(2048) as usize;
         let mut bins = vec![Bin::default(); count];
+
         if rows > 0 {
             for (start, length, kind) in listing.runs() {
                 let first = (start as u128 * count as u128 / rows as u128) as usize;
@@ -44,6 +46,7 @@ impl Overview {
                 }
             }
         }
+
         let mut regions: Vec<_> = regions
             .iter()
             .filter_map(|region| {
@@ -86,6 +89,7 @@ impl Overview {
         {
             return Vec::new();
         }
+
         let slots = (height / 6.).ceil().clamp(1., 2048.) as usize;
         let mut occupied = vec![false; slots];
         let mut labels = Vec::new();
@@ -104,7 +108,9 @@ impl Overview {
             occupied[first..end].fill(true);
             labels.push((y, name.as_str()));
         }
+
         labels.sort_by(|a, b| a.0.total_cmp(&b.0));
+
         labels
     }
 }
@@ -145,6 +151,7 @@ pub fn scroll_row(
 fn last_top(rows: u64, visible_rows: f32) -> f32 {
     (rows as f32 - visible_rows.max(0.)).max(0.).ceil()
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -167,6 +174,7 @@ mod tests {
         assert!(labels.windows(2).all(|pair| pair[1].0 - pair[0].0 >= 18.));
         assert!(map.labels(5., 5.).is_empty());
     }
+
     #[test]
     fn overview_retains_tiny_functions_and_sparse_ranges_in_bounded_storage() {
         let mut program = kirin_core::program::sample();
@@ -184,6 +192,7 @@ mod tests {
                 .unwrap();
             assert_eq!(Some(*row), listing.row_for_address(region.start));
         }
+
         assert!(map.bins.iter().any(|bin| bin.functions && bin.code));
         assert!(map.bins.iter().any(|bin| bin.data));
         assert!(map.bins.iter().any(|bin| bin.undefined));

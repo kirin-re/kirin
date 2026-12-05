@@ -152,6 +152,7 @@ pub fn comment_field(result: &DecompilerOutput, cursor: usize) -> Option<Range<u
     if !result.code.is_char_boundary(cursor) {
         return None;
     }
+
     if let Some(comment) = result
         .comments
         .iter()
@@ -159,6 +160,7 @@ pub fn comment_field(result: &DecompilerOutput, cursor: usize) -> Option<Range<u
     {
         return Some(comment.range.clone());
     }
+
     let line_end = result
         .code
         .get(cursor..)?
@@ -172,6 +174,7 @@ pub fn comment_field(result: &DecompilerOutput, cursor: usize) -> Option<Range<u
     if cursor >= declaration_start && !result.code[declaration_start..cursor].contains('\n') {
         return Some(header.map_or(0..0, |comment| comment.range.clone()));
     }
+
     let line_start = result.code[..cursor]
         .rfind('\n')
         .map_or(0, |offset| offset + 1);
@@ -182,6 +185,7 @@ pub fn comment_field(result: &DecompilerOutput, cursor: usize) -> Option<Range<u
             })
         })
     });
+
     if local_declaration {
         if let Some(comment) = result.comments.iter().find(|comment| {
             matches!(
@@ -202,9 +206,11 @@ pub fn comment_field(result: &DecompilerOutput, cursor: usize) -> Option<Range<u
             return Some(line_end..line_end);
         }
     }
+
     let (address, position) = new_comment_address(result, line_end..line_end)
         .map(|address| (address, line_end))
         .or_else(|| new_comment_address(result, cursor..cursor).map(|address| (address, cursor)))?;
+
     Some(
         result
             .comments
@@ -226,6 +232,7 @@ pub fn new_comment_address(result: &DecompilerOutput, selection: Range<usize>) -
     if !selection.is_empty() || !result.code.is_char_boundary(selection.start) {
         return None;
     }
+
     let prefix = result.code.get(..selection.start)?;
     let line_number = prefix.bytes().filter(|byte| *byte == b'\n').count() + 1;
     let line = result.line_range(line_number)?;
@@ -248,9 +255,11 @@ pub fn new_comment_address(result: &DecompilerOutput, selection: Range<usize>) -
             .copied()
             .min()
     };
+
     if trailing && !leading {
         return address_on_line(line_number);
     }
+
     if !leading || line_number == 1 {
         return None;
     }
@@ -280,6 +289,7 @@ pub fn new_comment_address(result: &DecompilerOutput, selection: Range<usize>) -
             return None;
         }
     }
+
     None
 }
 
@@ -348,6 +358,9 @@ pub fn new_comment_text(value: &str) -> &str {
         .map_or(value, |body| body.strip_prefix(' ').unwrap_or(body))
 }
 
+//
+// MARK: Local fields
+//
 struct Declaration {
     statement: Option<Range<usize>>,
     range: Range<usize>,
@@ -556,6 +569,7 @@ mod tests {
             line: 2,
             addresses: vec![0x1008, 0x1001],
         }];
+
         let line = result.line_range(2).unwrap();
         assert_eq!(
             new_comment_address(&result, line.end..line.end),
@@ -577,6 +591,7 @@ mod tests {
                 Some(0x1001)
             );
         }
+
         let mut changed_code = result.code.clone();
         changed_code.replace_range(line.start..line.end, "other(); // note");
         assert_eq!(
@@ -613,6 +628,7 @@ mod tests {
                 );
             }
         }
+
         let blank = result.line_range(2).unwrap();
         assert_eq!(
             comment_field(&result, blank.start),
@@ -623,6 +639,7 @@ mod tests {
             let position = result.line_range(line_number).unwrap().start;
             assert_eq!(new_comment_address(&result, position..position), None);
         }
+
         let inside_code = result.code.find("return").unwrap() + 2;
         assert_eq!(new_comment_address(&result, inside_code..inside_code), None);
 
@@ -656,10 +673,12 @@ mod tests {
     fn comment_action_finds_existing_body_or_mapped_statement_end() {
         let mut result = code("/* α\nβ */\nreturn a0;\n}\n");
         let statement = result.line_range(3).unwrap();
+
         result.mappings = vec![kirin_core::decompiler::LineMapping {
             line: 3,
             addresses: vec![0x1008, 0x1001],
         }];
+
         assert_eq!(
             comment_field(&result, statement.start + 3),
             Some(statement.end..statement.end)
@@ -672,10 +691,12 @@ mod tests {
             kind: Default::default(),
             range: 3..8,
         });
+
         assert_eq!(comment_field(&result, statement.start), Some(3..8));
         assert_eq!(comment_field(&result, 6), Some(3..8));
         assert_eq!(comment_field(&result, 4), None); // inside α
     }
+
     fn code(text: &str) -> DecompilerOutput {
         DecompilerOutput {
             tokens: Vec::new(),
@@ -715,6 +736,7 @@ mod tests {
             ],
         }
     }
+
     #[test]
     fn syntax_and_inventory_protect_fields_strings_comments_and_calls() {
         let result = code(
@@ -734,6 +756,7 @@ mod tests {
                 .all(|f| result.code.is_char_boundary(f.range.start))
         );
     }
+
     #[test]
     fn shadowed_or_ambiguous_locals_are_not_resolved_by_spelling() {
         let result =
@@ -755,6 +778,7 @@ mod tests {
         result.code = "long test( {".into();
         assert!(local_fields(&result).is_err());
     }
+
     #[test]
     fn postfix_comment_anchors_preserve_storage_notes_and_reject_ambiguous_lines() {
         for suffix in ["", " /* rax */", " // rax", " /* rax */ /* storage */"] {
@@ -789,6 +813,7 @@ mod tests {
                 .is_none()
             );
         }
+
         for declaration in [
             "long v1; return v1;",
             "long v1, unknown;",
@@ -840,6 +865,7 @@ mod tests {
         let fields = local_fields(&display).unwrap();
         let renamed = fields.iter().find(|field| field.selector == "v2").unwrap();
         let renumbered = fields.iter().find(|field| field.selector == "v3").unwrap();
+
         assert_eq!(
             original_local(&baseline, &display, renamed).unwrap().1,
             "v1"
@@ -848,6 +874,7 @@ mod tests {
             original_local(&baseline, &display, renumbered).unwrap().1,
             "v2"
         );
+
         display.variables.push(display.variables[2].clone());
         assert!(original_local(&baseline, &display, renumbered).is_err());
     }

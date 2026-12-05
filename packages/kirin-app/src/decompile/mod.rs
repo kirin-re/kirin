@@ -94,7 +94,9 @@ pub fn signature(code: &str) -> Option<String> {
         }
         text.replace_range(start..end, " ");
     }
+
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+
     (!line.is_empty()).then_some(line)
 }
 
@@ -258,6 +260,7 @@ pub struct DecompileRequest {
     // Output language override. `None` lets Kuna pick based on the binary.
     language: Option<kirin_core::decompiler::OutputLanguage>,
 }
+
 impl DecompileRequest {
     /// Returns the same request, sharing its cancellation, in `language`.
     pub fn in_language(&self, language: Option<kirin_core::decompiler::OutputLanguage>) -> Self {
@@ -266,6 +269,7 @@ impl DecompileRequest {
             language,
         }
     }
+
     /// Returns the same request in the language that `result` was printed in.
     ///
     /// An edit then re-runs in the language the user is reading.
@@ -279,6 +283,7 @@ impl DecompileRequest {
     pub fn cancel(&self) {
         self.cancellation.cancel();
     }
+
     /// Decompiles `function` with only the debug-info baseline, without user knowledge.
     ///
     /// # Errors
@@ -292,6 +297,7 @@ impl DecompileRequest {
     ) -> Result<DecompilerOutput, String> {
         self.run_split(source, program, function, &[])
     }
+
     /// Decompiles the baseline of `function` with the variables in `splits` split out.
     ///
     /// The baseline applies debug info but no other user knowledge. Local records resolve
@@ -324,6 +330,7 @@ impl DecompileRequest {
         result.warnings.extend(notes);
         Ok(result)
     }
+
     /// Decompiles `function` with `types` loaded in the engine and `annotations` applied.
     ///
     /// `types` must hold every type that any decompile of the program may use, because the
@@ -554,6 +561,7 @@ fn explain_engine_error(error: &str, program: &Program, function: u64) -> String
     }) else {
         return error.to_owned();
     };
+
     let mode = match program
         .functions
         .starting_at(function)
@@ -563,6 +571,7 @@ fn explain_engine_error(error: &str, program: &Program, function: u64) -> String
         Some("arm") => " (decoded as ARM)",
         _ => "",
     };
+
     format!(
         "The code at 0x{function:x}{mode} leads to 0x{address:x}, outside mapped memory, so it \
          probably is not a function. Check that it starts at code and uses the right \
@@ -608,6 +617,7 @@ mod engine_error_tests {
         assert_eq!(preview(&sample(), None, main.start), None);
         assert_eq!(preview(&program, None, 0x2000), None);
     }
+
     #[test]
     fn running_out_of_memory_is_explained() {
         let program = sample();

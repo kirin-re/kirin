@@ -32,6 +32,7 @@ fn archive_members_share_one_project_across_reopening() {
         return;
     };
     let root = std::path::PathBuf::from(root);
+
     for (name, code) in [
         ("one.c", "int one(int n) { return n + 1; }\n"),
         ("two.c", "int two(int n) { return n * 2; }\n"),
@@ -44,6 +45,7 @@ fn archive_members_share_one_project_across_reopening() {
             .unwrap();
         assert!(status.success());
     }
+
     let status = Command::new("ar")
         .current_dir(&root)
         .args(["q", "libpair.a", "one.o", "two.o"])
@@ -54,6 +56,7 @@ fn archive_members_share_one_project_across_reopening() {
     assert!(open::is_archive(&library));
     let request = OpenRequest::default();
     let members = request.members(&library).unwrap();
+
     assert_eq!(
         members
             .iter()
@@ -61,6 +64,7 @@ fn archive_members_share_one_project_across_reopening() {
             .collect::<Vec<_>>(),
         ["one.o", "two.o"]
     );
+
     let one = request.run_member(&library, "one.o").unwrap();
     let two = request.run_member(&library, "two.o").unwrap();
     let knowledge = project::create(&one.program, Some(&library)).unwrap();
@@ -94,8 +98,10 @@ fn archive_members_share_one_project_across_reopening() {
         project::images_of(&file).unwrap(),
         [one.program.image.clone(), two.program.image.clone()]
     );
+
     let members: Vec<_> = reopened.programs.iter().map(|p| p.member.clone()).collect();
     assert_eq!(members, [Some("one.o".into()), Some("two.o".into())]);
+
     for (program, expected) in reopened.programs.iter().zip([&one, &two]) {
         let analysis = OpenRequest::default().run_program(program).unwrap();
         assert_eq!(analysis.program.image, expected.program.image);
@@ -104,12 +110,14 @@ fn archive_members_share_one_project_across_reopening() {
             expected.program.functions.len()
         );
     }
+
     assert_eq!(
         reopened
             .knowledge
             .value(&two.program.location(function.start), Property::Comment),
         Some("doubles")
     );
+
     project::discard(&reopened.knowledge);
 
     // A thin archive names its members' files: each is imported as its own
@@ -131,6 +139,7 @@ fn archive_members_share_one_project_across_reopening() {
     assert_eq!(selectors, ["one.o", "two.o"]);
     let one = request.import_member(&thin, "one.o").unwrap();
     let two = request.import_member(&thin, "two.o").unwrap();
+
     assert_eq!(
         one.program.image,
         request.run(&root.join("one.o")).unwrap().program.image
@@ -167,6 +176,7 @@ fn coff_objects_and_libraries_load() {
         return;
     };
     let root = std::path::PathBuf::from(root);
+
     std::fs::write(
         root.join("win.c"),
         "int counter = 7;\nconst char message[] = \"coff\";\nextern int external(int);\n\
@@ -174,6 +184,7 @@ fn coff_objects_and_libraries_load() {
          int second(int a) { return external(a) * 3; }\n",
     )
     .unwrap();
+
     let status = Command::new("clang")
         .current_dir(&root)
         .args([
@@ -198,6 +209,7 @@ fn coff_objects_and_libraries_load() {
     let library = root.join("win.lib");
     assert!(open::is_archive(&library));
     let member = request.import_member(&library, "win.obj").unwrap();
+
     for opened in [&object, &member] {
         let program = &opened.program;
         let start = |name: &str| {

@@ -55,6 +55,7 @@ pub fn item_at(program: &Program, address: u64) -> Option<Range<u64>> {
                 within(d.address, d.bytes.len())
             })
     };
+
     instruction.or_else(data)
 }
 
@@ -73,6 +74,7 @@ pub fn next_unclassified(program: &Program, from: u64) -> Option<u64> {
     let mut d = program
         .data
         .partition_point(|x| end(x.address, x.bytes.len()) <= at);
+
     loop {
         if !program.regions.iter().any(|r| r.contains(at)) {
             at = program
@@ -183,6 +185,7 @@ pub fn moved(listing: &Listing, program: &Program, from: u64, motion: Move) -> O
         index += 1;
         row = next;
     }
+
     let raw = matches!(row, Row::Undefined { .. });
     let column = raw.then_some(from % 16);
     let vertical = |rows: i64| {
@@ -190,6 +193,7 @@ pub fn moved(listing: &Listing, program: &Program, from: u64, motion: Move) -> O
         let (_, landing) = nearest(listing, target, rows > 0)?;
         Some(land(&landing, column, false))
     };
+
     let to = match (motion, &row) {
         (Move::Left, Row::Undefined { start, .. }) if from > *start => Some(from - 1),
         (Move::Left, _) => {
@@ -222,6 +226,7 @@ pub fn moved(listing: &Listing, program: &Program, from: u64, motion: Move) -> O
 
     // An item's interior is never a cursor position.
     let to = item_span(program, to).start;
+
     (to != from).then_some(to)
 }
 
@@ -246,6 +251,7 @@ mod tests {
             source: None,
             bytes: vec![0; 0x40].into(),
         }];
+
         program.instructions = vec![Instruction {
             address: 0x1000,
             bytes: vec![0; 3].into(),
@@ -256,10 +262,12 @@ mod tests {
             memory_references: vec![].into(),
         }]
         .into();
+
         let mut data: DefinedData = program.data[0].clone();
         data.address = 0x1030;
         data.bytes = vec![0; 4];
         program.data = vec![data];
+
         program
     }
 

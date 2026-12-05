@@ -40,6 +40,7 @@ struct Answer {
     #[serde(default)]
     fid_databases: Vec<Report>,
 }
+
 #[derive(Deserialize)]
 struct Name {
     address: u64,
@@ -50,6 +51,7 @@ struct Name {
     #[serde(default)]
     library: Option<String>,
 }
+
 #[derive(Deserialize)]
 struct Report {
     path: String,
@@ -115,6 +117,7 @@ impl Kuna {
             .copied()
             .filter(|start| program.functions.starting_at(*start).is_none())
             .collect();
+
         if (flirt.is_empty() && fid.is_empty())
             || (program.functions.is_empty() && created.is_empty())
         {
@@ -128,6 +131,7 @@ impl Kuna {
             .filter(|f| !is_placeholder(&f.name))
             .map(|f| json!({ "address": f.start, "name": f.name }))
             .collect();
+
         // The decompiler loads one server per instruction set, which matters for 32-bit ARM
         // with both ARM and Thumb functions, so each instruction set gets its own request.
         // Every request carries every named function because FLIRT reference checks
@@ -234,6 +238,7 @@ impl Kuna {
             })
             .filter(|(_, matched)| !used.contains(matched.name.as_str()))
             .collect();
+
         Ok(identified)
     }
 }
@@ -259,6 +264,7 @@ pub fn apply(program: &mut Program, identified: &Identified) -> usize {
         program.library_functions.insert(*start, matched.clone());
         applied += 1;
     }
+
     applied
 }
 

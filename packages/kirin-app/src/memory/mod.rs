@@ -30,6 +30,7 @@ pub fn labels<'a>(blocks: impl IntoIterator<Item = (&'a str, &'a str, u64)>) -> 
         })
         .collect()
 }
+
 #[cfg(test)]
 mod tests {
     #[test]

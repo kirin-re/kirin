@@ -47,6 +47,7 @@ pub enum AnalysisMemory {
     Limit(f64),
     Unlimited,
 }
+
 impl AnalysisMemory {
     /// Returns the background decoding allowance, with a limit of at least 0.5 GiB.
     pub fn allowance(self) -> crate::analysis::decode::background::Allowance {
@@ -75,6 +76,7 @@ pub enum BackgroundEngines {
     /// Runs at most this many engines, as memory allows.
     Fixed(usize),
 }
+
 impl BackgroundEngines {
     /// Returns the engine count for `kirin_analysis`, with a fixed count of at least one.
     pub fn count(self) -> kirin_analysis::EngineCount {
@@ -95,6 +97,7 @@ pub enum EngineMemory {
     Limit(f64),
     Unlimited,
 }
+
 impl EngineMemory {
     /// Returns the engine memory policy, with a limit of at least 0.25 GiB.
     pub fn policy(self) -> kirin_analysis::MemoryPolicy {
@@ -107,6 +110,7 @@ impl EngineMemory {
         }
     }
 }
+
 impl Default for Preferences {
     fn default() -> Self {
         Self {
@@ -190,9 +194,11 @@ pub fn signature_files(folder: &std::path::Path) -> Vec<PathBuf> {
             }
         }
     }
+
     let mut found = Vec::new();
     walk(folder, 0, &mut found);
     found.sort();
+
     found
 }
 

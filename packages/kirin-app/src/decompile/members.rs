@@ -36,9 +36,11 @@ pub fn members(result: &DecompilerOutput, table: &TypeTable, layout: DataLayout)
     if table.is_empty() {
         return Vec::new();
     }
+
     if result.tokens.is_empty() {
         return from_text(result, table, layout);
     }
+
     let mut members = from_tokens(result, table);
 
     // The engine names no owner for a bit-field: the C text may.
@@ -48,6 +50,7 @@ pub fn members(result: &DecompilerOutput, table: &TypeTable, layout: DataLayout)
         .filter(|token| token.kind == TokenKind::Field && token.ty.is_none())
         .map(|token| token.range.clone())
         .collect();
+
     if !ownerless.is_empty() {
         members.extend(
             from_text(result, table, layout)
@@ -56,6 +59,7 @@ pub fn members(result: &DecompilerOutput, table: &TypeTable, layout: DataLayout)
         );
         members.sort_by_key(|member| member.range.start);
     }
+
     members
 }
 
@@ -64,6 +68,7 @@ fn from_text(result: &DecompilerOutput, table: &TypeTable, layout: DataLayout) -
     if result.language != "c" {
         return Vec::new();
     }
+
     let Ok(tree) = super::syntax::parse(result, [result.name.as_str()]) else {
         return Vec::new();
     };
@@ -96,7 +101,9 @@ fn from_text(result: &DecompilerOutput, table: &TypeTable, layout: DataLayout) -
             });
         }
     }
+
     members.sort_by_key(|member| member.range.start);
+
     members
 }
 
@@ -119,6 +126,7 @@ fn from_tokens(result: &DecompilerOutput, table: &TypeTable) -> Vec<Member> {
         }
         None
     };
+
     result
         .tokens
         .iter()
@@ -255,16 +263,19 @@ fn tag(text: &str, table: &TypeTable) -> Option<String> {
         prefix.push_str(q);
         rest = rest[q.len()..].trim_start();
     }
+
     let end = rest
         .find(|c: char| !(c.is_alphanumeric() || c == '_'))
         .unwrap_or(rest.len());
     let word = &rest[..end];
     let id = table.by_name(word)?;
+
     let keyword = match table.get(id)?.kind {
         TypeKind::Struct { .. } | TypeKind::Opaque { .. } => "struct",
         TypeKind::Union { .. } => "union",
         _ => return None,
     };
+
     Some(format!("{prefix}{keyword} {rest}"))
 }
 
@@ -331,6 +342,7 @@ impl Resolver<'_> {
         if depth > 32 {
             return None;
         }
+
         let child = |field: &str| node.child_by_field_name(field);
 
         match node.kind() {
@@ -407,6 +419,7 @@ mod tests {
                 ],
             ),
         );
+
         table.insert(
             TypeId(2),
             record(
@@ -414,6 +427,7 @@ mod tests {
                 vec![field(0, "val", long.clone()), field(8, "head", node)],
             ),
         );
+
         table
     }
 

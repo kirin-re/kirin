@@ -29,11 +29,13 @@ pub fn collect(object: &object::File, bytes: &[u8], pointer_bytes: u64) -> DataE
             "{format:?} pointer fixups are not read; stored pointers are not typed automatically"
         )),
     };
+
     if let Err(error) = result {
         evidence.notes.push(error);
     }
     evidence.pointers.sort_unstable();
     evidence.pointers.dedup();
+
     evidence
 }
 
@@ -55,6 +57,7 @@ fn symbols(object: &object::File) -> Vec<DataSymbol> {
         .collect();
     symbols.sort_by_key(|symbol| (symbol.address, std::cmp::Reverse(symbol.size)));
     symbols.dedup_by_key(|symbol| symbol.address);
+
     symbols
 }
 
@@ -93,6 +96,7 @@ fn pointer_type(machine: u16, r_type: u32) -> Option<bool> {
         ),
         _ => return None,
     };
+
     Some(pointer)
 }
 
@@ -167,6 +171,7 @@ fn elf_pointers<Elf: FileHeader<Endian = Endianness>>(
             "Dynamic relocations for ELF machine {machine} are not read; stored pointers are not typed automatically"
         ));
     }
+
     Ok(())
 }
 
@@ -193,6 +198,7 @@ fn pe_pointers(object: &object::File, bytes: &[u8], pointers: &mut Vec<u64>) -> 
         }
         Ok::<_, String>(())
     };
+
     if object.is_64() {
         let file = object::read::pe::PeFile64::parse(bytes).map_err(|e| e.to_string())?;
         read(file.data_directories(), &file.section_table())

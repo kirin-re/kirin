@@ -342,6 +342,7 @@ mod boundary_tests {
             assert!(draft.contains_proposed_selection(&proposed, end - 1..end - 1));
             draft.accept_document(&proposed).unwrap();
         }
+
         let start = draft.range().start;
 
         for _ in 0..100 {
@@ -350,6 +351,7 @@ mod boundary_tests {
             assert!(!draft.contains_proposed_selection(&proposed, start - 1..start - 1));
             assert_eq!(draft.document(), "generated();  \nnext();");
         }
+
         let draft = Draft::new("prefix  note suffix", 7..12, FieldKind::Comment).unwrap();
 
         // The text-only check cannot distinguish deleting a prefix space from

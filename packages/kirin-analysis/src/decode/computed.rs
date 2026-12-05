@@ -103,6 +103,7 @@ pub(super) fn jump_table(
             .iter()
             .find(|r| r.kind == ReferenceKind::Read && u64::from(r.size) == width)
             .map(|r| r.address);
+
         if table.is_some() {
             break;
         }
@@ -123,6 +124,7 @@ pub(super) fn jump_table(
         else {
             break;
         };
+
         if !extent.contains(&value) || !decoded.contains_key(&value) {
             break;
         }

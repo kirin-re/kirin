@@ -46,6 +46,7 @@ fn a_call_signature_types_one_call() {
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("fixture.c");
     let binary = fixture.0.join("fixture.so");
+
     std::fs::write(
         &source,
         "extern int logf_(const char *fmt, ...);\n\
@@ -54,6 +55,7 @@ fn a_call_signature_types_one_call() {
          int report(int a, int b) { return logf_(\"x\", a, b); }\n",
     )
     .unwrap();
+
     assert!(
         Command::new("cc")
             .args(["-O1", "-g", "-shared", "-fPIC", "-Wl,--build-id=none"])
@@ -64,6 +66,7 @@ fn a_call_signature_types_one_call() {
             .unwrap()
             .success()
     );
+
     let program = Kuna::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap()
@@ -92,11 +95,13 @@ fn a_call_signature_types_one_call() {
         .find(|t| &before.code[t.range.clone()] == "logf_")
         .and_then(|t| t.call.clone())
         .unwrap_or_else(|| panic!("no call in {}", before.code));
+
     // The form starts from the call as the decompiler reads it, which parses.
     signature(&call.prototype, &knowledge, &program);
     let indirect = decompile(&knowledge, "dispatch");
     let pointer = indirect.tokens.iter().find_map(|t| t.call.clone()).unwrap();
     signature(&pointer.prototype, &knowledge, &program);
+
     // A variadic call signature gives the format its type.
     let typed = signature("int logf_(char *fmt, ...)", &knowledge, &program);
     let knowledge = knowledge
@@ -113,6 +118,7 @@ fn a_call_signature_types_one_call() {
     assert!(after.warnings.is_empty(), "{:?}", after.warnings);
     let reported = after.tokens.iter().find_map(|t| t.call.clone()).unwrap();
     assert_eq!(reported.prototype, "int logf_(char *fmt, ...)");
+
     // Undo is the way back.
     let undone = knowledge.undo(knowledge.revision()).unwrap();
     assert!(!decompile(&undone, "report").code.contains("\"x\""));

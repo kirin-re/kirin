@@ -296,6 +296,7 @@ impl Render for PreferencesWindow {
             .group(fonts_group(cx))
             .description("Choose colors and fonts for all windows.");
         let mut theme_errors = cx.global::<crate::themes::Catalog>().errors.clone();
+
         if missing {
             theme_errors.push(format!(
                 "Theme {current} is unavailable; using Default Dark until it is restored."
@@ -417,6 +418,7 @@ fn fonts_group(cx: &App) -> SettingGroup {
                     move |name, cx| {
                         update(cx, |values| {
                             let choice = crate::fonts::choice(&name);
+
                             if monospace {
                                 values.mono_font = choice;
                             } else {
@@ -513,6 +515,7 @@ fn decompiler_page(cx: &App) -> SettingPage {
              memory.",
         ),
     );
+
     if let EngineMemory::Limit(_) = mode {
         group = group.item(
             SettingItem::new(
@@ -627,6 +630,7 @@ fn analysis_memory_group(cx: &App) -> SettingGroup {
              Resuming from the status bar goes on past it.",
         ),
     );
+
     if let AnalysisMemory::Limit(_) = mode {
         group = group.item(SettingItem::new(
             "Limit (GiB)",
@@ -705,6 +709,7 @@ fn engines_group(cx: &App) -> SettingGroup {
              No more than fit in memory run at once.",
         ),
     );
+
     if let BackgroundEngines::Fixed(_) = values(cx).background_engines {
         group = group.item(
             SettingItem::new(

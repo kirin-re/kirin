@@ -18,6 +18,9 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{ffi::OsString, path::Path, time::Duration};
 
+//
+// MARK: Engine output
+//
 #[derive(Deserialize)]
 struct Response {
     language: String,
@@ -26,6 +29,7 @@ struct Response {
     #[serde(default)]
     assertions: Vec<AssertionResult>,
 }
+
 #[derive(Deserialize)]
 struct AssertionResult {
     directive: String,
@@ -33,6 +37,7 @@ struct AssertionResult {
     detail: Option<String>,
     fatal: bool,
 }
+
 #[derive(Deserialize)]
 struct Function {
     address: u64,
@@ -135,6 +140,9 @@ impl EngineSplit {
     }
 }
 
+//
+// MARK: Tokens
+//
 /// Returns the tokens as byte ranges of `code`, or none at all if one does not read its
 /// own text there.
 ///
@@ -167,6 +175,7 @@ fn tokens(code: &str, tokens: Vec<EngineToken>) -> Vec<kirin_core::decompiler::T
             return Vec::new();
         };
         let end = begin + token.text.len();
+
         if units != token.len || code.get(begin..end) != Some(token.text.as_str()) {
             return Vec::new();
         }
@@ -186,6 +195,7 @@ fn tokens(code: &str, tokens: Vec<EngineToken>) -> Vec<kirin_core::decompiler::T
             call: token.call.clone(),
         });
     }
+
     out
 }
 
@@ -195,6 +205,9 @@ struct BodyRange {
     end: u64,
 }
 
+//
+// MARK: Annotations
+//
 fn directive(annotation: &Annotation) -> Result<String> {
     fn identifier(value: &str) -> bool {
         let mut chars = value.chars();
@@ -203,6 +216,7 @@ fn directive(annotation: &Annotation) -> Result<String> {
             .is_some_and(|c| c == '_' || c.is_ascii_alphabetic())
             && chars.all(|c| c == '_' || c.is_ascii_alphanumeric())
     }
+
     match annotation {
         Annotation::RenameLocal { selector, name } => {
             if !identifier(selector) || !identifier(name) || name.len() > 128 {
@@ -279,6 +293,7 @@ fn declared_name(text: &str) -> &str {
     let mut head_words = head
         .split(|c: char| !(c == '_' || c.is_alphanumeric()))
         .filter(|w| !w.is_empty());
+
     while let Some(word) = head_words.next() {
         if matches!(word, "struct" | "union" | "enum")
             && let Some(name) = head_words.next()
@@ -286,6 +301,7 @@ fn declared_name(text: &str) -> &str {
             return name;
         }
     }
+
     words.last().copied().unwrap_or(text)
 }
 
@@ -318,6 +334,7 @@ fn strip_preamble(function: &mut Function) {
                 .iter()
                 .any(|kind| definition.starts_with(kind))
             && trimmed.ends_with('{');
+
         if body {
             if trimmed.starts_with('}') && trimmed.ends_with(';') {
                 body = false;
@@ -330,6 +347,7 @@ fn strip_preamble(function: &mut Function) {
         removed += 1;
         offset += line.len();
     }
+
     if removed == 0 || body || offset >= code.len() {
         return;
     }
@@ -343,6 +361,7 @@ fn strip_preamble(function: &mut Function) {
         variable.line_numbers.retain(|line| *line > removed);
         variable.line_numbers.iter_mut().for_each(shift);
     }
+
     for warning in &mut function.warnings {
         if let Some(line) = &mut warning.line {
             shift(line);
@@ -382,6 +401,7 @@ fn restore_comments(
             }
         })
         .collect();
+
     if comments.is_empty() {
         return Ok(vec![]);
     }
@@ -422,6 +442,7 @@ fn restore_comments(
             output.push_str(line);
         }
     }
+
     if found.len() != comments.len() {
         return Err(Error::Protocol(
             "Decompiler accepted a comment but did not provide a recognizable comment location"
@@ -444,6 +465,7 @@ fn restore_comments(
             *line = translate(*line);
         }
     }
+
     for warning in &mut function.warnings {
         if let Some(line) = &mut warning.line {
             *line = translate(*line);
@@ -458,6 +480,7 @@ fn restore_comments(
         token.line = translate(token.line);
     }
     function.code = Some(output);
+
     Ok(spans)
 }
 
@@ -488,6 +511,7 @@ fn check_assertions(
             ));
         };
         let result = remaining.remove(index);
+
         if result.fatal || result.status != "applied" {
             let detail = result
                 .detail
@@ -505,6 +529,7 @@ fn check_assertions(
             )));
         }
     }
+
     Ok(rejected)
 }
 
@@ -516,6 +541,7 @@ struct Warning {
     line: Option<usize>,
     address: Option<u64>,
 }
+
 impl Warning {
     fn display(self) -> String {
         let mut text = format!("{}: {}", self.kind, self.message);
@@ -525,15 +551,20 @@ impl Warning {
         if let Some(address) = self.address {
             text.push_str(&format!(" · 0x{address:x}"));
         }
+
         text
     }
 }
+
 #[derive(Deserialize)]
 struct Mapping {
     line_number: usize,
     addresses: Vec<u64>,
 }
 
+//
+// MARK: Decompilation
+//
 impl Kuna {
     /// Decompiles the function at `address` without annotations.
     pub fn decompile(
@@ -654,6 +685,7 @@ impl Kuna {
                 _ => None,
             })
             .collect();
+
         // Forced union fields likewise (`facets`).
         let facets: Vec<&kirin_core::decompiler::UnionField> = annotations
             .iter()
@@ -714,6 +746,7 @@ impl Kuna {
             crate::kuna::server::decompile(&key, request, cancel, Duration::from_secs(120))?;
         let mut response: Response = serde_json::from_value(reply.document)?;
         verify()?;
+
         if let Some(error) = response.error {
             return Err(Error::Engine(error));
         }
@@ -753,17 +786,20 @@ impl Kuna {
         rejected.retain(|r| {
             !(advisory.contains(&&r.directive) && r.detail.starts_with("nothing is declared as"))
         });
+
         if response.functions.len() != 1 || response.functions[0].address != address {
             return Err(Error::Protocol(
                 "Decompiler returned a different function".into(),
             ));
         }
         let mut function = response.functions.remove(0);
+
         if let Some(error) = &function.error {
             return Err(Error::Engine(error.clone()));
         }
         strip_preamble(&mut function);
         let comments = restore_comments(&mut function, annotations)?;
+
         if function.ranges.iter().any(|range| range.start >= range.end)
             || (!function.ranges.is_empty()
                 && !function
@@ -778,6 +814,7 @@ impl Kuna {
         let code = function
             .code
             .ok_or_else(|| Error::Protocol("Decompiler omitted its text".into()))?;
+
         // Types the engine refused when it loaded the program, where this
         // function would have used them.
         let mentions = |name: &str| {
@@ -840,6 +877,7 @@ impl Kuna {
                 .map(Warning::display)
                 .collect(),
         };
+
         if result.mappings.iter().any(|m| {
             result.line_range(m.line).is_none()
                 || m.addresses
@@ -850,6 +888,7 @@ impl Kuna {
                 "Decompiler returned an invalid line mapping".into(),
             ));
         }
+
         Ok(result)
     }
 }

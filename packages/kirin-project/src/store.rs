@@ -13,6 +13,7 @@ pub enum Error {
     Invalid(String),
     Conflict(&'static str),
 }
+
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -23,12 +24,14 @@ impl fmt::Display for Error {
         }
     }
 }
+
 impl std::error::Error for Error {}
 impl From<rusqlite::Error> for Error {
     fn from(e: rusqlite::Error) -> Self {
         Self::Sql(e)
     }
 }
+
 impl From<std::io::Error> for Error {
     fn from(e: std::io::Error) -> Self {
         Self::Io(e)
@@ -42,6 +45,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub struct Store {
     connection: Connection,
 }
+
 impl Store {
     /// Creates a new project database with `sources` and `images` (fails if the file exists).
     pub fn create(
@@ -83,11 +87,14 @@ impl Store {
             tx.commit()?;
             Ok(Self { connection })
         })();
+
         if initialized.is_err() {
             let _ = std::fs::remove_file(path);
         }
+
         initialized
     }
+
     /// Opens an existing project database, rejecting unrecognized formats or schema versions.
     pub fn open(path: &Path) -> Result<Self> {
         let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
@@ -101,14 +108,17 @@ impl Store {
         configure(&connection)?;
         Ok(Self { connection })
     }
+
     /// Returns the current revision of the project.
     pub fn revision(&self) -> Result<u64> {
         Ok(meta(&self.connection)?.0)
     }
+
     /// Returns the assertion stored under `key`, or `None` if it is absent.
     pub fn assertion(&self, key: &AssertionKey) -> Result<Option<Assertion>> {
         assertion(&self.connection, key)
     }
+
     /// Applies `transaction` at `expected` revision and returns the new revision.
     ///
     /// # Errors
@@ -133,6 +143,7 @@ impl Store {
                 return Err(Error::Conflict("Assertion changed; resolve the conflict"));
             }
         }
+
         if transaction.changes.is_empty() {
             return Ok(revision);
         }
@@ -167,8 +178,10 @@ impl Store {
         }
         let next = advance(&tx, revision, id)?;
         tx.commit()?;
+
         Ok(next)
     }
+
     /// Undoes the last transaction and returns the new revision.
     ///
     /// # Errors
@@ -178,6 +191,7 @@ impl Store {
     pub fn undo(&mut self, expected: u64) -> Result<u64> {
         self.history(expected, false)
     }
+
     /// Redoes the last undone transaction and returns the new revision.
     ///
     /// # Errors
@@ -187,12 +201,14 @@ impl Store {
     pub fn redo(&mut self, expected: u64) -> Result<u64> {
         self.history(expected, true)
     }
+
     fn history(&mut self, expected: u64, redo: bool) -> Result<u64> {
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (revision, cursor) = meta(&tx)?;
         check_revision(revision, expected)?;
+
         let id: Option<i64> = if redo {
             tx.query_row(
                 "SELECT min(id) FROM transactions WHERE id>?1",
@@ -220,6 +236,7 @@ impl Store {
             }
             put(&tx, &change.key, after.as_ref())?;
         }
+
         let next_cursor = if redo {
             id
         } else {
@@ -231,8 +248,10 @@ impl Store {
         };
         let next = advance(&tx, revision, next_cursor)?;
         tx.commit()?;
+
         Ok(next)
     }
+
     /// Materializes a full in-memory [`Project`] snapshot (prefer indexed lookups for normal queries).
     pub fn snapshot(&self) -> Result<Project> {
         let tx = self.connection.unchecked_transaction()?;
@@ -284,10 +303,12 @@ impl Store {
             extensions,
         })
     }
+
     /// Returns metadata for all embedded source files without reading their bytes.
     pub fn sources(&self) -> Result<Vec<SourceFile>> {
         sources(&self.connection)
     }
+
     /// Embeds a source file if its identity is not already present.
     pub fn add_source(&mut self, expected: u64, source: &SourceFile, bytes: &[u8]) -> Result<u64> {
         let tx = self
@@ -303,6 +324,7 @@ impl Store {
         tx.commit()?;
         Ok(next)
     }
+
     /// Adds an image, any missing source files it references, and its extension payloads atomically.
     pub fn add_image(
         &mut self,
@@ -343,8 +365,10 @@ impl Store {
         }
         let next = advance(&tx, revision, cursor)?;
         tx.commit()?;
+
         Ok(next)
     }
+
     /// Streams an embedded file's bytes to `out`.
     pub fn read_source(&self, id: &str, out: &mut impl std::io::Write) -> Result<u64> {
         let row: i64 = self
@@ -357,6 +381,7 @@ impl Store {
                 .blob_open(rusqlite::MAIN_DB, "sources", "bytes", row, true)?;
         Ok(std::io::copy(&mut blob, out)?)
     }
+
     /// Writes a compacted copy of the project to `path` atomically.
     pub fn save_to(&self, path: &Path) -> Result<()> {
         let directory = path
@@ -386,11 +411,14 @@ impl Store {
             }
             Ok(())
         })();
+
         if result.is_err() {
             let _ = std::fs::remove_file(&temporary);
         }
+
         result
     }
+
     /// Stores the extension `data` under `namespace` and returns the new revision.
     ///
     /// # Errors
@@ -418,6 +446,7 @@ impl Store {
         tx.execute("INSERT INTO extension_data VALUES(?1,?2,?3) ON CONFLICT(namespace) DO UPDATE SET schema_version=excluded.schema_version,payload=excluded.payload",params![namespace,data.schema,payload])?;
         let next = advance(&tx, revision, cursor)?;
         tx.commit()?;
+
         Ok(next)
     }
 }
@@ -441,8 +470,10 @@ fn insert_source(c: &Connection, source: &SourceFile, bytes: &[u8]) -> Result<()
     for chunk in bytes.chunks(1 << 20) {
         std::io::Write::write_all(&mut blob, chunk)?;
     }
+
     Ok(())
 }
+
 fn sources(c: &Connection) -> Result<Vec<SourceFile>> {
     Ok(
         c.prepare("SELECT id,name,original_path,size FROM sources ORDER BY id")?
@@ -458,12 +489,14 @@ fn sources(c: &Connection) -> Result<Vec<SourceFile>> {
             .collect::<std::result::Result<Vec<_>, _>>()?,
     )
 }
+
 fn configure(c: &Connection) -> Result<()> {
     c.busy_timeout(Duration::from_secs(3))?;
     c.pragma_update(None, "foreign_keys", true)?;
     c.pragma_update(None, "synchronous", "FULL")?;
     Ok(())
 }
+
 fn meta(c: &Connection) -> Result<(u64, i64)> {
     Ok(c.query_row(
         "SELECT revision,cursor FROM project_meta WHERE singleton=1",
@@ -477,6 +510,7 @@ fn meta(c: &Connection) -> Result<(u64, i64)> {
         },
     )?)
 }
+
 fn check_revision(actual: u64, expected: u64) -> Result<()> {
     if actual == expected {
         Ok(())
@@ -484,6 +518,7 @@ fn check_revision(actual: u64, expected: u64) -> Result<()> {
         Err(Error::Conflict("Project changed; reload before editing"))
     }
 }
+
 fn advance(c: &Connection, revision: u64, cursor: i64) -> Result<u64> {
     let next = revision
         .checked_add(1)
@@ -495,6 +530,7 @@ fn advance(c: &Connection, revision: u64, cursor: i64) -> Result<u64> {
     )?;
     Ok(next)
 }
+
 fn parts(assertion: Option<&Assertion>) -> (Option<&str>, Option<&str>, Option<&str>) {
     match assertion {
         None => (None, None, None),
@@ -508,6 +544,7 @@ fn parts(assertion: Option<&Assertion>) -> (Option<&str>, Option<&str>, Option<&
         }
     }
 }
+
 fn read_assertion(r: &rusqlite::Row<'_>, i: usize) -> rusqlite::Result<Option<Assertion>> {
     let Some(value) = r.get::<_, Option<String>>(i)? else {
         return Ok(None);
@@ -522,6 +559,7 @@ fn read_assertion(r: &rusqlite::Row<'_>, i: usize) -> rusqlite::Result<Option<As
     };
     Ok(Some(Assertion { value, origin }))
 }
+
 fn read_key(r: &rusqlite::Row<'_>, i: usize) -> rusqlite::Result<AssertionKey> {
     let bytes: Vec<u8> = r.get(i + 2)?;
     let bytes: [u8; 8] = bytes
@@ -536,9 +574,11 @@ fn read_key(r: &rusqlite::Row<'_>, i: usize) -> rusqlite::Result<AssertionKey> {
         property: r.get(i + 3)?,
     })
 }
+
 fn assertion(c: &Connection, key: &AssertionKey) -> Result<Option<Assertion>> {
     Ok(c.query_row("SELECT value,origin_kind,origin_source FROM assertions WHERE image=?1 AND address_space=?2 AND address=?3 AND property=?4",params![key.location.image,key.location.address_space,key.location.virtual_address.to_be_bytes().as_slice(),key.property],|r|read_assertion(r,0)).optional()?.flatten())
 }
+
 fn put(c: &Connection, key: &AssertionKey, value: Option<&Assertion>) -> Result<()> {
     if let Some(value) = value {
         let p = parts(Some(value));
@@ -548,6 +588,7 @@ fn put(c: &Connection, key: &AssertionKey, value: Option<&Assertion>) -> Result<
     }
     Ok(())
 }
+
 fn read_transaction(c: &Connection, id: i64) -> Result<Transaction> {
     let label = c.query_row("SELECT label FROM transactions WHERE id=?1", [id], |r| {
         r.get(0)

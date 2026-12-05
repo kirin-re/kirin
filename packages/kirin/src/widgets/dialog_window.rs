@@ -81,6 +81,7 @@ pub fn open(
     build: impl FnOnce(&mut Window, &mut App) -> Content + 'static,
 ) {
     let key = key.into();
+
     if let Some(handle) = cx.global::<Open>().0.get(&key).copied()
         && handle
             .update(cx, |_, window, _| window.activate_window())
@@ -134,6 +135,7 @@ pub fn open(
                 });
                 cx.observe_release(&frame, move |_, cx| {
                     let open = &mut cx.global_mut::<Open>().0;
+
                     if open.get(&key) == Some(&handle) {
                         open.remove(&key);
                     }

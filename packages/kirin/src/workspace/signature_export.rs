@@ -46,6 +46,7 @@ impl Workspace {
             return;
         };
         let functions = signatures::exportable(&program, knowledge.as_deref());
+
         if functions.is_empty() {
             alerts::toast(
                 window,
@@ -139,6 +140,7 @@ fn summary(
         "Exported {} to {file}",
         plural(exported.written, "function")
     );
+
     if !exported.skipped.is_empty() {
         let why = match kind {
             SignatureKind::Flirt => "too short or too variable",
@@ -147,6 +149,7 @@ fn summary(
         text.push_str(&format!(" · {} {why}", exported.skipped.len()));
     }
     let alike: usize = exported.collisions.iter().map(Vec::len).sum();
+
     if alike > 0 {
         text.push_str(&format!(" · {alike} left out as identical"));
     }

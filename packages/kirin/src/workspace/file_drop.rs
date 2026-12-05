@@ -76,6 +76,7 @@ impl Workspace {
             other,
         } = dropped;
         let mut skipped: Vec<String> = Vec::new();
+
         if other > 0 && projects.is_empty() && binaries.is_empty() {
             alerts::toast(
                 window,
@@ -86,6 +87,7 @@ impl Workspace {
             return;
         }
         let mut projects = projects.into_iter();
+
         if let Some(first) = projects.next() {
             // Each project gets its own window, like Open project gives it.
             self.open_project(first, window, cx);
@@ -100,6 +102,7 @@ impl Workspace {
             skipped.extend(binaries.iter().map(|path| file_name(path)));
         } else {
             let mut binaries = binaries.into_iter();
+
             if let Some(first) = binaries.next() {
                 self.begin_import(first, false, window, cx);
             }

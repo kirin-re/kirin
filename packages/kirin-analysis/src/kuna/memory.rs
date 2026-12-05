@@ -26,6 +26,7 @@ pub(crate) fn memory_limit() -> Option<u64> {
     {
         return (mebibytes > 0).then(|| mebibytes.saturating_mul(1 << 20));
     }
+
     match *POLICY.read().unwrap() {
         MemoryPolicy::Automatic => automatic_limit(),
         MemoryPolicy::Limit(bytes) => Some(bytes.max(MINIMUM_LIMIT)),
@@ -128,6 +129,7 @@ impl MemoryWatch {
             sampled: Instant::now(),
         }
     }
+
     /// Returns the resident memory in bytes, or `None` if sampled less than an interval ago.
     pub(crate) fn resident(&mut self) -> Option<u64> {
         if self.sampled.elapsed() < Self::INTERVAL {
@@ -160,6 +162,7 @@ impl MemoryWatch {
             sysinfo::ProcessesToUpdate::Some(&[self.pid]),
             sysinfo::ProcessRefreshKind::new().with_memory(),
         );
+
         self.system.process(self.pid).map(sysinfo::Process::memory)
     }
 }
@@ -199,5 +202,6 @@ pub(super) fn memory_fit() -> usize {
         Some(limit) => available / 5 * 4 / limit.max(1),
         None => available / 5 * 2 / peak.saturating_mul(2).max(1),
     };
+
     usize::try_from(fit).unwrap_or(usize::MAX).max(1)
 }

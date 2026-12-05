@@ -336,6 +336,7 @@ fn contains(outer: &TypeDef, inner: &TypeDef, table: &TypeTable, layout: DataLay
     else {
         return false;
     };
+
     inner.len() >= 2 && inner_size <= outer_size && inner.iter().all(|field| outer.contains(field))
 }
 

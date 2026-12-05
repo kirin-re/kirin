@@ -141,6 +141,7 @@ impl Element for Column {
         for cell in &self.cells {
             let origin = bounds.origin + point(self.width * cell.index, px(0.));
             let selected = cell.selected || cell.cursor;
+
             if selected {
                 window.paint_quad(quad(
                     Bounds::new(origin, gpui_kit::size(self.width, bounds.size.height)),
@@ -152,6 +153,7 @@ impl Element for Column {
                 ));
             }
             let mut run = style.to_run(cell.text.len());
+
             if selected {
                 run.color = cx.theme().foreground;
             }
@@ -183,6 +185,7 @@ impl Element for Column {
             let _ = down.update(cx, |panel, cx| {
                 window.focus(&panel.focus, cx);
                 panel.begin_row_drag(event.position, window, cx);
+
                 if event.modifiers.shift {
                     panel.extend_selection(address, cx);
                 } else {

@@ -36,6 +36,7 @@ impl Selection {
         }
         let boundary = |position: usize| {
             let offset = position.checked_sub(field.start)?;
+
             if offset == name.len() {
                 Some(Boundary::End)
             } else {

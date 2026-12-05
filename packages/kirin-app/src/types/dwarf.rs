@@ -69,6 +69,7 @@ impl gimli::read::Relocate<usize> for &Relocations {
     fn relocate_address(&self, offset: usize, value: u64) -> gimli::Result<u64> {
         Ok(self.0.relocate(offset as u64, value))
     }
+
     fn relocate_offset(&self, offset: usize, value: usize) -> gimli::Result<usize> {
         <usize as gimli::ReaderOffset>::from_u64(self.0.relocate(offset as u64, value as u64))
     }
@@ -155,6 +156,9 @@ pub fn declarations(object: &[u8]) -> Result<Declarations, String> {
     declarations_with(object, None)
 }
 
+//
+// MARK: Sections
+//
 // Decompressed DWARF sections, keyed by name, with their relocations.
 type Sections<'a> = HashMap<&'static str, (Cow<'a, [u8]>, Relocations)>;
 
@@ -185,6 +189,7 @@ fn sections<'a>(file: &object::File<'a>) -> Result<Sections<'a>, String> {
             sections.insert(id.name(), (data, Relocations(relocations)));
         }
     }
+
     Ok(sections)
 }
 
@@ -216,6 +221,7 @@ fn load<'a>(
 /// info refers to a supplementary file that `sup` does not provide.
 pub fn declarations_with(object: &[u8], sup: Option<&[u8]>) -> Result<Declarations, String> {
     let file = object::File::parse(object).map_err(|e| format!("Not an object file: {e}"))?;
+
     let endian = if file.is_little_endian() {
         RunTimeEndian::Little
     } else {
@@ -225,6 +231,7 @@ pub fn declarations_with(object: &[u8], sup: Option<&[u8]>) -> Result<Declaratio
     if !main.contains_key(".debug_info") {
         return Err("This file has no debug info (DWARF)".into());
     }
+
     let sup_file = sup
         .map(|bytes| object::File::parse(bytes).map_err(|e| format!("Not an object file: {e}")))
         .transpose()?;
@@ -239,6 +246,7 @@ pub fn declarations_with(object: &[u8], sup: Option<&[u8]>) -> Result<Declaratio
     if let Some(sup) = &sup_dwarf {
         dwarf.sup = Some(sup.clone());
     }
+
     let mut dies = Dies::default();
     let mut units = dwarf.units();
 
@@ -281,6 +289,7 @@ pub fn declarations_with(object: &[u8], sup: Option<&[u8]>) -> Result<Declaratio
             "This debug info refers to a supplementary file (dwz) that was not found".into(),
         );
     }
+
     let mut declarations = Writer::new(&dies.dies, file.is_64() as usize * 4 + 4).write();
     declarations.languages = dies.languages;
     declarations.relocatable = file.kind() == object::ObjectKind::Relocatable;
@@ -295,9 +304,13 @@ pub fn declarations_with(object: &[u8], sup: Option<&[u8]>) -> Result<Declaratio
             _ => None,
         }
     };
+
     Ok(declarations)
 }
 
+//
+// MARK: Entries
+//
 #[derive(Default)]
 struct Dies {
     // Entries keyed by `.debug_info` offset, with `SUP` set for supplementary entries.
@@ -316,6 +329,7 @@ impl Dies {
     fn global(&self, unit: &gimli::Unit<Reader<'_>>, offset: gimli::UnitOffset) -> usize {
         offset.to_unit_section_offset(unit).0 | if self.sup { SUP } else { 0 }
     }
+
     fn reference(
         &self,
         unit: &gimli::Unit<Reader<'_>>,
@@ -328,6 +342,7 @@ impl Dies {
             _ => None,
         }
     }
+
     fn read_unit(
         &mut self,
         dwarf: &gimli::Dwarf<Reader<'_>>,
@@ -348,6 +363,7 @@ impl Dies {
         self.read_node(dwarf, unit, root)?;
         Ok(())
     }
+
     fn read_node(
         &mut self,
         dwarf: &gimli::Dwarf<Reader<'_>>,
@@ -595,6 +611,9 @@ const BUILTIN: &[&str] = &[
     "float8",
 ];
 
+//
+// MARK: Writer
+//
 struct Writer<'a> {
     dies: &'a HashMap<usize, Die>,
     pointer: u64,
@@ -623,6 +642,7 @@ impl<'a> Writer<'a> {
                 named_by.entry(target).or_insert_with(|| name.clone());
             }
         }
+
         Self {
             dies,
             pointer: pointer as u64,
@@ -635,6 +655,7 @@ impl<'a> Writer<'a> {
             duplicates: 0,
         }
     }
+
     fn write(mut self) -> Declarations {
         // Candidates are visited by offset, so the first unit wins.
         let mut offsets: Vec<usize> = self.dies.keys().copied().collect();
@@ -674,6 +695,7 @@ impl<'a> Writer<'a> {
         for offset in chosen {
             self.emit(offset);
         }
+
         let (functions, globals) = self.entities(&offsets);
         Declarations {
             text: self.text,
@@ -819,6 +841,7 @@ impl<'a> Writer<'a> {
                 locals,
             });
         }
+
         (functions, globals)
     }
 
@@ -842,6 +865,7 @@ impl<'a> Writer<'a> {
         if depth > DEPTH {
             return;
         }
+
         let Some(die) = self.dies.get(&ty) else {
             return;
         };
@@ -881,6 +905,7 @@ impl<'a> Writer<'a> {
     // a C name.
     fn writable_name(&self, offset: usize) -> Option<String> {
         let die = &self.dies[&offset];
+
         let name = match die.tag {
             Tag::Struct | Tag::Union | Tag::Enum if !die.declaration => {
                 return self.record_name(offset);
@@ -900,6 +925,7 @@ impl<'a> Writer<'a> {
             }
             _ => return None,
         };
+
         kirin_core::types::identifier(&name).then_some(name)
     }
 
@@ -931,6 +957,7 @@ impl<'a> Writer<'a> {
         if self.done.contains(&offset) || !self.writing.insert(offset) {
             return;
         }
+
         let die = &self.dies[&offset];
 
         // Types used by name are written first.
@@ -943,9 +970,11 @@ impl<'a> Writer<'a> {
             }
             _ => {}
         }
+
         for used in uses {
             self.prepare(used, 0);
         }
+
         let mut text = String::new();
 
         match die.tag {
@@ -965,6 +994,7 @@ impl<'a> Writer<'a> {
             }
             _ => {}
         }
+
         self.writing.remove(&offset);
         self.done.insert(offset);
         self.text.push_str(&text);
@@ -976,6 +1006,7 @@ impl<'a> Writer<'a> {
         if depth > DEPTH {
             return;
         }
+
         let Some(die) = self.dies.get(&ty) else {
             return;
         };
@@ -1028,20 +1059,24 @@ impl<'a> Writer<'a> {
 
     fn record(&self, offset: usize, name: &str, depth: usize) -> String {
         let die = &self.dies[&offset];
+
         let keyword = if die.tag == Tag::Union {
             "union"
         } else {
             "struct"
         };
         let indent = "    ".repeat(depth + 1);
+
         let mut text = if name.is_empty() {
             format!("{keyword} {{")
         } else {
             format!("{keyword} {name} {{")
         };
+
         if let Some(size) = die.size {
             let _ = write!(text, " // {size:#x} bytes");
         }
+
         text.push('\n');
         let mut unnamed = 0;
 
@@ -1094,8 +1129,10 @@ impl<'a> Writer<'a> {
             }
             text.push_str(";\n");
         }
+
         text.push_str(&"    ".repeat(depth));
         text.push('}');
+
         text
     }
 
@@ -1116,6 +1153,7 @@ impl<'a> Writer<'a> {
                 .and_then(|t| self.dies.get(&t))
                 .and_then(|t| t.encoding)
                 .is_some_and(|e| e == gimli::DW_ATE_signed || e == gimli::DW_ATE_signed_char);
+
         let underlying = match (size, signed) {
             (1, false) => "unsigned char",
             (1, true) => "signed char",
@@ -1126,6 +1164,7 @@ impl<'a> Writer<'a> {
             (_, false) => "unsigned int",
             (_, true) => "int",
         };
+
         let mut text = if name.is_empty() {
             format!("enum : {underlying} {{")
         } else {
@@ -1136,7 +1175,9 @@ impl<'a> Writer<'a> {
             let separator = if i == 0 { " " } else { ", " };
             let _ = write!(text, "{separator}{member} = {value}");
         }
+
         text.push_str(" }");
+
         text
     }
 
@@ -1144,6 +1185,7 @@ impl<'a> Writer<'a> {
         if depth > DEPTH {
             return None;
         }
+
         let die = self.dies.get(&ty)?;
 
         match die.tag {
@@ -1178,9 +1220,11 @@ impl<'a> Writer<'a> {
         let Some(die) = self.dies.get(&ty) else {
             return join("void", inner);
         };
+
         if depth > DEPTH {
             return join("void", inner);
         }
+
         match die.tag {
             Tag::Qualifier => self.declare(die.ty, inner, depth + 1),
             Tag::MemberPointer => self.bytes(ty, inner),
@@ -1297,6 +1341,7 @@ impl<'a> Writer<'a> {
         if depth > DEPTH {
             return false;
         }
+
         match die.tag {
             Tag::Struct | Tag::Union | Tag::Enum => {
                 self.record_name(ty).is_some() || die.name.is_none()
@@ -1362,6 +1407,7 @@ fn reserved(name: &str) -> bool {
 // Returns `None` for a base type that only a byte array can hold.
 fn base(die: &Die) -> Option<String> {
     let size = die.size.unwrap_or(4);
+
     Some(match die.encoding {
         Some(gimli::DW_ATE_boolean) if size == 1 => "bool".into(),
         Some(gimli::DW_ATE_float) if size == 4 => "f32".into(),

@@ -136,12 +136,14 @@ impl DecompilerPanel {
         let Some(context) = self.state.retained.clone() else {
             return;
         };
+
         if !crate::project::knowledge::ready(&context.program.image, cx) {
             return;
         }
         let Some(document) = crate::project::knowledge::snapshot(&context.program.image, cx) else {
             return;
         };
+
         if redo {
             if document.redo_label().is_some() {
                 crate::project::knowledge::redo(context, cx);
@@ -202,6 +204,7 @@ impl DecompilerPanel {
         };
         let previous = self.last_text_selection.clone();
         self.last_text_selection = field;
+
         if !self.accept_edit(&text, cx) {
             self.last_text_selection = previous;
             return;
@@ -229,6 +232,7 @@ impl DecompilerPanel {
         }
         if let Some(edit) = &mut self.edit_state {
             let accepted = edit.draft.accept_document(text).is_ok();
+
             if accepted {
                 self.edit_error = None;
                 cx.notify();
@@ -247,6 +251,7 @@ impl DecompilerPanel {
         let Some(context) = self.state.retained.clone() else {
             return false;
         };
+
         if !crate::project::knowledge::ready(&context.program.image, cx) {
             return false;
         }
@@ -350,6 +355,7 @@ impl DecompilerPanel {
         let Ok(mut draft) = Draft::new(&result.code, range.clone(), kind) else {
             return false;
         };
+
         if draft.accept_document(text).is_err() {
             return false;
         }
@@ -383,6 +389,7 @@ impl DecompilerPanel {
                     let Some(index) = record.resolve(&baseline) else {
                         return false;
                     };
+
                     if record.text != result.code[comment.range.clone()] {
                         return false;
                     }
@@ -432,6 +439,7 @@ impl DecompilerPanel {
             let Ok(records) = knowledge.local_comments(&baseline.function) else {
                 return false;
             };
+
             if records.iter().any(|record| record.selector == selector) {
                 return false;
             }
@@ -602,6 +610,7 @@ impl DecompilerPanel {
         let Some(edit) = &self.edit_state else {
             return;
         };
+
         if !edit.draft.changed() {
             let selection = (!edit.is_comment()).then(|| {
                 (
@@ -610,6 +619,7 @@ impl DecompilerPanel {
                 )
             });
             self.cancel_edit(window, cx);
+
             if let Some((selection, reversed)) = selection {
                 self.last_text_selection = selection.clone();
                 self.editor.update(cx, |editor, cx| {

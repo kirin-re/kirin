@@ -33,19 +33,23 @@ impl Position {
         if rows == 0 {
             return Self::default();
         }
+
         let row = self.row.min(rows - 1);
         if !delta.is_finite() {
             return Self { row, ..self };
         }
+
         let offset = self.fraction + delta;
         let whole = offset.floor();
         let shifted = i128::from(row).saturating_add(whole as i128);
         if shifted < 0 {
             return Self::default();
         }
+
         if shifted >= i128::from(rows) {
             return Self::at(rows - 1);
         }
+
         Self {
             row: shifted as u64,
             fraction: offset - whole,
@@ -104,15 +108,19 @@ impl Window {
                 (self.origin == 0 || local >= Self::MARGIN)
                     && (self.origin == last_origin || local < Self::CAPACITY - Self::MARGIN)
             });
+
         if keep {
             return false;
         }
+
         let next = Self {
             origin: top.saturating_sub(Self::CAPACITY / 2).min(last_origin),
             len,
         };
         let changed = *self != next;
+
         *self = next;
+
         changed
     }
 

@@ -287,6 +287,7 @@ impl DecompileRequest {
         )?;
         Ok((saved, output))
     }
+
     /// Renames the function and renders the result before saving.
     ///
     /// A function label is a project presentation override, not a type assertion.
@@ -422,6 +423,7 @@ impl DecompileRequest {
             },
         ))
     }
+
     /// Renames a field of a user structure from a member expression and saves the type.
     ///
     /// The type itself changes, so every item and function using it follows. If the engine
@@ -482,6 +484,7 @@ impl DecompileRequest {
             });
         Ok((saved, output))
     }
+
     /// Splits a value out of its merged variable, like Ghidra's "Split Out As New Variable".
     ///
     /// The value, and the values that must stay with it, become a variable of their own.
@@ -523,6 +526,7 @@ impl DecompileRequest {
         let output = self.run_with_knowledge(source, program, function, Some(&saved))?;
         Ok((saved, output))
     }
+
     /// Forces a union field where code reads the union, like Ghidra's "Force Union Field".
     ///
     /// A `None` field lets the decompiler choose again.
@@ -578,6 +582,7 @@ impl DecompileRequest {
         let output = self.run_with_knowledge(source, program, function, Some(&saved))?;
         Ok((saved, output))
     }
+
     /// Sets how a constant prints, like Binary Ninja's "Display As".
     ///
     /// A `None` format lets the decompiler choose again.
@@ -631,6 +636,7 @@ impl DecompileRequest {
         let output = self.run_with_knowledge(source, program, function, Some(&saved))?;
         Ok((saved, output))
     }
+
     /// Renames a local variable, rendering the result before saving.
     ///
     /// Names never change the variable inventory or the naming policy of the engine.
@@ -697,6 +703,7 @@ impl DecompileRequest {
         )?;
         Ok((saved, output))
     }
+
     /// Saves a declaration edited as text (see [`declarations`]) as a single undo step.
     ///
     /// The edit may change a local type, local names, or the function prototype and name.

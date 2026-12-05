@@ -19,6 +19,7 @@ pub struct Command {
 pub struct Registry {
     pub commands: BTreeMap<String, Command>,
 }
+
 impl Registry {
     /// Adds `command` to the registry.
     ///
@@ -37,6 +38,9 @@ impl Registry {
     }
 }
 
+//
+// MARK: Menus
+//
 /// Menu of command IDs.
 ///
 /// The application decides how menus are organized, and desktop hosts render them with
@@ -45,6 +49,7 @@ pub struct Menu {
     pub title: &'static str,
     pub commands: &'static [&'static str],
 }
+
 impl Menu {
     /// Returns the command IDs of the menu and its submenus in order, without separators.
     pub fn ids(&self) -> Vec<&'static str> {
@@ -195,6 +200,7 @@ pub const MENUS: &[Menu] = &[
 /// on every platform.
 pub fn listing_keys() -> Vec<(String, &'static str)> {
     let command = crate::keybindings::COMMAND_KEY;
+
     vec![
         (
             "← → ↑ ↓".into(),
@@ -224,6 +230,9 @@ pub fn listing_keys() -> Vec<(String, &'static str)> {
     ]
 }
 
+//
+// MARK: Builtins
+//
 /// Returns a registry of every built-in command.
 pub fn builtins() -> Registry {
     let mut registry = Registry::default();
@@ -702,6 +711,7 @@ pub fn builtins() -> Registry {
             })
             .expect("unique built-in command ID");
     }
+
     registry
 }
 

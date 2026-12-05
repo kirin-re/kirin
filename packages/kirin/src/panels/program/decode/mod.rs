@@ -48,6 +48,7 @@ impl ProgramPanel {
         let image = &self.view.program.image;
         let entity = panel_hub::hub(cx);
         let hub = entity.read(cx);
+
         if self.source().is_none() {
             return Err("Source binary unavailable");
         }
@@ -104,6 +105,7 @@ impl ProgramPanel {
     pub(super) fn refresh_decoding(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let hub = panel_hub::hub(cx);
         let image = self.view.program.image.clone();
+
         if !hub.read(cx).expanded.contains_key(&image) {
             hub.update(cx, |hub, _| {
                 hub.expanded.insert(
@@ -113,6 +115,7 @@ impl ProgramPanel {
             });
         }
         let notes = hub.read(cx).expanded[&image].1.clone();
+
         if changed_notes(&mut self.decode_notes_source, &notes) {
             self.record_decode_notes(notes.as_ref().clone());
         }
@@ -139,10 +142,12 @@ impl ProgramPanel {
             .flatten();
         hub.update(cx, |hub, _| {
             let state = hub.analysis.entry(image.clone()).or_default();
+
             if state.analysis.is_cancelled() {
                 *state = State::default();
             }
             state.source = Some(source.clone());
+
             if priority.is_some() {
                 state.analysis.prioritize(priority);
             }
@@ -153,6 +158,7 @@ impl ProgramPanel {
         let Ok(input) = &prepared.result else { return };
         let reset = hub.update(cx, |hub, _| {
             let state = hub.analysis.get_mut(&image).unwrap();
+
             if state.resetting {
                 return false;
             }
@@ -164,6 +170,7 @@ impl ProgramPanel {
             }
             input.reset
         });
+
         if reset {
             rebuild(image, source, cx);
         } else {
@@ -176,6 +183,7 @@ fn start(image: String, source: PathBuf, cx: &mut App) {
     let entity = panel_hub::hub(cx);
     entity.update(cx, |hub, cx| {
         let state = hub.analysis.get_mut(&image).unwrap();
+
         if state.running || state.analysis.idle() {
             return;
         }
@@ -254,6 +262,7 @@ fn start(image: String, source: PathBuf, cx: &mut App) {
                             return false;
                         }
                         hub.decoding.remove(&image);
+
                         if analysis.is_cancelled() {
                             if let Ok(batch) = result {
                                 crate::retire::retire(crate::retire::parts(batch.view));
@@ -263,6 +272,7 @@ fn start(image: String, source: PathBuf, cx: &mut App) {
                         match result {
                             Ok(batch) => {
                                 let current = inputs::current(hub, &image);
+
                                 if current.as_ref().is_none_or(|current| {
                                     !std::sync::Arc::ptr_eq(current, &prepared)
                                 }) {
@@ -304,6 +314,7 @@ fn start(image: String, source: PathBuf, cx: &mut App) {
                     })
                     .unwrap_or(false);
                 dirty |= accepted;
+
                 if dirty
                     && (checkpoint.elapsed() >= Duration::from_secs(10)
                         || analysis.idle()
@@ -390,6 +401,7 @@ fn rebuild(image: String, source: PathBuf, cx: &mut App) {
         let result = work.await;
         entity.update(cx, |hub, cx| {
             cx.notify();
+
             if !hub.analysis.get(&image).is_some_and(|s| s.resetting) {
                 return;
             }
@@ -443,6 +455,7 @@ pub fn replace_baseline(
         state.analysis.cancel();
     }
     hub.decoding.remove(image);
+
     if let Some(old) = hub
         .expanded
         .insert(image.to_owned(), (view, std::sync::Arc::new(notes)))
@@ -466,21 +479,25 @@ pub fn cancel_unused(image: &str, cx: &mut App) {
             return None;
         }
         let state = hub.analysis.remove(image);
+
         if let Some(state) = &state {
             state.analysis.cancel();
         }
         hub.decoding.remove(image);
         let classification = hub.classifications.remove(image);
+
         if let Some(classification) = &classification {
             classification.cancel();
         }
         let expanded = hub.expanded.remove(image);
         Some((expanded, state.and_then(|s| s.source), classification))
     });
+
     if let Some((expanded, source, classification)) = snapshot {
         cx.background_executor()
             .spawn(async move {
                 drop(classification);
+
                 if let (Some((view, notes)), Some(source)) = (&expanded, source) {
                     let _ = kirin_app::analysis::decode::background::checkpoint(
                         &view.program,

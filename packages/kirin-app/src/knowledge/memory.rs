@@ -11,6 +11,7 @@ impl Knowledge {
             property: PROPERTY.into(),
         }
     }
+
     /// Returns the saved memory layout of `program`, or `None` if the loader layout applies.
     ///
     /// # Errors
@@ -27,6 +28,7 @@ impl Knowledge {
             })
             .transpose()
     }
+
     /// Saves `layout` as the memory layout of `baseline`, or restores the loader layout
     /// with `None`.
     ///
@@ -99,6 +101,7 @@ mod tests {
             offset: 3,
             initialized: 2,
         };
+
         assert!(
             knowledge
                 .edit_memory_layout(0, &program, Some(&source), Some(layout.clone()))
@@ -119,6 +122,7 @@ mod tests {
         drop(knowledge);
         std::fs::remove_dir_all(root).unwrap();
     }
+
     #[test]
     fn layout_is_atomic_durable_undoable_and_resettable() {
         let program = kirin_core::program::sample();
@@ -141,6 +145,7 @@ mod tests {
                 .edit_memory_layout(0, &program, None, None)
                 .is_err()
         );
+
         let undone = reopened.undo(1).unwrap();
         assert!(undone.memory_layout(&program).unwrap().is_none());
         let redone = undone.redo(2).unwrap();
@@ -155,6 +160,7 @@ mod tests {
                 .unwrap()
                 .is_some()
         );
+
         drop(initial);
         drop(saved);
         drop(reopened);

@@ -268,6 +268,7 @@ impl Form {
             return;
         }
         let image = self.context.program.image.clone();
+
         if !knowledge::ready(&image, cx)
             || knowledge::snapshot(&image, cx)
                 .is_none_or(|d| d.revision() != self.document.revision())
@@ -366,6 +367,7 @@ impl Form {
                     form.error = error.clone();
                     cx.notify();
                 });
+
                 if error.is_none() {
                     window.remove_window();
                 }

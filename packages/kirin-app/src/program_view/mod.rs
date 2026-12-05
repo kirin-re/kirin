@@ -103,6 +103,7 @@ impl ProgramView {
             &listing,
             &program.regions,
         ));
+
         let address_digits = if program
             .regions
             .iter()
@@ -112,6 +113,7 @@ impl ProgramView {
         } else {
             8
         };
+
         Ok(Self {
             address_digits,
             references,
@@ -124,6 +126,7 @@ impl ProgramView {
             walks: Default::default(),
         })
     }
+
     /// Expands or collapses the array containing `address`.
     ///
     /// Returns `true` if the listing changed.
@@ -145,6 +148,7 @@ impl ProgramView {
         ));
         true
     }
+
     /// Expands or collapses the padding run containing `address`.
     ///
     /// Returns `true` if the listing changed.
@@ -166,6 +170,7 @@ impl ProgramView {
         ));
         true
     }
+
     /// Applies coalesced expansion choices, rebuilding row offsets and the overview once.
     ///
     /// Each key is `(is_array, start)`, where `is_array` is true for arrays and false for
@@ -192,6 +197,7 @@ impl ProgramView {
                 choices.remove(&range.start);
             }
         }
+
         if Arc::make_mut(&mut self.listing)
             .restore_expansion(&self.expanded_padding, &self.collapsed_arrays)
         {
@@ -201,6 +207,7 @@ impl ProgramView {
             ));
         }
     }
+
     /// Carries expanded padding and collapsed arrays over from the `previous` view.
     ///
     /// Choices for items that no longer exist are dropped.
@@ -208,6 +215,7 @@ impl ProgramView {
         if previous.expanded_padding.is_empty() && previous.collapsed_arrays.is_empty() {
             return;
         }
+
         let listing = Arc::make_mut(&mut self.listing);
         listing.restore_expansion(&previous.expanded_padding, &previous.collapsed_arrays);
         self.expanded_padding = Arc::new(
@@ -222,6 +230,7 @@ impl ProgramView {
                 })
                 .collect(),
         );
+
         self.collapsed_arrays = Arc::new(
             previous
                 .collapsed_arrays
@@ -234,11 +243,13 @@ impl ProgramView {
                 })
                 .collect(),
         );
+
         self.overview = Arc::new(crate::program_view::minimap::Overview::new(
             &self.listing,
             &self.program.regions,
         ));
     }
+
     /// Installs `navigation` from an earlier view, dropping visits that are no longer valid.
     ///
     /// If the current visit is invalid, the selection moves to the first region. A graph
@@ -260,6 +271,7 @@ impl ProgramView {
                 }
         };
         navigation.retain_history(valid);
+
         if !valid(&navigation.current) {
             let address = self.program.regions[0].start;
             navigation.current.location = self.program.location(address);
@@ -267,6 +279,7 @@ impl ProgramView {
             navigation.current.viewport.linear_top = address;
             navigation.current.presentation = Presentation::Linear;
         }
+
         if navigation.current.presentation == Presentation::Graph
             && self
                 .program
@@ -277,12 +290,15 @@ impl ProgramView {
             navigation.current.viewport.linear_top =
                 navigation.current.selection.location().virtual_address;
         }
+
         self.navigation = navigation;
     }
+
     /// Returns the address of the current selection.
     pub fn selected_address(&self) -> u64 {
         self.navigation.current.selection.location().virtual_address
     }
+
     /// Selects the object at `address` without adding a history visit.
     ///
     /// A graph presentation falls back to the listing if `address` has no control flow.
@@ -307,6 +323,7 @@ impl ProgramView {
         }
         Ok(())
     }
+
     /// Selects the half-open byte `range` without adding a history visit.
     ///
     /// # Errors
@@ -323,6 +340,7 @@ impl ProgramView {
         });
         Ok(())
     }
+
     /// Selects `selection` without adding a history visit.
     ///
     /// # Errors
@@ -350,6 +368,7 @@ impl ProgramView {
         self.navigation.select(selection);
         Ok(())
     }
+
     /// Selects the half-open range of the basic block starting at `start`.
     ///
     /// Does not add a history visit.
@@ -365,10 +384,12 @@ impl ProgramView {
             .ok_or("No basic block starts at this address")?;
         self.select_range(block.start..block.end)
     }
+
     /// Returns `true` if the current selection contains `address`.
     pub fn selection_contains(&self, address: u64) -> bool {
         self.navigation.current.selection.contains(address)
     }
+
     /// Navigates to `address`, adding a history visit.
     ///
     /// The destination keeps the current presentation if `address` has control flow, and
@@ -398,6 +419,7 @@ impl ProgramView {
         self.navigation.navigate(destination);
         Ok(())
     }
+
     /// Switches between the listing and graph presentations.
     ///
     /// # Errors
@@ -411,6 +433,7 @@ impl ProgramView {
                 .is_some_and(|function| !function.blocks.is_empty()),
         )
     }
+
     /// Returns the destination of `jump` from the selected address.
     ///
     /// The destination comes from analysis facts only, independent of graph layout or
@@ -423,6 +446,7 @@ impl ProgramView {
     pub fn destination(&self, jump: Jump) -> Result<u64, &'static str> {
         let address = self.selected_address();
         let function = self.program.function_at(address);
+
         let target = match jump {
             Jump::FunctionStart => function.map(|f| f.start).filter(|start| *start != address),
             Jump::NextFunction => self.program.functions.next_start(address),
@@ -479,6 +503,7 @@ impl ProgramView {
             }
         }
         .ok_or("No navigation destination")?;
+
         if !self
             .program
             .regions
@@ -487,8 +512,10 @@ impl ProgramView {
         {
             return Err("Destination is not mapped");
         }
+
         Ok(target)
     }
+
     /// Selects the next or previous selectable row and returns its row index.
     ///
     /// Heading rows are skipped. The frontend reveals the returned row without adding
@@ -514,6 +541,7 @@ impl ProgramView {
             }
             next += direction;
         }
+
         None
     }
 }
@@ -527,6 +555,7 @@ mod tests {
             data::{DataType, Scalar},
             program::{DefinedData, MemoryBlock},
         };
+
         let mut program = kirin_core::program::sample();
         program.instructions.clear();
         program.functions.clear();
@@ -538,6 +567,7 @@ mod tests {
             source: None,
             bytes: vec![0; 0x80].into(),
         }];
+
         program.data.push(DefinedData {
             address: 0x1040,
             bytes: vec![7; 32],
@@ -548,6 +578,7 @@ mod tests {
                 count: 32,
             },
         });
+
         let mut previous = ProgramView::new(program.clone()).unwrap();
         assert!(previous.set_padding_expanded(0x1000, true));
         assert!(previous.set_array_expanded(0x1040, false));
@@ -562,6 +593,7 @@ mod tests {
             .into_iter()
             .collect(),
         );
+
         assert_eq!(batch.listing.len(), previous.listing.len());
         assert_eq!(batch.expanded_padding, previous.expanded_padding);
         assert_eq!(batch.collapsed_arrays, previous.collapsed_arrays);
@@ -586,6 +618,7 @@ mod tests {
         assert!(reclassified.expanded_padding.is_empty());
         assert!(reclassified.collapsed_arrays.is_empty());
     }
+
     #[test]
     fn disjoint_selection_roundtrips_and_rejects_invalid_ranges_atomically() {
         let mut view = ProgramView::new(kirin_core::program::sample()).unwrap();
@@ -606,6 +639,7 @@ mod tests {
         assert!(view.select_selection(invalid).is_err());
         assert_eq!(view.navigation, restored);
     }
+
     #[test]
     fn block_selection_includes_the_last_instruction_and_preserves_history_and_camera() {
         let mut view = ProgramView::new(kirin_core::program::sample()).unwrap();
@@ -639,6 +673,7 @@ mod tests {
                 length: 1,
             }
         );
+
         expected_navigation.current = view.navigation.current.clone();
         assert_eq!(view.navigation, expected_navigation);
         assert_eq!(view.navigation.current.viewport.graph_center, [123., 456.]);
@@ -669,6 +704,7 @@ mod tests {
         assert!(!view.selection_contains(0x1000));
         assert!(view.selection_contains(0x1040));
     }
+
     #[test]
     fn follows_memory_references_and_rejects_ambiguous_destinations() {
         use kirin_core::program::{MemoryReference, ReferenceKind};
@@ -686,6 +722,7 @@ mod tests {
             },
         ]
         .into();
+
         let mut view = ProgramView::new(program.clone()).unwrap();
         view.select(0x1002).unwrap();
         view.navigation.current.viewport.linear_left = 460.;
@@ -703,6 +740,7 @@ mod tests {
                 kind: ReferenceKind::Read,
                 size: 0,
             });
+
         let mut view = ProgramView::new(program).unwrap();
         view.select(0x1002).unwrap();
         assert_eq!(
@@ -710,6 +748,7 @@ mod tests {
             Err("Multiple destinations; choose a reference")
         );
     }
+
     #[test]
     fn structural_navigation_handles_function_interiors_data_and_unmapped_targets() {
         let mut program = kirin_core::program::sample();
@@ -720,6 +759,7 @@ mod tests {
         for function in &mut program.functions {
             function.blocks.reverse();
         }
+
         let mut view = ProgramView::new(program).unwrap();
         view.select(0x1009).unwrap();
         assert_eq!(view.destination(Jump::FunctionStart), Ok(0x1000));
@@ -745,6 +785,7 @@ mod tests {
             .find(|i| i.address == 0x1009)
             .unwrap()
             .target = Some(0x1800);
+
         let mut view = ProgramView::new(program).unwrap();
         view.select(0x1009).unwrap();
         assert_eq!(
@@ -753,6 +794,7 @@ mod tests {
         );
         assert!(!view.navigation.can_go_back());
     }
+
     #[test]
     fn following_reference_and_data_navigation_preserve_history() {
         let mut view = ProgramView::new(kirin_core::program::sample()).unwrap();
@@ -771,6 +813,7 @@ mod tests {
         assert!(view.navigation.back());
         assert_eq!(view.selected_address(), 0x1009);
     }
+
     #[test]
     fn missing_control_flow_falls_back_to_linear_without_losing_the_destination() {
         let mut program = kirin_core::program::sample();
@@ -792,6 +835,7 @@ mod tests {
         assert_eq!(view.navigation.current.presentation, Presentation::Linear);
         assert_eq!(view.navigation.current.viewport.linear_top, 0x2000);
     }
+
     #[test]
     fn keyboard_selection_skips_headings_and_does_not_create_history() {
         let mut view = ProgramView::new(kirin_core::program::sample()).unwrap();
@@ -803,6 +847,7 @@ mod tests {
         assert!(view.navigate(0x1800).is_err());
         assert_eq!(view.selected_address(), 0x1000);
     }
+
     #[test]
     fn removed_mapping_reselects_surviving_memory_and_prunes_history() {
         let baseline = kirin_core::program::sample();

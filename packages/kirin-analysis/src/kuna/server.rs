@@ -215,6 +215,7 @@ pub(crate) fn ask(
             Ok(answer) => return Ok((answer, server.refused.clone())),
         }
     }
+
     unreachable!()
 }
 
@@ -264,6 +265,7 @@ fn server(
             .unwrap();
         servers.remove(oldest);
     }
+
     Ok(server)
 }
 
@@ -341,6 +343,7 @@ fn start(key: &Key, cancel: &Cancellation, timeout: Duration, background: bool) 
                     .ok()
                     .and_then(|(a, _)| a.get("id"))
                     .and_then(Value::as_u64);
+
                 if let Some(id) = id
                     && let Some(waiter) = waiting.lock().unwrap().remove(&id)
                 {
@@ -365,6 +368,7 @@ fn start(key: &Key, cancel: &Cancellation, timeout: Duration, background: bool) 
         used: Mutex::new(Instant::now()),
         limit,
     };
+
     if key.decodes() {
         // A decode server loads each program the first time a run asks for it.
         return Ok(server);
@@ -375,6 +379,7 @@ fn start(key: &Key, cancel: &Cancellation, timeout: Duration, background: bool) 
         timeout,
         background,
     )?;
+
     if let Some(refused) = answer.get("types").and_then(Value::as_array) {
         server.refused = refused
             .iter()
@@ -389,6 +394,7 @@ fn start(key: &Key, cancel: &Cancellation, timeout: Duration, background: bool) 
             })
             .collect();
     }
+
     Ok(server)
 }
 
@@ -426,6 +432,7 @@ impl Server {
             let mut stdin = self.stdin.lock().unwrap();
             stdin.write_all(&line).and_then(|()| stdin.flush())
         };
+
         if written.is_err() {
             self.waiting.lock().unwrap().remove(&id);
             self.dead.store(true, Ordering::Relaxed);
@@ -446,6 +453,7 @@ impl Server {
                         .and_then(Value::as_str)
                         .unwrap_or("the engine failed")
                         .to_owned();
+
                     // If the copy for this request ran out of memory, the Rust allocation
                     // message reaches the server diagnostics before the copy aborts.
                     if let Some(limit) = self.limit {
@@ -467,6 +475,7 @@ impl Server {
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
             }
             let over = |resident: u64| self.limit.is_some_and(|limit| resident > limit);
+
             if let Some(watch) = watch.as_mut()
                 && watch.resident().is_some_and(over)
             {
@@ -476,6 +485,7 @@ impl Server {
                 retire_self(self);
                 return Err(Error::Memory { limit });
             }
+
             if cancel.is_cancelled() || started.elapsed() > timeout {
                 self.waiting.lock().unwrap().remove(&id);
                 let cancel_line = format!("{}\n", json!({ "op": "cancel", "id": id }));
@@ -500,6 +510,7 @@ impl Server {
         {
             return Error::Memory { limit };
         }
+
         if last.is_empty() {
             Error::Engine(what.into())
         } else {
@@ -623,9 +634,11 @@ pub(crate) fn decode(
         give_up_decoding("the engine answers runs without their output");
         return None;
     };
+
     if background && let Some(peak) = field("peak").filter(|&peak| peak > 0) {
         memory::record_peak(peak);
     }
+
     if length > output_limit {
         return Some(Err(Error::Engine(process::OUTPUT_OVERFLOW.into())));
     }

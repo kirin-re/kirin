@@ -102,6 +102,7 @@ mod tests {
         let bytes = b"hello \"world\"\n\0".to_vec();
         let kind = DataType::String(Encoding::Ascii);
         let display = kind.display(&bytes, program.layout, &TypeTable::default());
+
         program.data.push(DefinedData {
             address: region.start,
             bytes,
@@ -109,6 +110,7 @@ mod tests {
             display,
             kind,
         });
+
         program.data.sort_by_key(|data| data.address);
         let index = Index::new(&program);
         let rows = rows(&program, &index, None);

@@ -5,6 +5,7 @@ impl Rect {
     fn intersects(self, other: Self) -> bool {
         (0..2).all(|axis| self.0[axis] <= other.1[axis] && self.1[axis] >= other.0[axis])
     }
+
     fn union(self, other: Self) -> Self {
         Self(
             std::array::from_fn(|axis| self.0[axis].min(other.0[axis])),
@@ -12,20 +13,24 @@ impl Rect {
         )
     }
 }
+
 #[derive(Clone, Debug)]
 struct Branch {
     bounds: Rect,
     kind: Kind,
 }
+
 #[derive(Clone, Debug)]
 enum Kind {
     Leaf(usize),
     Split(usize, usize),
 }
+
 #[derive(Clone, Debug, Default)]
 pub(super) struct Index {
     branches: Vec<Branch>,
 }
+
 impl Index {
     /// Builds an index over `items`, each of which pairs an index with its bounds.
     pub fn new(mut items: Vec<(usize, Rect)>) -> Self {
@@ -35,16 +40,19 @@ impl Index {
         }
         index
     }
+
     fn build(&mut self, items: &mut [(usize, Rect)]) -> usize {
         let bounds = items
             .iter()
             .skip(1)
             .fold(items[0].1, |b, item| b.union(item.1));
         let position = self.branches.len();
+
         self.branches.push(Branch {
             bounds,
             kind: Kind::Leaf(items[0].0),
         });
+
         if items.len() > 1 {
             let axis = usize::from(bounds.1[1] - bounds.0[1] > bounds.1[0] - bounds.0[0]);
             let mid = items.len() / 2;
@@ -57,8 +65,10 @@ impl Index {
             let right = self.build(right);
             self.branches[position].kind = Kind::Split(left, right);
         }
+
         position
     }
+
     /// Returns the indices of items that intersect `bounds`, in their original order.
     pub fn intersecting(&self, bounds: Rect) -> Vec<usize> {
         let mut found = Vec::new();
@@ -70,6 +80,7 @@ impl Index {
         found.sort_unstable();
         found
     }
+
     fn visit(&self, index: usize, bounds: Rect, found: &mut Vec<usize>) {
         let branch = &self.branches[index];
         if !branch.bounds.intersects(bounds) {
@@ -111,6 +122,7 @@ mod tests {
                 assert_eq!(index.intersecting(bounds), expected);
             }
         }
+
         assert!(
             Index::default()
                 .intersecting(Rect([0.; 2], [1.; 2]))

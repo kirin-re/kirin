@@ -36,6 +36,7 @@ fn typed_globals_decompile_with_their_field_names() {
          void _start(void) { check(5); for (;;) {} }\n",
     )
     .unwrap();
+
     let binary = fixture.0.join("config");
     assert!(
         Command::new("cc")
@@ -47,6 +48,7 @@ fn typed_globals_decompile_with_their_field_names() {
             .unwrap()
             .success()
     );
+
     let analysis = Kuna::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap();
@@ -95,6 +97,7 @@ fn typed_globals_decompile_with_their_field_names() {
     let (program, notes) = ClassificationRequest::default()
         .run(Some(&binary), baseline, &knowledge)
         .unwrap();
+
     assert!(notes.is_empty(), "{notes:?}");
     assert!(program.data.iter().any(|d| d.address == config
         && d.label == "config"
@@ -105,6 +108,7 @@ fn typed_globals_decompile_with_their_field_names() {
         .run_with_knowledge(&binary, &program, check, Some(&knowledge))
         .unwrap();
     let code = &result.display.code;
+
     assert!(
         code.contains("config.mode") && code.contains("config.limit"),
         "fields named:\n{code}\nwarnings: {:?}",
@@ -141,6 +145,7 @@ fn local_types_and_signatures_name_fields() {
          void _start(void) { walk(0); for (;;) {} }\n",
     )
     .unwrap();
+
     let binary = fixture.0.join("walk");
     assert!(
         Command::new("cc")
@@ -152,6 +157,7 @@ fn local_types_and_signatures_name_fields() {
             .unwrap()
             .success()
     );
+
     let analysis = Kuna::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap();
@@ -211,6 +217,7 @@ fn local_types_and_signatures_name_fields() {
         .run_with_knowledge(&binary, &program, walk, Some(&knowledge))
         .unwrap()
         .display;
+
     assert!(
         retyped.code.contains("->val") && retyped.code.contains("->next"),
         "retyped:\n{}\n{:?}",
@@ -251,6 +258,7 @@ fn local_types_and_signatures_name_fields() {
         .run_with_knowledge(&binary, &program, walk, Some(&knowledge))
         .unwrap()
         .display;
+
     assert!(
         signed.code.contains("list->val"),
         "signed:\n{}\n{:?}",
@@ -266,6 +274,7 @@ fn recovered_records_adopt_and_rename_fields() {
         Fixture(std::env::temp_dir().join(format!("kirin-adopt-{}", kirin_app::scratch::unique())));
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("rec.c");
+
     // Straight-line reads: the engine declines a pointer that reaches a phi.
     std::fs::write(
         &source,
@@ -280,6 +289,7 @@ fn recovered_records_adopt_and_rename_fields() {
          void _start(void) { score(0); weigh(0); for (;;) {} }\n",
     )
     .unwrap();
+
     let binary = fixture.0.join("rec");
     assert!(
         Command::new("cc")
@@ -291,6 +301,7 @@ fn recovered_records_adopt_and_rename_fields() {
             .unwrap()
             .success()
     );
+
     let analysis = Kuna::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap();
@@ -322,10 +333,12 @@ fn recovered_records_adopt_and_rename_fields() {
             &locals,
         )
         .unwrap();
+
     // Naming a field reaches the decompiler through the adopted local type.
     if let kirin_core::types::TypeKind::Struct { fields, .. } = &mut def.kind {
         fields.iter_mut().find(|f| f.offset == 0).unwrap().name = "kind".into();
     }
+
     let knowledge = knowledge
         .edit_types(
             knowledge.revision(),
@@ -338,12 +351,14 @@ fn recovered_records_adopt_and_rename_fields() {
         .run_with_knowledge(&binary, program, score, Some(&knowledge))
         .unwrap()
         .display;
+
     assert!(
         typed.code.contains("score_rec0 *") && typed.code.contains("->kind"),
         "typed:\n{}\n{:?}",
         typed.code,
         typed.warnings
     );
+
     // Once adopted, score's record is offered only as already applied, and
     // weigh, which reads a subset of it, is offered the same type.
     let table = knowledge.types(program);
@@ -372,11 +387,13 @@ fn recovered_records_adopt_and_rename_fields() {
         )
         .unwrap();
     assert_eq!(knowledge.undo_label(), Some("Use type score_rec0"));
+
     // A second field renamed: both functions read both names.
     let mut def = knowledge.types(program).get(id).unwrap().clone();
     if let kirin_core::types::TypeKind::Struct { fields, .. } = &mut def.kind {
         fields.iter_mut().find(|f| f.offset == 0x10).unwrap().name = "size".into();
     }
+
     let knowledge = knowledge
         .edit_types(
             knowledge.revision(),
@@ -385,6 +402,7 @@ fn recovered_records_adopt_and_rename_fields() {
             &[TypeEdit::Set(id, def)],
         )
         .unwrap();
+
     for function in [score, weigh] {
         let code = request
             .run_with_knowledge(&binary, program, function, Some(&knowledge))
@@ -417,6 +435,7 @@ fn installed_binary_records_share_adopted_names() {
     let request = DecompileRequest::default();
     let mut adopted = None;
     let mut users = Vec::new();
+
     for function in program.functions.iter().take(400) {
         let Ok(plain) = request.run(&binary, program, function.start) else {
             continue;
@@ -451,11 +470,13 @@ fn installed_binary_records_share_adopted_names() {
             break;
         }
     }
+
     let id = adopted.expect("a recovered record to adopt");
     assert!(
         users.len() >= 2,
         "no other function read the adopted record; users {users:x?}"
     );
+
     // Rename the first two fields every user reads.
     let mut def = knowledge.types(program).get(id).unwrap().clone();
     let renamed: Vec<(String, String)> = {
@@ -489,6 +510,7 @@ fn installed_binary_records_share_adopted_names() {
             &[TypeEdit::Set(id, def)],
         )
         .unwrap();
+
     for start in &users {
         let code = request
             .run_with_knowledge(&binary, program, *start, Some(&knowledge))
@@ -502,6 +524,7 @@ fn installed_binary_records_share_adopted_names() {
             );
         }
     }
+
     eprintln!(
         "{}: adopted type #{} in {} functions {users:x?}, renamed {renamed:?}",
         binary.display(),
@@ -529,6 +552,7 @@ fn structures_from_uses_and_auto_fill() {
          void _start(void) { walk(0); extra(0); for (;;) {} }\n",
     )
     .unwrap();
+
     let binary = fixture.0.join("walk");
     assert!(
         Command::new("cc")
@@ -540,6 +564,7 @@ fn structures_from_uses_and_auto_fill() {
             .unwrap()
             .success()
     );
+
     let analysis = Kuna::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap();
@@ -584,6 +609,7 @@ fn structures_from_uses_and_auto_fill() {
         .unwrap()
         .display
         .code;
+
     assert!(
         code.contains("->field_0x8") && code.contains("->field_0x0"),
         "{code}"
@@ -647,6 +673,7 @@ fn prototype_drafts_save_and_undo_as_one_change() {
          void _start(void) { walk(0); for (;;) {} }\n",
     )
     .unwrap();
+
     let binary = fixture.0.join("walk");
     assert!(
         Command::new("cc")
@@ -658,6 +685,7 @@ fn prototype_drafts_save_and_undo_as_one_change() {
             .unwrap()
             .success()
     );
+
     let analysis = Kuna::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap();
@@ -698,6 +726,7 @@ fn prototype_drafts_save_and_undo_as_one_change() {
         .into_iter()
         .find(|region| region.prototype)
         .expect("the prototype is a region");
+
     // Name, parameter type and parameter name in one edit.
     let (saved, output) = request
         .edit_declaration(
@@ -713,6 +742,7 @@ fn prototype_drafts_save_and_undo_as_one_change() {
         )
         .unwrap();
     let code = &output.display.code;
+
     assert!(
         code.contains("sum(") && code.contains("list->val") && code.contains("list->next"),
         "edited:\n{code}\n{:?}",
@@ -777,6 +807,7 @@ fn prototype_drafts_save_and_undo_as_one_change() {
         restored
     };
     let undone = saved.undo(saved.revision()).unwrap();
+
     // One undo takes back the whole edit.
     assert_eq!(undone.undo_label(), Some("Define Node"));
     assert!(undone.signature(&program.location(walk)).is_none());
@@ -807,6 +838,7 @@ fn debug_info_types_are_edited_where_the_debug_info_uses_them() {
          void _start(void) { sum(0); for (;;) {} }\n",
     )
     .unwrap();
+
     let binary = fixture.0.join("list");
     assert!(
         Command::new("cc")
@@ -818,9 +850,11 @@ fn debug_info_types_are_edited_where_the_debug_info_uses_them() {
             .unwrap()
             .success()
     );
+
     let mut analysis = Kuna::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap();
+
     // What opening the program does: the debug info becomes a type layer.
     analysis.program.debug =
         std::sync::Arc::new(kirin_app::types::debug::layer(&analysis.program, &binary).unwrap());
@@ -849,6 +883,7 @@ fn debug_info_types_are_edited_where_the_debug_info_uses_them() {
     let before = decompile(&knowledge);
     let code = &before.display.code;
     assert!(code.contains("->val") && code.contains("->next"), "{code}");
+
     // The engine's token map names the debug type's fields.
     let members = kirin_app::decompile::members::members(&before.display, &table, baseline.layout);
     assert!(
@@ -864,6 +899,7 @@ fn debug_info_types_are_edited_where_the_debug_info_uses_them() {
     let kirin_core::types::TypeKind::Struct { fields, .. } = &mut def.kind else {
         panic!("node is a structure");
     };
+
     fields[1].name = "value".into();
     let edited = knowledge
         .edit_types(
@@ -875,6 +911,7 @@ fn debug_info_types_are_edited_where_the_debug_info_uses_them() {
         .unwrap();
     let after = decompile(&edited);
     let code = &after.display.code;
+
     assert!(
         code.contains("->value") && !code.contains("->val;"),
         "{code}\n{:?}",
@@ -901,13 +938,16 @@ fn debug_info_types_are_edited_where_the_debug_info_uses_them() {
         .unwrap();
     let after = decompile(&renamed);
     let code = &after.display.code;
+
     assert!(
         code.contains("list_node *") && code.contains("->value") && !code.contains("(node *"),
         "{code}\n{:?}",
         after.display.warnings
     );
+
     let table = renamed.types(baseline);
     let members = kirin_app::decompile::members::members(&after.display, &table, baseline.layout);
+
     assert!(
         members
             .iter()
@@ -931,6 +971,7 @@ fn debug_info_bit_fields_resolve_without_an_engine_owner() {
          void _start(void) { probe(0); for (;;) {} }\n",
     )
     .unwrap();
+
     let binary = fixture.0.join("bits");
     assert!(
         Command::new("cc")
@@ -942,6 +983,7 @@ fn debug_info_bit_fields_resolve_without_an_engine_owner() {
             .unwrap()
             .success()
     );
+
     let mut analysis = Kuna::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap();
@@ -969,6 +1011,7 @@ fn debug_info_bit_fields_resolve_without_an_engine_owner() {
             .into_iter()
             .map(|m| (code[m.range].to_owned(), m.index))
             .collect();
+
     // `weight` from its token; the bit-fields from the text.
     for (name, index) in [("kind", 1), ("mark", 2), ("weight", 3)] {
         assert!(
@@ -986,6 +1029,7 @@ fn unnamed_records_of_one_shape_keep_their_own_fields() {
     );
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("regs.c");
+
     // Both unnamed records are 8 bytes of two members: Kuna gives both the
     // first one's layout unless Kirin declares `regs`.
     std::fs::write(
@@ -995,6 +1039,7 @@ fn unnamed_records_of_one_shape_keep_their_own_fields() {
          void _start(void) { probe(0); for (;;) {} }\n",
     )
     .unwrap();
+
     let binary = fixture.0.join("regs");
     assert!(
         Command::new("cc")
@@ -1006,6 +1051,7 @@ fn unnamed_records_of_one_shape_keep_their_own_fields() {
             .unwrap()
             .success()
     );
+
     let mut analysis = Kuna::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap();
@@ -1027,6 +1073,7 @@ fn unnamed_records_of_one_shape_keep_their_own_fields() {
         .run_with_knowledge(&binary, &program, probe, Some(&knowledge))
         .unwrap();
     let code = &output.display.code;
+
     assert!(
         code.contains("y[1].d"),
         "{code}\nengine: {}",
@@ -1058,6 +1105,7 @@ fn debug_info_globals_are_renamed_in_the_decompiler() {
          void _start(void) { settings.mode = 4; current(); for (;;) {} }\n",
     )
     .unwrap();
+
     let binary = fixture.0.join("settings");
     assert!(
         Command::new("cc")
@@ -1069,6 +1117,7 @@ fn debug_info_globals_are_renamed_in_the_decompiler() {
             .unwrap()
             .success()
     );
+
     let mut analysis = Kuna::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap();
@@ -1094,16 +1143,19 @@ fn debug_info_globals_are_renamed_in_the_decompiler() {
         .unwrap();
     let code = &before.display.code;
     assert!(code.contains("settings.mode"), "{code}");
+
     // Every use of the global is editable, though the code reads its fields.
     let fields = kirin_app::decompile::symbols::fields(&before.display, program, &knowledge);
     let uses: Vec<_> = fields
         .iter()
         .filter(|f| &code[f.range.clone()] == "settings")
         .collect();
+
     assert!(
         !uses.is_empty() && uses.iter().all(|f| f.address == settings),
         "{code}\n{fields:?}"
     );
+
     let (knowledge, renamed) = request
         .rename_symbol(
             &binary,
@@ -1116,15 +1168,18 @@ fn debug_info_globals_are_renamed_in_the_decompiler() {
             },
         )
         .unwrap();
+
     assert!(
         renamed.display.code.contains("prefs.mode"),
         "{}",
         renamed.display.code
     );
+
     let after = request
         .run_with_knowledge(&binary, program, current, Some(&knowledge))
         .unwrap();
     let code = &after.display.code;
+
     assert!(
         code.contains("prefs.mode") && !code.contains("settings"),
         "{code}"
@@ -1153,6 +1208,7 @@ fn callee_signatures_type_their_callers() {
          void _start(void) { build(5); reader(); for (;;) {} }\n",
     )
     .unwrap();
+
     let binary = fixture.0.join("pair");
     assert!(
         Command::new("cc")
@@ -1164,6 +1220,7 @@ fn callee_signatures_type_their_callers() {
             .unwrap()
             .success()
     );
+
     let analysis = Kuna::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap();
@@ -1206,6 +1263,7 @@ fn callee_signatures_type_their_callers() {
     );
     assert!(!before.0.code.contains("Pair"), "{}", before.0.code);
     assert!(!before.1.code.contains("second"), "{}", before.1.code);
+
     for (function, prototype) in [
         ("total", "long total(struct Pair *p);"),
         ("make", "struct Pair *make(void);"),
@@ -1233,6 +1291,7 @@ fn callee_signatures_type_their_callers() {
             )
             .unwrap();
     }
+
     // An argument the caller builds, and a result it reads.
     let build = decompile(&knowledge, "build");
     assert!(
@@ -1241,6 +1300,7 @@ fn callee_signatures_type_their_callers() {
         build.code,
         build.warnings
     );
+
     let reader = decompile(&knowledge, "reader");
     assert!(
         reader.code.contains("->second"),

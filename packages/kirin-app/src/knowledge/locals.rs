@@ -351,6 +351,7 @@ mod tests {
                     .is_err()
             );
         }
+
         assert!(
             empty
                 .edit_local_name(
@@ -369,6 +370,7 @@ mod tests {
                 .revision(),
             0
         );
+
         let saved = empty
             .edit_local_name(
                 0,
@@ -379,6 +381,7 @@ mod tests {
                 "right",
             )
             .unwrap();
+
         assert!(
             saved
                 .edit_local_name(
@@ -413,6 +416,7 @@ mod tests {
                 .is_ok(),
             "a renamed-away name can be reused after ordering its original selector first"
         );
+
         std::fs::remove_file(path).unwrap();
     }
 
@@ -454,6 +458,7 @@ mod tests {
             .edit_local_name(0, &program, &baseline, &variable, "a0", "count")
             .unwrap();
         let loaded = Knowledge::load_at(&program, None, path.clone()).unwrap();
+
         assert_eq!(
             loaded
                 .edit_local_name(1, &program, &baseline, &variable, "a0", "count")
@@ -486,6 +491,7 @@ mod tests {
                 .edit_local_name(0, &program, &baseline, &variable, "a0", "stale")
                 .is_err()
         );
+
         let mut changed = baseline.clone();
         changed.variables[0].line_numbers = vec![20];
         assert_eq!(loaded.resolve_local_names(&changed).unwrap().names.len(), 1);
@@ -498,6 +504,7 @@ mod tests {
                 .edit_local_name(1, &program, &changed, &changed.variables[0], "a0", "other")
                 .is_err()
         );
+
         changed = baseline.clone();
         changed.variables.push(variable.clone());
         assert_eq!(
@@ -513,6 +520,7 @@ mod tests {
                 .edit_local_name(1, &program, &changed, &variable, "a0", "other")
                 .is_err()
         );
+
         changed = baseline.clone();
         changed.function = program.location(0x1040);
         assert!(
@@ -522,6 +530,7 @@ mod tests {
                 .names
                 .is_empty()
         );
+
         changed = baseline.clone();
         changed.revision += 1;
         assert!(
@@ -529,6 +538,7 @@ mod tests {
                 .edit_local_name(1, &program, &changed, &variable, "a0", "other")
                 .is_err()
         );
+
         let undone = saved.undo(1).unwrap();
         assert!(undone.local_names(&baseline.function).unwrap().is_empty());
         let redone = undone.redo(2).unwrap();
@@ -536,6 +546,7 @@ mod tests {
             redone.local_names(&baseline.function).unwrap()[0].name,
             "count"
         );
+
         let removed = redone
             .edit_local_name(3, &program, &baseline, &variable, "a0", "")
             .unwrap();

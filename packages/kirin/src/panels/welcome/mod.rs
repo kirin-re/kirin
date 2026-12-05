@@ -111,6 +111,7 @@ impl Render for WelcomePanel {
                     )
                 }),
         );
+
         if self.recent.files().is_empty() {
             recent = recent.child(
                 div()

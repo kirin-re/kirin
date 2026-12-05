@@ -19,6 +19,7 @@ pub fn inspect_at(path: &Path, bytes: &Bytes, offset: u64) -> Result<(Program, u
     let mut regions = Vec::new();
     let mut overlays = Vec::new();
     let mut memory = Vec::new();
+
     if object.format() == object::BinaryFormat::Elf {
         (regions, memory, overlays) = crate::load::segment_memory::elf(&object, bytes)?;
     } else if object.format() == object::BinaryFormat::MachO {
@@ -48,6 +49,7 @@ pub fn inspect_at(path: &Path, bytes: &Bytes, offset: u64) -> Result<(Program, u
             let initialized = data
                 .len()
                 .min(usize::try_from(segment.size()).unwrap_or(usize::MAX));
+
             // The block is a window into the shared source. A zero-filled segment has an
             // empty slice that need not point into the file, so its pointer is not used to
             // compute an offset.
@@ -86,6 +88,7 @@ pub fn inspect_at(path: &Path, bytes: &Bytes, offset: u64) -> Result<(Program, u
         }
     }
     regions.sort_by_key(|r| r.start);
+
     let pointer_bytes = if object.is_64() { 8 } else { 4 };
     let evidence = crate::load::data_evidence::collect(&object, bytes, pointer_bytes);
     let linkage = crate::load::linkage::collect(&object);
@@ -124,6 +127,7 @@ pub fn inspect_at(path: &Path, bytes: &Bytes, offset: u64) -> Result<(Program, u
         instructions: Default::default(),
         data: vec![],
     };
+
     if program.regions.is_empty() {
         return Err(Error::Unsupported(
             "This container has no supported mapped segments".into(),
@@ -132,6 +136,7 @@ pub fn inspect_at(path: &Path, bytes: &Bytes, offset: u64) -> Result<(Program, u
     program
         .listing()
         .map_err(|e| Error::Unsupported(e.into()))?;
+
     Ok((program, object.entry()))
 }
 
@@ -189,6 +194,7 @@ fn relocatable(
     program
         .listing()
         .map_err(|e| Error::Unsupported(e.into()))?;
+
     Ok((program, entry))
 }
 
@@ -220,9 +226,11 @@ pub fn add_strings(
             "utf16" if string.nul_terminated => Encoding::Utf16,
             _ => continue,
         };
+
         if string.byte_length == 0 || string.address < previous_end {
             continue;
         }
+
         if !program
             .regions
             .iter()
@@ -251,6 +259,7 @@ pub fn add_strings(
             previous_end = end;
         }
     }
+
     Ok(())
 }
 

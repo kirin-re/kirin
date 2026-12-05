@@ -101,6 +101,7 @@ pub struct Project {
     redo: Vec<Transaction>,
     pub extensions: BTreeMap<String, ExtensionData>,
 }
+
 impl Default for Project {
     fn default() -> Self {
         Self {
@@ -115,11 +116,13 @@ impl Default for Project {
         }
     }
 }
+
 impl Project {
     /// Iterates over all assertions in sorted key order.
     pub fn assertions(&self) -> impl Iterator<Item = (&AssertionKey, &Assertion)> {
         self.assertions.iter().map(|(key, value)| (key, value))
     }
+
     /// Looks up an assertion by exact `key` using binary search.
     pub fn assertion(&self, key: &AssertionKey) -> Option<&Assertion> {
         self.assertions
@@ -127,10 +130,12 @@ impl Project {
             .ok()
             .map(|index| &self.assertions[index].1)
     }
+
     /// Returns the label of the next transaction that would be undone.
     pub fn undo_label(&self) -> Option<&str> {
         self.undo.last().map(|t| t.label.as_str())
     }
+
     /// Returns the label of the next transaction that would be redone.
     pub fn redo_label(&self) -> Option<&str> {
         self.redo.last().map(|t| t.label.as_str())

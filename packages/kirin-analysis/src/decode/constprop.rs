@@ -64,6 +64,7 @@ fn runs(mut loads: Vec<Range<u64>>) -> Vec<Range<u64>> {
             _ => runs.push(load),
         }
     }
+
     runs
 }
 
@@ -76,6 +77,9 @@ const MAX_NODES: u32 = 96;
 /// Bounding conditions remembered within a run.
 const MAX_CONDITIONS: usize = 8;
 
+//
+// MARK: Expressions
+//
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Code {
     Add,
@@ -143,6 +147,7 @@ impl Code {
             _ => return None,
         })
     }
+
     fn compares(self) -> bool {
         matches!(
             self,
@@ -177,18 +182,21 @@ impl Expr {
             Expr::Const(_, size) | Expr::Symbol(_, size) | Expr::Op { size, .. } => *size,
         }
     }
+
     fn nodes(&self) -> u32 {
         match self {
             Expr::Op { nodes, .. } => *nodes,
             _ => 1,
         }
     }
+
     fn constant(&self) -> Option<u64> {
         match self {
             Expr::Const(value, _) => Some(*value),
             _ => None,
         }
     }
+
     fn contains(self: &Rc<Self>, needle: &Rc<Expr>) -> bool {
         if Rc::ptr_eq(self, needle) || **self == **needle {
             return true;
@@ -216,6 +224,9 @@ fn sign_extend(value: u64, size: u64) -> u64 {
     (((value << shift) as i64) >> shift) as u64
 }
 
+//
+// MARK: Evaluation
+//
 /// Reads `size` bytes at an address as the image's integer.
 pub type Memory<'a> = &'a dyn Fn(u64, u64) -> Option<u64>;
 
@@ -273,6 +284,7 @@ fn apply(code: Code, size: u64, args: &[(u64, u64)], memory: Option<Memory>) -> 
         Code::BoolXor => bit((a != 0) != (b? != 0)),
         Code::Load => memory?(a, size)?,
     };
+
     Some(mask(value, size))
 }
 
@@ -302,6 +314,7 @@ fn evaluate(
                 let address = values[0].0;
                 loads.push(address..address.saturating_add(*size));
             }
+
             Some(result)
         }
     }
@@ -331,6 +344,7 @@ fn compared(expr: &Rc<Expr>, out: &mut Vec<Rc<Expr>>) {
                 }
             }
         }
+
         for arg in args {
             compared(arg, out);
         }
@@ -366,11 +380,13 @@ fn bound(condition: &Rc<Expr>, index: &Rc<Expr>, memory: Memory) -> Option<u64> 
     let checks = (0..count)
         .step_by((count as usize / 16).max(1))
         .chain([count - 1]);
+
     for value in checks {
         if taken(value)? {
             return None;
         }
     }
+
     for value in (count..=MAX_ENTRIES)
         .step_by(61)
         .chain([count, MAX_ENTRIES])
@@ -379,9 +395,13 @@ fn bound(condition: &Rc<Expr>, index: &Rc<Expr>, memory: Memory) -> Option<u64> 
             return None;
         }
     }
+
     Some(count)
 }
 
+//
+// MARK: Propagation
+//
 /// Symbolic propagation state for one straight-line run.
 pub struct Propagator {
     big_endian: bool,
@@ -459,6 +479,7 @@ impl Propagator {
             return inner[0].clone();
         }
         let nodes = 1 + args.iter().map(|a| a.nodes()).sum::<u32>();
+
         if nodes > MAX_NODES {
             return self.symbol(size);
         }
@@ -498,6 +519,7 @@ impl Propagator {
                         *offset <= varnode.offset && varnode.offset + varnode.size <= offset + size
                     })
                     .map(|(&(offset, size), value)| (offset, size, value.clone()));
+
                 if let Some((offset, size, value)) = cover {
                     let shift = if self.big_endian {
                         (offset + size) - (varnode.offset + varnode.size)
@@ -564,6 +586,7 @@ impl Propagator {
                 });
             }
         }
+
         None
     }
 
@@ -616,6 +639,7 @@ impl Propagator {
                         }
                         self.conditions.push(condition);
                     }
+
                     None
                 }
                 ("CALLIND" | "BRANCHIND", [target, ..]) => {
@@ -628,6 +652,7 @@ impl Propagator {
                         (None, false) => self.table(&target, memory),
                         (None, true) => None,
                     };
+
                     None
                 }
                 ("BRANCH", [target]) if target.space == "ram" => {
@@ -642,6 +667,7 @@ impl Propagator {
                     if linked {
                         resolved = Some(Resolved::LinkedJump(target.offset));
                     }
+
                     None
                 }
                 ("CALL" | "BRANCH" | "RETURN", _) => {
@@ -659,6 +685,7 @@ impl Propagator {
                     _ => None,
                 },
             };
+
             if let Some(output) = &op.output {
                 let value = match value {
                     Some(value) if !predicated => value,
@@ -711,6 +738,7 @@ mod tests {
             size,
         }
     }
+
     fn op(opcode: &str, output: Option<Varnode>, inputs: Vec<Varnode>) -> Op {
         Op {
             opcode: opcode.into(),
@@ -718,6 +746,7 @@ mod tests {
             inputs,
         }
     }
+
     fn insn(address: u64, size: u64, ops: Vec<Op>) -> Instruction {
         Instruction {
             address,
@@ -728,6 +757,7 @@ mod tests {
             ops,
         }
     }
+
     fn no_memory(_: u64, _: u64) -> Option<u64> {
         None
     }

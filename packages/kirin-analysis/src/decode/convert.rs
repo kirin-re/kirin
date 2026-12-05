@@ -34,6 +34,7 @@ pub(crate) fn convert(
         .address
         .checked_add(instruction.size)
         .ok_or_else(|| Error::Protocol("Instruction address overflow".into()))?;
+
     if instruction.address < range.start || end > range.end {
         return Err(Error::Protocol(
             "Kuna returned an instruction outside the requested range".into(),
@@ -107,6 +108,7 @@ impl Kuna {
             .collect::<Vec<_>>(),
             cancel,
         )?;
+
         Ok(split_bundles(decoded, &listing.instructions))
     }
 }
@@ -176,6 +178,7 @@ pub(super) fn convert_instructions(
                 });
             }
         }
+
         for address in constants {
             if mapped(address) && !references.iter().any(|r| r.address == address) {
                 references.push(MemoryReference {
@@ -185,12 +188,14 @@ pub(super) fn convert_instructions(
                 });
             }
         }
+
         if instruction.address != cursor {
             return Err(Error::Protocol(
                 "Kuna returned noncontiguous instructions for linear decoding".into(),
             ));
         }
         cursor += instruction.bytes.len() as u64;
+
         if instruction.bytes.iter().enumerate().any(|(offset, byte)| {
             program.byte_at(instruction.address + offset as u64) != Some(*byte)
         }) {
@@ -200,6 +205,7 @@ pub(super) fn convert_instructions(
         }
         decoded.push((instruction, flow));
     }
+
     Ok(decoded)
 }
 
@@ -224,6 +230,7 @@ pub(crate) fn add_formed(
                 .checked_add(size.max(1))
                 .is_some_and(|end| program.contains_range(&(address..end)));
         let references = &mut instruction.memory_references;
+
         if mapped
             && !references
                 .iter()
@@ -284,6 +291,7 @@ pub(crate) fn split_bundles(
             _ => out.push((instruction, flow)),
         }
     }
+
     out
 }
 

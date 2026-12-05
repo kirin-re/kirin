@@ -33,6 +33,7 @@ impl Global for Tabs {}
 /// Returns the tab text of a panel, as listed in the tab search of its group.
 pub fn label(panel: &std::sync::Arc<dyn BasePanelView>, cx: &App) -> SharedString {
     let view = panel.view();
+
     if let Ok(program) = view
         .clone()
         .downcast::<crate::panels::program::ProgramPanel>()
@@ -150,6 +151,7 @@ pub fn record(group: &TabGroupContext, cx: &mut App) {
 
     for (id, closable) in ids.iter().zip(closable) {
         tabs.groups.insert(*id, group.clone());
+
         if alone {
             tabs.alone.insert(*id);
         } else {
@@ -361,9 +363,11 @@ impl Workspace {
             "kirin.previous-tab" => Some(-1),
             _ => None,
         };
+
         if let Some(step) = step {
             if let Some(group) = current_group(window, cx) {
                 let shown = visible(&group, cx);
+
                 if let Some(at) = shown.iter().position(|ix| *ix == group.active_ix()) {
                     let next = (at as isize + step).rem_euclid(shown.len() as isize) as usize;
                     activate(&group, shown[next], window, cx);
@@ -384,6 +388,7 @@ impl Workspace {
                 } else {
                     Some(n - 1)
                 };
+
                 if let Some(&ix) = at.and_then(|at| shown.get(at)) {
                     activate(&group, ix, window, cx);
                 }

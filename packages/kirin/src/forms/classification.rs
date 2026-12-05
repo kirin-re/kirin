@@ -106,6 +106,7 @@ pub fn apply_to_selection(
             return;
         }
     };
+
     if kind.is_none() && !has_override(&context, &ranges, cx) {
         crate::widgets::alerts::toast(
             window,
@@ -138,6 +139,7 @@ pub fn apply_to_selection(
         source,
         ranges,
     };
+
     if replaced == 0 {
         return edit.commit(window, cx);
     }
@@ -371,6 +373,7 @@ impl TypeForm {
             return;
         }
         let image = self.context.program.image.clone();
+
         if !knowledge::ready(&image, cx)
             || knowledge::snapshot(&image, cx)
                 .is_none_or(|d| d.revision() != self.document.revision())
@@ -417,6 +420,7 @@ impl TypeForm {
                     form.error = error.clone();
                     cx.notify();
                 });
+
                 if error.is_none() {
                     window.remove_window();
                 }
@@ -494,6 +498,7 @@ impl TypeForm {
                     form.error = error.clone();
                     cx.notify();
                 });
+
                 if error.is_none() {
                     window.remove_window();
                     crate::windows::types::open(context, Some(id), cx);
@@ -507,6 +512,7 @@ impl TypeForm {
     // Describes what applying the typed text would define, or the parse error.
     fn preview(&self, cx: &App) -> Option<String> {
         let text = self.data_type.read(cx).value().trim().to_owned();
+
         if text.is_empty() {
             return None;
         }
@@ -542,6 +548,7 @@ impl TypeForm {
                     let count = length / unit;
                     let rest = length % unit;
                     let mut text = format!("{count} × {spelled} (0x{unit:x} bytes each){fields}");
+
                     if rest > 0 {
                         text.push_str(&format!("; the last 0x{rest:x} bytes stay undefined"));
                     }

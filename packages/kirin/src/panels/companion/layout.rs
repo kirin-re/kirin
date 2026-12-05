@@ -58,6 +58,7 @@ pub fn layout(nodes: &[Node], available: f32, metrics: &Metrics) -> Vec<Placed> 
             Some(progress) => space -= moving(progress, before, after),
             None => {
                 space -= metrics.header;
+
                 if node.open && node.demand > 0. {
                     demands.push(node.demand);
                 }

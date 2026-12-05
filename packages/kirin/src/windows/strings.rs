@@ -40,6 +40,7 @@ pub fn init(cx: &mut App) {
 /// Opens or raises the Strings window for the program view of `context`.
 pub fn open(context: ProgramContext, view: WeakEntity<ProgramPanel>, cx: &mut App) {
     let key = context.source;
+
     if let Some((handle, entity)) = cx.global::<Windows>().0.get(&key).cloned()
         && entity
             .update(cx, |this, cx| {
@@ -354,6 +355,7 @@ impl Strings {
                     rows.selected = address;
                     (address, std::mem::take(&mut rows.restoring_selection))
                 });
+
                 if let Some(address) = address.filter(|_| !restoring) {
                     this.navigate(address, cx);
                 }
@@ -412,6 +414,7 @@ impl Strings {
             Arc::ptr_eq(program, &context.program) && *built == revision
         });
         self.context = context.clone();
+
         if unchanged {
             return;
         }

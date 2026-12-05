@@ -46,6 +46,7 @@ pub(crate) struct Layout {
     /// This holds for COFF objects, and for ELF objects when discovery lists no functions.
     pub unlisted_externals: bool,
 }
+
 impl Layout {
     /// Returns the start address of the section with object index `index`, if it is placed.
     pub fn start_of(&self, index: usize) -> Option<u64> {
@@ -90,6 +91,7 @@ fn placement(section: &object::Section) -> Option<(bool, bool)> {
         _ => None,
     }
 }
+
 fn allocated(section: &object::Section) -> bool {
     placement(section).is_some()
 }
@@ -129,6 +131,7 @@ pub(crate) fn layout(object: &object::File) -> Result<Layout> {
                 Error::Unsupported("Object sections overflow the address space".into())
             })?;
     }
+
     if sections.is_empty() {
         return Err(Error::Unsupported(
             "This object file has no allocated sections".into(),
@@ -229,6 +232,7 @@ pub(crate) fn inspect(
             object::SymbolKind::Data | object::SymbolKind::Tls => SymbolKind::Data,
             _ => SymbolKind::Unknown,
         };
+
         if symbol.is_undefined() {
             if symbol.is_global() || symbol.is_weak() {
                 linkage.imports.push(Import {
@@ -243,7 +247,9 @@ pub(crate) fn inspect(
             }
             continue;
         }
+
         let Some(at) = address(&symbol) else { continue };
+
         if kind == SymbolKind::Data {
             evidence.symbols.push(DataSymbol {
                 address: at,
@@ -251,6 +257,7 @@ pub(crate) fn inspect(
                 name: name.to_owned(),
             });
         }
+
         if symbol.is_global() && !symbol.is_undefined() {
             linkage.exports.push(Export {
                 name: name.to_owned(),
@@ -268,6 +275,7 @@ pub(crate) fn inspect(
     linkage
         .exports
         .sort_by(|a, b| a.address.cmp(&b.address).then_with(|| a.name.cmp(&b.name)));
+
     Ok((regions, memory, evidence, linkage))
 }
 
@@ -303,6 +311,7 @@ pub(crate) fn reconcile(
                 let expected = layout
                     .start_of(location.section_index)
                     .and_then(|start| start.checked_add(offset));
+
                 if expected != Some(*address) {
                     return Err(Error::Protocol(format!(
                         "The engine placed {name} at 0x{address:x}, where Kirin expected {}; this object's layout is not supported",
@@ -325,6 +334,7 @@ pub(crate) fn reconcile(
             }
         }
     }
+
     if layout.unlisted_externals
         && let Some(start) = externals_start(layout)
     {
@@ -338,6 +348,7 @@ pub(crate) fn reconcile(
             import.address = start.checked_add(index as u64 * EXTERNAL_STRIDE);
         }
     }
+
     Ok(())
 }
 
@@ -402,6 +413,7 @@ pub(crate) fn relocated(
                 .ok_or_else(|| Error::Protocol("Invalid relocated bytes".into()))
         })
         .collect::<Result<Vec<u8>>>()?;
+
     if bytes.len() as u64 != layout.end - BASE {
         return Err(Error::Protocol(format!(
             "The engine returned 0x{:x} relocated bytes for a 0x{:x}-byte layout",
@@ -421,5 +433,6 @@ pub(crate) fn relocated(
             .slice(from..from + block.bytes.len())
             .ok_or_else(|| Error::Protocol("Relocated bytes are shorter than the layout".into()))?;
     }
+
     Ok(())
 }

@@ -220,6 +220,7 @@ mod tests {
                 .edit_local_comment(1, &program, &moved, &moved.variables[0], "v1", "other")
                 .is_err()
         );
+
         moved = baseline.clone();
         moved.variables.push(variable.clone());
         assert_eq!(records[0].resolve(&moved), None);
@@ -245,6 +246,7 @@ mod tests {
                 .revision(),
             1
         );
+
         let renamed = saved
             .edit_local_name(1, &program, &baseline, &variable, "v1", "total")
             .unwrap();
@@ -252,6 +254,7 @@ mod tests {
         let removed = renamed
             .edit_local_comment(2, &program, &baseline, &variable, "v1", "")
             .unwrap();
+
         assert!(
             removed
                 .local_comments(&baseline.function)
@@ -262,6 +265,7 @@ mod tests {
             removed.local_names(&baseline.function).unwrap()[0].name,
             "total"
         );
+
         let undone = removed.undo(3).unwrap();
         assert_eq!(undone.local_comments(&baseline.function).unwrap(), records);
         let redone = undone.redo(4).unwrap();
@@ -271,6 +275,7 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+
         std::fs::remove_file(path).unwrap();
     }
 }

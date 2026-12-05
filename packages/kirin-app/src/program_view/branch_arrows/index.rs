@@ -9,6 +9,7 @@ pub struct Index {
     /// Segment tree of the highest endpoint under each node, rooted at index 1.
     reach: Vec<u64>,
 }
+
 impl Index {
     /// Indexes every branch whose both endpoints lie in a single function.
     pub fn new(program: &Program) -> Self {
@@ -22,6 +23,7 @@ impl Index {
             reach = reach.max(*end);
             *end = reach;
         }
+
         let branches = program
             .instructions
             .iter()
@@ -46,8 +48,10 @@ impl Index {
                     .map(|_| branch)
             })
             .collect();
+
         Self::build(branches)
     }
+
     fn build(mut branches: Vec<Branch>) -> Self {
         branches.sort_unstable_by_key(|branch| (branch.low(), branch.high(), branch.from));
         branches.dedup();
@@ -60,6 +64,7 @@ impl Index {
         }
         index
     }
+
     fn fill(&mut self, node: usize, start: usize, end: usize) -> u64 {
         let reach = if end - start == 1 {
             self.branches[start].high()
@@ -71,6 +76,7 @@ impl Index {
         self.reach[node] = reach;
         reach
     }
+
     /// Returns the branches whose extents intersect `low..=high`, in index order.
     pub fn crossing(&self, low: u64, high: u64) -> Vec<Branch> {
         let mut found = Vec::new();
@@ -79,6 +85,7 @@ impl Index {
         }
         found
     }
+
     fn query(
         &self,
         node: usize,
@@ -118,11 +125,13 @@ mod tests {
             to: 0,
             conditional: true,
         });
+
         branches.push(Branch {
             from: u64::MAX,
             to: u64::MAX - 10,
             conditional: false,
         });
+
         let index = Index::build(branches);
 
         for low in [0, 4, 5, 500_000, 999_999, 1_000_000, u64::MAX - 5] {
@@ -135,9 +144,11 @@ mod tests {
                 .collect();
             assert_eq!(index.crossing(low, high), expected);
         }
+
         assert!(Index::default().crossing(0, 10).is_empty());
         assert!(index.crossing(10, 0).is_empty());
     }
+
     #[test]
     fn collected_branches_match_function_ownership_without_duplicates() {
         let mut program = kirin_core::program::sample();

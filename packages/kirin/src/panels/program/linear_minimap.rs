@@ -40,6 +40,7 @@ impl ProgramPanel {
         let map = self.view.overview.clone();
         let scroll = self.scroll.clone();
         let selected = self.view.selected_address();
+
         if self
             .minimap_selection
             .is_none_or(|(address, _)| address != selected)
@@ -217,6 +218,7 @@ impl ProgramPanel {
                             ),
                             grip_color,
                         ));
+
                         if let Some(row) = selected_row {
                             let y = (height * row as f32 / map.rows.max(1) as f32).min(height - 2.);
                             window.paint_quad(fill(

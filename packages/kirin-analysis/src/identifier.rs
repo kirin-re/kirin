@@ -35,6 +35,7 @@ pub fn reference_matches(language: &str, native: &str, current: &str, printed: &
                 .filter(|part| !part.is_empty())
                 .collect::<Vec<_>>()
                 .join("::");
+
             !expected.is_empty() && expected == printed
         }
         "go" => {

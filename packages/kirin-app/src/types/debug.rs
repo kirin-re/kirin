@@ -33,11 +33,13 @@ pub fn layer(program: &Program, source: &Path) -> Result<DebugInfo, String> {
     if program.raw_image.is_some() {
         return Ok(DebugInfo::default());
     }
+
     let member = program
         .member
         .as_ref()
         .map(|member| member.selector.as_str());
     let options = program.analysis.clone().unwrap_or_default();
+
     let (declarations, files) = match read(source, member, options.dwarf, options.pdb) {
         Ok(found) => found,
         // A file without debug sections is the common case, not a problem.
@@ -47,6 +49,7 @@ pub fn layer(program: &Program, source: &Path) -> Result<DebugInfo, String> {
         Err(error) => return Err(error),
     };
     let engine_language = engine_language(&declarations.languages);
+
     let types = if declarations.count == 0 {
         TypeTable::default()
     } else {
@@ -137,6 +140,7 @@ pub fn layer(program: &Program, source: &Path) -> Result<DebugInfo, String> {
             });
         }
     }
+
     for entity in &declarations.globals {
         let Some(address) = place(entity, &symbols) else {
             continue;
@@ -147,6 +151,7 @@ pub fn layer(program: &Program, source: &Path) -> Result<DebugInfo, String> {
             info.globals.entry(address).or_insert((name, ty));
         }
     }
+
     Ok(info)
 }
 
@@ -208,11 +213,13 @@ pub fn available(program: &Program, source: &Path) -> Available {
     if program.raw_image.is_some() {
         return Available::default();
     }
+
     let cancel = kirin_analysis::Cancellation::default();
     let Ok(file) = kirin_analysis::source::open(source, &cancel) else {
         return Available::default();
     };
     let member = program.member.as_ref().map(|m| m.selector.as_str());
+
     let bytes = match member {
         Some(selector) => match kirin_analysis::archive::member_bytes(&file.bytes, selector) {
             Ok((bytes, _)) => bytes,
@@ -222,6 +229,7 @@ pub fn available(program: &Program, source: &Path) -> Available {
     };
     let dwarf =
         object::File::parse(&*bytes).is_ok_and(|object| super::separate::has_dwarf(&object));
+
     // Archive members are not searched for a separate debug file.
     let dwarf_file = member
         .is_none()
@@ -231,6 +239,7 @@ pub fn available(program: &Program, source: &Path) -> Available {
             super::separate::Located::Found(found) => DebugFile::Found(found.path),
             super::separate::Located::Missing(name) => DebugFile::Missing { name },
         });
+
     // Archive members are not searched for a PDB, matching `read`.
     let pdb = member
         .is_none()
@@ -247,6 +256,7 @@ pub fn available(program: &Program, source: &Path) -> Available {
                     .to_owned(),
             },
         });
+
     Available {
         dwarf,
         dwarf_file,
@@ -371,12 +381,14 @@ fn own_dwarf(source: &Path) -> Result<(dwarf::Declarations, Vec<String>), String
     let declarations =
         dwarf::declarations_with(&object.bytes, sup.as_ref().map(|(_, bytes)| &bytes[..]))?;
     let mut files = Vec::new();
+
     if let Some((path, _)) = &sup {
         let identity =
             kirin_analysis::source::identity(path, &cancel).map_err(|e| e.to_string())?;
         kirin_analysis::source::register(&identity, path);
         files.push(identity);
     }
+
     Ok((declarations, files))
 }
 
@@ -386,6 +398,7 @@ fn own_dwarf(source: &Path) -> Result<(dwarf::Declarations, Vec<String>), String
 fn separate_dwarf(source: &Path) -> Result<Option<(dwarf::Declarations, Vec<String>)>, String> {
     let cancel = kirin_analysis::Cancellation::default();
     let object = kirin_analysis::source::open(source, &cancel).map_err(|e| e.to_string())?;
+
     let found = match super::separate::locate(&object.bytes, source) {
         None => return Ok(None),
         Some(super::separate::Located::Missing(name)) => {
@@ -407,6 +420,7 @@ fn separate_dwarf(source: &Path) -> Result<Option<(dwarf::Declarations, Vec<Stri
         kirin_analysis::source::register(&identity, path);
         files.push(identity);
     }
+
     Ok(Some((declarations, files)))
 }
 

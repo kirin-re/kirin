@@ -108,6 +108,7 @@ impl ProgramPanel {
     /// area above, below, left or right of the overview that allows the largest zoom.
     fn fit(&self, graph: &Graph, dimensions: [f32; 2]) -> ([f32; 2], f32) {
         let whole = graph.fit(dimensions);
+
         if !self.graph_overview.visible {
             return whole;
         }
@@ -119,6 +120,7 @@ impl ProgramPanel {
             let (width, height) = (graph.size[0] * scale, graph.size[1] * scale);
             left < right && x < left + width && top < bottom && y < top + height
         };
+
         if !covers(whole) {
             return whole;
         }
@@ -217,6 +219,7 @@ impl ProgramPanel {
             return;
         };
         window.focus(&self.focus, cx);
+
         if hit == Hit::Header {
             if let Some(start) = self.graph.as_ref().map(|graph| graph.nodes[node].start) {
                 self.select_block(start, cx);
@@ -230,6 +233,7 @@ impl ProgramPanel {
             return;
         };
         self.graph_row_drag = Some(event.position);
+
         if event.modifiers.shift {
             self.extend_selection(address, cx);
         } else {
@@ -273,6 +277,9 @@ impl ProgramPanel {
         }
     }
 
+    //
+    // MARK: Layout
+    //
     pub(super) fn ensure_graph(&mut self, cx: &mut Context<Self>) -> Option<Arc<Graph>> {
         let Some(function) = self.view.program.function_at(self.view.selected_address()) else {
             self.graph = None;
@@ -282,6 +289,7 @@ impl ProgramPanel {
         };
         let knowledge = crate::project::knowledge::snapshot(&self.view.program.image, cx);
         let key = GraphKey::new(function.start, &self.view.program, knowledge.as_ref());
+
         if self.graph_key.as_ref() != Some(&key) {
             self.graph_selection = Default::default();
             self.graph = None;
@@ -318,12 +326,14 @@ impl ProgramPanel {
                             GraphKey::new(function.start, &this.view.program, knowledge.as_ref())
                         });
                     this.graph_task = None;
+
                     if this.graph_key.as_ref() != Some(&key) || current.as_ref() != Some(&key) {
                         cx.notify();
                         return;
                     }
                     this.graph = Some(graph);
                     let camera = this.graph_camera_pending.take();
+
                     if this.view.navigation.current.presentation
                         == kirin_app::navigation::Presentation::Graph
                     {
@@ -389,6 +399,10 @@ impl ProgramPanel {
         crate::workspace::workspaces::save_session(cx);
         cx.notify();
     }
+
+    //
+    // MARK: Render
+    //
     pub(super) fn render_graph(
         &mut self,
         window: &mut Window,
@@ -409,6 +423,7 @@ impl ProgramPanel {
                 .into_any_element()
             };
         };
+
         if self.view.navigation.current.viewport.graph_center == [0., 0.] {
             self.center_graph(cx);
         }
@@ -484,6 +499,7 @@ impl ProgramPanel {
         for index in visible_nodes {
             let node = &graph.nodes[index];
             let p = project(node.origin);
+
             if p[0] > dimensions[0]
                 || p[1] > dimensions[1]
                 || p[0] + node.size[0] * scale < 0.
@@ -517,6 +533,7 @@ impl ProgramPanel {
                         .checked_sub(instruction.address)
                         .is_some_and(|offset| offset < instruction.bytes.len() as u64)
             };
+
             if !detailed {
                 let frame =
                     Bounds::from_corners(point(px(left), px(top)), point(px(right), px(bottom)));
@@ -548,6 +565,7 @@ impl ProgramPanel {
                     bar(header, 0., node.title.chars().count() as f32 * 12. / 14.),
                     muted.opacity(0.35),
                 ));
+
                 if let Some(comment) = &node.function_comment {
                     let row = row(slot(
                         BLOCK_HEADER_HEIGHT,
@@ -562,6 +580,7 @@ impl ProgramPanel {
 
                 for line in lines {
                     let instruction = &self.view.program.instructions[line.index];
+
                     if let Some(label) = &line.label {
                         let row = row(slot(line.offset - INSTRUCTION_HEIGHT, line.offset));
                         sketch.push(Mark::Fill(
@@ -571,6 +590,7 @@ impl ProgramPanel {
                     }
                     let row = row(slot(line.offset, line.offset + INSTRUCTION_HEIGHT));
                     let selected = selected(instruction);
+
                     if selected {
                         sketch.push(Mark::Fill(row, selection));
                     }
@@ -649,6 +669,7 @@ impl ProgramPanel {
             for line in lines {
                 let instruction = &self.view.program.instructions[line.index];
                 let address = instruction.address;
+
                 if let Some(label) = &line.label {
                     body = body.child(
                         at(div(), slot(line.offset - INSTRUCTION_HEIGHT, line.offset))
@@ -762,6 +783,7 @@ impl ProgramPanel {
                                 && bounds.size.height > px(0.)
                             {
                                 this.graph_fit_pending = false;
+
                                 if let Some(graph) = this.ensure_graph(cx) {
                                     let (center, scale) = this.fit(
                                         &graph,
@@ -829,6 +851,7 @@ impl ProgramPanel {
             .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
                 let delta = event.delta.pixel_delta(px(24.));
                 let viewport = &mut this.view.navigation.current.viewport;
+
                 if crate::keybindings::command_held(&event.modifiers) {
                     this.zoom_graph_at((f32::from(delta.y) * 0.002).exp(), event.position, cx);
                     cx.stop_propagation();
@@ -928,6 +951,7 @@ impl ProgramPanel {
                 continue;
             }
             let p = project(edge.points[0]);
+
             if p[0] < -40. || p[0] > dimensions[0] || p[1] < -24. || p[1] > dimensions[1] {
                 continue;
             }
@@ -1152,6 +1176,9 @@ impl ProgramPanel {
     }
 }
 
+//
+// MARK: Painting
+//
 /// Paints the routes of `edges` and their arrowheads.
 ///
 /// - Axis-aligned segments are painted as quads. Tessellating every route as a path each
@@ -1196,6 +1223,7 @@ fn paint_edges(
                 let mut path = PathBuilder::stroke(px(width));
                 path.move_to(a);
                 path.line_to(b);
+
                 if let Ok(path) = path.build() {
                     window.paint_path(path, color);
                 }

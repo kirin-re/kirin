@@ -98,6 +98,7 @@ impl CompletionProvider for Provider {
         else {
             return empty();
         };
+
         if found.items.len() == 1 && found.items[0].name == found.word {
             return empty();
         }

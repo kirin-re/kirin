@@ -42,6 +42,7 @@ impl ProgramPanel {
             preferences.linear_comments,
         );
         self.linear_width_cache.requested = Some(key);
+
         if let Some((running, request, _)) = &self.linear_width_cache.running
             && *running != key
         {
@@ -63,6 +64,7 @@ impl ProgramPanel {
                 let hint = job.await;
                 let _ = this.update(cx, |this, cx| {
                     this.linear_width_cache.running = None;
+
                     if this.linear_width_cache.requested == Some(key)
                         && let Some(hint) = hint
                     {

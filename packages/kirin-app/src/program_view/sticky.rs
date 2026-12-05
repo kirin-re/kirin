@@ -28,6 +28,7 @@ pub fn section(program: &Program, listing: &Listing, address: u64) -> Option<(u6
 pub fn heading(program: &Program, listing: &Listing, top: u64) -> Option<(u64, u64)> {
     let address = listing.row(top)?.address();
     let (heading, section_end) = section(program, listing, address)?;
+
     if heading > top {
         return None;
     }
@@ -47,6 +48,7 @@ pub fn heading(program: &Program, listing: &Listing, top: u64) -> Option<(u64, u
             end = middle;
         }
     }
+
     (top < end).then_some((heading, end.max(heading + 1)))
 }
 
@@ -79,6 +81,7 @@ mod tests {
             writable: false,
             executable: false,
         }];
+
         program.memory = vec![MemoryBlock {
             start: program.regions[0].start,
             length: 1 << 20,
@@ -86,6 +89,7 @@ mod tests {
             source: None,
             bytes: Default::default(),
         }];
+
         let listing = program.listing().unwrap();
         let last = listing.len() - 1;
         assert!(heading(&program, &listing, last).is_some());
@@ -127,6 +131,7 @@ mod tests {
         let end = (heading_row..listing.len())
             .find(|row| listing.row(*row).unwrap().address() >= main.end)
             .unwrap();
+
         assert_eq!(
             heading(&program, &listing, heading_row),
             Some((heading_row, end))
@@ -135,6 +140,7 @@ mod tests {
             heading(&program, &listing, end - 1),
             Some((heading_row, end))
         );
+
         let after = listing.row(end).unwrap().address();
         assert!(
             program.function_at(after).is_none()
@@ -157,6 +163,7 @@ mod tests {
             source: None,
             bytes: bytes.into(),
         }];
+
         let listing = program.listing().unwrap();
 
         // Row 0 is the region heading, row 1 the run heading, and rows 2..=9 the run lines.

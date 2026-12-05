@@ -46,6 +46,7 @@ impl Reference {
             },
         }
     }
+
     /// Returns the text of the referring object without symbol substitution.
     ///
     /// The text is the assembly of an instruction or the label and type of a data item.
@@ -79,6 +80,7 @@ pub struct Index {
     incoming: Vec<Reference>,
     outgoing: Vec<Reference>,
 }
+
 impl Index {
     /// Builds the index from the instructions and the pointer data of `program`.
     pub fn new(program: &Program) -> Self {
@@ -148,8 +150,10 @@ impl Index {
         index
             .incoming
             .sort_by_key(|reference| (reference.target, reference.source));
+
         index
     }
+
     fn insert(&mut self, reference: Reference) {
         self.outgoing.push(reference);
     }
@@ -171,6 +175,7 @@ impl Index {
         let end = start + list[start..].partition_point(|reference| key(reference) == value);
         &list[start..end]
     }
+
     /// Returns the outgoing references of the instruction or pointer element that
     /// contains `address`.
     pub fn containing(&self, address: u64) -> &[Reference] {
@@ -189,6 +194,7 @@ impl Index {
             &[]
         }
     }
+
     /// Returns one reference per distinct target from the object that contains `address`.
     pub fn targets(&self, _program: &Program, address: u64) -> Vec<Reference> {
         let references = self.containing(address);
@@ -199,10 +205,12 @@ impl Index {
             .filter(|reference| seen.insert(reference.target))
             .collect()
     }
+
     /// Returns the references whose target is exactly `address`, ordered by source.
     pub fn incoming(&self, address: u64) -> &[Reference] {
         Self::equal(&self.incoming, |r| r.target, address)
     }
+
     /// Returns the incoming references of the item that starts at `address`.
     ///
     /// For a data item, the result also includes references into its interior, which
@@ -222,6 +230,7 @@ impl Index {
             _ => self.incoming(address).to_vec(),
         }
     }
+
     /// Returns the references whose source is exactly `address`, in the order found.
     pub fn outgoing(&self, address: u64) -> &[Reference] {
         Self::equal(&self.outgoing, |r| r.source, address)
@@ -248,6 +257,7 @@ mod tests {
             },
         ]
         .into();
+
         let index = Index::new(&program);
         assert_eq!(index.incoming(0x2000).len(), 2);
         assert_eq!(index.outgoing(0x1000).len(), 2);
@@ -259,6 +269,7 @@ mod tests {
         assert_eq!(index.targets(&program, 0x100a)[0].target, 0x1040);
         assert!(index.targets(&program, 0x100e).is_empty());
     }
+
     #[test]
     fn snapshots_without_reference_kinds_stay_unknown() {
         let mut value = serde_json::to_value(kirin_core::program::sample()).unwrap();
@@ -280,6 +291,7 @@ mod tests {
             "Direct target (call)"
         );
     }
+
     #[test]
     fn direct_references_keep_direction_order_and_unmapped_destinations() {
         let mut program = kirin_core::program::sample();

@@ -187,6 +187,7 @@ impl ImportWizard {
     fn settings(&self, cx: &App) -> Result<RawImage, String> {
         let target = TARGETS[self.target].1;
         let mut raw = RawImage::whole_file(target, "", 0, self.length);
+
         if let Some((editor, _)) = &self.regions {
             raw.regions = editor
                 .read(cx)
@@ -423,6 +424,7 @@ impl ImportWizard {
     /// still the whole file at zero, see `untouched`.
     fn start_guess(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let target = self.target;
+
         if self.guess.as_ref().is_some_and(|(t, _)| *t == target)
             || self.guessing.as_ref().is_some_and(|(t, _)| *t == target)
         {
@@ -445,6 +447,7 @@ impl ImportWizard {
             let _ = this.update_in(cx, |this, window, cx| {
                 this.guessing = None;
                 this.guess = Some((target, found));
+
                 if let Some(found) = found
                     && this.target == target
                     && this.untouched(cx)
@@ -614,6 +617,7 @@ impl ImportWizard {
                                     let _ = weak.update(cx, |this, cx| {
                                         this.target = index;
                                         this.error = None;
+
                                         if event.click_count() > 1 {
                                             this.next(window, cx);
                                         }

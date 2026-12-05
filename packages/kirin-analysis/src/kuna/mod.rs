@@ -24,6 +24,7 @@ use std::{ffi::OsStr, path::PathBuf, time::Duration};
 pub struct Kuna {
     pub(crate) executable: PathBuf,
 }
+
 impl Kuna {
     /// Creates a handle for the engine at `executable`.
     ///
@@ -33,6 +34,7 @@ impl Kuna {
             executable: executable.into(),
         }
     }
+
     /// Finds the engine executable.
     ///
     /// The search order is:
@@ -50,8 +52,10 @@ impl Kuna {
                 return Self::new(sibling);
             }
         }
+
         Self::new("kuna")
     }
+
     /// Returns the engine version after checking it against [`TESTED_VERSION`].
     ///
     /// The answer is cached per executable while its size and modification time stay the
@@ -80,6 +84,7 @@ impl Kuna {
         let stamp = std::fs::metadata(&file)
             .ok()
             .and_then(|metadata| Some((metadata.len(), metadata.modified().ok()?)));
+
         if let Some((length, modified)) = stamp
             && let Some((known_length, known_modified, version)) = KNOWN
                 .lock()
@@ -91,6 +96,7 @@ impl Kuna {
             return Ok(version.clone());
         }
         let version = self.ask_version(cancel)?;
+
         if let Some((length, modified)) = stamp {
             KNOWN
                 .lock()
@@ -98,6 +104,7 @@ impl Kuna {
                 .get_or_insert_default()
                 .insert(self.executable.clone(), (length, modified, version.clone()));
         }
+
         Ok(version)
     }
 
@@ -113,13 +120,16 @@ impl Kuna {
             .strip_prefix("kuna ")
             .ok_or_else(|| Error::Protocol("Executable did not identify itself as Kuna".into()))?
             .to_owned();
+
         if version != TESTED_VERSION {
             return Err(Error::Unsupported(format!(
                 "Kuna {version} is not supported by this adapter; expected {TESTED_VERSION}"
             )));
         }
+
         Ok(version)
     }
+
     pub(crate) fn query<T: serde::de::DeserializeOwned>(
         &self,
         args: &[&OsStr],
@@ -157,6 +167,7 @@ impl Kuna {
             .chain(program.labels.values().map(String::as_str))
             .filter(|name| sendable(name))
             .collect();
+
         if names.is_empty() {
             return Ok(());
         }
@@ -170,6 +181,7 @@ impl Kuna {
             Duration::from_secs(120),
         )?;
         let answers: Vec<Option<String>> = serde_json::from_slice(&output)?;
+
         if answers.len() != names.len() {
             return Err(Error::Protocol(format!(
                 "kuna demangle answered {} names for {}",
@@ -203,11 +215,13 @@ impl Kuna {
         for export in &mut linkage.exports {
             export.demangled = engine_name(&export.name);
         }
+
         for label in program.labels.values_mut() {
             if let Some(name) = engine_name(label) {
                 *label = name;
             }
         }
+
         Ok(())
     }
 }

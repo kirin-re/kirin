@@ -82,10 +82,12 @@ mod tests {
                 Some(OutputLanguage::Rust),
             )
             .unwrap();
+
         assert_eq!(
             rust.decompiler_language(&location),
             Some(OutputLanguage::Rust)
         );
+
         let same = rust
             .edit_decompiler_language(
                 rust.revision(),
@@ -115,6 +117,7 @@ mod tests {
                 .edit_decompiler_language(knowledge.revision(), &program, function + 1, None)
                 .is_err()
         );
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -8,6 +8,7 @@ fn main() {
     let keys: Vec<_> = project.assertions().map(|(key, _)| key).collect();
     assert!(!keys.is_empty());
     let mut queries = Vec::new();
+
     for i in 0..1000 {
         let key = keys[i * keys.len() / 1000];
         queries.push(key.clone());
@@ -17,6 +18,7 @@ fn main() {
     }
     let start = Instant::now();
     let mut found = 0;
+
     for key in &queries {
         found += usize::from(black_box(project.assertion(black_box(key))).is_some());
     }

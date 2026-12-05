@@ -51,6 +51,7 @@ impl Wanted {
             (None, None) => String::new(),
         }
     }
+
     fn key(&self) -> Option<Vec<u8>> {
         self.build_id
             .clone()
@@ -124,18 +125,22 @@ pub fn register(path: &Path) {
     if !elf {
         return;
     }
+
     let Ok(bytes) = kirin_analysis::source::read(path) else {
         return;
     };
     let Ok(file) = object::File::parse(&*bytes) else {
         return;
     };
+
     if !has_dwarf(&file) {
         return;
     }
+
     if let Some(id) = file.build_id().ok().flatten() {
         remember(id.to_vec(), path);
     }
+
     remember(crc_key(crc32fast::hash(&bytes)), path);
 }
 
@@ -171,11 +176,14 @@ pub fn locate_in(object: &[u8], source: &Path, roots: &[PathBuf]) -> Option<Loca
     if !matches!(file.format(), object::BinaryFormat::Elf) || has_dwarf(&file) {
         return None;
     }
+
     let wanted = Wanted::of(&file)?;
     let mut candidates = Vec::new();
+
     if let Some(id) = &wanted.build_id {
         candidates.extend(roots.iter().map(|root| build_id_path(root, id)));
     }
+
     if let Some((name, _)) = &wanted.link {
         let directory = source.parent().unwrap_or(Path::new("."));
         candidates.push(directory.join(name));
@@ -184,10 +192,12 @@ pub fn locate_in(object: &[u8], source: &Path, roots: &[PathBuf]) -> Option<Loca
         let relative = absolute.strip_prefix("/").unwrap_or(&absolute);
         candidates.extend(roots.iter().map(|root| root.join(relative).join(name)));
     }
+
     candidates.extend(wanted.key().and_then(|key| registered(&key)));
     if let (Some(_), Some((_, crc))) = (&wanted.build_id, &wanted.link) {
         candidates.extend(registered(&crc_key(*crc)));
     }
+
     let Some((path, bytes)) = candidates.into_iter().find_map(|path| {
         // A candidate that is the program itself never holds its DWARF.
         if path.as_path() == source {
@@ -203,10 +213,12 @@ pub fn locate_in(object: &[u8], source: &Path, roots: &[PathBuf]) -> Option<Loca
             .is_some()
             .then(|| Located::Missing(wanted.name()));
     };
+
     let sup = match supplementary(&bytes, &path, roots) {
         Ok(sup) => sup,
         Err(name) => return Some(Located::Missing(name)),
     };
+
     Some(Located::Found(Found { path, bytes, sup }))
 }
 
@@ -275,15 +287,19 @@ pub fn choose(object: &[u8], path: &Path) -> Result<(), String> {
     let Ok(chosen) = object::File::parse(&*bytes) else {
         return Err(format!("{name} is not a debug file."));
     };
+
     if !has_dwarf(&chosen) {
         return Err(format!("{name} holds no debug information."));
     }
+
     if !wanted.matches(&bytes) {
         return Err(format!(
             "{name} belongs to a different build: its build ID does not match this program's."
         ));
     }
+
     register(path);
+
     Ok(())
 }
 

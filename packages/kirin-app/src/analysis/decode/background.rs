@@ -54,6 +54,7 @@ struct InitialQueue {
     excluded: BTreeSet<u64>,
     attempted: BTreeSet<u64>,
 }
+
 impl InitialQueue {
     fn new(program: &Program, ranges: &[ClassifiedRange]) -> Self {
         let all: BTreeSet<_> = program
@@ -73,6 +74,7 @@ impl InitialQueue {
             .iter()
             .copied()
             .partition(|address| super::start_excluded(*address, ranges));
+
         Self {
             all,
             eligible,
@@ -130,19 +132,23 @@ pub struct Batch {
     /// Seconds spent building `view`.
     pub snapshot_seconds: f64,
 }
+
 impl BackgroundAnalysis {
     /// Returns `true` if `other` is a clone of this handle and shares its queue.
     pub fn same_session(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.queue, &other.queue)
     }
+
     /// Cancels the session, including engine work in progress.
     pub fn cancel(&self) {
         self.cancel.cancel();
     }
+
     /// Returns `true` if the session was cancelled.
     pub fn is_cancelled(&self) -> bool {
         self.cancel.is_cancelled()
     }
+
     /// Sets the job to run next, usually the function the user is viewing.
     ///
     /// After eight consecutive priority jobs, the next job comes from queue order instead,
@@ -150,6 +156,7 @@ impl BackgroundAnalysis {
     pub fn prioritize(&self, address: Option<u64>) {
         self.queue.lock().unwrap().priority = address;
     }
+
     /// Pauses or resumes analysis.
     ///
     /// Resuming from a memory-allowance pause records the current memory use, so
@@ -162,6 +169,7 @@ impl BackgroundAnalysis {
         }
         q.paused = !q.paused;
     }
+
     /// Returns the current progress counters.
     pub fn progress(&self) -> Progress {
         let q = self.queue.lock().unwrap();
@@ -174,6 +182,7 @@ impl BackgroundAnalysis {
             stopped: q.stopped,
         }
     }
+
     /// Returns `true` if background decoding has tried `function` and is not decoding it now.
     ///
     /// The context menu uses this to offer Retry function decoding.
@@ -181,6 +190,7 @@ impl BackgroundAnalysis {
         let q = self.queue.lock().unwrap();
         q.attempted.contains(&function) && !q.in_flight.contains(&function)
     }
+
     /// Queues `function` for decoding again and makes it the next job.
     pub fn retry(&self, function: u64) {
         let mut q = self.queue.lock().unwrap();
@@ -190,6 +200,7 @@ impl BackgroundAnalysis {
         q.priority = Some(function);
         q.stopped = false;
     }
+
     /// Requeues every address that a discarded `batch` attempted.
     ///
     /// The caller rejects a batch whose baseline or knowledge changed while it ran.
@@ -203,6 +214,7 @@ impl BackgroundAnalysis {
             q.pending.insert(*function);
         }
     }
+
     /// Updates the classified ranges that exclude addresses from automatic decoding.
     ///
     /// When `ranges` differ from the current ones, every excluded address is queued again
@@ -219,6 +231,7 @@ impl BackgroundAnalysis {
             q.ranges = ranges.to_vec();
         }
     }
+
     /// Records whether the project has seeds that the baseline lacks.
     ///
     /// New seeds wake an idle analysis so that it grows the program from them.
@@ -229,6 +242,7 @@ impl BackgroundAnalysis {
         }
         q.unseeded = unseeded;
     }
+
     /// Records whether user-created functions still need signature matching.
     ///
     /// See `open::identification_owed`.
@@ -254,10 +268,12 @@ impl BackgroundAnalysis {
         q.paused = true;
         q.budget_pause = true;
     }
+
     /// Stops analysis until new work wakes it.
     pub fn stop(&self) {
         self.queue.lock().unwrap().stopped = true;
     }
+
     /// Returns `true` if the queue is initialized and has no work left, or analysis is stopped.
     pub fn idle(&self) -> bool {
         let q = self.queue.lock().unwrap();
@@ -265,6 +281,7 @@ impl BackgroundAnalysis {
             && ((q.pending.is_empty() && q.in_flight.is_empty() && !q.unseeded && !q.unmatched)
                 || q.stopped)
     }
+
     /// Predicts the ranges of the next `count` jobs, as `take` and `job_range` would choose
     /// them from `program` now.
     ///
@@ -330,11 +347,13 @@ impl BackgroundAnalysis {
         }
         jobs
     }
+
     fn install_initial(&self, initial: InitialQueue, ranges: &[ClassifiedRange]) {
         let mut q = self.queue.lock().unwrap();
         if q.initialized {
             return;
         }
+
         q.total = initial.all.len();
 
         // An annotation edit may arrive while coverage is being checked.
@@ -350,6 +369,7 @@ impl BackgroundAnalysis {
         for address in std::mem::take(&mut q.pending) {
             pending.insert(address);
         }
+
         q.pending = pending;
         q.initialized = true;
     }
@@ -374,6 +394,7 @@ impl BackgroundAnalysis {
         q.in_flight.insert(next);
         Some((next, priority.is_some()))
     }
+
     /// Decodes the next batch of jobs on top of `baseline` and returns the resulting snapshot.
     ///
     /// A batch runs at most sixteen jobs and decodes for 250 ms to 2 s.
@@ -862,6 +883,9 @@ fn job_range(
     (function..end, group)
 }
 
+//
+// MARK: Allowance
+//
 /// Memory limit for Kirin's own analysis.
 ///
 /// Background decoding pauses beyond this limit, so a large binary can use the machine
@@ -879,6 +903,7 @@ pub enum Allowance {
     /// Never pauses for memory.
     Unlimited,
 }
+
 static ALLOWANCE: std::sync::RwLock<Allowance> = std::sync::RwLock::new(Allowance::Automatic);
 
 /// Sets the memory allowance for background decoding.
@@ -887,6 +912,7 @@ static ALLOWANCE: std::sync::RwLock<Allowance> = std::sync::RwLock::new(Allowanc
 pub fn set_allowance(allowance: Allowance) {
     *ALLOWANCE.write().unwrap() = allowance;
 }
+
 fn allowance() -> Allowance {
     *ALLOWANCE.read().unwrap()
 }
@@ -1005,6 +1031,7 @@ mod tests {
             queue.failed.insert(10);
             queue.in_flight.insert(20);
         }
+
         analysis.pause_for_allocation(&[10], &[20]);
         let progress = analysis.progress();
         assert!(progress.paused && progress.budget_paused);
@@ -1018,6 +1045,7 @@ mod tests {
             assert_eq!(queue.pending, BTreeSet::from([10, 20, 30]));
             assert!(queue.in_flight.is_empty());
         }
+
         analysis.toggle_pause();
         assert!(!analysis.progress().paused);
         assert_eq!(analysis.take(), Some((10, false)));
@@ -1054,6 +1082,7 @@ mod tests {
             None
         ));
     }
+
     #[test]
     fn budget_resume_is_shared_but_reopened_sessions_have_independent_cancellation() {
         let original = BackgroundAnalysis::default();
@@ -1073,6 +1102,7 @@ mod tests {
         assert!(!reopened.is_cancelled());
         assert!(!original.same_session(&reopened));
     }
+
     #[test]
     fn navigation_priority_has_fairness_and_pause_retry_work() {
         let a = BackgroundAnalysis::default();
@@ -1082,10 +1112,12 @@ mod tests {
             q.pending = (1..=20).collect();
             q.total = 20;
         }
+
         for address in 10..18 {
             a.prioritize(Some(address));
             assert_eq!(a.take().map(|(job, _)| job), Some(address));
         }
+
         a.prioritize(Some(18));
         assert_eq!(a.take().map(|(job, _)| job), Some(1));
         a.toggle_pause();
@@ -1098,6 +1130,7 @@ mod tests {
         a.queue.lock().unwrap().in_flight.clear();
         assert_eq!(a.progress().completed, 10);
     }
+
     #[test]
     fn rejected_completion_requeues_for_latest_assertions() {
         let a = BackgroundAnalysis::default();
@@ -1107,6 +1140,7 @@ mod tests {
             q.total = 1;
             q.initialized = true;
         }
+
         assert_eq!(a.take().map(|(job, _)| job), Some(0x1000));
         let batch = Batch {
             view: ProgramView::new(kirin_core::program::sample()).unwrap(),
@@ -1115,6 +1149,7 @@ mod tests {
             changed: false,
             snapshot_seconds: 0.,
         };
+
         a.queue.lock().unwrap().in_flight.clear();
         a.reject(&batch);
         assert!(!a.attempted(0x1000));

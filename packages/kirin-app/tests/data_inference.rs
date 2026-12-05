@@ -6,6 +6,7 @@ use kirin_core::data::{DataType, Scalar};
 #[ignore = "requires the pinned Kuna executable and installed binaries"]
 fn installed_binaries_gain_typed_data_without_breaking_the_listing() {
     let inputs = std::env::var("KIRIN_DATA_INPUTS").unwrap_or("/usr/bin/bash /usr/bin/ls".into());
+
     for input in inputs.split_whitespace() {
         let analysis = kirin_analysis::Kuna::discover()
             .analyze(input.as_ref(), &Default::default())
@@ -112,14 +113,17 @@ fn raw_images_type_data_from_instruction_references() {
         .unwrap()
         .program;
     assert_eq!(program.regions.len(), 2);
+
     // The end state of background decoding: every known function decoded.
     let starts: Vec<_> = program.functions.iter().map(|f| f.start).collect();
+
     for start in starts {
         program = kuna
             .decode_function(&input, &program, start, &cancel)
             .unwrap()
             .0;
     }
+
     // As raw open does: Kuna has no string inventory without object metadata.
     program.evidence.strings = kirin_app::analysis::data::scan_strings(&program);
     kirin_app::analysis::data::infer(&mut program);
@@ -132,10 +136,12 @@ fn raw_images_type_data_from_instruction_references() {
     for item in &data {
         println!("{:#x} {} {}", item.0, item.1, item.2);
     }
+
     let kind = |address| data.iter().find(|d| d.0 == address).map(|d| d.1.as_str());
     for string in [0x80a3, 0x80b1, 0x80b9, 0x80c6] {
         assert_eq!(kind(string), Some("string"), "string at {string:#x}");
     }
+
     assert!(kind(0x80e0).is_some(), "crc_table");
     assert!(kind(0x8108).is_some(), "ports");
     assert!(

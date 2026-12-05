@@ -47,15 +47,18 @@ impl Instructions {
         }
         let first = self.partition_point(|instruction| instruction.address < range.start);
         let after = self.partition_point(|instruction| instruction.address < range.end);
+
         if first == after || self[first].address != range.start {
             return false;
         }
         let last = &self[after - 1];
+
         if last.address.saturating_add(last.bytes.len() as u64) != range.end {
             return false;
         }
         let breaks = self.breaks();
         let next = breaks.partition_point(|index| *index <= first);
+
         breaks.get(next).is_none_or(|index| *index >= after)
     }
 
@@ -78,33 +81,39 @@ impl Instructions {
         self.0 = Arc::new(instructions);
         Ok(())
     }
+
     /// Returns `true` if this list can be mutated without copying its shared backing.
     pub fn is_unique(&self) -> bool {
         Arc::strong_count(&self.0) == 1 && Arc::weak_count(&self.0) == 0
     }
 }
+
 impl Deref for Instructions {
     type Target = Vec<Instruction>;
     fn deref(&self) -> &Self::Target {
         &self.0
     }
 }
+
 impl DerefMut for Instructions {
     fn deref_mut(&mut self) -> &mut Self::Target {
         self.1.take();
         Arc::make_mut(&mut self.0)
     }
 }
+
 impl From<Vec<Instruction>> for Instructions {
     fn from(value: Vec<Instruction>) -> Self {
         Self(Arc::new(value), OnceLock::new())
     }
 }
+
 impl FromIterator<Instruction> for Instructions {
     fn from_iter<T: IntoIterator<Item = Instruction>>(iter: T) -> Self {
         Vec::from_iter(iter).into()
     }
 }
+
 impl<'a> IntoIterator for &'a Instructions {
     type Item = &'a Instruction;
     type IntoIter = std::slice::Iter<'a, Instruction>;
@@ -112,6 +121,7 @@ impl<'a> IntoIterator for &'a Instructions {
         self.iter()
     }
 }
+
 impl<'a> IntoIterator for &'a mut Instructions {
     type Item = &'a mut Instruction;
     type IntoIter = std::slice::IterMut<'a, Instruction>;
@@ -119,6 +129,7 @@ impl<'a> IntoIterator for &'a mut Instructions {
         self.iter_mut()
     }
 }
+
 impl IntoIterator for Instructions {
     type Item = Instruction;
     type IntoIter = std::vec::IntoIter<Instruction>;

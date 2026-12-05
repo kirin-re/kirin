@@ -37,6 +37,7 @@ fn symbol(
     }
     Ok(addresses.into_iter().next())
 }
+
 fn hex(text: &str) -> Result<u64, String> {
     let text = text.trim();
     u64::from_str_radix(
@@ -148,12 +149,14 @@ mod tests {
         ] {
             assert!(resolve(&program, None, 0x1000, query).is_err(), "{query}");
         }
+
         program.data[0].label = "helper".into();
         assert!(
             resolve(&program, None, 0x1000, "helper")
                 .unwrap_err()
                 .contains("ambiguous")
         );
+
         program.data[0].label = "dead".into();
         assert_eq!(resolve(&program, None, 0x1000, "dead"), Ok(0x2000));
         program.data[0].label = "main+12".into();

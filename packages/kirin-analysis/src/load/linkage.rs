@@ -30,12 +30,14 @@ pub fn collect(object: &object::File) -> Linkage {
             .notes
             .push(format!("Imports could not be read: {error}")),
     }
+
     match exports(object) {
         Ok(exports) => linkage.exports = exports,
         Err(error) => linkage
             .notes
             .push(format!("Exports could not be read: {error}")),
     }
+
     linkage
 }
 
@@ -61,6 +63,7 @@ fn elf_imports(object: &object::File) -> object::Result<Vec<Import>> {
             )
         })
         .collect();
+
     let Some(table) = object.dynamic_symbol_table() else {
         return Ok(Vec::new());
     };
@@ -134,6 +137,7 @@ fn pe_imports<'data, Pe: ImageNtHeaders, R: ReadRef<'data>>(
         }
     }
     delay_imports(file, &mut imports)?;
+
     Ok(imports)
 }
 
@@ -181,6 +185,7 @@ fn delay_imports<'data, Pe: ImageNtHeaders, R: ReadRef<'data>>(
             position += 1;
         }
     }
+
     Ok(())
 }
 
@@ -224,6 +229,7 @@ fn macho_imports<'data, Mach: MachHeader, R: ReadRef<'data>>(
         } else {
             pointer
         };
+
         if stride == 0 {
             continue;
         }
@@ -237,6 +243,7 @@ fn macho_imports<'data, Mach: MachHeader, R: ReadRef<'data>>(
             if symbol & (macho::INDIRECT_SYMBOL_LOCAL | macho::INDIRECT_SYMBOL_ABS) != 0 {
                 continue;
             }
+
             let Ok(symbol) = file.symbol_by_index(object::SymbolIndex(symbol as usize)) else {
                 continue;
             };
@@ -262,6 +269,7 @@ fn macho_imports<'data, Mach: MachHeader, R: ReadRef<'data>>(
             });
             let import = &mut imports[index];
             let address = section.address() + entry * stride;
+
             if stub {
                 import.stub.get_or_insert(address);
                 import.kind = SymbolKind::Function;
@@ -270,6 +278,7 @@ fn macho_imports<'data, Mach: MachHeader, R: ReadRef<'data>>(
             }
         }
     }
+
     Ok(imports)
 }
 
@@ -331,5 +340,6 @@ fn exports(object: &object::File) -> object::Result<Vec<Export>> {
         .collect();
     exports.sort_by(|a, b| (a.address, &a.name).cmp(&(b.address, &b.name)));
     exports.dedup_by(|a, b| a.address == b.address && a.name == b.name);
+
     Ok(exports)
 }

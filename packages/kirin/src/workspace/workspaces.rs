@@ -183,6 +183,7 @@ pub fn init(cx: &mut App) -> Startup {
         pending_save: None,
         recent,
     });
+
     if recent_missing {
         persist_recent(cx);
     }
@@ -194,6 +195,7 @@ pub fn init(cx: &mut App) -> Startup {
         let recent = recent_write(cx);
         async move {
             analysis.await;
+
             if let Some(work) = recent
                 && let Err(error) = work.await
             {
@@ -390,6 +392,7 @@ pub fn save_session(cx: &mut App) {
     let Some(app) = cx.try_global::<App_>() else {
         return;
     };
+
     if !app.session_writable {
         return;
     }
@@ -401,6 +404,7 @@ pub fn save_session(cx: &mut App) {
         let Some(work) = cx.update(session_write) else {
             return;
         };
+
         if let Err(error) = work.await {
             cx.update(|cx| {
                 if let Some((_, workspace)) = all(cx).into_iter().next() {

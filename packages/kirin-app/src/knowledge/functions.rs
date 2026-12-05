@@ -49,6 +49,7 @@ impl Knowledge {
         }
         Ok(edits)
     }
+
     /// Returns the start addresses of user-created functions that `baseline` lacks.
     ///
     /// Background analysis matches these functions against the signature files.
@@ -152,9 +153,11 @@ pub fn apply(program: &mut Program, edits: &BTreeMap<u64, FunctionEdit>) {
     if edits.is_empty() {
         return;
     }
+
     program
         .functions
         .retain(|f| !edits.get(&f.start).is_some_and(|e| e.deleted));
+
     for (start, edit) in edits.iter().filter(|(_, e)| !e.deleted) {
         let index = match program.functions.binary_search_by_key(start, |f| f.start) {
             Ok(index) => index,
@@ -294,8 +297,10 @@ mod tests {
                 ..Default::default()
             },
         );
+
         let count = program.functions.len();
         let instructions = program.instructions.len();
+
         apply(&mut program, &deleted);
         assert_eq!(program.functions.len(), count - 1);
         assert_eq!(program.instructions.len(), instructions);

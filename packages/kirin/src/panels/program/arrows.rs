@@ -103,6 +103,7 @@ pub(super) fn cell(
                 && other.branch.backward() == arrow.branch.backward()
                 && *other_active == active
         };
+
         if matches!(segment, Segment::Through) && segments.iter().any(same_line) {
             continue;
         }
@@ -210,6 +211,7 @@ fn paint(
         let color = colors.of(arrow, *active);
         let vertical = |window: &mut Window, from: f32, to: f32| {
             let (from, to) = (from.min(to), from.max(to));
+
             if !arrow.branch.conditional {
                 return quad(window, x, from, width, to - from, color);
             }

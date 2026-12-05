@@ -243,6 +243,7 @@ mod tests {
             decompiler::{Token, TokenKind},
             linkage::{Import, SymbolKind},
         };
+
         let mut program = kirin_core::program::sample();
         program.linkage.imports.push(Import {
             name: "_write".into(),
@@ -253,6 +254,7 @@ mod tests {
             demangled: Some("write".into()),
             address: None,
         });
+
         program.data.retain(|data| data.address != 0x2000);
         program.data.push(kirin_core::program::DefinedData {
             address: 0x2000,
@@ -261,6 +263,7 @@ mod tests {
             display: String::new(),
             kind: Default::default(),
         });
+
         program.data.sort_by_key(|data| data.address);
         let path = std::env::temp_dir().join(format!(
             "kirin-symbol-slot-{}.kirin",
@@ -317,6 +320,7 @@ mod tests {
             kind: ReferenceKind::Read,
             size: 0,
         });
+
         let path = std::env::temp_dir().join(format!(
             "kirin-symbol-fields-{}.kirin",
             crate::scratch::unique()
@@ -347,6 +351,7 @@ mod tests {
                 kind: CommentKind::Statement,
             }],
         };
+
         assert_eq!(
             fields(&baseline, &program, &knowledge)
                 .iter()
@@ -376,6 +381,7 @@ mod tests {
             validate_local_reference_collisions(&baseline, &program, &knowledge, "new_local")
                 .is_ok()
         );
+
         let knowledge = knowledge
             .edit(
                 0,
@@ -418,6 +424,7 @@ mod tests {
             "{}",
             derived.code
         );
+
         let index = named.data.iter().position(|d| d.address == 0x2000).unwrap();
         named.data[index] = data("dat_2000");
         let mut kept = baseline.clone();
@@ -450,12 +457,14 @@ mod tests {
                 .collect::<Vec<_>>(),
             [0x2000]
         );
+
         apply(
             &mut result,
             &program,
             &knowledge,
             Some((0x2000, "greeting_text")),
         );
+
         assert!(result.code.contains("calculate() + greeting_text"));
         assert_eq!(&result.code[result.comments[0].range.clone()], "note");
         let conflicting = knowledge
@@ -476,6 +485,7 @@ mod tests {
                 .iter()
                 .any(|warning| warning.contains("already used by a local"))
         );
+
         let mut retained = baseline.clone();
 
         for name in [
@@ -503,6 +513,7 @@ mod tests {
                         && &retained.code[field.range.clone()] == name)
             );
         }
+
         std::fs::remove_file(path).unwrap();
     }
 }

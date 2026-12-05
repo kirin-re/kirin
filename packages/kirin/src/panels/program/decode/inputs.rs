@@ -30,10 +30,12 @@ pub(super) fn current(hub: &panel_hub::PanelHub, image: &str) -> Option<Arc<Prep
 pub(super) fn request(image: &str, cx: &mut App) -> Option<Arc<Prepared>> {
     let entity = panel_hub::hub(cx);
     let hub = entity.read(cx);
+
     if let Some(ready) = current(hub, image) {
         return Some(ready);
     }
     let state = hub.analysis.get(image)?;
+
     if state.inputs.pending.is_some() {
         return None;
     }
@@ -62,10 +64,12 @@ pub(super) fn request(image: &str, cx: &mut App) -> Option<Arc<Prepared>> {
             let Some(state) = hub.analysis.get_mut(&image) else {
                 return;
             };
+
             if state.inputs.pending != Some(id) {
                 return;
             }
             state.inputs.pending = None;
+
             if current {
                 if let Some(old) = state.inputs.ready.replace(result) {
                     crate::retire::retire([old as _]);

@@ -156,6 +156,7 @@ fn measure(menus: &[OwnedMenu], fit: &Rc<Fit>) -> impl IntoElement {
                     canvas(
                         move |bounds, window, _| {
                             fit.natural.set(f32::from(bounds.size.width));
+
                             if fit.decide() != fit.collapsed.get() {
                                 window.on_next_frame(|window, _| window.refresh());
                             }

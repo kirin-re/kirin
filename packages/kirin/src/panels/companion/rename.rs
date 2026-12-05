@@ -36,6 +36,7 @@ impl CompanionPanel {
             return;
         };
         let image = context.program.image.clone();
+
         if !knowledge::ready(&image, cx) {
             crate::widgets::alerts::toast(
                 window,
@@ -110,12 +111,15 @@ impl CompanionPanel {
         let Some(rename) = &self.renaming else {
             return;
         };
+
         if rename.busy {
             return;
         }
         let value = rename.input.read(cx).value().trim().to_owned();
+
         if value == rename.original {
             self.renaming = None;
+
             if refocus {
                 window.focus(&self.focus, cx);
             }
@@ -139,6 +143,7 @@ impl CompanionPanel {
             );
             return;
         };
+
         if let Some(rename) = &mut self.renaming {
             rename.busy = true;
         }

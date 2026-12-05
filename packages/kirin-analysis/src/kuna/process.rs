@@ -31,6 +31,7 @@ impl Cancellation {
     pub fn cancel(&self) {
         self.0.store(true, Ordering::Relaxed);
     }
+
     /// Returns `true` if cancellation was requested.
     pub fn is_cancelled(&self) -> bool {
         self.0.load(Ordering::Relaxed)
@@ -86,6 +87,7 @@ pub(crate) fn checked_output(output: std::process::Output) -> Result<Vec<u8>> {
             String::from_utf8_lossy(&output.stderr).trim()
         )));
     }
+
     Ok(output.stdout)
 }
 
@@ -138,6 +140,7 @@ pub(crate) fn engine_command(executable: &Path, limit: Option<u64>) -> Command {
             });
         }
     }
+
     #[cfg(any(not(unix), target_os = "macos"))]
     let _ = limit;
     command
@@ -156,6 +159,7 @@ fn yield_to_foreground(command: &mut Command) {
             Ok(())
         });
     }
+
     #[cfg(not(unix))]
     let _ = command;
 }
@@ -212,6 +216,7 @@ pub(crate) fn run_output_with_priority(
         result => result,
     };
     log_outcome(args, &result);
+
     result
 }
 
@@ -293,6 +298,7 @@ fn run_permitted(
     let mut child = command
         .spawn()
         .map_err(|e| Error::Engine(format!("Cannot start {}: {e}", executable.display())))?;
+
     // Input is written from a thread, so an engine that answers as it reads cannot fill its
     // output pipe while this thread waits to write. Dropping the pipe ends the input.
     if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
@@ -360,6 +366,7 @@ fn run_permitted(
         .join()
         .map_err(|_| Error::Engine("Diagnostic reader failed".into()))??;
     let status = status?;
+
     if let Some(limit) = limit
         && !status.success()
         && exhausted_memory(&errors)
@@ -369,10 +376,12 @@ fn run_permitted(
         }
         return Err(Error::Memory { limit });
     }
+
     if background && peak > 0 {
         record_peak(peak);
     }
     drop(permit);
+
     if overflow.load(Ordering::Relaxed) {
         return Err(Error::Engine(OUTPUT_OVERFLOW.into()));
     }
@@ -416,6 +425,7 @@ mod tests {
         assert!(matches!(worker.join().unwrap(), Err(Error::Cancelled)));
         assert!(start.elapsed() < Duration::from_secs(3));
     }
+
     #[test]
     fn the_memory_cap_applies_to_engines_and_reports_exhaustion() {
         // SAFETY: only this test reads or writes this variable.
@@ -462,6 +472,7 @@ mod tests {
             Duration::from_secs(5),
         );
         assert!(matches!(exhausted, Err(Error::Memory { limit }) if limit == 64 << 20));
+
         unsafe { std::env::remove_var("KIRIN_KUNA_MEMORY_MIB") };
         assert!(memory_limit().is_some_and(|limit| limit >= 512 << 20));
     }

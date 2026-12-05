@@ -234,6 +234,7 @@ mod tests {
                 .iter()
                 .all(|field| &display.code[field.range.clone()] == "input.part.0")
         );
+
         let knowledge = knowledge
             .edit_local_name(
                 knowledge.revision(),
@@ -256,6 +257,7 @@ mod tests {
                 .iter()
                 .all(|field| &display.code[field.range.clone()] == "input::値")
         );
+
         let knowledge = knowledge
             .edit_local_name(
                 knowledge.revision(),

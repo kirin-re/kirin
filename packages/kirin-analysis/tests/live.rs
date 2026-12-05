@@ -2,12 +2,15 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::{Cancellation, Error, Kuna};
 use std::{path::PathBuf, process::Command};
+
 struct Fixture(PathBuf);
+
 impl Drop for Fixture {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
+
 fn fixture() -> Fixture {
     let unique = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -26,6 +29,7 @@ fn fixture() -> Fixture {
         .status()
         .unwrap();
     assert!(status.success());
+
     fixture
 }
 
@@ -52,6 +56,7 @@ fn decompiler_annotations_round_trip_and_report_rejections() {
         .iter()
         .find(|v| v.kind == "arg")
         .expect("parameter metadata");
+
     // Kuna's inventory can use the internal parameter name while C prints a0.
     // This fixture establishes the displayed selector explicitly; consumers must
     // resolve such aliases, not assume inventory.name is always editable text.
@@ -102,6 +107,7 @@ fn decompiler_annotations_round_trip_and_report_rejections() {
         "{error}"
     );
 }
+
 #[test]
 #[ignore = "requires the pinned Kuna executable and an x86-64 C toolchain"]
 fn real_binary_has_semantic_calls_cfg_strings_and_mapped_gaps() {
@@ -113,6 +119,7 @@ fn real_binary_has_semantic_calls_cfg_strings_and_mapped_gaps() {
     assert!(program.image.starts_with("sha256:"));
     let file = std::fs::read(&analysis.input).unwrap();
     assert!(!program.memory.is_empty());
+
     for block in &program.memory {
         let offset = usize::try_from(block.file_offset).unwrap();
         assert_eq!(&*block.bytes, &file[offset..offset + block.bytes.len()]);
@@ -120,6 +127,7 @@ fn real_binary_has_semantic_calls_cfg_strings_and_mapped_gaps() {
             assert_eq!(program.byte_at(block.start + offset as u64), Some(*byte));
         }
     }
+
     for instruction in &program.instructions {
         for (offset, byte) in instruction.bytes.iter().enumerate() {
             assert_eq!(
@@ -241,6 +249,7 @@ fn real_binary_has_semantic_calls_cfg_strings_and_mapped_gaps() {
             .contains("Input changed")
     );
 }
+
 #[test]
 #[ignore = "requires the pinned Kuna executable"]
 fn cancelled_open_does_not_start_engine_work() {
@@ -322,6 +331,7 @@ fn incremental_decode_reaches_beyond_startup_budget_and_preserves_existing_analy
             .is_empty()
     );
     assert!(updated.listing().is_ok());
+
     // Manual decoding does not require a symbol, function record, or DWARF.
     let mut unclassified = original.clone();
     unclassified.functions.retain(|f| f.start != distant.start);
@@ -337,6 +347,7 @@ fn incremental_decode_reaches_beyond_startup_budget_and_preserves_existing_analy
     assert_eq!(manual.instructions.last().unwrap().mnemonic.as_ref(), "RET");
     assert_eq!(manual.instructions.len(), original.instructions.len() + 2);
     assert!(manual.listing().is_ok());
+
     // A truncated last instruction must not consume bytes outside the range.
     let (partial, notes) = kuna
         .decode_range(
@@ -352,6 +363,7 @@ fn incremental_decode_reaches_beyond_startup_budget_and_preserves_existing_analy
         distant.start - 1
     );
     assert_eq!(partial.instructions.last().unwrap().bytes, [0x90]);
+
     // Invalid ranges fail before invoking the engine, even with no executable.
     for range in [distant.start..distant.start, 0..u64::MAX] {
         assert!(matches!(
@@ -399,6 +411,7 @@ fn raw_images_decode_decompile_and_keep_interpretations_separate() {
     let dir = tempfile::tempdir().unwrap();
     let engine = Kuna::discover();
     let cancel = Cancellation::default();
+
     for (target, bytes) in [
         (0, vec![0xb8, 42, 0, 0, 0, 0xc3]),
         (1, vec![0xb8, 42, 0, 0, 0, 0xc3]),
@@ -490,6 +503,9 @@ fn raw_import_keeps_bytes_when_entry_is_not_decodable() {
     assert!(analysis.program.instructions.is_empty());
 }
 
+//
+// MARK: User types
+//
 /// User types reach the engine as declarations it accepts, and a prototype or
 /// a retype makes the decompiler read fields by name.
 #[test]
@@ -603,6 +619,7 @@ fn user_types_are_accepted_and_name_fields() {
             provenance: Provenance::User,
         },
     );
+
     for (id, def) in table.iter() {
         assert_eq!(table.problems(id, def, layout), [], "{}", def.name);
     }
@@ -648,6 +665,7 @@ fn user_types_are_accepted_and_name_fields() {
         "{:?}",
         code.types
     );
+
     // Retyping the parameter instead reaches the same fields.
     let plain = engine
         .decompile(&binary, &analysis.program, walk, &cancel)
@@ -681,6 +699,7 @@ fn user_types_are_accepted_and_name_fields() {
         .unwrap();
     assert_eq!(retyped.rejected, [], "{}", retyped.code);
     assert!(retyped.code.contains("->val"), "{}", retyped.code);
+
     // A declaration the engine refuses is reported, not fatal.
     let mut refusing = types.clone();
     refusing
@@ -709,6 +728,9 @@ fn user_types_are_accepted_and_name_fields() {
     );
 }
 
+//
+// MARK: Archives
+//
 /// Returns two C objects in a static library, with one name used twice.
 fn archive() -> (Fixture, PathBuf) {
     let unique = std::time::SystemTime::now()
@@ -729,6 +751,7 @@ fn archive() -> (Fixture, PathBuf) {
         "int twice(int n) { return n * 2; }\nint big(int n) { return twice(n) + 1; }\n",
     )
     .unwrap();
+
     for part in ["a", "b"] {
         let status = Command::new("cc")
             .args(["-c", "-O1", "-fno-asynchronous-unwind-tables"])
@@ -746,6 +769,7 @@ fn archive() -> (Fixture, PathBuf) {
         .status()
         .unwrap();
     assert!(status.success());
+
     (fixture, library)
 }
 
@@ -779,6 +803,7 @@ fn archive_members_load_in_the_engine_layout_with_relocated_bytes() {
         .iter()
         .find(|f| f.name == "greet")
         .unwrap();
+
     // The external is placed by the engine and named by its import.
     let puts = program
         .linkage
@@ -788,6 +813,7 @@ fn archive_members_load_in_the_engine_layout_with_relocated_bytes() {
         .unwrap();
     let target = puts.address.expect("external address");
     assert!(target > greet.end);
+
     // The call's relocated displacement reaches the external.
     let (decoded, _) = engine
         .decode_range(&library, program, greet.start..greet.end, &cancel)
@@ -799,6 +825,7 @@ fn archive_members_load_in_the_engine_layout_with_relocated_bytes() {
         .map(|i| i.target)
         .collect();
     assert!(calls.contains(&Some(target)), "{calls:x?}");
+
     // Data symbols and exports are at their section's place.
     assert!(program.evidence.symbols.iter().any(|s| s.name == "counter"));
     assert!(
@@ -808,14 +835,17 @@ fn archive_members_load_in_the_engine_layout_with_relocated_bytes() {
             .iter()
             .any(|e| e.name == "greet" && e.address == greet.start)
     );
+
     // Decompiling goes through the member.
     let code = engine
         .decompile(&library, program, greet.start, &cancel)
         .unwrap();
     assert!(code.code.contains("puts"), "{}", code.code);
+
     // Restoring reads the same relocated bytes again.
     let memory = Kuna::loaded_memory(&library, program).unwrap();
     assert_eq!(memory.len(), program.memory.len());
+
     for (a, b) in memory.iter().zip(&program.memory) {
         assert_eq!((a.start, &a.bytes[..]), (b.start, &b.bytes[..]));
     }
@@ -826,12 +856,14 @@ fn archive_members_load_in_the_engine_layout_with_relocated_bytes() {
     assert_ne!(second.program.image, program.image);
     assert!(second.program.functions.iter().any(|f| f.name == "twice"));
     assert!(engine.analyze_member(&library, "util.o", &cancel).is_err());
+
     // A plain object file loads the same way.
     let object = engine
         .analyze_initial(&fixture.0.join("b/util.o"), &cancel)
         .unwrap();
     assert!(object.program.member.is_none());
     assert!(object.program.functions.iter().any(|f| f.name == "big"));
+
     // The archive itself names its members rather than loading one.
     assert!(engine.analyze_initial(&library, &cancel).is_err());
 }
@@ -869,6 +901,7 @@ fn object_without_function_symbols_decodes_its_first_label() {
     let analysis = Kuna::discover()
         .analyze_initial(&object, &Cancellation::default())
         .unwrap();
+
     // Nothing says either label is a function: both stay labels. The code
     // section's first label is code, decoded along its flow into no
     // function; the later one, a string, is not reached.
@@ -887,6 +920,7 @@ fn object_without_function_symbols_decodes_its_first_label() {
         0x400012,
         "only code"
     );
+
     // Relocated code names its data by absolute address, as a raw image's,
     // and its call reaches the external where Kirin placed it.
     assert!(program.relocatable);
@@ -953,8 +987,10 @@ fn linkage_names_read_as_the_engine_names_functions() {
             .unwrap()
     };
     assert_eq!(export("_ZN3app6answerEi").display(), "app::answer");
+
     // A C name is not mangled; only Mach-O's leading `_` would be dropped.
     assert_eq!(export("plain").demangled, None);
+
     // Loader labels read demangled too: the global's symbol names its data.
     let counter = export("_ZN3app7counterE").address;
     assert_eq!(

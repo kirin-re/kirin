@@ -312,10 +312,12 @@ fn paint_sky(
             continue;
         }
         let alpha = tone.star * star.brightness * fade(star.y);
+
         if alpha < 0.01 {
             continue;
         }
         let color = ink.opacity(alpha);
+
         if star.sparkle {
             paint_sparkle(window, at(star.x, star.y), star.size, color);
         } else {
@@ -442,6 +444,7 @@ fn paint_ringed_planet(window: &mut Window, center: Point<Pixels>, radius: f32, 
 
     for step in 0..=STEPS {
         let p = ring(PI + PI * step as f32 / STEPS as f32);
+
         if p.0.hypot(p.1) > radius + 1.5 {
             run.push(p);
         } else {
@@ -480,6 +483,7 @@ fn paint_satellite(window: &mut Window, center: Point<Pixels>, color: Hsla) {
     let mut strut = PathBuilder::stroke(px(1.));
     strut.move_to(turn((-4.5, 0.)));
     strut.line_to(turn((4.5, 0.)));
+
     if let Ok(path) = strut.build() {
         window.paint_path(path, color);
     }

@@ -18,6 +18,7 @@ pub struct Rect {
     /// Width and height.
     pub size: [f32; 2],
 }
+
 impl Rect {
     /// Returns the overview rectangle for `node` at `scale`.
     pub fn node(node: &Node, scale: f32) -> Self {
@@ -60,6 +61,7 @@ fn raster(rects: impl Iterator<Item = Rect>) -> Vec<Rect> {
         coverage[y1 * stride + x0] -= 1;
         coverage[y1 * stride + x1] += 1;
     }
+
     let mut drawing = Vec::new();
 
     for y in 0..HEIGHT {
@@ -85,6 +87,7 @@ fn raster(rects: impl Iterator<Item = Rect>) -> Vec<Rect> {
             }
         }
     }
+
     drawing
 }
 
@@ -133,6 +136,7 @@ mod tests {
             }
         }
     }
+
     #[test]
     fn repeated_blocks_have_bounded_paint_cost() {
         let rect = Rect {

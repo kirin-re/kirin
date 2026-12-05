@@ -16,6 +16,7 @@ impl DecompilerPanel {
         let (Some(baseline), Some(context)) = (&self.baseline, &self.state.retained) else {
             return Vec::new();
         };
+
         if !self.editable() || self.state.source_closed {
             return Vec::new();
         }
@@ -27,6 +28,7 @@ impl DecompilerPanel {
             baseline.revision,
             document.revision(),
         );
+
         if self.suggested.key.as_ref() != Some(&key) {
             let table = document.types(&context.program);
             let layout = context.program.layout;
@@ -55,6 +57,7 @@ impl DecompilerPanel {
 
     pub(super) fn suggestions_menu(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let suggestions = self.suggestions(cx);
+
         if suggestions.is_empty() {
             return None;
         }
@@ -117,6 +120,7 @@ impl DecompilerPanel {
         let Some(document) = crate::project::knowledge::snapshot(&image, cx) else {
             return;
         };
+
         if !crate::project::knowledge::ready(&image, cx) {
             return;
         }

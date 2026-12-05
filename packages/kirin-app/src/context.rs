@@ -15,6 +15,7 @@ pub struct ProgramContext {
     pub references: Arc<crate::references::Index>,
     pub selection: Selection,
 }
+
 impl ProgramContext {
     /// Returns the virtual address of the selection.
     pub fn address(&self) -> u64 {
@@ -30,6 +31,7 @@ pub struct BoundContext {
     /// If true, the program panel behind `retained` has closed.
     pub source_closed: bool,
 }
+
 impl Default for BoundContext {
     fn default() -> Self {
         Self {
@@ -39,6 +41,7 @@ impl Default for BoundContext {
         }
     }
 }
+
 impl BoundContext {
     /// Updates `retained` and `source_closed` from the current program panels.
     ///
@@ -97,6 +100,7 @@ impl BoundContext {
             self.source_closed = self.retained.is_some();
         }
     }
+
     /// Links the panel to the active program panel, or pins the retained selection.
     ///
     /// Unlinking does nothing if the panel has no retained context.
@@ -111,6 +115,7 @@ impl BoundContext {
         }
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -154,6 +159,7 @@ mod tests {
         bound.refresh(&sources, &contexts, 1);
         assert_eq!(bound.retained.as_ref().unwrap().source, 1);
     }
+
     #[test]
     fn restored_pin_requires_its_original_revision() {
         let program = Arc::new(kirin_core::program::sample());
@@ -179,9 +185,11 @@ mod tests {
         if let Binding::Pinned { revision, .. } = &mut bound.binding {
             *revision = 1;
         }
+
         bound.refresh(&Sources::default(), &contexts, 1);
         assert_eq!(bound.retained.as_ref().unwrap().address(), 0x1000);
     }
+
     #[test]
     fn pinned_source_closure_is_reported_without_rebinding_or_losing_snapshot() {
         let program = Arc::new(kirin_core::program::sample());
@@ -213,6 +221,7 @@ mod tests {
                 selection: Selection::Object(program.location(0x1040)),
             },
         );
+
         bound.refresh(&sources, &contexts, 1);
         assert!(bound.source_closed);
         let retained = bound.retained.as_ref().unwrap();
@@ -232,6 +241,7 @@ mod tests {
         assert_eq!(bound.retained.as_ref().unwrap().source, 2);
         assert_eq!(bound.retained.as_ref().unwrap().address(), 0x1040);
     }
+
     #[test]
     fn pinned_and_closed_source_content_is_retained() {
         let program = Arc::new(kirin_core::program::sample());

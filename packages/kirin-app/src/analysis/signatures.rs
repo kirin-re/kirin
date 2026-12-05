@@ -91,12 +91,14 @@ mod tests {
             (function.start, function.end) = (start, start + 8);
             program.functions.push(function);
         }
+
         let starts: Vec<u64> = program.functions.iter().map(|f| f.start).collect();
         let count = starts.len();
 
         for function in program.functions.iter_mut() {
             function.name = format!("sub_{:x}", function.start);
         }
+
         program.functions[0].name = "parse_header".into();
         program.functions[0].name_source = NameSource::Symbol;
         program.functions[count - 1].name = "puts".into();
@@ -110,6 +112,7 @@ mod tests {
             demangled: None,
             address: None,
         });
+
         let names: Vec<_> = exportable(&program, None)
             .into_iter()
             .filter(|(start, _)| starts.contains(start))

@@ -33,6 +33,7 @@ pub struct Prepared {
     /// Derived inputs, or the error from reading knowledge.
     pub result: Result<Inputs, String>,
 }
+
 impl Prepared {
     /// Derives the inputs from `document` and `baseline`.
     ///
@@ -54,12 +55,14 @@ impl Prepared {
                 created,
             })
         })();
+
         Self {
             baseline,
             document,
             result,
         }
     }
+
     /// Returns `true` if this preparation was made from exactly these allocations.
     pub fn matches(&self, baseline: &Arc<Program>, document: &Arc<Knowledge>) -> bool {
         Arc::ptr_eq(&self.baseline, baseline) && Arc::ptr_eq(&self.document, document)

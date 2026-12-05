@@ -27,12 +27,14 @@ fn main() {
             .unwrap();
         program = batch.view.program;
     }
+
     let p = &program;
     println!(
         "idle {} after {:.1} s",
         analysis.idle(),
         started.elapsed().as_secs_f64()
     );
+
     let named: Vec<_> = p
         .functions
         .iter()
@@ -48,6 +50,7 @@ fn main() {
         .iter()
         .filter(|f| f.start >= 0x1000044f0 && f.start < 0x100004718)
         .count();
+
     println!(
         "functions {} (in __text {}, in __stubs {}), named {}, with blocks {}",
         p.functions.len(),
@@ -56,8 +59,10 @@ fn main() {
         named.len(),
         p.functions.iter().filter(|f| !f.blocks.is_empty()).count()
     );
+
     println!("instructions {}", p.instructions.len());
     let mut kinds = std::collections::BTreeMap::new();
+
     for d in &p.data {
         *kinds
             .entry(
@@ -69,6 +74,7 @@ fn main() {
             )
             .or_insert(0) += 1;
     }
+
     println!("data {} {:?}", p.data.len(), kinds);
     println!(
         "strings {}",
@@ -77,6 +83,7 @@ fn main() {
             .filter(|d| matches!(d.kind, DataType::String(_)))
             .count()
     );
+
     for d in p
         .data
         .iter()
@@ -96,6 +103,7 @@ fn main() {
             d.display.chars().take(40).collect::<String>()
         );
     }
+
     let got = p
         .instructions
         .iter()
@@ -110,7 +118,9 @@ fn main() {
         .iter()
         .map(|i| i.memory_references.len())
         .sum();
+
     println!("instructions referencing __got {got}, references {all}");
+
     if let Ok(path) = std::env::var("REFS") {
         use std::io::Write;
         let mut out = std::fs::File::create(path).unwrap();
@@ -125,12 +135,15 @@ fn main() {
             }
         }
     }
+
     for i in p.linkage.imports.iter().take(4) {
         println!("demangled import {} = {:?}", i.name, i.demangled);
     }
+
     for e in p.linkage.exports.iter().take(4) {
         println!("demangled export {} = {:?}", e.name, e.demangled);
     }
+
     println!("linkage notes {:?}", p.linkage.notes);
     let resolved = kirin_app::linkage::resolve(p);
     println!(
@@ -139,12 +152,14 @@ fn main() {
         resolved.imports.iter().filter(|r| r.function).count(),
         resolved.imports.iter().filter(|r| !r.function).count()
     );
+
     for i in p.linkage.imports.iter().take(5) {
         println!(
             "import {} {:?} slot {:x?} stub {:x?}",
             i.name, i.library, i.slot, i.stub
         );
     }
+
     for d in p
         .data
         .iter()
@@ -152,11 +167,13 @@ fn main() {
     {
         println!("got {:x} {:?} {}", d.address, d.kind, d.label);
     }
+
     println!(
         "imports {} exports {}",
         p.linkage.imports.len(),
         p.linkage.exports.len()
     );
+
     {
         use std::io::Write;
         let mut out = std::fs::File::create(std::env::var("DUMP").unwrap()).unwrap();
@@ -164,9 +181,11 @@ fn main() {
             writeln!(out, "{:x} {:x} {}", f.start, f.end, f.name).unwrap();
         }
     }
+
     for f in named.iter().take(0) {
         println!("named {:x} {}", f.start, f.name);
     }
+
     let stubs: Vec<_> = p
         .functions
         .iter()

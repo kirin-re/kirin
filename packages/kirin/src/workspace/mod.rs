@@ -264,6 +264,7 @@ impl Workspace {
             }
             false
         });
+
         if first
             && let Some(path) = std::env::args_os()
                 .skip(1)
@@ -520,6 +521,7 @@ impl Workspace {
     /// Renders import progress and workspace problems as alert strips.
     fn banners(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let mut strips = div().flex().flex_col().flex_shrink_0();
+
         if let Some(name) = &self.opening_name {
             strips = strips.child(
                 alerts::strip(
@@ -548,6 +550,7 @@ impl Workspace {
                 alerts::Density::Regular,
                 cx,
             );
+
             if let Some((path, raw)) = banner.retry.clone() {
                 strip = strip.child(
                     Button::new(SharedString::from(format!("retry-{key}")))
@@ -594,6 +597,7 @@ impl Workspace {
             }
             let was_compact = self.compact_level != 255 && self.compact_level > index as u8;
             let compact = level > index as u8;
+
             if compact && !was_compact && open && self.dock.read(cx).is_dock_collapsible(placement)
             {
                 self.dock
@@ -619,6 +623,7 @@ impl Render for Workspace {
         let size = window.bounds().size;
         self.window_size = (f32::from(size.width), f32::from(size.height));
         let showing_welcome = !self.has_views(cx);
+
         if showing_welcome && !self.showing_welcome {
             window.focus(&self.welcome.focus_handle(cx), cx);
         }
@@ -628,6 +633,7 @@ impl Render for Workspace {
         let menus = self.menus(cx);
         let signature = menus::signature(&menus);
         menus::publish(&menus, &signature, window, cx);
+
         if !menus::NATIVE && signature != self.menu_signature {
             self.menu_signature = signature;
             gpui_kit::component::GlobalState::global_mut(cx).set_app_menus(menus.clone());
@@ -774,6 +780,7 @@ impl Render for Workspace {
                             .get(&self.window_id)
                             .and_then(|id| hub.contexts.get(id));
                         let mut activities: Vec<String> = hub.activity.values().cloned().collect();
+
                         if hub.classifications.values().any(|state| state.running) {
                             activities.push("Applying analysis changes…".into());
                         }

@@ -60,10 +60,12 @@ impl RawRegion {
             source: None,
         }
     }
+
     /// Returns the number of bytes this region reads from its file.
     pub fn file_length(&self) -> u64 {
         self.initialized.unwrap_or(self.length)
     }
+
     /// Returns the identity of the file this region reads, if it is not the imported file.
     pub fn other_source<'a>(&'a self, raw: &RawImage) -> Option<&'a str> {
         self.source
@@ -92,6 +94,10 @@ impl RawImage {
 pub use crate::raw_targets::TARGETS;
 
 // Returns `processor:endian:size:variant`, without the compiler specification.
+
+//
+// MARK: Target lookup
+//
 fn language(target: &str) -> &str {
     target
         .rsplit_once(':')
@@ -139,6 +145,7 @@ pub fn guess_arm_mode(bytes: &[u8], address: u64, big_endian: bool) -> Option<&'
         return Some("thumb");
     }
     let words: Vec<_> = bytes.as_chunks::<4>().0.iter().take(16).collect();
+
     if words.len() < 2 {
         return None;
     }
@@ -146,6 +153,7 @@ pub fn guess_arm_mode(bytes: &[u8], address: u64, big_endian: bool) -> Option<&'
         .iter()
         .filter(|word| (if big_endian { word[0] } else { word[3] }) >> 4 == 0xe)
         .count();
+
     if always * 10 >= words.len() * 6 {
         Some("arm")
     } else if always * 10 <= words.len() * 2 {
@@ -222,6 +230,7 @@ pub fn search(query: &str) -> Vec<usize> {
             }
         })
         .collect();
+
     if query.is_empty() {
         return (0..TARGETS.len()).collect();
     }
@@ -265,6 +274,7 @@ pub fn search(query: &str) -> Vec<usize> {
     found.sort_by_key(|&(index, score, deprecated, words)| {
         (std::cmp::Reverse(score), deprecated, words, index)
     });
+
     found.into_iter().map(|(index, ..)| index).collect()
 }
 
@@ -290,11 +300,13 @@ impl RawImage {
             None => Err("Choose ARM or Thumb instructions"),
         }
     }
+
     /// Returns the address width in bits from the language id of a valid target.
     pub fn address_bits(&self) -> Option<u32> {
         let (target, _) = self.target_settings().ok()?;
         target.split(':').nth(2)?.parse().ok()
     }
+
     /// Returns the sorted, unique identities of the other files that regions read.
     pub fn other_sources(&self) -> Vec<&str> {
         let mut sources: Vec<&str> = self
@@ -306,6 +318,7 @@ impl RawImage {
         sources.dedup();
         sources
     }
+
     /// Checks an image that reads no other file against the `length` of the imported file.
     ///
     /// # Errors
@@ -314,6 +327,7 @@ impl RawImage {
     pub fn validate(&self, length: u64) -> Result<(), &'static str> {
         self.validate_with(length, &|_| None)
     }
+
     /// Checks the image against the `length` of the imported file and of other files.
     ///
     /// `lengths` gives the length of each other file, or `None` when that file is
@@ -333,9 +347,11 @@ impl RawImage {
         lengths: &dyn Fn(&str) -> Option<u64>,
     ) -> Result<(), &'static str> {
         self.target_settings()?;
+
         if length == 0 {
             return Err("The file is empty");
         }
+
         if self.regions.is_empty() {
             return Err("Add a memory region");
         }
@@ -379,11 +395,14 @@ impl RawImage {
             spans.push((start, end));
         }
         spans.sort_unstable();
+
         if spans.windows(2).any(|pair| pair[1].0 < pair[0].1) {
             return Err("Memory regions must not overlap");
         }
+
         Ok(())
     }
+
     /// Checks that `entry` can start analysis.
     ///
     /// # Errors
@@ -392,6 +411,7 @@ impl RawImage {
     /// executable region and is aligned for the instruction set.
     pub fn validate_entry(&self, entry: u64) -> Result<(), &'static str> {
         let (language, _) = self.target_settings()?;
+
         let alignment = if language.starts_with("ARM:") && self.isa.as_deref() == Some("thumb") {
             2
         } else if language.starts_with("ARM:")
@@ -405,6 +425,7 @@ impl RawImage {
         } else {
             1
         };
+
         if !self.regions.iter().any(|region| {
             region.executable
                 && entry
@@ -413,9 +434,11 @@ impl RawImage {
         }) {
             return Err("The entry point must be in an executable region with bytes from a file");
         }
+
         if !entry.is_multiple_of(alignment) {
             return Err("The entry point is not aligned for the instruction set");
         }
+
         Ok(())
     }
 }
@@ -451,6 +474,7 @@ mod tests {
             Err("Region bytes must lie within the file")
         );
     }
+
     #[test]
     fn regions_place_file_bytes_freely() {
         let mut raw = RawImage::whole_file("x86:LE:64:default:gcc", "", 0x8000, 0x20);
@@ -489,6 +513,7 @@ mod tests {
         raw.regions.clear();
         assert_eq!(raw.validate(0x40), Err("Add a memory region"));
     }
+
     #[test]
     fn entry_points_need_code_from_a_file() {
         let mut raw = RawImage::whole_file("x86:LE:64:default:gcc", "", 0x8000, 0x20);
@@ -505,6 +530,7 @@ mod tests {
         assert!(raw.validate_entry(0x1_0000).is_err(), "not executable");
         assert!(raw.validate_entry(0x8020).is_err(), "past the region");
     }
+
     #[test]
     fn validates_address_width_extent_and_instruction_alignment() {
         let mut raw = RawImage::whole_file("x86:LE:32:default:gcc", "", 0xfffffff0, 16);
@@ -522,6 +548,7 @@ mod tests {
         raw.regions[0] = RawRegion::file("image", 0, 1, u64::MAX);
         assert!(raw.validate(1).is_err());
     }
+
     #[test]
     fn catalog_resolves_legacy_compilers_and_bounds_small_address_spaces() {
         assert!(TARGETS.len() > 100);
@@ -548,6 +575,7 @@ mod tests {
         raw.regions[0].length = 0x101;
         assert!(raw.validate(0x101).is_err());
     }
+
     #[test]
     fn arm_mode_follows_condition_codes_alignment_and_profile() {
         let words =
@@ -561,6 +589,7 @@ mod tests {
         assert_eq!(default_arm_mode("ARM:LE:32:v8-m:default"), "thumb");
         assert_eq!(default_arm_mode("ARM:LE:32:v7:default"), "arm");
     }
+
     #[test]
     fn search_matches_words_in_any_order_with_endianness_synonyms() {
         let ids = |query: &str| -> Vec<&str> {

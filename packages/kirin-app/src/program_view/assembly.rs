@@ -38,6 +38,7 @@ pub fn instruction(architecture: &str, mnemonic: &str, operands: &str, aligned: 
         format!("{mnemonic} ")
     };
     let start = text.len();
+
     text.push_str(operands);
     let mut tokens = vec![(0..mnemonic.len(), Kind::Mnemonic)];
     let architecture = architecture.to_ascii_lowercase();
@@ -104,6 +105,7 @@ pub fn instruction(architecture: &str, mnemonic: &str, operands: &str, aligned: 
         tokens.push((offset..offset + length, kind));
         offset += length;
     }
+
     Line { text, tokens }
 }
 
@@ -134,6 +136,7 @@ fn number(word: &str) -> bool {
         !word.is_empty() && word.bytes().all(|b| b.is_ascii_digit())
     }
 }
+
 fn numbered(word: &str, prefix: &str, maximum: u32) -> bool {
     word.strip_prefix(prefix).is_some_and(|tail| {
         !tail.is_empty()
@@ -141,6 +144,7 @@ fn numbered(word: &str, prefix: &str, maximum: u32) -> bool {
             && tail.parse::<u32>().is_ok_and(|value| value <= maximum)
     })
 }
+
 fn register(architecture: &str, word: &str) -> bool {
     if architecture.contains("x86") || architecture.contains("i386") {
         if matches!(
@@ -217,6 +221,7 @@ fn register(architecture: &str, word: &str) -> bool {
             .and_then(|n| n.parse::<u8>().ok())
             .is_some_and(|n| (8..=15).contains(&n));
     }
+
     if architecture.contains("arm") || architecture.contains("aarch64") {
         return matches!(
             word,
@@ -226,6 +231,7 @@ fn register(architecture: &str, word: &str) -> bool {
             .any(|prefix| numbered(word, prefix, 31))
             || numbered(word, "r", 15);
     }
+
     false
 }
 
@@ -238,6 +244,7 @@ mod tests {
             .map(|(range, kind)| (&line.text[range.clone()], *kind))
             .collect()
     }
+
     #[test]
     fn separates_registers_numbers_memory_syntax_and_symbols() {
         let line = instruction("X86_64", "MOV", "R8D, qword ptr [RAX + 0x20], helper", true);
@@ -250,6 +257,7 @@ mod tests {
         assert!(parts.contains(&("helper", Kind::Symbol)));
         assert_eq!(line.text, "MOV        R8D, qword ptr [RAX + 0x20], helper");
     }
+
     #[test]
     fn token_ranges_preserve_utf8_quotes_and_comments() {
         let line = instruction("X86_64", "db", "\"hé\\\"llo\", 0ffh ; café", false);
@@ -263,6 +271,7 @@ mod tests {
                 .all(|pair| pair[0].0.end <= pair[1].0.start)
         );
     }
+
     #[test]
     fn register_names_depend_on_architecture_and_hash_is_an_immediate() {
         let arm = instruction("Aarch64", "add", "x0, x1, #16", false);

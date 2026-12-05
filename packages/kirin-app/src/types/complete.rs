@@ -278,6 +278,7 @@ mod tests {
             comment: String::new(),
             provenance: Provenance::User,
         };
+
         table.insert(
             TypeId(1),
             record(
@@ -294,6 +295,7 @@ mod tests {
                 },
             ),
         );
+
         table.insert(
             TypeId(2),
             record(
@@ -306,6 +308,7 @@ mod tests {
                 },
             ),
         );
+
         table
     }
 
@@ -387,6 +390,7 @@ mod tests {
             detail: String::new(),
             user: true,
         };
+
         assert_eq!(completion.range, 7..10);
         assert_eq!(
             apply(text, &completion, &candidate),

@@ -55,6 +55,7 @@ fn a_split_variable_keeps_its_name_and_the_new_one_takes_another() {
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("fixture.c");
     let binary = fixture.0.join("fixture.so");
+
     // `x` holds two unrelated values, which the decompiler merges into one
     // variable at -O2.
     std::fs::write(
@@ -64,6 +65,7 @@ fn a_split_variable_keeps_its_name_and_the_new_one_takes_another() {
          x = get(x + 1); if (n > 3) x = n * 7; sink(x, n); return x; }\n",
     )
     .unwrap();
+
     assert!(
         Command::new("cc")
             .args(["-O2", "-shared", "-fPIC", "-Wl,--build-id=none"])
@@ -74,6 +76,7 @@ fn a_split_variable_keeps_its_name_and_the_new_one_takes_another() {
             .unwrap()
             .success()
     );
+
     let program = Kuna::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap()
@@ -91,6 +94,7 @@ fn a_split_variable_keeps_its_name_and_the_new_one_takes_another() {
     let first = request
         .run_with_knowledge(&binary, &program, function, Some(&knowledge))
         .unwrap();
+
     // The merged variable: its tokens name two splits.
     let merged = (0..first.display.variables.len())
         .find(|&index| {
@@ -124,11 +128,13 @@ fn a_split_variable_keeps_its_name_and_the_new_one_takes_another() {
         .run_with_knowledge(&binary, &program, function, Some(&knowledge))
         .unwrap_or(named);
     let before = declared(&named.display);
+
     assert!(
         before.contains(&"merged".to_owned()),
         "{}",
         named.display.code
     );
+
     // Split the value of the first token printed `merged` that has one.
     let token = named
         .display
@@ -150,7 +156,9 @@ fn a_split_variable_keeps_its_name_and_the_new_one_takes_another() {
             },
         )
         .unwrap();
+
     assert_eq!(knowledge.local_splits(&location), vec![split]);
+
     // The value split may become a variable of its own or join another one
     // the merge pass allows; either way the declarations stay distinct.
     let after = declared(&output.display);
@@ -166,6 +174,7 @@ fn a_split_variable_keeps_its_name_and_the_new_one_takes_another() {
         "{:?}",
         output.display.warnings
     );
+
     // The new variable, which holds the value split, takes a name of its own.
     let fields = fields::local_fields(&output.baseline).unwrap();
     let (index, piece) = output
@@ -203,6 +212,7 @@ fn a_split_variable_keeps_its_name_and_the_new_one_takes_another() {
         .run_with_knowledge(&binary, &program, function, Some(&knowledge))
         .unwrap();
     let names = declared(&renamed.display);
+
     assert!(
         names.contains(&"piece".to_owned()) && names.contains(&"merged".to_owned()),
         "{}",
@@ -213,6 +223,7 @@ fn a_split_variable_keeps_its_name_and_the_new_one_takes_another() {
         "{:?}",
         renamed.display.warnings
     );
+
     // Undoing the rename and the split gives back the merged variable, named.
     let knowledge = knowledge.undo(knowledge.revision()).unwrap();
     let knowledge = knowledge.undo(knowledge.revision()).unwrap();
@@ -220,6 +231,7 @@ fn a_split_variable_keeps_its_name_and_the_new_one_takes_another() {
     let restored = request
         .run_with_knowledge(&binary, &program, function, Some(&knowledge))
         .unwrap();
+
     assert_eq!(
         declared(&restored.display),
         before,

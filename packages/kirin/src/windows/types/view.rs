@@ -180,6 +180,7 @@ impl TypesWindow {
             .child(Tab::new().label("C"))
             .on_click(cx.listener(|this, index: &usize, window, cx| {
                 let target = if *index == 0 { View::Layout } else { View::C };
+
                 if this.view != target {
                     if this.editing.is_some() {
                         this.commit_edit(grid::Move::Stay, window, cx);
@@ -519,6 +520,7 @@ impl Render for TypesWindow {
         let total = f32::from(window.viewport_size().width);
         let sidebar = (total * 0.28).clamp(160., 260.);
         self.widths = (sidebar, total - sidebar);
+
         if std::mem::take(&mut self.stale) {
             cx.defer_in(window, |this, window, cx| this.reload(window, cx));
         }

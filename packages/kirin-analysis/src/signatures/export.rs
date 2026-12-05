@@ -95,6 +95,7 @@ impl Kuna {
             .filter(|record| record.get(field).is_none_or(Value::is_null))
             .filter_map(|record| record["name"].as_str().map(str::to_owned))
             .collect();
+
         if skipped.len() == records.len() {
             return Err(Error::Unsupported(
                 "None of the named functions is long enough to fingerprint".into(),

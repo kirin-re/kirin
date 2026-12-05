@@ -178,6 +178,7 @@ pub fn build(
     let command = |id: &str| crate::keybindings::command_action(id);
     let mapped = |target: u64| program.regions.iter().any(|region| region.contains(target));
     let mut leads = false;
+
     if targets.len() > 1 {
         let view = view.clone();
         menu = menu.item(
@@ -227,6 +228,7 @@ pub fn build(
         .incoming_item(&context.program, address)
         .len();
     let outgoing = context.references.outgoing(address).len();
+
     if incoming + outgoing > 0 {
         let reference_view = view.clone();
         menu = menu.item(
@@ -441,6 +443,7 @@ pub fn build(
             ] {
                 let context = define_context.clone();
                 let mut item = PopupMenuItem::new(label);
+
                 if let Some(command) = command {
                     item = item.action(crate::keybindings::command_action(command));
                 }
@@ -536,6 +539,7 @@ fn function_menu(
                 " (annotations unavailable)"
             };
             let command = |id: &str| crate::keybindings::command_action(id);
+
             if let (Some(function_context), Some(start)) =
                 (function_context.clone(), function_start)
             {
@@ -672,6 +676,7 @@ fn seed_modes(
                 .disabled(disabled)
                 .on_click(move |_, window, cx| {
                     let image = context.program.image.clone();
+
                     if let Some(document) = crate::project::knowledge::snapshot(&image, cx) {
                         crate::forms::classification::seed(
                             context.clone(),

@@ -43,6 +43,7 @@ pub fn build(
             if let Some(view) = &view {
                 let _ = view.update(cx, |panel, cx| {
                     panel.navigate(address, cx);
+
                     if whole_function {
                         panel.select_function(address, cx);
                     }
@@ -52,6 +53,7 @@ pub fn build(
         }),
     );
     let view = source.clone();
+
     if edit_region.is_none() {
         menu = menu.item(
             PopupMenuItem::new("Show references…")
@@ -92,6 +94,7 @@ pub fn build(
     let ready = mapped && crate::project::knowledge::ready(&context.program.image, cx);
     let has_inline = rename.is_some();
     menu = menu.separator();
+
     if let Some(edit) = edit_region {
         return menu.item(
             PopupMenuItem::new("Edit region…")

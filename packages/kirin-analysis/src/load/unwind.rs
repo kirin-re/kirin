@@ -21,9 +21,11 @@ pub(crate) fn extents(bytes: &[u8]) -> Vec<Range<u64>> {
     {
         return vec![];
     }
+
     let Some(section) = file.section_by_name(".eh_frame") else {
         return vec![];
     };
+
     let Ok(data) = section.data() else {
         return vec![];
     };
@@ -35,9 +37,11 @@ pub(crate) fn extents(bytes: &[u8]) -> Vec<Range<u64>> {
     let mut table = gimli::EhFrame::new(data, endian);
     table.set_address_size(if file.is_64() { 8 } else { 4 });
     let mut bases = gimli::BaseAddresses::default().set_eh_frame(section.address());
+
     if let Some(text) = file.section_by_name(".text") {
         bases = bases.set_text(text.address());
     }
+
     if let Some(got) = file.section_by_name(".got") {
         bases = bases.set_got(got.address());
     }
@@ -54,11 +58,13 @@ pub(crate) fn extents(bytes: &[u8]) -> Vec<Range<u64>> {
         };
         let start = fde.initial_address();
         let end = start.saturating_add(fde.len());
+
         if end > start {
             found.push(start..end);
         }
     }
     found.sort_unstable_by_key(|range| (range.start, range.end));
+
     found
 }
 
@@ -102,6 +108,7 @@ pub(crate) fn join_fragments(program: &mut Program, extents: &[Range<u64>]) {
         let entry = ends.entry(extent.start).or_insert(end);
         *entry = (*entry).max(end);
     }
+
     if inner.is_empty() {
         return;
     }
@@ -116,6 +123,7 @@ pub(crate) fn join_fragments(program: &mut Program, extents: &[Range<u64>]) {
             Some(end.min(next).min(program.mapped_end(*start, true)?))
         })
         .collect();
+
     for (function, bound) in program.functions.iter_mut().zip(bounds) {
         if let Some(bound) = bound {
             function.end = function.end.max(bound);

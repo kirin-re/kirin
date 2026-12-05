@@ -10,6 +10,7 @@ pub struct DataLayout {
     pub pointer_bytes: u8,
     pub big_endian: bool,
 }
+
 impl Default for DataLayout {
     fn default() -> Self {
         Self {
@@ -94,6 +95,7 @@ pub enum DataType {
         count: u32,
     },
 }
+
 impl Default for DataType {
     // Data items persisted without a `kind` are ASCII strings.
     fn default() -> Self {
@@ -107,6 +109,9 @@ const STRING_PREVIEW_CHARS: usize = 240;
 /// Maximum bytes scanned for a terminator when defining a string at a single address.
 pub const STRING_SCAN_BYTES: u64 = 64 * 1024;
 
+//
+// MARK: Scalars
+//
 impl Scalar {
     /// Returns the byte width of this scalar under `layout`.
     pub fn size(self, layout: DataLayout) -> u64 {
@@ -115,6 +120,7 @@ impl Scalar {
             Self::Pointer => layout.pointer_bytes.into(),
         }
     }
+
     /// Reads the leading element as a zero-extended integer, or `None` if `bytes` is too short.
     pub fn read(self, bytes: &[u8], layout: DataLayout) -> Option<u64> {
         let bytes = bytes.get(..usize::try_from(self.size(layout)).ok()?)?;
@@ -125,6 +131,7 @@ impl Scalar {
             bytes.iter().rev().fold(0, fold)
         })
     }
+
     /// Formats the leading value as text without its type prefix.
     pub fn value_text(self, bytes: &[u8], layout: DataLayout) -> String {
         let Some(value) = self.read(bytes, layout) else {
@@ -141,6 +148,7 @@ impl Scalar {
             Self::Float(_) => format!("{:?}", f64::from_bits(value)),
         }
     }
+
     /// Returns the number of array elements displayed per listing row.
     pub fn per_row(self, layout: DataLayout) -> u64 {
         match self {
@@ -169,6 +177,7 @@ impl DataType {
                 .filter(|size| *size > 0),
         }
     }
+
     /// Formats a whole item for listing display.
     ///
     /// Arrays and composites are summarized by type; the listing renders their
@@ -181,6 +190,7 @@ impl DataType {
             Self::Typed { .. } => self.spelled(types),
         }
     }
+
     /// Formats the type as people read it, such as `struct Entry`, `struct Entry[12]` or `u32[4]`.
     pub fn spelled(self, types: &TypeTable) -> String {
         match self {
@@ -189,6 +199,7 @@ impl DataType {
             other => other.to_string(),
         }
     }
+
     /// Returns the default label for data of this type at `address`.
     ///
     /// Matches the engine spelling for unnamed globals: `str_<hex>` or `dat_<hex>`.
@@ -198,6 +209,7 @@ impl DataType {
             _ => format!("dat_{address:x}"),
         }
     }
+
     /// Returns a plain-language description, such as `unsigned 32-bit integer`.
     pub fn description(self, types: &TypeTable) -> String {
         match self {
@@ -216,6 +228,9 @@ impl DataType {
     }
 }
 
+//
+// MARK: Encodings
+//
 impl Encoding {
     /// Returns the size of one code unit in bytes.
     pub fn unit(self) -> u64 {
@@ -225,6 +240,7 @@ impl Encoding {
             Self::Utf32 => 4,
         }
     }
+
     /// Returns the length in bytes through the first all-zero code unit, or `None` if absent.
     pub fn terminated_len(self, bytes: &[u8]) -> Option<u64> {
         let unit = self.unit() as usize;
@@ -233,6 +249,7 @@ impl Encoding {
             .position(|unit| unit.iter().all(|byte| *byte == 0))
             .map(|index| ((index + 1) * unit) as u64)
     }
+
     fn display(self, bytes: &[u8], layout: DataLayout) -> String {
         let mut text = String::from(match self {
             Self::Ascii => "\"",
@@ -240,6 +257,7 @@ impl Encoding {
             Self::Utf8 => "u8\"",
             Self::Utf32 => "U\"",
         });
+
         let content = match self.terminated_len(bytes) {
             Some(length) => &bytes[..length as usize - self.unit() as usize],
             None => bytes,
@@ -328,10 +346,14 @@ impl Encoding {
             }
         }
         text.push_str(if complete { "\"" } else { "…\"" });
+
         text
     }
 }
 
+//
+// MARK: Display and parsing
+//
 impl fmt::Display for Scalar {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -342,6 +364,7 @@ impl fmt::Display for Scalar {
         }
     }
 }
+
 impl FromStr for Scalar {
     type Err = String;
     fn from_str(text: &str) -> Result<Self, String> {
@@ -381,6 +404,7 @@ impl fmt::Display for DataType {
         }
     }
 }
+
 impl DataType {
     /// Parses a type as people write it, including user types from `types`.
     ///
@@ -393,10 +417,12 @@ impl DataType {
     /// malformed array length.
     pub fn parse_with(text: &str, types: &crate::types::TypeTable) -> Result<Self, String> {
         let builtin = text.parse::<Self>();
+
         if builtin.is_ok() {
             return builtin;
         }
         let text = text.trim();
+
         let (name, count) = match text.split_once('[') {
             Some((name, rest)) => {
                 let count = rest
@@ -419,6 +445,7 @@ impl DataType {
             .find_map(|keyword| name.strip_prefix(keyword))
             .unwrap_or(name)
             .trim();
+
         match types.by_name(name) {
             Some(id) => Ok(Self::Typed { id, count }),
             // Name the input as typed, and offer the project's types.
@@ -448,6 +475,7 @@ impl FromStr for DataType {
             "utf32" | "utf-32" | "u32str" => return Ok(Self::String(Encoding::Utf32)),
             _ => {}
         }
+
         if let Some(rest) = text.strip_prefix("type#") {
             let (id, count) = match rest.split_once('[') {
                 Some((id, count)) => (id, count.strip_suffix(']').ok_or("Missing ]")?),
@@ -479,6 +507,7 @@ impl FromStr for DataType {
             })
             .filter(|count| *count > 0)
             .ok_or("Array length must be a positive number, such as u32[16]")?;
+
         Ok(Self::Array { element, count })
     }
 }
@@ -490,10 +519,12 @@ mod tests {
         pointer_bytes: 8,
         big_endian: false,
     };
+
     const BE32: DataLayout = DataLayout {
         pointer_bytes: 4,
         big_endian: true,
     };
+
     #[test]
     fn type_spelling_round_trips_and_rejects_malformed_input() {
         for text in [
@@ -526,6 +557,7 @@ mod tests {
             assert!(text.parse::<DataType>().is_err(), "{text}");
         }
     }
+
     #[test]
     fn scalars_honor_width_sign_endianness_and_pointer_size() {
         let bytes = [0xfe, 0xff, 0xff, 0xff, 0, 0, 0x80, 0x3f];
@@ -550,6 +582,7 @@ mod tests {
             Some(8)
         );
     }
+
     #[test]
     fn strings_stop_at_the_terminator_escape_and_truncate() {
         let ascii = Encoding::Ascii;

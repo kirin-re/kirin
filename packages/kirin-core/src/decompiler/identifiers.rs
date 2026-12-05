@@ -61,6 +61,7 @@ impl Identifiers {
             }
             true
         }
+
         if self
             .declaration
             .as_mut()
@@ -68,6 +69,7 @@ impl Identifiers {
         {
             self.declaration = None;
         }
+
         if let Some(locals) = &mut self.locals {
             locals.retain_mut(|field| {
                 translate(&mut field.range, &replaced, length)
@@ -77,6 +79,7 @@ impl Identifiers {
                         .is_none_or(|range| translate(range, &replaced, length))
             });
         }
+
         if let Some(references) = &mut self.references {
             references.retain_mut(|reference| {
                 translate(&mut reference.range, &replaced, length)

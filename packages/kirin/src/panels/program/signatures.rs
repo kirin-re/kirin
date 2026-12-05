@@ -43,6 +43,7 @@ impl ProgramPanel {
         });
         let cache = &mut self.saved_signatures;
         cache.requested = key.clone();
+
         if let Some((running, cancellation, _)) = &cache.running
             && Some(running) != key.as_ref()
         {
@@ -51,6 +52,7 @@ impl ProgramPanel {
         let (Some(key), Some(knowledge)) = (key, knowledge) else {
             return Default::default();
         };
+
         if let Some((ready, declarations)) = &cache.ready
             && *ready == key
         {
@@ -70,6 +72,7 @@ impl ProgramPanel {
                 let _ = this.update(cx, |this, cx| {
                     let cache = &mut this.saved_signatures;
                     cache.running = None;
+
                     if let Some(result) = result {
                         if cache.requested.as_ref() == Some(&requested) {
                             if let Some((_, old)) = cache.ready.replace((requested, result)) {

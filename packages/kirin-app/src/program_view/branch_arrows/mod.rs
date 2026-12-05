@@ -16,15 +16,18 @@ pub struct Branch {
     pub to: u64,
     pub conditional: bool,
 }
+
 impl Branch {
     /// Returns the lower of the two endpoints.
     pub fn low(&self) -> u64 {
         self.from.min(self.to)
     }
+
     /// Returns the higher of the two endpoints.
     pub fn high(&self) -> u64 {
         self.from.max(self.to)
     }
+
     /// Returns `true` if the target is at or before the branch, such as in a loop.
     pub fn backward(&self) -> bool {
         self.to <= self.from
@@ -46,6 +49,7 @@ pub fn function_branches(program: &Program, function: &Function) -> Vec<Branch> 
     let first = program
         .instructions
         .partition_point(|i| i.address < function.start);
+
     program.instructions[first..]
         .iter()
         .take_while(|i| i.address < function.end)
@@ -194,6 +198,7 @@ mod tests {
             4,
         );
         let lane = |from| arrows.iter().find(|a| a.branch.from == from).unwrap().lane;
+
         assert_eq!(arrows.len(), 3, "the branch outside the window is dropped");
         assert_eq!(lane(10), 0);
         assert_eq!(lane(50), 0);
@@ -216,6 +221,7 @@ mod tests {
             branches.push(branch(from, from.saturating_sub(seed % 100)));
             branches.push(branch(from, from + seed % 200));
         }
+
         branches.extend([branch(u64::MAX - 8, u64::MAX), branch(0, u64::MAX)]);
 
         for lanes in [0, 1, 2, 6] {
@@ -273,6 +279,7 @@ mod tests {
             branch(40_030, 40_000),
             branch(0, 40_050),
         ]);
+
         let original = layout(branches, 40_000, 40_050, 6);
 
         for cursor in [0, 1, 40_010, 100_000, u64::MAX] {

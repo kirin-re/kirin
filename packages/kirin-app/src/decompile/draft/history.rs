@@ -37,6 +37,7 @@ impl History {
         if before == after {
             return;
         }
+
         let start = before
             .chars()
             .zip(after.chars())
@@ -54,6 +55,7 @@ impl History {
         let cursor = after.len() - suffix;
         let inserted = &after[start..cursor];
         let typing = inserted.chars().count() == 1 && !inserted.chars().any(char::is_control);
+
         self.redo.clear();
         if let Some(last) = self.undo.back_mut()
             && last.typing

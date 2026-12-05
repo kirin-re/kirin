@@ -57,6 +57,7 @@ impl Knowledge {
             .iter()
             .map(|(id, def)| (id, def.clone()))
             .collect();
+
         for (key, assertion) in self.project.assertions() {
             if key.property != PROPERTY
                 || key.location.image != program.image
@@ -73,6 +74,7 @@ impl Knowledge {
                 types.insert(TypeId(id), def);
             }
         }
+
         TypeTable::new(types)
     }
 
@@ -326,6 +328,7 @@ mod tests {
             let _ = std::fs::remove_file(&self.0);
         }
     }
+
     fn header(size: u64) -> TypeDef {
         TypeDef {
             name: "Header".into(),
@@ -343,14 +346,17 @@ mod tests {
             provenance: Provenance::User,
         }
     }
+
     #[test]
     fn debug_info_types_are_a_layer_beneath_user_edits() {
         let mut program = kirin_core::program::sample();
         let derived = TypeId(kirin_core::types::DERIVED_BASE);
+
         program.debug = std::sync::Arc::new(kirin_core::types::DebugInfo {
             types: TypeTable::new([(derived, header(4))].into_iter().collect()),
             ..Default::default()
         });
+
         let path = Database(
             std::env::temp_dir().join(format!("kirin-debug-types-{}.kirin", std::process::id())),
         );
@@ -372,6 +378,7 @@ mod tests {
         let restored = edited
             .edit_types(1, &program, "Restore", &[TypeEdit::Set(derived, header(4))])
             .unwrap();
+
         assert!(
             restored
                 .project
@@ -425,6 +432,7 @@ mod tests {
                 &[TypeEdit::Set(id, header(12))],
             )
             .unwrap();
+
         assert_eq!(
             grown.type_uses(&program, id).unwrap().data,
             [0x2000..0x2018]

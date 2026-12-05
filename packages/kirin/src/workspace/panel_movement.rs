@@ -85,6 +85,7 @@ impl Workspace {
                         .unwrap_or(&state.panel_name)
                         .to_owned(),
                 };
+
                 if panel.focus_handle(cx).contains_focused(window, cx) {
                     focused = panels.len();
                 }
@@ -234,6 +235,7 @@ impl MoveForm {
         else {
             return;
         };
+
         if matches!(destination, Destination::Panel(id) if source.id == *id) {
             self.error = Some("Choose a different destination panel.".into());
             cx.notify();
@@ -312,11 +314,13 @@ impl MoveForm {
             workspace.dock.update(cx, |dock, cx| {
                 dock.set_zoomed_out(window, cx);
                 dock.move_panel(source, target, window, cx);
+
                 if area != DockPlacement::Center && !dock.is_dock_open(area) {
                     dock.toggle_dock(area, window, cx);
                 }
                 dock.select_panel(source, window, cx);
             });
+
             if let Some(slot) = super::layout::auto_slot(area) {
                 workspace.auto_collapsed[slot] = false;
             }

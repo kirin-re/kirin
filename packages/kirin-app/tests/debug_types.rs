@@ -64,6 +64,7 @@ fn debug_info_types_import_with_their_layouts() {
         .unwrap();
     assert!(status.success());
     let library = root.join("libtypes.a");
+
     for (path, member) in [
         (executable, None),
         (object, None),
@@ -144,6 +145,7 @@ fn debug_info_types_import_with_their_layouts() {
         let where_field = fields_of(&table, "point_t");
         assert_eq!(where_field[0].ty, TypeExpr::Scalar(Scalar::Unsigned(2)));
     }
+
     // The same file as a program's derived layer: numbered above every user
     // type, marked as debug info.
     let mut program = kirin_core::program::sample();
@@ -159,6 +161,7 @@ fn debug_info_types_import_with_their_layouts() {
         layer.types.get(node).unwrap().provenance,
         Provenance::Imported(kirin_app::types::debug::PROVENANCE.into())
     );
+
     std::fs::remove_dir_all(&root).unwrap();
 }
 

@@ -98,6 +98,7 @@ impl<'a> Inference<'a> {
                 code.insert(target);
             }
         }
+
         for reference in program
             .instructions
             .iter()
@@ -120,6 +121,7 @@ impl<'a> Inference<'a> {
                 *width = u64::max(*width, reference.size.into());
             }
         }
+
         let mut boundaries = BTreeSet::new();
         let mut names = BTreeMap::new();
 
@@ -149,6 +151,7 @@ impl<'a> Inference<'a> {
                 .entry(slot)
                 .or_insert_with(|| format!("__imp_{}", import.display()).into());
         }
+
         let mut functions = BTreeMap::<u64, u64>::new();
 
         for function in &program.functions {
@@ -162,6 +165,7 @@ impl<'a> Inference<'a> {
                 }
             }
         }
+
         Self {
             program,
             pointer: Scalar::Pointer.size(program.layout),
@@ -185,6 +189,7 @@ impl<'a> Inference<'a> {
         if range.is_empty() {
             return false;
         }
+
         let overlaps = |intervals: &BTreeMap<u64, u64>| {
             intervals
                 .range(..range.end)
@@ -202,6 +207,7 @@ impl<'a> Inference<'a> {
         {
             return false;
         }
+
         let regions = &self.program.regions;
         let Some(mut index) = regions
             .partition_point(|r| r.start <= range.start)
@@ -221,8 +227,10 @@ impl<'a> Inference<'a> {
             cursor = region.end().unwrap_or(u64::MAX);
             index += 1;
         }
+
         let instructions = &self.program.instructions;
         let next = instructions.partition_point(|i| i.address < range.end);
+
         !instructions[..next]
             .last()
             .is_some_and(|i| i.address + i.bytes.len() as u64 > range.start)
@@ -238,6 +246,7 @@ impl<'a> Inference<'a> {
         {
             return false;
         }
+
         let Some(bytes) = self.program.read(range.clone()) else {
             return false;
         };
@@ -253,6 +262,7 @@ impl<'a> Inference<'a> {
             bytes,
             kind,
         });
+
         true
     }
 
@@ -272,14 +282,17 @@ impl<'a> Inference<'a> {
         if width != self.pointer {
             return Scalar::Unsigned(width as u8);
         }
+
         if self.is_pointer(address) {
             return Scalar::Pointer;
         }
+
         let relocated = !self.program.evidence.pointers.is_empty();
         let value = address
             .checked_add(width)
             .and_then(|end| self.program.bytes(address..end))
             .and_then(|bytes| Scalar::Pointer.read(&bytes, self.program.layout));
+
         match value {
             Some(value)
                 if !relocated
@@ -531,6 +544,7 @@ impl<'a> Inference<'a> {
         if self.program.raw_image.is_none() || !self.program.evidence.pointers.is_empty() {
             return;
         }
+
         let arm = self.program.arm32();
         let instructions = &self.program.instructions;
         let plausible = |value: u64| {
@@ -555,6 +569,7 @@ impl<'a> Inference<'a> {
             .filter(|r| r.readable)
             .map(|r| r.start..r.end().unwrap_or(u64::MAX))
             .collect();
+
         for region in regions {
             let mut address = region.start.next_multiple_of(self.pointer);
 
@@ -577,6 +592,7 @@ impl<'a> Inference<'a> {
                 }
             }
         }
+
         for target in targets {
             if let Some((encoding, length)) = self.text_at(target, &mut run) {
                 self.place(target..target + length, DataType::String(encoding));
@@ -599,6 +615,9 @@ impl<'a> Inference<'a> {
     }
 }
 
+//
+// MARK: Text scanning
+//
 /// Result of scanning a window for text.
 ///
 /// - `Some(Some(..))` holds the encoding and length of a string.
@@ -621,6 +640,7 @@ struct Run {
     /// If true, the run reached the end of `bytes`, either inside a character or after one.
     open: bool,
 }
+
 impl Run {
     fn encoding(&self) -> Encoding {
         if self.multibyte {
@@ -630,6 +650,7 @@ impl Run {
         }
     }
 }
+
 fn text_run(bytes: &[u8]) -> Run {
     let mut run = Run {
         length: 0,
@@ -665,7 +686,9 @@ fn text_run(bytes: &[u8]) -> Run {
         run.chars += 1;
         run.multibyte |= width > 1;
     }
+
     run.open |= run.length == bytes.len();
+
     run
 }
 
@@ -689,6 +712,7 @@ struct AsciiRun {
 fn ascii_text_from(bytes: &[u8], address: u64, run: &mut Option<AsciiRun>) -> Scan {
     let ascii = |byte: u8| byte < 0x80 && printable(byte.into());
     let known = run.filter(|run| run.start <= address && address < run.stop);
+
     let (start, stop, ended) = match known {
         Some(run) if run.ended => (run.start, run.stop, true),
         _ => {
@@ -705,6 +729,7 @@ fn ascii_text_from(bytes: &[u8], address: u64, run: &mut Option<AsciiRun>) -> Sc
             }
         }
     };
+
     *run = Some(AsciiRun { start, stop, ended });
     let length = (stop - address) as usize;
 
@@ -768,10 +793,12 @@ fn wide_run(bytes: &[u8], encoding: Encoding, big_endian: bool) -> (usize, Optio
         }
         count += 1;
     }
+
     if wide && (ascii * 2 < count || !alphanumeric) {
         // `u32::MAX` is never a terminator, so callers reject the run.
         return (count, Some(u32::MAX));
     }
+
     (count, next)
 }
 
@@ -837,7 +864,9 @@ pub fn scan_strings(program: &Program) -> Vec<StringEvidence> {
             index += ascii.max(1);
         }
     }
+
     found.sort_by_key(|string| string.address);
+
     found
 }
 
@@ -872,6 +901,7 @@ pub fn scan_utf32(program: &Program) -> Vec<StringEvidence> {
             index += (count + 1) * 4;
         }
     }
+
     found
 }
 
@@ -927,6 +957,7 @@ mod tests {
         for slot in [0x00, 0x08, 0x10, 0x28, 0x30, 0x38, 0x40] {
             put(slot, &0x1009u64.to_le_bytes());
         }
+
         put(0x18, &7u32.to_le_bytes());
         put(0x48, b"hello\0");
         put(0x58, &0x1000u64.to_le_bytes());
@@ -947,30 +978,36 @@ mod tests {
                 bytes: bytes.into(),
             },
         ];
+
         let symbol = |address, size, name: &str| DataSymbol {
             address,
             size,
             name: name.into(),
         };
+
         program.evidence.symbols = vec![
             symbol(0x2000, 0x18, "table"),
             symbol(0x2018, 4, "counter"),
             symbol(0x2020, 0x10, "config"),
             symbol(0x2060, 0x10, "names"),
         ];
+
         program.evidence.pointers = vec![
             0x2000, 0x2008, 0x2010, 0x2028, 0x2030, 0x2038, 0x2040, 0x2060,
         ];
+
         program.evidence.strings = vec![StringEvidence {
             address: 0x2048,
             length: 6,
             encoding: Encoding::Ascii,
         }];
+
         let access = |address, kind, size| MemoryReference {
             address,
             kind,
             size,
         };
+
         program.instructions[0].memory_references = vec![
             access(0x2024, ReferenceKind::Read, 4),
             access(0x2040, ReferenceKind::Address, 0),
@@ -982,8 +1019,10 @@ mod tests {
             access(0x8, ReferenceKind::Write, 8),
         ]
         .into();
+
         program
     }
+
     fn summary(program: &Program) -> Vec<(u64, String, String)> {
         program
             .data
@@ -991,6 +1030,7 @@ mod tests {
             .map(|d| (d.address, d.label.clone(), d.kind.to_string()))
             .collect()
     }
+
     #[test]
     fn import_slots_are_separate_pointers_named_after_their_imports() {
         use kirin_core::linkage::{Import, SymbolKind};
@@ -1016,6 +1056,7 @@ mod tests {
             address: None,
         })
         .collect();
+
         infer(&mut program);
         let item = |address| program.data.iter().find(|d| d.address == address).unwrap();
         assert_eq!(item(first).label, "__imp_getenv");
@@ -1053,6 +1094,7 @@ mod tests {
         assert_eq!(index.incoming(0x1009).len(), 7);
         assert_eq!(index.incoming(0x2048).len(), 1);
     }
+
     #[test]
     fn images_without_relocations_infer_pointers_from_mapped_values() {
         let mut program = fixture();
@@ -1072,6 +1114,7 @@ mod tests {
         // Unreferenced words without relocation evidence remain undefined.
         assert_eq!(at(0x2000), None);
     }
+
     #[test]
     fn executable_memory_is_typed_except_over_code_functions_and_remapped_bytes() {
         let typed = |program: &Program| {
@@ -1102,6 +1145,7 @@ mod tests {
             noreturn: false,
             name_source: Default::default(),
         });
+
         program.instructions[1].target = Some(0x2050);
         program.instructions[1].reference_kind = ReferenceKind::Call;
         program.analysis_exclusions = std::iter::once(0x2048..0x2049).collect();
@@ -1113,6 +1157,7 @@ mod tests {
         assert_eq!(typed(&program), expected);
         program.listing().unwrap();
     }
+
     #[test]
     fn scanning_finds_terminated_runs_of_both_encodings_only() {
         let mut program = fixture();
@@ -1138,10 +1183,12 @@ mod tests {
             source: None,
             bytes: bytes.into(),
         }];
+
         let found: Vec<_> = scan_strings(&program)
             .into_iter()
             .map(|s| (s.address, s.length, s.encoding))
             .collect();
+
         assert_eq!(
             found,
             [
@@ -1152,6 +1199,7 @@ mod tests {
             ]
         );
     }
+
     #[test]
     fn utf32_text_needs_mostly_ascii() {
         let units = |values: &[u32]| -> Vec<u8> {
@@ -1161,11 +1209,13 @@ mod tests {
                 .collect()
         };
         let text = units(&[0x47, 0xfc, 0x65, 0]);
+
         assert_eq!(
             wide_text(&text, Encoding::Utf32, false),
             Some(None),
             "shorter than the referenced minimum"
         );
+
         let longer = units(&[0x47, 0x72, 0xfc, 0xdf, 0x65, 0x21, 0]);
         assert_eq!(
             wide_text(&longer, Encoding::Utf32, false),
@@ -1185,6 +1235,7 @@ mod tests {
             .collect();
         assert_eq!(wide_text(&wide, Encoding::Utf16, false), Some(None));
     }
+
     #[test]
     fn images_without_metadata_find_strings_from_references() {
         let mut program = fixture();
@@ -1200,6 +1251,7 @@ mod tests {
             kind,
             size,
         };
+
         program.instructions[0].memory_references = vec![
             // A formed address of a string. A three-character run is not text.
             access(0x2048, ReferenceKind::Address, 0),
@@ -1208,6 +1260,7 @@ mod tests {
             access(0x2058, ReferenceKind::Read, 8),
         ]
         .into();
+
         infer(&mut program);
         let at = |address| {
             program

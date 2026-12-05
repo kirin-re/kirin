@@ -72,6 +72,7 @@ fn commit(
 pub fn create(context: ProgramContext, source: Option<PathBuf>, window: &mut Window, cx: &mut App) {
     let program = context.program.clone();
     let start = kirin_app::program_view::cursor::item_span(&program, context.address()).start;
+
     if program.functions.starting_at(start).is_some() {
         crate::widgets::alerts::toast(
             window,
@@ -197,6 +198,7 @@ pub fn open_edit(
         );
         return;
     };
+
     if document(&context, window, cx).is_none() {
         return;
     }
@@ -318,6 +320,7 @@ impl EditForm {
             cx.notify();
             return;
         };
+
         if end <= self.start {
             self.error = Some("The end must be after the start.".into());
             cx.notify();
@@ -339,6 +342,7 @@ impl EditForm {
             .and_then(|edits| edits.get(&start).cloned())
             .unwrap_or_default();
         let current = program.functions.starting_at(start);
+
         if current.is_none_or(|f| f.end != end) {
             edit.end = Some(end);
         }
@@ -370,6 +374,7 @@ impl EditForm {
                 let _ = this.update(cx, |this, cx| {
                     this.busy = false;
                     this.error = error;
+
                     if this.error.is_none() {
                         window.remove_window();
                     } else {

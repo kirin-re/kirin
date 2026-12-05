@@ -122,6 +122,7 @@ pub fn render(
             let tallest = (f32::from(window.viewport_size().height) * 0.6).clamp(120., 360.);
             let items = entries.iter().map(|entry| {
                 let mut item = CommandItem::new().label(entry.label.clone());
+
                 if let Some(detail) = &entry.detail {
                     item = item.keywords([detail.clone()]);
                 }

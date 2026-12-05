@@ -69,6 +69,7 @@ impl ProgramPanel {
             let Some(hover) = &mut self.hover_preview else {
                 return;
             };
+
             if !hover.visible {
                 self.hover_preview = None;
                 return;
@@ -80,8 +81,10 @@ impl ProgramPanel {
                 cx.background_executor().timer(GRACE).await;
                 let _ = this.update_in(cx, |this, window, cx| {
                     let position = window.mouse_position();
+
                     if let Some(hover) = &mut this.hover_preview {
                         hover._hide = None;
+
                         if hover.over_card(position) {
                             hover.entered = true;
                         } else {
@@ -92,6 +95,7 @@ impl ProgramPanel {
             }));
             return;
         };
+
         if let Some(hover) = &mut self.hover_preview
             && hover.address == address
             && hover.kind == kind

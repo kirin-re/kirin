@@ -92,6 +92,7 @@ pub(super) fn acquire_slot(
     if urgent {
         SLOTS.lock().unwrap().urgent_waiters += 1;
     }
+
     loop {
         let mut slots = SLOTS.lock().unwrap();
         if cancel.is_cancelled() {
@@ -103,6 +104,7 @@ pub(super) fn acquire_slot(
             }
             return Err(Error::Cancelled);
         }
+
         if !background && slots.foreground < 2 {
             slots.foreground += 1;
             slots.foreground_waiters -= 1;
@@ -114,6 +116,7 @@ pub(super) fn acquire_slot(
                 limit: memory_limit(),
             });
         }
+
         if background
             && slots.foreground == 0
             && slots.foreground_waiters == 0
@@ -203,6 +206,7 @@ pub fn background_parallelism() -> usize {
     if wanted == 1 {
         return 1;
     }
+
     wanted.min(memory_fit())
 }
 

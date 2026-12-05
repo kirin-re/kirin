@@ -55,10 +55,12 @@ pub fn init(cx: &mut App) {
 /// Opens or raises the Types window of a program and selects `select` if given.
 pub fn open(context: ProgramContext, select: Option<TypeId>, cx: &mut App) {
     let image = context.program.image.clone();
+
     if let Some((handle, view)) = cx.global::<Windows>().0.get(&image).cloned()
         && handle
             .update(cx, |_, window, cx| {
                 window.activate_window();
+
                 if let Some(id) = select {
                     let _ = view.update(cx, |this, cx| this.select(Some(id), window, cx));
                 }
@@ -127,6 +129,7 @@ pub fn delete(context: ProgramContext, id: TypeId, window: &mut Window, cx: &mut
     };
     let name = def.name.clone();
     let uses = document.type_uses(&context.program, id).unwrap_or_default();
+
     if let Some(user) = uses.types.first() {
         let user = table.get(*user).map_or("another type", |d| d.name.as_str());
         alerts::toast(
@@ -251,6 +254,9 @@ pub fn create(context: ProgramContext, kind: NewKind, cx: &mut App) {
     });
 }
 
+//
+// MARK: Window
+//
 struct TypesWindow {
     title: String,
     image: String,
@@ -554,12 +560,14 @@ impl TypesWindow {
             .enumerate()
         {
             let untouched = fresh || input.read(cx).value().as_ref() == before[index];
+
             if untouched && input.read(cx).value().as_ref() != after[index] {
                 let value = after[index].clone();
                 input.update(cx, |input, cx| input.set_value(value, window, cx));
             }
         }
         let code = after[4].clone();
+
         if fresh || self.code.read(cx).value().as_ref() == self.code_shown {
             let text = code.clone();
             self.code
@@ -601,6 +609,7 @@ impl TypesWindow {
             if let TypeEdit::Set(id, def) = edit {
                 let mut others = table.clone();
                 others.remove(*id);
+
                 if let Some(problem) = others.problems(*id, def, self.layout()).first() {
                     self.queued.clear();
                     self.error = Some(problem.message.clone());
@@ -622,6 +631,7 @@ impl TypesWindow {
                 let _ = weak.update(cx, |this, cx| {
                     this.busy = false;
                     this.error = error;
+
                     if this.error.is_none() {
                         if let Some(id) = select
                             && this.selected != Some(id)
@@ -632,6 +642,7 @@ impl TypesWindow {
                         this.queued.clear();
                     }
                     this.load(window, cx);
+
                     if std::mem::take(&mut this.name_next) && this.error.is_none() {
                         this.name.update(cx, |input, cx| {
                             input.focus(window, cx);
@@ -661,10 +672,12 @@ impl TypesWindow {
         let name = self.name.read(cx).value().trim().to_owned();
         let comment = self.comment.read(cx).value().trim().to_owned();
         let size = self.size.read(cx).value().trim().to_owned();
+
         if !identifier(&name) {
             return self.fail(format!("“{name}” is not a valid type name"), cx);
         }
         let mut changes = Vec::new();
+
         if name != def.name {
             changes.push("rename");
             def.name = name;
@@ -696,6 +709,7 @@ impl TypesWindow {
             },
             TypeKind::Opaque { size: old } => {
                 let new = if size.is_empty() { None } else { parsed };
+
                 if size.is_empty() || parsed.is_some() {
                     if new != *old {
                         changes.push("resize");
@@ -716,6 +730,7 @@ impl TypesWindow {
         {
             let table = self.table(cx);
             let dropped = overflowing(&table, fields, *size, self.layout());
+
             if !dropped.is_empty() {
                 let names: Vec<String> = dropped
                     .iter()
@@ -794,6 +809,7 @@ impl TypesWindow {
                             return;
                         }
                         this.truncating = false;
+
                         if let Some((_, def)) = this.current(cx) {
                             let size = match def.kind {
                                 TypeKind::Struct { size, .. } | TypeKind::Union { size, .. } => {
@@ -840,6 +856,7 @@ impl TypesWindow {
             return;
         };
         let selection = self.selection();
+
         if selection.is_empty() {
             return;
         }
@@ -874,6 +891,7 @@ impl TypesWindow {
         // The cursor stays on the row that takes the place of the first removed row.
         let first = *selection.first().unwrap();
         let rows = grid::rows(&self.table(cx), &def, self.layout());
+
         if let Some(cursor) = &mut self.cursor {
             cursor.key = if rows.iter().any(|r| r.key == grid::Key::Item(first)) {
                 grid::Key::Item(first)
@@ -1028,6 +1046,7 @@ impl TypesWindow {
             Ok(parsed) => parsed,
             Err(error) => return self.fail(error.to_string(), cx),
         };
+
         if parsed.types.is_empty() {
             return self.fail("The text defines no types".into(), cx);
         }
@@ -1050,6 +1069,9 @@ impl TypesWindow {
     }
 }
 
+//
+// MARK: Helpers
+//
 fn parse_number(text: &str) -> Option<u64> {
     let text = text.trim();
     if let Some(hex) = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {

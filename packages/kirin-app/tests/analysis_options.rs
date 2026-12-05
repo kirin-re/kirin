@@ -100,12 +100,14 @@ fn programs_load_then_analyze_with_their_options() {
         "cc",
         &["-g", "-O1", "-no-pie", "main.c", "library.o", "-o", "typed"],
     );
+
     run(&root, "strip", &["-o", "stripped", "typed"]);
     let engine = std::env::var_os("KIRIN_KUNA").map_or_else(
         || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../runtime/kuna/kuna"),
         std::path::PathBuf::from,
     );
     let engine = engine.to_string_lossy().into_owned();
+
     run(
         &root,
         &engine,
@@ -119,6 +121,7 @@ fn programs_load_then_analyze_with_their_options() {
             "library.sig",
         ],
     );
+
     let helper = String::from_utf8(
         Command::new("nm")
             .arg(root.join("typed"))
@@ -204,6 +207,7 @@ fn programs_load_then_analyze_with_their_options() {
     analysis.reconcile_unmatched(true);
     let mut program = std::sync::Arc::new(unfound);
     let started = std::time::Instant::now();
+
     while !analysis.idle() {
         program = analysis
             .run_batch(&stripped, &program, &[], &Default::default(), &created)
@@ -212,6 +216,7 @@ fn programs_load_then_analyze_with_their_options() {
             .program;
         assert!(started.elapsed() < std::time::Duration::from_secs(60));
     }
+
     assert_eq!(program.library_functions[&helper].name, "helper_sum");
     assert!(!open::identification_owed(&program, &created));
     let mut composed = (*program).clone();
@@ -219,6 +224,7 @@ fn programs_load_then_analyze_with_their_options() {
         &mut composed,
         &[(helper, Default::default())].into(),
     );
+
     assert_eq!(
         composed.functions.starting_at(helper).unwrap().name,
         "helper_sum"
@@ -254,6 +260,7 @@ fn programs_load_then_analyze_with_their_options() {
         "c++",
         &["-O1", "-no-pie", "geo_main.cpp", "geo.o", "-o", "geo_typed"],
     );
+
     run(&root, "strip", &["-o", "geo_stripped", "geo_typed"]);
     run(
         &root,
@@ -262,6 +269,7 @@ fn programs_load_then_analyze_with_their_options() {
             "flirt", "make", "geo.o", "-o", "geo.pat", "--sig", "geo.sig",
         ],
     );
+
     let geo = root.join("geo_stripped");
     let loaded = request.open(&geo, None).unwrap();
     let options = AnalysisOptions {
@@ -269,6 +277,7 @@ fn programs_load_then_analyze_with_their_options() {
         ..AnalysisOptions::default()
     };
     let named = request.analyze(&loaded.program, &geo, &options).unwrap();
+
     for (mangled, name) in [
         ("_ZNK3geo5Shape4areaEi", "geo::Shape::area"),
         ("_ZN3geo5countEPKcc", "geo::count"),
@@ -293,6 +302,7 @@ fn programs_load_then_analyze_with_their_options() {
             "text.bin",
         ],
     );
+
     let text = section_address(&root, ".text");
     let input = root.join("text.bin");
     let raw = kirin_core::raw_image::RawImage::whole_file(
@@ -312,6 +322,7 @@ fn programs_load_then_analyze_with_their_options() {
     let analysis = kirin_app::analysis::decode::background::BackgroundAnalysis::default();
     let mut program = std::sync::Arc::new(imported.program);
     let started = std::time::Instant::now();
+
     while !analysis.idle() {
         program = analysis
             .run_batch(
@@ -326,6 +337,7 @@ fn programs_load_then_analyze_with_their_options() {
             .program;
         assert!(started.elapsed() < std::time::Duration::from_secs(120));
     }
+
     let function = program
         .functions
         .iter()
@@ -419,16 +431,19 @@ fn exported_signatures_name_another_programs_functions() {
         "cc",
         &["-O1", "-no-pie", "main.c", "library.o", "-o", "first"],
     );
+
     run(
         &root,
         "cc",
         &["-O1", "-no-pie", "other.c", "library.o", "-o", "other"],
     );
+
     run(&root, "strip", &["-o", "other.stripped", "other"]);
     let (first_at, other_at) = (
         symbol_in(&root.join("first"), "helper_sum"),
         symbol_in(&root.join("other"), "helper_sum"),
     );
+
     assert_ne!(first_at, other_at, "the function moved");
 
     let request = OpenRequest::default();
@@ -440,6 +455,7 @@ fn exported_signatures_name_another_programs_functions() {
         .unwrap()
         .program;
     let functions = signatures::exportable(&program, None);
+
     assert!(
         functions.contains(&(first_at, "helper_sum".to_owned())),
         "{functions:?}"
@@ -447,6 +463,7 @@ fn exported_signatures_name_another_programs_functions() {
 
     let other = root.join("other.stripped");
     let loaded = request.open(&other, None).unwrap();
+
     for (kind, file) in [
         (SignatureKind::Flirt, "mine.sig"),
         (SignatureKind::Fid, "mine.fid"),

@@ -51,6 +51,9 @@ actions!(
     ]
 );
 
+//
+// MARK: Actions
+//
 /// Moves the listing cursor.
 ///
 /// Bindings with `extend` set move the free end of the selection instead. The handler reads
@@ -352,6 +355,7 @@ impl ProgramPanel {
             None => return Err("Import a binary to create a program view.".into()),
         };
         let mut view = ProgramView::new(program).map_err(str::to_owned)?;
+
         if let Ok(navigation) = serde_json::from_value::<Navigation>(value["navigation"].clone())
             && navigation.current.location.image == view.program.image
         {
@@ -406,6 +410,7 @@ impl ProgramPanel {
                     selection,
                 },
             );
+
             if active || !hub.sources.last_active.contains_key(&window) {
                 hub.sources.activate_program(self.id);
             }
@@ -420,6 +425,10 @@ impl ProgramPanel {
             cx,
         );
     }
+
+    //
+    // MARK: Zoom
+    //
     fn linear_scale(&self) -> f32 {
         self.view
             .navigation
@@ -469,6 +478,7 @@ impl ProgramPanel {
         let old_height = f64::from(self.linear_row_height());
         let old_scale = self.linear_scale();
         let scale = factor.map_or(1., |factor| (old_scale * factor).clamp(0.6, 3.));
+
         if scale == old_scale {
             return;
         }
@@ -546,6 +556,10 @@ impl ProgramPanel {
             cx.notify();
         }
     }
+
+    //
+    // MARK: Cursor
+    //
     /// Moves the cursor by `action`, extending the selection if `extend` is true.
     ///
     /// `extend` comes from the live Shift state, not the binding. A held arrow key repeats its
@@ -596,6 +610,7 @@ impl ProgramPanel {
         let Some(to) = moved(&self.view.listing, &self.view.program, head, motion) else {
             return;
         };
+
         if extend {
             self.selection_anchor = Some((anchor, head));
             self.extend_selection(to, cx);
@@ -644,6 +659,7 @@ impl ProgramPanel {
                     }
                     let bounds = this.linear_bounds;
                     let pointer = window.mouse_position();
+
                     if this
                         .row_drag
                         .is_some_and(|start| (pointer.y - start.y).abs() <= px(3.))
@@ -669,6 +685,7 @@ impl ProgramPanel {
                     );
                     let origin = this.scroll.origin();
                     let (top, next, edge) = (top + origin, next + origin, edge + origin);
+
                     if let Some(row) = this.view.listing.row(edge)
                         && !matches!(
                             row,
@@ -686,6 +703,7 @@ impl ProgramPanel {
                             }
                             row => row.address(),
                         };
+
                         if this
                             .selection_anchor
                             .is_none_or(|(_, head)| head != address)
@@ -708,12 +726,17 @@ impl ProgramPanel {
                     }
                     true
                 });
+
                 if !matches!(running, Ok(true)) {
                     break;
                 }
             }
         }));
     }
+
+    //
+    // MARK: Selection
+    //
     fn select_block(&mut self, address: u64, cx: &mut Context<Self>) {
         self.cancel_scroll_restore();
         if self.view.select_block(address).is_ok() {
@@ -764,6 +787,10 @@ impl ProgramPanel {
             cx.notify();
         }
     }
+
+    //
+    // MARK: Scrolling
+    //
     fn cancel_scroll_restore(&mut self) {
         if self.scroll.cancel_restore() {
             self.view.navigation = self.snapshot();
@@ -882,6 +909,7 @@ impl ProgramPanel {
             self.restore_scroll();
         } else {
             self.view.navigation = self.snapshot();
+
             if self.view.set_presentation(mode).is_err() {
                 return;
             }
@@ -961,6 +989,7 @@ impl ProgramPanel {
         cx: &mut Context<Self>,
     ) {
         let result = self.view.select_selection(selection);
+
         if result.is_err() {
             return;
         }
@@ -973,6 +1002,7 @@ impl ProgramPanel {
             cx.notify();
         });
         self.linear_reveal_pending = true;
+
         if self.view.navigation.current.presentation == Presentation::Graph {
             self.center_graph(cx);
         }
@@ -984,6 +1014,10 @@ impl ProgramPanel {
         self.view.selected_address()
     }
 }
+
+//
+// MARK: Panel traits
+//
 impl Focusable for ProgramPanel {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
@@ -1107,6 +1141,10 @@ impl Panel for ProgramPanel {
         )
     }
 }
+
+//
+// MARK: Render
+//
 impl Render for ProgramPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.track_device_scale(window.scale_factor());
@@ -1290,6 +1328,7 @@ impl Render for ProgramPanel {
                                 } else {
                                     "No decoded control flow at this location"
                                 });
+
                                 if function_available {
                                     tooltip.action(
                                         &*crate::keybindings::command_action("kirin.toggle-graph"),
@@ -1319,6 +1358,7 @@ impl Render for ProgramPanel {
                 knowledge.as_ref().map(|k| k.revision()),
                 preferences.linear_comments,
             );
+
             if self.listing_selection_key.as_ref() != Some(&selection_key) {
                 self.listing_selection = Default::default();
                 self.listing_selection_key = Some(selection_key);
@@ -1421,6 +1461,7 @@ impl Render for ProgramPanel {
                         byte_count.min(byte_limit),
                     );
                     let mut byte_text = bytes.hex;
+
                     if byte_count > byte_limit {
                         byte_text.push_str(" …");
                     }
@@ -1576,6 +1617,7 @@ impl Render for ProgramPanel {
                             // prototype per frame would scale with the project.
                             let hub = panel_hub::hub(cx);
                             let hub = hub.read(cx);
+
                             if let Some(signature) = hub
                                 .signatures
                                 .get(&(program.image.clone(), function.start))
@@ -1901,6 +1943,7 @@ impl Render for ProgramPanel {
                                                 line,
                                             )
                                         };
+
                                         if ranges.is_empty() {
                                             return None;
                                         }
@@ -2068,6 +2111,7 @@ impl Render for ProgramPanel {
                             {
                                 let _ = view.update(cx, |this, cx| {
                                     window.focus(&this.focus, cx);
+
                                     if event.click_count == 2 && !gap {
                                         this.toggle_padding(address, cx);
                                     } else {
@@ -2086,6 +2130,7 @@ impl Render for ProgramPanel {
                             let _ = view.update(cx, |this, cx| {
                                 window.focus(&this.focus, cx);
                                 this.begin_row_drag(event.position, window, cx);
+
                                 if event.modifiers.shift {
                                     this.extend_selection(address, cx);
                                 } else {
@@ -2377,6 +2422,7 @@ impl Render for ProgramPanel {
                 } else {
                     Some(text)
                 };
+
                 if let Some(text) = text {
                     cx.write_to_clipboard(ClipboardItem::new_string(text));
                 } else if this.view.navigation.current.selection.is_range() {
@@ -2437,6 +2483,9 @@ impl Render for ProgramPanel {
     }
 }
 
+//
+// MARK: Scroll helpers
+//
 /// Returns the logical height at which GPUI lays out a listing row.
 ///
 /// The height is 24px times the zoom, rounded to whole device pixels with halves toward zero.

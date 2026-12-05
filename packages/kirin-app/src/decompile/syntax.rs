@@ -96,10 +96,12 @@ pub(super) fn project_c_names<'a>(code: &str, names: impl IntoIterator<Item = &'
     const PREFIX: usize = 8;
     let mut by_prefix: std::collections::HashMap<&[u8], Vec<&str>> =
         std::collections::HashMap::with_capacity(names.len());
+
     for name in &names {
         let key = &name.as_bytes()[..name.len().min(PREFIX)];
         by_prefix.entry(key).or_default().push(name);
     }
+
     let bytes = code.as_bytes();
     let mut output = bytes.to_vec();
     let mut at = 0;
@@ -154,6 +156,7 @@ pub(super) fn project_c_names<'a>(code: &str, names: impl IntoIterator<Item = &'
             at += code[at..].chars().next().unwrap().len_utf8();
         }
     }
+
     String::from_utf8(output).expect("Only complete names were projected")
 }
 
@@ -473,8 +476,10 @@ mod tests {
                     at += code[at..].chars().next().unwrap().len_utf8();
                 }
             }
+
             String::from_utf8(output).unwrap()
         }
+
         let names = [
             "a.b",
             "a.bc",

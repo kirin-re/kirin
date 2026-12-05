@@ -11,6 +11,7 @@ fn main() {
         .and_then(|s| s.parse::<u64>().ok())
         .unwrap_or(10);
     let start = Instant::now();
+
     // `KIRIN_BENCH_RAW=target:base` imports the input as a raw image;
     // `KIRIN_BENCH_ISA` (arm/thumb), `KIRIN_BENCH_ENTRY` (hex) and
     // `KIRIN_BENCH_REGIONS` (a JSON array of raw regions) refine it.
@@ -59,6 +60,7 @@ fn main() {
     let mut batches = Vec::new();
     let mut notes = Vec::new();
     let mut snapshots = Vec::new();
+
     while background.elapsed() < Duration::from_secs(seconds)
         && !analysis.idle()
         && !analysis.progress().paused
@@ -78,9 +80,11 @@ fn main() {
         notes.extend(batch.notes);
         program = batch.view.program;
     }
+
     // Sample across the inventory, including late entries. This measures the
     // domain lookup used by menu availability, not end-to-end UI latency.
     let mut lookup_ns = Vec::new();
+
     if !program.functions.is_empty() {
         for index in 0..1024 {
             let address = program.functions
@@ -91,6 +95,7 @@ fn main() {
             lookup_ns.push(started.elapsed().as_nanos());
         }
     }
+
     // `KIRIN_BENCH_DUMP=path` writes the discovered functions for comparison.
     if let Ok(path) = std::env::var("KIRIN_BENCH_DUMP") {
         let dump = serde_json::json!({
@@ -110,10 +115,12 @@ fn main() {
         });
         std::fs::write(path, dump.to_string()).unwrap();
     }
+
     lookup_ns.sort_unstable();
     let lookup_p50_ns = lookup_ns.get(lookup_ns.len() / 2).copied();
     let lookup_p95_ns = lookup_ns.get(lookup_ns.len() * 95 / 100).copied();
     let progress = analysis.progress();
+
     // This process only; GNU time's figure also folds in engine children.
     let kirin_hwm_kib = std::fs::read_to_string("/proc/self/status")
         .ok()
@@ -130,6 +137,7 @@ fn main() {
                         .ok()
                 })
         });
+
     // Mapped source pages count as resident but are reclaimable; heap is not.
     let status_kib = |field: &str| {
         std::fs::read_to_string("/proc/self/status")
@@ -149,6 +157,7 @@ fn main() {
             })
     };
     let (rss_anon_kib, rss_file_kib) = (status_kib("RssAnon:"), status_kib("RssFile:"));
+
     std::hint::black_box(&program);
     println!(
         "{}",

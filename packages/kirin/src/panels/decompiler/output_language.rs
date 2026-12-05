@@ -73,6 +73,7 @@ impl DecompilerPanel {
                                 );
                             }),
                     );
+
                     if language.is_none() {
                         menu = menu.separator();
                     }

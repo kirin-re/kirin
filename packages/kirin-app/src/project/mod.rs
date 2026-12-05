@@ -51,6 +51,7 @@ pub struct Directories {
     pub working: PathBuf,
     pub unpacked: PathBuf,
 }
+
 impl Directories {
     /// Returns the standard folders in the Kirin state and cache folders.
     ///
@@ -233,6 +234,9 @@ pub fn create_in(
     Ok(knowledge)
 }
 
+//
+// MARK: Raw imports
+//
 /// Project extension that holds the raw import settings of each image.
 ///
 /// The value has the shape `{"images": {image: settings}}`.
@@ -245,6 +249,7 @@ fn raw_data(raws: &std::collections::BTreeMap<String, RawImage>) -> kirin_projec
         value: serde_json::json!({ "images": raws }),
     }
 }
+
 fn raws_of(
     extensions: &std::collections::BTreeMap<String, kirin_project::ExtensionData>,
 ) -> Result<std::collections::BTreeMap<String, RawImage>, String> {
@@ -290,6 +295,9 @@ fn other_files(
         .collect()
 }
 
+//
+// MARK: Members
+//
 /// Project extension that names the static-library member of each image.
 ///
 /// The value has the shape `{"members": {image: selector}}`.
@@ -303,6 +311,7 @@ fn members_data(
         value: serde_json::json!({ "members": members }),
     }
 }
+
 fn members_of(
     extensions: &std::collections::BTreeMap<String, kirin_project::ExtensionData>,
 ) -> Result<std::collections::BTreeMap<String, String>, String> {
@@ -313,6 +322,9 @@ fn members_of(
     }
 }
 
+//
+// MARK: Analyses
+//
 /// Project extension that records how each image was analyzed.
 ///
 /// The value has the shape `{"images": {image: options}, "manual": [image]}`.
@@ -336,6 +348,7 @@ fn analysis_data(analyses: &Analyses) -> kirin_project::ExtensionData {
         value: serde_json::to_value(analyses).unwrap_or_default(),
     }
 }
+
 fn analyses_of(
     extensions: &std::collections::BTreeMap<String, kirin_project::ExtensionData>,
 ) -> Result<Analyses, String> {
@@ -402,6 +415,7 @@ pub fn record_analysis(knowledge: &Knowledge, program: &Program) -> Result<Knowl
     if unchanged && missing.is_empty() {
         return Ok(knowledge.clone());
     }
+
     let mut revision = knowledge.revision();
 
     for (file, bytes) in &missing {
@@ -409,6 +423,7 @@ pub fn record_analysis(knowledge: &Knowledge, program: &Program) -> Result<Knowl
             .add_source(revision, file, bytes)
             .map_err(|e| format!("A file the analysis read could not be added: {e}"))?;
     }
+
     if !unchanged {
         analyses
             .images
@@ -418,7 +433,9 @@ pub fn record_analysis(knowledge: &Knowledge, program: &Program) -> Result<Knowl
             .set_extension(revision, ANALYSIS, &analysis_data(&analyses))
             .map_err(|e| e.to_string())?;
     }
+
     drop(store);
+
     Knowledge::open_working(knowledge.project_path())
 }
 
@@ -521,6 +538,9 @@ pub struct Opened {
     pub programs: Vec<ProjectProgram>,
 }
 
+//
+// MARK: Opening
+//
 /// Returns the image identities in a project file without opening a working copy.
 ///
 /// # Errors
@@ -567,6 +587,7 @@ pub fn open_in(dirs: &Directories, file: &Path) -> Result<Opened, String> {
     if snapshot.images.is_empty() {
         return Err("The project describes no program".into());
     }
+
     let members = members_of(&snapshot.extensions)?;
     let working = new_working_path(&dirs.working)?;
     std::fs::copy(file, &working).map_err(|e| format!("The project could not be read: {e}"))?;
@@ -664,6 +685,7 @@ pub fn open_in(dirs: &Directories, file: &Path) -> Result<Opened, String> {
             remove_working_files(&working);
         }
     }
+
     result
 }
 
@@ -766,22 +788,27 @@ pub fn add_source(knowledge: &Knowledge, path: &Path) -> Result<(Knowledge, Sour
     if file.bytes.is_empty() {
         return Err(format!("{} is empty", path.display()));
     }
+
     let source = SourceFile {
         id: file.identity.clone(),
         name: file_name(path),
         original_path: path.to_string_lossy().into_owned(),
         size: file.bytes.len() as u64,
     };
+
     if let Some(existing) = knowledge.sources().iter().find(|s| s.id == source.id) {
         kirin_analysis::source::register(&existing.id, path);
         return Ok((knowledge.clone(), existing.clone()));
     }
+
     let mut store = Store::open(knowledge.project_path()).map_err(|e| e.to_string())?;
     store
         .add_source(knowledge.revision(), &source, &file.bytes)
         .map_err(|e| format!("The file could not be added: {e}"))?;
+
     drop(store);
     kirin_analysis::source::register(&source.id, path);
+
     Ok((Knowledge::open_working(knowledge.project_path())?, source))
 }
 
@@ -837,6 +864,7 @@ mod tests {
             let _ = std::fs::remove_dir_all(&self.0);
         }
     }
+
     pub(super) fn scratch() -> Scratch {
         let path = std::env::temp_dir().join(format!("kirin-project-{}", crate::scratch::unique()));
         std::fs::create_dir_all(&path).unwrap();
@@ -939,10 +967,12 @@ mod tests {
                 "note".into(),
             )
             .unwrap();
+
         assert_eq!(
             Store::open(&file).unwrap().revision().unwrap(),
             named.revision()
         );
+
         discard(&later);
 
         // The original is gone: the embedded bytes are unpacked instead.
@@ -957,6 +987,7 @@ mod tests {
             std::fs::read(&moved.programs[0].source).unwrap(),
             b"\x7fELF pretend binary"
         );
+
         discard(&moved.knowledge);
 
         // A changed original is not trusted either.
@@ -989,6 +1020,7 @@ mod tests {
         std::fs::write(&rom, b"ROM-CONTENTS").unwrap();
         let created = create_in(&dirs, &program, Some(&binary)).unwrap();
         let (added, file) = add_source(&created, &rom).unwrap();
+
         assert!(
             added.revision() > created.revision(),
             "adding a file is a change"
@@ -1029,6 +1061,7 @@ mod tests {
             offset: 4,
             initialized: 4,
         };
+
         let edited = added
             .edit_memory_layout(
                 added.revision(),
@@ -1077,6 +1110,7 @@ mod tests {
         let raw_path = dir.0.join("firmware.bin");
         let mut raw = imported(&raw_path);
         let settings = RawImage::whole_file("x86:LE:64:default", &raw.image, 0x8000, 0x10);
+
         raw.image = format!("raw:{}", raw.image);
         raw.raw_image = Some(settings.clone());
         let added = add_program(&created, &raw, &raw_path).unwrap();
@@ -1090,6 +1124,7 @@ mod tests {
             .iter()
             .map(|p| (p.image.clone(), p.raw.clone()))
             .collect();
+
         assert_eq!(
             programs,
             [
@@ -1097,6 +1132,7 @@ mod tests {
                 (raw.image.clone(), Some(settings))
             ]
         );
+
         discard(&opened.knowledge);
     }
 }

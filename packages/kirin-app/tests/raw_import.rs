@@ -41,6 +41,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
         entry: Some(0x4000),
         ..Default::default()
     };
+
     // Importing only loads it: analysis is the user's choice, as for any
     // other file, and a project of it reopens unanalyzed.
     let loaded = OpenRequest::default()
@@ -67,6 +68,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
         .unwrap()
         .snapshot()
         .unwrap();
+
     assert_eq!(
         snapshot.images[0].sha256,
         raw.source_identity.strip_prefix("sha256:").unwrap()
@@ -81,6 +83,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
             [0]["address"],
         0x4000
     );
+
     let mut layout = kirin_app::memory::layout::Layout::from_program(&opened.program);
     layout.blocks[0].name = "Code".into();
     let updated = knowledge
@@ -117,6 +120,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
         reopened.program.memory[0].bytes.as_ref(),
         [0xb8, 42, 0, 0, 0, 0xc3]
     );
+
     let saved = &reloaded.knowledge;
     assert_eq!(saved.revision(), updated.revision());
     assert_eq!(
@@ -128,6 +132,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
             .name,
         "Code"
     );
+
     project::discard(saved);
     let restored = open::restore_from(&opened.program.image, &reloaded.programs[0].source).unwrap();
     assert_eq!(restored.program.raw_image.as_ref(), Some(&raw));
@@ -171,6 +176,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
             source: Some(rom_file.id.clone()),
         },
     ];
+
     let both = OpenRequest::default()
         .run_raw(
             &reloaded.programs[0].source,
@@ -187,6 +193,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
         .unwrap();
     assert_eq!(block.bytes.as_ref(), [0xb8, 7, 0, 0, 0, 0xc3]);
     assert_eq!(block.source.as_deref(), Some(rom_file.id.as_str()));
+
     // The project embeds both files and reopens without either original.
     let knowledge = project::create(&both.program, Some(&reloaded.programs[0].source)).unwrap();
     assert_eq!(knowledge.sources().len(), 2);
@@ -239,8 +246,10 @@ fn raw_import_without_entry_grows_from_seeds() {
         assert!(result.success());
         return;
     };
+
     use kirin_app::analysis::decode::background::BackgroundAnalysis;
     let input = std::path::PathBuf::from(root).join("firmware.bin");
+
     // 0x4000: call 0x400c; ret. 0x4006: six bytes of data. 0x400c: mov eax, 42; ret.
     let mut bytes = vec![0xe8, 0x07, 0, 0, 0, 0xc3];
     bytes.extend([0xff; 6]);
@@ -276,24 +285,29 @@ fn raw_import_without_entry_grows_from_seeds() {
         }
         program
     };
+
     // Nothing to grow from: nothing is decoded.
     let idle = grow(opened.program.clone(), &Default::default());
     assert!(idle.instructions.is_empty());
     let seeds = [(0x4000, None)].into();
     let grown = grow(opened.program, &seeds);
     assert_eq!(grown.seeds, seeds);
+
     // Disassembling makes code, not a function: the seed's code belongs to
     // none, and only the call target becomes one.
     let starts: Vec<u64> = grown.functions.iter().map(|f| f.start).collect();
     assert_eq!(starts, [0x400c], "the call target becomes a function");
     assert!(grown.function_at(0x4000).is_none());
+
     for address in [0x4000, 0x4005, 0x400c] {
         assert!(
             grown.instructions.iter().any(|i| i.address == address),
             "0x{address:x} is decoded"
         );
     }
+
     assert!(!grown.instructions.iter().any(|i| i.address == 0x4006));
+
     // Firmware based at zero grows through calls in its first page too.
     let mut zero = raw.clone();
     zero.regions[0].address = 0;
@@ -304,6 +318,7 @@ fn raw_import_without_entry_grows_from_seeds() {
     let starts: Vec<u64> = grown.functions.iter().map(|f| f.start).collect();
     assert_eq!(starts, [0xc]);
     assert!(grown.instructions.iter().any(|i| i.address == 0));
+
     // An entry is where analysis starts on its own.
     let at_entry = kirin_core::analysis::AnalysisOptions {
         entry: Some(0x4000),

@@ -105,9 +105,11 @@ mod tests {
                 .add_seed(0, &program, 0x1000, Some("mips".into()))
                 .is_err()
         );
+
         let seeded = empty
             .add_seed(0, &program, 0x1000, Some("thumb".into()))
             .unwrap();
+
         assert_eq!(
             seeded.seeds(&program).unwrap(),
             [(0x1000, Some("thumb".to_owned()))].into()
@@ -119,6 +121,7 @@ mod tests {
                 .is_err(),
             "already a seed"
         );
+
         let undone = seeded.undo(seeded.revision()).unwrap();
         assert!(undone.seeds(&program).unwrap().is_empty());
         drop((empty, seeded, undone));

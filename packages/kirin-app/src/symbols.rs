@@ -204,6 +204,7 @@ fn literal(text: &str) -> Option<(std::ops::Range<usize>, u64)> {
         }
         from = end.max(start + 2);
     }
+
     None
 }
 
@@ -322,6 +323,7 @@ mod tests {
         assert!(data_reference_ranges(&program, &line, 0).is_empty());
         assert!(data_reference_ranges(&program, &line, 0x1800).is_empty());
     }
+
     #[test]
     fn clickable_ranges_follow_evidence_and_exclude_registers_comments_and_displacements() {
         use kirin_core::program::{MemoryReference, ReferenceKind};
@@ -360,6 +362,7 @@ mod tests {
             size: 0,
         }]
         .into();
+
         assert!(reference_ranges(&program, None, &instruction, &render(&instruction)).is_empty());
         instruction.operands = "rax, [0x2000] ; 0x2000".into();
         let line = render(&instruction);
@@ -386,6 +389,7 @@ mod tests {
         let references = [reference(0x2000)];
         let named = |text| named_operands(&program, None, text, None, &references);
         let (shown, ranges) = named("rdi, 0x2000");
+
         assert_eq!(shown, "rdi, greeting");
         assert_eq!(ranges, [(5..13, 0x2000)]);
 
@@ -403,6 +407,7 @@ mod tests {
             "0x2001"
         );
     }
+
     #[test]
     fn symbolic_operands_require_an_exact_engine_target() {
         let program = kirin_core::program::sample();

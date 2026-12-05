@@ -25,6 +25,7 @@ fn argument_collisions_are_rejected_and_duplicate_arguments_can_be_repaired() {
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("fixture.c");
     let binary = fixture.0.join("fixture");
+
     std::fs::write(&source, "__attribute__((noinline)) long combine(long left,long right) { long sum=left+right; long scaled=sum*3; return scaled+left; } int main(void) { return combine(4,7); }").unwrap();
     assert!(
         Command::new("cc")
@@ -36,6 +37,7 @@ fn argument_collisions_are_rejected_and_duplicate_arguments_can_be_repaired() {
             .unwrap()
             .success()
     );
+
     let program = Kuna::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap()
@@ -77,6 +79,7 @@ fn argument_collisions_are_rejected_and_duplicate_arguments_can_be_repaired() {
             .revision(),
         0
     );
+
     let (knowledge, _) = request
         .rename_local(
             &binary,
@@ -90,6 +93,7 @@ fn argument_collisions_are_rejected_and_duplicate_arguments_can_be_repaired() {
             },
         )
         .unwrap();
+
     assert!(
         request
             .rename_local(
@@ -126,17 +130,20 @@ fn argument_collisions_are_rejected_and_duplicate_arguments_can_be_repaired() {
     let output = request
         .run_with_knowledge(&binary, &program, function.start, Some(&duplicate))
         .unwrap();
+
     assert!(
         output.display.code.contains("long a1,long a1"),
         "{}",
         output.display.code
     );
+
     let fields = fields::local_fields(&output.display).unwrap();
     assert_eq!(
         fields.len(),
         fields::local_fields(&output.baseline).unwrap().len(),
         "retained identities preserve uses even when saved labels have identical spelling"
     );
+
     let originals: Vec<_> = fields
         .iter()
         .map(|field| fields::original_local(&output.baseline, &output.display, field).unwrap())
@@ -156,6 +163,7 @@ fn argument_collisions_are_rejected_and_duplicate_arguments_can_be_repaired() {
             },
         )
         .unwrap();
+
     assert!(
         output.display.code.contains("long a1,long right"),
         "{}",
@@ -180,6 +188,7 @@ fn argument_collisions_are_rejected_and_duplicate_arguments_can_be_repaired() {
             },
         )
         .unwrap();
+
     assert!(output.display.code.contains("long left,long right"));
     let undone = repaired.undo(repaired.revision()).unwrap();
     let output = request

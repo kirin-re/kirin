@@ -35,6 +35,7 @@ pub(super) fn spans(result: &DecompilerOutput, program: Option<&Program>) -> Vec
         })
         .collect();
     let mut spans = Vec::new();
+
     if let Some(range) = &result.identifiers.declaration {
         spans.push(Span {
             range: range.clone(),
@@ -140,6 +141,7 @@ impl Cache {
                 )
             }),
         };
+
         if !self.replace(key) {
             return None;
         }

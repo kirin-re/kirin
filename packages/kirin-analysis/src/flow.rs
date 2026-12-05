@@ -1,6 +1,7 @@
 //! Basic-block construction from Kuna's decoded p-code flow.
 use kirin_model::program::{Block, Edge, Program};
 use std::collections::{BTreeMap, BTreeSet};
+
 #[derive(Clone, Debug)]
 pub enum Flow {
     Next,
@@ -38,6 +39,7 @@ pub fn blocks(program: &mut Program, flows: &BTreeMap<u64, Flow>, data: &BTreeMa
             .instructions
             .partition_point(|i| i.address < function.end);
         let instructions = &program.instructions[start..end];
+
         if instructions
             .first()
             .is_none_or(|i| i.address != function.start)
@@ -59,6 +61,7 @@ pub fn blocks(program: &mut Program, flows: &BTreeMap<u64, Flow>, data: &BTreeMa
                 .get(&instruction.address)
                 .cloned()
                 .unwrap_or(Flow::Next);
+
             // A call followed by bytes that are not code does not return.
             let falls_through = matches!(
                 flow,
@@ -68,17 +71,21 @@ pub fn blocks(program: &mut Program, flows: &BTreeMap<u64, Flow>, data: &BTreeMa
                 .range(..=next)
                 .next_back()
                 .is_some_and(|(_, end)| *end > next);
+
             if falls_through && inside(next) && !decoded(next) && !into_data {
                 complete = false;
             }
+
             if let Flow::Jump(target) | Flow::Conditional(target) = flow
                 && inside(target)
             {
                 leaders.insert(target);
             }
+
             if let Flow::Table(table) = &flow {
                 leaders.extend(table.targets.iter().copied().filter(|t| inside(*t)));
             }
+
             if matches!(
                 flow,
                 Flow::Jump(_) | Flow::Conditional(_) | Flow::Stop | Flow::Indirect | Flow::Table(_)

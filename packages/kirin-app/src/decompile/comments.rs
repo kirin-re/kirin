@@ -134,6 +134,7 @@ pub(super) fn prepend_function(result: &mut DecompilerOutput, text: &str) {
     if text.trim().is_empty() {
         return;
     }
+
     let body = text.replace("*/", "* /").replace("/*", "/ *");
     let header = format!("/* {body} */\n");
     let lines = header.bytes().filter(|byte| *byte == b'\n').count();
@@ -141,11 +142,13 @@ pub(super) fn prepend_function(result: &mut DecompilerOutput, text: &str) {
     for mapping in &mut result.mappings {
         mapping.line += lines;
     }
+
     for variable in &mut result.variables {
         for line in &mut variable.line_numbers {
             *line += lines;
         }
     }
+
     for comment in &mut result.comments {
         comment.range = comment.range.start + header.len()..comment.range.end + header.len();
     }
@@ -226,6 +229,7 @@ mod tests {
                 "count",
             )
             .unwrap();
+
         for storage in ["/* rax */", "// rax"] {
             let mut result = baseline.clone();
             result.code = result
@@ -263,6 +267,7 @@ mod tests {
             prepend_function(&mut result, "Header");
             assert_eq!(&result.code[result.comments[1].range.clone()], "Total\nλ");
         }
+
         let mut renumbered = baseline.clone();
         renumbered.code = renumbered.code.replace("v1", "v3");
         renumbered.variables[0].name = "v3".into();
@@ -271,6 +276,7 @@ mod tests {
             &renumbered.code[renumbered.comments[0].range.clone()],
             "Total\nλ"
         );
+
         let mut changed = baseline.clone();
         changed.variables[0].addresses = vec![0x1040];
         let mut result = changed.clone();
@@ -283,6 +289,7 @@ mod tests {
                 .unwrap()
                 .contains("could not be placed")
         );
+
         std::fs::remove_file(path).unwrap();
     }
 

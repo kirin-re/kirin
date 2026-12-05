@@ -74,6 +74,9 @@ impl DecompilerOutput {
     }
 }
 
+//
+// MARK: Tokens
+//
 /// Token of the engine output, where `range` of [`DecompilerOutput::code`] reads exactly its text.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Token {
@@ -151,6 +154,7 @@ impl Constant {
         let ascii = (0x20..0x7f).contains(&self.value) || matches!(self.value, 0 | 9 | 10 | 13);
         ascii && (language != OutputLanguage::Rust || self.size == 1)
     }
+
     /// Returns the engine `format` directive that prints this constant as `display`.
     pub fn directive(&self, display: &Display) -> String {
         format!(
@@ -289,6 +293,7 @@ impl UnionField {
     pub fn at(&self, edge: &UnionEdge) -> bool {
         self.address == edge.address && self.hash == edge.hash
     }
+
     /// Returns the text that names this field in a [`Rejection`] when the engine declines it.
     pub fn directive(&self) -> String {
         format!("union field of {} at 0x{:x}", self.union, self.address)
@@ -362,6 +367,9 @@ pub struct Variable {
     pub ty: Option<String>,
 }
 
+//
+// MARK: Annotations
+//
 /// User knowledge requested for a single decompiled function.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Annotation {
@@ -411,6 +419,7 @@ pub enum Annotation {
         declaration: String,
     },
 }
+
 impl Annotation {
     /// Returns `true` if the engine may decline this annotation without making the result wrong.
     ///
@@ -462,6 +471,7 @@ pub enum OutputLanguage {
     Rust,
     Go,
 }
+
 impl OutputLanguage {
     /// Every output language, in the order the language picker lists them.
     pub const ALL: [Self; 3] = [Self::C, Self::Rust, Self::Go];
@@ -473,6 +483,7 @@ impl OutputLanguage {
             Self::Go => "go",
         }
     }
+
     /// Returns the name shown to the user.
     pub fn label(self) -> &'static str {
         match self {
@@ -481,6 +492,7 @@ impl OutputLanguage {
             Self::Go => "Go",
         }
     }
+
     /// Returns the language whose `id` is `id`.
     pub fn parse(id: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|language| language.id() == id)
@@ -488,6 +500,9 @@ impl OutputLanguage {
 }
 
 impl DecompilerOutput {
+    //
+    // MARK: Output queries
+    //
     /// Returns `true` if `address` belongs to the decompiled function.
     ///
     /// Uses the body ranges reported by the engine, or the line mappings if there are none.
@@ -500,6 +515,7 @@ impl DecompilerOutput {
             self.body.iter().any(|range| range.contains(&address))
         }
     }
+
     /// Returns the byte range of one-based `line` in `code`, without its line ending.
     pub fn line_range(&self, line: usize) -> Option<Range<usize>> {
         let mut start = 0;
@@ -530,6 +546,7 @@ impl DecompilerOutput {
         );
         ranges.sort_by_key(|range| range.start);
         ranges.dedup();
+
         ranges
     }
 
@@ -539,6 +556,7 @@ impl DecompilerOutput {
     /// matches nothing.
     pub fn ranges_for_selection(&self, selection: &crate::Selection) -> Vec<Range<usize>> {
         let location = selection.location();
+
         if location.image != self.function.image
             || location.address_space != self.function.address_space
         {
@@ -563,6 +581,7 @@ impl DecompilerOutput {
         );
         ranges.sort_by_key(|range| range.start);
         ranges.dedup();
+
         ranges
     }
 
@@ -583,6 +602,7 @@ impl DecompilerOutput {
                 addresses.push(comment.address);
             }
         }
+
         for mapping in &self.mappings {
             let Some(line) = self.line_range(mapping.line) else {
                 continue;
@@ -598,6 +618,7 @@ impl DecompilerOutput {
         }
         addresses.sort_unstable();
         addresses.dedup();
+
         addresses
     }
 }

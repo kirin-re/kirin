@@ -50,6 +50,7 @@ fn main() {
         started.elapsed().as_secs_f64() * 1000.
     );
     let mut timings = Vec::new();
+
     for index in 0..2048u64 {
         let address = 0x1000 + (index * count / 2048) * 4 + 1;
         let started = Instant::now();
@@ -62,6 +63,7 @@ fn main() {
         timings[1024],
         timings[2048 * 95 / 100]
     );
+
     if let Ok(status) = std::fs::read_to_string("/proc/self/status") {
         for line in status
             .lines()

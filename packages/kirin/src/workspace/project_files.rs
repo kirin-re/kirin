@@ -322,6 +322,7 @@ impl Workspace {
             Load::Recovered(orphan) => Some(orphan.clone()),
             Load::File(_) => None,
         };
+
         if let Some(request) = self.pending.take() {
             request.cancel();
         }
@@ -423,6 +424,7 @@ impl Workspace {
                             // with the options the project recorded.
                             let target = super::import_target::imported(&prepared);
                             this.open_analyzed(prepared, file.clone(), window, cx);
+
                             if let Some(options) = pending {
                                 crate::project::analysis::start(
                                     vec![target],
@@ -475,6 +477,9 @@ impl Workspace {
         }
     }
 
+    //
+    // MARK: Saving
+    //
     /// Saves the project, asking for a file if it has none or if `choose` is set.
     ///
     /// `then` receives `true` if the project was saved.
@@ -508,6 +513,7 @@ impl Workspace {
             then(self, false, window, cx);
             return;
         };
+
         if let Some(file) = file.clone().filter(|_| !choose) {
             self.write_project(image, document, file, then, window, cx);
             return;
@@ -609,6 +615,9 @@ impl Workspace {
         });
     }
 
+    //
+    // MARK: Closing
+    //
     /// Closes every view of a project, asking about unsaved changes first.
     pub(super) fn close_project(
         &mut self,
@@ -624,6 +633,7 @@ impl Workspace {
         else {
             return;
         };
+
         if !modified {
             self.remove_project(&image, window, cx);
             return;
@@ -765,6 +775,7 @@ impl Workspace {
         else {
             return;
         };
+
         if !modified {
             knowledge::close(&event.image, cx);
             return;
@@ -824,6 +835,9 @@ impl Workspace {
         self.save(cx);
     }
 
+    //
+    // MARK: Quitting
+    //
     /// Quits once every modified project is saved or discarded.
     pub(super) fn quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if crate::project::cleanup::quitting(cx) {
@@ -975,6 +989,7 @@ impl Workspace {
         else {
             return;
         };
+
         if !modified {
             self.remove_project(&image, window, cx);
             self.remove_window(window, cx);

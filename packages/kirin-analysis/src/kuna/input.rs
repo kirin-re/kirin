@@ -107,6 +107,7 @@ impl Input {
                 })
             })
             .collect();
+
         if regions.is_empty() {
             return Ok(whole());
         }
@@ -114,6 +115,7 @@ impl Input {
         let path = self
             .path
             .with_file_name(format!("{}.{start:x}.slice.elf", slices.stem));
+
         if !plan.matches(&path) {
             let source = crate::source::verified(&slices.source, &slices.identity, cancel)?;
             let directory = directory();
@@ -124,6 +126,7 @@ impl Input {
                 plan.write(&source.bytes, &Default::default(), &mut out)?;
                 out.flush()?;
             }
+
             if cancel.is_cancelled() {
                 return Err(Error::Cancelled);
             }
@@ -139,6 +142,9 @@ impl Input {
     }
 }
 
+//
+// MARK: Entry points
+//
 /// Returns the engine input for `program`, loaded from `source`.
 ///
 /// Objects are read as they are. A raw image is read through its container.
@@ -181,6 +187,7 @@ pub(crate) fn raw_input(
         .ok_or_else(|| Error::Protocol("Invalid raw image identity".into()))?;
     let directory = directory();
     let path = directory.join(format!("{hash}.elf"));
+
     if !plan.matches(&path) {
         let source = crate::source::verified(source, &raw.source_identity, cancel)?;
         let others = crate::load::raw_image::other_files(raw)?;
@@ -191,6 +198,7 @@ pub(crate) fn raw_input(
             plan.write(&source.bytes, &others, &mut out)?;
             out.flush()?;
         }
+
         if cancel.is_cancelled() {
             return Err(Error::Cancelled);
         }
@@ -234,6 +242,7 @@ pub(crate) fn decode_input(
         return for_program(source, program, cancel);
     };
     let regions = executable_regions(program);
+
     if regions.is_empty() {
         return for_program(source, program, cancel);
     }
@@ -258,6 +267,7 @@ pub(crate) fn decode_input(
     let directory = directory();
     let stem = format!("{:x}", sha2::Digest::finalize(hash));
     let path = directory.join(format!("{stem}.decode.elf"));
+
     if !plan.matches(&path) {
         let source = crate::source::verified(source, program.source_identity(), cancel)?;
         std::fs::create_dir_all(&directory)?;
@@ -285,6 +295,9 @@ pub(crate) fn decode_input(
     })
 }
 
+//
+// MARK: Headers
+//
 // Returns the ELF header that the code of a PE file decodes under.
 //
 // The header carries the ELF machine matching the COFF machine, for which the engine picks
@@ -299,6 +312,7 @@ fn pe_header(path: &Path) -> Result<Option<Header>> {
         return Ok(None);
     }
     let pe = u32::from_le_bytes(head[0x3c..0x40].try_into().unwrap()) as usize;
+
     if head.get(pe..pe + 4) != Some(b"PE\0\0".as_slice()) || head.len() < pe + 6 {
         return Ok(None);
     }
@@ -338,6 +352,7 @@ fn elf_header(path: &Path) -> Result<Option<Header>> {
             u16::from_le_bytes(bytes)
         }
     };
+
     let flags_at = if wide { 48 } else { 36 };
     let bytes: [u8; 4] = ident[flags_at..flags_at + 4].try_into().unwrap();
     Ok(Some(Header {
@@ -379,6 +394,7 @@ fn executable_regions(program: &kirin_core::program::Program) -> Vec<RawRegion> 
             });
         }
     }
+
     regions
 }
 
@@ -424,6 +440,9 @@ struct Header {
     flags: u32,
 }
 
+//
+// MARK: Layout plan
+//
 /// Layout of a container, computed without reading the source.
 struct Plan {
     header: Header,
@@ -443,6 +462,7 @@ struct Reserved {
     sections: Vec<(Option<Section>, Option<Section>)>,
     mapping: Option<(StringId, SectionIndex, u64)>,
 }
+
 struct Section {
     name: StringId,
     index: SectionIndex,
@@ -478,6 +498,7 @@ impl Plan {
             machine,
             flags,
         };
+
         Self::layout(header, regions, mapping)
     }
 
@@ -508,6 +529,7 @@ impl Plan {
         let mut writer = elf::Writer::new(plan.endian(), header.wide, &mut sink);
         plan.reserve(&mut writer);
         plan.length = writer.reserved_len() as u64;
+
         Ok(plan)
     }
 
@@ -625,6 +647,7 @@ impl Plan {
                 p_align: SEGMENT_ALIGN,
             });
         }
+
         Ok(())
     }
 
@@ -656,6 +679,7 @@ impl Plan {
             w.write(bytes);
         }
         w.write_null_symbol();
+
         if let Some((name, section, value)) = reserved.mapping {
             w.write_symbol(&elf::Sym {
                 name: Some(name),
@@ -724,6 +748,7 @@ impl Plan {
         }
         drop(w);
         buffer.result()?;
+
         Ok(())
     }
 }
@@ -741,6 +766,7 @@ mod tests {
         }
         raw
     }
+
     fn region(name: &str, offset: u64, length: u64, executable: bool) -> RawRegion {
         RawRegion {
             name: name.into(),
@@ -754,6 +780,7 @@ mod tests {
             source: None,
         }
     }
+
     fn build(raw: &RawImage, source: &[u8]) -> Vec<u8> {
         let plan = Plan::new(raw).unwrap();
         let mut out = Vec::new();

@@ -257,6 +257,9 @@ pub fn drag_out(root: Div) -> Div {
     })
 }
 
+//
+// MARK: Dragging out
+//
 /// Handles a left release in a window, inside or `outside` its bounds, that may end a tab drag.
 fn released(event: &MouseUpEvent, outside: bool, window: &mut Window, cx: &mut App) {
     if event.button != MouseButton::Left {
@@ -295,6 +298,7 @@ fn released(event: &MouseUpEvent, outside: bool, window: &mut Window, cx: &mut A
                         .unwrap_or(false)
                 })
             });
+
             if settled {
                 break;
             }
@@ -323,6 +327,7 @@ fn dropped(
     let Some((holder, source_dock)) = workspace.read(cx).dock_holding(panel, cx) else {
         return;
     };
+
     if holder != source || !detachable(&source_dock, panel, cx) {
         return;
     }
@@ -471,6 +476,7 @@ pub fn title_area(bar: AnyElement) -> AnyElement {
                         let Some(start) = PRESS.get() else {
                             return;
                         };
+
                         if event.pressed_button != Some(MouseButton::Left) || cx.has_active_drag() {
                             PRESS.set(None);
                             return;
@@ -521,6 +527,9 @@ pub fn moving() -> bool {
     MOVING.get()
 }
 
+//
+// MARK: Hosts
+//
 /// Global list of open detached windows.
 #[derive(Default)]
 struct Hosts(Vec<(AnyWindowHandle, WeakEntity<Host>)>);
@@ -590,6 +599,7 @@ fn open_now(
                 cx.new(|cx| Host::new(owner_id, workspace.clone(), state, panels, window, cx))
             },
         );
+
         if let Err(error) = result {
             log::warn!(target: "kirin::ui", "Could not open a detached window: {error}");
 
@@ -799,6 +809,9 @@ pub fn gather(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
     }
 }
 
+//
+// MARK: Host window
+//
 impl Host {
     fn new(
         owner_id: u64,
@@ -824,6 +837,7 @@ impl Host {
                 .detach();
         }
         let (dock, skin) = super::dock_skin::dock_area(window, cx);
+
         if let Some(state) = state
             && let Err(error) = dock.update(cx, |dock, cx| dock.load(state.dock, window, cx))
         {
@@ -838,6 +852,7 @@ impl Host {
                 dock.select_panel(first, window, cx);
             }
         });
+
         if let Some(first) = first
             && let Some(panel) = dock.read(cx).panel(first).cloned()
         {
@@ -894,6 +909,7 @@ impl Host {
         });
         cx.on_release(move |this, cx| {
             workspaces::set_owner(this.handle.window_id().as_u64(), None);
+
             if cx.has_global::<Hosts>() {
                 cx.global_mut::<Hosts>()
                     .0
@@ -941,6 +957,7 @@ impl Host {
             .and_then(|context| {
                 let project = hub.knowledge.get(&context.program.image)?;
                 let mut title = project.title();
+
                 if project.images.len() > 1 {
                     title = format!("{title} › {}", context.program.name);
                 }
@@ -953,6 +970,7 @@ impl Host {
             Some(project) => format!("{project} — Kirin"),
             None => "Kirin".into(),
         };
+
         if title != self.title {
             window.set_window_title(&title);
             self.title = title;
@@ -964,6 +982,7 @@ impl Render for Host {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let bounds = window.bounds().size;
         let size = (f32::from(bounds.width), f32::from(bounds.height));
+
         if size != self.size {
             self.size = size;
             workspaces::save_session(cx);
@@ -996,6 +1015,7 @@ impl Render for Host {
             }
             None => (Box::new(|_| false), None),
         };
+
         if let Some(menus) = menus {
             let signature = super::menus::signature(&menus);
             super::menus::publish(&menus, &signature, window, cx);
@@ -1025,6 +1045,9 @@ impl Render for Host {
     }
 }
 
+//
+// MARK: Workspace integration
+//
 impl Workspace {
     /// Takes a panel back from a detached window into this main window.
     ///
@@ -1050,6 +1073,7 @@ impl Workspace {
         } else {
             DockPlacement::Right
         };
+
         if placement == DockPlacement::Center {
             let id = panel.panel_id(cx);
             self.dock.update(cx, |dock, cx| {

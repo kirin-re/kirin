@@ -75,12 +75,14 @@ pub fn thin_member(archive: &Path, selector: &str) -> Result<Option<std::path::P
         Some(directory) if name.is_relative() => directory.join(name),
         _ => name.to_path_buf(),
     };
+
     if !std::fs::metadata(&path).is_ok_and(|m| m.is_file()) {
         return Err(Error::Unsupported(format!(
             "The thin archive's member {} is missing",
             path.display()
         )));
     }
+
     Ok(Some(path))
 }
 
@@ -105,6 +107,7 @@ impl Kuna {
             ],
             cancel,
         )?;
+
         Ok(listing.members)
     }
 }
@@ -163,6 +166,7 @@ pub fn member_bytes(archive: &Bytes, selector: &str) -> Result<(Bytes, u64)> {
     let bytes = archive
         .slice(start..end)
         .ok_or_else(|| Error::Unsupported("Member lies outside the archive".into()))?;
+
     Ok((bytes, offset))
 }
 
@@ -221,9 +225,11 @@ mod tests {
             )
             .into_bytes();
             header.extend_from_slice(data);
+
             if data.len() % 2 == 1 {
                 header.push(b'\n');
             }
+
             header
         }
         let mut archive = b"!<arch>\n".to_vec();

@@ -64,6 +64,7 @@ pub enum Hit {
     /// An instruction row, or the label above it: an index into `lines`.
     Line(usize),
 }
+
 impl Node {
     /// Returns the rows intersecting a vertical viewport in block-local layout
     /// coordinates.
@@ -145,11 +146,16 @@ pub struct Graph {
     node_index: spatial::Index,
     edge_index: spatial::Index,
 }
+
+//
+// MARK: Layout
+//
 impl Graph {
     /// Lays out the graph of `function` in `program` without user knowledge.
     pub fn layout(program: &Program, function: &Function) -> Self {
         Self::layout_with_knowledge(program, function, None)
     }
+
     /// Lays out the graph of `function` in `program`, applying `knowledge` when given.
     pub fn layout_with_knowledge(
         program: &Program,
@@ -348,14 +354,17 @@ impl Graph {
             edge_index,
         }
     }
+
     /// Returns the indices of nodes intersecting the rectangle from `low` to `high`.
     pub fn visible_nodes(&self, low: [f32; 2], high: [f32; 2]) -> Vec<usize> {
         self.node_index.intersecting(spatial::Rect(low, high))
     }
+
     /// Returns the indices of edges intersecting the rectangle from `low` to `high`.
     pub fn visible_edges(&self, low: [f32; 2], high: [f32; 2]) -> Vec<usize> {
         self.edge_index.intersecting(spatial::Rect(low, high))
     }
+
     /// Returns the block under `point`, in layout coordinates, by index, and the part
     /// of the block there.
     pub fn hit(&self, point: [f32; 2]) -> Option<(usize, Hit)> {
@@ -371,10 +380,12 @@ impl Graph {
                     .map(|hit| (index, hit))
             })
     }
+
     /// Returns the block containing `address`.
     pub fn node_at(&self, address: u64) -> Option<&Node> {
         self.addresses.at(address).map(|index| &self.nodes[index])
     }
+
     /// Returns the centre and scale that fit the whole graph in `viewport`.
     pub fn fit(&self, viewport: [f32; 2]) -> ([f32; 2], f32) {
         self.fit_within(viewport, [0., 0., viewport[0], viewport[1]])
@@ -435,6 +446,9 @@ impl Graph {
     }
 }
 
+//
+// MARK: Placement
+//
 /// Places `nodes` (sized, at the origin) and routes the function's edges with triskel.
 ///
 /// Single-entry, single-exit regions, such as an `if` or a loop body, are laid out as
@@ -601,6 +615,7 @@ mod tests {
                 None,
             ]
         );
+
         node.function_comment = Some("; note".into());
         assert_eq!(node.hit(40.), Some(Hit::Comment));
         node.lines.clear();
@@ -675,6 +690,7 @@ mod tests {
         };
         let [left, top] = project([0., 0.]);
         let [right, bottom] = project(graph.size);
+
         assert!(left >= -0.01 && top >= -0.01 && right <= 600.01 && bottom <= 400.01);
         assert!(((left + right) / 2. - 300.).abs() < 0.01);
         assert!(((top + bottom) / 2. - 200.).abs() < 0.01);
@@ -683,6 +699,7 @@ mod tests {
             graph.fit_within(viewport, [0., 0., 800., 600.])
         );
     }
+
     #[test]
     fn annotations_expand_geometry_and_reveal_interior_instruction_bytes() {
         use crate::knowledge::{Knowledge, Property};
@@ -727,6 +744,7 @@ mod tests {
                 .iter()
                 .any(|(_, kind)| *kind == crate::program_view::assembly::Kind::Comment)
         );
+
         let center = graph.reveal_instruction(&program, 0x1002, [2000., 2000.], 1., [200., 100.]);
         let y = node.origin[1] + line.offset;
         assert!(y - center[1] + 50. >= 16.);
@@ -735,17 +753,21 @@ mod tests {
             center,
             graph.reveal_instruction(&program, 0x1001, [2000., 2000.], 1., [200., 100.])
         );
+
         std::fs::remove_file(path).unwrap();
     }
+
     #[test]
     fn keyboard_reveal_keeps_visible_rows_still_and_reveals_offscreen_rows() {
         let program = kirin_core::program::sample();
         let graph = Graph::layout(&program, &program.functions[0]);
         let (center, scale) = graph.fit([1000., 800.]);
+
         assert_eq!(
             graph.reveal_instruction(&program, 0x1001, center, scale, [1000., 800.]),
             center
         );
+
         let viewport = [200., 100.];
         let moved = graph.reveal_instruction(&program, 0x1001, [2000., 2000.], 2., viewport);
         let node = graph.node_at(0x1001).unwrap();
@@ -765,11 +787,13 @@ mod tests {
             center
         );
     }
+
     #[test]
     fn layout_preserves_every_block_and_routes_cycles_without_overlap() {
         let mut program = kirin_core::program::sample();
         let function = &mut program.functions[0];
         let start = function.blocks[0].start;
+
         function
             .blocks
             .last_mut()
@@ -779,6 +803,7 @@ mod tests {
                 destination: start,
                 label: "loop".into(),
             });
+
         let graph = Graph::layout(&program, &program.functions[0]);
         assert_eq!(graph.nodes.len(), program.functions[0].blocks.len());
         assert!(
@@ -800,6 +825,7 @@ mod tests {
                 );
             }
         }
+
         let (center, scale) = graph.fit([800., 600.]);
         assert!(center.iter().all(|v| v.is_finite()) && scale.is_finite());
     }

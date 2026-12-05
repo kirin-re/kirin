@@ -23,6 +23,7 @@ fn main() {
         executable: false,
         backing: Backing::Unavailable,
     });
+
     layout.blocks.push(Block {
         name: "Padding test".into(),
         space: program.address_space.clone(),
@@ -33,6 +34,7 @@ fn main() {
         executable: false,
         backing: Backing::Zero,
     });
+
     let knowledge = knowledge
         .edit_memory_layout(knowledge.revision(), program, Some(source), Some(layout))
         .unwrap();

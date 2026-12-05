@@ -91,6 +91,7 @@ impl Kuna {
                 Decoding::Functions,
             )?
             .notes;
+
         Ok((updated, notes))
     }
 
@@ -122,6 +123,7 @@ impl Kuna {
             .ok_or_else(|| Error::Protocol(format!("0x{start:x} is not mapped")))?
             .min(next_item)
             .min(start.saturating_add(16 * 1024));
+
         if program
             .analysis_exclusions
             .iter()
@@ -143,11 +145,13 @@ impl Kuna {
             &mut notes,
         )?;
         let ranges = reachable(&linear, start);
+
         if ranges.is_empty() {
             return Err(Error::Engine(format!(
                 "No instruction decodes at 0x{start:x}"
             )));
         }
+
         Ok(ranges)
     }
 
@@ -172,6 +176,7 @@ impl Kuna {
                 Decoding::Linear,
             )?
             .notes;
+
         Ok((updated, notes))
     }
 
@@ -204,6 +209,7 @@ impl Kuna {
         {
             return Err(Error::Unsupported("Disassembly of changed memory mappings is unavailable; restore the loader layout first".into()));
         }
+
         if !program.contains_range(&requested) {
             return Err(Error::Protocol(
                 "Disassembly range must be nonempty and contained in contiguous mapped memory"
@@ -237,6 +243,7 @@ impl Kuna {
                             .saturating_add(instruction.bytes.len() as u64)
                 })
         };
+
         if splits_instruction(program, requested.start)
             || splits_instruction(program, requested.end)
         {
@@ -250,6 +257,7 @@ impl Kuna {
             }
             crate::source::verify(input, program.source_identity(), cancel)
         };
+
         if !verified {
             self.version(cancel)?;
             verify()?;
@@ -352,15 +360,18 @@ impl Kuna {
                 BTreeMap::new(),
             )
         };
+
         if !verified {
             verify()?;
         }
+
         if decoded.is_empty() {
             return Err(Error::Engine(format!(
                 "No instructions decoded for 0x{:x}-0x{:x}",
                 requested.start, requested.end
             )));
         }
+
         if splits_instruction(program, replaced.end) {
             return Err(Error::Protocol(
                 "Partial decoding would split an existing instruction; original analysis was retained"
@@ -419,6 +430,7 @@ impl Kuna {
                 }
             }
         }
+
         for function in &mut functions {
             if noreturn.contains(&function.start) {
                 function.noreturn = true;
@@ -427,6 +439,7 @@ impl Kuna {
                 continue;
             }
             function.blocks.clear();
+
             if updated.instructions[updated
                 .instructions
                 .partition_point(|i| i.address < function.start)
@@ -446,14 +459,17 @@ impl Kuna {
             .revision
             .checked_add(1)
             .ok_or_else(|| Error::Protocol("Analysis revision overflow".into()))?;
+
         if !verified {
             updated
                 .listing()
                 .map_err(|error| Error::Protocol(error.into()))?;
         }
+
         if cancel.is_cancelled() {
             return Err(Error::Cancelled);
         }
+
         Ok(Decoded { notes, crawl_stop })
     }
 }

@@ -235,10 +235,12 @@ pub fn fill(id: TypeId, accesses: &[Access], table: &TypeTable, layout: DataLayo
         .map(|f| f.offset + table.size_of(&f.ty, layout).unwrap_or(1))
         .max()
         .unwrap_or(0);
+
     def.kind = TypeKind::Struct {
         size: (*size).max(end),
         fields: merged,
     };
+
     Fill {
         def: (added > 0 || end > *size).then_some(def),
         added,
@@ -522,6 +524,7 @@ mod tests {
         );
         let table = TypeTable::default();
         let found = accesses(&result, "a0", &table, LP64);
+
         assert_eq!(
             shape(&found),
             [
@@ -531,11 +534,13 @@ mod tests {
                 (0x14, 2, false)
             ]
         );
+
         let id = TypeId(1);
         let def = structure("walk_a0", id, &found, &table, LP64).unwrap();
         let TypeKind::Struct { size, fields } = &def.kind else {
             panic!()
         };
+
         assert_eq!(*size, 0x18);
         assert_eq!(
             fields[0].ty,
@@ -559,6 +564,7 @@ mod tests {
         );
         let table = TypeTable::default();
         let found = accesses(&result, "a0", &table, LP64);
+
         assert_eq!(
             shape(&found),
             [(0, 1, false), (1, 4, false), (5, 2, false), (7, 8, true)]
@@ -568,6 +574,7 @@ mod tests {
         // access disagreeing with a field is listed.
         let mut table = TypeTable::default();
         let id = TypeId(1);
+
         table.insert(
             id,
             TypeDef {
@@ -586,6 +593,7 @@ mod tests {
                 provenance: Provenance::User,
             },
         );
+
         let filled = fill(id, &found, &table, LP64);
 
         // 0x0 (u8) and 0x1 (u32) both overlap the u16 `flag`.

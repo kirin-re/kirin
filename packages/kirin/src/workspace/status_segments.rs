@@ -215,6 +215,7 @@ impl Workspace {
                 Ok((prepared, pending)) => {
                     let target = super::import_target::imported(&prepared);
                     this.open_analyzed(prepared, file, window, cx);
+
                     if let Some(options) = pending {
                         crate::project::analysis::start(
                             vec![target],

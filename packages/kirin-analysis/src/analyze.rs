@@ -29,6 +29,7 @@ pub struct Analysis {
     /// Messages for the user about parts of the analysis that were limited or unavailable.
     pub notes: Vec<String>,
 }
+
 impl Kuna {
     /// Analyzes the program at `input` with default options and a full startup listing.
     ///
@@ -37,6 +38,7 @@ impl Kuna {
     pub fn analyze(&self, input: &Path, cancel: &Cancellation) -> Result<Analysis> {
         self.analyze_impl(input, cancel, false, None, None, Some(&Default::default()))
     }
+
     /// Loads the program at `input` as its loader reads it, without function discovery.
     ///
     /// `member` selects a member when `input` is an archive. The result holds the bytes,
@@ -50,6 +52,7 @@ impl Kuna {
     ) -> Result<Analysis> {
         self.analyze_impl(input, cancel, true, None, member, None)
     }
+
     /// Analyzes the program at `input` with `options` and returns its first useful listing.
     ///
     /// `member` selects a member when `input` is an archive.
@@ -62,6 +65,7 @@ impl Kuna {
     ) -> Result<Analysis> {
         self.analyze_impl(input, cancel, true, None, member, Some(options))
     }
+
     /// Analyzes one member of the static library `archive` and returns its first listing.
     ///
     /// `selector` names the member as `name` or `name#K`.
@@ -80,12 +84,14 @@ impl Kuna {
             Some(&Default::default()),
         )
     }
+
     /// Analyzes the program at `input` and decodes only the flow of its entry function.
     ///
     /// The application schedules the remaining known functions in the background.
     pub fn analyze_initial(&self, input: &Path, cancel: &Cancellation) -> Result<Analysis> {
         self.analyze_impl(input, cancel, true, None, None, Some(&Default::default()))
     }
+
     /// Loads a raw image and prepares it for analysis.
     ///
     /// The entry, if any, becomes a function that background decoding grows from. Kirin's
@@ -103,8 +109,10 @@ impl Kuna {
             analysis.entry = entry;
         }
         analysis.program.analysis = Some(options.clone());
+
         Ok(analysis)
     }
+
     /// Loads a raw image with its regions and bytes, without classifying anything.
     pub fn load_raw(
         &self,
@@ -114,6 +122,7 @@ impl Kuna {
     ) -> Result<Analysis> {
         self.analyze_impl(input, cancel, true, Some(raw), None, None)
     }
+
     fn analyze_impl(
         &self,
         input: &Path,
@@ -160,9 +169,11 @@ impl Kuna {
                         .push(format!("Names could not be demangled: {error}")),
                     Ok(()) => {}
                 }
+
                 loaded
             }
         };
+
         let Some(options) = options else {
             return self.loaded(
                 input,
@@ -277,6 +288,7 @@ impl Kuna {
                             .mapped_end(function.address, true)
                             .expect("validated region"),
                     );
+
                 if end > function.address {
                     let name_source = crate::signatures::engine_name_source(
                         &program.labels,
@@ -324,6 +336,7 @@ impl Kuna {
                     Err(Error::Cancelled) => return Err(Error::Cancelled),
                     Err(error) => notes.push(format!("Entry decoding unavailable: {error}")),
                 }
+
                 true
             }
             None => false,
@@ -343,6 +356,7 @@ impl Kuna {
                     Some(*start..end.min(start.saturating_add(64 * 1024)))
                 })
                 .collect();
+
             for range in starts {
                 match self.decode_range_mut(
                     &input,
@@ -358,6 +372,7 @@ impl Kuna {
                 }
             }
         }
+
         for region in program
             .regions
             .iter()
@@ -384,6 +399,7 @@ impl Kuna {
             } else {
                 region.length.min(64 * 1024)
             };
+
             if !initial && count < region.length {
                 notes.push(format!(
                     "Startup decoding is limited to the first 64 KiB of {}; additional known functions decode in the background",
@@ -416,12 +432,14 @@ impl Kuna {
                 Duration::from_secs(120),
             )?;
             let listing = decode_listing(output)?;
+
             if let Some(error) = &listing.error {
                 notes.push(format!(
                     "Decoding stopped at 0x{:x}: {}; remaining bytes are undecoded",
                     error.address, error.message
                 ));
             }
+
             if listing.truncated {
                 notes.push(format!(
                     "Kuna returned a partial listing for {}",
@@ -472,6 +490,7 @@ impl Kuna {
                 Err(error) => notes.push(format!("Strings unavailable: {error}")),
             }
         }
+
         if !followed {
             flow::blocks(&mut program, &flows, &Default::default());
         }
@@ -490,6 +509,7 @@ impl Kuna {
         program
             .listing()
             .map_err(|error| Error::Protocol(error.into()))?;
+
         if source::Stamp::read(&input)? != source.stamp {
             return Err(Error::Engine(
                 "Input changed during analysis; reopen it to analyze a consistent image".into(),
@@ -532,6 +552,7 @@ impl Kuna {
         program
             .listing()
             .map_err(|error| Error::Protocol(error.into()))?;
+
         if source::Stamp::read(&input)? != source.stamp {
             return Err(Error::Engine(
                 "Input changed while it was loaded; import it again".into(),

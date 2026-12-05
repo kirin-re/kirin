@@ -47,6 +47,7 @@ pub fn row(program: &Program, address: u64, length: u64) -> ByteRow {
             }
         }
     }
+
     result
 }
 

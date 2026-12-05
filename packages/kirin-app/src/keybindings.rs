@@ -311,6 +311,7 @@ fn parse(key: &str) -> Option<(Vec<&'static str>, String)> {
     if key.is_empty() || key.contains(char::is_whitespace) {
         return None;
     }
+
     let mut modifiers = Vec::new();
     let mut rest = key;
 
@@ -333,11 +334,14 @@ fn parse(key: &str) -> Option<(Vec<&'static str>, String)> {
         }
         rest = tail;
     }
+
     let key = rest.to_ascii_lowercase();
     if key.is_empty() {
         return None;
     }
+
     modifiers.sort_by_key(|m| MODIFIERS.iter().position(|n| n == m));
+
     Some((modifiers, key))
 }
 
@@ -365,6 +369,7 @@ fn display_for(key: &str, mac: bool) -> String {
     let Some((modifiers, key)) = parse(key) else {
         return key.to_owned();
     };
+
     if mac {
         // Apple orders modifiers as Control, Option, Shift, Command.
         let mut out = String::new();
@@ -396,6 +401,7 @@ fn display_for(key: &str, mac: bool) -> String {
         });
         return out;
     }
+
     let mut parts: Vec<String> = modifiers
         .iter()
         .map(|m| {
@@ -410,6 +416,7 @@ fn display_for(key: &str, mac: bool) -> String {
         })
         .collect();
     parts.push(named(&key));
+
     parts.join("+")
 }
 

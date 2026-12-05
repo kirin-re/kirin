@@ -34,10 +34,12 @@ pub(crate) struct Stamp {
     #[cfg(unix)]
     changed: (i64, i64, u64, u64),
 }
+
 impl Stamp {
     pub(crate) fn read(path: &Path) -> Result<Self> {
         Ok(Self::of(&std::fs::metadata(path)?))
     }
+
     fn of(metadata: &std::fs::Metadata) -> Self {
         Self {
             length: metadata.len(),
@@ -66,6 +68,7 @@ pub struct Source {
 
 /// Identities already computed, keyed by path and valid while the stamp matches.
 static VERIFIED: Mutex<Option<HashMap<PathBuf, (Stamp, String)>>> = Mutex::new(None);
+
 fn remember(path: &Path, stamp: Stamp, identity: &str) {
     VERIFIED
         .lock()
@@ -73,6 +76,7 @@ fn remember(path: &Path, stamp: Stamp, identity: &str) {
         .get_or_insert_with(HashMap::new)
         .insert(path.to_path_buf(), (stamp, identity.to_owned()));
 }
+
 fn recall(path: &Path, stamp: Stamp) -> Option<String> {
     VERIFIED
         .lock()
@@ -118,6 +122,7 @@ pub fn by_identity(identity: &str, cancel: &Cancellation) -> Result<Source> {
             short(identity)
         ))
     })?;
+
     verified(&path, identity, cancel)
 }
 
@@ -125,6 +130,7 @@ pub fn by_identity(identity: &str, cancel: &Cancellation) -> Result<Source> {
 pub fn registered_length(identity: &str) -> Option<u64> {
     std::fs::metadata(location(identity)?).ok().map(|m| m.len())
 }
+
 fn short(identity: &str) -> &str {
     let hash = identity.strip_prefix("sha256:").unwrap_or(identity);
     &hash[..hash.len().min(12)]
@@ -137,6 +143,7 @@ fn short(identity: &str) -> &str {
 pub fn read(path: &Path) -> Result<Bytes> {
     load(path).map(|(bytes, _)| bytes)
 }
+
 pub(crate) fn load(path: &Path) -> Result<(Bytes, Stamp)> {
     let mut file = std::fs::File::open(path)?;
     let stamp = Stamp::of(&file.metadata()?);
@@ -152,6 +159,7 @@ pub(crate) fn load(path: &Path) -> Result<(Bytes, Stamp)> {
         file.read_to_end(&mut bytes)?;
         bytes.into()
     };
+
     Ok((bytes, stamp))
 }
 
@@ -241,6 +249,7 @@ pub(crate) fn verified_stamp(path: &Path, expected: &str, cancel: &Cancellation)
         None => Ok(verified(path, expected, cancel)?.stamp),
     }
 }
+
 pub(crate) fn changed() -> Error {
     Error::Engine("Input changed since it was imported; import it again".into())
 }
@@ -268,6 +277,7 @@ mod tests {
             Err(Error::Cancelled)
         ));
     }
+
     #[test]
     fn large_files_are_mapped_and_shared_without_copies() {
         let file = tempfile::NamedTempFile::new().unwrap();

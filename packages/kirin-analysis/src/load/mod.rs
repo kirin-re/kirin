@@ -34,10 +34,12 @@ impl Kuna {
             selector: selector.into(),
         }))
     }
+
     /// Returns the identity of the raw image `raw`, which covers its source and settings.
     pub fn raw_image_identity(raw: &kirin_core::raw_image::RawImage) -> Result<String> {
         raw_image::identity(raw)
     }
+
     /// Returns the memory blocks of the raw image `raw`, read from `input`.
     ///
     /// # Errors
@@ -54,6 +56,7 @@ impl Kuna {
                 .memory,
         )
     }
+
     /// Returns the bytes of the whole source file after checking its hash.
     ///
     /// Large files are memory-mapped and the bytes are shared without copies.
@@ -63,6 +66,7 @@ impl Kuna {
     ) -> Result<kirin_core::bytes::Bytes> {
         Ok(source::verified(input, expected_image, &Cancellation::default())?.bytes)
     }
+
     /// Loads the mapped bytes of `program` again from `input`.
     ///
     /// `program` is an object or an archive member. The engine relocates relocatable
@@ -82,14 +86,18 @@ impl Kuna {
             &source,
             program.member.as_ref().map(|m| m.selector.as_str()),
         )?;
+
         if loaded.image != program.image {
             return Err(Error::Engine("Source image changed".into()));
         }
+
         if let Some(layout) = layout {
             Kuna::discover().relocate(input, &mut loaded, &layout, &cancel)?;
         }
+
         Ok(loaded.memory)
     }
+
     /// Replaces the file bytes of a relocatable object or member with the engine-relocated bytes.
     pub(crate) fn relocate(
         &self,
@@ -113,13 +121,16 @@ impl Kuna {
             .collect::<Vec<_>>(),
             cancel,
         )?;
+
         if read.truncated {
             return Err(Error::Protocol(
                 "The engine returned only part of the object's bytes".into(),
             ));
         }
+
         relocatable::relocated(&mut program.memory, layout, read.start, &read.hex)
     }
+
     /// Returns `true` if `input` starts with the header of a known container format.
     ///
     /// Formats include ELF, PE, Mach-O, COFF, archives and others that the object reader
@@ -128,6 +139,7 @@ impl Kuna {
     pub fn has_container_header(input: &Path) -> Result<bool> {
         container::has_header(input)
     }
+
     /// Returns the content hash that identifies the file at `input`.
     pub fn image_identity(input: &Path) -> Result<String> {
         source::identity(input, &Cancellation::default())
@@ -161,6 +173,7 @@ pub(crate) fn load_object(
     let layout = relocatable::is_relocatable(&object)
         .then(|| relocatable::layout(&object))
         .transpose()?;
+
     if let Some(selector) = member {
         let member = kirin_core::program::ArchiveMember {
             archive: source.identity.clone(),
@@ -171,6 +184,7 @@ pub(crate) fn load_object(
         program.member = Some(member);
     }
     program.labels = labels(&object, layout.as_ref());
+
     Ok((program, entry, layout))
 }
 
@@ -209,6 +223,7 @@ fn labels(
         } else {
             address
         };
+
         if symbol.is_global() {
             if global.insert(address) {
                 labels.insert(address, name.to_owned());
@@ -217,5 +232,6 @@ fn labels(
             labels.entry(address).or_insert_with(|| name.to_owned());
         }
     }
+
     labels
 }

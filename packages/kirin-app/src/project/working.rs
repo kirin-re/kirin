@@ -179,7 +179,9 @@ pub fn orphans_in(directory: &Path) -> Vec<Orphan> {
             changed,
         });
     }
+
     found.sort_by_key(|orphan| std::cmp::Reverse(orphan.changed));
+
     found
 }
 
@@ -270,6 +272,7 @@ mod tests {
                 "start".into(),
             )
             .unwrap();
+
         // Another copy, saved and unchanged since.
         let clean = open_in(&dirs, &file).unwrap();
         let clean_path = clean.knowledge.project_path().to_owned();

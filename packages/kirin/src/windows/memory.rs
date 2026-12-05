@@ -34,6 +34,7 @@ pub fn open(context: ProgramContext, source: Option<PathBuf>, edit: bool, cx: &m
     let image = context.program.image.clone();
     let space = context.program.address_space.clone();
     let address = context.address();
+
     if let Some((handle, manager)) = cx.global::<Windows>().0.get(&image).cloned()
         && handle
             .update(cx, |_, window, cx| {
@@ -107,6 +108,7 @@ pub fn open(context: ProgramContext, source: Option<PathBuf>, edit: bool, cx: &m
                         RegionEvent::AddFile => this.add_file(window, cx),
                     },
                 );
+
                 if let Some(document) = knowledge::snapshot(&image, cx) {
                     let files = files(&document, &context.program);
                     editor.update(cx, |editor, cx| editor.set_files(files, None, window, cx));
@@ -211,6 +213,7 @@ impl Manager {
         let Some(document) = knowledge::snapshot(&self.image, cx) else {
             return;
         };
+
         if self.busy || !knowledge::ready(&self.image, cx) {
             return;
         }
@@ -315,6 +318,7 @@ impl Manager {
         let Some(document) = knowledge::snapshot(&self.image, cx) else {
             return;
         };
+
         if !knowledge::ready(&self.image, cx) || document.revision() != self.revision {
             return fail(
                 self,

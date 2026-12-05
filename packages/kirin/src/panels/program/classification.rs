@@ -63,6 +63,7 @@ impl ProgramPanel {
         let baseline = hub.read(cx).expanded[&image].0.program.clone();
         let key = (baseline.revision, document.revision());
         let state = hub.read(cx).classifications.get(&image);
+
         if let Some(state) = state {
             if state.running {
                 if let Some((_, pending_key, request)) = &state.pending
@@ -79,6 +80,7 @@ impl ProgramPanel {
                             return false;
                         }
                         let mut view = prepared.view.clone();
+
                         if self.view.expanded_padding.is_empty()
                             && self.view.collapsed_arrays.is_empty()
                         {
@@ -180,6 +182,7 @@ impl ProgramPanel {
                 let state = hub.classifications.get_mut(&image).unwrap();
                 state.running = false;
                 state.pending = None;
+
                 if baseline_revision != Some(key.0) || knowledge_revision != Some(key.1) {
                     // Rejected results can be as large as published ones, so they are
                     // dropped off the GUI thread.
