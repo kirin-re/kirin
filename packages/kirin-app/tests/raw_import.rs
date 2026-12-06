@@ -385,11 +385,14 @@ fn mmio_regions_keep_every_register_read() {
     assert_eq!((plain, device), (1, 2));
 }
 
-/// An SVD file names peripheral registers in decompiled code, and the project embeds it,
-/// so a reopened project names them after the original file is gone.
+/// An SVD file names peripheral registers wherever code reaches them. A register in mapped
+/// memory becomes data, and every access is noted in the listing. The project embeds the
+/// file, so a reopened project names the registers after the original file is gone.
 #[test]
 #[ignore = "requires the pinned Kuna executable"]
 fn svd_files_name_registers_and_travel_with_the_project() {
+    use kirin_app::analysis::decode::background::BackgroundAnalysis;
+    use kirin_core::{program::Program, raw_image::RawRegion};
     const DEVICE: &str = r#"<device schemaVersion="1.3">
   <name>Fixture</name><addressUnitBits>8</addressUnitBits><width>32</width><size>32</size>
   <peripherals><peripheral><name>RCC</name><baseAddress>0x40021000</baseAddress><registers>
@@ -406,7 +409,7 @@ fn svd_files_name_registers_and_travel_with_the_project() {
     let input = root.join("firmware.bin");
     let svd = root.join("device.svd");
 
-    // Thumb code that reads RCC_CR into RCC_CFGR.
+    // Thumb code that reads RCC_CR into RCC_CFGR through a base register.
     std::fs::write(
         &input,
         [
@@ -419,6 +422,8 @@ fn svd_files_name_registers_and_travel_with_the_project() {
     )
     .unwrap();
     std::fs::write(&svd, DEVICE).unwrap();
+
+    // Only RCC_CFGR lies in mapped memory.
     let mut raw = RawImage::whole_file(
         "ARM:LE:32:v8:default",
         &open::source_identity(&input).unwrap(),
@@ -426,16 +431,49 @@ fn svd_files_name_registers_and_travel_with_the_project() {
         14,
     );
     raw.isa = Some("thumb".into());
+    raw.regions.push(RawRegion {
+        writable: true,
+        executable: false,
+        initialized: Some(0),
+        volatile: true,
+        ..RawRegion::file("rcc", 0, 4, 0x4002_1004)
+    });
     let options = kirin_core::analysis::AnalysisOptions {
         entry: Some(0x800_0000),
         svd: Some(project::identify(&svd).unwrap().id),
         ..Default::default()
     };
-    let decompiled = |program: &kirin_core::program::Program| {
+    let decompiled = |program: &Program| {
         kirin_app::decompile::DecompileRequest::default()
             .run(&input, program, 0x800_0000)
             .unwrap()
             .code
+    };
+    let decoded = |program: Program| {
+        let analysis = BackgroundAnalysis::default();
+        let mut program = std::sync::Arc::new(program);
+        while !analysis.idle() {
+            program = analysis
+                .run_batch(
+                    &input,
+                    &program,
+                    &[],
+                    &Default::default(),
+                    &Default::default(),
+                )
+                .unwrap()
+                .view
+                .program;
+        }
+        (*program).clone()
+    };
+    let listed = |program: &Program, address: u64| {
+        let instruction = program
+            .instructions
+            .iter()
+            .find(|instruction| instruction.address == address)
+            .unwrap();
+        kirin_app::symbols::operands(program, None, address, &instruction.operands, None)
     };
 
     let opened = OpenRequest::default()
@@ -443,6 +481,16 @@ fn svd_files_name_registers_and_travel_with_the_project() {
         .unwrap();
     let code = decompiled(&opened.program);
     assert!(code.contains("RCC_CFGR = (short)RCC_CR;"), "{code}");
+
+    let program = decoded(opened.program.clone());
+    assert!(listed(&program, 0x800_0008).ends_with("; RCC_CR"));
+    assert!(listed(&program, 0x800_000a).ends_with("; RCC_CFGR"));
+    let data: Vec<_> = kirin_app::inventory::rows(&program, "RCC")
+        .into_iter()
+        .filter(|row| row.category == kirin_app::inventory::Category::Data && row.address.is_some())
+        .map(|row| (row.label, row.address))
+        .collect();
+    assert_eq!(data, [("RCC_CFGR".to_owned(), Some(0x4002_1004))]);
 
     let saved = root.join("firmware.kirin");
     let knowledge = project::create_in(&dirs, &opened.program, Some(&input)).unwrap();
@@ -453,6 +501,8 @@ fn svd_files_name_registers_and_travel_with_the_project() {
         .load_program(&reopened.programs[0])
         .unwrap();
     let code = decompiled(&again.program);
+    let names = again.program.peripheral_registers.len();
     std::fs::remove_dir_all(root).unwrap();
     assert!(code.contains("RCC_CFGR = (short)RCC_CR;"), "{code}");
+    assert_eq!(names, 2);
 }

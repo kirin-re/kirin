@@ -85,6 +85,8 @@ The patches add these features, which Kirin depends on:
 - Requests to split a merged variable, force a union field, format a constant and override a call prototype.
 - A demangling command (`kuna demangle`).
 - Memory-map documents as program inputs, for every command Kirin runs.
+- The language a program loaded in, reported by `functions --json`.
+- A command that lists the registers of an SVD file (`kuna svd-registers`).
 
 `kirin/README.md` in the fork is the reference for all of this. It lists every patch, every hook into upstream code and the tests that cover each.
 

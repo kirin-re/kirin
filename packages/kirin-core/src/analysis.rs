@@ -37,8 +37,9 @@ pub struct AnalysisOptions {
 
     /// Content identity of a CMSIS-SVD file that names and types peripheral registers.
     ///
-    /// Only the decompiler reads the file, so changing it takes effect without analyzing
-    /// again. The project embeds the file.
+    /// The registers become `Program::peripheral_registers`, and the decompiler reads the
+    /// file itself. Neither needs discovery, so changing the file takes effect without
+    /// analyzing again. The project embeds the file.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub svd: Option<String>,
 }

@@ -276,7 +276,7 @@ pub fn apply(targets: Vec<Target>, choice: Choice, cx: &mut App) {
                 // names functions that are still unnamed.
                 program.identified.clear();
             }
-            program.analysis = Some(options);
+            kirin_app::analysis::peripherals::set_options(&mut program, &options)?;
             program.revision += 1;
 
             // Cache the baseline under the new options, which a reopened project looks up.
@@ -894,7 +894,11 @@ impl Form {
             };
             let result = cx
                 .background_executor()
-                .spawn(async move { kirin_app::project::identify(&path) })
+                .spawn(async move {
+                    let file = kirin_app::project::identify(&path)?;
+                    kirin_app::analysis::peripherals::check(&file.id)?;
+                    Ok::<_, String>(file)
+                })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 match result {
@@ -914,8 +918,8 @@ impl Form {
     fn svd_row(&self, cx: &mut Context<Self>) -> Div {
         let chosen = self.options.svd.as_deref();
         let description = match chosen.map(kirin_app::project::registered_name) {
-            None => "Name and type memory-mapped peripheral registers in decompiled code from the CMSIS-SVD file of the device.".to_owned(),
-            Some(Some(name)) => format!("Peripheral registers in decompiled code are named and typed from {name}."),
+            None => "Name and type memory-mapped peripheral registers from the CMSIS-SVD file of the device.".to_owned(),
+            Some(Some(name)) => format!("Peripheral registers are named and typed from {name}."),
             Some(None) => "The SVD file is unavailable. Choose it again.".to_owned(),
         };
         let controls = div()

@@ -1,6 +1,7 @@
 //! Immutable analysis snapshots (`Program`) built from loader metadata and Kuna output.
 
 mod instructions;
+mod peripherals;
 
 pub use instructions::Instructions;
 
@@ -339,6 +340,13 @@ pub struct Program {
     /// Background decoding matches again only once it finds other starts.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub identified: std::collections::BTreeSet<u64>,
+
+    /// Peripheral registers that the SVD file of the analysis options names, by address.
+    ///
+    /// Each one is a data symbol whose size is the register width. The decompiler reads the
+    /// same file and gives the registers the same names.
+    #[serde(default, skip_serializing_if = "<[crate::data::DataSymbol]>::is_empty")]
+    pub peripheral_registers: std::sync::Arc<Vec<crate::data::DataSymbol>>,
 }
 
 //
@@ -1494,6 +1502,7 @@ impl Program {
             analysis: None,
             library_functions: Default::default(),
             identified: Default::default(),
+            peripheral_registers: Default::default(),
         }
     }
 
@@ -1869,6 +1878,7 @@ pub fn sample() -> Program {
         analysis: None,
         library_functions: Default::default(),
         identified: Default::default(),
+        peripheral_registers: Default::default(),
         seeds: Default::default(),
         inner_entries: Default::default(),
         types: Default::default(),
