@@ -481,7 +481,7 @@ impl Workspace {
                     cx.open_with_system(&folder);
                 }
             }
-            "kirin.shortcuts" => crate::windows::shortcuts::open(window, cx),
+            "kirin.shortcuts" => crate::windows::shortcuts::open(cx),
             "kirin.preferences" => crate::windows::preferences::open(cx),
             "kirin.toggle-fullscreen" => window.toggle_fullscreen(),
             "kirin.toggle-graph" => {

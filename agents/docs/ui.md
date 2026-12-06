@@ -16,7 +16,6 @@ The interface is assembled from three layers. Each layer covers what the layer a
 | --- | --- | --- |
 | `alerts` | Banners (`strip`) and toasts (`toast`) in four tones. | Workspace banners, panel notices, action outcomes. |
 | `panel_state` | `loading`, `empty` and `notice` states for a panel. | Every panel that waits for content or has none. |
-| `dialog_window` | A small window with a title bar, a close button, Escape to close and an optional footer. | The Keyboard shortcuts window. |
 | `form_popover` | A popover that opens a form at the item it edits, with the `field` and `buttons` layouts for forms. | Every form in `forms/`, and the Rename and comment forms. |
 | `search_popover` | A search field over a list of rows in a popover. | The tab search and the status bar file picker. |
 | `location_menu` | The context menu for an address or symbol. | Inventory rows and Context entries. |
