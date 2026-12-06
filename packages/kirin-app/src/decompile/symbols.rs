@@ -195,25 +195,41 @@ pub(super) fn apply(
 //
 // Names follow the listing:
 //
-// - An import's slot reads as `__imp_write`.
+// - A call through an import's slot reads as a call to the import (`write()`).
+// - Any other use of a slot reads as the slot (`__imp_write`).
 // - An object's external, or a function named only by its symbol, reads as that name.
 // - Kirin's own placeholders (`sub_…`, `dat_…`, `str_…`) are not names.
 //
-// A slot is renamed whatever the engine printed, because the engine names a slot after
-// its import. Otherwise a Mach-O stub that jumps through its slot would read as calling
+// The engine names a slot after its import, so a call in a function with the import's
+// name, such as a Mach-O stub, reads as the slot. Otherwise the stub would read as calling
 // itself (`__cxa_throw` calling `__cxa_throw`).
 fn derived_label<'a>(
     result: &DecompilerOutput,
     program: &'a Program,
     field: &Field,
 ) -> Option<&'a str> {
-    let slot = program
+    let import = program
         .linkage
         .imports
         .iter()
-        .any(|import| import.slot == Some(field.address));
-    (slot || placeholder(&result.code[field.range.clone()])).then_some(())?;
-    analysis_name(program, field.address)
+        .find(|import| import.slot == Some(field.address));
+
+    let Some(import) = import else {
+        return placeholder(&result.code[field.range.clone()])
+            .then(|| analysis_name(program, field.address))
+            .flatten();
+    };
+    let call = result
+        .tokens
+        .iter()
+        .any(|token| token.range == field.range && token.callee == Some(field.address));
+    let stub = [import.name.as_str(), import.display()].contains(&result.name.as_str());
+
+    if call && !stub {
+        Some(import.display())
+    } else {
+        analysis_name(program, field.address)
+    }
 }
 
 /// Returns the name that analysis gave `address`, unless it is a placeholder.
@@ -241,9 +257,9 @@ mod tests {
     };
 
     #[test]
-    fn a_call_through_an_import_slot_reads_as_the_slot() {
-        // A Mach-O stub jumps through its slot, and the engine names the
-        // slot after the import: the stub read as calling itself.
+    fn calls_through_an_import_slot_read_as_the_import_except_in_its_stub() {
+        // A Mach-O stub jumps through its slot, and the engine names the slot after the
+        // import, so the stub would read as calling itself.
         use kirin_core::{
             decompiler::{Token, TokenKind},
             linkage::{Import, SymbolKind},
@@ -307,8 +323,23 @@ mod tests {
             warnings: vec![],
             comments: vec![],
         };
+        let mut caller = result.clone();
         apply(&mut result, &program, &knowledge, None);
         assert_eq!(result.code, "long write(void) {\nreturn __imp_write();\n}");
+
+        caller.name = "main".into();
+        caller.code = caller.code.replacen("long write", "long main", 1);
+        caller.function = program.location(0x1000);
+        let call = caller.code.rfind("write").unwrap();
+        caller.tokens[0].range = call..call + 5;
+        caller.tokens[0].callee = Some(0x2000);
+        let mut renamed = caller.clone();
+        renamed.code.replace_range(call..call + 5, "__imp_write");
+        renamed.tokens[0].range = call..call + "__imp_write".len();
+        for mut caller in [caller, renamed] {
+            apply(&mut caller, &program, &knowledge, None);
+            assert_eq!(caller.code, "long main(void) {\nreturn write();\n}");
+        }
         let _ = std::fs::remove_file(path);
     }
 

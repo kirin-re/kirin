@@ -109,10 +109,20 @@ pub struct Instruction {
     pub target: Option<u64>,
 
     /// Kind of reference `target` is.
+    ///
+    /// A `Call` without a `target` is a computed call, such as a call through a pointer in
+    /// memory or in a register.
     #[serde(default)]
     pub reference_kind: ReferenceKind,
     #[serde(default)]
     pub memory_references: crate::encoding::References,
+}
+
+impl Instruction {
+    /// Returns `true` if the instruction calls an address it computes, such as `call [slot]`.
+    pub fn computed_call(&self) -> bool {
+        self.reference_kind == ReferenceKind::Call && self.target.is_none()
+    }
 }
 
 /// Function found by analysis.

@@ -47,6 +47,7 @@ pub(crate) fn convert(
         flow::Flow::Call(target) => (Some(target), ReferenceKind::Call),
         flow::Flow::Jump(target) => (Some(target), ReferenceKind::Branch),
         flow::Flow::Conditional(target) => (Some(target), ReferenceKind::ConditionalBranch),
+        _ if instruction.ops.iter().any(|op| op.opcode == "CALLIND") => (None, ReferenceKind::Call),
         _ => (None, ReferenceKind::Unknown),
     };
     Ok((

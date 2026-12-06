@@ -940,7 +940,9 @@ fn object_without_function_symbols_decodes_its_first_label() {
     let call = program
         .instructions
         .iter()
-        .find(|i| i.reference_kind == kirin_core::program::ReferenceKind::Call)
+        .find(|i| {
+            i.reference_kind == kirin_core::program::ReferenceKind::Call && i.target.is_some()
+        })
         .unwrap();
     assert_eq!(call.target, Some(printf));
 }

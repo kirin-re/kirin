@@ -126,6 +126,9 @@ pub fn place(program: &Program, knowledge: Option<&Knowledge>, address: u64) -> 
 /// - A hexadecimal literal that the instruction references is replaced by the name of
 ///   that address, so `push 0x4012` reads `push message`.
 ///
+/// A computed call through an import slot names the import instead of the slot, so
+/// `call [__imp_getenv]` reads `call [getenv]`. A name the user gave the slot is kept.
+///
 /// A peripheral register that the instruction reads or writes without naming it in a
 /// literal, as `ldr r0, [r1]` does, is noted after the operands: `[r1]  ; RCC_CR`, or
 /// `; RCC_CR+0x2` for an access inside the register.
@@ -138,13 +141,37 @@ pub fn operands(
     original: &str,
     target: Option<u64>,
 ) -> String {
-    let references = program
+    let instruction = program
         .instructions
         .binary_search_by_key(&address, |i| i.address)
-        .map_or(&[][..], |index| {
-            &program.instructions[index].memory_references[..]
-        });
-    named_operands(program, knowledge, original, target, references).0
+        .ok()
+        .map(|index| &program.instructions[index]);
+    let references = instruction.map_or(&[][..], |i| &i.memory_references[..]);
+    let call = instruction.is_some_and(|i| i.computed_call());
+    named_operands(program, knowledge, original, target, references, call).0
+}
+
+// Returns the name of `address` in the operands of an instruction.
+//
+// The pointer that a computed call goes through is named for the import it holds.
+fn operand_name<'a>(
+    program: &'a Program,
+    knowledge: Option<&'a Knowledge>,
+    address: u64,
+    call: bool,
+) -> Option<&'a str> {
+    let import = program
+        .linkage
+        .imports
+        .iter()
+        .find(|import| import.slot == Some(address));
+
+    match import {
+        Some(import) if call && user_name(program, knowledge, address).is_none() => {
+            Some(import.display())
+        }
+        _ => name(program, knowledge, address),
+    }
 }
 
 // Returns the displayed operand text along with the ranges in it where a name replaced
@@ -155,6 +182,7 @@ fn named_operands(
     original: &str,
     target: Option<u64>,
     references: &[kirin_core::program::MemoryReference],
+    call: bool,
 ) -> (String, Vec<(std::ops::Range<usize>, u64)>) {
     if let Some(target) = target {
         let trimmed = original.trim();
@@ -180,7 +208,7 @@ fn named_operands(
         let named_as = references
             .iter()
             .any(|reference| reference.address == value)
-            .then(|| name(program, knowledge, value))
+            .then(|| operand_name(program, knowledge, value, call))
             .flatten();
         shown.push_str(&rest[..number.end]);
         if let Some(label) = named_as {
@@ -309,6 +337,7 @@ pub fn reference_ranges(
         &instruction.operands,
         instruction.target,
         &instruction.memory_references,
+        instruction.computed_call(),
     );
     let start = line.tokens.first().map_or(0, |(range, _)| range.end);
     let start = start + line.text[start..].len() - line.text[start..].trim_start().len();
@@ -378,7 +407,7 @@ mod tests {
             size: 2,
         };
         let shown = |operands: &str, references: &[MemoryReference]| {
-            named_operands(&program, None, operands, None, references)
+            named_operands(&program, None, operands, None, references, false)
         };
 
         // Unmapped registers have no place in the listing, so their notes are not links.
@@ -413,6 +442,68 @@ mod tests {
     }
 
     #[test]
+    fn calls_through_an_import_slot_name_the_import() {
+        use kirin_core::{
+            linkage::{Import, SymbolKind},
+            program::{MemoryReference, ReferenceKind},
+        };
+        let mut program = kirin_core::program::sample();
+        program.linkage.imports.push(Import {
+            name: "_write".into(),
+            library: None,
+            kind: SymbolKind::Function,
+            slot: Some(0x2000),
+            stub: None,
+            demangled: Some("write".into()),
+            address: None,
+        });
+        program.data.retain(|data| data.address != 0x2000);
+        program.data.push(kirin_core::program::DefinedData {
+            address: 0x2000,
+            bytes: vec![0; 8],
+            label: "__imp_write".into(),
+            display: String::new(),
+            kind: Default::default(),
+        });
+        program.data.sort_by_key(|data| data.address);
+        let index = program
+            .instructions
+            .iter()
+            .position(|instruction| instruction.target == Some(0x1040))
+            .unwrap();
+        let instruction = &mut program.instructions[index];
+        instruction.operands = "qword ptr [0x2000]".into();
+        instruction.target = None;
+        instruction.reference_kind = ReferenceKind::Unknown;
+        instruction.memory_references = vec![MemoryReference {
+            address: 0x2000,
+            kind: ReferenceKind::Read,
+            size: 8,
+        }]
+        .into();
+        let address = instruction.address;
+        let shown = |program: &Program| {
+            let instruction = &program.instructions[index];
+            operands(program, None, address, &instruction.operands, None)
+        };
+        assert_eq!(shown(&program), "qword ptr [__imp_write]");
+
+        program.instructions[index].reference_kind = ReferenceKind::Call;
+        assert_eq!(shown(&program), "qword ptr [write]");
+        let instruction = &program.instructions[index];
+        let line = crate::program_view::assembly::instruction(
+            &program.architecture,
+            &instruction.mnemonic,
+            &shown(&program),
+            true,
+        );
+        let ranges = reference_ranges(&program, None, instruction, &line);
+        assert_eq!(ranges.len(), 1);
+        assert_eq!(&line.text[ranges[0].0.clone()], "write");
+        assert_eq!(ranges[0].1, 0x2000);
+    }
+
+    #[test]
     fn clickable_ranges_follow_evidence_and_exclude_registers_comments_and_displacements() {
         use kirin_core::program::{MemoryReference, ReferenceKind};
         let program = kirin_core::program::sample();
@@ -432,6 +523,7 @@ mod tests {
                     &instruction.operands,
                     instruction.target,
                     &instruction.memory_references,
+                    instruction.computed_call(),
                 )
                 .0,
                 true,
@@ -475,7 +567,7 @@ mod tests {
             size: 0,
         };
         let references = [reference(0x2000)];
-        let named = |text| named_operands(&program, None, text, None, &references);
+        let named = |text| named_operands(&program, None, text, None, &references, false);
         let (shown, ranges) = named("rdi, 0x2000");
 
         assert_eq!(shown, "rdi, greeting");
@@ -491,7 +583,7 @@ mod tests {
         // Without a name, the number stays.
         let unnamed = [reference(0x2001)];
         assert_eq!(
-            named_operands(&program, None, "0x2001", None, &unnamed).0,
+            named_operands(&program, None, "0x2001", None, &unnamed, false).0,
             "0x2001"
         );
     }
