@@ -20,7 +20,7 @@ pub(super) struct RetypeIdentifier {
 
 #[derive(Action, Clone, PartialEq, serde::Deserialize)]
 #[action(namespace = decompiler, no_json)]
-pub(super) struct EditSignature {
+pub(super) struct EditFunction {
     generation: u64,
 
     /// Start address of a callee, or `None` for the decompiled function.
@@ -479,37 +479,30 @@ impl DecompilerPanel {
         };
         crate::forms::signature::retype(context, baseline, variable, selector, window, cx);
     }
-    pub(super) fn edit_signature(
+    pub(super) fn edit_function(
         &mut self,
-        action: &EditSignature,
+        action: &EditFunction,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if action.generation != self.generation || !self.can_edit_signature() {
             return;
         }
-        let (Some(context), Some(result)) = (self.state.retained.clone(), self.result.as_ref())
+        let (Some(mut context), Some(result)) = (self.state.retained.clone(), self.result.as_ref())
         else {
             return;
         };
         let function = result.function.virtual_address;
+        let callee = action.function.filter(|callee| *callee != function);
 
-        match action.function.filter(|callee| *callee != function) {
-            Some(callee) => {
-                let fallback = action
-                    .offset
-                    .and_then(|offset| self.call_at(offset))
-                    .map(|call| call.prototype);
-                crate::forms::signature::edit_function(context, callee, fallback, window, cx);
-            }
-            None => {
-                let name = result.name.clone();
-                let current = kirin_app::decompile::signature(&result.code);
-                crate::forms::signature::edit_signature(
-                    context, function, name, current, window, cx,
-                );
-            }
-        }
+        // A callee that was not decompiled this session starts from the prototype of the call.
+        let fallback = callee
+            .and(action.offset)
+            .and_then(|offset| self.call_at(offset))
+            .map(|call| call.prototype);
+        let start = callee.unwrap_or(function);
+        context.selection = kirin_core::Selection::Object(context.program.location(start));
+        crate::forms::function::open_edit(context, self.source(cx), fallback, window, cx);
     }
 
     /// Returns the link at `offset` that a Ctrl+click there would follow.
@@ -815,7 +808,7 @@ impl DecompilerPanel {
             _ => menu,
         };
 
-        // On a call, the signature item edits the callee. Otherwise it edits the
+        // On a call, the function item edits the callee. Otherwise it edits the
         // decompiled function.
         let function = self.result.as_ref().map(|r| r.function.virtual_address);
         let callee = self.result.as_ref().and_then(|result| {
@@ -833,10 +826,10 @@ impl DecompilerPanel {
             });
             menu = menu.menu(
                 match &callee_name {
-                    Some(name) => format!("Edit {name} signature…"),
-                    None => "Edit signature…".to_owned(),
+                    Some(name) => format!("Edit function {name}…"),
+                    None => "Edit function…".to_owned(),
                 },
-                Box::new(EditSignature {
+                Box::new(EditFunction {
                     generation: self.generation,
                     function: callee,
                     offset: Some(offset),

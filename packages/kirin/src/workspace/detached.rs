@@ -1050,6 +1050,7 @@ impl Render for Host {
             // There is no title bar. The tab bars move the window, see `title_area`.
             .child(div().flex_1().min_h_0().child(self.dock.clone()))
             .children(palette)
+            .children(crate::widgets::form_popover::layer(window, cx))
     }
 }
 

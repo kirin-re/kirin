@@ -250,17 +250,15 @@ impl TableDelegate for Rows {
         &mut self,
         row: usize,
         menu: PopupMenu,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<TableState<Self>>,
     ) -> PopupMenu {
         match (&self.context, self.visible.get(row)) {
             (Some(context), Some(&index)) => crate::widgets::location_menu::build(
                 context.clone(),
-                self.rows[index].address,
-                false,
-                None,
-                None,
+                crate::widgets::location_menu::Entry::at(self.rows[index].address),
                 menu,
+                window,
                 cx,
             ),
             _ => menu,

@@ -965,7 +965,7 @@ impl CompanionPanel {
                         let menu_context = menu_context.clone();
                         let row_detail = row.detail.clone();
                         div().id(("inventory-context", index)).h(px(24.)).child(button)
-                            .context_menu(move |menu, _, cx| {
+                            .context_menu(move |menu, window, cx| {
                                 if category == Category::Types {
                                     let kind = row_detail.split_once(" · ").map_or("type", |(kind, _)| kind);
                                     return types_menu(menu, rename_view.clone(), menu_context.clone(), address, kind);
@@ -986,7 +986,13 @@ impl CompanionPanel {
                                 });
 
                                 if let Some(context) = &menu_context {
-                                    crate::widgets::location_menu::build(context.clone(), address, function, rename, edit_region, menu, cx)
+                                    crate::widgets::location_menu::build(
+                                        context.clone(),
+                                        crate::widgets::location_menu::Entry { address, whole_function: function, rename, edit_region },
+                                        menu,
+                                        window,
+                                        cx,
+                                    )
                                 } else { menu }
                             }).into_any_element()
                     };
@@ -1057,14 +1063,12 @@ impl CompanionPanel {
         details = details.child(
             div()
                 .id("context-selection-menu")
-                .context_menu(move |menu, _, cx| {
+                .context_menu(move |menu, window, cx| {
                     crate::widgets::location_menu::build(
                         menu_context.clone(),
-                        address,
-                        false,
-                        None,
-                        None,
+                        crate::widgets::location_menu::Entry::at(address),
                         menu,
+                        window,
                         cx,
                     )
                 })
@@ -1362,6 +1366,7 @@ impl CompanionPanel {
                 .tooltip(tooltip)
                 .disabled(!editable)
                 .on_click(move |_, window, cx| {
+                    crate::widgets::form_popover::anchor_at_mouse(window, cx);
                     crate::project::knowledge::open_editor(context.clone(), property, window, cx)
                 })
         };

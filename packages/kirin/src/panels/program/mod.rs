@@ -17,7 +17,7 @@ mod raw_row;
 mod signatures;
 mod sticky;
 
-use crate::panel_hub;
+use crate::{panel_hub, widgets::form_popover};
 use gpui_kit::component::{
     ActiveTheme, Disableable, IconName, Sizable,
     button::{Button, ButtonVariants},
@@ -1436,6 +1436,7 @@ impl Render for ProgramPanel {
 
             // A single row renderer serves the list and the sticky function heading, which
             // must look exactly like the heading row it stands for.
+            let anchor_focus = self.focus.clone();
             let render_row = std::rc::Rc::new(
                 move |index: usize,
                       visible_arrows: &std::rc::Rc<
@@ -1880,6 +1881,13 @@ impl Render for ProgramPanel {
                                     cx.theme().muted_foreground.opacity(0.65)
                                 })
                                 .child(format!("{address:08x}"))
+                                // Forms open below the address of the cursor row.
+                                .when(selected && address == cursor, |cell| {
+                                    cell.child(form_popover::publisher(
+                                        anchor_focus.clone(),
+                                        form_popover::Anchor::Item,
+                                    ))
+                                })
                                 .on_mouse_down(MouseButton::Left, move |event, window, cx| {
                                     if event.click_count == 2 && selectable {
                                         let _ = address_view.update(cx, |panel, cx| {
@@ -2409,6 +2417,9 @@ impl Render for ProgramPanel {
         };
         div()
             .key_context("Program")
+            .relative()
+            // Forms open at the cursor row, which publishes after this, or near the top.
+            .child(form_popover::publisher(self.focus.clone(), form_popover::Anchor::Area))
             .child(hover::listeners(cx.entity().downgrade()))
             .children(self.hover_card(cx))
             .on_mouse_up(

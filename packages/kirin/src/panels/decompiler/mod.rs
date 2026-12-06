@@ -14,6 +14,7 @@ mod suggested_types;
 mod type_completion;
 
 use crate::panel_hub;
+use crate::widgets::form_popover;
 use crate::widgets::panel_state::{self, Tone};
 use gpui_kit::component::{
     ActiveTheme, Disableable, Icon, IconName, Selectable, Sizable,
@@ -123,6 +124,11 @@ pub struct DecompilerPanel {
     /// Keyed by location, program revision and knowledge revision.
     unclassified: Option<(kirin_core::Location, u64, u64, bool)>,
     warnings_open: bool,
+
+    /// Position of the last right-click, where forms from the identifier menu open.
+    ///
+    /// The editor leaves its caret in place on a right-click, so the caret cannot anchor them.
+    menu_position: Option<Point<Pixels>>,
     synced_selection: Option<(u64, kirin_core::Selection, Option<u64>)>,
     last_text_selection: std::ops::Range<usize>,
     suggested: suggested_types::Cache,
@@ -345,6 +351,7 @@ impl DecompilerPanel {
             generation: 0,
             valid: false,
             warnings_open: false,
+            menu_position: None,
             synced_selection: None,
             last_text_selection: 0..0,
             status: Some(Status::NoFunction),
@@ -1115,8 +1122,8 @@ impl Render for DecompilerPanel {
                 },
             ))
             .capture_action(cx.listener(
-                |this, action: &identifier_menu::EditSignature, window, cx| {
-                    this.edit_signature(action, window, cx);
+                |this, action: &identifier_menu::EditFunction, window, cx| {
+                    this.edit_function(action, window, cx);
                     cx.stop_propagation();
                 },
             ))
@@ -1443,9 +1450,52 @@ impl Render for DecompilerPanel {
                             this.hover_reference(window.mouse_position(), event.modifiers, cx);
                         },
                     ))
-                    .capture_any_mouse_down(cx.listener(|this, event, window, cx| {
-                        this.follow_reference(event, window, cx);
-                    }))
+                    .capture_any_mouse_down(cx.listener(
+                        |this, event: &MouseDownEvent, window, cx| {
+                            this.menu_position =
+                                (event.button == MouseButton::Right).then_some(event.position);
+                            this.follow_reference(event, window, cx);
+                        },
+                    ))
+                    .child({
+                        // Forms open below the last right-click or the caret line, or near the
+                        // top of the code when the caret is scrolled away.
+                        let editor = self.editor.clone();
+                        let menu_position = self.menu_position;
+                        canvas(
+                            move |bounds, window, cx| {
+                                if !editor.focus_handle(cx).contains_focused(window, cx) {
+                                    return;
+                                }
+                                // `cursor_layout` is the only caret geometry that the editor
+                                // exposes, although GPUI Kit leaves it out of its docs.
+                                let caret = editor.read(cx).cursor_layout();
+                                let anchor = match (menu_position, caret) {
+                                    (Some(position), Some((_, line_height))) => {
+                                        form_popover::Anchor::Item(Bounds::new(
+                                            point(position.x, position.y - line_height / 2.),
+                                            size(px(1.), line_height),
+                                        ))
+                                    }
+                                    (None, Some((caret, line_height)))
+                                        if bounds.contains(&caret.origin) =>
+                                    {
+                                        form_popover::Anchor::Item(Bounds::new(
+                                            caret.origin,
+                                            size(caret.size.width, line_height),
+                                        ))
+                                    }
+                                    _ => form_popover::Anchor::Area(bounds),
+                                };
+                                form_popover::anchor(anchor, window, cx);
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                    })
                     .child({
                         // Ctrl+wheel zooms. The handler runs in the capture phase, before
                         // the editor scrolls.

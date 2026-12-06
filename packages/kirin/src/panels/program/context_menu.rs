@@ -541,10 +541,8 @@ fn function_menu(
             };
             let command = |id: &str| crate::keybindings::command_action(id);
 
-            if let (Some(function_context), Some(start)) =
-                (function_context.clone(), function_start)
-            {
-                let (edit, signature) = (context.clone(), context.clone());
+            if let Some(function_context) = function_context.clone() {
+                let edit = context.clone();
                 let edit_source = source.clone();
                 menu = menu
                     .item(
@@ -555,19 +553,6 @@ fn function_menu(
                                 crate::forms::function::open_edit(
                                     edit.clone(),
                                     edit_source.clone(),
-                                    window,
-                                    cx,
-                                )
-                            }),
-                    )
-                    .item(
-                        PopupMenuItem::new(format!("Edit signature…{suffix}"))
-                            .action(command("kirin.edit-signature"))
-                            .disabled(!ready)
-                            .on_click(move |_, window, cx| {
-                                crate::forms::signature::edit_function(
-                                    signature.clone(),
-                                    start,
                                     None,
                                     window,
                                     cx,

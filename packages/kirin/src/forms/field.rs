@@ -3,10 +3,14 @@
 //! The edit changes the type itself, so every item and decompilation that uses the type
 //! follows.
 
-use crate::{project::knowledge, widgets::alerts, windows::types};
+use crate::{
+    project::knowledge,
+    widgets::{alerts, form_popover},
+    windows::types,
+};
 use gpui_kit::{
     component::{
-        ActiveTheme, Disableable,
+        Disableable,
         button::{Button, ButtonVariants},
         input::{Input, InputEvent, InputState},
     },
@@ -56,51 +60,57 @@ pub fn edit(
         Part::Comment => field.comment.clone(),
     };
     let title = match part {
-        Part::Name => format!("Rename field {owner}.{}", field.name),
-        Part::Comment => format!("Comment on {owner}.{}", field.name),
+        Part::Name => format!("Rename field: {owner}.{}", field.name),
+        Part::Comment => format!("Edit comment: {owner}.{}", field.name),
     };
-    let key = format!(
-        "field:{}:{}:{}",
-        context.program.image, target.owner.0, target.index
-    );
-    crate::widgets::dialog_window::open(
-        key,
-        title,
-        size(px(480.), px(210.)),
-        window,
-        cx,
-        move |window, cx| {
-            let input = cx.new(|cx| {
-                InputState::new(window, cx)
-                    .default_value(initial)
-                    .placeholder(match part {
-                        Part::Name => "Field name",
-                        Part::Comment => "Comment",
-                    })
-            });
-            let form = cx.new(|_| Form {
-                context,
-                target,
-                part,
-                input: input.clone(),
-                busy: false,
-                error: None,
-            });
-            {
-                let form = form.clone();
-                window
-                    .subscribe(&input, cx, move |_, event, window, cx| {
-                        if matches!(event, InputEvent::PressEnter { .. }) {
-                            form.update(cx, |form, cx| form.submit(window, cx));
-                        }
-                    })
-                    .detach();
-            }
-            input.update(cx, |field, cx| field.focus(window, cx));
-            let busy = form.clone();
-            crate::widgets::dialog_window::Content::new(form).busy(move |cx| busy.read(cx).busy)
-        },
-    );
+    form_popover::open(title, px(480.), window, cx, move |window, cx| {
+        let input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value(initial)
+                .placeholder(match part {
+                    Part::Name => "Field name",
+                    Part::Comment => "Comment",
+                })
+        });
+        let form = cx.new(|_| Form {
+            context,
+            target,
+            part,
+            input: input.clone(),
+            busy: false,
+            error: None,
+        });
+        {
+            let form = form.clone();
+            window
+                .subscribe(&input, cx, move |_, event, window, cx| {
+                    if matches!(event, InputEvent::PressEnter { .. }) {
+                        form.update(cx, |form, cx| form.submit(window, cx));
+                    }
+                })
+                .detach();
+        }
+        input.update(cx, |field, cx| field.focus(window, cx));
+        let (busy, footer) = (form.clone(), form.clone());
+        form_popover::Content::new(form)
+            .busy(move |cx| busy.read(cx).busy)
+            .footer(move |_, cx| {
+                let busy = footer.read(cx).busy;
+                let save = footer.clone();
+                form_popover::buttons(
+                    None,
+                    Button::new("field-save")
+                        .primary()
+                        .tooltip("Save (Enter)")
+                        .label(if busy { "Saving…" } else { "Save" })
+                        .disabled(busy)
+                        .on_click(move |_, window, cx| {
+                            save.update(cx, |form, cx| form.submit(window, cx));
+                        }),
+                    busy,
+                )
+            })
+    });
 }
 
 impl Form {
@@ -157,7 +167,7 @@ impl Form {
                 });
 
                 if error.is_none() {
-                    window.remove_window();
+                    form_popover::close(window, cx);
                 }
             },
         );
@@ -170,13 +180,15 @@ impl Render for Form {
             .flex()
             .flex_col()
             .gap_3()
-            .child(Input::new(&self.input).disabled(self.busy))
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child("Changes the type, so every item and function using it follows."),
-            )
+            .child(form_popover::field(
+                match self.part {
+                    Part::Name => "Name",
+                    Part::Comment => "Comment",
+                },
+                Input::new(&self.input).disabled(self.busy),
+                Some("Changes the type, so every item and function using it follows.".into()),
+                cx,
+            ))
             .children(self.error.clone().map(|error| {
                 alerts::strip(
                     alerts::Tone::Error,
@@ -186,14 +198,5 @@ impl Render for Form {
                     cx,
                 )
             }))
-            .child(
-                div().flex().child(
-                    Button::new("field-save")
-                        .primary()
-                        .label(if self.busy { "Saving…" } else { "Save" })
-                        .disabled(self.busy)
-                        .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
-                ),
-            )
     }
 }

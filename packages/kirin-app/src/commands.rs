@@ -184,7 +184,6 @@ pub const MENUS: &[Menu] = &[
             "",
             "kirin.create-function",
             "kirin.edit-function",
-            "kirin.edit-signature",
             "kirin.edit-function-comment",
             "kirin.delete-function",
         ],
@@ -406,7 +405,7 @@ pub fn builtins() -> Registry {
         (
             "kirin.edit-function",
             "Edit function…",
-            "Change the name, end, return behaviour or instruction set of the function at the cursor",
+            "Change the name, signature, end, return behaviour or instruction set of the function at the cursor",
             Some("knowledge"),
         ),
         (
@@ -671,12 +670,6 @@ pub fn builtins() -> Registry {
             "kirin.edit-function-comment",
             "Edit function comment…",
             "Edit the comment describing the containing function",
-            Some("knowledge"),
-        ),
-        (
-            "kirin.edit-signature",
-            "Edit signature…",
-            "Set the return type and parameters of the function at the cursor",
             Some("knowledge"),
         ),
         (

@@ -202,7 +202,6 @@ commands! {
     Rename => "kirin.edit-name",
     EditComment => "kirin.edit-comment",
     EditFunctionComment => "kirin.edit-function-comment",
-    EditSignature => "kirin.edit-signature",
     ToggleFullscreen => "kirin.toggle-fullscreen",
     ToggleGraph => "kirin.toggle-graph",
     Undo => "kirin.undo-knowledge",

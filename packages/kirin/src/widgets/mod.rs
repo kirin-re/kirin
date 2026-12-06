@@ -2,7 +2,7 @@
 
 pub(crate) mod alerts;
 pub(crate) mod assembly_style;
-pub(crate) mod dialog_window;
+pub(crate) mod form_popover;
 pub(crate) mod location_menu;
 pub(crate) mod panel_state;
 pub(crate) mod pinch;

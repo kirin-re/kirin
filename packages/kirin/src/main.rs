@@ -41,7 +41,8 @@ fn main() {
             windows::references::init(cx);
             windows::strings::init(cx);
             windows::about::init(cx);
-            widgets::dialog_window::init(cx);
+            windows::shortcuts::init(cx);
+            widgets::form_popover::init(cx);
 
             // Last: command shortcuts replace any earlier command bindings.
             keybindings::init(cx);

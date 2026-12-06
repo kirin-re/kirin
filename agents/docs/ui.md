@@ -16,7 +16,7 @@ The interface is assembled from three layers. Each layer covers what the layer a
 | --- | --- | --- |
 | `alerts` | Banners (`strip`) and toasts (`toast`) in four tones. | Workspace banners, panel notices, action outcomes. |
 | `panel_state` | `loading`, `empty` and `notice` states for a panel. | Every panel that waits for content or has none. |
-| `dialog_window` | A small window with a title bar, a close button, Escape to close and an optional footer. | Every form in `forms/`, and the Keyboard shortcuts window. |
+| `form_popover` | A popover that opens a form at the item it edits, with the `field` and `buttons` layouts for forms. | Every form in `forms/`, and the Rename and comment forms. |
 | `search_popover` | A search field over a list of rows in a popover. | The tab search and the status bar file picker. |
 | `location_menu` | The context menu for an address or symbol. | Inventory rows and Context entries. |
 | `sidebar_row` | The layout of a sidebar list row: icon, name, detail. | The Inventory and the Types window. |
@@ -29,9 +29,11 @@ The interface is assembled from three layers. Each layer covers what the layer a
 
 - **Dock panels** hold content that the user keeps open while working: the program view, the decompiler, and the companion panels (Inventory, Context).
 - **Windows** hold tables and tools that stay open beside the workspace. Types, Strings, References and Memory regions belong to one program. Preferences, Keyboard shortcuts and About belong to the application.
-- **Dialog windows** hold a form that edits a single thing, such as a function or a signature. The program stays visible and usable behind them.
+- **Form popovers** hold a form that edits a single thing, such as a name, a function or a signature. The popover opens below the item it edits: the cursor row of the listing, the caret line or right-clicked line of the decompiler, or the button that opened it. A panel without an item to point at opens it near its top. Moving focus out of the popover closes it.
 - **Modal dialogs** are used when the workspace cannot continue without an answer, such as confirmations, the import wizards, the analysis options and the recovery of unsaved work.
 - **Popovers** hold short searchable lists.
+
+A form labels each field above it, with a muted hint below. Errors appear as a compact error strip under the fields. The footer holds Cancel and the primary action at the end, and an optional secondary action, such as "New structure", at the start.
 
 ## Feedback
 
@@ -51,7 +53,7 @@ All alerts share four tones with fixed icons and colors: Progress (spinner), Inf
 
 ## Wording
 
-- Labels use sentence case: "Import binary…", "Edit signature…".
+- Labels use sentence case: "Import binary…", "Edit function…".
 - A label ends with "…" when the command opens a form or asks for more input before it acts.
 - One action has one name everywhere. Setting a type is "Change type…" in the listing, the decompiler and the Inventory.
 - Paired toggles name the action that a click performs: "Follow program view" and "Unfollow program view".

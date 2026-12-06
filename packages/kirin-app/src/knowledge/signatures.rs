@@ -130,31 +130,8 @@ impl Knowledge {
             .collect()
     }
 
-    /// Sets the signature of the function at `function`, or clears it with `None`.
-    ///
-    /// # Errors
-    ///
-    /// Returns a message if no function starts at `function`, the signature names a
-    /// missing type or has a parameter name that is not a C identifier, the revision is
-    /// stale, or the commit fails.
-    pub fn edit_signature(
-        &self,
-        expected_revision: u64,
-        program: &Program,
-        function: u64,
-        signature: Option<&Signature>,
-    ) -> Result<Self, String> {
-        let changes = self.signature_change(program, function, signature)?;
-        let label = if signature.is_some() {
-            "Edit signature"
-        } else {
-            "Clear signature"
-        };
-        self.commit_changes(expected_revision, label.into(), changes)
-    }
-
     // Returns the change that sets or clears the signature, after validating it.
-    fn signature_change(
+    pub(super) fn signature_change(
         &self,
         program: &Program,
         function: u64,
@@ -494,15 +471,33 @@ mod declaration_tests {
             params: vec![],
             variadic: false,
         };
+        let prototype = |signature| super::Prototype {
+            signature: Some(signature),
+            ..Default::default()
+        };
         let saved = knowledge
-            .edit_signature(knowledge.revision(), &program, 0x1000, Some(&signature))
+            .edit_function(
+                knowledge.revision(),
+                &program,
+                0x1000,
+                None,
+                prototype(Some(signature)),
+                &[],
+            )
             .unwrap();
         let request = DeclarationRequest::default();
         let declarations = request.run(&saved, &program).unwrap();
         assert_eq!(declarations.len(), 1);
         assert_eq!(declarations[&0x1000], "void main(void)");
         let cleared = saved
-            .edit_signature(saved.revision(), &program, 0x1000, None)
+            .edit_function(
+                saved.revision(),
+                &program,
+                0x1000,
+                None,
+                prototype(None),
+                &[],
+            )
             .unwrap();
         assert!(request.run(&cleared, &program).unwrap().is_empty());
         request.cancel();

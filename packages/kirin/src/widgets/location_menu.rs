@@ -9,21 +9,53 @@ use kirin_app::{context::ProgramContext, knowledge::Property};
 /// Action supplied by the panel that owns the row, such as renaming in place.
 pub type InlineRename = std::rc::Rc<dyn Fn(&mut Window, &mut App)>;
 
-/// Appends the items for the entry at `address` to `menu`.
+/// Right-clicked entry that a location menu is built for.
+pub struct Entry {
+    pub address: u64,
+
+    /// If true, "Show in program view" selects the whole function.
+    pub whole_function: bool,
+
+    /// Inline rename that replaces the "Rename…" form item.
+    pub rename: Option<InlineRename>,
+
+    /// Region editor that marks a memory region row.
+    ///
+    /// Its "Edit region…" item replaces the reference, naming, comment and function items,
+    /// which describe code and data.
+    pub edit_region: Option<InlineRename>,
+}
+
+impl Entry {
+    /// Creates an entry for the code or data at `address`, edited through forms.
+    pub fn at(address: u64) -> Self {
+        Self {
+            address,
+            whole_function: false,
+            rename: None,
+            edit_region: None,
+        }
+    }
+}
+
+/// Appends the items for `entry` to `menu`.
 ///
-/// - `whole_function` makes "Show in program view" select the whole function.
-/// - `rename` replaces the "Rename…" form item with an inline rename.
-/// - `edit_region` marks a memory region row. Its "Edit region…" item replaces the
-///   reference, naming, comment and function items, which describe code and data.
+/// Call this when the menu opens. Forms that the menu opens appear below the right-clicked
+/// entry, at the mouse position in `window`.
 pub fn build(
     mut context: ProgramContext,
-    address: u64,
-    whole_function: bool,
-    rename: Option<InlineRename>,
-    edit_region: Option<InlineRename>,
+    entry: Entry,
     mut menu: PopupMenu,
+    window: &Window,
     cx: &mut App,
 ) -> PopupMenu {
+    let Entry {
+        address,
+        whole_function,
+        rename,
+        edit_region,
+    } = entry;
+    crate::widgets::form_popover::anchor_at_mouse(window, cx);
     context.selection = kirin_core::Selection::Object(context.program.location(address));
     let source = crate::panel_hub::hub(cx)
         .read(cx)
@@ -131,23 +163,16 @@ pub fn build(
         .and_then(|view| view.upgrade())
         .and_then(|view| view.read(cx).source().cloned());
     if context.program.functions.starting_at(address).is_some() {
-        let (edit, signature, delete) = (context.clone(), context.clone(), context.clone());
+        let (edit, delete) = (context.clone(), context.clone());
         menu = menu
             .separator()
             .item(
                 PopupMenuItem::new("Edit function…")
                     .disabled(!ready)
                     .on_click(move |_, window, cx| {
-                        crate::forms::function::open_edit(edit.clone(), file.clone(), window, cx)
-                    }),
-            )
-            .item(
-                PopupMenuItem::new("Edit signature…")
-                    .disabled(!ready)
-                    .on_click(move |_, window, cx| {
-                        crate::forms::signature::edit_function(
-                            signature.clone(),
-                            address,
+                        crate::forms::function::open_edit(
+                            edit.clone(),
+                            file.clone(),
                             None,
                             window,
                             cx,

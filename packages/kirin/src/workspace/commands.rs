@@ -356,7 +356,7 @@ impl Workspace {
                         return Some("Open a program first".into());
                     };
 
-                    if matches!(id, "kirin.edit-function-comment" | "kirin.edit-signature")
+                    if id == "kirin.edit-function-comment"
                         && context.program.function_at(context.address()).is_none()
                     {
                         return Some("Select a location inside a known function".into());
@@ -481,7 +481,7 @@ impl Workspace {
                     cx.open_with_system(&folder);
                 }
             }
-            "kirin.shortcuts" => crate::windows::shortcuts::open(window, cx),
+            "kirin.shortcuts" => crate::windows::shortcuts::open(cx),
             "kirin.preferences" => crate::windows::preferences::open(cx),
             "kirin.toggle-fullscreen" => window.toggle_fullscreen(),
             "kirin.toggle-graph" => {
@@ -566,9 +566,9 @@ impl Workspace {
                                 "kirin.create-function" => {
                                     crate::forms::function::create(context, source, window, cx)
                                 }
-                                "kirin.edit-function" => {
-                                    crate::forms::function::open_edit(context, source, window, cx)
-                                }
+                                "kirin.edit-function" => crate::forms::function::open_edit(
+                                    context, source, None, window, cx,
+                                ),
                                 _ => crate::forms::function::delete(context, window, cx),
                             }
                             return;
@@ -814,7 +814,6 @@ impl Workspace {
             "kirin.edit-name"
             | "kirin.edit-comment"
             | "kirin.edit-function-comment"
-            | "kirin.edit-signature"
             | "kirin.undo-knowledge"
             | "kirin.redo-knowledge" => {
                 let hub = panel_hub::hub(cx);
@@ -836,21 +835,6 @@ impl Workspace {
                                 crate::project::knowledge::open_editor(
                                     function_context,
                                     kirin_app::knowledge::Property::FunctionComment,
-                                    window,
-                                    cx,
-                                );
-                            }
-                        }
-                        "kirin.edit-signature" => {
-                            if let Some(start) = context
-                                .program
-                                .function_at(context.address())
-                                .map(|function| function.start)
-                            {
-                                crate::forms::signature::edit_function(
-                                    context.clone(),
-                                    start,
-                                    None,
                                     window,
                                     cx,
                                 );
