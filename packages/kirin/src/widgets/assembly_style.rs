@@ -22,9 +22,15 @@ pub(crate) fn style(kind: Kind, cx: &App) -> Option<HighlightStyle> {
         Kind::Punctuation => "punctuation",
         Kind::Keyword => "type",
         Kind::Comment => "comment",
-        Kind::Address => {
+        Kind::Address | Kind::Type | Kind::Index => {
             return Some(HighlightStyle {
                 color: Some(cx.theme().muted_foreground),
+                ..Default::default()
+            });
+        }
+        Kind::Guide => {
+            return Some(HighlightStyle {
+                color: Some(cx.theme().border),
                 ..Default::default()
             });
         }

@@ -113,8 +113,21 @@ pub fn selected_rows(
                     format!("{}  |{}|", bytes.hex, bytes.ascii)
                 }
                 Row::Unmapped { .. } => "unmapped".into(),
+                Row::Label { address } => {
+                    let (label, _) =
+                        crate::program_view::linear::label_name(program, knowledge, address);
+                    format!("{label}:")
+                }
+                Row::Item { kind, label, .. } => format!(
+                    "{} {}",
+                    crate::program_view::linear::item_tag(kind),
+                    name.unwrap_or(&label)
+                ),
                 field @ Row::Field { .. } => {
-                    crate::program_view::linear::field_text(program, knowledge, &field)
+                    crate::program_view::linear::field_line(program, knowledge, &field).text
+                }
+                elements @ Row::Elements { .. } => {
+                    crate::program_view::linear::elements_line(program, knowledge, &elements).text
                 }
                 Row::Gap { start, end } => crate::program_view::linear::gap_text(start, end),
                 Row::Region {

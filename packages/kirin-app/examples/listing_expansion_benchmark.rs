@@ -41,7 +41,7 @@ fn main() {
     let start = Instant::now();
 
     for address in &arrays {
-        assert!(individual.set_array_expanded(*address, false));
+        assert!(individual.set_item_expanded(*address, false));
     }
 
     let individual_time = start.elapsed();

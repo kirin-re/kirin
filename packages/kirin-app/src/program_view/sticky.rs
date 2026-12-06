@@ -1,21 +1,30 @@
 //! Sticky section heading of the linear listing.
 //!
-//! The heading of a function or unclassified run behaves like CSS `position: sticky`
-//! inside the rows of its section.
+//! The heading of a function, array, composite item or unclassified run behaves like CSS
+//! `position: sticky` inside the rows of its section.
 
 use kirin_core::program::{Listing, Program};
 
 /// Returns the heading row and end address of the section containing `address`.
 ///
-/// The section is the function containing `address`, or otherwise the headed
-/// unclassified run containing it.
+/// The section is the first of these that contains `address`:
+///
+/// - a function;
+/// - an expanded array or composite item;
+/// - a headed unclassified run.
 pub fn section(program: &Program, listing: &Listing, address: u64) -> Option<(u64, u64)> {
-    match program.function_at(address) {
-        Some(function) => Some((listing.row_for_address(function.start)?, function.end)),
-        None => listing
-            .gap_at(address)
-            .map(|(heading, range)| (heading, range.end)),
+    if let Some(function) = program.function_at(address) {
+        return Some((listing.row_for_address(function.start)?, function.end));
     }
+    if let Some((range, expanded)) = listing.item_at(address) {
+        // A collapsed item is its heading alone, which has nothing to stay above.
+        return expanded
+            .then(|| Some((listing.row_for_address(range.start)?, range.end)))
+            .flatten();
+    }
+    listing
+        .gap_at(address)
+        .map(|(heading, range)| (heading, range.end))
 }
 
 /// Returns the heading row to pin while `top` is the first visible row.
@@ -121,6 +130,40 @@ mod tests {
         let started = std::time::Instant::now();
         assert_eq!(heading(&program, &listing, 3), Some((1, 10)));
         assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    }
+
+    #[test]
+    fn pins_inside_an_expanded_item_and_releases_after_it() {
+        use kirin_core::{
+            data::{DataType, Scalar},
+            program::DefinedData,
+        };
+        let mut program = kirin_core::program::sample();
+        program.data.push(DefinedData {
+            address: 0x1048,
+            bytes: (0..48).collect(),
+            label: "table".into(),
+            display: String::new(),
+            kind: DataType::Array {
+                element: Scalar::Unsigned(1),
+                count: 48,
+            },
+        });
+        let mut listing = program.listing().unwrap();
+        let heading_row = listing.row_for_address(0x1048).unwrap();
+        let last = listing.row_for_address(0x1048 + 47).unwrap();
+
+        assert_eq!(
+            heading(&program, &listing, last),
+            Some((heading_row, last + 1))
+        );
+        assert_ne!(
+            heading(&program, &listing, last + 1).map(|(row, _)| row),
+            Some(heading_row)
+        );
+
+        listing.set_item_expanded(0x1048, false);
+        assert_eq!(section(&program, &listing, 0x1050), None);
     }
 
     #[test]

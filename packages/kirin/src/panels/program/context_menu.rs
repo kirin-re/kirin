@@ -6,6 +6,7 @@ use gpui_kit::{
     *,
 };
 use kirin_app::knowledge::Property;
+use kirin_core::program::FoldKind;
 
 /// Builds the context menu for the item at `address`.
 pub fn build(
@@ -134,33 +135,28 @@ pub fn build(
                     format!("Expand padding ({size})")
                 })
                 .on_click(move |_, _, cx| {
-                    let _ = view.update(cx, |panel, cx| panel.toggle_padding(address, cx));
+                    let _ = view.update(cx, |panel, cx| {
+                        panel.toggle_fold(FoldKind::Padding, address, cx)
+                    });
                 }),
             )
             .separator();
     }
-    let array = view
-        .update(cx, |panel, _| panel.view.listing.array_at(address))
+    // The heading row names the kind of item, as resolved for the listing.
+    let item = view
+        .update(cx, |panel, _| {
+            let listing = &panel.view.listing;
+            let (range, expanded) = listing.item_at(address)?;
+            match listing.row(listing.row_for_address(range.start)?)? {
+                kirin_core::program::Row::Item { kind, .. } => Some((kind, expanded)),
+                _ => None,
+            }
+        })
         .ok()
         .flatten();
-    if let Some((range, expanded)) = array {
+    if let Some((kind, expanded)) = item {
         let view = view.clone();
-
-        // A single record is a structure or union. Several elements of any type form an array.
-        let noun = program
-            .data
-            .iter()
-            .find(|data| data.address == range.start)
-            .and_then(|data| match data.kind {
-                kirin_core::data::DataType::Typed { id, count: 1 } => {
-                    program.types.get(id).map(|def| match def.kind {
-                        kirin_core::types::TypeKind::Union { .. } => "union",
-                        _ => "structure",
-                    })
-                }
-                _ => None,
-            })
-            .unwrap_or("array");
+        let noun = kirin_app::program_view::linear::item_tag(kind).to_lowercase();
         menu = menu
             .item(
                 PopupMenuItem::new(if expanded {
@@ -169,7 +165,9 @@ pub fn build(
                     format!("Expand {noun}")
                 })
                 .on_click(move |_, _, cx| {
-                    let _ = view.update(cx, |panel, cx| panel.toggle_array(address, cx));
+                    let _ = view.update(cx, |panel, cx| {
+                        panel.toggle_fold(FoldKind::Item, address, cx)
+                    });
                 }),
             )
             .separator();

@@ -19,6 +19,15 @@ pub enum Kind {
 
     /// Row address, as shown in the listing address column.
     Address,
+
+    /// Type of a data item or field.
+    Type,
+
+    /// Element index of an array line, such as `[4]`.
+    Index,
+
+    /// Line that shows the nesting depth of a field.
+    Guide,
 }
 
 /// Line of assembly text with its tokens.
@@ -35,81 +44,17 @@ pub struct Line {
 /// If `aligned` is true, the mnemonic is padded to 10 columns so operands line up.
 /// Registers are recognized only for x86 and ARM architectures.
 pub fn instruction(architecture: &str, mnemonic: &str, operands: &str, aligned: bool) -> Line {
-    let mut text = if aligned {
+    let text = if aligned {
         format!("{mnemonic:<10} ")
     } else {
         format!("{mnemonic} ")
     };
-    let start = text.len();
-
-    text.push_str(operands);
-    let mut tokens = vec![(0..mnemonic.len(), Kind::Mnemonic)];
-    let architecture = architecture.to_ascii_lowercase();
-    let mut offset = start;
-
-    while offset < text.len() {
-        let rest = &text[offset..];
-        let ch = rest.chars().next().unwrap();
-        if ch.is_whitespace() {
-            offset += ch.len_utf8();
-            continue;
-        }
-        let (length, kind) = if ch == ';' || rest.starts_with("//") {
-            (rest.len(), Kind::Comment)
-        } else if ch == '"' || ch == '\'' {
-            let mut escaped = false;
-            let mut length = rest.len();
-
-            for (index, next) in rest.char_indices().skip(1) {
-                if escaped {
-                    escaped = false;
-                    continue;
-                }
-                if next == '\\' {
-                    escaped = true;
-                } else if next == ch {
-                    length = index + next.len_utf8();
-                    break;
-                }
-            }
-            (length, Kind::String)
-        } else if ch.is_alphanumeric() || matches!(ch, '_' | '.' | '$') {
-            let length = rest
-                .char_indices()
-                .find(|(_, c)| !(c.is_alphanumeric() || matches!(c, '_' | '.' | '$' | '@')))
-                .map_or(rest.len(), |(index, _)| index);
-            let word = &rest[..length];
-            let lower = word.to_ascii_lowercase();
-            let kind = if register(&architecture, &lower) {
-                Kind::Register
-            } else if number(&lower) {
-                Kind::Number
-            } else if matches!(
-                lower.as_str(),
-                "byte"
-                    | "word"
-                    | "dword"
-                    | "qword"
-                    | "xmmword"
-                    | "ymmword"
-                    | "zmmword"
-                    | "ptr"
-                    | "near"
-                    | "far"
-            ) {
-                Kind::Keyword
-            } else {
-                Kind::Symbol
-            };
-            (length, kind)
-        } else {
-            (ch.len_utf8(), Kind::Punctuation)
-        };
-        tokens.push((offset..offset + length, kind));
-        offset += length;
-    }
-
-    Line { text, tokens }
+    let mut line = Line {
+        text,
+        tokens: vec![(0..mnemonic.len(), Kind::Mnemonic)],
+    };
+    line.push_operands(architecture, operands);
+    line
 }
 
 /// Returns a label line (`name:`) tokenized as a symbol.
@@ -127,6 +72,133 @@ pub fn data(name: &str, display: &str) -> Line {
     let mut line = instruction("", &format!("{name}:"), display, false);
     line.tokens[0].1 = Kind::Symbol;
     line
+}
+
+/// Returns a field line in aligned columns: `name`, `type_text`, then the tokenized `value`.
+///
+/// `name` follows a `│ ` guide for each level of `depth`. `columns` gives the widths of the
+/// name column, guides included, and of the type column.
+pub fn field(
+    depth: usize,
+    name: &str,
+    type_text: &str,
+    value: &str,
+    columns: (usize, usize),
+) -> Line {
+    let mut line = Line {
+        text: String::new(),
+        tokens: Vec::new(),
+    };
+    line.push_padded(&"│ ".repeat(depth), Kind::Guide, 2 * depth, 0);
+    line.push_padded(name, Kind::Symbol, columns.0.saturating_sub(2 * depth), 0);
+    line.push_padded(type_text, Kind::Type, columns.1, 2);
+    line.text.push_str("  ");
+    line.push_operands("", value);
+    line.text.truncate(line.text.trim_end().len());
+    line
+}
+
+/// Returns an array line: the element index padded to `width`, then the tokenized values.
+pub fn elements(index: &str, width: usize, values: &str) -> Line {
+    let mut line = Line {
+        text: String::new(),
+        tokens: Vec::new(),
+    };
+    line.push_padded(
+        index,
+        Kind::Index,
+        0,
+        width.saturating_sub(index.chars().count()),
+    );
+    line.text.push_str("  ");
+    line.push_operands("", values);
+    line
+}
+
+impl Line {
+    // Appends `text` as one token after `before` spaces, padded with spaces to `width` characters.
+    fn push_padded(&mut self, text: &str, kind: Kind, width: usize, before: usize) {
+        self.text.extend(std::iter::repeat_n(' ', before));
+        let start = self.text.len();
+        self.text.push_str(text);
+        if !text.is_empty() {
+            self.tokens.push((start..self.text.len(), kind));
+        }
+        let padding = width.saturating_sub(text.chars().count());
+        self.text.extend(std::iter::repeat_n(' ', padding));
+    }
+
+    // Appends `operands`, tokenized as instruction operands of `architecture`.
+    fn push_operands(&mut self, architecture: &str, operands: &str) {
+        let start = self.text.len();
+        self.text.push_str(operands);
+        let architecture = architecture.to_ascii_lowercase();
+        let text = &self.text;
+        let tokens = &mut self.tokens;
+        let mut offset = start;
+
+        while offset < text.len() {
+            let rest = &text[offset..];
+            let ch = rest.chars().next().unwrap();
+            if ch.is_whitespace() {
+                offset += ch.len_utf8();
+                continue;
+            }
+            let (length, kind) = if ch == ';' || rest.starts_with("//") {
+                (rest.len(), Kind::Comment)
+            } else if ch == '"' || ch == '\'' {
+                let mut escaped = false;
+                let mut length = rest.len();
+
+                for (index, next) in rest.char_indices().skip(1) {
+                    if escaped {
+                        escaped = false;
+                        continue;
+                    }
+                    if next == '\\' {
+                        escaped = true;
+                    } else if next == ch {
+                        length = index + next.len_utf8();
+                        break;
+                    }
+                }
+                (length, Kind::String)
+            } else if ch.is_alphanumeric() || matches!(ch, '_' | '.' | '$') {
+                let length = rest
+                    .char_indices()
+                    .find(|(_, c)| !(c.is_alphanumeric() || matches!(c, '_' | '.' | '$' | '@')))
+                    .map_or(rest.len(), |(index, _)| index);
+                let word = &rest[..length];
+                let lower = word.to_ascii_lowercase();
+                let kind = if register(&architecture, &lower) {
+                    Kind::Register
+                } else if number(&lower) {
+                    Kind::Number
+                } else if matches!(
+                    lower.as_str(),
+                    "byte"
+                        | "word"
+                        | "dword"
+                        | "qword"
+                        | "xmmword"
+                        | "ymmword"
+                        | "zmmword"
+                        | "ptr"
+                        | "near"
+                        | "far"
+                ) {
+                    Kind::Keyword
+                } else {
+                    Kind::Symbol
+                };
+                (length, kind)
+            } else {
+                (ch.len_utf8(), Kind::Punctuation)
+            };
+            tokens.push((offset..offset + length, kind));
+            offset += length;
+        }
+    }
 }
 
 fn number(word: &str) -> bool {

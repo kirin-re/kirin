@@ -53,6 +53,7 @@ pub(crate) fn inspect(
         analysis: None,
         library_functions: Default::default(),
         identified: Default::default(),
+        user_labels: Default::default(),
         peripheral_registers: Default::default(),
         seeds: Default::default(),
         inner_entries: Default::default(),

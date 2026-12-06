@@ -12,8 +12,10 @@ mod context_menu;
 mod expansion;
 mod graph_view;
 mod linear_layout;
+mod listing_row;
 mod listing_selection;
 mod raw_row;
+mod row_presentation;
 mod signatures;
 mod sticky;
 
@@ -605,26 +607,24 @@ impl ProgramPanel {
             Motion::PageDown => Move::PageDown(page),
         };
 
-        // Right on collapsed padding or a collapsed array expands it, like a tree row.
-        if motion == Move::Right && !extend {
-            if self
+        // At the start of a fold, Right expands it and Left collapses it, like a tree row.
+        if matches!(motion, Move::Right | Move::Left)
+            && !extend
+            && let Some(fold) = self
                 .view
                 .listing
-                .padding_at(head)
-                .is_some_and(|(_, expanded)| !expanded)
-            {
-                self.toggle_padding(head, cx);
-                return;
-            }
-            if self
-                .view
-                .listing
-                .array_at(head)
-                .is_some_and(|(_, expanded)| !expanded)
-            {
-                self.toggle_array(head, cx);
-                return;
-            }
+                .row_for_address(head)
+                .and_then(|row| self.view.listing.fold(row))
+                .filter(|fold| {
+                    if motion == Move::Left {
+                        fold.expanded && fold.start == head
+                    } else {
+                        !fold.expanded
+                    }
+                })
+        {
+            self.toggle_fold(fold.kind, fold.start, cx);
+            return;
         }
         let Some(to) = moved(&self.view.listing, &self.view.program, head, motion) else {
             return;
@@ -707,13 +707,7 @@ impl ProgramPanel {
                     let (top, next, edge) = (top + origin, next + origin, edge + origin);
 
                     if let Some(row) = this.view.listing.row(edge)
-                        && !matches!(
-                            row,
-                            Row::Function { .. }
-                                | Row::Unmapped { .. }
-                                | Row::Gap { .. }
-                                | Row::Region { .. }
-                        )
+                        && row.takes_cursor()
                     {
                         let address = match row {
                             Row::Undefined { end, .. } | Row::Padding { end, .. }
@@ -786,16 +780,6 @@ impl ProgramPanel {
             self.publish(true, cx);
             cx.notify();
         }
-    }
-
-    /// Expands or collapses the array containing `address`.
-    fn toggle_array(&mut self, address: u64, cx: &mut Context<Self>) {
-        self.toggle_expansion(true, address, cx);
-    }
-
-    /// Expands or collapses the padding run containing `address`.
-    fn toggle_padding(&mut self, address: u64, cx: &mut Context<Self>) {
-        self.toggle_expansion(false, address, cx);
     }
 
     fn extend_selection(&mut self, address: u64, cx: &mut Context<Self>) {
@@ -1409,10 +1393,17 @@ impl Render for ProgramPanel {
             let row_height = self.linear_row_height();
             let font_size = cx.theme().font_size * scale;
 
-            // Leave a viewport of empty space below the last row so a navigation target can
-            // reach the top even in a short listing.
+            // Leave empty space below the last row so a navigation target can reach the top
+            // even in a short listing, but never so much that the last row scrolls under the
+            // pinned heading, which takes the top row.
+            // The listing has no bounds before its first layout, so that frame measures the
+            // window instead, which only adds space.
+            let viewport = match self.linear_bounds.size.height {
+                height if height > px(0.) => height,
+                _ => window.viewport_size().height,
+            };
             let trailing_rows =
-                (f32::from(window.viewport_size().height) / row_height).ceil() as usize;
+                ((f32::from(viewport) / row_height).floor() as usize).saturating_sub(2);
             let selection = self.listing_selection.clone();
             let selection_scroll = self.scroll.local.clone();
             let listing_width = f32::from(self.scroll.0.borrow().base_handle.bounds().size.width);
@@ -1479,152 +1470,18 @@ impl Render for ProgramPanel {
                             .w_full()
                             .into_any_element();
                     };
-                    let selection_parts = kirin_app::program_view::linear::selection_parts(
-                        &program,
-                        &row,
-                        knowledge.as_deref(),
-                        preferences.linear_comments,
-                    );
-                    let address = row.address();
-                    let byte_count = row.byte_len();
-                    let raw = matches!(&row, Row::Undefined { .. });
-                    let row_bounds = match &row {
-                        Row::Undefined { start, end } => Some((*start, *end)),
-                        _ => None,
-                    };
-                    let byte_limit = if raw { 16 } else { BYTE_PREVIEW_BYTES };
-                    let bytes = kirin_app::program_view::bytes::row(
-                        &program,
-                        address,
-                        byte_count.min(byte_limit),
-                    );
-                    let mut byte_text = bytes.hex;
-
-                    if byte_count > byte_limit {
-                        byte_text.push_str(" …");
-                    }
-                    let effective_name =
-                        kirin_app::symbols::name(&program, knowledge.as_deref(), address);
-                    let inline_label =
-                        kirin_app::symbols::label(&program, knowledge.as_deref(), address)
-                            .filter(|_| !matches!(&row, Row::Function { .. } | Row::Data { .. }))
-                            // Show each label once per address. The label of a byte row sits
-                            // past its text column, often out of sight, so the heading just
-                            // above it takes the label instead. Other rows show their own.
-                            .filter(|_| {
-                                let at = |index: u64| {
-                                    listing.row(index).filter(|r| r.address() == address)
-                                };
-
-                                match &row {
-                                    Row::Region { .. } | Row::Gap { .. } => {
-                                        matches!(at(index as u64 + 1), Some(Row::Undefined { .. }))
-                                    }
-                                    Row::Undefined { .. } => {
-                                        index == 0
-                                            || !matches!(
-                                                at(index as u64 - 1),
-                                                Some(Row::Region { .. } | Row::Gap { .. })
-                                            )
-                                    }
-                                    _ => true,
-                                }
-                            })
-                            .filter(|_| !program.functions.starting_at(address).is_some())
-                            .map(str::to_owned);
-                    // Branch targets inside a function get a muted automatic label until
-                    // the user names them.
-                    let auto_label = (inline_label.is_none()
-                        && matches!(&row, Row::Instruction { .. })
-                        && references.incoming(address).iter().any(|r| {
-                            matches!(
-                                r.kind,
-                                kirin_core::program::ReferenceKind::Branch
-                                    | kirin_core::program::ReferenceKind::ConditionalBranch
-                            )
-                        })
-                        && program
-                            .function_at(address)
-                            .is_some_and(|f| f.start != address))
-                    .then(|| kirin_app::symbols::local_label(address));
-                    let syntax = match &row {
-                        Row::Instruction {
-                            mnemonic,
-                            operands,
-                            target,
-                            ..
-                        } => Some(kirin_app::program_view::assembly::instruction(
-                            &program.architecture,
-                            mnemonic,
-                            &kirin_app::symbols::operands(
-                                &program,
-                                knowledge.as_deref(),
-                                address,
-                                operands,
-                                *target,
-                            ),
-                            true,
-                        )),
-                        Row::Function { name, .. } => {
-                            Some(kirin_app::program_view::assembly::label(
-                                effective_name.unwrap_or(name),
-                            ))
+                    let signature = match &row {
+                        Row::Function { address, .. } => {
+                            // Look up only this visible heading. Copying every saved
+                            // prototype per frame would scale with the project.
+                            let hub = panel_hub::hub(cx);
+                            let hub = hub.read(cx);
+                            hub.signatures
+                                .get(&(program.image.clone(), *address))
+                                .or_else(|| saved.get(address))
+                                .map(|signature| signature.to_string())
                         }
-                        Row::Data {
-                            label,
-                            display,
-                            target,
-                            ..
-                        } => Some(kirin_app::program_view::assembly::data(
-                            effective_name.unwrap_or(label),
-                            &kirin_app::program_view::linear::data_text(
-                                &program,
-                                knowledge.as_deref(),
-                                display,
-                                *target,
-                            ),
-                        )),
-                        Row::Field {
-                            path,
-                            type_text,
-                            value,
-                            target,
-                            ..
-                        } if !path.is_empty() => {
-                            let display = if value.is_empty() {
-                                type_text.clone()
-                            } else {
-                                format!("{type_text} {value}")
-                            };
-                            Some(kirin_app::program_view::assembly::data(
-                                path,
-                                &kirin_app::program_view::linear::data_text(
-                                    &program,
-                                    knowledge.as_deref(),
-                                    &display,
-                                    *target,
-                                ),
-                            ))
-                        }
-
-                        // Bytes that no field covers show their type and bytes, muted.
-                        Row::Field {
-                            type_text, value, ..
-                        } => Some(kirin_app::program_view::assembly::instruction(
-                            "", type_text, value, false,
-                        )),
                         _ => None,
-                    };
-                    let heading = matches!(&row, Row::Function { .. });
-                    let data_target = match &row {
-                        Row::Data { target, .. } | Row::Field { target, .. } => *target,
-                        _ => None,
-                    };
-
-                    // Fields are indented one level from the heading of their item.
-                    let field_depth = match &row {
-                        Row::Field { depth, .. } => depth.saturating_add(1),
-                        _ => 0,
                     };
                     let gutter = show_arrows.then(|| {
                         arrows::cell(
@@ -1637,174 +1494,51 @@ impl Render for ProgramPanel {
                             cx,
                         )
                     });
-                    let heading_facts = heading
-                        .then(|| {
-                            program
-                                .functions
-                                .binary_search_by_key(&address, |f| f.start)
-                                .ok()
-                        })
-                        .flatten()
-                        .map(|index| {
-                            let function = &program.functions[index];
-                            let mut facts = kirin_app::program_view::linear::size_text(
-                                function.end.saturating_sub(function.start),
-                            );
-
-                            // Look up only this visible heading. Copying every saved
-                            // prototype per frame would scale with the project.
-                            let hub = panel_hub::hub(cx);
-                            let hub = hub.read(cx);
-
-                            if let Some(signature) = hub
-                                .signatures
-                                .get(&(program.image.clone(), function.start))
-                                .or_else(|| saved.get(&function.start))
-                            {
-                                facts = format!("{signature} · {facts}");
-                            }
-                            if function.noreturn {
-                                facts.push_str(" · does not return");
-                            }
-                            if let Some(link) = kirin_app::linkage::at(&program, address) {
-                                facts = format!("{facts} · {}", link.describe());
-                            }
-                            if let Some(matched) = program.library_functions.get(&function.start) {
-                                facts = format!("{facts} · {}", matched.describe());
-                            }
-                            facts
-                        });
-                    let muted = matches!(
-                        &row,
-                        Row::Undefined { .. }
-                            | Row::Unmapped { .. }
-                            | Row::Gap { .. }
-                            | Row::Padding { .. }
-                    ) || matches!(&row, Row::Field { path, .. } if path.is_empty());
-
-                    // Long unclassified runs show a heading and collapsed filler. Their label
-                    // sits in the byte column, level with the hex of the surrounding lines.
-                    let span = match &row {
-                        Row::Gap { start, end } => Some((
-                            *start..*end,
-                            kirin_app::program_view::linear::gap_text(*start, *end),
-                        )),
-                        Row::Region {
-                            start,
-                            end,
-                            name,
-                            permissions,
-                        } => Some((
-                            *start..*end,
-                            kirin_app::program_view::linear::region_text(
-                                name,
-                                permissions,
-                                *start,
-                                *end,
-                            ),
-                        )),
-                        Row::Padding { start, end, fill } => Some((
-                            *start..*end,
-                            format!(
-                                "▸ {}",
-                                kirin_app::program_view::linear::padding_text(*start, *end, fill)
-                            ),
-                        )),
-                        _ => None,
-                    };
-                    let region = matches!(&row, Row::Region { .. });
-
-                    // Run and region headings have no bytes. A click selects their whole
-                    // range.
-                    let gap = region || matches!(&row, Row::Gap { .. });
-
-                    // The last row of a function or headed run closes its section with a
-                    // border, unless the next row is a heading whose top border already
-                    // separates them.
-                    let closes = !sticky
-                        && !matches!(
-                            &row,
-                            Row::Function { .. } | Row::Gap { .. } | Row::Region { .. }
-                        )
-                        && !matches!(
-                            listing.row(index as u64 + 1),
-                            Some(Row::Function { .. } | Row::Gap { .. } | Row::Region { .. })
-                        )
-                        && kirin_app::program_view::sticky::section(&program, &listing, address)
-                            .is_some_and(|(_, end)| {
-                                address.saturating_add(byte_count.max(1)) >= end
-                            });
-                    // Collapsed padding counts as selected if any of its bytes is selected.
-                    let padding_selected = match &row {
-                        Row::Padding { start, end, .. } => match selected_range.byte_ranges() {
-                            Some(ranges) => ranges.iter().any(|r| r.start < *end && *start < r.end),
-                            None => {
-                                (*start..*end).contains(&selected_range.location().virtual_address)
-                            }
+                    let row_presentation::Presentation {
+                        address,
+                        selection_parts,
+                        row_bounds,
+                        byte_text,
+                        raw,
+                        inline_label,
+                        label_name,
+                        syntax,
+                        heading,
+                        item_heading,
+                        tag,
+                        data_target,
+                        facts,
+                        muted,
+                        span,
+                        click_range,
+                        region,
+                        gap,
+                        closes,
+                        reference_count,
+                        field_path,
+                        text,
+                        selectable,
+                        selected,
+                    } = row_presentation::Presentation::new(
+                        row,
+                        index as u64,
+                        &row_presentation::Context {
+                            program: &program,
+                            listing: &listing,
+                            knowledge: knowledge.as_deref(),
+                            references: &references,
+                            selection: &selected_range,
+                            comments: preferences.linear_comments,
                         },
-                        _ => false,
-                    };
-                    let reference_count = match &row {
-                        Row::Data { .. } => references.incoming_item(&program, address).len(),
-                        _ => references.incoming(address).len(),
-                    };
+                        signature,
+                        sticky,
+                    );
 
-                    // A region heading shares the address of its first item, and that item
-                    // shows the reference count itself.
-                    let show_reference_count = reference_count > 0
-                        && !region
-                        && (heading || !program.functions.starting_at(address).is_some());
-                    let reference_view = weak.clone();
-                    let field_path = match &row {
-                        Row::Field { path, .. } if !path.is_empty() => Some(path.clone()),
-                        _ => None,
-                    };
-                    let (text, _target, selectable) = match row {
-                        Row::Function { name, .. } => (format!("{name}:"), None, true),
-                        Row::Instruction {
-                            mnemonic,
-                            operands,
-                            target,
-                            ..
-                        } => (format!("{mnemonic:<10} {operands}"), target, true),
-                        Row::Data {
-                            label,
-                            display,
-                            target,
-                            ..
-                        } => (format!("{label}: {display}"), target, true),
-                        Row::Undefined { start, end } => {
-                            let status = if bytes.unavailable == 0 {
-                                String::new()
-                            } else {
-                                format!(
-                                    "{} of {} bytes unavailable",
-                                    bytes.unavailable,
-                                    end - start
-                                )
-                            };
-                            (status, None, true)
-                        }
-                        Row::Unmapped { start, end } => (
-                            format!("Unmapped to 0x{end:x} ({} bytes)", end - start),
-                            None,
-                            false,
-                        ),
-                        Row::Gap { .. } | Row::Region { .. } => (String::new(), None, false),
-                        Row::Padding { .. } => (String::new(), None, true),
-                        Row::Field {
-                            path,
-                            type_text,
-                            value,
-                            target,
-                            ..
-                        } => (format!("{path}: {type_text} {value}"), target, true),
-                    };
-                    let selected = selectable
-                        && !heading
-                        && !raw
-                        && (selected_range.contains(address) || padding_selected);
+                    // A label the analysis made up stays muted until the user names it.
+                    let automatic_label =
+                        label_name.as_ref().is_some_and(|(_, automatic)| *automatic);
                     let annotation = selection_parts[2].clone().unwrap_or_default();
+                    let fold = listing.fold(index as u64);
                     let cells = row_bounds.map(|(start, end)| raw_row::Cells {
                         program: &program,
                         start,
@@ -1812,8 +1546,8 @@ impl Render for ProgramPanel {
                         selection: &selected_range,
                         cursor,
                         view: weak.clone(),
+                        folds: fold.is_some(),
                     });
-                    let run_range = span.as_ref().map(|(range, _)| range.clone());
                     let view = weak.clone();
                     let drag_view = weak.clone();
                     let menu_view = weak.clone();
@@ -1865,8 +1599,13 @@ impl Render for ProgramPanel {
                                 .border_t_1()
                                 .border_color(cx.theme().border)
                         })
+                        .when(label_name.is_some(), |row| {
+                            row.border_t_1()
+                                .border_color(cx.theme().border.opacity(0.4))
+                        })
                         .when(selected, |row| row.bg(cx.theme().selection))
                         .when_some(gutter, |line, gutter| line.child(gutter))
+                        .child(expansion::fold_toggle(fold, index, scale, weak.clone(), cx))
                         .child(
                             div()
                                 .font_family(cx.theme().mono_font_family.clone())
@@ -1889,7 +1628,8 @@ impl Render for ProgramPanel {
                                     ))
                                 })
                                 .on_mouse_down(MouseButton::Left, move |event, window, cx| {
-                                    if event.click_count == 2 && selectable {
+                                    // A foldable row folds on a double-click anywhere.
+                                    if event.click_count == 2 && selectable && fold.is_none() {
                                         let _ = address_view.update(cx, |panel, cx| {
                                             panel.follow_at(address, window, cx)
                                         });
@@ -1926,11 +1666,9 @@ impl Render for ProgramPanel {
                                             column.child(cells.hex(px(360. * scale), cx))
                                         }
                                         (None, Some((_, label))) => column.child(label.clone()),
-                                        (None, None) => column.child(if heading {
-                                            "FUNCTION".to_owned()
-                                        } else {
-                                            byte_text
-                                        }),
+                                        (None, None) => {
+                                            column.child(tag.map_or(byte_text, str::to_owned))
+                                        }
                                     }),
                             )
                         })
@@ -1942,10 +1680,6 @@ impl Render for ProgramPanel {
                                 .flex()
                                 .items_center()
                                 .gap_4()
-                                // Nested fields indent under their record.
-                                .when(field_depth > 0, |body| {
-                                    body.pl(px(f32::from(field_depth) * 16. * scale))
-                                })
                                 .when_some(cells.as_ref(), |body, cells| {
                                     body.child(cells.text(px(8. * scale), cx))
                                 })
@@ -1962,74 +1696,22 @@ impl Render for ProgramPanel {
                                     ))
                                 })
                                 .child({
-                                    // Ranges of operands that name an import stub or slot.
-                                    // They are colored like imports in the Inventory.
-                                    let mut imported: Vec<std::ops::Range<usize>> = Vec::new();
-                                    let links = syntax.as_ref().and_then(|line| {
-                                        if heading {
-                                            return None;
-                                        }
-                                        let ranges = if let Some(target) = data_target {
-                                            kirin_app::symbols::data_reference_ranges(
-                                                &program, line, target,
-                                            )
-                                        } else {
-                                            let instruction = program
-                                                .instructions
-                                                .binary_search_by_key(&address, |instruction| {
-                                                    instruction.address
-                                                })
-                                                .ok()
-                                                .map(|index| &program.instructions[index])?;
-                                            kirin_app::symbols::reference_ranges(
+                                    let (links, imported) = syntax
+                                        .as_ref()
+                                        .filter(|_| !heading)
+                                        .and_then(|line| {
+                                            listing_row::operand_links(
                                                 &program,
                                                 knowledge.as_deref(),
-                                                instruction,
+                                                address,
                                                 line,
+                                                data_target,
+                                                weak.clone(),
                                             )
-                                        };
-
-                                        if ranges.is_empty() {
-                                            return None;
-                                        }
-                                        imported = ranges
-                                            .iter()
-                                            .filter(|(_, target)| {
-                                                matches!(
-                                                    kirin_app::linkage::at(&program, *target),
-                                                    Some(kirin_app::linkage::Link::Import(_))
-                                                )
-                                            })
-                                            .map(|(range, _)| range.clone())
-                                            .collect();
-                                        let view = weak.clone();
-                                        let hover_view = weak.clone();
-                                        Some(listing_selection::Links {
-                                            hover: Some(std::rc::Rc::new(
-                                                move |target, rect: Bounds<Pixels>, window, cx| {
-                                                    let _ = hover_view.update(cx, |panel, cx| {
-                                                        panel.hover(
-                                                            Some((
-                                                                target,
-                                                                hover::Kind::Target,
-                                                                Some(rect),
-                                                                point(rect.left(), rect.bottom()),
-                                                            )),
-                                                            window,
-                                                            cx,
-                                                        )
-                                                    });
-                                                },
-                                            )),
-                                            ranges,
-                                            follow: std::rc::Rc::new(move |target, window, cx| {
-                                                let _ = view.update(cx, |panel, cx| {
-                                                    window.focus(&panel.focus, cx);
-                                                    panel.navigate(target, cx);
-                                                });
-                                            }),
                                         })
-                                    });
+                                        .map_or((None, Vec::new()), |(links, imported)| {
+                                            (Some(links), imported)
+                                        });
                                     let (text, styles) = match syntax {
                                         Some(line) => {
                                             let mut styles =
@@ -2042,6 +1724,9 @@ impl Render for ProgramPanel {
                                                         && range.end <= import.end
                                                 }) {
                                                     style.color = Some(cx.theme().magenta);
+                                                }
+                                                if automatic_label {
+                                                    style.color = Some(cx.theme().muted_foreground);
                                                 }
                                             }
                                             (line.text, styles)
@@ -2056,15 +1741,7 @@ impl Render for ProgramPanel {
                                         cx,
                                     )
                                 })
-                                .when_some(auto_label, |body, label| {
-                                    body.child(
-                                        div()
-                                            .flex_shrink_0()
-                                            .text_color(cx.theme().muted_foreground.opacity(0.8))
-                                            .child(format!("◂ {label}")),
-                                    )
-                                })
-                                .when_some(heading_facts, |body, facts| {
+                                .when_some(facts, |body, facts| {
                                     body.child(
                                         div()
                                             .flex_shrink_0()
@@ -2073,55 +1750,15 @@ impl Render for ProgramPanel {
                                             .child(facts),
                                     )
                                 })
-                                .when(show_reference_count, |body| {
-                                    let hover_view = weak.clone();
-                                    body.child(
-                                        div()
-                                            .id(("listing-xrefs-hover", index))
-                                            .flex_shrink_0()
-                                            .on_hover(move |hovered, window, cx| {
-                                                let item = hovered.then(|| {
-                                                    let at = window.mouse_position();
-                                                    (
-                                                        address,
-                                                        hover::Kind::References,
-                                                        None,
-                                                        point(at.x, at.y + px(12.)),
-                                                    )
-                                                });
-                                                let _ = hover_view.update(cx, |panel, cx| {
-                                                    panel.hover(item, window, cx)
-                                                });
-                                            })
-                                            // A ghost button drawn at the listing zoom.
-                                            // GPUI Kit `Button` has a fixed size.
-                                            .child(
-                                                div()
-                                                    .id(("listing-xrefs", index))
-                                                    .px(px(6. * scale))
-                                                    .py(px(scale))
-                                                    .rounded(px(4. * scale))
-                                                    .font_family(cx.theme().font_family.clone())
-                                                    .font_weight(FontWeight::NORMAL)
-                                                    .text_size(font_size * 0.75)
-                                                    .text_color(cx.theme().foreground)
-                                                    .cursor_pointer()
-                                                    .hover(|label| {
-                                                        label.bg(cx.theme().secondary_hover)
-                                                    })
-                                                    .child(format!("Xrefs ({reference_count})"))
-                                                    .on_click(move |_, window, cx| {
-                                                        let _ = reference_view.update(
-                                                            cx,
-                                                            |panel, cx| {
-                                                                panel.show_references(
-                                                                    address, window, cx,
-                                                                )
-                                                            },
-                                                        );
-                                                    }),
-                                            ),
-                                    )
+                                .when(reference_count > 0, |body| {
+                                    body.child(listing_row::references_button(
+                                        address,
+                                        reference_count,
+                                        index,
+                                        scale,
+                                        weak.clone(),
+                                        cx,
+                                    ))
                                 })
                                 .when(!annotation.is_empty(), |body| {
                                     body.child(
@@ -2140,7 +1777,17 @@ impl Render for ProgramPanel {
                                 }),
                         )
                         .on_mouse_down(MouseButton::Left, move |event, window, cx| {
-                            if heading {
+                            // The first click has already selected the row.
+                            if let Some(fold) = fold
+                                && event.click_count == 2
+                            {
+                                let _ = view.update(cx, |this, cx| {
+                                    this.toggle_fold(fold.kind, fold.start, cx)
+                                });
+                                cx.stop_propagation();
+                                return;
+                            }
+                            if heading && !item_heading {
                                 let _ = view.update(cx, |this, cx| {
                                     window.focus(&this.focus, cx);
                                     this.select_function(address, cx);
@@ -2149,22 +1796,16 @@ impl Render for ProgramPanel {
                                 return;
                             }
 
-                            // A run heading selects the run. Padding selects its bytes and
-                            // expands on a double-click.
-                            if let Some(range) = run_range.clone()
+                            // A row with a click range selects all of its bytes.
+                            if let Some(range) = click_range.clone()
                                 && (gap || !event.modifiers.shift)
                             {
                                 let _ = view.update(cx, |this, cx| {
                                     window.focus(&this.focus, cx);
-
-                                    if event.click_count == 2 && !gap {
-                                        this.toggle_padding(address, cx);
-                                    } else {
-                                        if !gap {
-                                            this.begin_row_drag(event.position, window, cx);
-                                        }
-                                        this.select_span(range, cx);
+                                    if !gap {
+                                        this.begin_row_drag(event.position, window, cx);
                                     }
+                                    this.select_span(range, cx);
                                 });
                                 cx.stop_propagation();
                                 return;

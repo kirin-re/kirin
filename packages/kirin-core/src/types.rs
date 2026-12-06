@@ -1907,6 +1907,20 @@ impl FieldLine {
     pub fn is_pointer(&self) -> bool {
         self.value == Value::Scalar(Scalar::Pointer)
     }
+
+    /// Returns the last part of the path, such as `flags` for `header.flags`.
+    pub fn name(&self) -> &str {
+        path_name(&self.path)
+    }
+}
+
+/// Returns the last part of a field path: `flags` for `header.flags`, or `[3]` for `entries[3]`.
+pub fn path_name(path: &str) -> &str {
+    match path.rfind(['.', '[']) {
+        Some(index) if path.as_bytes()[index] == b'.' => &path[index + 1..],
+        Some(index) => &path[index..],
+        None => path,
+    }
 }
 
 fn enum_value(value: i64) -> String {
