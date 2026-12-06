@@ -1,6 +1,7 @@
 //! Rendering and mouse and keyboard handling for the control-flow graph view.
 
 use super::ProgramPanel;
+use crate::widgets::form_popover;
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
@@ -473,6 +474,9 @@ impl ProgramPanel {
         let mut blocks = Vec::new();
         let mut sketch = Vec::new();
         let mut drawn = std::collections::HashSet::new();
+
+        // Row of the sketch that holds the cursor, where forms open while the graph is zoomed out.
+        let mut sketch_cursor: Option<Bounds<Pixels>> = None;
         let theme = cx.theme();
         let palette = Palette {
             text: theme.foreground.opacity(0.5),
@@ -528,13 +532,14 @@ impl ProgramPanel {
             // Include two screen pixels for device rounding at the boundary.
             let lines =
                 node.visible_lines((-p[1] - 2.) / scale, (dimensions[1] - p[1] + 2.) / scale);
+            let at_cursor = |instruction: &kirin_core::program::Instruction| {
+                self.view
+                    .selected_address()
+                    .checked_sub(instruction.address)
+                    .is_some_and(|offset| offset < instruction.bytes.len() as u64)
+            };
             let selected = |instruction: &kirin_core::program::Instruction| {
-                self.view.selection_contains(instruction.address)
-                    || self
-                        .view
-                        .selected_address()
-                        .checked_sub(instruction.address)
-                        .is_some_and(|offset| offset < instruction.bytes.len() as u64)
+                self.view.selection_contains(instruction.address) || at_cursor(instruction)
             };
 
             if !detailed {
@@ -593,6 +598,10 @@ impl ProgramPanel {
                     }
                     let row = row(slot(line.offset, line.offset + INSTRUCTION_HEIGHT));
                     let selected = selected(instruction);
+
+                    if at_cursor(instruction) {
+                        sketch_cursor = Some(row);
+                    }
 
                     if selected {
                         sketch.push(Mark::Fill(row, selection));
@@ -704,6 +713,13 @@ impl ProgramPanel {
                                 })
                                 .font_family(cx.theme().mono_font_family.clone())
                                 .child(format!("{address:0address_digits$x}"))
+                                // Forms open below the address of the cursor row.
+                                .when(at_cursor(instruction), |cell| {
+                                    cell.relative().child(form_popover::publisher(
+                                        self.focus.clone(),
+                                        form_popover::Anchor::Item,
+                                    ))
+                                })
                                 .on_mouse_down(
                                     MouseButton::Left,
                                     cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -772,6 +788,7 @@ impl ProgramPanel {
         self.graph_selection.retain_drawn(&drawn, cx);
         let weak = cx.entity().downgrade();
         let drawing = graph.clone();
+        let anchor_focus = self.focus.clone();
         let mut surface = div()
             .id("graph-surface")
             .relative()
@@ -779,7 +796,16 @@ impl ProgramPanel {
             .overflow_hidden()
             .child(
                 canvas(
-                    move |bounds, _, cx| {
+                    move |bounds, window, cx| {
+                        if let Some(row) = sketch_cursor
+                            && anchor_focus.contains_focused(window, cx)
+                        {
+                            form_popover::anchor(
+                                form_popover::Anchor::Item(row + bounds.origin),
+                                window,
+                                cx,
+                            );
+                        }
                         let _ = weak.update(cx, |this, cx| {
                             if this.graph_fit_pending
                                 && bounds.size.width > px(0.)
