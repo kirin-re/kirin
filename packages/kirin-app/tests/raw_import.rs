@@ -384,3 +384,75 @@ fn mmio_regions_keep_every_register_read() {
     std::fs::remove_dir_all(root).unwrap();
     assert_eq!((plain, device), (1, 2));
 }
+
+/// An SVD file names peripheral registers in decompiled code, and the project embeds it,
+/// so a reopened project names them after the original file is gone.
+#[test]
+#[ignore = "requires the pinned Kuna executable"]
+fn svd_files_name_registers_and_travel_with_the_project() {
+    const DEVICE: &str = r#"<device schemaVersion="1.3">
+  <name>Fixture</name><addressUnitBits>8</addressUnitBits><width>32</width><size>32</size>
+  <peripherals><peripheral><name>RCC</name><baseAddress>0x40021000</baseAddress><registers>
+    <register><name>CR</name><addressOffset>0</addressOffset></register>
+    <register><name>CFGR</name><addressOffset>4</addressOffset><size>16</size></register>
+  </registers></peripheral></peripherals>
+</device>"#;
+    let root = std::env::temp_dir().join(format!("kirin-raw-svd-{}", kirin_app::scratch::unique()));
+    std::fs::create_dir(&root).unwrap();
+    let dirs = project::Directories {
+        working: root.join("working"),
+        unpacked: root.join("unpacked"),
+    };
+    let input = root.join("firmware.bin");
+    let svd = root.join("device.svd");
+
+    // Thumb code that reads RCC_CR into RCC_CFGR.
+    std::fs::write(
+        &input,
+        [
+            0x41, 0xf2, 0x00, 0x01, // movw r1, #0x1000
+            0xc4, 0xf2, 0x02, 0x01, // movt r1, #0x4002
+            0x08, 0x68, // ldr r0, [r1]
+            0x88, 0x80, // strh r0, [r1, #4]
+            0x70, 0x47, // bx lr
+        ],
+    )
+    .unwrap();
+    std::fs::write(&svd, DEVICE).unwrap();
+    let mut raw = RawImage::whole_file(
+        "ARM:LE:32:v8:default",
+        &open::source_identity(&input).unwrap(),
+        0x800_0000,
+        14,
+    );
+    raw.isa = Some("thumb".into());
+    let options = kirin_core::analysis::AnalysisOptions {
+        entry: Some(0x800_0000),
+        svd: Some(project::identify(&svd).unwrap().id),
+        ..Default::default()
+    };
+    let decompiled = |program: &kirin_core::program::Program| {
+        kirin_app::decompile::DecompileRequest::default()
+            .run(&input, program, 0x800_0000)
+            .unwrap()
+            .code
+    };
+
+    let opened = OpenRequest::default()
+        .run_raw(&input, &raw, Some(&options))
+        .unwrap();
+    let code = decompiled(&opened.program);
+    assert!(code.contains("RCC_CFGR = (short)RCC_CR;"), "{code}");
+
+    let saved = root.join("firmware.kirin");
+    let knowledge = project::create_in(&dirs, &opened.program, Some(&input)).unwrap();
+    project::save(&knowledge, &saved).unwrap();
+    std::fs::remove_file(&svd).unwrap();
+    let reopened = project::open_in(&dirs, &saved).unwrap();
+    let (again, _) = OpenRequest::default()
+        .load_program(&reopened.programs[0])
+        .unwrap();
+    let code = decompiled(&again.program);
+    std::fs::remove_dir_all(root).unwrap();
+    assert!(code.contains("RCC_CFGR = (short)RCC_CR;"), "{code}");
+}

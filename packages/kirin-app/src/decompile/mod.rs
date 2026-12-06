@@ -148,6 +148,8 @@ pub struct Inputs {
     // Instruction set passed to the engine, on targets with several.
     isa: Option<String>,
     exclusions: Vec<std::ops::Range<u64>>,
+    // Identity of the SVD file that names peripheral registers.
+    svd: Option<String>,
 }
 
 /// Returns the decompilation inputs for the function starting at `function`.
@@ -164,6 +166,7 @@ pub fn inputs(program: &Program, function: u64) -> Option<Inputs> {
             function,
             isa: kirin_analysis::isa::at(program, function),
             exclusions: program.analysis_exclusions.clone(),
+            svd: svd(program),
         })
 }
 
@@ -177,7 +180,15 @@ pub fn preview_inputs(program: &Program, run: &std::ops::Range<u64>) -> Inputs {
         function: run.start,
         isa: kirin_analysis::isa::at(program, run.start),
         exclusions: program.analysis_exclusions.clone(),
+        svd: svd(program),
     }
+}
+
+fn svd(program: &Program) -> Option<String> {
+    program
+        .analysis
+        .as_ref()
+        .and_then(|options| options.svd.clone())
 }
 
 /// Returns the code that a read-only preview decompiles at `address`, outside every function.

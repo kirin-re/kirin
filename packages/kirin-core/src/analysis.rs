@@ -34,6 +34,13 @@ pub struct AnalysisOptions {
     /// If unset, analysis only starts from addresses the user explicitly disassembles.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub entry: Option<u64>,
+
+    /// Content identity of a CMSIS-SVD file that names and types peripheral registers.
+    ///
+    /// Only the decompiler reads the file, so changing it takes effect without analyzing
+    /// again. The project embeds the file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub svd: Option<String>,
 }
 
 impl Default for AnalysisOptions {
@@ -45,6 +52,7 @@ impl Default for AnalysisOptions {
             folder: true,
             signatures: Vec::new(),
             entry: None,
+            svd: None,
         }
     }
 }

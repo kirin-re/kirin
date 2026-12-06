@@ -268,6 +268,7 @@ fn raws_of(
 // - Files that the regions of a raw import read, as chosen in the import wizard.
 // - Separate debug files that the debug info was read from, such as a PDB, or a split
 //   DWARF file and its dwz supplementary file.
+// - The SVD file that the analysis options name.
 fn other_files(
     program: &Program,
     cancel: &kirin_analysis::Cancellation,
@@ -277,9 +278,10 @@ fn other_files(
         .iter()
         .flat_map(|raw| raw.other_sources())
         .chain(program.debug.files.iter().map(String::as_str))
+        .chain(program.analysis.iter().flat_map(|o| o.svd.as_deref()))
         .map(|id| {
             let path = kirin_analysis::source::location(id)
-                .ok_or_else(|| format!("A region reads a file that is unavailable ({id})"))?;
+                .ok_or_else(|| format!("A file that the program reads is unavailable ({id})"))?;
             let file = kirin_analysis::source::verified(&path, id, cancel)
                 .map_err(|e| format!("{} changed: {e}", path.display()))?;
             Ok((
@@ -388,8 +390,8 @@ pub fn set_manual(knowledge: &Knowledge, image: &str, manual: bool) -> Result<Kn
 
 /// Records the analysis options of `program` and embeds files that the analysis read.
 ///
-/// Embedded files include the PDB that the debug info came from, if the project lacks
-/// it. Recording an analysis also clears the labeled-by-hand mark. Does nothing if
+/// Embedded files include the PDB that the debug info came from and the SVD file of the
+/// options, if the project lacks them. Recording an analysis also clears the labeled-by-hand mark. Does nothing if
 /// `program` is not analyzed.
 ///
 /// # Errors
@@ -779,6 +781,13 @@ pub fn identify(path: &Path) -> Result<SourceFile, String> {
         original_path: path.to_string_lossy().into_owned(),
         size: file.bytes.len() as u64,
     })
+}
+
+/// Returns the file name of the file with content identity `id`.
+///
+/// Returns `None` if the file has not been chosen, imported or unpacked in this session.
+pub fn registered_name(id: &str) -> Option<String> {
+    kirin_analysis::source::location(id).map(|path| file_name(&path))
 }
 
 /// Embeds the file at `path` in the project, so memory regions can read it.

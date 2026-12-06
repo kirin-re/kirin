@@ -631,6 +631,16 @@ impl Kuna {
         if program.debug.from_kirin() || program.analysis.as_ref().is_some_and(|o| !o.dwarf) {
             arguments.extend(["--option".into(), "dwarf".into(), "off".into()]);
         }
+
+        // The engine declares each register of the SVD file as a volatile global, which
+        // `data` directives for the same address override.
+        if let Some(svd) = program.analysis.as_ref().and_then(|o| o.svd.as_deref()) {
+            let path = crate::source::location(svd).ok_or_else(|| {
+                Error::Engine("The SVD file is unavailable; choose it again".into())
+            })?;
+            crate::source::verified_stamp(&path, svd, cancel)?;
+            arguments.extend(["--svd".into(), path.into()]);
+        }
         arguments.extend(engine.args().map(OsString::from));
         arguments.extend(crate::decode::isa::args(isa));
         Ok(crate::kuna::server::Key {

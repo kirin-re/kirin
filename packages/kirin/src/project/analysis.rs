@@ -864,15 +864,85 @@ impl Form {
         };
 
         // Save the choices as the starting point for the next dialog, without the program's
-        // own signature files or entry point.
+        // own signature files, entry point or SVD file.
         let defaults = AnalysisOptions {
             signatures: Vec::new(),
             entry: None,
+            svd: None,
             ..choice.options.clone()
         };
         preferences::edit(cx, move |preferences| preferences.analysis = defaults);
         start(self.targets.clone(), choice, cx);
         true
+    }
+
+    // Asks for the SVD file of the device. The project embeds it when the options are applied
+    // or analyzed with.
+    fn choose_svd(&mut self, cx: &mut Context<Self>) {
+        let selection = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Choose SVD file".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = selection.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let result = cx
+                .background_executor()
+                .spawn(async move { kirin_app::project::identify(&path) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                match result {
+                    Ok(file) => {
+                        this.options.svd = Some(file.id);
+                        this.error = None;
+                    }
+                    Err(error) => this.error = Some(error),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    // Returns the row that names the SVD file, with buttons to choose and remove it.
+    fn svd_row(&self, cx: &mut Context<Self>) -> Div {
+        let chosen = self.options.svd.as_deref();
+        let description = match chosen.map(kirin_app::project::registered_name) {
+            None => "Name and type memory-mapped peripheral registers in decompiled code from the CMSIS-SVD file of the device.".to_owned(),
+            Some(Some(name)) => format!("Peripheral registers in decompiled code are named and typed from {name}."),
+            Some(None) => "The SVD file is unavailable. Choose it again.".to_owned(),
+        };
+        let controls = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .when(chosen.is_some(), |controls| {
+                controls.child(
+                    Button::new("analysis-svd-remove")
+                        .icon(IconName::Close)
+                        .small()
+                        .ghost()
+                        .tooltip("Remove the SVD file")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.options.svd = None;
+                            cx.notify();
+                        })),
+                )
+            })
+            .child(
+                Button::new("analysis-svd-choose")
+                    .label("Choose…")
+                    .small()
+                    .outline()
+                    .on_click(cx.listener(|this, _, _, cx| this.choose_svd(cx))),
+            );
+        row("SVD file", description, controls, cx)
     }
 
     fn add_files(&mut self, cx: &mut Context<Self>) {
@@ -1067,8 +1137,9 @@ impl Form {
 
 impl Render for Form {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Build the debug rows first, because their listeners need the context that the rows
-        // below borrow.
+        // Build the debug and SVD rows first, because their listeners need the context that
+        // the rows below borrow.
+        let svd_row = self.svd_row(cx);
         let debug_rows: Vec<Div> = match self.debug.clone() {
             Some(found) => [
                 (found.dwarf || found.dwarf_file.is_some())
@@ -1199,6 +1270,7 @@ impl Render for Form {
                         |group| group.footer("Debug information changes apply by reanalyzing."),
                     ),
             )
+            .child(group("Peripherals").child(svd_row))
             .child(
                 group("Library signatures")
                     .child(row(
