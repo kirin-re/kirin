@@ -423,7 +423,7 @@ impl DecodeSession {
                     job.clone()
                 };
                 let isa = crate::decode::isa::at(program, job.start);
-                let engine = engine.window(&window, cancel).ok()?;
+                let engine = engine.window(&window).ok()?;
                 let args = window_args(
                     &engine,
                     program,

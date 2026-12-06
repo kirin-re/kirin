@@ -113,6 +113,7 @@ pub fn inspect_at(path: &Path, bytes: &Bytes, offset: u64) -> Result<(Program, u
             .into_owned(),
         address_space: "ram".into(),
         architecture: format!("{:?}", object.architecture()),
+        language: None,
         layout: kirin_core::data::DataLayout {
             pointer_bytes: pointer_bytes as u8,
             big_endian: !object.is_little_endian(),
@@ -177,6 +178,7 @@ fn relocatable(
             .into_owned(),
         address_space: "ram".into(),
         architecture: format!("{:?}", object.architecture()),
+        language: None,
         layout: kirin_core::data::DataLayout {
             pointer_bytes: pointer_bytes as u8,
             big_endian: !object.is_little_endian(),

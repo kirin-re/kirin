@@ -49,6 +49,14 @@ pub struct RawRegion {
     /// `None` means the imported file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+
+    /// If true, the region is device memory whose reads and writes all take effect.
+    ///
+    /// The decompiler keeps every access to a volatile region instead of folding repeated
+    /// reads or dropping writes that are never read back. Only a zero-filled region, which
+    /// reads no file bytes, can be volatile.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub volatile: bool,
 }
 
 impl RawRegion {
@@ -66,6 +74,7 @@ impl RawRegion {
             address,
             initialized: None,
             source: None,
+            volatile: false,
         }
     }
 
@@ -347,7 +356,9 @@ impl RawImage {
     /// Returns a message for the user if:
     ///
     /// - The target is invalid or the file is empty.
+    /// - No region is executable.
     /// - A region is unnamed or empty, or reads a file that is unavailable.
+    /// - A volatile region reads file bytes.
     /// - A region lies outside its file or the address space.
     /// - Regions overlap.
     pub fn validate_with(
@@ -364,6 +375,9 @@ impl RawImage {
         if self.regions.is_empty() {
             return Err("Add a memory region");
         }
+        if !self.regions.iter().any(|region| region.executable) {
+            return Err("Mark at least one memory region as executable");
+        }
         let limit = self
             .address_bits()
             .filter(|bits| *bits < 64)
@@ -379,6 +393,9 @@ impl RawImage {
             }
             if region.file_length() > region.length {
                 return Err("A region cannot read more bytes from the file than it holds");
+            }
+            if region.volatile && region.file_length() > 0 {
+                return Err("Only zero-filled memory regions can be volatile");
             }
             let file = match region.other_source(self) {
                 None => length,
@@ -519,6 +536,22 @@ mod tests {
         raw.regions[2].address = 0x1_0000;
         raw.regions[1].initialized = Some(0x1001);
         assert!(raw.validate(0x40).is_err());
+        raw.regions[1].initialized = Some(0);
+
+        // MMIO registers: zero-filled memory can be volatile, file bytes cannot.
+        raw.regions[1].volatile = true;
+        assert!(raw.validate(0x40).is_ok());
+        raw.regions[1].initialized = Some(4);
+        assert_eq!(
+            raw.validate(0x40),
+            Err("Only zero-filled memory regions can be volatile")
+        );
+        raw.regions[1].initialized = Some(0);
+        raw.regions[0].executable = false;
+        assert_eq!(
+            raw.validate(0x40),
+            Err("Mark at least one memory region as executable")
+        );
         raw.regions.clear();
         assert_eq!(raw.validate(0x40), Err("Add a memory region"));
     }

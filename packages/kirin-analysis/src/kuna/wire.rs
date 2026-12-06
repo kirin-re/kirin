@@ -6,6 +6,10 @@ use serde::Deserialize;
 /// Output of `kuna functions --json`.
 #[derive(Clone, Deserialize)]
 pub struct Inventory {
+    /// Engine language the program loaded in.
+    ///
+    /// `None` only for the empty inventory that stands in when discovery found no functions.
+    pub target: Option<String>,
     pub error: Option<String>,
     pub functions: Vec<Function>,
 }

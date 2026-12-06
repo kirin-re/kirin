@@ -6,12 +6,12 @@ Kuna is a separate executable. Kirin starts it as a child process and reads JSON
 
 ## Version
 
-Kirin works with exactly one engine version. `kirin_analysis::TESTED_VERSION` names it, currently `1.1011-kirin.15`. `Kuna::version` asks the executable for its version and fails with `Error::Unsupported` when the answer differs.
+Kirin works with exactly one engine version. `kirin_analysis::TESTED_VERSION` names it, currently `1.1015-kirin.16`. `Kuna::version` asks the executable for its version and fails with `Error::Unsupported` when the answer differs.
 
 The version has two parts:
 
-- `1.1011` is the upstream release (`github.com/Noelo-Lab/kuna`).
-- `kirin.15` is the patch level of the Kirin fork (`github.com/kirin-re/kuna`).
+- `1.1015` is the upstream release (`github.com/Noelo-Lab/kuna`).
+- `kirin.16` is the patch level of the Kirin fork (`github.com/kirin-re/kuna`).
 
 The analysis cache also records the engine version, so a cache written by another engine version is rebuilt.
 
@@ -60,19 +60,19 @@ A run stopped for memory is reported as `Error::Memory`, and a cancelled run as 
 
 ## What the engine reads
 
-The engine reads most programs from their own file. In three cases Kirin gives it a file that Kirin generated:
+The engine reads most programs from their own file. In three cases Kirin gives it something else:
 
-- **Raw images.** The engine never reads a raw file directly. `input.rs` wraps the file in an ELF container built from the user's memory map, with one segment per region. The engine then loads it with its ordinary object loader.
-- **Decoding of linked ELF and PE programs.** Decoding runs read an ELF container that holds only the executable regions of the program, which loads much faster than the original file. Discovery, strings and decompilation still read the original file. Programs for 32-bit ARM and relocatable objects are decoded from their own file.
+- **Raw images.** The engine reads a memory-map document that `kuna/memory_map.rs` writes from the user's memory map. It names the target language and each region with its permissions and its backing: bytes from a file, or zero-filled memory. Zero-filled memory marked volatile holds MMIO registers (`Backing::Mmio` in the region editor), and the decompiler keeps every access to it. For 32-bit ARM, which decodes the same bytes as either ARM or Thumb code and has no mapping symbols in a raw image, the document also names the mode the image decodes in by default. Each engine call still passes the mode of its own function (`decode::isa`). The engine loads it with upstream's memory-map loader and reads the region bytes from the files themselves. The document holds no entries: the engine discovers functions only from the functions a command declares (`--define-function`), and every other run reads the image as a view.
+- **Decoding of linked programs.** Decoding runs read a memory-map document of the executable regions of the program, in the language that `functions --json` reported at discovery (`Program::language`). On a 150 MB library this loads in a tenth of the time of the original file. A short window reads a 1 MiB slice of that map, which halves the time again. Discovery, strings and decompilation still read the original file, and so does decoding of a program for 32-bit ARM, a relocatable object, or a program whose discovery found no functions.
 - **Archive members.** The engine reads the archive and is told which member to load.
 
-Generated containers are cached under the cache folder (`engine-inputs-v1`) and are rebuilt when missing.
+Documents are cached under the cache folder (`engine-inputs-v2`), named by the hash of their content.
 
 ## The fork
 
 The engine Kirin uses is a fork of upstream Kuna. It is public at `github.com/kirin-re/kuna`, and its default branch is `kirin-server`. A checkout of Kirin does not include its source.
 
-Each patch level is published as a release named `v<upstream>-kirin.<patch level>`, such as `v1.1011-kirin.15`. A release holds one self-contained executable for each platform: Linux (x86-64 and arm64), macOS (x86-64 and arm64) and Windows (x86-64).
+Each patch level is published as a release named `v<upstream>-kirin.<patch level>`, such as `v1.1015-kirin.16`. A release holds one self-contained executable for each platform: Linux (x86-64 and arm64), macOS (x86-64 and arm64) and Windows (x86-64).
 
 The fork is the upstream release plus a short series of patches. Each patch is opt-in behind a flag or a request field, so the default output matches upstream. One patch is an exception: a fix to Rust symbol demangling in Mach-O files.
 
@@ -84,6 +84,7 @@ The patches add these features, which Kirin depends on:
 - Lifting past bytes that do not decode (`raw-pcode --past-undecodable`).
 - Requests to split a merged variable, force a union field, format a constant and override a call prototype.
 - A demangling command (`kuna demangle`).
+- Memory-map documents as program inputs, for every command Kirin runs.
 
 `kirin/README.md` in the fork is the reference for all of this. It lists every patch, every hook into upstream code and the tests that cover each.
 

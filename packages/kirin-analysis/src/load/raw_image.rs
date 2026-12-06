@@ -12,7 +12,7 @@ use std::{collections::BTreeMap, path::Path};
 /// Builds the program for the raw image `raw` over the file bytes `bytes`.
 ///
 /// Returns the program and the address the view opens at, which is the start of the first
-/// executable region, or of the first region if none is executable.
+/// executable region.
 ///
 /// # Errors
 ///
@@ -67,6 +67,7 @@ pub(crate) fn inspect(
             .into_owned(),
         address_space: "ram".into(),
         architecture: architecture.into(),
+        language: None,
         // Language identifiers are `processor:endian:bits:variant:compiler`.
         layout: kirin_core::data::DataLayout {
             pointer_bytes: match raw.address_bits() {
@@ -98,13 +99,12 @@ pub(crate) fn inspect(
         data: vec![],
     })
     .map(|program| {
-        // The view opens at the first code.
         let opens_at = program
             .regions
             .iter()
             .find(|r| r.executable)
-            .or(program.regions.first())
-            .map_or(0, |r| r.start);
+            .expect("a validated raw image has an executable region")
+            .start;
         (program, opens_at)
     })
 }
@@ -132,7 +132,7 @@ pub(crate) fn add_entry(program: &mut Program, raw: &RawImage, entry: Option<u64
 /// Returns the bytes of every file other than the imported file that a region reads.
 ///
 /// Each file is verified against its content hash.
-pub(crate) fn other_files(raw: &RawImage) -> Result<BTreeMap<String, Bytes>> {
+fn other_files(raw: &RawImage) -> Result<BTreeMap<String, Bytes>> {
     raw.other_sources()
         .into_iter()
         .map(|id| {

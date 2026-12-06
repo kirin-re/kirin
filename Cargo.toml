@@ -22,11 +22,16 @@ kirin-analysis = { path = "packages/kirin-analysis" }
 kirin-app = { path = "packages/kirin-app" }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
-# GPUI comes only through GPUI Kit, on its gpui-fast backend (the Longbridge
-# fork of GPUI) instead of the default gpui-pre. Do not add a second GPUI
-# dependency. Default features are off, so the other GPUI Kit defaults that
-# Kirin needs are listed by name.
-gpui-kit = { version = "=0.12.0", default-features = false, features = ["gpui-fast", "component", "assets", "x11", "web-threads", "tree-sitter-c", "tree-sitter-rust", "tree-sitter-go"] }
+gpui-kit = { version = "=0.12.0", default-features = false, features = [
+    "gpui-fast",
+    "component",
+    "assets",
+    "x11",
+    "web-threads",
+    "tree-sitter-c",
+    "tree-sitter-rust",
+    "tree-sitter-go",
+] }
 
 [profile.dev]
 debug = 0

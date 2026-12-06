@@ -204,7 +204,7 @@ impl ImportWizard {
                 .blocks
                 .iter()
                 .map(|block| {
-                    let (source, offset, initialized) = match &block.backing {
+                    let (source, offset, initialized, volatile) = match &block.backing {
                         Backing::File {
                             source,
                             offset,
@@ -213,8 +213,10 @@ impl ImportWizard {
                             source.clone(),
                             *offset,
                             (*initialized != block.length).then_some(*initialized),
+                            false,
                         ),
-                        Backing::Zero | Backing::Unavailable => (None, 0, Some(0)),
+                        Backing::Zero | Backing::Unavailable => (None, 0, Some(0), false),
+                        Backing::Mmio => (None, 0, Some(0), true),
                     };
                     RawRegion {
                         name: block.name.clone(),
@@ -226,6 +228,7 @@ impl ImportWizard {
                         address: block.start,
                         initialized,
                         source,
+                        volatile,
                     }
                 })
                 .collect();
@@ -312,6 +315,7 @@ impl ImportWizard {
                 Options {
                     structure: true,
                     spaces: false,
+                    mmio: true,
                 },
                 cx,
             )
@@ -801,10 +805,6 @@ impl Render for ImportWizard {
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(hint(
-                    "Configure the memory layout of your binary here.",
-                    cx,
-                ))
                 .child(
                     div()
                         .flex_1()

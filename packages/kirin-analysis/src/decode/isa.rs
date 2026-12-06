@@ -1,7 +1,7 @@
 //! Tracks instruction-set modes on targets that switch between several.
 //!
-//! Objects rely on the mode the engine infers from mapping symbols. An ARM raw image has
-//! no mapping symbol beyond its entry, so analysis records the mode of each function and
+//! Objects rely on the mode the engine infers from mapping symbols. An ARM raw image states
+//! a single mode for the whole image, so analysis records the mode of each function and
 //! every engine call names it.
 
 use kirin_core::program::{Instruction, Program, ReferenceKind};

@@ -240,6 +240,7 @@ impl Kuna {
                     layout.unlisted_externals = true;
                 }
                 wire::Inventory {
+                    target: None,
                     error: None,
                     functions: vec![],
                 }
@@ -262,6 +263,10 @@ impl Kuna {
             self.relocate(&input, &mut program, layout, cancel)?;
             relocatable::add_externals(&mut program);
             program.relocatable = true;
+        }
+
+        if raw.is_none() {
+            program.language = inventory.target;
         }
 
         if let Some(error) = inventory.error {

@@ -248,6 +248,13 @@ pub struct Program {
     pub address_space: String,
     pub architecture: String,
 
+    /// Engine language that decodes the program, as `processor:endian:size:variant:compiler`.
+    ///
+    /// Engine discovery reports it. It is `None` before analysis, for a raw image, whose
+    /// memory map names its own target, and when discovery found no functions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+
     /// Pointer width and byte order used to interpret data.
     #[serde(default)]
     pub layout: DataLayout,
@@ -1466,6 +1473,7 @@ impl Program {
             name: self.name.clone(),
             address_space: self.address_space.clone(),
             architecture: self.architecture.clone(),
+            language: self.language.clone(),
             layout: self.layout,
             revision: self.revision,
             analysis_exclusions: self.analysis_exclusions.clone(),
@@ -1871,6 +1879,7 @@ pub fn sample() -> Program {
         name: "Sample program".into(),
         address_space: "ram".into(),
         architecture: "x86-64 (fixture)".into(),
+        language: None,
         layout: DataLayout::default(),
         revision: 1,
         analysis_exclusions: vec![],

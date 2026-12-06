@@ -48,7 +48,7 @@ impl Kuna {
     ) -> Result<(Linear, std::sync::Arc<Window>)> {
         let range = format!("0x{:x}-0x{:x}", requested.start, requested.end);
         let mode = isa;
-        let engine = &engine.window(&requested, cancel)?;
+        let engine = &engine.window(&requested)?;
         let args = window_args(engine, program, requested.clone(), isa, past);
         let args: Vec<&OsStr> = args.iter().map(OsString::as_os_str).collect();
         let key = cache::key(&self.executable, &engine.path, &args);

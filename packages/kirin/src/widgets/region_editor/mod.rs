@@ -34,6 +34,12 @@ pub struct Options {
     /// A raw import lays out a single address space from its file and zero-filled memory, so
     /// it leaves this off.
     pub spaces: bool,
+
+    /// If true, MMIO backing is offered for memory-mapped I/O registers.
+    ///
+    /// Only a raw import hands its memory to the decompiler, which is what MMIO backing
+    /// changes, so only it turns this on.
+    pub mmio: bool,
 }
 
 /// Request that a region editor sends to its host.
@@ -60,6 +66,26 @@ pub struct FileChoice {
     pub length: Option<u64>,
 }
 
+// Backing choices of the edit form, in the order of its backing tabs.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    File,
+    Zero,
+    Mmio,
+    Unavailable,
+}
+
+impl Kind {
+    fn label(self) -> &'static str {
+        match self {
+            Kind::File => "File",
+            Kind::Zero => "Zero-filled",
+            Kind::Mmio => "MMIO",
+            Kind::Unavailable => "Unavailable",
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
     Edit,
@@ -76,7 +102,7 @@ struct Form {
     /// The split page has a single field for the split address.
     fields: Vec<Entity<InputState>>,
     permissions: [bool; 3],
-    backing: usize,
+    backing: Kind,
 
     /// Picker for the editor file that backs the region.
     file: Entity<SelectState<SearchableVec<String>>>,
@@ -182,7 +208,7 @@ impl RegionEditor {
 
         if let Some(form) = &mut self.form {
             if select.is_some() {
-                form.backing = 0;
+                form.backing = Kind::File;
             }
             let wanted = select.map(Some).or(current).unwrap_or(None);
             let row = self.files.iter().position(|f| f.id == wanted).unwrap_or(0);
@@ -252,7 +278,7 @@ impl RegionEditor {
     // Returns how many bytes the form region reads from its file by default. This is the region
     // length, or the file bytes past the offset when that is less.
     fn file_fill(&self, form: &Form, cx: &App) -> Option<u64> {
-        if form.page == Page::Split || form.backing != 0 {
+        if form.page == Page::Split || form.backing != Kind::File {
             return None;
         }
         let length = parse_hex(&form.fields[3].read(cx).value())?;
@@ -282,6 +308,18 @@ impl RegionEditor {
             form.auto = Some(fill);
         }
         cx.notify();
+    }
+
+    // Returns the backing kinds the host offers, in tab order.
+    fn kinds(&self) -> Vec<Kind> {
+        let mut kinds = vec![Kind::File, Kind::Zero];
+        if self.options.mmio {
+            kinds.push(Kind::Mmio);
+        }
+        if self.options.spaces {
+            kinds.push(Kind::Unavailable);
+        }
+        kinds
     }
 
     fn file_name(&self, id: &Option<String>) -> String {
@@ -445,9 +483,10 @@ impl RegionEditor {
                 source,
                 offset,
                 initialized,
-            } => (0, *offset, *initialized, source.clone()),
-            Backing::Zero => (1, 0, 0, None),
-            Backing::Unavailable => (2, 0, 0, None),
+            } => (Kind::File, *offset, *initialized, source.clone()),
+            Backing::Zero => (Kind::Zero, 0, 0, None),
+            Backing::Mmio => (Kind::Mmio, 0, 0, None),
+            Backing::Unavailable => (Kind::Unavailable, 0, 0, None),
         };
         let row = self.files.iter().position(|f| f.id == file).unwrap_or(0);
         let file = file_picker(&self.files, row, window, cx);
@@ -504,7 +543,7 @@ impl RegionEditor {
 
         // A region that is not file-backed, or that reads all the bytes it can, follows its
         // length and offset. A region that reads fewer bytes keeps its value.
-        form.auto = if backing != 0 {
+        form.auto = if backing != Kind::File {
             Some(initialized)
         } else {
             self.file_fill(&form, cx)
@@ -579,7 +618,7 @@ impl RegionEditor {
                 block.start = hex(2, "start address")?;
                 block.length = hex(3, "length")?;
                 block.backing = match form.backing {
-                    0 => Backing::File {
+                    Kind::File => Backing::File {
                         source: form
                             .file
                             .read(cx)
@@ -589,8 +628,9 @@ impl RegionEditor {
                         offset: hex(4, "file offset")?,
                         initialized: hex(5, "initialized length")?,
                     },
-                    1 => Backing::Zero,
-                    _ => Backing::Unavailable,
+                    Kind::Zero => Backing::Zero,
+                    Kind::Mmio => Backing::Mmio,
+                    Kind::Unavailable => Backing::Unavailable,
                 };
             }
             let selection = (block.space.clone(), block.start);
@@ -875,6 +915,9 @@ impl RegionEditor {
             Backing::Zero => {
                 detail = detail.child(property("Backing", "Zero-filled".into(), false, cx))
             }
+            Backing::Mmio => {
+                detail = detail.child(property("Backing", "MMIO registers".into(), false, cx))
+            }
             Backing::Unavailable => {
                 detail = detail.child(property("Backing", "No bytes available".into(), false, cx))
             }
@@ -945,6 +988,8 @@ impl RegionEditor {
             );
 
             if self.options.structure {
+                let kinds = self.kinds();
+                let offered = kinds.clone();
                 body = body.child(
                     div()
                         .flex()
@@ -955,16 +1000,16 @@ impl RegionEditor {
                             TabBar::new("memory-backing")
                                 .small()
                                 .segmented()
-                                .selected_index(form.backing)
-                                .children(
-                                    ["File", "Zero-filled", "Unavailable"]
-                                        .into_iter()
-                                        .take(if self.options.spaces { 3 } else { 2 })
-                                        .map(|label| Tab::new().label(label)),
+                                .selected_index(
+                                    kinds
+                                        .iter()
+                                        .position(|kind| *kind == form.backing)
+                                        .unwrap_or(0),
                                 )
-                                .on_click(cx.listener(|this, index: &usize, window, cx| {
+                                .children(kinds.iter().map(|kind| Tab::new().label(kind.label())))
+                                .on_click(cx.listener(move |this, index: &usize, window, cx| {
                                     if let Some(form) = &mut this.form {
-                                        form.backing = *index;
+                                        form.backing = offered[*index];
                                         this.refill(window, cx);
                                         cx.notify();
                                     }
@@ -972,7 +1017,7 @@ impl RegionEditor {
                         ),
                 );
 
-                if form.backing == 0 {
+                if form.backing == Kind::File {
                     body = body
                         .child(
                             div()
@@ -1010,6 +1055,17 @@ impl RegionEditor {
                                 .text_color(cx.theme().muted_foreground)
                                 .child("Bytes past the file length read as zero."),
                         );
+                }
+                if form.backing == Kind::Mmio {
+                    body = body.child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(
+                                "Memory-mapped registers. The decompiler keeps every read \
+                                 and write of them.",
+                            ),
+                    );
                 }
             }
         }

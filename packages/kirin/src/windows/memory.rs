@@ -96,6 +96,7 @@ pub fn open(context: ProgramContext, source: Option<PathBuf>, edit: bool, cx: &m
                         Options {
                             structure: true,
                             spaces: true,
+                            mmio: false,
                         },
                         cx,
                     )

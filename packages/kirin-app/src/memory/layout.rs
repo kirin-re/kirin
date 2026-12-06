@@ -23,6 +23,13 @@ pub enum Backing {
     /// Bytes that read as zero.
     Zero,
 
+    /// Memory-mapped I/O registers, which read as zero in the listing.
+    ///
+    /// Every access has an effect, so the decompiler keeps each read and write instead of
+    /// folding repeated reads or dropping writes. Only a raw image hands its memory to the
+    /// decompiler, so only the raw-import wizard offers this backing.
+    Mmio,
+
     /// Mapped addresses without known contents.
     Unavailable,
 }
@@ -60,7 +67,7 @@ impl Block {
             } if address - self.start < *initialized => {
                 ByteSource::File(source.clone(), offset + address - self.start)
             }
-            Backing::File { .. } | Backing::Zero => ByteSource::Zero,
+            Backing::File { .. } | Backing::Zero | Backing::Mmio => ByteSource::Zero,
             Backing::Unavailable => ByteSource::Unavailable,
         })
     }
@@ -166,6 +173,7 @@ impl Block {
                 initialized: *initialized,
             },
             (Backing::Zero, Backing::Zero) => Backing::Zero,
+            (Backing::Mmio, Backing::Mmio) => Backing::Mmio,
             (Backing::Unavailable, Backing::Unavailable) => Backing::Unavailable,
             _ => {
                 return Err(
@@ -342,7 +350,7 @@ impl Layout {
 
             let memory = match block.backing {
                 Backing::Unavailable => None,
-                Backing::Zero => Some(MemoryBlock {
+                Backing::Zero | Backing::Mmio => Some(MemoryBlock {
                     start: block.start,
                     length: block.length,
                     file_offset: 0,
@@ -590,6 +598,17 @@ mod tests {
         zero.start = 0x1100;
         zero.backing = Backing::Unavailable;
         assert!(block.merge(&zero).is_err());
+
+        // MMIO registers split and merge as one kind, and never join plain memory.
+        let mmio = Block {
+            backing: Backing::Mmio,
+            ..zero.clone()
+        };
+        let (left, right) = mmio.split(0x1180).unwrap();
+        assert_eq!(left.merge(&right).unwrap(), mmio);
+        zero.backing = Backing::Zero;
+        zero.start = 0x1200;
+        assert!(mmio.merge(&zero).is_err());
     }
 
     fn backed() -> Program {

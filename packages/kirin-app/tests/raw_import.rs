@@ -164,6 +164,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
             address: 0x4000,
             initialized: None,
             source: None,
+            volatile: false,
         },
         kirin_core::raw_image::RawRegion {
             name: "rom".into(),
@@ -175,6 +176,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
             address: 0x9000,
             initialized: None,
             source: Some(rom_file.id.clone()),
+            volatile: false,
         },
     ];
 
@@ -331,4 +333,54 @@ fn raw_import_without_entry_grows_from_seeds() {
     assert_eq!(opened.program.functions[0].start, 0x4000);
     let grown = grow(opened.program, &Default::default());
     assert!(grown.instructions.iter().any(|i| i.address == 0x400c));
+}
+
+/// MMIO registers keep every access: two reads of one register stay two reads, where
+/// zero-filled memory folds them into one.
+#[test]
+#[ignore = "requires the pinned Kuna executable"]
+fn mmio_regions_keep_every_register_read() {
+    use kirin_core::raw_image::RawRegion;
+    let root =
+        std::env::temp_dir().join(format!("kirin-raw-mmio-{}", kirin_app::scratch::unique()));
+    std::fs::create_dir(&root).unwrap();
+    let input = root.join("firmware.bin");
+
+    // 0x1000: two reads of the register at 0x4000_1000, then ret.
+    let register = "8b042500100040";
+    let code = format!("{register}{register}c3");
+    let bytes: Vec<u8> = (0..code.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&code[at..at + 2], 16).unwrap())
+        .collect();
+    std::fs::write(&input, &bytes).unwrap();
+    let reads = |volatile: bool| {
+        let mut raw = RawImage::whole_file(
+            "x86:LE:64:default:gcc",
+            &open::source_identity(&input).unwrap(),
+            0x1000,
+            bytes.len() as u64,
+        );
+        raw.regions.push(RawRegion {
+            writable: true,
+            executable: false,
+            initialized: Some(0),
+            volatile,
+            ..RawRegion::file("uart", 0, 0x10, 0x4000_1000)
+        });
+        let options = kirin_core::analysis::AnalysisOptions {
+            entry: Some(0x1000),
+            ..Default::default()
+        };
+        let opened = OpenRequest::default()
+            .run_raw(&input, &raw, Some(&options))
+            .unwrap();
+        let output = kirin_app::decompile::DecompileRequest::default()
+            .run(&input, &opened.program, 0x1000)
+            .unwrap();
+        output.code.matches("40001000").count()
+    };
+    let (plain, device) = (reads(false), reads(true));
+    std::fs::remove_dir_all(root).unwrap();
+    assert_eq!((plain, device), (1, 2));
 }

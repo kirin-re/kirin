@@ -89,6 +89,7 @@ fn raw_images_type_data_from_instruction_references() {
                 address: 0x8000,
                 initialized: None,
                 source: None,
+                volatile: false,
             },
             kirin_core::raw_image::RawRegion {
                 name: "rodata".into(),
@@ -100,6 +101,7 @@ fn raw_images_type_data_from_instruction_references() {
                 address: 0x80a0,
                 initialized: None,
                 source: None,
+                volatile: false,
             },
         ],
     };

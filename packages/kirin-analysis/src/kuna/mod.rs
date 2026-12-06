@@ -6,12 +6,14 @@
 //! - `server`: resident servers that keep a program loaded between requests.
 //! - `wire`: the JSON the engine prints.
 //! - `input`: the file the engine is given to read.
+//! - `memory_map`: the memory-map document that a raw image is read through.
 
 pub mod server;
 
 pub(crate) mod gate;
 pub(crate) mod input;
 pub(crate) mod memory;
+mod memory_map;
 pub(crate) mod process;
 pub(crate) mod wire;
 

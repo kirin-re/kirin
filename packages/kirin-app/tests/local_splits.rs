@@ -57,13 +57,13 @@ fn a_split_variable_keeps_its_name_and_the_new_one_takes_another() {
     let source = fixture.0.join("fixture.c");
     let binary = fixture.0.join("fixture.so");
 
-    // `x` holds two unrelated values, which the decompiler merges into one
-    // variable at -O2.
+    // `x` holds two loads of `g`, which the decompiler merges into one variable
+    // because both read the same global.
     std::fs::write(
         &source,
-        "extern int get(int); extern void use(int); extern void sink(int, int);\n\
-         int f(int n) { int x = get(n); use(x); for (int i = 0; i < n; i++) use(i);\n\
-         x = get(x + 1); if (n > 3) x = n * 7; sink(x, n); return x; }\n",
+        "extern int g; extern void use(int); extern void step(void);\n\
+         int f(int n) { int x = g; use(x); use(x + n); step();\n\
+         x = g; use(x); use(x * n); return n; }\n",
     )
     .unwrap();
 
