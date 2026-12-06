@@ -121,7 +121,7 @@ pub fn open(cx: &mut App) {
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                 None,
-                size(px(840.), px(600.)),
+                size(px(880.), px(640.)),
                 cx,
             ))),
             window_min_size: Some(size(px(480.), px(480.))),
@@ -363,7 +363,7 @@ impl Render for PreferencesWindow {
             .child(
                 div().flex_1().min_h_0().child(
                     Settings::new("preferences")
-                        .sidebar_width(px(180.))
+                        .sidebar_width(px(200.))
                         .with_group_variant(GroupBoxVariant::Outline)
                         .page(appearance)
                         .page(
