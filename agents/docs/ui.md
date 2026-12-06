@@ -53,7 +53,7 @@ All alerts share four tones with fixed icons and colors: Progress (spinner), Inf
 
 ## Wording
 
-- Labels use sentence case: "Import binary…", "Edit signature…".
+- Labels use sentence case: "Import binary…", "Edit function…".
 - A label ends with "…" when the command opens a form or asks for more input before it acts.
 - One action has one name everywhere. Setting a type is "Change type…" in the listing, the decompiler and the Inventory.
 - Paired toggles name the action that a click performs: "Follow program view" and "Unfollow program view".

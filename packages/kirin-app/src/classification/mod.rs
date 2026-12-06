@@ -535,7 +535,7 @@ mod tests {
                     noreturn: Some(true),
                     ..Default::default()
                 }),
-                None,
+                Default::default(),
                 &[],
             )
             .unwrap();
@@ -589,6 +589,11 @@ mod tests {
     fn function_edits_persist_compose_and_undo_in_one_step() {
         let (program, knowledge, database) = fixture();
         let first = program.functions[0].clone();
+        let signature = kirin_core::types::Signature {
+            ret: kirin_core::types::TypeExpr::Void,
+            params: vec![],
+            variadic: false,
+        };
         let named = knowledge
             .edit_function(
                 0,
@@ -598,7 +603,10 @@ mod tests {
                     noreturn: Some(true),
                     ..Default::default()
                 }),
-                Some("entry_point".into()),
+                crate::knowledge::Prototype {
+                    name: Some("entry_point".into()),
+                    signature: Some(Some(signature.clone())),
+                },
                 &[],
             )
             .unwrap();
@@ -610,6 +618,10 @@ mod tests {
             crate::symbols::name(&composed, Some(&reopened), first.start),
             Some("entry_point")
         );
+        assert_eq!(
+            reopened.signature(&program.location(first.start)),
+            Some(signature)
+        );
 
         let deleted = reopened
             .edit_function(
@@ -620,7 +632,7 @@ mod tests {
                     deleted: true,
                     ..Default::default()
                 }),
-                None,
+                Default::default(),
                 &[],
             )
             .unwrap();
@@ -628,7 +640,7 @@ mod tests {
         assert!(!composed.functions.iter().any(|f| f.start == first.start));
         assert_eq!(composed.instructions.len(), program.instructions.len());
 
-        // One undo per edit; the name went with the first.
+        // One undo per edit. The name and signature went with the first.
         let back = deleted.undo(deleted.revision()).unwrap();
         assert!(without_engine(&program, &back).functions[0].noreturn);
         let initial = back.undo(back.revision()).unwrap();
@@ -637,6 +649,7 @@ mod tests {
             crate::symbols::user_name(&program, Some(&initial), first.start),
             None
         );
+        assert_eq!(initial.signature(&program.location(first.start)), None);
     }
 
     fn without_engine(program: &Program, knowledge: &Knowledge) -> Program {

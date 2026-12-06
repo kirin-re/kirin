@@ -20,7 +20,7 @@ mod memory;
 mod seeds;
 
 pub use classification::{Classification, ClassifiedRange};
-pub use functions::{FunctionEdit, apply as apply_function_edits};
+pub use functions::{FunctionEdit, Prototype, apply as apply_function_edits};
 
 use kirin_core::{Location, program::Program};
 use kirin_project::{

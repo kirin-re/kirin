@@ -139,6 +139,49 @@ pub fn parse_declaration(
     Ok((name, ty))
 }
 
+/// Returns the byte range of the function name `name` in the prototype `text`.
+///
+/// The name is the first whole occurrence of `name` that a parameter list follows, so a type
+/// with the same name is skipped. Returns `None` if `name` is empty or not found.
+pub fn function_name_span(text: &str, name: &str) -> Option<std::ops::Range<usize>> {
+    if name.is_empty() {
+        return None;
+    }
+    let identifier = |c: char| c.is_alphanumeric() || c == '_';
+    text.match_indices(name)
+        .map(|(at, _)| at..at + name.len())
+        .find(|span| {
+            !text[..span.start].ends_with(identifier)
+                && !text[span.end..].starts_with(identifier)
+                && text[span.end..].trim_start().starts_with('(')
+        })
+}
+
+/// Parses a function prototype such as `long walk(struct Node *list)` for the function `name`.
+///
+/// Analysis names are not always C identifiers, so `name` is parsed as a stand-in. Another
+/// name in its place must be a C identifier, and it is ignored.
+///
+/// # Errors
+///
+/// Returns a message if the text does not declare a function or uses an unknown type.
+pub fn parse_prototype(
+    text: &str,
+    name: &str,
+    table: &TypeTable,
+    layout: DataLayout,
+) -> Result<Signature, String> {
+    let mut text = text.to_owned();
+
+    if let Some(span) = function_name_span(&text, name) {
+        text.replace_range(span, "__kirin_function");
+    }
+    match parse_declaration(&text, table, layout)?.1 {
+        TypeExpr::Function(signature) => Ok(*signature),
+        _ => Err("Write a prototype, such as long walk(struct Node *list)".into()),
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 enum Kind {
     Ident(String),
@@ -1621,6 +1664,20 @@ mod tests {
     fn parse_ok(text: &str) -> (TypeTable, Parsed) {
         let parsed = parse(text, &TypeTable::default(), LP64, Provenance::User).unwrap();
         (parsed.merged(&TypeTable::default()), parsed)
+    }
+
+    #[test]
+    fn prototypes_parse_with_names_that_are_not_identifiers() {
+        let (table, _) = parse_ok("struct walk { int x; };");
+        let text = "struct walk *walk(struct walk *list, int n)";
+        assert_eq!(function_name_span(text, "walk"), Some(13..17));
+
+        let signature =
+            parse_prototype("long std::walk(int n);", "std::walk", &table, LP64).unwrap();
+        assert_eq!(signature.params.len(), 1);
+        assert_eq!(signature.params[0].name, "n");
+        assert!(parse_prototype("long walk(int n)", "other", &table, LP64).is_ok());
+        assert!(parse_prototype("long n", "n", &table, LP64).is_err());
     }
 
     fn by_name<'a>(table: &'a TypeTable, name: &str) -> &'a TypeDef {

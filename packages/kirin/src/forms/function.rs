@@ -1,5 +1,8 @@
 //! Creates and deletes functions and provides the Edit function form.
 //!
+//! The form edits the name and signature of a function together with its bounds, so a name
+//! typed in either field is the one that is saved.
+//!
 //! Each edit is a single project assertion that can be undone and that applies over the
 //! analysis results.
 
@@ -13,12 +16,19 @@ use gpui_kit::{
         ActiveTheme, Disableable,
         button::{Button, ButtonVariants},
         checkbox::Checkbox,
-        input::{Input, InputState},
+        input::{Input, InputEvent, InputState},
+        list::ListState,
         tab::{Tab, TabBar},
     },
+    prelude::FluentBuilder,
     *,
 };
-use kirin_app::{context::ProgramContext, knowledge::FunctionEdit};
+use kirin_app::{
+    context::ProgramContext,
+    knowledge::{FunctionEdit, Prototype},
+    types::c,
+};
+use kirin_core::types::{Signature, Spelling, TypeExpr, TypeTable};
 use std::{path::PathBuf, sync::Arc};
 
 fn document(
@@ -132,7 +142,7 @@ pub fn create(context: ProgramContext, source: Option<PathBuf>, window: &mut Win
                 isa,
                 ..Default::default()
             }),
-            None,
+            Default::default(),
             &code,
         )
     });
@@ -164,7 +174,7 @@ pub fn delete(context: ProgramContext, window: &mut Window, cx: &mut App) {
                 deleted: true,
                 ..Default::default()
             }),
-            None,
+            Default::default(),
             &[],
         )
     });
@@ -175,6 +185,20 @@ struct EditForm {
     source: Option<PathBuf>,
     start: u64,
     name: Entity<InputState>,
+    signature: Entity<InputState>,
+
+    /// Function name as it appears in the signature, which follows the Name field.
+    declared: String,
+
+    /// Signature text without the function name when the form opened, to detect a change.
+    original: String,
+
+    /// If true, a signature is saved, so an empty signature field clears it.
+    saved: bool,
+
+    /// Project types when the form opened, which the signature is completed against.
+    table: TypeTable,
+    types: Entity<ListState<crate::widgets::type_completion::TypeList>>,
     end: Entity<InputState>,
     noreturn: bool,
 
@@ -185,13 +209,17 @@ struct EditForm {
     error: Option<String>,
 }
 
-/// Opens the Edit function form for the function at the cursor.
+/// Opens the Edit function form for the function at the cursor of `context`.
 ///
-/// The form edits the name, the end, the does-not-return flag and, on ARM raw images, the
-/// instruction set.
+/// The form edits the name, the signature, the end, the does-not-return flag and, on ARM raw
+/// images, the instruction set.
+///
+/// The signature starts from the saved one. Otherwise it starts from the prototype last
+/// decompiled this session, or from `fallback`, such as the prototype of a call.
 pub fn open_edit(
     context: ProgramContext,
     source: Option<PathBuf>,
+    fallback: Option<String>,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -204,23 +232,60 @@ pub fn open_edit(
         );
         return;
     };
-
-    if document(&context, window, cx).is_none() {
+    let Some(document) = document(&context, window, cx) else {
         return;
-    }
-    let knowledge = knowledge::snapshot(&context.program.image, cx);
-    let display_name =
-        kirin_app::symbols::name(&context.program, knowledge.as_deref(), function.start)
-            .unwrap_or(&function.name)
-            .to_owned();
+    };
+    let program = &context.program;
+    let display_name = kirin_app::symbols::name(program, Some(&document), function.start)
+        .unwrap_or(&function.name)
+        .to_owned();
+    let table = document.types(program);
+    let saved = document
+        .signature(&program.location(function.start))
+        .map(|signature| {
+            table.declare(
+                &TypeExpr::Function(Box::new(signature)),
+                &display_name,
+                Spelling::C,
+            )
+        });
+    let text = saved
+        .clone()
+        .or_else(|| {
+            let image = program.image.clone();
+            let decompiled = panel_hub::hub(cx)
+                .read(cx)
+                .signatures
+                .get(&(image, function.start));
+            decompiled.cloned()
+        })
+        .or(fallback)
+        .map(|text| named(text, &display_name, &table, program.layout))
+        .unwrap_or_default();
     let title = format!("Edit function: {display_name}");
-    form_popover::open(title, px(460.), window, cx, move |window, cx| {
+    form_popover::open(title, px(560.), window, cx, move |window, cx| {
         let name = cx.new(|cx| InputState::new(window, cx).default_value(display_name.clone()));
+        let signature = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value(text.clone())
+                .placeholder("Decided by the decompiler")
+        });
         let end = cx.new(|cx| {
             InputState::new(window, cx)
                 .default_value(format!("0x{:x}", function.end))
                 .placeholder("Exclusive end address")
         });
+        let types = {
+            let table = table.clone();
+            crate::widgets::type_completion::list(
+                &signature,
+                Default::default(),
+                context.program.layout,
+                std::rc::Rc::new(move |_| table.clone()),
+                window,
+                cx,
+            )
+        };
         let arm = context
             .program
             .raw_image
@@ -234,30 +299,32 @@ pub fn open_edit(
                 .and_then(|raw| raw.isa.clone())
         });
         let form = cx.new(|cx| {
-            for input in [&name, &end] {
+            for input in [&name, &signature, &end] {
                 cx.subscribe_in(
                     input,
                     window,
-                    |this: &mut EditForm,
-                     _,
-                     event: &gpui_kit::component::input::InputEvent,
-                     window,
-                     cx| {
-                        if matches!(
-                            event,
-                            gpui_kit::component::input::InputEvent::PressEnter { .. }
-                        ) {
-                            this.save(window, cx);
+                    |this: &mut EditForm, input, event, window, cx| match event {
+                        InputEvent::PressEnter { .. } => this.save(window, cx),
+                        InputEvent::Change if *input == this.name => this.name_changed(window, cx),
+                        InputEvent::Change if *input == this.signature => {
+                            this.signature_changed(window, cx)
                         }
+                        _ => {}
                     },
                 )
                 .detach();
             }
             EditForm {
+                original: without_name(&text, &display_name),
+                declared: display_name,
                 context,
                 source,
                 start: function.start,
                 name,
+                signature,
+                saved: saved.is_some(),
+                table,
+                types,
                 end,
                 noreturn: function.noreturn,
                 isa,
@@ -290,6 +357,43 @@ pub fn open_edit(
     });
 }
 
+// Returns `text` with its function name replaced by `name`.
+//
+// The decompiler may print a function under an older name, and the form shows the name that
+// is current.
+fn named(
+    text: String,
+    name: &str,
+    table: &TypeTable,
+    layout: kirin_core::data::DataLayout,
+) -> String {
+    if c::function_name_span(&text, name).is_some() {
+        return text;
+    }
+    let printed = match c::parse_declaration(&text, table, layout) {
+        Ok((printed, TypeExpr::Function(_))) => printed,
+        _ => return text,
+    };
+    match c::function_name_span(&text, &printed) {
+        Some(span) => {
+            let mut text = text;
+            text.replace_range(span, name);
+            text
+        }
+        None => text,
+    }
+}
+
+// Returns `text` without the function name `name` and with whitespace collapsed.
+fn without_name(text: &str, name: &str) -> String {
+    let mut text = text.to_owned();
+
+    if let Some(span) = c::function_name_span(&text, name) {
+        text.replace_range(span, "");
+    }
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 fn parse_address(text: &str) -> Option<u64> {
     let text = text.trim();
     let digits = text
@@ -300,6 +404,57 @@ fn parse_address(text: &str) -> Option<u64> {
 }
 
 impl EditForm {
+    // Writes the name typed in the Name field into the signature.
+    fn name_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let name = self.name.read(cx).value().trim().to_owned();
+
+        if name.is_empty() || name == self.declared {
+            return;
+        }
+        let mut text = self.signature.read(cx).value().to_string();
+
+        if let Some(span) = c::function_name_span(&text, &self.declared) {
+            text.replace_range(span, &name);
+            self.signature
+                .update(cx, |input, cx| input.set_value(text, window, cx));
+        }
+        self.declared = name;
+    }
+
+    // Takes a name typed in the signature into the Name field.
+    fn signature_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.signature.read(cx).value().to_string();
+
+        if c::function_name_span(&text, &self.declared).is_some() {
+            return;
+        }
+        let name = match c::parse_declaration(&text, &self.table, self.context.program.layout) {
+            Ok((name, TypeExpr::Function(_))) if !name.is_empty() => name,
+            _ => return,
+        };
+        self.declared = name.clone();
+        self.name
+            .update(cx, |input, cx| input.set_value(name, window, cx));
+    }
+
+    // Returns the signature change to save, or an error if the signature does not parse.
+    fn signature_edit(
+        &self,
+        table: &TypeTable,
+        cx: &App,
+    ) -> Result<Option<Option<Signature>>, String> {
+        let text = self.signature.read(cx).value().trim().to_owned();
+
+        if without_name(&text, &self.declared) == self.original {
+            return Ok(None);
+        }
+        if text.is_empty() {
+            return Ok(self.saved.then_some(None));
+        }
+        c::parse_prototype(&text, &self.declared, table, self.context.program.layout)
+            .map(|signature| Some(Some(signature)))
+    }
+
     fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy {
             return;
@@ -324,6 +479,14 @@ impl EditForm {
             return;
         };
         let program = self.context.program.clone();
+        let signature = match self.signature_edit(&document.types(&program), cx) {
+            Ok(signature) => signature,
+            Err(error) => {
+                self.error = Some(error);
+                cx.notify();
+                return;
+            }
+        };
         let start = self.start;
         let mut edit = document
             .function_edits(&program)
@@ -354,7 +517,8 @@ impl EditForm {
         });
         let work = cx.background_executor().spawn(async move {
             let edit = (edit != FunctionEdit::default()).then_some(edit);
-            document.edit_function(document.revision(), &program, start, edit, name, &[])
+            let prototype = Prototype { name, signature };
+            document.edit_function(document.revision(), &program, start, edit, prototype, &[])
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = work.await;
@@ -433,6 +597,46 @@ impl Render for EditForm {
                 row()
                     .child(label("Name"))
                     .child(Input::new(&self.name).disabled(self.busy)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1p5()
+                    .child(
+                        row()
+                            .child(label("Signature"))
+                            .child(
+                                Input::new(&self.signature)
+                                    .font_family(mono.clone())
+                                    .disabled(self.busy)
+                                    .list(&self.types),
+                            )
+                            .when(self.saved, |row| {
+                                row.child(
+                                    Button::new("reset-signature")
+                                        .outline()
+                                        .label("Reset")
+                                        .tooltip("Use the decompiler's signature")
+                                        .disabled(self.busy)
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.signature.update(cx, |input, cx| {
+                                                input.set_value("", window, cx)
+                                            });
+                                        })),
+                                )
+                            }),
+                    )
+                    .child(
+                        div()
+                            .pl(px(112. + 8.))
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(
+                                "Parameter names and types replace the decompiler's. \
+                                 Leave empty to let the decompiler decide.",
+                            ),
+                    ),
             )
             .child(
                 row().child(label("Start")).child(

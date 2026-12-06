@@ -4,7 +4,7 @@ use kirin_analysis::{Cancellation, Kuna};
 use kirin_app::{
     classification::ClassificationRequest,
     decompile::DecompileRequest,
-    knowledge::{Knowledge, types::TypeEdit},
+    knowledge::{Knowledge, Prototype, types::TypeEdit},
     types::{c, suggest},
 };
 use kirin_core::{data::DataType, types::Provenance};
@@ -252,7 +252,17 @@ fn local_types_and_signatures_name_fields() {
             None,
         )
         .unwrap()
-        .edit_signature(knowledge.revision() + 1, &program, walk, Some(&signature))
+        .edit_function(
+            knowledge.revision() + 1,
+            &program,
+            walk,
+            None,
+            Prototype {
+                signature: Some(Some(signature)),
+                ..Default::default()
+            },
+            &[],
+        )
         .unwrap();
     let signed = request
         .run_with_knowledge(&binary, &program, walk, Some(&knowledge))
@@ -1283,11 +1293,16 @@ fn callee_signatures_type_their_callers() {
         })
         .unwrap();
         knowledge = knowledge
-            .edit_signature(
+            .edit_function(
                 knowledge.revision(),
                 program,
                 start(function),
-                Some(&signature),
+                None,
+                Prototype {
+                    signature: Some(Some(signature)),
+                    ..Default::default()
+                },
+                &[],
             )
             .unwrap();
     }

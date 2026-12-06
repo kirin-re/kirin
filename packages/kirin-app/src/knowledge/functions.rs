@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::knowledge::Classification;
+use kirin_core::types::Signature;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, ops::Range};
 
@@ -28,6 +29,18 @@ pub struct FunctionEdit {
     /// Instruction set, `arm` or `thumb`, for ARM raw images.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub isa: Option<String>,
+}
+
+/// Name and signature saved in the same undo step as a function edit.
+#[derive(Clone, Debug, Default)]
+pub struct Prototype {
+    /// New name of the function, or `None` to keep the current name.
+    pub name: Option<String>,
+
+    /// Change to the saved signature, or `None` to keep it.
+    ///
+    /// `Some(None)` clears the saved signature, so the decompiler infers one again.
+    pub signature: Option<Option<Signature>>,
 }
 
 impl Knowledge {
@@ -76,21 +89,26 @@ impl Knowledge {
 
     /// Sets the function edit at `start`, or removes it with `None`, as one undo step.
     ///
-    /// The same step can also rename the function with `name` and classify the ranges in
-    /// `code` as code.
+    /// The same step can also change the name and signature in `prototype`, and classify the
+    /// ranges in `code` as code.
     ///
     /// # Errors
     ///
-    /// Returns a message if the revision is stale, `start` is not mapped, the end is not
-    /// after the start, the instruction set is unknown, the name is invalid, or the commit
-    /// fails.
+    /// Returns a message if:
+    ///
+    /// - the revision is stale or the commit fails;
+    /// - `start` is not mapped;
+    /// - the end is not after the start, or the instruction set is unknown;
+    /// - the name is invalid;
+    /// - the signature is set where no function starts, or it names a missing type or has a
+    ///   parameter name that is not a C identifier.
     pub fn edit_function(
         &self,
         expected_revision: u64,
         program: &Program,
         start: u64,
         edit: Option<FunctionEdit>,
-        name: Option<String>,
+        prototype: Prototype,
         code: &[Range<u64>],
     ) -> Result<Self, String> {
         if expected_revision != self.revision() {
@@ -111,12 +129,6 @@ impl Knowledge {
                 return Err("Unknown instruction set".into());
             }
         }
-        let label = match &edit {
-            Some(edit) if edit.deleted => "Delete function",
-            Some(_) if !program.functions.starting_at(start).is_some() => "Create function",
-            Some(_) => "Edit function",
-            None => "Restore analysed function",
-        };
         let mut changes = if code.is_empty() {
             vec![]
         } else {
@@ -127,6 +139,12 @@ impl Knowledge {
             property: KIND.into(),
         };
         let before = self.project.assertion(&key).cloned();
+        let label = match &edit {
+            Some(edit) if edit.deleted => "Delete function",
+            Some(_) if !program.functions.starting_at(start).is_some() => "Create function",
+            None if before.is_some() => "Restore analysed function",
+            _ => "Edit function",
+        };
         let after = edit.map(|edit| Assertion {
             value: serde_json::to_string(&edit).expect("function edits serialize"),
             origin: Origin::User,
@@ -134,11 +152,14 @@ impl Knowledge {
         if before != after {
             changes.push(Change { key, before, after });
         }
-        if let Some(name) = name
+        if let Some(name) = prototype.name
             && let Some(change) =
                 self.annotation_change(program, program.location(start), Property::Name, name)?
         {
             changes.push(change);
+        }
+        if let Some(signature) = &prototype.signature {
+            changes.extend(self.signature_change(program, start, signature.as_ref())?);
         }
         self.commit_changes(expected_revision, label.into(), changes)
     }

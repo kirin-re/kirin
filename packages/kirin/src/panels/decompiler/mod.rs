@@ -1122,8 +1122,8 @@ impl Render for DecompilerPanel {
                 },
             ))
             .capture_action(cx.listener(
-                |this, action: &identifier_menu::EditSignature, window, cx| {
-                    this.edit_signature(action, window, cx);
+                |this, action: &identifier_menu::EditFunction, window, cx| {
+                    this.edit_function(action, window, cx);
                     cx.stop_propagation();
                 },
             ))

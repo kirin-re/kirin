@@ -163,23 +163,16 @@ pub fn build(
         .and_then(|view| view.upgrade())
         .and_then(|view| view.read(cx).source().cloned());
     if context.program.functions.starting_at(address).is_some() {
-        let (edit, signature, delete) = (context.clone(), context.clone(), context.clone());
+        let (edit, delete) = (context.clone(), context.clone());
         menu = menu
             .separator()
             .item(
                 PopupMenuItem::new("Edit function…")
                     .disabled(!ready)
                     .on_click(move |_, window, cx| {
-                        crate::forms::function::open_edit(edit.clone(), file.clone(), window, cx)
-                    }),
-            )
-            .item(
-                PopupMenuItem::new("Edit signature…")
-                    .disabled(!ready)
-                    .on_click(move |_, window, cx| {
-                        crate::forms::signature::edit_function(
-                            signature.clone(),
-                            address,
+                        crate::forms::function::open_edit(
+                            edit.clone(),
+                            file.clone(),
                             None,
                             window,
                             cx,

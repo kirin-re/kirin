@@ -180,8 +180,12 @@ mod tests {
             params: vec![],
             variadic: false,
         };
+        let prototype = crate::knowledge::Prototype {
+            signature: Some(Some(signature)),
+            ..Default::default()
+        };
         let typed = knowledge
-            .edit_signature(0, &program, start, Some(&signature))
+            .edit_function(0, &program, start, None, prototype, &[])
             .unwrap();
         let exported = exportable(&program, Some(&typed));
         let _ = std::fs::remove_file(&path);
