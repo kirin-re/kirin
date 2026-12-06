@@ -351,6 +351,12 @@ pub struct Program {
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub identified: std::collections::BTreeSet<u64>,
 
+    /// Addresses that the user named, which head their instruction with a label row.
+    ///
+    /// Classification fills this from the project, so it is not part of a saved analysis.
+    #[serde(skip)]
+    pub user_labels: std::collections::BTreeSet<u64>,
+
     /// Peripheral registers that the SVD file of the analysis options names, by address.
     ///
     /// Each one is a data symbol whose size is the register width. The decompiler reads the
@@ -416,20 +422,91 @@ pub enum Row {
         fill: Fill,
     },
 
-    /// One field of a composite item: `path` reads `header.flags` or
-    /// `[2].next`, `depth` is its nesting, `value` its text from the bytes.
+    /// Heads the instruction at `address`, which is a branch target or has a loader label.
+    ///
+    /// It holds no bytes. Function entries have a [`Row::Function`] heading instead.
+    Label {
+        address: u64,
+    },
+
+    /// Heads an array or a composite item, whose elements or fields follow.
+    Item {
+        address: u64,
+        length: u64,
+        kind: ItemKind,
+        label: String,
+
+        /// Type of the item, such as `u32[16]` or `struct sensor[3]`.
+        title: String,
+
+        /// If true, the item shows as this row alone.
+        collapsed: bool,
+    },
+
+    /// One line of elements of a scalar array.
+    Elements {
+        address: u64,
+        length: u64,
+
+        /// Index of the first element on the line.
+        first: u64,
+
+        /// Number of elements the line covers.
+        count: u64,
+
+        /// Number of elements in the array.
+        total: u64,
+
+        /// Element values, each padded to one width so that columns line up across lines.
+        ///
+        /// A repeated run holds its single value.
+        values: Vec<String>,
+
+        /// If true, all `count` elements hold the single value in `values`.
+        repeated: bool,
+
+        /// Value of a pointer element; it may not be a mapped address.
+        target: Option<u64>,
+    },
+
+    /// One field of a composite item.
+    ///
+    /// An array of records also has a field row for each element, whose `path` is `[2]` and
+    /// whose `value` summarizes the element.
     Field {
         address: u64,
         length: u64,
+
+        /// Nesting level, 0 for the fields of the item or for its element rows.
         depth: u8,
+
+        /// Field path such as `header.flags` or `[2].next`, empty for a gap.
         path: String,
         type_text: String,
+
+        /// Text of the value read from the bytes. A nested record or array shows a summary of
+        /// its first members.
         value: String,
+
         /// Value of a pointer field; it may not be a mapped address.
         target: Option<u64>,
+
         /// Field comment from the enclosing type definition.
         comment: String,
+
+        /// Widths in characters of the name and type columns of the item.
+        ///
+        /// The name width counts two characters of indentation per level.
+        columns: (u16, u16),
     },
+}
+
+/// Kind of item that a [`Row::Item`] heading introduces.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ItemKind {
+    Array,
+    Structure,
+    Union,
 }
 
 /// Content of a collapsed padding run.
@@ -481,21 +558,47 @@ impl Row {
         match self {
             Self::Instruction { length, .. }
             | Self::Data { length, .. }
+            | Self::Item { length, .. }
+            | Self::Elements { length, .. }
             | Self::Field { length, .. } => *length,
             Self::Undefined { start, end } | Self::Padding { start, end, .. } => end - start,
             Self::Function { .. }
+            | Self::Label { .. }
             | Self::Unmapped { .. }
             | Self::Gap { .. }
             | Self::Region { .. } => 0,
         }
     }
 
+    /// Returns `true` if the cursor can rest on the row.
+    ///
+    /// Function, label, run and region headings and the heading of an expanded item name or
+    /// bound the rows below them, and unmapped rows have no bytes, so the cursor passes over
+    /// them. A collapsed item heading stands for its item and takes the cursor.
+    pub fn takes_cursor(&self) -> bool {
+        !matches!(
+            self,
+            Self::Function { .. }
+                | Self::Item {
+                    collapsed: false,
+                    ..
+                }
+                | Self::Label { .. }
+                | Self::Unmapped { .. }
+                | Self::Gap { .. }
+                | Self::Region { .. }
+        )
+    }
+
     /// Returns the first address of the row.
     pub fn address(&self) -> u64 {
         match self {
             Self::Function { address, .. }
+            | Self::Label { address }
             | Self::Instruction { address, .. }
             | Self::Data { address, .. }
+            | Self::Item { address, .. }
+            | Self::Elements { address, .. }
             | Self::Field { address, .. } => *address,
             Self::Undefined { start, .. }
             | Self::Unmapped { start, .. }
@@ -550,8 +653,9 @@ enum Span {
         code: Option<std::sync::Arc<[Row]>>,
     },
 
-    /// Elements are rendered per visible row instead of once per element.
-    /// Collapsed, the whole array is one row (view state, like padding).
+    /// A scalar array: a heading row, then lines of elements rendered per visible row.
+    ///
+    /// Collapsed, the whole array is its heading (view state, like padding).
     Array {
         collapsed: bool,
         address: u64,
@@ -560,6 +664,11 @@ enum Span {
         count: u64,
         layout: DataLayout,
         bytes: std::sync::Arc<[u8]>,
+
+        rows: ElementRows,
+
+        /// Width that every element value is padded to, from the widest value.
+        width: usize,
     },
 
     /// An item of a user type: a heading row, then for each of `count`
@@ -569,6 +678,7 @@ enum Span {
         collapsed: bool,
         address: u64,
         label: String,
+        kind: ItemKind,
         /// `struct Entry` or `struct Entry[12]`.
         title: String,
         /// `struct Entry`, for element rows.
@@ -579,7 +689,166 @@ enum Span {
         layout: DataLayout,
         bytes: std::sync::Arc<[u8]>,
         types: std::sync::Arc<crate::types::TypeTable>,
+
+        /// Name and type column widths, as in [`Row::Field`].
+        columns: (u16, u16),
     },
+}
+
+/// Part of a listing that folds into one row and unfolds into its contents.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Fold {
+    pub kind: FoldKind,
+
+    /// Address of the first byte of the fold.
+    pub start: u64,
+
+    /// If true, the fold shows its contents.
+    pub expanded: bool,
+}
+
+/// Kind of listing content that folds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum FoldKind {
+    /// A run of padding bytes or padding instructions.
+    Padding,
+
+    /// An array or an item of a user type.
+    Item,
+}
+
+/// Element rows of an expanded scalar array.
+///
+/// Elements show `per_row` to a line, on line boundaries. A run of one repeated value at
+/// least two lines long shows as one row instead, and the lines next to it are cut short
+/// at its edges.
+#[derive(Clone, Debug)]
+struct ElementRows {
+    count: u64,
+    per_row: u64,
+    runs: std::sync::Arc<[Run]>,
+}
+
+/// Elements of an array that all hold one value and show as one row.
+#[derive(Clone, Copy, Debug)]
+struct Run {
+    /// Element row that shows the run.
+    row: u64,
+
+    /// First element of the run.
+    first: u64,
+
+    /// Number of elements in the run, at least two lines worth.
+    count: u64,
+}
+
+impl ElementRows {
+    // Finds the runs of `bytes`, an array of `size`-byte elements shown `per_row` to a line.
+    fn new(bytes: &[u8], size: u64, per_row: u64) -> Self {
+        let count = bytes.len() as u64 / size;
+        let element = |index: u64| &bytes[(index * size) as usize..((index + 1) * size) as usize];
+        let mut runs = Vec::new();
+        let mut row = 0;
+        let mut next = 0;
+        let mut first = 0;
+
+        while first < count {
+            let mut end = first + 1;
+            while end < count && element(end) == element(first) {
+                end += 1;
+            }
+            if end - first >= 2 * per_row {
+                row += Self::gap_rows(next, first, per_row);
+                runs.push(Run {
+                    row,
+                    first,
+                    count: end - first,
+                });
+                row += 1;
+                next = end;
+            }
+            first = end;
+        }
+        Self {
+            count,
+            per_row,
+            runs: runs.into(),
+        }
+    }
+
+    // Returns the number of line rows that show the elements from `start` to `end`.
+    fn gap_rows(start: u64, end: u64, per_row: u64) -> u64 {
+        if end <= start {
+            return 0;
+        }
+        (end - 1) / per_row - start / per_row + 1
+    }
+
+    // Returns the first row after `run` and the first element it shows.
+    fn after(run: Option<&Run>) -> (u64, u64) {
+        run.map_or((0, 0), |run| (run.row + 1, run.first + run.count))
+    }
+
+    /// Returns the number of element rows.
+    fn len(&self) -> u64 {
+        let (row, start) = Self::after(self.runs.last());
+        row + Self::gap_rows(start, self.count, self.per_row)
+    }
+
+    /// Returns the first element, element count and whether the elements are one run, for
+    /// the element row `row`.
+    fn elements(&self, row: u64) -> (u64, u64, bool) {
+        let index = self.runs.partition_point(|run| run.row <= row);
+        let previous = index.checked_sub(1).map(|index| &self.runs[index]);
+        if let Some(run) = previous.filter(|run| run.row == row) {
+            return (run.first, run.count, true);
+        }
+        let (base, start) = Self::after(previous);
+        let end = self.runs.get(index).map_or(self.count, |run| run.first);
+        let line = start / self.per_row + (row - base);
+        let first = (line * self.per_row).max(start);
+        let last = ((line + 1) * self.per_row).min(end);
+        (first, last - first, false)
+    }
+
+    /// Returns the element row that shows the element `index`.
+    fn row(&self, index: u64) -> u64 {
+        let previous = self
+            .runs
+            .partition_point(|run| run.first <= index)
+            .checked_sub(1)
+            .map(|position| &self.runs[position]);
+        if let Some(run) = previous.filter(|run| index < run.first + run.count) {
+            return run.row;
+        }
+        let (base, start) = Self::after(previous);
+        base + index / self.per_row - start / self.per_row
+    }
+}
+
+// Returns the summary of a record or array: its first member values, such as `{ 1, 0x2, … }`.
+//
+// `members` starts with the first member line and may run past the last one. Members are
+// the lines at `depth` until a line above it.
+fn summary(
+    members: &[crate::types::FieldLine],
+    depth: u8,
+    types: &crate::types::TypeTable,
+    item: &[u8],
+    layout: DataLayout,
+) -> String {
+    const SHOWN: usize = 4;
+    let mut values = members
+        .iter()
+        .take_while(|line| line.depth >= depth)
+        .filter(|line| line.depth == depth && !line.path.is_empty())
+        .map(|line| match line.value {
+            crate::types::Value::Open => "{…}".to_owned(),
+            _ => types.value_text(line, item, layout),
+        });
+    let shown: Vec<_> = values.by_ref().take(SHOWN).collect();
+    let more = if values.next().is_some() { ", …" } else { "" };
+    format!("{{ {}{more} }}", shown.join(", "))
 }
 
 /// Sort lightweight references; allocate display rows only when publishing spans.
@@ -615,18 +884,51 @@ impl ListingObject<'_> {
             && element > 0
             && element * u64::from(*count) == bytes.len() as u64
         {
+            let lines = types.lines(*id, layout);
+            let element_title = types.reference(*id);
+            let several = *count > 1;
+            let indent = |depth: u8| 2 * (usize::from(depth) + usize::from(several));
+            let name = lines
+                .iter()
+                .map(|line| indent(line.depth) + line.name().chars().count())
+                .chain(several.then(|| format!("[{}]", count - 1).len()))
+                .max()
+                .unwrap_or(0);
+            let type_text = lines
+                .iter()
+                .map(|line| line.type_text.chars().count())
+                .chain(several.then(|| element_title.chars().count()))
+                .max()
+                .unwrap_or(0);
+            let union = matches!(
+                types.resolve(&crate::types::TypeExpr::Named(*id)),
+                crate::types::TypeExpr::Named(resolved)
+                    if matches!(
+                        types.get(*resolved).map(|def| &def.kind),
+                        Some(crate::types::TypeKind::Union { .. })
+                    )
+            );
             return Span::Composite {
                 collapsed: false,
                 address: *address,
                 label: label.clone(),
+                kind: match (several, union) {
+                    (true, _) => ItemKind::Array,
+                    (false, true) => ItemKind::Union,
+                    (false, false) => ItemKind::Structure,
+                },
                 title: kind.spelled(types),
-                element_title: types.reference(*id),
+                element_title,
                 count: (*count).into(),
                 element,
-                lines: types.lines(*id, layout).into(),
+                lines: lines.into(),
                 layout,
                 bytes: bytes.as_slice().into(),
                 types: types.clone(),
+                columns: (
+                    u16::try_from(name).unwrap_or(u16::MAX),
+                    u16::try_from(type_text).unwrap_or(u16::MAX),
+                ),
             };
         }
 
@@ -645,6 +947,8 @@ impl ListingObject<'_> {
                 count: (*count).into(),
                 layout,
                 bytes: bytes.as_slice().into(),
+                rows: ElementRows::new(bytes, element.size(layout), element.per_row(layout)),
+                width: element.column_width(bytes, layout),
             },
             object => Span::Single(object.row(layout)),
         }
@@ -715,12 +1019,7 @@ impl Span {
             Self::Array {
                 collapsed: true, ..
             } => 1,
-            Self::Array {
-                element,
-                count,
-                layout,
-                ..
-            } => count.div_ceil(element.per_row(*layout)),
+            Self::Array { rows, .. } => 1 + rows.len(),
             Self::Composite {
                 collapsed: true, ..
             } => 1,
@@ -754,46 +1053,50 @@ impl Span {
                 end: start + offset * 16 + 16,
             },
             Self::Array {
-                collapsed: true,
+                collapsed,
                 address,
                 label,
                 element,
                 count,
                 layout,
                 ..
-            } => Row::Data {
+            } if offset == 0 => Row::Item {
                 address: *address,
                 length: count * element.size(*layout),
+                kind: ItemKind::Array,
                 label: label.clone(),
-                display: format!("{element}[{count}] {{…}}"),
-                target: None,
+                title: format!("{element}[{count}]"),
+                collapsed: *collapsed,
             },
             Self::Array {
                 address,
-                label,
                 element,
                 count,
                 layout,
                 bytes,
+                rows,
+                width,
                 ..
             } => {
                 let size = element.size(*layout);
-                let first = offset * element.per_row(*layout);
-                let shown = element.per_row(*layout).min(count - first);
+                let (first, shown, repeated) = rows.elements(offset - 1);
                 let bytes = &bytes[(first * size) as usize..((first + shown) * size) as usize];
-                let values: Vec<_> = bytes
-                    .chunks_exact(size as usize)
-                    .map(|bytes| element.value_text(bytes, *layout))
-                    .collect();
-                Row::Data {
+                let values = if repeated {
+                    vec![element.column_text(bytes, *layout, *width)]
+                } else {
+                    bytes
+                        .chunks_exact(size as usize)
+                        .map(|bytes| element.column_text(bytes, *layout, *width))
+                        .collect()
+                };
+                Row::Elements {
                     address: address + first * size,
                     length: shown * size,
-                    label: if first == 0 {
-                        label.clone()
-                    } else {
-                        format!("[{first}]")
-                    },
-                    display: format!("{element} {}", values.join(", ")),
+                    first,
+                    count: shown,
+                    total: *count,
+                    values,
+                    repeated,
                     target: (*element == Scalar::Pointer)
                         .then(|| element.read(bytes, *layout))
                         .flatten(),
@@ -803,6 +1106,7 @@ impl Span {
                 collapsed,
                 address,
                 label,
+                kind,
                 title,
                 element_title,
                 count,
@@ -811,18 +1115,16 @@ impl Span {
                 layout,
                 bytes,
                 types,
+                columns,
             } => {
                 if offset == 0 {
-                    return Row::Data {
+                    return Row::Item {
                         address: *address,
                         length: count * element,
+                        kind: *kind,
                         label: label.clone(),
-                        display: if *collapsed {
-                            format!("{title} {{…}}")
-                        } else {
-                            title.clone()
-                        },
-                        target: None,
+                        title: title.clone(),
+                        collapsed: *collapsed,
                     };
                 }
                 let per = Self::per_element(*count, lines.len());
@@ -830,6 +1132,8 @@ impl Span {
                 let mut line = (offset - 1) % per;
                 let base = address + index * element;
                 let several = *count > 1;
+                let start = (index * element) as usize;
+                let item = &bytes[start..start + *element as usize];
                 if several {
                     if line == 0 {
                         return Row::Field {
@@ -838,16 +1142,25 @@ impl Span {
                             depth: 0,
                             path: format!("[{index}]"),
                             type_text: element_title.clone(),
-                            value: String::new(),
+                            value: summary(lines, 0, types, item, *layout),
                             target: None,
                             comment: String::new(),
+                            columns: *columns,
                         };
                     }
                     line -= 1;
                 }
                 let field = &lines[line as usize];
-                let start = (index * element) as usize;
-                let item = &bytes[start..start + *element as usize];
+                let value = match field.value {
+                    crate::types::Value::Open => summary(
+                        &lines[line as usize + 1..],
+                        field.depth + 1,
+                        types,
+                        item,
+                        *layout,
+                    ),
+                    _ => types.value_text(field, item, *layout),
+                };
                 Row::Field {
                     address: base + field.offset,
                     length: field.size,
@@ -857,7 +1170,7 @@ impl Span {
                         _ => field.path.clone(),
                     },
                     type_text: field.type_text.clone(),
-                    value: types.value_text(field, item, *layout),
+                    value,
                     target: field
                         .is_pointer()
                         .then(|| {
@@ -866,6 +1179,7 @@ impl Span {
                         })
                         .flatten(),
                     comment: field.comment.clone(),
+                    columns: *columns,
                 }
             }
             Self::Undefined { start, length } => {
@@ -919,8 +1233,11 @@ impl Listing {
                 Span::Array { .. } | Span::Composite { .. } => ListingKind::Data,
                 Span::Single(row) => match row {
                     Row::Function { .. } => ListingKind::Function,
-                    Row::Instruction { .. } => ListingKind::Instruction,
-                    Row::Data { .. } | Row::Field { .. } => ListingKind::Data,
+                    Row::Label { .. } | Row::Instruction { .. } => ListingKind::Instruction,
+                    Row::Data { .. }
+                    | Row::Item { .. }
+                    | Row::Elements { .. }
+                    | Row::Field { .. } => ListingKind::Data,
                     Row::Undefined { .. } | Row::Gap { .. } | Row::Padding { .. } => {
                         ListingKind::Undefined
                     }
@@ -954,6 +1271,106 @@ impl Listing {
             .checked_sub(1)?;
         let (start, span) = &self.spans[span_index];
         Some(span.row(index - start))
+    }
+
+    /// Adds or removes the label row above the instruction at `address`.
+    ///
+    /// Splits the run of instructions that holds the address, so nothing else is rebuilt.
+    /// Returns `true` if a row was added or removed. An address with no instruction
+    /// gets no label row.
+    pub fn set_label(&mut self, address: u64, shown: bool) -> bool {
+        let first = self
+            .spans
+            .partition_point(|(_, span)| span.address() < address);
+
+        // Region and run headings at the address come before its label row.
+        let at_address =
+            (first..self.spans.len()).take_while(|&index| self.spans[index].1.address() == address);
+        let label = at_address
+            .clone()
+            .find(|&index| matches!(self.spans[index].1, Span::Single(Row::Label { .. })));
+
+        match (label, shown) {
+            (Some(index), false) => {
+                self.spans.remove(index);
+                for (start, _) in &mut self.spans[index..] {
+                    *start -= 1;
+                }
+                self.rows -= 1;
+                true
+            }
+            (None, true) => {
+                let code = at_address
+                    .clone()
+                    .find(|&index| matches!(self.spans[index].1, Span::Instructions(_)));
+                let Some(index) = code.or_else(|| self.split_instructions(first, address)) else {
+                    return false;
+                };
+                let row = self.spans[index].0;
+                self.spans
+                    .insert(index, (row, Span::Single(Row::Label { address })));
+                for (start, _) in &mut self.spans[index + 1..] {
+                    *start += 1;
+                }
+                self.rows += 1;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    // Splits the run of instructions before span `index` so that the instruction at
+    // `address` starts a run, and returns the index of that run.
+    fn split_instructions(&mut self, index: usize, address: u64) -> Option<usize> {
+        let before = index.checked_sub(1)?;
+        let (start, Span::Instructions(code)) = &mut self.spans[before] else {
+            return None;
+        };
+        let offset = code
+            .binary_search_by_key(&address, |row| row.address)
+            .ok()?;
+        let row = *start + offset as u64;
+        let rest = std::sync::Arc::make_mut(code).split_off(offset);
+        self.spans
+            .insert(index, (row, Span::Instructions(rest.into())));
+        Some(index)
+    }
+
+    /// Returns the fold that row `index` opens and closes.
+    ///
+    /// A collapsed padding row, the first row of expanded padding and the heading of an
+    /// array or user-typed item each control a fold. Other rows return `None`.
+    pub fn fold(&self, index: u64) -> Option<Fold> {
+        if index >= self.rows {
+            return None;
+        }
+        let (start, span) = &self.spans[self
+            .spans
+            .partition_point(|(start, _)| *start <= index)
+            .checked_sub(1)?];
+        if index != *start {
+            return None;
+        }
+        match span {
+            Span::Padding {
+                start, expanded, ..
+            } => Some(Fold {
+                kind: FoldKind::Padding,
+                start: *start,
+                expanded: *expanded,
+            }),
+            Span::Array {
+                address, collapsed, ..
+            }
+            | Span::Composite {
+                address, collapsed, ..
+            } => Some(Fold {
+                kind: FoldKind::Item,
+                start: *address,
+                expanded: !collapsed,
+            }),
+            _ => None,
+        }
     }
 
     /// Returns the rows in `range`, truncated at the end of the listing.
@@ -995,12 +1412,16 @@ impl Listing {
             next.checked_sub(1)?
         };
 
-        // Region and run headings are not byte positions: an address at their
+        // Region, run and label headings are not byte positions: an address at their
         // start belongs to what follows them (a function heading is kept).
         let mut candidate = candidate;
 
-        while let Some((_, Span::Single(Row::Region { start, .. } | Row::Gap { start, .. }))) =
-            self.spans.get(candidate)
+        while let Some((
+            _,
+            Span::Single(
+                Row::Region { start, .. } | Row::Gap { start, .. } | Row::Label { address: start },
+            ),
+        )) = self.spans.get(candidate)
             && *start == address
         {
             candidate += 1;
@@ -1024,12 +1445,13 @@ impl Listing {
                 element,
                 count,
                 layout,
+                rows,
                 ..
             } if address - start < count * element.size(*layout) => Some(match collapsed {
+                // The array's start is its heading, as a composite's is.
                 true => *index,
-                false => {
-                    index + (address - start) / (element.per_row(*layout) * element.size(*layout))
-                }
+                false if address == *start => *index,
+                false => index + 1 + rows.row((address - start) / element.size(*layout)),
             }),
             Span::Composite {
                 collapsed,
@@ -1121,6 +1543,15 @@ impl Listing {
         }
     }
 
+    /// Returns the byte range and expansion state of the fold of `kind` that contains
+    /// `address`.
+    pub fn fold_at(&self, kind: FoldKind, address: u64) -> Option<(Range<u64>, bool)> {
+        match kind {
+            FoldKind::Item => self.item_at(address),
+            FoldKind::Padding => self.padding_at(address),
+        }
+    }
+
     /// Expands or collapses the padding run starting at `start`.
     ///
     /// Shifts subsequent spans' row offsets in place and returns `true` if the state changed.
@@ -1134,8 +1565,9 @@ impl Listing {
         })
     }
 
-    /// Returns the byte range and expansion state of the array item starting at `address`.
-    pub fn array_at(&self, address: u64) -> Option<(Range<u64>, bool)> {
+    /// Returns the byte range and expansion state of the array or user-typed item that
+    /// contains `address`.
+    pub fn item_at(&self, address: u64) -> Option<(Range<u64>, bool)> {
         let index = self
             .spans
             .partition_point(|(_, span)| span.address() <= address)
@@ -1165,8 +1597,8 @@ impl Listing {
         }
     }
 
-    /// Expands or collapses the array starting at `start`, like padding.
-    pub fn set_array_expanded(&mut self, start: u64, expand: bool) -> bool {
+    /// Expands or collapses the array or user-typed item starting at `start`, like padding.
+    pub fn set_item_expanded(&mut self, start: u64, expand: bool) -> bool {
         self.reshape(start, |span| match span {
             Span::Array { collapsed, .. } | Span::Composite { collapsed, .. }
                 if *collapsed == expand =>
@@ -1184,7 +1616,7 @@ impl Listing {
     pub fn restore_expansion(
         &mut self,
         padding: &std::collections::BTreeSet<u64>,
-        arrays: &std::collections::BTreeSet<u64>,
+        items: &std::collections::BTreeSet<u64>,
     ) -> bool {
         let mut changed = false;
         let mut rows = 0;
@@ -1204,7 +1636,7 @@ impl Listing {
                 | Span::Composite {
                     address, collapsed, ..
                 } => {
-                    let desired = arrays.contains(address);
+                    let desired = items.contains(address);
                     changed |= *collapsed != desired;
                     *collapsed = desired;
                 }
@@ -1512,6 +1944,7 @@ impl Program {
             analysis: None,
             library_functions: Default::default(),
             identified: Default::default(),
+            user_labels: Default::default(),
             peripheral_registers: Default::default(),
         }
     }
@@ -1609,6 +2042,31 @@ impl Program {
                 .is_some_and(|end| range.end <= end)
     }
 
+    /// Returns `true` if the instruction at `address` gets a label row in the listing.
+    ///
+    /// Branch targets, loader labels and user names get one, unless a function heading
+    /// already names the address. [`Listing::set_label`] keeps a listing in step with this
+    /// after the user names change.
+    pub fn has_label_row(&self, address: u64) -> bool {
+        let named = self.labels.contains_key(&address)
+            || self.user_labels.contains(&address)
+            || self.branch_targets().any(|target| target == address);
+        named && self.functions.starting_at(address).is_none()
+    }
+
+    // Returns the targets of branches, which get label rows.
+    fn branch_targets(&self) -> impl Iterator<Item = u64> + '_ {
+        self.instructions
+            .iter()
+            .filter(|instruction| {
+                matches!(
+                    instruction.reference_kind,
+                    ReferenceKind::Branch | ReferenceKind::ConditionalBranch
+                )
+            })
+            .filter_map(|instruction| instruction.target)
+    }
+
     /// Returns the semantic listing of the program's rows.
     ///
     /// # Errors
@@ -1686,6 +2144,16 @@ impl Program {
                 .is_ok()
         };
         let mut next_function = 0;
+
+        // Branch targets, loader labels and user names inside code get a label row, unless a
+        // function heading already names the address. This is the rule of `has_label_row`,
+        // gathered once for the whole program.
+        let mut labeled: std::collections::HashSet<u64> = self
+            .branch_targets()
+            .chain(self.labels.keys().copied())
+            .chain(self.user_labels.iter().copied())
+            .collect();
+        labeled.retain(|address| !starts_function(*address));
         let mut objects = Vec::with_capacity(self.instructions.len() + self.data.len());
 
         if self.instructions.iter().any(|i| i.bytes.is_empty()) {
@@ -1851,6 +2319,9 @@ impl Program {
                     object_end = run_end;
                     continue;
                 }
+                if matches!(object, ListingObject::Instruction(_)) && labeled.contains(&address) {
+                    listing.push(Span::Single(Row::Label { address }));
+                }
                 listing.push(object.span(self.layout, &self.types));
                 cursor = next;
                 object_end = next;
@@ -1888,6 +2359,7 @@ pub fn sample() -> Program {
         analysis: None,
         library_functions: Default::default(),
         identified: Default::default(),
+        user_labels: Default::default(),
         peripheral_registers: Default::default(),
         seeds: Default::default(),
         inner_entries: Default::default(),
@@ -2338,6 +2810,8 @@ mod tests {
                 count: 128,
                 layout: sample().layout,
                 bytes: vec![7; 128].into(),
+                rows: ElementRows::new(&[7; 128], 1, 16),
+                width: 4,
             });
             if index % 3 != 0 {
                 padding.insert(start);
@@ -2357,7 +2831,7 @@ mod tests {
         }
 
         for start in &arrays {
-            assert!(individual.set_array_expanded(*start, false));
+            assert!(individual.set_item_expanded(*start, false));
         }
 
         // Removed or reclassified items have no effect.
@@ -2386,11 +2860,71 @@ mod tests {
     }
 
     #[test]
+    fn branch_targets_get_a_label_row_above_their_instruction() {
+        let program = sample();
+        let listing = program.listing().unwrap();
+        let target = listing.row_for_address(0x1012).unwrap();
+        assert!(matches!(
+            listing.row(target).unwrap(),
+            Row::Instruction {
+                address: 0x1012,
+                ..
+            }
+        ));
+        assert_eq!(
+            listing.row(target - 1),
+            Some(Row::Label { address: 0x1012 })
+        );
+
+        // A function entry keeps its function heading only.
+        let entry = listing.row_for_address(0x1000).unwrap();
+        assert!(matches!(listing.row(entry).unwrap(), Row::Function { .. }));
+        assert!(
+            !(0..listing.len())
+                .any(|index| listing.row(index) == Some(Row::Label { address: 0x1000 }))
+        );
+    }
+
+    #[test]
+    fn naming_an_instruction_edits_the_listing_as_a_rebuild_would() {
+        let mut program = sample();
+        let mut listing = program.listing().unwrap();
+        let addresses: Vec<u64> = program
+            .instructions
+            .iter()
+            .map(|instruction| instruction.address)
+            .collect();
+        let rows = |listing: &Listing| listing.page(0..listing.len());
+
+        for &address in &addresses {
+            for named in [true, false] {
+                if named {
+                    program.user_labels.insert(address);
+                } else {
+                    program.user_labels.remove(&address);
+                }
+                listing.set_label(address, program.has_label_row(address));
+                assert_eq!(
+                    rows(&listing),
+                    rows(&program.listing().unwrap()),
+                    "{address:#x}"
+                );
+                for &other in &addresses {
+                    assert_eq!(
+                        listing.row_for_address(other),
+                        program.listing().unwrap().row_for_address(other)
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn arrays_collapse_to_one_row_and_expand_back() {
         let mut program = sample();
         program.data.push(DefinedData {
             address: 0x1020,
-            bytes: vec![7; 32],
+            bytes: (0..32).collect(),
             label: "table".into(),
             display: String::new(),
             kind: DataType::Array {
@@ -2399,20 +2933,105 @@ mod tests {
             },
         });
         let mut listing = program.listing().unwrap();
-        let first = listing.row_for_address(0x1020).unwrap();
-        assert_eq!(listing.row_for_address(0x1030), Some(first + 1));
-        assert_eq!(listing.array_at(0x1031), Some((0x1020..0x1040, true)));
-        let total = listing.len();
-        assert!(listing.set_array_expanded(0x1020, false));
-        assert!(!listing.set_array_expanded(0x1020, false));
-        assert_eq!(listing.len(), total - 1);
-        assert_eq!(listing.row_for_address(0x1030), Some(first));
+        let heading = listing.row_for_address(0x1020).unwrap();
         assert!(matches!(
-            listing.row(first).unwrap(),
-            Row::Data { length: 32, ref display, .. } if display == "u8[32] {…}"
+            listing.row(heading).unwrap(),
+            Row::Item { kind: ItemKind::Array, length: 32, ref title, collapsed: false, .. }
+                if title == "u8[32]"
         ));
-        assert!(listing.set_array_expanded(0x1020, true));
+        assert_eq!(listing.row_for_address(0x1021), Some(heading + 1));
+        assert_eq!(listing.row_for_address(0x1030), Some(heading + 2));
+        assert!(matches!(
+            listing.row(heading + 2).unwrap(),
+            Row::Elements { first: 16, count: 16, ref values, repeated: false, .. }
+                if values[0] == "0x10" && values.len() == 16
+        ));
+        assert_eq!(listing.item_at(0x1031), Some((0x1020..0x1040, true)));
+        let total = listing.len();
+        assert!(listing.set_item_expanded(0x1020, false));
+        assert!(!listing.set_item_expanded(0x1020, false));
+        assert_eq!(listing.len(), total - 2);
+        assert_eq!(listing.row_for_address(0x1030), Some(heading));
+        assert!(matches!(
+            listing.row(heading).unwrap(),
+            Row::Item {
+                length: 32,
+                collapsed: true,
+                ..
+            }
+        ));
+        assert!(listing.set_item_expanded(0x1020, true));
         assert_eq!(listing.len(), total);
+    }
+
+    #[test]
+    fn arrays_show_lines_of_one_repeated_value_as_one_row() {
+        let mut program = sample();
+        let mut bytes: Vec<u8> = (0..16).collect();
+        bytes.extend([0; 32]);
+        bytes.extend([9; 8]);
+        program.data.push(DefinedData {
+            address: 0x1048,
+            bytes,
+            label: "table".into(),
+            display: String::new(),
+            kind: DataType::Array {
+                element: Scalar::Unsigned(1),
+                count: 56,
+            },
+        });
+        let listing = program.listing().unwrap();
+        let heading = listing.row_for_address(0x1048).unwrap();
+        let rows: Vec<_> = (heading + 1..heading + 4)
+            .map(|index| match listing.row(index).unwrap() {
+                Row::Elements {
+                    first,
+                    count,
+                    values,
+                    repeated,
+                    ..
+                } => format!(
+                    "{first}+{count}{}:{}",
+                    if repeated { "×" } else { "" },
+                    values[0]
+                ),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+
+        // A single uniform line stays a line of its own.
+        assert_eq!(rows, ["0+16:0x00", "16+32×:0x00", "48+8:0x09"]);
+        assert_eq!(listing.row_for_address(0x1048 + 40), Some(heading + 2));
+        assert_eq!(listing.row_for_address(0x1048 + 49), Some(heading + 3));
+        assert!(!matches!(
+            listing.row(heading + 4),
+            Some(Row::Elements { .. })
+        ));
+    }
+
+    #[test]
+    fn runs_off_line_boundaries_fold_and_cut_their_neighbouring_lines_short() {
+        // 5 distinct bytes, 40 zeros, then 20 distinct bytes, shown 16 to a line.
+        let mut bytes: Vec<u8> = (1..=5).collect();
+        bytes.extend([0; 40]);
+        bytes.extend(100..120);
+        let rows = ElementRows::new(&bytes, 1, 16);
+        let shown: Vec<_> = (0..rows.len()).map(|row| rows.elements(row)).collect();
+
+        assert_eq!(
+            shown,
+            [
+                (0, 5, false),
+                (5, 40, true),
+                (45, 3, false),
+                (48, 16, false),
+                (64, 1, false)
+            ]
+        );
+        for (row, (first, count, _)) in shown.into_iter().enumerate() {
+            assert_eq!(rows.row(first), row as u64);
+            assert_eq!(rows.row(first + count - 1), row as u64);
+        }
     }
 
     #[test]
@@ -2467,7 +3086,8 @@ mod tests {
         let heading = listing.row_for_address(0x2000).unwrap();
         assert!(matches!(
             listing.row(heading).unwrap(),
-            Row::Data { ref display, length: 14, .. } if display == "struct Pair[2]"
+            Row::Item { kind: ItemKind::Array, ref title, length: 14, .. }
+                if title == "struct Pair[2]"
         ));
         let rows: Vec<_> = (heading + 1..heading + 7)
             .map(|index| match listing.row(index).unwrap() {
@@ -2478,23 +3098,26 @@ mod tests {
         assert_eq!(
             rows,
             [
-                "[0]=",
+                "[0]={ 0x48, \"ello, \" }",
                 "[0].tag=0x48",
                 "[0].text=\"ello, \"",
-                "[1]=",
+                "[1]={ 0x4b, \"irin!\" }",
                 "[1].tag=0x4b",
                 "[1].text=\"irin!\""
             ]
         );
         assert_eq!(listing.row_for_address(0x2003), Some(heading + 3));
         assert_eq!(listing.row_for_address(0x2007), Some(heading + 5));
-        assert_eq!(listing.array_at(0x2008), Some((0x2000..0x200e, true)));
-        assert!(listing.set_array_expanded(0x2000, false));
+        assert_eq!(listing.item_at(0x2008), Some((0x2000..0x200e, true)));
+        assert!(listing.set_item_expanded(0x2000, false));
         assert_eq!(listing.len(), plain);
         assert_eq!(listing.row_for_address(0x2009), Some(heading));
         assert!(matches!(
             listing.row(heading).unwrap(),
-            Row::Data { ref display, .. } if display == "struct Pair[2] {…}"
+            Row::Item {
+                collapsed: true,
+                ..
+            }
         ));
     }
 
@@ -2587,7 +3210,7 @@ mod tests {
                 other => panic!("{other:?}"),
             })
             .collect();
-        assert_eq!(fields[0], "[0]=");
+        assert_eq!(fields[0], "[0]={ 0x0, 0x0, 0x1000 }");
         assert_eq!(fields[1], "[0].id=0x0");
         assert_eq!(fields[2], "[0].flags=0x0");
         assert!(

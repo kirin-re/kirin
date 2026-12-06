@@ -7,10 +7,23 @@ use crate::{
     program_view::ProgramView,
 };
 use kirin_core::{program::Program, types::TypeTable};
-use std::{collections::BTreeMap, path::Path, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+    sync::Arc,
+};
 
 #[derive(PartialEq)]
 struct Inputs {
+    composition: Composition,
+
+    /// Addresses the user named, which only add label rows to the listing.
+    labels: BTreeSet<u64>,
+}
+
+// Knowledge that changes the composed program itself.
+#[derive(PartialEq)]
+struct Composition {
     ranges: Vec<ClassifiedRange>,
     functions: BTreeMap<u64, FunctionEdit>,
     layout: Option<Layout>,
@@ -20,13 +33,18 @@ struct Inputs {
 impl Inputs {
     fn read(program: &Program, knowledge: &Knowledge) -> Result<Self, String> {
         Ok(Self {
-            ranges: knowledge.classifications(program)?,
-            functions: knowledge.function_edits(program)?,
-            layout: knowledge.memory_layout(program)?,
-            types: knowledge.types(program),
+            composition: Composition {
+                ranges: knowledge.classifications(program)?,
+                functions: knowledge.function_edits(program)?,
+                layout: knowledge.memory_layout(program)?,
+                types: knowledge.types(program),
+            },
+            labels: knowledge.named_addresses(program),
         })
     }
+}
 
+impl Composition {
     fn is_empty(&self) -> bool {
         self.ranges.is_empty()
             && self.functions.is_empty()
@@ -64,17 +82,33 @@ impl ClassificationRequest {
         self.check_publication_cancelled()?;
         let inputs = Inputs::read(&baseline.program, knowledge)?;
         self.check_publication_cancelled()?;
-        if let Some(previous) = previous
-            && Arc::ptr_eq(&previous.baseline, &baseline.program)
-            && previous.inputs == inputs
+        let reusable = previous.filter(|previous| {
+            Arc::ptr_eq(&previous.baseline, &baseline.program)
+                && previous.inputs.composition == inputs.composition
+        });
+        if let Some(previous) = reusable
+            && previous.inputs.labels == inputs.labels
         {
             return Ok(previous.clone());
         }
-        let (view, notes) = if inputs.is_empty() {
+        let (view, notes) = if let Some(previous) = reusable {
+            // Names change only label rows, so the composed view is reused without
+            // decoding or laying out its code again.
+            (
+                previous.view.with_user_labels(inputs.labels.clone()),
+                previous.notes.clone(),
+            )
+        } else if inputs.composition.is_empty() && inputs.labels.is_empty() {
             (baseline.clone(), initial_notes)
         } else {
-            let (mut program, mut notes) = self.run(source, &baseline.program, knowledge)?;
-            program.revision = revision.ok_or("Analysis revision overflow")?;
+            let (mut program, mut notes) = if inputs.composition.is_empty() {
+                ((*baseline.program).clone(), Vec::new())
+            } else {
+                let (mut program, notes) = self.run(source, &baseline.program, knowledge)?;
+                program.revision = revision.ok_or("Analysis revision overflow")?;
+                (program, notes)
+            };
+            program.user_labels = inputs.labels.clone();
             notes.extend(initial_notes);
             self.check_publication_cancelled()?;
             let view = ProgramView::new(program).map_err(str::to_owned)?;

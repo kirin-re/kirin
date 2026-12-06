@@ -224,36 +224,133 @@ pub fn row_comment<'a>(
     knowledge?.value(&program.location(row.address()), property)
 }
 
-/// Returns the text of a composite field row without indentation.
+/// Returns the line of a composite field row in aligned name, type and value columns.
 ///
-/// The text is `path: type value`, followed by the destination of a pointer. A gap shows
-/// only its type and bytes.
-pub fn field_text(
+/// The name is the last part of the field path, indented by nesting level. A pointer value
+/// also names its destination. A gap has no name.
+///
+/// # Panics
+///
+/// Panics if `row` is not a [`Row::Field`](kirin_core::program::Row::Field).
+pub fn field_line(
     program: &Program,
     knowledge: Option<&Knowledge>,
     row: &kirin_core::program::Row,
-) -> String {
+) -> crate::program_view::assembly::Line {
     let kirin_core::program::Row::Field {
+        depth,
         path,
         type_text,
         value,
         target,
+        columns,
         ..
     } = row
     else {
-        return String::new();
+        panic!("field_line takes a field row");
     };
-    let display = if value.is_empty() {
-        type_text.clone()
-    } else {
-        format!("{type_text} {value}")
+    crate::program_view::assembly::field(
+        usize::from(*depth),
+        kirin_core::types::path_name(path),
+        type_text,
+        &data_text(program, knowledge, value, *target),
+        (usize::from(columns.0), usize::from(columns.1)),
+    )
+}
+
+/// Returns the line of an array row: the element index, then the values in columns.
+///
+/// A repeated run reads `[16]–[47]` and `0x00 × 32`. A pointer value also names its
+/// destination.
+///
+/// # Panics
+///
+/// Panics if `row` is not a [`Row::Elements`](kirin_core::program::Row::Elements).
+pub fn elements_line(
+    program: &Program,
+    knowledge: Option<&Knowledge>,
+    row: &kirin_core::program::Row,
+) -> crate::program_view::assembly::Line {
+    let kirin_core::program::Row::Elements {
+        first,
+        count,
+        total,
+        values,
+        repeated,
+        target,
+        ..
+    } = row
+    else {
+        panic!("elements_line takes an array row");
     };
-    let display = data_text(program, knowledge, &display, *target);
-    if path.is_empty() {
-        display
+    let width = format!("[{}]", total.saturating_sub(1)).len();
+    let (index, values) = if *repeated {
+        (
+            format!("[{first}]–[{}]", first + count - 1),
+            format!("{} × {count}", values[0]),
+        )
     } else {
-        crate::program_view::assembly::data(path, &display).text
+        (format!("[{first}]"), values.join("  "))
+    };
+    crate::program_view::assembly::elements(
+        &index,
+        width,
+        &data_text(program, knowledge, &values, *target),
+    )
+}
+
+/// Returns the name shown on the label row at `address`.
+///
+/// # Returns
+///
+/// Returns the user name or loader label, with `false`. An address with neither gets its
+/// automatic `loc_` name, with `true`.
+pub fn label_name(
+    program: &Program,
+    knowledge: Option<&Knowledge>,
+    address: u64,
+) -> (String, bool) {
+    match crate::symbols::label(program, knowledge, address) {
+        Some(name) => (name.to_owned(), false),
+        None => (crate::symbols::local_label(address), true),
     }
+}
+
+/// Returns where control reaches a label from, such as `from 4010ab, 4010b5, +3`.
+///
+/// Returns `None` if nothing refers to `address`.
+pub fn label_sources(references: &crate::references::Index, address: u64) -> Option<String> {
+    const SHOWN: usize = 3;
+    let incoming = references.incoming(address);
+    if incoming.is_empty() {
+        return None;
+    }
+    let mut text = incoming
+        .iter()
+        .take(SHOWN)
+        .map(|reference| format!("{:x}", reference.source))
+        .collect::<Vec<_>>()
+        .join(", ");
+    if incoming.len() > SHOWN {
+        text.push_str(&format!(", +{}", incoming.len() - SHOWN));
+    }
+    Some(format!("from {text}"))
+}
+
+/// Returns the tag that an item heading shows in the byte column, such as `ARRAY`.
+pub fn item_tag(kind: kirin_core::program::ItemKind) -> &'static str {
+    use kirin_core::program::ItemKind;
+
+    match kind {
+        ItemKind::Array => "ARRAY",
+        ItemKind::Structure => "STRUCTURE",
+        ItemKind::Union => "UNION",
+    }
+}
+
+/// Returns the type and size shown on an item heading, such as `u32[16] · 64 bytes`.
+pub fn item_facts(title: &str, length: u64) -> String {
+    format!("{title} · {}", size_text(length))
 }
 
 /// Formats a byte count for headings in bytes below 1 KiB, and otherwise in KiB or MiB.
@@ -307,18 +404,25 @@ pub fn selection_parts(
     let address = row.address();
     let name = crate::symbols::name(program, knowledge, address);
     let label = crate::symbols::label(program, knowledge, address)
+        // Instructions and items have rows that name them. Unclassified bytes show their
+        // label inline.
         .filter(|_| {
-            !matches!(
+            matches!(
                 row,
-                Row::Function { .. } | Row::Data { .. } | Row::Field { .. }
+                Row::Undefined { .. }
+                    | Row::Unmapped { .. }
+                    | Row::Gap { .. }
+                    | Row::Region { .. }
+                    | Row::Padding { .. }
             )
         })
         .filter(|_| !program.functions.starting_at(address).is_some())
         .map(|label| crate::program_view::assembly::label(label).text);
     let body = match row {
-        Row::Function { name: original, .. } => {
-            crate::program_view::assembly::label(name.unwrap_or(original)).text
-        }
+        Row::Function { name: original, .. }
+        | Row::Item {
+            label: original, ..
+        } => crate::program_view::assembly::label(name.unwrap_or(original)).text,
         Row::Instruction {
             mnemonic,
             operands,
@@ -353,7 +457,11 @@ pub fn selection_parts(
         Row::Unmapped { start, end } => format!("Unmapped to 0x{end:x} ({} bytes)", end - start),
         // These rows are rendered in the byte column, level with the hex around them.
         Row::Gap { .. } | Row::Padding { .. } | Row::Region { .. } => String::new(),
-        Row::Field { .. } => field_text(program, knowledge, row),
+        Row::Field { .. } => field_line(program, knowledge, row).text,
+        Row::Elements { .. } => elements_line(program, knowledge, row).text,
+        Row::Label { address } => {
+            crate::program_view::assembly::label(&label_name(program, knowledge, *address).0).text
+        }
     };
     let comment = comments
         .then(|| row_comment(program, row, knowledge))

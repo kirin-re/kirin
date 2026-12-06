@@ -11,6 +11,9 @@ pub(super) struct Cells<'a> {
     pub selection: &'a Selection,
     pub cursor: u64,
     pub view: WeakEntity<ProgramPanel>,
+
+    /// If true, the row controls a fold, and a double-click goes to the row to toggle it.
+    pub folds: bool,
 }
 
 impl Cells<'_> {
@@ -49,6 +52,7 @@ impl Cells<'_> {
             width,
             cells,
             view: self.view.clone(),
+            folds: self.folds,
         }
     }
 }
@@ -65,6 +69,7 @@ struct Column {
     width: Pixels,
     cells: Vec<Cell>,
     view: WeakEntity<ProgramPanel>,
+    folds: bool,
 }
 
 /// Returns the address of the cell at `x` in a 16-byte row covering `start..end`.
@@ -170,13 +175,14 @@ impl Element for Column {
             let text_origin = origin + point((self.width - line.width) / 2., px(1.));
             let _ = line.paint(text_origin, line_height, TextAlign::Left, None, window, cx);
         }
-        let (start, end, width) = (self.start, self.end, f32::from(self.width));
+        let (start, end, width, folds) = (self.start, self.end, f32::from(self.width), self.folds);
         let down = self.view.clone();
         let down_hitbox = hitbox.clone();
         window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
             if phase != DispatchPhase::Bubble
                 || event.button != MouseButton::Left
                 || !down_hitbox.is_hovered(window)
+                || (folds && event.click_count == 2)
             {
                 return;
             }

@@ -155,6 +155,35 @@ impl Scalar {
         }
     }
 
+    /// Returns the width of the widest value in `bytes`, read as consecutive values.
+    ///
+    /// Pass the result to [`Scalar::column_text`] so that the values of one array line
+    /// up in columns no wider than they need.
+    pub fn column_width(self, bytes: &[u8], layout: DataLayout) -> usize {
+        bytes
+            .chunks_exact(self.size(layout) as usize)
+            .map(|value| self.value_text(value, layout).len())
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// Formats the leading value padded to `width`.
+    ///
+    /// Hexadecimal values get leading zeros after the `0x`, to a whole number of bytes.
+    /// Decimal values get leading spaces. Values padded to one width line up in columns.
+    pub fn column_text(self, bytes: &[u8], layout: DataLayout, width: usize) -> String {
+        let text = self.value_text(bytes, layout);
+        match (self, text.strip_prefix("0x")) {
+            (Self::Unsigned(_) | Self::Pointer, Some(digits)) => {
+                format!(
+                    "0x{digits:0>0$}",
+                    width.saturating_sub(2).next_multiple_of(2)
+                )
+            }
+            _ => format!("{text:>width$}"),
+        }
+    }
+
     /// Returns the number of array elements displayed per listing row.
     pub fn per_row(self, layout: DataLayout) -> u64 {
         match self {
@@ -530,6 +559,24 @@ mod tests {
         pointer_bytes: 4,
         big_endian: true,
     };
+
+    #[test]
+    fn column_values_pad_to_the_widest_value_of_their_array() {
+        let column = |scalar: Scalar, bytes: &[u8]| {
+            let width = scalar.column_width(bytes, LE);
+            bytes
+                .chunks_exact(scalar.size(LE) as usize)
+                .map(|value| scalar.column_text(value, LE, width))
+                .collect::<Vec<_>>()
+        };
+        let unsigned = [9u32, 0x32, 0x100].map(u32::to_le_bytes).concat();
+        assert_eq!(
+            column(Scalar::Unsigned(4), &unsigned),
+            ["0x0009", "0x0032", "0x0100"]
+        );
+        let signed = [-1i16, 7, 100].map(i16::to_le_bytes).concat();
+        assert_eq!(column(Scalar::Signed(2), &signed), [" -1", "  7", "100"]);
+    }
 
     #[test]
     fn type_spelling_round_trips_and_rejects_malformed_input() {

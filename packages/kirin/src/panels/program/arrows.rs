@@ -83,7 +83,11 @@ pub(super) fn cell(
     // Otherwise a region whose first byte starts a function would show two arrowheads.
     let heading = matches!(
         row,
-        Row::Function { .. } | Row::Region { .. } | Row::Gap { .. }
+        Row::Function { .. }
+            | Row::Item { .. }
+            | Row::Label { .. }
+            | Row::Region { .. }
+            | Row::Gap { .. }
     );
     let address = row.address();
     let end = address + row.byte_len();

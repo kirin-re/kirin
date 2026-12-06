@@ -491,6 +491,54 @@ mod tests {
     }
 
     #[test]
+    fn named_instructions_get_label_rows_without_composing_again() {
+        use crate::{knowledge::Property, program_view::ProgramView};
+        use kirin_core::{data::Scalar, program::Row};
+        let (program, knowledge, _database) = fixture();
+        let baseline = ProgramView::new(program).unwrap();
+        let request = ClassificationRequest::default();
+        let classified = knowledge
+            .classify(
+                knowledge.revision(),
+                &baseline.program,
+                0x1000..0x1001,
+                Some(Classification::Data(DataType::Scalar(Scalar::Unsigned(1)))),
+            )
+            .unwrap();
+        let data = request
+            .prepare(None, &baseline, vec![], &classified, None, Some(1))
+            .unwrap();
+        let listing = &data.view.listing;
+        let address = data
+            .view
+            .program
+            .instructions
+            .iter()
+            .map(|instruction| instruction.address)
+            .find(|address| {
+                let row = listing.row_for_address(*address).unwrap();
+                matches!(listing.row(row - 1), Some(Row::Instruction { .. }))
+            })
+            .unwrap();
+        let named = classified
+            .edit(
+                classified.revision(),
+                &baseline.program,
+                baseline.program.location(address),
+                Property::Name,
+                "setup".into(),
+            )
+            .unwrap();
+        let labeled = request
+            .prepare(None, &baseline, vec![], &named, Some(&data), Some(2))
+            .unwrap();
+        let listing = &labeled.view.listing;
+        let row = listing.row_for_address(address).unwrap();
+        assert_eq!(listing.row(row - 1), Some(Row::Label { address }));
+        assert_eq!(labeled.view.program.revision, data.view.program.revision);
+    }
+
+    #[test]
     fn prepared_views_reject_reuse_for_types_functions_layout_and_other_baselines() {
         use crate::{
             knowledge::{FunctionEdit, types::TypeEdit},
@@ -1081,18 +1129,19 @@ mod tests {
         let program = without_engine(&baseline, &document);
         assert_eq!(program.data.iter().filter(|d| d.kind == array).count(), 1);
         let listing = program.listing().unwrap();
-        let row = listing.row_for_address(0x2020).unwrap();
-        assert_eq!(listing.row_for_address(0x2018), Some(row));
+        let heading = listing.row_for_address(0x2018).unwrap();
+        assert_eq!(listing.row_for_address(0x2020), Some(heading + 1));
 
-        match listing.row(row).unwrap() {
-            Row::Data {
+        match listing.row(heading + 1).unwrap() {
+            Row::Elements {
                 address,
                 length,
-                display,
+                values,
                 ..
             } => {
                 assert_eq!((address, length), (0x2018, 16));
-                assert_eq!(display, "i32 1, 2, -2, 4");
+                let values: Vec<_> = values.iter().map(|value| value.trim()).collect();
+                assert_eq!(values, ["1", "2", "-2", "4"]);
             }
             other => panic!("{other:?}"),
         }
@@ -1125,13 +1174,19 @@ mod tests {
             .unwrap();
         let program = without_engine(&baseline, &document);
         let listing = program.listing().unwrap();
-        let first = listing.row_for_address(0x2010).unwrap();
+        let heading = listing.row_for_address(0x2010).unwrap();
+        let first = heading + 1;
         assert_eq!(listing.row_for_address(0x2018), Some(first + 1));
-        let Some(Row::Data { label, target, .. }) = listing.row(first + 1) else {
+        let Some(Row::Elements {
+            first: index,
+            target,
+            ..
+        }) = listing.row(first + 1)
+        else {
             panic!()
         };
 
-        assert_eq!(label, "[1]");
+        assert_eq!(index, 1);
 
         // 0x2_0000_0001 is not mapped, so it is a value rather than a reference.
         assert_eq!(target, Some(0x2_0000_0001));

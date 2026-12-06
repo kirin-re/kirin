@@ -79,7 +79,7 @@ pub fn parts(view: kirin_app::program_view::ProgramView) -> [Shared; 6] {
         view.listing,
         view.overview,
         view.expanded_padding,
-        view.collapsed_arrays,
+        view.collapsed_items,
     ]
 }
 

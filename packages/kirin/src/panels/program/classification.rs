@@ -83,7 +83,7 @@ impl ProgramPanel {
                         let mut view = prepared.view.clone();
 
                         if self.view.expanded_padding.is_empty()
-                            && self.view.collapsed_arrays.is_empty()
+                            && self.view.collapsed_items.is_empty()
                         {
                             self.publish_classification(view, prepared.notes.clone(), cx);
                         } else {

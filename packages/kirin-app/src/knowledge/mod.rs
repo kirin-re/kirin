@@ -188,6 +188,14 @@ impl Knowledge {
             })
     }
 
+    /// Returns the addresses of `program` that the user named.
+    pub fn named_addresses(&self, program: &Program) -> std::collections::BTreeSet<u64> {
+        self.annotations(program)
+            .filter(|(_, property, name)| *property == Property::Name && !name.is_empty())
+            .map(|(location, _, _)| location.virtual_address)
+            .collect()
+    }
+
     /// Returns the project revision, which increases with every committed edit.
     pub fn revision(&self) -> u64 {
         self.project.revision

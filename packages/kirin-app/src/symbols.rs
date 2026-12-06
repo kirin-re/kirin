@@ -72,7 +72,7 @@ pub fn name<'a>(
         })
 }
 
-/// Returns the automatic `loc_<address>` label of an unnamed branch target inside a function.
+/// Returns the automatic `loc_<address>` label of an unnamed branch target.
 ///
 /// IDA and Binary Ninja use the same naming.
 pub fn local_label(address: u64) -> String {
@@ -81,19 +81,17 @@ pub fn local_label(address: u64) -> String {
 
 /// Returns the display name of a branch or reference target.
 ///
-/// An unnamed instruction inside a function is shown as its `loc_` label. Any other
+/// An unnamed instruction is shown as its `loc_` label, as on its label row. Any other
 /// unnamed address is shown as by [`place`].
 pub fn destination(program: &Program, knowledge: Option<&Knowledge>, address: u64) -> String {
     name(program, knowledge, address)
         .map(str::to_owned)
         .or_else(|| {
-            let function = program.function_at(address)?;
             program
                 .instructions
                 .binary_search_by_key(&address, |i| i.address)
                 .is_ok()
                 .then(|| local_label(address))
-                .filter(|_| address != function.start)
         })
         .unwrap_or_else(|| place(program, knowledge, address))
 }

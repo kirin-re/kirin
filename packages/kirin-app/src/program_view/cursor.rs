@@ -131,13 +131,6 @@ pub fn next_code(program: &Program, from: u64) -> Option<u64> {
     program.instructions.get(index).map(|i| i.address)
 }
 
-fn selectable(row: &Row) -> bool {
-    !matches!(
-        row,
-        Row::Function { .. } | Row::Unmapped { .. } | Row::Gap { .. } | Row::Region { .. }
-    )
-}
-
 // Returns the address where the cursor lands in `row`.
 //
 // - If `last` is true in an unclassified or padding row, the cursor lands on its last byte.
@@ -163,7 +156,7 @@ fn nearest(listing: &Listing, index: u64, forward: bool) -> Option<(u64, Row)> {
 
         while at >= 0 && (at as u64) < listing.len() {
             if let Some(row) = listing.row(at as u64)
-                && selectable(&row)
+                && row.takes_cursor()
             {
                 return Some((at as u64, row));
             }
@@ -181,7 +174,7 @@ pub fn moved(listing: &Listing, program: &Program, from: u64, motion: Move) -> O
     let mut index = listing.row_for_address(from)?;
     let mut row = listing.row(index)?;
 
-    while !selectable(&row)
+    while !row.takes_cursor()
         && let Some(next) = listing.row(index + 1)
         && next.address() == from
     {
@@ -191,10 +184,26 @@ pub fn moved(listing: &Listing, program: &Program, from: u64, motion: Move) -> O
 
     let raw = matches!(row, Row::Undefined { .. });
     let column = raw.then_some(from % 16);
+    let item = item_span(program, from);
     let vertical = |rows: i64| {
         let target = (index as i64 + rows).clamp(0, listing.len() as i64 - 1) as u64;
         let (_, landing) = nearest(listing, target, rows > 0)?;
-        Some(land(&landing, column, false))
+        let to = land(&landing, column, false);
+        if !item.contains(&to) {
+            return Some(to);
+        }
+
+        // The rows of an array or record are its interior, so the cursor steps past them.
+        let (_, past) = if rows > 0 {
+            nearest(listing, listing.row_for_address(item.end)?, true)?
+        } else {
+            nearest(
+                listing,
+                listing.row_for_address(item.start)?.checked_sub(1)?,
+                false,
+            )?
+        };
+        Some(land(&past, column, false))
     };
 
     let to = match (motion, &row) {
@@ -332,6 +341,28 @@ mod tests {
         let listing = program.listing().unwrap();
         assert_eq!(moved(&listing, &program, 0x1000, Move::Down), Some(0x1003));
         assert_eq!(moved(&listing, &program, 0x1003, Move::Up), Some(0x1000));
+    }
+
+    #[test]
+    fn up_and_down_step_over_an_expanded_array() {
+        let mut program = program();
+        program.data.push(DefinedData {
+            address: 0x1003,
+            bytes: (0..32).collect(),
+            label: "table".into(),
+            display: String::new(),
+            kind: kirin_core::data::DataType::Array {
+                element: kirin_core::data::Scalar::Unsigned(1),
+                count: 32,
+            },
+        });
+        program.data.sort_by_key(|data| data.address);
+        let listing = program.listing().unwrap();
+        let go = |from, motion| moved(&listing, &program, from, motion);
+        assert_eq!(go(0x1003, Move::Down), Some(0x1023));
+        assert_eq!(go(0x1023, Move::Up), Some(0x1003));
+        assert_eq!(go(0x1003, Move::Up), Some(0x1000));
+        assert_eq!(go(0x1000, Move::Down), Some(0x1003));
     }
 
     #[test]
