@@ -1,238 +1,261 @@
-//! Draws a permission-colored map of the address space that holds the selected region.
+//! A map of the selected region's address space, coloured by permission.
+//!
+//! It paints at most 512 bins (`memory_overview`) and keeps exact spans for hit testing. Gaps are
+//! left blank.
 
-use super::RegionEditor;
-use gpui_kit::{
-    component::{ActiveTheme, tooltip::Tooltip},
-    *,
-};
+use std::sync::Arc;
+
 use kirin_app::memory::layout::{Backing, Block};
-fn color(block: &Block, cx: &App) -> Hsla {
+use kirin_app::memory::overview::Space;
+use zgui::prelude::*;
+
+use super::model::RegionEditor;
+use crate::widgets::controls::TipProps;
+
+/// Returns the colour class of a region: unavailable, executable, writable, read-only or
+/// inaccessible.
+pub fn kind(block: &Block) -> &'static str {
     if matches!(block.backing, Backing::Unavailable) {
-        cx.theme().muted_foreground.opacity(0.28)
+        "unavailable"
     } else if block.executable {
-        cx.theme().success.opacity(0.65)
+        "execute"
     } else if block.writable {
-        cx.theme().warning.opacity(0.65)
+        "write"
     } else if block.readable {
-        cx.theme().info.opacity(0.65)
+        "read"
     } else {
-        cx.theme().muted_foreground.opacity(0.5)
+        "none"
     }
 }
-impl RegionEditor {
-    pub(super) fn render_map(&self, cx: &mut Context<Self>) -> AnyElement {
-        let space_name = self
-            .selected
-            .and_then(|i| self.layout.blocks.get(i))
-            .map_or(&self.primary, |b| &b.space)
-            .clone();
-        let Some(space) = self.overview.spaces.get(&space_name).cloned() else {
-            return div().into_any_element();
-        };
-        let colors: Vec<_> = space
-            .bins
-            .iter()
-            .map(|i| i.map(|i| color(&self.layout.blocks[i], cx)))
-            .collect();
-        let selected = self
-            .selected
-            .and_then(|i| self.layout.blocks.get(i))
-            .filter(|b| b.space == space_name)
-            .map(|b| {
-                (
-                    space.fraction(b.start),
-                    space.fraction(b.end().unwrap_or(b.start)),
-                )
+
+/// A run of identical bins, with its first and last bin index and the region painted there.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct Run {
+    from: usize,
+    to: usize,
+    region: usize,
+    kind: &'static str,
+}
+
+fn runs(space: &Space, blocks: &[Block]) -> Vec<Run> {
+    let mut runs = Vec::new();
+    let mut i = 0;
+    while i < space.bins.len() {
+        let from = i;
+        let id = space.bins[i];
+        while i < space.bins.len() && space.bins[i] == id {
+            i += 1;
+        }
+        if let Some(region) = id
+            && let Some(block) = blocks.get(region)
+        {
+            runs.push(Run {
+                from,
+                to: i,
+                region,
+                kind: kind(block),
             });
-        let detail = self
-            .map_hover
-            .or(self.selected)
-            .and_then(|i| self.layout.blocks.get(i).map(|b| (i, b)))
-            .filter(|(_, b)| b.space == space_name)
-            .map(|(i, b)| {
-                format!(
-                    "{}  0x{:x}–0x{:x}",
-                    self.overview.labels[i],
-                    b.start,
-                    b.end().unwrap_or(b.start)
-                )
+        }
+    }
+    runs
+}
+
+const LEGEND: [(&str, &str); 4] = [
+    ("Executable", "execute"),
+    ("Writable", "write"),
+    ("Read-only", "read"),
+    ("Unavailable", "unavailable"),
+];
+
+fn percent(share: f64) -> Option<String> {
+    Some(format!("{:.4}%", share * 100.0))
+}
+
+#[component]
+pub fn MemoryMap(editor: RegionEditor) -> impl IntoView {
+    let bar = NodeRef::new();
+    let space_name = Memo::new(move |_| {
+        let selected = editor.selected.get();
+        editor.layout.with(|l| {
+            selected
+                .and_then(|i| l.blocks.get(i))
+                .map_or_else(|| editor.primary(), |b| b.space.clone())
+        })
+    });
+    let space = move || -> Option<Arc<Space>> {
+        let name = space_name.get();
+        editor.overview.with(|o| o.spaces.get(&name).cloned())
+    };
+    let bins = move || space().map_or(1, |s| s.bins.len().max(1)) as f64;
+    let all_runs = move || {
+        let Some(space) = space() else {
+            return Vec::new();
+        };
+        editor.layout.with(|l| runs(&space, &l.blocks))
+    };
+    let selection = move || {
+        let space = space()?;
+        let name = space_name.get();
+        let index = editor.selected.get()?;
+        editor.layout.with(|l| {
+            let b = l.blocks.get(index).filter(|b| b.space == name)?;
+            Some((
+                space.fraction(b.start) as f64,
+                space.fraction(b.end().unwrap_or(b.start)) as f64,
+            ))
+        })
+    };
+    let detail = move || {
+        let name = space_name.get();
+        let index = editor.hover.get().or(editor.selected.get());
+        let labels = editor.overview.with(|o| Arc::clone(&o.labels));
+        index
+            .and_then(|i| {
+                editor.layout.with(|l| {
+                    let b = l.blocks.get(i).filter(|b| b.space == name)?;
+                    Some(format!(
+                        "{}  0x{:x}–0x{:x}",
+                        labels.get(i).cloned().unwrap_or_default(),
+                        b.start,
+                        b.end().unwrap_or(b.start)
+                    ))
+                })
             })
-            .unwrap_or_else(|| "Hover over the map to identify a region".into());
-        let range = format!("0x{:x}–0x{:x}", space.start, space.end);
-        let paint_space = space.clone();
-        let hover_space = space.clone();
-        let weak = cx.entity().downgrade();
-        let selection_color = cx.theme().foreground;
-        let boundary = cx.theme().background;
-        let selection_locked = self.busy || self.form.is_some();
-        div()
-            .flex_shrink_0()
-            .px_3()
-            .py_2()
-            .border_b_1()
-            .border_color(cx.theme().border)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .mb_1()
-                    .text_xs()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_ellipsis()
-                            .child(format!("Address space: {space_name}")),
-                    )
-                    .children(
-                        [
-                            ("Executable", cx.theme().success),
-                            ("Writable", cx.theme().warning),
-                            ("Read-only", cx.theme().info),
-                            ("Unavailable", cx.theme().muted_foreground.opacity(0.43)),
-                        ]
-                        .map(|(label, color)| {
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_1()
-                                .child(
-                                    div()
-                                        .w(px(6.))
-                                        .h(px(6.))
-                                        .rounded_sm()
-                                        .bg(color.opacity(0.65)),
-                                )
-                                .child(div().text_color(cx.theme().muted_foreground).child(label))
-                        }),
-                    ),
-            )
-            .child(
-                div()
-                    .id("memory-map")
-                    .relative()
-                    .w_full()
-                    .h(px(28.))
-                    .bg(cx.theme().muted.opacity(0.35))
-                    .tooltip(move |window, cx| {
-                        Tooltip::new(if selection_locked {
-                            "Finish editing before selecting another region."
-                        } else {
-                            "Click to select a region. Gaps are unmapped."
-                        })
-                        .build(window, cx)
-                    })
-                    .child(
-                        canvas(
-                            move |bounds, _, cx| {
-                                let _ = weak.update(cx, |this, _| this.map_bounds = bounds);
-                            },
-                            move |bounds, _, window, _| {
-                                let width = f32::from(bounds.size.width);
-                                let step = width / colors.len().max(1) as f32;
-                                let mut i = 0;
-
-                                while i < colors.len() {
-                                    let start = i;
-                                    let id = paint_space.bins[i];
-
-                                    while i < colors.len() && paint_space.bins[i] == id {
-                                        i += 1;
-                                    }
-                                    if let Some(color) = colors[start] {
-                                        let x = step * start as f32;
-                                        window.paint_quad(fill(
-                                            Bounds::new(
-                                                bounds.origin + point(px(x), px(0.)),
-                                                size(
-                                                    px(step * (i - start) as f32),
-                                                    bounds.size.height,
-                                                ),
-                                            ),
-                                            color,
-                                        ));
-
-                                        if x > 0. {
-                                            window.paint_quad(fill(
-                                                Bounds::new(
-                                                    bounds.origin + point(px(x), px(0.)),
-                                                    size(px(1.), bounds.size.height),
-                                                ),
-                                                boundary,
-                                            ));
-                                        }
-                                    }
-                                }
-                                if let Some((start, end)) = selected {
-                                    let left = (width * start).min((width - 2.).max(0.));
-                                    let right = (width * end).max(left + 2.).min(width);
-                                    let height = f32::from(bounds.size.height);
-
-                                    for (x, y, w, h) in [
-                                        (left, 0., right - left, 2.),
-                                        (left, height - 2., right - left, 2.),
-                                        (left, 0., 2., height),
-                                        (right - 2., 0., 2., height),
-                                    ] {
-                                        window.paint_quad(fill(
-                                            Bounds::new(
-                                                bounds.origin + point(px(x), px(y)),
-                                                size(px(w), px(h)),
-                                            ),
-                                            selection_color,
-                                        ));
-                                    }
-                                }
-                            },
-                        )
-                        .size_full(),
-                    )
-                    .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
-                        let width = f32::from(this.map_bounds.size.width);
-                        let hit = hover_space.hit(
-                            f32::from(event.position.x - this.map_bounds.left()) as f64
-                                / width as f64,
-                        );
-
-                        if this.map_hover != hit {
-                            this.map_hover = hit;
-                            cx.notify();
+            .unwrap_or_else(|| "Hover over the map to identify a region".into())
+    };
+    let range = move || {
+        space()
+            .map(|s| format!("0x{:x}–0x{:x}", s.start, s.end))
+            .unwrap_or_default()
+    };
+    let hit = move |x: f32| -> Option<usize> {
+        let name = space_name.get_untracked();
+        let space = editor
+            .overview
+            .with_untracked(|o| o.spaces.get(&name).cloned())?;
+        let bounds = bar.window_bounds()?;
+        let scale = bar.scale().max(0.1);
+        let left = bounds.origin.x.0 / scale;
+        let width = (bounds.size.width.0 / scale).max(1.0);
+        space.hit(f64::from(x - left) / f64::from(width))
+    };
+    let tip = Signal::derive_local(move || {
+        if editor.busy.get() || editor.editing() {
+            "Finish editing before selecting another region.".to_owned()
+        } else {
+            "Click to select a region. Gaps are unmapped.".to_owned()
+        }
+    });
+    view! {
+        column(class = "ki-map") {
+            row(class = "ki-map__head") {
+                text(class = "ki-map__space kirin-ellipsis") {{move || format!("Address space: {}", space_name.get())}}
+                for entry in move || LEGEND.to_vec(), key = |entry: &(&str, &str)| entry.1 {
+                    row(class = "ki-map__legend") {
+                        box(class = "ki-map__swatch", attr:data-kind = entry.1) {}
+                        text {{entry.0}}
+                    }
+                }
+            }
+            Tip(text = tip) {
+                stack(
+                    class = "ki-map__bar",
+                    node_ref = bar,
+                    a11y:role = {Role::Group},
+                    a11y:label = "Memory map",
+                    on:pointer_move = move |ev| {
+                        let found = hit(ev.position.x.0);
+                        if editor.hover.get_untracked() != found {
+                            editor.hover.set(found);
                         }
-                    }))
-                    .on_hover(cx.listener(|this, hovered, _, cx| {
-                        if !hovered && this.map_hover.take().is_some() {
-                            cx.notify();
+                    },
+                    on:pointer_leave = move |_| {
+                        if editor.hover.get_untracked().is_some() {
+                            editor.hover.set(None);
                         }
-                    }))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                            let width = f32::from(this.map_bounds.size.width);
+                    },
+                    on:pointer_down = move |ev| {
+                        if ev.button != Some(PointerButton::Primary) {
+                            return;
+                        }
+                        if let Some(index) = hit(ev.position.x.0) {
+                            editor.select(index);
+                        }
+                    }
+                ) {
+                    for run in move || all_runs(), key = |run: &Run| run.clone() {
+                        box(
+                            class = "ki-map__run",
+                            class:ki-map-run-after = run.from > 0,
+                            attr:data-kind = run.kind,
+                            style:left = move || percent(run.from as f64 / bins()),
+                            style:width = move || percent((run.to - run.from) as f64 / bins())
+                        ) {}
+                    }
+                    box(
+                        class = "ki-map__selection",
+                        attr:data-on = move || selection().map(|_| "true".to_owned()),
+                        style:left = move || selection().and_then(|(start, _)| percent(start)),
+                        style:width = move || selection().and_then(|(start, end)| percent((end - start).max(0.0)))
+                    ) {}
+                }
+            }
+            row(class = "ki-map__foot") {
+                text(class = "ki-map__detail kirin-ellipsis") {{detail}}
+                text(class = "kirin-mono") {{range}}
+            }
+        }
+    }
+}
 
-                            if let Some(index) = space.hit(
-                                f32::from(event.position.x - this.map_bounds.left()) as f64
-                                    / width as f64,
-                            ) {
-                                this.select(index, cx);
-                            }
-                        }),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .gap_3()
-                    .mt_1()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(div().flex_1().min_w_0().text_ellipsis().child(detail))
-                    .child(
-                        div()
-                            .font_family(cx.theme().mono_font_family.clone())
-                            .child(range),
-                    ),
-            )
-            .into_any_element()
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kirin_app::memory::layout::Layout;
+    use kirin_app::memory::overview::Overview;
+
+    fn block(start: u64, length: u64, executable: bool) -> Block {
+        Block {
+            name: format!("r{start:x}"),
+            space: "ram".into(),
+            start,
+            length,
+            readable: true,
+            writable: false,
+            executable,
+            backing: Backing::Zero,
+        }
+    }
+
+    #[test]
+    fn runs_join_bins_and_leave_gaps_blank() {
+        let layout = Layout {
+            version: 1,
+            blocks: vec![block(0, 0x100, true), block(0x300, 0x100, false)],
+        };
+        let overview = Overview::new(&layout);
+        let space = &overview.spaces["ram"];
+        let runs = runs(space, &layout.blocks);
+        assert_eq!(runs.len(), 2);
+        assert_eq!(runs[0].kind, "execute");
+        assert_eq!(runs[1].kind, "read");
+        assert!(runs[0].to <= runs[1].from);
+        assert!(runs.len() <= 512);
+    }
+
+    #[test]
+    fn the_top_of_the_address_space_maps_exactly() {
+        let layout = Layout {
+            version: 1,
+            blocks: vec![
+                block(0, 0x1000, true),
+                block(u64::MAX - 0x1fff, 0x1000, false),
+            ],
+        };
+        let overview = Overview::new(&layout);
+        let space = &overview.spaces["ram"];
+        assert_eq!(space.hit(0.0), Some(0));
+        assert_eq!(space.bins[space.bins.len() - 1], Some(1));
+        assert_eq!(runs(space, &layout.blocks).len(), 2);
     }
 }

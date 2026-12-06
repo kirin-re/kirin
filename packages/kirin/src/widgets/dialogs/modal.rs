@@ -1,0 +1,164 @@
+//! Modal dialogs over a window, which a command, a task or a listener can open.
+//!
+//! A window that can show them mounts one [`ModalHost`] inside its `ThemeRoot`. [`show_modal`] then
+//! builds a view inside a zgui-ui [`Dialog`] in that host, under the host's owner, so any state the
+//! view creates lives as long as the dialog. The view provides its own `DialogContent` or
+//! `AlertDialog` parts and closes itself with [`Modal::close`].
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use zgui::prelude::*;
+use zgui::reactive::{Owner, UnsyncCallback};
+use zgui_ui::prelude::*;
+
+type Build = Box<dyn FnOnce(Modal) -> AnyView>;
+
+#[derive(Clone)]
+struct Entry {
+    id: u64,
+    modal: Modal,
+    build: Rc<RefCell<Option<Build>>>,
+}
+
+#[derive(Copy, Clone)]
+struct Host {
+    window: WindowId,
+    owner: StoredValue<Owner, LocalStorage>,
+    entries: RwSignal<Vec<Entry>, LocalStorage>,
+}
+
+thread_local! {
+    static HOSTS: RefCell<Vec<Host>> = const { RefCell::new(Vec::new()) };
+    static NEXT: std::cell::Cell<u64> = const { std::cell::Cell::new(1) };
+}
+
+/// One open modal dialog.
+#[derive(Copy, Clone)]
+pub struct Modal {
+    open: RwSignal<bool, LocalStorage>,
+    closed: StoredValue<Vec<Box<dyn FnOnce()>>, LocalStorage>,
+}
+
+impl Modal {
+    /// Closes the dialog, the same as Escape or its close button.
+    pub fn close(self) {
+        if self.open.try_get_untracked() == Some(true) {
+            self.open.set(false);
+        }
+        self.closed_now();
+    }
+
+    fn closed_now(self) {
+        let callbacks = self
+            .closed
+            .try_update_value(std::mem::take)
+            .unwrap_or_default();
+        for callback in callbacks {
+            callback();
+        }
+    }
+}
+
+/// Mounts the modal dialogs of a window.
+///
+/// Put one inside the theme root of each window.
+#[component]
+pub fn ModalHost() -> AnyView {
+    let Some(window) = try_use_window() else {
+        return AnyView::new(view! { box(style = "display: none;") {} });
+    };
+    let owner = Owner::current().expect("a component has an owner");
+    let host = Host {
+        window: window.id(),
+        owner: StoredValue::new_local(owner),
+        entries: RwSignal::new_local(Vec::new()),
+    };
+    HOSTS.with(|hosts| {
+        let mut hosts = hosts.borrow_mut();
+        hosts.retain(|h| h.window != host.window);
+        hosts.push(host);
+    });
+    let id = host.window;
+    on_cleanup_local(move || {
+        let _ = HOSTS.try_with(|hosts| hosts.borrow_mut().retain(|h| h.window != id));
+    });
+    let entries = host.entries;
+    AnyView::new(view! {
+        box(style = "display: contents;") {
+            for entry in move || entries.get(), key = |entry: &Entry| entry.id {
+                {modal_view(entry)}
+            }
+        }
+    })
+}
+
+fn modal_view(entry: Entry) -> impl IntoView {
+    let modal = entry.modal;
+    let content = entry.build.borrow_mut().take().map(|build| build(modal));
+    let changed = UnsyncCallback::new(move |open: bool| {
+        if !open {
+            modal.closed_now();
+        }
+    });
+    view! {
+        Dialog(open = modal.open, on_open_change = changed) {
+            {content}
+        }
+    }
+}
+
+/// Shows `view` in a modal dialog over `window`.
+///
+/// When `window` is `None`, the dialog opens over the window whose host registered last. `view`
+/// runs once, under the owner of the dialog.
+///
+/// # Returns
+///
+/// Returns `None` if no window has a host.
+pub fn show_modal<V: IntoView + 'static>(
+    window: Option<WindowId>,
+    view: impl FnOnce(Modal) -> V + 'static,
+) -> Option<Modal> {
+    let host = HOSTS.with(|hosts| {
+        let hosts = hosts.borrow();
+        window
+            .and_then(|w| hosts.iter().find(|h| h.window == w))
+            .or_else(|| hosts.last())
+            .copied()
+    })?;
+    let id = NEXT.with(|n| {
+        let id = n.get();
+        n.set(id + 1);
+        id
+    });
+    let owner = host.owner.try_get_value()?;
+    let modal = owner.with(|| Modal {
+        open: RwSignal::new_local(true),
+        closed: StoredValue::new_local(Vec::new()),
+    });
+    let build: Build = Box::new(move |modal| AnyView::new(view(modal)));
+    // Closed dialogs are dropped when the next one opens, after their exit animation ran.
+    host.entries.update(|entries| {
+        entries.retain(|e| e.modal.open.try_get_untracked() == Some(true));
+        entries.push(Entry {
+            id,
+            modal,
+            build: Rc::new(RefCell::new(Some(build))),
+        });
+    });
+    Some(modal)
+}
+
+/// Returns true if `window` shows a modal dialog. When `window` is `None`, checks every window.
+pub fn modal_open(window: Option<WindowId>) -> bool {
+    let hosts = HOSTS.with(|hosts| hosts.borrow().clone());
+    hosts
+        .iter()
+        .filter(|h| window.is_none_or(|w| h.window == w))
+        .any(|h| {
+            h.entries
+                .try_with(|e| e.iter().any(|e| e.modal.open.try_get().unwrap_or(false)))
+                .unwrap_or(false)
+        })
+}

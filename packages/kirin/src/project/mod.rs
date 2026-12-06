@@ -1,8 +1,6 @@
-//! Project state shared by every window.
-//!
-//! Covers the knowledge bridge, analysis runs, working-copy cleanup and recovery.
+//! Open projects, their files and knowledge, and the private working copies that receive edits
+//! until the user saves.
 
-pub(crate) mod analysis;
-pub(crate) mod cleanup;
-pub(crate) mod knowledge;
-pub(crate) mod recovery;
+pub mod cleanup;
+pub mod files;
+pub mod knowledge;

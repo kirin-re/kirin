@@ -1,0 +1,287 @@
+.kirin-types-window {
+    background: var(--kirin-panel);
+    font-size: var(--zui-type-size-md);
+}
+
+.kirin-types-columns {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+}
+
+.kirin-types-muted {
+    flex-shrink: 0;
+    font-size: var(--zui-type-size-sm);
+    color: var(--zui-color-muted-foreground);
+}
+
+/* The type list. */
+
+.kirin-types-sidebar {
+    width: 28%;
+    min-width: 160px;
+    max-width: 260px;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--kirin-sidebar, var(--zui-color-background));
+    border-right: 1px solid var(--zui-color-border);
+}
+
+.kirin-types-sidebar-bar {
+    flex-shrink: 0;
+    height: 34px;
+    align-items: center;
+    gap: var(--zui-space-xs);
+    padding: 0 4px;
+    border-bottom: 1px solid var(--zui-color-border);
+}
+
+.kirin-types-list-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.kirin-types-list {
+    flex: 1;
+    min-height: 0;
+    padding: 3px 0;
+}
+
+.kirin-types-list-row {
+    display: flex;
+    align-items: center;
+    height: 24px;
+    margin: 0 3px;
+    padding: 0 6px 0 2px;
+    border-radius: var(--zui-radius-md);
+}
+
+/* The selected type. */
+
+.kirin-types-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.kirin-types-header {
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 8px 10px 6px;
+    border-bottom: 1px solid var(--zui-color-border);
+}
+
+.kirin-types-header-row {
+    align-items: center;
+    gap: 8px;
+}
+
+.kirin-types-header-label {
+    width: 52px;
+    flex-shrink: 0;
+    font-size: var(--zui-type-size-sm);
+    color: var(--zui-color-muted-foreground);
+}
+
+.kirin-types-window .kirin-types-name {
+    flex: 1;
+    width: auto;
+    min-width: 96px;
+    max-width: 360px;
+}
+
+.kirin-types-window .kirin-types-size {
+    width: 76px;
+    flex-shrink: 0;
+}
+
+.kirin-types-window .kirin-types-comment {
+    flex: 1;
+    width: auto;
+}
+
+.kirin-types-flags {
+    align-items: center;
+    gap: 5px;
+    font-size: var(--zui-type-size-sm);
+}
+
+.kirin-types-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.kirin-types-note {
+    padding: 10px;
+}
+
+.kirin-types-footer {
+    flex-shrink: 0;
+    height: 26px;
+    align-items: center;
+    gap: 10px;
+    padding: 0 10px;
+    border-top: 1px solid var(--zui-color-border);
+    font-size: var(--zui-type-size-sm);
+    color: var(--zui-color-muted-foreground);
+}
+
+.kirin-types-hint {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--zui-type-size-sm);
+    color: var(--zui-color-muted-foreground);
+}
+
+.kirin-types-fact {
+    flex-shrink: 0;
+}
+
+.kirin-types-target {
+    align-items: center;
+    gap: 8px;
+    padding: 10px;
+}
+
+.kirin-types-target-field {
+    flex: 1;
+    max-width: 420px;
+    display: flex;
+}
+
+.kirin-types-window .kirin-types-target-input {
+    flex: 1;
+    width: auto;
+    font-family: var(--kirin-font-mono);
+}
+
+/* The layout bar. */
+
+.kirin-types-bar {
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 10px 6px;
+}
+
+.kirin-types-bar-track {
+    position: relative;
+    height: 20px;
+    background: var(--zui-color-muted);
+    cursor: pointer;
+}
+
+.kirin-types-bar-span {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    min-width: 1px;
+    background: var(--zui-color-info);
+    opacity: 0.45;
+    border-left: 1px solid var(--kirin-panel, var(--zui-color-background));
+    box-sizing: border-box;
+}
+
+.kirin-types-bar-span.odd {
+    opacity: 0.65;
+}
+
+.kirin-types-bar-span.first {
+    border-left: none;
+}
+
+.kirin-types-bar-outline {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    min-width: 2px;
+    border: 2px solid var(--zui-color-foreground);
+    box-sizing: border-box;
+}
+
+.kirin-types-bar-line {
+    gap: 10px;
+    font-size: var(--zui-type-size-sm);
+    color: var(--zui-color-muted-foreground);
+}
+
+.kirin-types-bar-detail {
+    white-space: pre;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.kirin-types-bar-summary {
+    flex-shrink: 0;
+    font-family: var(--kirin-font-mono);
+}
+
+/* C text. */
+
+.kirin-types-code {
+    flex: 1;
+    min-height: 0;
+    padding: 6px 0;
+    font-family: var(--kirin-font-mono);
+    font-size: var(--zui-type-size-sm);
+    background: var(--kirin-panel, var(--zui-color-background));
+    color: var(--zui-color-foreground);
+    --editor-selection: var(--kirin-selection);
+    --editor-cursor: var(--zui-color-foreground);
+    --editor-current-line: var(--kirin-cursor-line);
+    --editor-gutter-fg: var(--zui-color-muted-foreground);
+    --syntax-keyword: var(--kirin-syntax-keyword);
+    --syntax-type: var(--kirin-syntax-type);
+    --syntax-function: var(--kirin-syntax-function);
+    --syntax-variable: var(--kirin-syntax-variable);
+    --syntax-property: var(--kirin-syntax-property);
+    --syntax-constant: var(--kirin-syntax-constant);
+    --syntax-number: var(--kirin-syntax-number);
+    --syntax-string: var(--kirin-syntax-string);
+    --syntax-comment: var(--kirin-syntax-comment);
+    --syntax-operator: var(--kirin-syntax-operator);
+    --syntax-punctuation: var(--kirin-syntax-punctuation);
+    --syntax-label: var(--kirin-syntax-label);
+    --syntax-attribute: var(--kirin-syntax-attribute);
+}
+
+.kirin-types-code-bar {
+    flex-shrink: 0;
+    align-items: center;
+    gap: var(--zui-space-sm);
+    padding: 5px 10px;
+    border-top: 1px solid var(--zui-color-border);
+}
+
+/* Import C. */
+
+.kirin-types-import {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.kirin-types-import-bar {
+    flex-shrink: 0;
+    height: 34px;
+    align-items: center;
+    gap: var(--zui-space-sm);
+    padding: 0 8px;
+    border-bottom: 1px solid var(--zui-color-border);
+}
+
+.kirin-types-import-title {
+    font-weight: var(--zui-type-weight-medium);
+}

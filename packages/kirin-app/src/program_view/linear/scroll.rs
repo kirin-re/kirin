@@ -137,7 +137,7 @@ impl Window {
             .map(|local| local as usize)
     }
 
-    /// Returns the local pixel offset of `position` for GPUI.
+    /// Returns the pixel offset of `position` from the top of this window of rows.
     ///
     /// Only a bounded row difference enters the float.
     ///
@@ -153,7 +153,7 @@ impl Window {
         pixels.is_finite().then_some(pixels)
     }
 
-    /// Returns the exact global position at local `pixels` after GPUI scrolls the window.
+    /// Returns the exact global position at `pixels` from the top of this window of rows.
     pub fn position(self, pixels: f32, row_height: f32) -> Option<Position> {
         if self.is_empty() || !pixels.is_finite() || !row_height.is_finite() || row_height <= 0. {
             return None;

@@ -1,0 +1,20 @@
+.kirin-warnings__button { color: var(--zui-color-warning); }
+.kirin-warnings {
+    display: flex;
+    flex-direction: column;
+    gap: var(--zui-space-sm);
+    width: 420px;
+    max-width: 90vw;
+}
+.kirin-warnings__header {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    gap: var(--zui-space-sm);
+}
+.kirin-warnings__header > .zui-popover__header { flex: 1; min-width: 0; }
+.kirin-warnings__line {
+    display: block;
+    font-size: var(--zui-type-size-sm);
+    line-height: 24px;
+}

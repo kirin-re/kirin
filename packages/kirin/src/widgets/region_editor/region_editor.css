@@ -1,0 +1,244 @@
+/* Region editor */
+
+.ki-regions {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+
+.ki-regions__body {
+  flex: 1;
+  min-height: 0;
+}
+
+.ki-regions__detail {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.ki-regions__content {
+  padding: 12px 14px;
+  gap: 10px;
+}
+
+.ki-map {
+  flex-shrink: 0;
+  padding: 8px 12px;
+  gap: 4px;
+  border-bottom: 1px solid var(--zui-color-border);
+  font-size: var(--zui-type-size-xs);
+}
+
+.ki-map__head,
+.ki-map__foot {
+  gap: var(--zui-space-lg);
+  align-items: center;
+  color: var(--zui-color-muted-foreground);
+}
+
+.ki-map__space,
+.ki-map__detail {
+  flex: 1;
+  min-width: 0;
+}
+
+.ki-map__space {
+  color: var(--zui-color-foreground);
+}
+
+.ki-map__legend {
+  gap: 4px;
+  align-items: center;
+}
+
+.ki-map__swatch {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--zui-radius-sm);
+}
+
+.ki-map__bar {
+  position: relative;
+  height: 26px;
+  width: 100%;
+  border-radius: var(--zui-radius-sm);
+  overflow: hidden;
+  background-color: color-mix(in oklab, var(--zui-color-muted) 45%, transparent);
+  cursor: pointer;
+}
+
+.ki-map__run {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.ki-map-run-after {
+  border-left: 1px solid var(--zui-color-background);
+}
+
+.ki-map__selection {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 2px;
+  border: 2px solid var(--zui-color-foreground);
+  display: none;
+}
+
+.ki-map__selection[data-on="true"] {
+  display: flex;
+}
+
+[data-kind="execute"].ki-map__run,
+[data-kind="execute"].ki-map__swatch {
+  background-color: color-mix(in oklab, var(--zui-color-success) 65%, transparent);
+}
+
+[data-kind="write"].ki-map__run,
+[data-kind="write"].ki-map__swatch {
+  background-color: color-mix(in oklab, var(--zui-color-warning) 65%, transparent);
+}
+
+[data-kind="read"].ki-map__run,
+[data-kind="read"].ki-map__swatch {
+  background-color: color-mix(in oklab, var(--zui-color-info) 65%, transparent);
+}
+
+[data-kind="unavailable"].ki-map__run,
+[data-kind="unavailable"].ki-map__swatch {
+  background-color: color-mix(in oklab, var(--zui-color-muted-foreground) 28%, transparent);
+}
+
+[data-kind="none"].ki-map__run {
+  background-color: color-mix(in oklab, var(--zui-color-muted-foreground) 50%, transparent);
+}
+
+.ki-region-list {
+  width: 34%;
+  min-width: 180px;
+  flex-shrink: 0;
+  border-right: 1px solid var(--zui-color-border);
+}
+
+.ki-region-list__head {
+  height: 36px;
+  flex-shrink: 0;
+  padding: 0 6px 0 12px;
+  gap: 8px;
+  align-items: center;
+}
+
+.ki-region-list__count {
+  flex: 1;
+  font-size: var(--zui-type-size-sm);
+  color: var(--zui-color-muted-foreground);
+}
+
+.ki-region-list__rows {
+  flex: 1;
+  min-height: 0;
+}
+
+.ki-region-row {
+  display: flex;
+  height: 40px;
+  margin: 2px 6px;
+  padding: 3px 8px;
+  gap: 2px;
+  flex-direction: column;
+  justify-content: center;
+  border-radius: var(--zui-radius-sm);
+}
+
+.ki-region-row:disabled {
+  opacity: 0.5;
+}
+
+.ki-region-row__top {
+  gap: 8px;
+  align-items: center;
+}
+
+.ki-region-row__name {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--zui-type-size-md);
+}
+
+.ki-region-row__span {
+  font-size: var(--zui-type-size-xs);
+  color: var(--zui-color-muted-foreground);
+}
+
+.ki-letters {
+  flex-shrink: 0;
+  font-size: var(--zui-type-size-xs);
+}
+
+.ki-letter[data-kind="read"] { color: var(--zui-color-info); }
+.ki-letter[data-kind="write"] { color: var(--zui-color-warning); }
+.ki-letter[data-kind="execute"] { color: var(--zui-color-success); }
+
+.ki-letter-off {
+  color: color-mix(in oklab, var(--zui-color-muted-foreground) 50%, transparent);
+}
+
+.ki-detail,
+.ki-page,
+.ki-page__body {
+  gap: 10px;
+}
+
+.ki-detail__title {
+  gap: 2px;
+}
+
+.ki-detail__name {
+  font-size: var(--zui-type-size-lg);
+}
+
+.ki-detail__actions {
+  flex-wrap: wrap;
+  gap: var(--zui-space-sm);
+}
+
+.ki-property {
+  gap: var(--zui-space-lg);
+  align-items: center;
+  min-height: 24px;
+}
+
+.ki-property__label {
+  width: 110px;
+  flex-shrink: 0;
+  font-size: var(--zui-type-size-sm);
+  color: var(--zui-color-muted-foreground);
+}
+
+.ki-property__value {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--zui-type-size-md);
+}
+
+.ki-property__input {
+  flex: 1;
+  min-width: 0;
+}
+
+.ki-page__head {
+  gap: 4px;
+  align-items: center;
+}
+
+.ki-page__title {
+  font-size: var(--zui-type-size-lg);
+  font-weight: var(--zui-type-weight-semibold);
+}
+
+.ki-page__actions {
+  justify-content: flex-end;
+  gap: 8px;
+}

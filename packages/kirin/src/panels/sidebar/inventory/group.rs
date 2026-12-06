@@ -1,0 +1,161 @@
+//! A top-level group of the Inventory. It shows a header and, while open, a list, at the heights
+//! the layout gives it.
+
+use crate::widgets::{IconProps, icons};
+use kirin_app::inventory::Category;
+use zgui::prelude::*;
+use zgui::reactive::UnsyncCallback;
+use zgui_ui::prelude::*;
+
+use super::grouped::{GROUPS, SYMBOLS};
+use super::list::GroupListProps;
+use super::view::Context;
+use crate::windows::types::NewKind;
+
+#[component]
+pub fn Group(context: Context, index: usize) -> impl IntoView {
+    let (_category, _) = GROUPS[index];
+    let arranged = context.arranged;
+    let height = move || arranged.with(|a| a.placed[index].height);
+    view! {
+        column(
+            class = "kirin-inventory__group",
+            style:height = move || Some(format!("{}px", height()))
+        ) {
+            Header(context = context, index = index)
+            if move || arranged.with(|a| a.items[index].len() > 0 && a.placed[index].list > 0.) {
+                GroupList(context = context, index = index)
+            } else {}
+        }
+    }
+}
+
+/// Creates a group's header: a toggle naming the group and its count.
+///
+/// The header also has the Edit action of Regions and Types, and a context menu.
+#[component]
+fn Header(context: Context, index: usize) -> impl IntoView {
+    let (category, title) = GROUPS[index];
+    let inventory = context.inventory;
+    let closed = move || inventory.active_collapsed().with(|c| c.contains(&category));
+    let label = move || {
+        let count = context.arranged.with(|a| a.totals[index]);
+        format!("{title} ({count})")
+    };
+    let toggle_label = move || {
+        format!(
+            "{} {}",
+            if closed() { "Expand" } else { "Collapse" },
+            label()
+        )
+    };
+    let source_closed = context.companion.bound.source_closed;
+    let action = match category {
+        Category::Regions => Some((icons::MAP, "Edit memory regions")),
+        Category::Types => Some((icons::BRACES, "Edit types")),
+        _ => None,
+    };
+    let edit = move || match category {
+        Category::Regions => super::open::memory(context, None),
+        _ => super::open::types(context, None),
+    };
+    view! {
+        ContextMenu {
+            ContextMenuTrigger(class = "kirin-inventory__header") {
+                control(
+                    class = "kirin-inventory__toggle",
+                    tabindex = Focus::Sequential,
+                    a11y:role = Role::Button,
+                    a11y:label = toggle_label,
+                    a11y:expanded = move || !closed(),
+                    // Opens and closes on the press; a click only from the keyboard.
+                    on:pointer_down = move |ev| {
+                        if crate::widgets::press::primary_press(ev) {
+                            inventory.toggle(category);
+                        }
+                    },
+                    on:click = move |ev| {
+                        if crate::widgets::press::keyboard_click(ev) {
+                            inventory.toggle(category);
+                        }
+                    }
+                ) {
+                    Icon(
+                        icon = Signal::derive_local(move || if closed() { icons::CHEVRON_RIGHT } else { icons::CHEVRON_DOWN }),
+                        class = "kirin-inventory__chevron"
+                    )
+                    text {{label}}
+                }
+                {action.map(|(icon, label)| AnyView::new(view! {
+                    Button(
+                        variant = ButtonVariant::Ghost,
+                        size = ButtonSize::Xs,
+                        class = "kirin-inventory__action",
+                        disabled = source_closed,
+                        a11y:label = label,
+                        on:click = move |_| edit()
+                    ) {
+                        Icon(icon = icon)
+                        "Edit"
+                    }
+                }))}
+            }
+            ContextMenuContent {
+                HeaderMenu(context = context, index = index)
+            }
+        }
+    }
+}
+
+/// Creates the menu of a group header. It lists the group's actions first, then expand and
+/// collapse.
+#[component]
+fn HeaderMenu(context: Context, index: usize) -> impl IntoView {
+    let (category, _) = GROUPS[index];
+    let inventory = context.inventory;
+    let disabled = Signal::derive_local(move || context.companion.bound.source_closed.get());
+    let closed = inventory
+        .active_collapsed_untracked()
+        .with_untracked(|c| c.contains(&category));
+    let mut items: Vec<AnyView> = Vec::new();
+    if category == Category::Types {
+        for (kind, label) in NewKind::ALL {
+            items.push(AnyView::new(view! {
+                MenuItem(
+                    disabled = disabled,
+                    on_select = UnsyncCallback::new(move |()| super::open::create_type(context, kind))
+                ) {{format!("New {}", label.to_lowercase())}}
+            }));
+        }
+        items.push(AnyView::new(view! { MenuSeparator() }));
+        items.push(AnyView::new(view! {
+            MenuItem(
+                disabled = disabled,
+                on_select = UnsyncCallback::new(move |()| super::open::types(context, None))
+            ) {"Edit types…"}
+        }));
+        items.push(AnyView::new(view! { MenuSeparator() }));
+    }
+    if category == Category::Regions {
+        items.push(AnyView::new(view! {
+            MenuItem(
+                disabled = disabled,
+                on_select = UnsyncCallback::new(move |()| super::open::memory(context, None))
+            ) {"Edit memory regions…"}
+        }));
+        items.push(AnyView::new(view! { MenuSeparator() }));
+    }
+    items.push(AnyView::new(view! {
+        MenuItem(on_select = UnsyncCallback::new(move |()| inventory.toggle(category))) {
+            {if closed { "Expand section" } else { "Collapse section" }}
+        }
+    }));
+    items.push(AnyView::new(view! {
+        MenuItem(on_select = UnsyncCallback::new(move |()| inventory.toggle_all(true))) {"Expand all sections"}
+    }));
+    items.push(AnyView::new(view! {
+        MenuItem(on_select = UnsyncCallback::new(move |()| inventory.toggle_all(false))) {"Collapse all sections"}
+    }));
+    let _ = SYMBOLS;
+    items
+}

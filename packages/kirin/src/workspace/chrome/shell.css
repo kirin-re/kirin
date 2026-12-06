@@ -1,0 +1,465 @@
+/* The shell: title bar, banners, status bar, palette, welcome screen. Colours
+   come from the theme tokens only. */
+
+.kirin-content {
+    position: relative;
+    flex: 1 1 0;
+    min-height: 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.kirin-dock {
+    flex: 1 1 0;
+    min-height: 0;
+}
+
+.kirin-panel {
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.kirin-working-panel {
+    padding: 12px;
+    color: var(--zui-color-muted-foreground);
+}
+
+/* Title bar */
+
+.kirin-titlebar {
+    flex-shrink: 0;
+    align-items: center;
+    gap: var(--zui-space-sm);
+    height: 32px;
+    --kirin-bar-start: var(--zui-space-lg);
+    --kirin-bar-end: var(--zui-space-sm);
+    padding: 0 var(--kirin-bar-end) 0 var(--kirin-bar-start);
+    background-color: var(--kirin-chrome);
+    /* A subtle top highlight: the top edge mixes in the window background. */
+    background-image: linear-gradient(to bottom, color-mix(in srgb, var(--kirin-chrome) 55%, var(--zui-color-background)), var(--kirin-chrome));
+    border-bottom: 1px solid var(--kirin-chrome-border);
+}
+
+.kirin-titlebar__overflow {
+    flex-shrink: 0;
+}
+
+.kirin-wordmark {
+    flex-shrink: 0;
+    gap: 2px;
+    padding: 0 6px 0 0;
+    font-size: var(--zui-type-size-xs);
+    font-weight: var(--zui-type-weight-normal);
+    color: var(--zui-color-muted-foreground);
+}
+
+.kirin-titlebar__menus {
+    position: relative;
+    flex: 1 1 0;
+    width: 0;
+    min-width: 0;
+    height: 100%;
+    align-items: center;
+    display: flex;
+    overflow: hidden;
+}
+
+.kirin-titlebar__menubar {
+    flex-shrink: 0;
+}
+
+.kirin-titlebar .kirin-menubar {
+    gap: 0;
+    padding: 0;
+    border-width: 0;
+    background-color: transparent;
+    box-shadow: none;
+    height: 28px;
+}
+
+.kirin-titlebar .zui-menubar__trigger {
+    font-size: var(--zui-type-size-md);
+    font-weight: var(--zui-type-weight-normal);
+    padding: 3px 8px;
+    height: 24px;
+    border-radius: var(--zui-radius-md);
+}
+
+.kirin-titlebar__measure {
+    position: absolute;
+    left: 0;
+    top: 0;
+    visibility: hidden;
+    pointer-events: none;
+    gap: 0;
+}
+
+.kirin-titlebar__measure-item {
+    font-size: var(--zui-type-size-md);
+    padding: 3px 8px;
+    white-space: nowrap;
+}
+
+.kirin-menu {
+    font-size: var(--zui-type-size-md);
+    min-width: 220px;
+}
+
+/* Banners */
+
+.kirin-banners {
+    flex-shrink: 0;
+}
+
+/* Status bar */
+
+.kirin-statusbar {
+    flex-shrink: 0;
+    align-items: stretch;
+    height: 28px;
+    min-width: 0;
+    font-size: var(--zui-type-size-sm);
+    color: var(--zui-color-muted-foreground);
+    background-color: var(--kirin-chrome);
+    border-top: 1px solid var(--kirin-chrome-border);
+}
+
+.kirin-status-segment {
+    flex-shrink: 1;
+    min-width: 0;
+    max-width: 260px;
+    align-items: center;
+    gap: 4px;
+    padding: 0 10px;
+    border-right: 1px solid var(--kirin-chrome-border);
+    display: flex;
+}
+
+.kirin-status-segment--fixed {
+    flex-shrink: 0;
+}
+
+.kirin-status-program {
+    color: var(--zui-color-foreground);
+}
+
+.kirin-status-button:hover {
+    background-color: var(--zui-color-muted);
+    color: var(--zui-color-foreground);
+}
+
+.kirin-status-task {
+    flex-shrink: 1;
+    min-width: 0;
+    align-items: center;
+    gap: var(--zui-space-sm);
+    padding: 0 10px;
+    border-left: 1px solid var(--kirin-chrome-border);
+    max-width: 280px;
+}
+
+
+
+.kirin-status-spinner {
+    width: 12px;
+    height: 12px;
+}
+
+/* Palette */
+
+/* The palette sits near the top of the window rather than in its middle, so the list grows down
+   from where the eye already is. */
+.zui-dialog.zui-command__dialog {
+    top: min(10%, 88px);
+    --zui-surface-place: translate(-50%, 0);
+    width: calc(100% - 24px);
+    max-width: 640px;
+}
+
+.kirin-command-list.kirin-command-list {
+    max-height: clamp(80px, calc(90vh - 140px), 420px);
+}
+
+.kirin-command .zui-command__item,
+.kirin-command [role="option"] {
+    gap: 10px;
+    min-height: 28px;
+    font-size: var(--zui-type-size-md);
+}
+
+.kirin-command__label {
+    flex-shrink: 0;
+}
+
+.kirin-command__detail,
+.kirin-find__detail {
+    flex: 1 1 0;
+    min-width: 0;
+    font-size: var(--zui-type-size-sm);
+    color: var(--zui-color-muted-foreground);
+}
+
+.kirin-command__key {
+    flex-shrink: 0;
+}
+
+.kirin-find__icon {
+    color: var(--zui-color-muted-foreground);
+}
+
+.kirin-find__label {
+    flex-shrink: 1;
+    max-width: 50%;
+    min-width: 0;
+}
+
+.kirin-find--address .kirin-find__label { color: var(--kirin-syntax-number); }
+.kirin-find--function .kirin-find__label { color: var(--kirin-syntax-function); }
+.kirin-find--data .kirin-find__label { color: var(--kirin-syntax-variable); }
+.kirin-find--label .kirin-find__label { color: var(--kirin-syntax-label); }
+.kirin-find--annotation .kirin-find__label { color: var(--kirin-syntax-comment); }
+.kirin-find__string { color: var(--kirin-syntax-string); }
+
+.kirin-find__address {
+    flex-shrink: 0;
+    font-size: var(--zui-type-size-sm);
+    color: var(--kirin-syntax-number);
+}
+
+.kirin-palette__empty {
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    font-size: var(--zui-type-size-sm);
+    color: var(--zui-color-muted-foreground);
+}
+
+.kirin-palette__footer {
+    align-items: center;
+    gap: var(--zui-space-lg);
+    padding: 6px 12px;
+    font-size: var(--zui-type-size-sm);
+    color: var(--zui-color-muted-foreground);
+    border-top: 1px solid var(--zui-color-border);
+}
+
+.kirin-palette__count {
+    flex: 1 1 0;
+}
+
+.kirin-palette__hint {
+    align-items: center;
+    gap: 4px;
+}
+
+/* Drop overlay */
+
+.kirin-drop-overlay {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px solid var(--zui-color-primary);
+    border-radius: var(--zui-radius-xl);
+    background-color: color-mix(in oklab, var(--zui-color-background) 82%, transparent);
+    font-size: var(--zui-type-size-lg);
+    font-weight: var(--zui-type-weight-medium);
+}
+
+/* Resize edges */
+
+/* Prompts and forms */
+
+.kirin-prompt {
+    max-width: 440px;
+}
+
+
+/* Welcome screen */
+
+.kirin-welcome {
+    position: relative;
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: var(--zui-color-background);
+}
+
+.kirin-welcome__sky {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    color: var(--zui-color-foreground);
+}
+
+.kirin-welcome__content {
+    position: relative;
+    width: 100%;
+    max-width: 680px;
+    gap: 20px;
+    padding: 32px 28px;
+}
+
+.kirin-welcome__heading {
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--zui-space-lg);
+}
+
+.kirin-welcome__title {
+    gap: 4px;
+}
+
+.kirin-welcome__headline {
+    font-size: var(--zui-type-size-2xl);
+    font-weight: var(--zui-type-weight-semibold);
+    letter-spacing: -0.2px;
+}
+
+.kirin-welcome__lede {
+    font-size: var(--zui-type-size-md);
+    color: var(--zui-color-muted-foreground);
+}
+
+.kirin-welcome__actions {
+    gap: 10px;
+}
+
+.kirin-welcome__card {
+    flex: 1 1 0;
+    min-width: 0;
+    gap: var(--zui-space-lg);
+    padding: var(--zui-space-lg);
+    align-items: flex-start;
+    border-radius: var(--zui-radius-xl);
+    border: 1px solid var(--zui-color-border);
+    background-color: color-mix(in oklab, var(--zui-color-card) 88%, transparent);
+    transition: border-color var(--zui-motion-duration-fast) var(--zui-motion-ease-out),
+        background-color var(--zui-motion-duration-fast) var(--zui-motion-ease-out);
+}
+
+.kirin-welcome__card:hover {
+    border-color: color-mix(in oklab, var(--zui-color-primary) 55%, var(--zui-color-border));
+    background-color: var(--zui-color-card);
+}
+
+.kirin-welcome__card:focus-visible {
+    border-color: var(--zui-color-ring);
+}
+
+/* The icon tile, tinted with the primary colour instead of the item part's muted frame. */
+.kirin-welcome__card .kirin-welcome__card-icon[data-variant="icon"] {
+    border-width: 0;
+    color: var(--zui-color-primary);
+    background-color: color-mix(in oklab, var(--zui-color-primary) 12%, transparent);
+}
+
+.kirin-welcome__columns {
+    gap: var(--zui-space-2xl);
+    align-items: flex-start;
+}
+
+.kirin-welcome__section {
+    gap: var(--zui-space-sm);
+    min-width: 0;
+}
+
+.kirin-welcome__recent {
+    flex: 3 1 0;
+}
+
+.kirin-welcome__shortcuts {
+    flex: 2 1 0;
+}
+
+.kirin-welcome__section-head {
+    align-items: center;
+    justify-content: space-between;
+    height: 24px;
+}
+
+.kirin-welcome__section-title {
+    font-size: var(--zui-type-size-xs);
+    font-weight: var(--zui-type-weight-semibold);
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+    color: var(--zui-color-muted-foreground);
+}
+
+.kirin-welcome__empty {
+    gap: 2px;
+    padding: 10px 0;
+    font-size: var(--zui-type-size-md);
+}
+
+.kirin-welcome__list {
+    gap: 2px;
+}
+
+.kirin-welcome__row {
+    display: flex;
+    flex-direction: row;
+    width: 100%;
+    align-items: center;
+    gap: var(--zui-space-md);
+    padding: var(--zui-space-sm) var(--zui-space-md);
+    border-radius: var(--zui-radius-md);
+    min-width: 0;
+}
+
+.kirin-welcome__tip {
+    align-items: center;
+    gap: 10px;
+    min-height: 26px;
+    font-size: var(--zui-type-size-sm);
+}
+
+.kirin-welcome__tip-key {
+    flex-shrink: 0;
+    width: 104px;
+}
+
+.kirin-welcome__tip text {
+    white-space: nowrap;
+}
+
+.kirin-status-analysis {
+    flex-shrink: 0;
+    max-width: 340px;
+    align-items: center;
+    gap: var(--zui-space-sm);
+    padding: 0 10px;
+    border-left: 1px solid var(--kirin-chrome-border);
+}
+
+/* The pause button's own padding already spaces its icon from the window edge. */
+.kirin-status-analysis > .zui-button { margin-right: -4px; }
+
+.kirin-status-analysis__label {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.kirin-status-analysis__progress {
+    flex-shrink: 0;
+    width: 48px;
+}
+
+.kirin-move-panel {
+    width: 440px;
+}
+

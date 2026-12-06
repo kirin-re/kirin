@@ -1,0 +1,549 @@
+//! Renders the linear listing with its arrow gutter, sticky heading, minimap or scrollbar, hover
+//! card and context menu.
+//!
+//! Presses are hit-tested here against the viewport and the columns, so the rows themselves need no
+//! listeners.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use crate::widgets::dialogs::{Anchor, Rect};
+use kirin_core::program::Row;
+use zgui::prelude::*;
+use zgui::reactive::RenderEffect;
+use zgui::view::IntervalHandle;
+use zgui_ui::prelude::*;
+
+use super::arrows;
+use super::columns::Part;
+use super::content::{RowData, Shape};
+use super::gutter::GutterProps;
+use super::hover;
+use super::minimap::MinimapProps;
+use super::raw;
+use super::row::ListingRowProps;
+use super::scrollbar::{HorizontalScrollbarProps, VerticalScrollbarProps};
+use super::state::Listing;
+use super::sticky::StickyProps;
+use super::viewport::{Position, drag_rows};
+use crate::panels::program::menu::ListingMenuProps;
+use crate::panels::program::model::{Geometry, ProgramModel};
+
+/// A drag scrolls the listing when the pointer is within this many CSS pixels of its top or bottom
+/// edge.
+const EDGE: f32 = 24.0;
+
+/// Returns the address that a press at content `x` on row `data` selects.
+///
+/// On a row of raw bytes, this is the byte under the pointer. On any other row, it is the row's
+/// address.
+fn address_at(listing: Listing, data: &RowData, x: f32) -> u64 {
+    let columns = listing.columns.get_untracked();
+    if let Shape::Raw { start, end } = data.shape {
+        let hit = match columns.raw_part(x) {
+            Part::Hex(x) => raw::address_at(start, end, x, columns.hex_cell()),
+            Part::Ascii(x) => raw::address_at(start, end, x, columns.text_cell()),
+            _ => None,
+        };
+        if let Some(address) = hit {
+            return address;
+        }
+    }
+    data.address
+}
+
+fn part(listing: Listing, data: &RowData, x: f32) -> Part {
+    let columns = listing.columns.get_untracked();
+    let part = if data.raw() {
+        columns.raw_part(x)
+    } else {
+        columns.part(x)
+    };
+    // Only a row that folds shows a chevron. Elsewhere the fold column selects like the address.
+    if part == Part::Fold && data.fold.is_none() {
+        Part::Address
+    } else {
+        part
+    }
+}
+
+/// Moves the selection with a drag: rows (or bytes) under the pointer join it.
+fn drag_to(listing: Listing, x: f32, y: f32) {
+    let model = listing.model;
+    let Some((start_x, start_y)) = model.drag.get_value() else {
+        return;
+    };
+    if ((x - start_x).powi(2) + (y - start_y).powi(2)).sqrt() <= 3.0 {
+        return;
+    }
+    // The autoscroll tick owns the edge bands.
+    if let Some((top, height)) = listing.vertical_bounds()
+        && (y < top + EDGE || y > top + height - EDGE)
+    {
+        return;
+    }
+    let Some((row, x)) = listing.hit(x, y) else {
+        return;
+    };
+    let data = listing.data(row);
+    if !data.selectable || data.shape == Shape::Blank {
+        return;
+    }
+    let address = address_at(listing, &data, x);
+    if model
+        .anchor
+        .get_untracked()
+        .is_none_or(|(_, head)| head != address)
+    {
+        model.extend_selection(address);
+    }
+}
+
+/// Scrolls the listing a row every 50 ms while a drag is held near an edge, and the selection
+/// follows.
+fn autoscroll(listing: Listing, pointer: (f32, f32)) {
+    let model = listing.model;
+    let Some((top_edge, height)) = listing.vertical_bounds() else {
+        return;
+    };
+    let Some((start_x, start_y)) = model.drag.get_value() else {
+        return;
+    };
+    let (x, y) = pointer;
+    if (y - start_y).abs() <= 3.0 && (x - start_x).abs() <= 3.0 || height <= 0.0 {
+        return;
+    }
+    let up = if y < top_edge + EDGE {
+        true
+    } else if y > top_edge + height - EDGE {
+        false
+    } else {
+        return;
+    };
+    let viewport = model.viewport_now();
+    let (top, next, edge) = drag_rows(viewport.top.row(), viewport.whole_rows(), viewport.rows, up);
+    let row = model.view.with_untracked(|v| v.listing.row(edge));
+    match row {
+        Some(row) if row.takes_cursor() => {
+            let address = match row {
+                Row::Undefined { end, .. } | Row::Padding { end, .. } if !up => end - 1,
+                row => row.address(),
+            };
+            if model
+                .anchor
+                .get_untracked()
+                .is_none_or(|(_, head)| head != address)
+            {
+                model.extend_selection(address);
+            }
+            if next != top
+                && model
+                    .anchor
+                    .get_untracked()
+                    .is_some_and(|(_, head)| head == address)
+            {
+                model.scroll_to(Position::at(next));
+            }
+        }
+        _ if next != top => model.scroll_to(Position::at(next)),
+        _ => {}
+    }
+}
+
+/// Handles a primary press on row `data` at content `x`.
+fn press(listing: Listing, data: &RowData, x: f32, shift: bool) -> bool {
+    let model = listing.model;
+    if data.shape == Shape::Blank {
+        return false;
+    }
+    if part(listing, data, x) == Part::Gutter {
+        let slot = listing.window.get_untracked();
+        if let Some(slot) = arrows::slot_of(&slot, data.index)
+            && let Some(target) = arrows::target(&listing.pieces.get_untracked(), slot)
+        {
+            model.navigate(target);
+            return false;
+        }
+    }
+    if let Some(fold) = data.fold
+        && part(listing, data, x) == Part::Fold
+    {
+        model.toggle_fold(fold.kind, fold.start);
+        return false;
+    }
+    if data.shape == Shape::Function {
+        model.select_function(data.address);
+        return false;
+    }
+    // Run headings, padding, item headings, fields and element lines select all their bytes.
+    let gap = data.gap();
+    if let Some(range) = data.click_range.clone()
+        && (gap || !shift)
+    {
+        model.select_span(range);
+        return !gap;
+    }
+    if !data.selectable {
+        return false;
+    }
+    let address = address_at(listing, data, x);
+    if shift {
+        model.extend_selection(address);
+    } else {
+        model.select_address(address);
+    }
+    true
+}
+
+/// Returns where forms open from the listing.
+///
+/// That is the cursor row from its address on, or the listing when there is no cursor row.
+fn form_anchor(listing: Listing) -> Option<Anchor> {
+    let area = Rect::of(listing.node)?;
+    let model = listing.model;
+    let viewport = listing.viewport.get_untracked();
+    let row = model
+        .view
+        .with_untracked(|v| v.listing.row_for_address(v.selected_address()))?;
+    let height = model.row_height_now();
+    let item = viewport
+        .y_of(row)
+        .filter(|y| *y >= 0.0 && *y + height <= area.height)
+        .map(|y| {
+            let x = (listing.columns.get_untracked().address_x() - model.left.get_untracked())
+                .clamp(0.0, area.width);
+            Rect {
+                x: area.x + x,
+                y: area.y + y,
+                width: (area.width - x).max(1.0),
+                height,
+            }
+        });
+    Some(item.map_or(Anchor::Area(area), Anchor::Item))
+}
+
+// `view!`'s `if` and `for` take a closure expression, even around a named closure.
+#[allow(clippy::redundant_closure)]
+#[component]
+pub fn LinearListing(model: ProgramModel) -> impl IntoView {
+    install_stylesheet("kirin-listing", include_str!("listing.css"));
+    let app = model.app;
+    let node = NodeRef::new();
+    let listing = Listing::new(model, node);
+    let size = node.observe_border_size();
+    // One hundred characters in each font raw rows use: their width gives the advance.
+    let (small_probe, body_probe) = (NodeRef::new(), NodeRef::new());
+    let (small_size, body_size) = (
+        small_probe.observe_border_size(),
+        body_probe.observe_border_size(),
+    );
+    let probed = RenderEffect::new(move |_| {
+        let scale = node.scale().max(0.1);
+        let advance = |size: Option<zgui::geom::Size<zgui::geom::DevicePx, zgui::geom::Device>>| {
+            size.map_or(0.0, |s| s.width.0 / scale / 100.0)
+        };
+        let chars = (advance(small_size.get()), advance(body_size.get()));
+        if listing.chars.get_untracked() != chars {
+            listing.chars.set(chars);
+        }
+    });
+    // Forms open at the cursor row, else near the listing's top while the cursor is out of
+    // view.
+    if let Some(root) = model.root.get_value() {
+        crate::widgets::dialogs::provide_anchor(root, move || form_anchor(listing));
+    }
+    let here = try_use_window();
+    let timers = Timers::current();
+    // Motions run on this window's frame clock, and stop when the listing goes.
+    model.timers.set_value(timers.clone());
+    on_cleanup_local(move || {
+        model.scroll_motion.stop();
+        model.settle_zoom();
+    });
+
+    // The listing's size and scale, for everything that converts pixels to rows.
+    let measured = RenderEffect::new(move |_| {
+        let Some(size) = size.get() else {
+            return;
+        };
+        let scale = node.scale().max(0.1);
+        let geometry = Geometry {
+            height: size.height.0 / scale,
+            width: size.width.0 / scale,
+            scale,
+        };
+        if model.geometry.get_untracked() != geometry {
+            model.geometry.set(geometry);
+        }
+    });
+    // A restore waiting for its row tries again whenever the listing changes.
+    let waiting = RenderEffect::new(move |_| {
+        model.listing.track();
+        if model.scroll.with_untracked(|s| s.pending()) {
+            model.restore_scroll();
+        }
+    });
+    // After a presentation change or a linked selection, the cursor is brought into view once
+    // the listing has a size; the saved horizontal offset once the content width is known.
+    let reveal = RenderEffect::new(move |_| {
+        let geometry = model.geometry.get();
+        if geometry.height <= 0.0 {
+            return;
+        }
+        if model.reveal_pending.get() {
+            model.reveal_pending.set(false);
+            let viewport = model.viewport_now();
+            let selected = model
+                .view
+                .with_untracked(|v| v.listing.row_for_address(v.selected_address()).unwrap_or(0));
+            let distance = Position::at(selected).distance_from(viewport.top);
+            if distance < 0.0 || distance >= viewport.whole_rows() as f64 {
+                let address = model.selected_address();
+                model
+                    .view
+                    .update(|v| v.navigation.current.viewport.linear_top = address);
+                model.reveal_top();
+            }
+        }
+        if model.left_pending.get() && model.width.with(|w| w.ready) {
+            let left = model
+                .view
+                .with_untracked(|v| v.navigation.current.viewport.linear_left);
+            model
+                .left
+                .set(if left.is_finite() { left.max(0.0) } else { 0.0 });
+            model.left_pending.set(false);
+        }
+    });
+    // The text selection belongs to the rows' text: a new program, knowledge or comments column
+    // starts over.
+    let reset = RenderEffect::new(move |previous: Option<()>| {
+        listing.source.track();
+        if previous.is_some() {
+            model.text.clear();
+        }
+    });
+    on_cleanup_local(move || {
+        drop(reset);
+        drop(probed);
+        drop(measured);
+        drop(waiting);
+        drop(reveal);
+    });
+
+    let pointer = StoredValue::new_local((0.0f32, 0.0f32));
+    let ticking = StoredValue::new_local(None::<IntervalHandle>);
+    let begin_drag = {
+        let timers = timers.clone();
+        move |position: (f32, f32)| {
+            model.drag.set_value(Some(position));
+            pointer.set_value(position);
+            if let Some(timers) = &timers {
+                let handle = timers.set_interval(Duration::from_millis(50), move || {
+                    if model.drag.try_get_value().flatten().is_none() {
+                        let _ = ticking.try_set_value(None);
+                        return;
+                    }
+                    autoscroll(listing, pointer.get_value());
+                });
+                ticking.set_value(Some(handle));
+            }
+        }
+    };
+    let end_drag = move || {
+        model.drag.set_value(None);
+        ticking.set_value(None);
+    };
+
+    let on_pointer_down = {
+        let begin_drag = begin_drag.clone();
+        move |ev: &mut EventCx<'_, events::PointerDown>| {
+            hover::dismiss(model);
+            // The pinned heading handled its own press.
+            if listing.sticky.contains(ev.target) {
+                return;
+            }
+            let (x, y) = (ev.position.x.0, ev.position.y.0);
+            let Some((row, content_x)) = listing.hit(x, y) else {
+                return;
+            };
+            let data = listing.data(row);
+            match ev.button {
+                Some(PointerButton::Secondary) => {
+                    if data.shape == Shape::Blank {
+                        // Space below the last row has no menu.
+                        ev.stop_propagation();
+                        listing.menu_address.set(None);
+                    } else {
+                        listing.menu_address.set(Some(data.address));
+                        listing.menu_field.set(match &data.shape {
+                            Shape::Field { path } => path.clone(),
+                            _ => None,
+                        });
+                    }
+                }
+                Some(PointerButton::Primary)
+                    if press(listing, &data, content_x, ev.modifiers.shift()) =>
+                {
+                    begin_drag((x, y));
+                }
+                _ => {}
+            }
+        }
+    };
+    let on_pointer_move = move |ev: &mut EventCx<'_, events::PointerMove>| {
+        let position = (ev.position.x.0, ev.position.y.0);
+        if model.drag.get_value().is_none() {
+            return;
+        }
+        pointer.set_value(position);
+        drag_to(listing, position.0, position.1);
+    };
+    // Pointer moves carry no button state: a release anywhere in the listing, or the pointer
+    // leaving it, ends both drags.
+    let on_pointer_up = move |_: &mut EventCx<'_, events::PointerUp>| {
+        model.text.end_drag();
+        end_drag();
+    };
+    let on_pointer_leave = move |_: &mut EventCx<'_, events::PointerLeave>| {
+        model.text.end_drag();
+        end_drag();
+    };
+    let follow_here = here.clone();
+    let on_double_click = move |ev: &mut EventCx<'_, events::DoubleClick>| {
+        let Some((row, x)) = listing.hit(ev.position.x.0, ev.position.y.0) else {
+            return;
+        };
+        let data = listing.data(row);
+        // A row that folds folds on a double-click anywhere; the first press selected it.
+        match data.fold {
+            Some(fold) if part(listing, &data, x) != Part::Fold => {
+                model.toggle_fold(fold.kind, fold.start)
+            }
+            Some(_) => {}
+            None if data.selectable && part(listing, &data, x) == Part::Address => {
+                model.follow_at(data.address, follow_here.clone())
+            }
+            _ => {}
+        }
+    };
+    let on_wheel = move |ev: &mut EventCx<'_, events::Wheel>| {
+        hover::dismiss(model);
+        ev.prevent_default();
+        let viewport = model.viewport_now();
+        let line = viewport.row_height * crate::widgets::wheel::ROWS_PER_LINE;
+        let delta = ev.delta.to_pixels(zgui::geom::CssPx(line));
+        let (mut dx, mut dy) = (delta.width.0, delta.height.0);
+        // A wheel's steps ease; a touchpad's movement follows the fingers 1:1.
+        let stepped = crate::panels::program::graph::motion::stepped(&ev.delta, (**ev).phase);
+        if ev.modifiers.primary() {
+            let anchor = node.window_bounds().map(|b| {
+                let scale = node.scale().max(0.1);
+                (
+                    ev.position.x.0 - b.origin.x.0 / scale,
+                    ev.position.y.0 - b.origin.y.0 / scale,
+                )
+            });
+            let factor = Some(crate::widgets::wheel::zoom(&ev.delta));
+            if stepped {
+                model.zoom_by(factor, anchor);
+            } else {
+                model.zoom_now(factor, anchor);
+            }
+            return;
+        }
+        if ev.modifiers.shift() && dx == 0.0 {
+            (dx, dy) = (dy, 0.0);
+        }
+        if dy != 0.0 {
+            if stepped {
+                model.scroll_smoothly(dy);
+            } else {
+                model.scroll_to(viewport.scrolled(dy));
+            }
+        }
+        if dx != 0.0 {
+            let room = (listing.content_width.get_untracked() - viewport_width(model)).max(0.0);
+            let left = (model.left.get_untracked() + dx).clamp(0.0, room);
+            model.left.set(left);
+            model.left_pending.set(false);
+        }
+    };
+
+    let keyed = move || {
+        let rows = listing.rows.get();
+        let generation = rows.generation;
+        rows.rows
+            .iter()
+            .map(|row| (generation, Arc::clone(row)))
+            .collect::<Vec<_>>()
+    };
+    let minimap = move || app.prefs.values.with(|p| p.linear_minimap);
+    let viewport = listing.viewport;
+    view! {
+        ContextMenu {
+            ContextMenuTrigger(class = "kl-menu-area") {
+                box(
+                    node_ref = node,
+                    class = "kl-listing",
+                    style = move || Some(listing.columns.get().variables()),
+                    on:pointer_down = on_pointer_down,
+                    on:pointer_move = on_pointer_move,
+                    on:pointer_up = on_pointer_up,
+                    on:pointer_leave = on_pointer_leave,
+                    on:double_click = on_double_click,
+                    on:wheel = on_wheel
+                ) {
+                    box(
+                        class = "kl-content",
+                        style:transform = move || {
+                            let left = -model.left.get();
+                            Some(match model.zoom_preview.get() {
+                                // A zoom on its way: what is laid out, scaled about the anchor.
+                                Some((ratio, x, y)) => format!(
+                                    "translate({x}px, {y}px) scale({ratio}) translate({}px, {}px) translateX({left}px)",
+                                    -x, -y
+                                ),
+                                None => format!("translateX({left}px)"),
+                            })
+                        },
+                        style:min-width = move || Some(format!("max(100%, {}px)", listing.content_width.get()))
+                    ) {
+                        column(
+                            class = "kl-rows",
+                            style:transform = move || Some(format!("translateY({}px)", -viewport.with(|v| v.offset()))),
+                            style:min-width = move || Some(format!("max(100%, {}px)", listing.content_width.get()))
+                        ) {
+                            for item in move || keyed(), key = |item: &(u64, Arc<RowData>)| (item.0, item.1.index) {
+                                ListingRow(listing = listing, data = Arc::clone(&item.1))
+                            }
+                        }
+                        Gutter(listing = listing)
+                        Sticky(listing = listing)
+                    }
+                    if move || minimap() {
+                        Minimap(model = model, viewport = viewport)
+                    } else {
+                        VerticalScrollbar(model = model, viewport = viewport)
+                    }
+                    HorizontalScrollbar(model = model, content = listing.content_width)
+                    text(node_ref = small_probe, class = "kl-probe kl-probe-small") {{"0".repeat(100)}}
+                    text(node_ref = body_probe, class = "kl-probe") {{"0".repeat(100)}}
+                }
+            }
+            ContextMenuContent {
+                ListingMenu(
+                    model = model,
+                    address = listing.menu_address.get_untracked(),
+                    field = listing.menu_field.get_untracked()
+                )
+            }
+        }
+    }
+}
+
+fn viewport_width(model: ProgramModel) -> f32 {
+    let geometry = model.geometry.get_untracked();
+    let minimap = model.app.prefs.values.with_untracked(|p| p.linear_minimap);
+    geometry.width - if minimap { super::minimap::WIDTH } else { 0.0 }
+}

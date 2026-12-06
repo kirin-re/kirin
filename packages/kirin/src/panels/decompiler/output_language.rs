@@ -1,86 +1,104 @@
-//! Provides the menu that chooses the decompiler output language for the current function.
+//! The output language of the shown function.
 //!
-//! The engine prints a whole image in one language, so a C++ binary with some
-//! Rust linked in comes out as Rust. A choice made here is stored as a project
-//! assertion and can be undone like any other edit.
+//! The engine prints a whole image in one language, so C++ with some Rust linked in comes out as
+//! Rust. Choosing a language here records an assertion in the project, which can be undone like any
+//! other edit.
 
-use super::*;
-use crate::project::knowledge;
+use crate::state::App;
 use kirin_core::decompiler::OutputLanguage;
+use zgui::prelude::*;
 
-impl DecompilerPanel {
-    pub(super) fn language_menu(&self, current: bool, cx: &App) -> AnyElement {
-        let target = self
-            .state
-            .retained
-            .as_ref()
-            .zip(self.key.as_ref())
-            .map(|(context, (_, _, function))| (context.program.clone(), *function));
-        let chosen = target.as_ref().and_then(|(program, function)| {
-            knowledge::snapshot(&program.image, cx)?
-                .decompiler_language(&program.location(*function))
+use crate::panels::decompiler::menu::Entry;
+use crate::panels::decompiler::model::Decompiler;
+use crate::project::knowledge;
+
+/// What the language button shows and offers.
+pub(crate) struct LanguageState {
+    pub label: &'static str,
+    pub tooltip: &'static str,
+    pub disabled: bool,
+}
+
+impl Decompiler {
+    /// Returns the language chosen for the shown function, if any.
+    fn chosen_language(self) -> Option<OutputLanguage> {
+        let (_, _, function) = self.key.get()?;
+        self.context.with(|context| {
+            let context = context.as_ref()?;
+            App::get()
+                .hub
+                .knowledge(&context.program.image)?
+                .decompiler_language(&context.program.location(function))
+        })
+    }
+
+    /// Returns the same answer as [`Self::chosen_language`] without tracking.
+    fn chosen_language_now(self) -> Option<OutputLanguage> {
+        let (_, _, function) = self.key.get_untracked()?;
+        let context = self.context.get_untracked()?;
+        crate::project::knowledge::snapshot(&context.program.image)?
+            .decompiler_language(&context.program.location(function))
+    }
+
+    /// Returns the state of the language button.
+    pub(crate) fn language_state(self) -> LanguageState {
+        let chosen = self.chosen_language();
+        let current = self.is_current();
+        let shown = self.result.with(|r| {
+            r.as_ref()
+                .filter(|_| current)
+                .and_then(|r| OutputLanguage::parse(&r.language))
         });
-        let shown = self
-            .result
-            .as_ref()
-            .filter(|_| current)
-            .and_then(|result| OutputLanguage::parse(&result.language));
-        let ready = target
-            .as_ref()
-            .is_some_and(|(program, _)| knowledge::ready(&program.image, cx));
-        let label = shown.or(chosen).map_or("Language", OutputLanguage::label);
-        Button::new("decompiler-language")
-            .small()
-            .ghost()
-            .label(label)
-            .child(Icon::new(IconName::ChevronDown).size_3())
-            // A choice is saved per function, and a preview has no function to save it on.
-            .disabled(!ready || self.saving || self.edit_state.is_some() || self.preview.is_some())
-            .tooltip(if chosen.is_some() {
+        let ready = self
+            .context
+            .with(|c| c.as_ref().map(|c| c.program.image.clone()))
+            .is_some_and(|image| {
+                self.key.with(Option::is_some) && crate::project::knowledge::ready(&image)
+            });
+        LanguageState {
+            label: shown.or(chosen).map_or("Language", OutputLanguage::label),
+            tooltip: if chosen.is_some() {
                 "Output language chosen for this function"
             } else {
                 "Output language (automatic: follows the binary)"
-            })
-            .dropdown_menu(move |mut menu, _, _| {
-                let Some((program, function)) = target.clone() else {
-                    return menu;
+            },
+            // A choice is saved per function; a preview has none.
+            disabled: !ready
+                || self.saving.get()
+                || self.edit.with(Option::is_some)
+                || self.preview.with(Option::is_some),
+        }
+    }
+
+    /// Returns the language menu's entries.
+    pub(crate) fn language_menu(self) -> Vec<Entry> {
+        let chosen = self.chosen_language_now();
+        let target = self.context.get_untracked().zip(self.key.get_untracked());
+        let Some((context, (_, _, function))) = target else {
+            return Vec::new();
+        };
+        let mut entries = vec![Entry::Label("Decompile this function as".into())];
+        let choices = std::iter::once((None, "Automatic".to_owned())).chain(
+            OutputLanguage::ALL.map(|language| {
+                let label = match language {
+                    OutputLanguage::C => "C (also for C++)".to_owned(),
+                    _ => language.label().to_owned(),
                 };
-                let choices = std::iter::once((None, "Automatic".to_owned())).chain(
-                    OutputLanguage::ALL.map(|language| {
-                        let label = match language {
-                            OutputLanguage::C => "C (also for C++)".to_owned(),
-                            _ => language.label().to_owned(),
-                        };
-                        (Some(language), label)
-                    }),
-                );
-                menu = menu.label("Decompile this function as");
-
-                for (language, label) in choices {
-                    let program = program.clone();
-                    menu = menu.item(
-                        PopupMenuItem::new(label)
-                            .checked(chosen == language)
-                            .on_click(move |_, _, cx| {
-                                let program = program.clone();
-                                knowledge::change(
-                                    &program.image.clone(),
-                                    move |knowledge, revision| {
-                                        knowledge.edit_decompiler_language(
-                                            revision, &program, function, language,
-                                        )
-                                    },
-                                    cx,
-                                );
-                            }),
-                    );
-
-                    if language.is_none() {
-                        menu = menu.separator();
-                    }
-                }
-                menu
-            })
-            .into_any_element()
+                (Some(language), label)
+            }),
+        );
+        for (language, label) in choices {
+            let program = context.program.clone();
+            entries.push(Entry::check(label, chosen == language, move || {
+                let program = program.clone();
+                knowledge::change(&program.image.clone(), move |knowledge, revision| {
+                    knowledge.edit_decompiler_language(revision, &program, function, language)
+                });
+            }));
+            if language.is_none() {
+                entries.push(Entry::Separator);
+            }
+        }
+        entries
     }
 }

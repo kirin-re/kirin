@@ -1,0 +1,167 @@
+//! Runs async work that is not tied to a window, such as timers and tasks that must outlive the
+//! component that started them.
+
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{OnceLock, mpsc};
+use std::task::{Context, Poll};
+use std::time::{Duration, Instant};
+
+use crate::state::App;
+use futures_channel::oneshot;
+
+type Wake = (Reverse<Instant>, u64, oneshot::Sender<()>);
+
+struct Entry(Wake);
+impl PartialEq for Entry {
+    fn eq(&self, other: &Self) -> bool {
+        (self.0.0, self.0.1) == (other.0.0, other.0.1)
+    }
+}
+impl Eq for Entry {}
+impl PartialOrd for Entry {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+impl Ord for Entry {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        (self.0.0, self.0.1).cmp(&(other.0.0, other.0.1))
+    }
+}
+
+static TIMER: OnceLock<mpsc::Sender<(Instant, oneshot::Sender<()>)>> = OnceLock::new();
+
+/// Resolves after `duration`, on whatever thread awaits it.
+///
+/// Services live above every window, so they cannot use window timers. One thread wakes every
+/// sleeper.
+pub async fn sleep(duration: Duration) {
+    let sender = TIMER.get_or_init(|| {
+        let (sender, receiver) = mpsc::channel::<(Instant, oneshot::Sender<()>)>();
+        std::thread::Builder::new()
+            .name("kirin-timer".into())
+            .spawn(move || {
+                let mut heap = BinaryHeap::<Entry>::new();
+                let mut next = 0_u64;
+                loop {
+                    let now = Instant::now();
+                    while heap.peek().is_some_and(|e| e.0.0.0 <= now) {
+                        let Entry((_, _, wake)) = heap.pop().unwrap();
+                        let _ = wake.send(());
+                    }
+                    let received = match heap.peek() {
+                        Some(e) => receiver.recv_timeout(e.0.0.0.saturating_duration_since(now)),
+                        None => receiver
+                            .recv()
+                            .map_err(|_| mpsc::RecvTimeoutError::Disconnected),
+                    };
+                    match received {
+                        Ok((at, wake)) => {
+                            next += 1;
+                            heap.push(Entry((Reverse(at), next, wake)));
+                        }
+                        Err(mpsc::RecvTimeoutError::Timeout) => {}
+                        Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                    }
+                }
+            })
+            .expect("start the timer thread");
+        sender
+    });
+    let (wake, woken) = oneshot::channel();
+    if sender.send((Instant::now() + duration, wake)).is_ok() {
+        let _ = woken.await;
+    }
+}
+
+/// Runs `future` on the UI thread to completion, even if the component that started it unmounts.
+///
+/// Service bookkeeping, such as clearing a busy flag or publishing a result, must not be lost
+/// because the form that asked for it closed. Once the shared state is gone, because Kirin is
+/// quitting and the executor polls what is left one last time, the future is dropped where it
+/// waits.
+pub fn run(future: impl Future<Output = ()> + 'static) {
+    zgui::reactive::spawn_detached(WhileAlive {
+        future: Box::pin(future),
+    });
+}
+
+/// A future that stops, unfinished, once the application's shared state is disposed.
+struct WhileAlive<F> {
+    future: Pin<Box<F>>,
+}
+
+impl<F: Future<Output = ()>> Future for WhileAlive<F> {
+    type Output = ();
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
+        if !alive() {
+            return Poll::Ready(());
+        }
+        self.future.as_mut().poll(cx)
+    }
+}
+
+/// Returns true while the shared state that services publish into still exists.
+fn alive() -> bool {
+    use zgui::prelude::*;
+    App::current().is_some_and(|core| core.hub.sources.try_with_untracked(|_| ()).is_some())
+}
+
+/// Runs `future` to completion like [`run`] and lets the caller await its result.
+///
+/// Dropping the returned future abandons the answer, not the work.
+pub fn run_with_reply<T: 'static>(
+    future: impl Future<Output = T> + 'static,
+) -> impl Future<Output = Option<T>> {
+    let (reply, answer) = oneshot::channel();
+    run(async move {
+        let _ = reply.send(future.await);
+    });
+    async move { answer.await.ok() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sleepers_wake_in_deadline_order() {
+        let started = Instant::now();
+        let (send, receive) = mpsc::channel();
+        for (n, ms) in [(2, 60_u64), (1, 20)] {
+            let send = send.clone();
+            std::thread::spawn(move || {
+                futures_executor_block_on(sleep(Duration::from_millis(ms)));
+                send.send(n).unwrap();
+            });
+        }
+        assert_eq!(receive.recv().unwrap(), 1);
+        assert_eq!(receive.recv().unwrap(), 2);
+        assert!(started.elapsed() >= Duration::from_millis(60));
+    }
+
+    // A minimal executor for the test that parks until it is woken.
+    fn futures_executor_block_on<F: Future>(future: F) -> F::Output {
+        use std::sync::Arc;
+        use std::task::{Context, Poll, Wake, Waker};
+        struct Thread(std::thread::Thread);
+        impl Wake for Thread {
+            fn wake(self: Arc<Self>) {
+                self.0.unpark();
+            }
+        }
+        let waker = Waker::from(Arc::new(Thread(std::thread::current())));
+        let mut cx = Context::from_waker(&waker);
+        let mut future = std::pin::pin!(future);
+        loop {
+            if let Poll::Ready(value) = future.as_mut().poll(&mut cx) {
+                return value;
+            }
+            std::thread::park();
+        }
+    }
+}

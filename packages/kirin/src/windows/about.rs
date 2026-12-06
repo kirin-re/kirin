@@ -1,151 +1,42 @@
-//! Shows the About Kirin window.
+//! The About Kirin window, which shows Kirin's version and the version of the engine it runs.
 
-use gpui_kit::{
-    component::{
-        ActiveTheme, IconName, Sizable, TitleBar,
-        button::{Button, ButtonVariants},
-    },
-    *,
-};
+use crate::state::App;
+use zgui::prelude::*;
+use zgui_ui::prelude::*;
 
-actions!(about, [CloseAbout]);
-#[derive(Default)]
-struct AboutWindow(Option<AnyWindowHandle>);
-impl Global for AboutWindow {}
+use crate::forms::frame::*;
 
-/// Installs the window state and its close key.
-pub fn init(cx: &mut App) {
-    cx.set_global(AboutWindow::default());
-    cx.bind_keys([KeyBinding::new("escape", CloseAbout, Some("AboutKirin"))]);
-}
-
-/// Opens the About window, or raises it when it is already open.
-pub fn open(cx: &mut App) {
-    if let Some(handle) = cx.global::<AboutWindow>().0
-        && handle
-            .update(cx, |_, window, _| window.activate_window())
-            .is_ok()
+/// Opens About Kirin, or raises it.
+pub fn open(app: App) {
+    let options = crate::widgets::window::options("About Kirin")
+        .with_size(360.0, 210.0)
+        .with_min_size(360.0, 210.0)
+        .with_resizable(false);
+    if app
+        .dialogs
+        .open("about", options, || view! { About() })
+        .is_none()
     {
-        return;
-    }
-    match gpui_kit::open_window(
-        WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                None,
-                size(px(360.), px(220.)),
-                cx,
-            ))),
-            window_min_size: Some(size(px(360.), px(220.))),
-            kind: WindowKind::Dialog,
-            focus: true,
-            is_resizable: false,
-            is_minimizable: false,
-            titlebar: None,
-            window_decorations: Some(WindowDecorations::Client),
-            window_background: WindowBackgroundAppearance::Transparent,
-            ..TitleBar::window_options()
-        },
-        cx,
-        |window, cx| {
-            window.set_window_title("About Kirin");
-            cx.new(|cx| {
-                let focus = cx.focus_handle();
-                window.focus(&focus, cx);
-                About { focus }
-            })
-        },
-    ) {
-        Ok((handle, _)) => cx.global_mut::<AboutWindow>().0 = Some(handle),
-        Err(error) => log::warn!(target: "kirin::ui", "Could not open About Kirin: {error}"),
+        log::warn!(target: "kirin::ui", "Could not open About Kirin: no window is open yet");
     }
 }
-struct About {
-    focus: FocusHandle,
-}
-impl Render for About {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let radii = gpui_kit::component::window_corner_radii(window, cx);
-        div()
-            .key_context("AboutKirin")
-            .track_focus(&self.focus)
-            .size_full()
-            .flex()
-            .flex_col()
-            .bg(cx.theme().background)
-            .text_color(cx.theme().foreground)
-            .rounded_tl(radii.top_left)
-            .rounded_tr(radii.top_right)
-            .rounded_bl(radii.bottom_left)
-            .rounded_br(radii.bottom_right)
-            .on_action(cx.listener(|_, _: &CloseAbout, window, _| window.remove_window()))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .h_8()
-                    .px_2()
-                    .border_b_1()
-                    .border_color(cx.theme().border)
-                    .child(
-                        div()
-                            .id("about-title")
-                            .flex_1()
-                            .text_sm()
-                            .child("About Kirin")
-                            .on_mouse_down(MouseButton::Left, |_, window, cx| {
-                                window.start_window_move();
-                                cx.stop_propagation();
-                            }),
-                    )
-                    .child(
-                        Button::new("close-about")
-                            .small()
-                            .ghost()
-                            .icon(IconName::Close)
-                            .tooltip("Close")
-                            .on_click(|_, window, _| window.remove_window()),
-                    ),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .p_5()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .child(
-                        div()
-                            .flex()
-                            .items_baseline()
-                            .gap_3()
-                            .child(
-                                div()
-                                    .text_xl()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child("KIRIN"),
-                            )
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(format!("Version {}", env!("CARGO_PKG_VERSION"))),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .child("Graphical static analysis & reverse-engineering workbench."),
-                    )
-                    .child(div().h_px().bg(cx.theme().border))
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(format!(
-                                "Powered by Kuna {}",
-                                kirin_app::analysis::open::SUPPORTED_ENGINE_VERSION
-                            )),
-                    ),
-            )
+
+#[component]
+fn About() -> impl IntoView {
+    crate::forms::style::install();
+    view! {
+        FormFrame(title = "About Kirin".to_owned(), focus_window = true, resizable = false) {
+            column(class = "kirin-about") {
+                row(class = "kirin-about__name") {
+                    text(class = "kirin-about__wordmark") {"KIRIN"}
+                    text(class = "kirin-hint") {{format!("Version {}", env!("CARGO_PKG_VERSION"))}}
+                }
+                text {"Graphical static analysis & reverse-engineering workbench."}
+                Separator()
+                text(class = "kirin-subject") {
+                    {format!("Powered by Kuna {}", kirin_app::analysis::open::SUPPORTED_ENGINE_VERSION)}
+                }
+            }
+        }
     }
 }

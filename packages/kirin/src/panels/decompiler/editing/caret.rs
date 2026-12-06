@@ -1,28 +1,19 @@
-//! Preserves the caret or selection inside an identifier when the decompiler text refreshes.
-
+//! Keeps the caret and selection on the same identifier when the decompiled text is refreshed.
 use std::ops::Range;
 
-/// Selection endpoint inside an identifier, counted in characters from its start.
-///
-/// `End` stays at the end of the identifier even when the name changes length.
 #[derive(Clone, Copy)]
 enum Boundary {
     Character(usize),
     End,
 }
 
-pub(super) struct Selection {
+pub(crate) struct Selection {
     start: Boundary,
     end: Boundary,
     pub reversed: bool,
 }
 
 impl Selection {
-    /// Captures `selection` relative to the identifier `name` that spans `field`.
-    ///
-    /// # Returns
-    ///
-    /// Returns `None` if the selection leaves the field or splits a character.
     pub fn capture(
         name: &str,
         field: Range<usize>,
@@ -37,7 +28,6 @@ impl Selection {
         }
         let boundary = |position: usize| {
             let offset = position.checked_sub(field.start)?;
-
             if offset == name.len() {
                 Some(Boundary::End)
             } else {
@@ -51,9 +41,6 @@ impl Selection {
         })
     }
 
-    /// Returns the byte range of the captured selection in the identifier at `field`.
-    ///
-    /// Character offsets past the end of a shortened name clamp to its end.
     pub fn restore(&self, document: &str, field: Range<usize>) -> Option<Range<usize>> {
         let name = document.get(field.clone())?;
         let position = |boundary| {
@@ -90,7 +77,6 @@ mod tests {
         let selection = Selection::capture("α日本tail", 20..32, 22..28, true).unwrap();
         let output = "fn pkg::読み込み()";
         let start = output.find("pkg::").unwrap();
-
         // The selected second through third characters remain relative to the
         // new token, regardless of changed UTF-8 widths or document position.
         assert_eq!(

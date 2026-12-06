@@ -1,0 +1,140 @@
+//! Creating, editing and deleting functions: Create function (P), Delete function and the Edit
+//! function… form.
+//!
+//! Each edit is one project assertion that can be undone, applied over the results of analysis.
+
+mod form;
+
+pub use form::edit;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use crate::state::App;
+use crate::widgets::alerts::Tone;
+use kirin_app::context::ProgramContext;
+use kirin_app::knowledge::{FunctionEdit, Knowledge, Prototype};
+use zgui::prelude::*;
+
+use crate::forms::knowledge::{self, Edited};
+
+/// Returns the project's knowledge if it can take an edit now, otherwise shows a toast.
+pub(crate) fn document(
+    app: App,
+    context: &ProgramContext,
+    at: Option<WindowId>,
+) -> Option<Arc<Knowledge>> {
+    let document = crate::project::knowledge::document(&context.program.image);
+    if document.is_none() {
+        app.toasts.show(
+            at,
+            Tone::Warning,
+            "Project knowledge is busy or unavailable.",
+        );
+    }
+    document
+}
+
+/// Runs `work` on a worker and reports its error as a toast in `at`.
+pub(crate) fn commit(
+    app: App,
+    image: String,
+    at: Option<WindowId>,
+    work: impl FnOnce() -> Edited + Send + 'static,
+) {
+    knowledge::commit(image, work, move |error| {
+        if let Some(error) = error {
+            app.toasts.show(at, Tone::Error, error);
+        }
+    });
+}
+
+/// Creates a function at the cursor.
+///
+/// Undecoded bytes are disassembled along the flow from there in the same step. The extent ends at
+/// the last reachable instruction, before the next function.
+///
+/// `source` is the file the engine reads, and `at` is the window toasts go to.
+pub fn create(app: App, context: ProgramContext, source: Option<PathBuf>, at: Option<WindowId>) {
+    let program = Arc::clone(&context.program);
+    let start = kirin_app::program_view::cursor::item_span(&program, context.address()).start;
+    if program.functions.starting_at(start).is_some() {
+        app.toasts.show(
+            at,
+            Tone::Info,
+            format!("A function already starts at 0x{start:x}."),
+        );
+        return;
+    }
+    if program.data_at(start).is_some_and(|d| d.address == start) {
+        app.toasts.show(
+            at,
+            Tone::Error,
+            "A function cannot start on data. Undefine it first (U).",
+        );
+        return;
+    }
+    let Some(document) = document(app, &context, at) else {
+        return;
+    };
+    let Some(source) = source else {
+        app.toasts.show(
+            at,
+            Tone::Error,
+            "Creating a function requires the original binary.",
+        );
+        return;
+    };
+    // The surrounding function's mode, on images where functions have one.
+    let isa = program.function_at(start).and_then(|f| f.isa.clone());
+    let decoded = program
+        .instructions
+        .binary_search_by_key(&start, |i| i.address)
+        .is_ok();
+    commit(app, program.image.clone(), at, move || {
+        let reach = kirin_app::classification::reachable_code(&source, &program, start, decoded)?;
+        let end = reach.iter().map(|r| r.end).max().unwrap_or(start + 1);
+        let code = if decoded { vec![] } else { reach };
+        for range in &code {
+            kirin_app::classification::validate_decode(&source, &program, range.clone())?;
+        }
+        document.edit_function(
+            document.revision(),
+            &program,
+            start,
+            Some(FunctionEdit {
+                end: Some(end),
+                isa,
+                ..Default::default()
+            }),
+            Prototype::default(),
+            &code,
+        )
+    });
+}
+
+/// Deletes the function holding the cursor. Its code stays.
+pub fn delete(app: App, context: ProgramContext, at: Option<WindowId>) {
+    let program = Arc::clone(&context.program);
+    let Some(start) = program.function_at(context.address()).map(|f| f.start) else {
+        app.toasts
+            .show(at, Tone::Info, "The cursor is not in a function.");
+        return;
+    };
+    let Some(document) = document(app, &context, at) else {
+        return;
+    };
+    commit(app, program.image.clone(), at, move || {
+        document.edit_function(
+            document.revision(),
+            &program,
+            start,
+            Some(FunctionEdit {
+                deleted: true,
+                ..Default::default()
+            }),
+            Prototype::default(),
+            &[],
+        )
+    });
+}

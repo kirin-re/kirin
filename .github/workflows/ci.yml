@@ -48,7 +48,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # GPUI's Linux backend links Wayland, X11/xkb, fontconfig and EGL/Vulkan.
+      # zgui's Linux backends link fontconfig, freetype and xkbcommon, and load Wayland, X11 and Vulkan.
       - name: Install Linux system libraries
         if: runner.os == 'Linux'
         run: |

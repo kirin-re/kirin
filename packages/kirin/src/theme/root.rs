@@ -1,0 +1,121 @@
+//! Applies the theme and font preferences to a window.
+//!
+//! Every window mounts [`ThemeRoot`] first. A preference change then restyles all windows through
+//! CSS without rebuilding any view.
+
+use zgui::prelude::*;
+use zgui::reactive::RenderEffect;
+use zgui_ui_tokens::prelude::*;
+
+use super::{FOLLOW_SYSTEM, Mode, ThemeSource};
+use crate::state::App;
+
+const BASE: &str = include_str!("base.css");
+
+/// Theme and fonts that preferences choose for a window.
+#[derive(Clone, PartialEq)]
+struct Applied {
+    light: ThemeSource,
+    dark: ThemeSource,
+    scheme: ColorScheme,
+    sans: String,
+    mono: String,
+}
+
+fn applied(app: App) -> Option<Applied> {
+    let (choice, ui_font, mono_font) = app
+        .prefs
+        .values
+        .with(|p| (p.theme.clone(), p.ui_font.clone(), p.mono_font.clone()));
+    let (light, dark, scheme) = app.themes.catalog.with(|catalog| {
+        if choice == FOLLOW_SYSTEM {
+            let light = catalog.fallback(Mode::Light)?.clone();
+            let dark = catalog.fallback(Mode::Dark)?.clone();
+            Some((light, dark, ColorScheme::System))
+        } else {
+            let theme = catalog
+                .get(&choice)
+                .or_else(|| catalog.fallback(Mode::Dark))?
+                .clone();
+            let scheme = match theme.mode {
+                Mode::Light => ColorScheme::Light,
+                Mode::Dark => ColorScheme::Dark,
+            };
+            Some((theme.clone(), theme, scheme))
+        }
+    })?;
+    let (sans, mono) = app
+        .themes
+        .fonts
+        .with_value(|f| (f.family(&ui_font, false), f.family(&mono_font, true)));
+    Some(Applied {
+        light,
+        dark,
+        scheme,
+        sans,
+        mono,
+    })
+}
+
+impl Applied {
+    /// Returns zgui-ui's tokens for `theme` with the chosen fonts in place of the theme's.
+    ///
+    /// The fonts have to travel inside the theme: the provider declares the theme's tokens on
+    /// `:root` in a sheet installed after Kirin's, so a family declared anywhere else would lose.
+    fn tokens(&self, base: Theme, theme: &ThemeSource) -> Theme {
+        base.with_css(&theme.css).with_css(&format!(
+            "--zui-type-family-sans: {};\n--zui-type-family-mono: {};",
+            self.sans, self.mono
+        ))
+    }
+}
+
+/// Builds the stylesheet of Kirin's own tokens for both color schemes.
+///
+/// The dark set sits behind the same media query that the token provider uses, so both follow the
+/// desktop together.
+fn sheet(applied: &Applied) -> String {
+    let fonts = format!("--kirin-font-mono: {};\n", applied.mono);
+    let light = applied.light.kirin_declarations();
+    let dark = applied.dark.kirin_declarations();
+    match applied.scheme {
+        ColorScheme::System => format!(
+            ":root {{\n{light}{fonts}}}\n@media (prefers-color-scheme: dark) {{\n:root {{\n{dark}}}\n}}\n"
+        ),
+        _ => format!(":root {{\n{light}{fonts}}}\n"),
+    }
+}
+
+/// Wraps a window's content in the chosen theme. Every Kirin window starts with it.
+#[component]
+pub fn ThemeRoot(children: Children) -> impl IntoView {
+    let app = App::get();
+    install_stylesheet("kirin-base", BASE);
+    let current = Memo::new(move |_| applied(app));
+    let light = Signal::derive_local(move || {
+        current.with(|a| {
+            a.as_ref()
+                .map_or_else(Theme::light, |a| a.tokens(Theme::light(), &a.light))
+        })
+    });
+    let dark = Signal::derive_local(move || {
+        current.with(|a| {
+            a.as_ref()
+                .map_or_else(Theme::dark, |a| a.tokens(Theme::dark(), &a.dark))
+        })
+    });
+    let scheme = Signal::derive_local(move || {
+        current.with(|a| a.as_ref().map_or(ColorScheme::System, |a| a.scheme))
+    });
+    let effect = RenderEffect::new(move |_| {
+        if let Some(applied) = current.get() {
+            install_stylesheet("kirin-theme", &sheet(&applied));
+        }
+    });
+    on_cleanup_local(move || drop(effect));
+    view! {
+        ThemeProvider(light = light, dark = dark, scheme = scheme) {
+            {children.into_view_once()}
+        }
+    }
+}

@@ -4,19 +4,43 @@ version.workspace = true
 edition.workspace = true
 description = "Kirin native reverse-engineering workbench"
 
+[features]
+# Links zgui as one shared library for faster development builds. See the zgui README.
+dynamic_linking = ["zgui/dynamic_linking"]
+# Runs under a script on zgui's headless platform (`KIRIN_HEADLESS=SCRIPT`), for checks and
+# screenshots without a display server. Development only; see `src/headless.rs`.
+headless = ["dep:zgui-platform-headless", "dep:zgui-render-wgpu", "dep:zgui-render-vector-vello", "dep:png"]
+
 [dependencies]
 log = "0.4"
+mimalloc.workspace = true
+dirs.workspace = true
+futures-channel = "0.3"
+serde.workspace = true
+serde_json.workspace = true
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "async-std"] }
+ropey = "1.6"
+smallvec = "1"
+tree-sitter = "0.26.13"
+tree-sitter-c = "0.24.2"
+tree-sitter-go = "0.23.4"
+tree-sitter-rust = "0.24.2"
+zgui.workspace = true
+zgui-ui.workspace = true
+zgui-ui-tokens.workspace = true
+zgui-ui-icons.workspace = true
+zgui-ui-primitives.workspace = true
+zgui-css.workspace = true
+zgui-editor.workspace = true
 kirin-core.workspace = true
 kirin-app.workspace = true
-dirs.workspace = true
-gpui-kit.workspace = true
-# The GPUI Kit editor re-exports `Rope`. Its constant-time snapshot comparison
-# is in this crate.
-ropey = "=2.0.0-beta.1"
-# The GPUI Kit editor completion API uses these types. Keep the version that
-# GPUI Kit uses.
-lsp-types = "0.97"
-anyhow = "1"
-serde_json.workspace = true
-serde.workspace = true
-mimalloc.workspace = true
+kirin-dock.workspace = true
+zgui-platform-headless = { git = "https://github.com/zortax/zgui", optional = true }
+zgui-render-wgpu = { git = "https://github.com/zortax/zgui", optional = true }
+zgui-render-vector-vello = { git = "https://github.com/zortax/zgui", optional = true }
+png = { version = "0.18", optional = true }
+
+# Checking the desktop portal before showing a file picker (`widgets::dialogs::pick`). rfd answers
+# a missing portal as a cancel. Same version rfd uses through ashpd.
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }

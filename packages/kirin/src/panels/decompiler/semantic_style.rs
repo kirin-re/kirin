@@ -1,20 +1,71 @@
-//! Colors resolved identifiers in decompiler output by what they name.
+//! Colours identifiers by what they refer to, on top of the syntax highlighting.
 //!
-//! Each identifier, including a qualified name, is styled as a single token.
+//! Functions, variables, labels and imports each get their own editor text style. A qualified label
+//! is coloured as one token.
 
-use super::*;
-use kirin_core::{decompiler::identifiers::Target, program::Program};
-use std::{collections::HashSet, ops::Range};
+use std::collections::HashSet;
+use std::ops::Range;
 
-pub(super) struct Span {
-    range: Range<usize>,
-    token: &'static str,
+use kirin_core::decompiler::DecompilerOutput;
+use kirin_core::decompiler::identifiers::Target;
+use kirin_core::program::Program;
+use smallvec::SmallVec;
+use zgui::canvas::zgui_color::Color;
+use zgui_editor::{Paint, StyleSpans, TextStyle};
+
+use crate::panels::decompiler::editing::EditState;
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Span {
+    pub range: Range<usize>,
+    pub token: &'static str,
 }
 
-/// Computes the style spans for the identifiers in `result`.
+/// The token name for imports, which take the Inventory's import colour, not a syntax colour.
+const IMPORT: &str = "import";
+
+/// Table entries in order: the semantic tokens, then the followable link under the pointer.
+const TOKENS: [&str; 4] = ["function", "variable", "label", IMPORT];
+const LINK: u16 = TOKENS.len() as u16;
+
+/// The custom properties the style table's colours come from, in table order.
+pub(crate) const COLORS: [&str; 5] = [
+    "kirin-decompiler-function",
+    "kirin-decompiler-variable",
+    "kirin-decompiler-label",
+    "kirin-decompiler-import",
+    "kirin-decompiler-link",
+];
+
+/// Returns the text style table that every decompiler editor's text styles count into.
 ///
-/// Runs on the result worker before the output is published to the editor.
-pub(super) fn spans(result: &DecompilerOutput, program: Option<&Program>) -> Vec<Span> {
+/// `colors` holds one entry per [`COLORS`] item, as the theme resolves them.
+///
+/// The colours are literal: zgui-editor 4dc5748 shows a style colour named by a custom property
+/// only after the view is next resized, while a literal colour shows at once.
+pub(crate) fn table(colors: &[Option<Color>]) -> Vec<TextStyle> {
+    let paint = |index: usize| -> Option<Paint> {
+        Some(match colors.get(index).copied().flatten() {
+            Some(color) => Paint::Color(color),
+            None => COLORS[index].into(),
+        })
+    };
+    let mut table: Vec<TextStyle> = (0..TOKENS.len())
+        .map(|index| TextStyle {
+            color: paint(index),
+            ..TextStyle::default()
+        })
+        .collect();
+    table.push(TextStyle {
+        color: paint(LINK as usize),
+        underline: true,
+        ..TextStyle::default()
+    });
+    table
+}
+
+// Built on the result worker, before publishing to the editor.
+pub(crate) fn spans(result: &DecompilerOutput, program: Option<&Program>) -> Vec<Span> {
     let imports: HashSet<_> = program
         .into_iter()
         .flat_map(|program| {
@@ -36,7 +87,6 @@ pub(super) fn spans(result: &DecompilerOutput, program: Option<&Program>) -> Vec
         })
         .collect();
     let mut spans = Vec::new();
-
     if let Some(range) = &result.identifiers.declaration {
         spans.push(Span {
             range: range.clone(),
@@ -85,136 +135,82 @@ pub(super) fn spans(result: &DecompilerOutput, program: Option<&Program>) -> Vec
     spans
 }
 
-/// Token name for imports.
+/// Returns each styled span's range in the shown text with its style index.
 ///
-/// It is not a syntax-theme token. Imports use the `magenta` color of the theme palette,
-/// matching the import icon in the Inventory.
-const IMPORT: &str = "import";
-
-const TOKENS: [&str; 4] = ["function", "variable", "label", IMPORT];
-
-/// Style inputs last installed in the editor, so decorations are rebuilt only on change.
-#[derive(Default)]
-pub(super) struct Cache {
-    key: Option<StyleKey>,
-}
-#[derive(PartialEq)]
-struct StyleKey {
-    styles: [HighlightStyle; 4],
-
-    /// Draft range, original length of the drafted text, and whether the draft is a comment.
-    edit: Option<(Range<usize>, usize, bool)>,
-}
-impl Cache {
-    /// Drops the cached decorations.
-    pub fn invalidate(&mut self) {
-        self.key = None;
-    }
-
-    /// Returns the decorations for `spans` if the theme or the draft changed since the last
-    /// call.
-    ///
-    /// While a draft is open, the span of the drafted identifier follows the draft.
-    /// Other spans keep their place, and spans that the draft changed are dropped.
-    pub fn update(
-        &mut self,
-        spans: &[Span],
-        edit: Option<&editing::EditState>,
-        cx: &App,
-    ) -> Option<Vec<TextDecoration>> {
-        let styles = TOKENS.map(|token| {
-            let mut style = cx.theme().highlight_theme.style(token).unwrap_or_default();
-            style.color = Some(if token == IMPORT {
-                cx.theme().magenta
-            } else {
-                style.color.unwrap_or(cx.theme().foreground)
-            });
-            style.font_style = Some(style.font_style.unwrap_or(FontStyle::Normal));
-            style.font_weight = Some(style.font_weight.unwrap_or(FontWeight::NORMAL));
-            style.background_color = None;
-            style
-        });
-        let key = StyleKey {
-            styles,
-            edit: edit.map(|edit| {
-                (
-                    edit.draft.range(),
-                    edit.draft.original_value().len(),
-                    edit.is_comment(),
-                )
-            }),
-        };
-
-        if !self.replace(key) {
-            return None;
-        }
-        Some(
-            spans
-                .iter()
-                .filter_map(|span| {
-                    let range = if let Some(edit) = edit {
-                        let original = edit.draft.range().start
-                            ..edit.draft.range().start + edit.draft.original_value().len();
-                        if !edit.is_comment() && span.range == original {
-                            edit.draft.range()
-                        } else {
-                            edit.draft.unchanged_range(span.range.clone())?
-                        }
+/// Spans move with an open draft, so an edited name keeps its colour. The hovered link is drawn on
+/// top of everything else.
+pub(crate) fn styled(
+    spans: &[Span],
+    edit: Option<&EditState>,
+    hovered: Option<Range<usize>>,
+) -> Vec<(Range<usize>, u16)> {
+    let mut styled: Vec<(Range<usize>, u16)> = spans
+        .iter()
+        .filter_map(|span| {
+            let range = match edit {
+                Some(edit) => {
+                    let draft = edit.draft.range();
+                    let original = draft.start..draft.start + edit.draft.original_value().len();
+                    if !edit.is_comment() && span.range == original {
+                        draft
                     } else {
-                        span.range.clone()
-                    };
-                    let index = TOKENS
-                        .iter()
-                        .position(|token| *token == span.token)
-                        .expect("semantic style token");
-                    Some(TextDecoration::new(range, styles[index]))
-                })
-                .collect(),
-        )
+                        edit.draft.unchanged_range(span.range.clone())?
+                    }
+                }
+                None => span.range.clone(),
+            };
+            let index = TOKENS
+                .iter()
+                .position(|token| *token == span.token)
+                .expect("a semantic style token") as u16;
+            Some((range, index))
+        })
+        .collect();
+    if let Some(range) = hovered {
+        styled.retain(|(other, _)| other.end <= range.start || other.start >= range.end);
+        styled.push((range, LINK));
     }
+    styled.sort_by_key(|(range, _)| range.start);
+    styled
+}
 
-    fn replace(&mut self, key: StyleKey) -> bool {
-        if self.key.as_ref() == Some(&key) {
-            return false;
+/// Returns `styled` as per-line spans for the editor, over `text`.
+///
+/// There is one entry per line, from line 0.
+pub(crate) fn lines(text: &ropey::Rope, styled: &[(Range<usize>, u16)]) -> Vec<StyleSpans> {
+    let length = text.len_bytes();
+    let mut lines: Vec<StyleSpans> = vec![SmallVec::new(); text.len_lines()];
+    for (range, style) in styled {
+        if range.start >= range.end || range.end > length {
+            continue;
         }
-        self.key = Some(key);
-        true
+        let mut start = range.start;
+        while start < range.end {
+            let line = text.byte_to_line(start);
+            let line_start = text.line_to_byte(line);
+            let line_end = text.line_to_byte(line + 1).min(range.end);
+            let end = line_end.max(start + 1).min(range.end);
+            if let Some(spans) = lines.get_mut(line) {
+                spans.push((
+                    (start - line_start) as u32,
+                    (end - line_start) as u32,
+                    *style,
+                ));
+            }
+            start = end;
+        }
     }
+    for spans in &mut lines {
+        spans.sort_by_key(|span| span.0);
+    }
+    lines
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[core::prelude::v1::test]
-    fn semantic_cache_reinstalls_on_theme_draft_and_document_changes() {
-        let mut cache = Cache::default();
-        let key = || StyleKey {
-            styles: [HighlightStyle::default(); 4],
-            edit: None,
-        };
-        assert!(cache.replace(key()));
-        assert!(!cache.replace(key()));
-        let mut themed = key();
-        themed.styles[0].font_weight = Some(FontWeight::BOLD);
-        assert!(cache.replace(themed));
-        let draft = || StyleKey {
-            styles: [HighlightStyle::default(); 4],
-            edit: Some((2..8, 4, false)),
-        };
-        assert!(cache.replace(draft()));
-        assert!(!cache.replace(draft()));
-        let mut resized = draft();
-        resized.edit.as_mut().unwrap().0.end = 9;
-        assert!(cache.replace(resized));
-        let mut comment = draft();
-        comment.edit.as_mut().unwrap().2 = true;
-        assert!(cache.replace(comment));
-        assert!(cache.replace(key()));
-        cache.invalidate();
-        assert!(cache.replace(key()));
-    }
 
-    #[core::prelude::v1::test]
+    #[test]
     fn reference_styles_preserve_import_precedence_and_interior_labels() {
         use kirin_core::{
             decompiler::identifiers::{LocalField, Reference},
@@ -278,5 +274,40 @@ mod tests {
                 .iter()
                 .all(|span| span.token == "variable")
         );
+    }
+
+    #[test]
+    fn the_table_uses_resolved_colours_and_names_the_rest() {
+        let red = Color::srgb(1.0, 0.0, 0.0, 1.0);
+        let table = table(&[Some(red)]);
+        assert_eq!(table.len(), COLORS.len());
+        assert_eq!(table[0].color, Some(Paint::Color(red)));
+        assert_eq!(table[3].color, Some(Paint::from("kirin-decompiler-import")));
+        assert!(table[LINK as usize].underline);
+    }
+
+    #[test]
+    fn the_hovered_link_replaces_the_styles_under_it() {
+        let spans = [
+            Span {
+                range: 0..3,
+                token: "function",
+            },
+            Span {
+                range: 5..8,
+                token: "variable",
+            },
+        ];
+        assert_eq!(styled(&spans, None, Some(5..8)), [(0..3, 0), (5..8, LINK)]);
+    }
+
+    #[test]
+    fn styles_split_at_line_ends_in_line_local_bytes() {
+        let text = ropey::Rope::from_str("int a;\nlong bé;\n");
+        let lines = lines(&text, &[(4..5, 1), (12..15, 0), (5..9, 2)]);
+        assert_eq!(lines.len(), 3);
+        assert_eq!(lines[0].as_slice(), [(4, 5, 1), (5, 7, 2)]);
+        assert_eq!(lines[1].as_slice(), [(0, 2, 2), (5, 8, 0)]);
+        assert!(lines[2].is_empty());
     }
 }

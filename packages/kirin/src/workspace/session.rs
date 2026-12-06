@@ -1,0 +1,352 @@
+//! Saves and restores the session.
+//!
+//! The session records the size and layout of every main window and its detached windows. It is
+//! written to `workspace.json` in the state directory shortly after anything in it changes, and
+//! once more when Kirin quits.
+//!
+//! A layout holds the dock's arrangement, which only refers to panel ids, plus the kind and saved
+//! state of each panel. Each panel kind restores its own panels from that state.
+
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use crate::state::App;
+use kirin_app::session::Writer;
+use kirin_dock::{Dock, DockState};
+use serde::{Deserialize, Serialize};
+use zgui::prelude::*;
+
+/// The format this build writes. A file of another version is replaced by the default layout.
+pub const VERSION: u32 = 3;
+
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionFile {
+    pub version: u32,
+    pub windows: Vec<WindowState>,
+}
+
+/// One main window of the session.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub struct WindowState {
+    pub width: f32,
+    pub height: f32,
+    pub layout: Layout,
+    /// Its detached windows.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub detached: Vec<DetachedState>,
+}
+
+/// A detached window of the session.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub struct DetachedState {
+    pub width: f32,
+    pub height: f32,
+    pub layout: Layout,
+}
+
+/// A dock's arrangement and the panels in it.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub struct Layout {
+    pub dock: DockState,
+    pub panels: Vec<PanelRecord>,
+}
+
+/// A panel as the session saves it: what kind it is and the state its kind restores it from.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub struct PanelRecord {
+    pub id: u64,
+    pub kind: String,
+    #[serde(default)]
+    pub state: serde_json::Value,
+}
+
+impl Layout {
+    /// Returns the current layout of `dock`.
+    ///
+    /// It reads the saved state of every panel, so a change to any panel counts as a change to the
+    /// layout and schedules a save.
+    pub fn of(dock: Dock) -> Self {
+        let app = App::get();
+        let panels = dock
+            .panels()
+            .into_iter()
+            .filter_map(|id| {
+                let (kind, state) = crate::workspace::panel_kinds::save(app, id)?;
+                Some(PanelRecord { id, kind, state })
+            })
+            .collect();
+        Self {
+            dock: dock.save(),
+            panels,
+        }
+    }
+
+    /// Creates every panel's model and shows the arrangement in `dock`.
+    ///
+    /// Panels that could not be made at all are left out.
+    pub fn restore_into(self, dock: Dock) -> Result<(), String> {
+        // Checked before any panel is made: a rejected layout leaves nothing behind.
+        self.dock.validate()?;
+        let app = App::get();
+        let mut restored = BTreeSet::new();
+        for record in self.panels {
+            let id = record.id;
+            crate::workspace::panel_kinds::restore(app, record);
+            if app.panels.kind(id).is_some() {
+                restored.insert(id);
+            }
+        }
+        dock.load(self.dock)?;
+        for panel in dock.panels() {
+            if !restored.contains(&panel) {
+                dock.remove(panel);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Returns the session file.
+pub fn path() -> PathBuf {
+    kirin_app::paths::state()
+        .unwrap_or_else(|| std::env::temp_dir().join("kirin"))
+        .join("workspace.json")
+}
+
+/// The saved session, read before any window opens.
+pub struct Startup {
+    pub windows: Vec<WindowState>,
+    /// A problem to show in the first window: its title and message.
+    pub warning: Option<(&'static str, String)>,
+    /// If true, the file may be written. A damaged file is kept as it is.
+    pub writable: bool,
+    /// The project files the session's program views had open, for recent files.
+    pub sources: Vec<PathBuf>,
+}
+
+/// Reads the session.
+pub fn read() -> Startup {
+    let mut startup = Startup {
+        windows: Vec::new(),
+        warning: None,
+        writable: true,
+        sources: Vec::new(),
+    };
+    let damaged = |startup: &mut Startup, message: String| {
+        startup.writable = false;
+        startup.warning = Some(("Layout not restored", message));
+    };
+    match std::fs::read(path()) {
+        Ok(bytes) => match serde_json::from_slice::<serde_json::Value>(&bytes) {
+            Ok(value) if value["version"] == VERSION => {
+                match serde_json::from_value::<SessionFile>(value) {
+                    Ok(session) => match reserve(&session) {
+                        Ok(()) => {
+                            startup.sources = sources(&session);
+                            startup.windows = session.windows;
+                        }
+                        Err(error) => {
+                            damaged(&mut startup, format!("{error}. The saved file is kept."))
+                        }
+                    },
+                    Err(_) => damaged(
+                        &mut startup,
+                        "The saved layout is damaged. It is kept unchanged.".into(),
+                    ),
+                }
+            }
+            // An older Kirin's layout: replaced, not converted.
+            Ok(value) if value["version"].is_u64() => {
+                startup.warning = Some((
+                    "Layout reset",
+                    "The saved layout was from an older version of Kirin, so the default layout \
+                     is shown."
+                        .into(),
+                ));
+            }
+            _ => damaged(
+                &mut startup,
+                "The saved layout is damaged. It is kept unchanged.".into(),
+            ),
+        },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => damaged(&mut startup, format!("{error}. The saved file is kept.")),
+    }
+    startup
+}
+
+fn records(session: &SessionFile) -> impl Iterator<Item = &PanelRecord> {
+    session.windows.iter().flat_map(|w| {
+        w.layout
+            .panels
+            .iter()
+            .chain(w.detached.iter().flat_map(|d| d.layout.panels.iter()))
+    })
+}
+
+/// Reserves every panel id in the saved session so that new panels never reuse one.
+///
+/// # Errors
+///
+/// Fails if the session names the same panel twice.
+fn reserve(session: &SessionFile) -> Result<(), &'static str> {
+    let ids = ids(records(session).map(|r| r.id))?;
+    for id in ids {
+        kirin_app::identity::reserve(id);
+    }
+    Ok(())
+}
+
+fn ids(saved: impl Iterator<Item = u64>) -> Result<BTreeSet<u64>, &'static str> {
+    let mut ids = BTreeSet::new();
+    for id in saved {
+        if id == 0 {
+            return Err("Invalid panel identity");
+        }
+        if !ids.insert(id) {
+            return Err("Duplicate panel identities");
+        }
+    }
+    Ok(ids)
+}
+
+/// Returns the project files program views had open, in first-seen order, without repeats.
+fn sources(session: &SessionFile) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    for record in records(session) {
+        if record.kind == crate::workspace::panel_kinds::PROGRAM
+            && let Some(project) = record.state["project"].as_str()
+            && !project.is_empty()
+        {
+            let path = PathBuf::from(project);
+            if !paths.contains(&path) {
+                paths.push(path);
+            }
+        }
+    }
+    paths
+}
+
+/// Writes the session shortly after it changes.
+#[derive(Copy, Clone)]
+pub struct Saver {
+    writer: StoredValue<Arc<Writer>, LocalStorage>,
+    writable: StoredValue<bool, LocalStorage>,
+    last: StoredValue<Option<SessionFile>, LocalStorage>,
+}
+
+impl Saver {
+    pub fn new() -> Self {
+        Self {
+            writer: StoredValue::new_local(Arc::new(Writer::new(path()))),
+            writable: StoredValue::new_local(true),
+            last: StoredValue::new_local(None),
+        }
+    }
+
+    /// Keeps a damaged session file as it is.
+    pub fn set_writable(self, writable: bool) {
+        self.writable.set_value(writable);
+    }
+
+    /// Notes the session as it is now and saves it 200 ms later.
+    ///
+    /// The save waits again if the session changes meanwhile. `failed` hears of a write that
+    /// failed.
+    pub fn changed(self, session: SessionFile, failed: impl FnOnce(String) + 'static) {
+        if !self.writable.get_value() || self.last.with_value(|l| l.as_ref() == Some(&session)) {
+            return;
+        }
+        self.last.set_value(Some(session.clone()));
+        let writer = self.writer.get_value();
+        let generation = writer.request();
+        spawn_local(async move {
+            let result = blocking(move || {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                writer.write(generation, &session)
+            })
+            .await;
+            let _zone = zgui::reactive::enter_non_reactive_zone();
+            if let Err(error) = result {
+                failed(error.to_string());
+            }
+        });
+    }
+
+    /// Writes `session` now, waiting for it: the last write on the way out.
+    pub async fn flush(self, session: SessionFile) {
+        if !self.writable.get_value() {
+            return;
+        }
+        let writer = self.writer.get_value();
+        let generation = writer.request();
+        let result = blocking(move || writer.write(generation, &session)).await;
+        if let Err(error) = result {
+            log::warn!(target: "kirin::ui", "Could not save layout on exit: {error}");
+        }
+    }
+}
+
+impl Default for Saver {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn record(id: u64, kind: &str, state: serde_json::Value) -> PanelRecord {
+        PanelRecord {
+            id,
+            kind: kind.into(),
+            state,
+        }
+    }
+
+    fn session(panels: Vec<PanelRecord>) -> SessionFile {
+        SessionFile {
+            version: VERSION,
+            windows: vec![WindowState {
+                width: 800.0,
+                height: 600.0,
+                layout: Layout {
+                    dock: DockState::new(),
+                    panels,
+                },
+                detached: Vec::new(),
+            }],
+        }
+    }
+
+    #[test]
+    fn recent_sources_only_come_from_program_panels_and_are_deduplicated() {
+        let program = |id, project: serde_json::Value| {
+            record(
+                id,
+                crate::workspace::panel_kinds::PROGRAM,
+                serde_json::json!({ "project": project }),
+            )
+        };
+        let file = session(vec![
+            program(1, "/binary/one".into()),
+            program(2, "/binary/one".into()),
+            record(
+                3,
+                "kirin.companion",
+                serde_json::json!({ "project": "/ignore" }),
+            ),
+            program(4, serde_json::Value::Null),
+        ]);
+        assert_eq!(sources(&file), [PathBuf::from("/binary/one")]);
+    }
+
+    #[test]
+    fn duplicate_panel_identities_are_rejected_before_restore() {
+        assert!(ids([17, 17].into_iter()).is_err());
+        assert!(ids([0].into_iter()).is_err());
+        assert_eq!(ids([3, 4].into_iter()).unwrap().len(), 2);
+    }
+}

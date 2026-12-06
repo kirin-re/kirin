@@ -1,106 +1,53 @@
-//! Builds the context menu for a right-clicked Inventory or Context entry.
+//! The context menu for a row in the Inventory, Context, Strings or References.
+//!
+//! It offers the same items as the listing for the row's address: where the item leads, copying,
+//! renaming and commenting, and the edits for functions and data items. Place [`LocationMenuItems`]
+//! inside the caller's `ContextMenuContent`.
 
-use gpui_kit::{
-    component::menu::{PopupMenu, PopupMenuItem},
-    *,
-};
-use kirin_app::{context::ProgramContext, knowledge::Property};
+use std::rc::Rc;
 
-/// Action supplied by the panel that owns the row, such as renaming in place.
-pub type InlineRename = std::rc::Rc<dyn Fn(&mut Window, &mut App)>;
+use kirin_app::context::ProgramContext;
+use kirin_app::knowledge::Property;
+use kirin_core::Selection;
+use zgui::prelude::*;
+use zgui::reactive::UnsyncCallback;
+use zgui_ui::prelude::*;
 
-/// Right-clicked entry that a location menu is built for.
-pub struct Entry {
-    pub address: u64,
+use crate::state::App;
 
-    /// If true, "Show in program view" selects the whole function.
-    pub whole_function: bool,
-
-    /// Inline rename that replaces the "Rename…" form item.
-    pub rename: Option<InlineRename>,
-
-    /// Region editor that marks a memory region row.
-    ///
-    /// Its "Edit region…" item replaces the reference, naming, comment and function items,
-    /// which describe code and data.
-    pub edit_region: Option<InlineRename>,
-}
-
-impl Entry {
-    /// Creates an entry for the code or data at `address`, edited through forms.
-    pub fn at(address: u64) -> Self {
-        Self {
-            address,
-            whole_function: false,
-            rename: None,
-            edit_region: None,
-        }
-    }
-}
-
-/// Appends the items for `entry` to `menu`.
+/// Shows the context menu items for the row at `address`.
 ///
-/// Call this when the menu opens. Forms that the menu opens appear below the right-clicked
-/// entry, at the mouse position in `window`.
-pub fn build(
-    mut context: ProgramContext,
-    entry: Entry,
-    mut menu: PopupMenu,
-    window: &Window,
-    cx: &mut App,
-) -> PopupMenu {
-    let Entry {
-        address,
-        whole_function,
-        rename,
-        edit_region,
-    } = entry;
-    crate::widgets::form_popover::anchor_at_mouse(window, cx);
-    context.selection = kirin_core::Selection::Object(context.program.location(address));
-    let source = crate::panel_hub::hub(cx)
-        .read(cx)
-        .views
-        .get(&context.source)
-        .cloned();
+/// - `context` is the program view that the row belongs to.
+/// - `whole_function` selects the whole extent of the function when showing it.
+/// - `rename` is the rename in place of a panel, such as the Inventory, which replaces Rename….
+/// - `edit_region` marks a memory region row. Editing the region replaces the naming, comment and
+///   reference items, which describe code and data.
+#[component]
+pub fn LocationMenuItems(
+    context: ProgramContext,
+    address: u64,
+    #[prop(default = false)] whole_function: bool,
+    #[prop(optional)] rename: Option<UnsyncCallback<()>>,
+    #[prop(optional)] edit_region: Option<UnsyncCallback<()>>,
+) -> impl IntoView {
+    let core = App::get();
+    let app = core;
+    let here = try_use_window();
+    let clipboard = try_use_clipboard();
+    let mut context = context;
+    context.selection = Selection::Object(context.program.location(address));
+    let context = Rc::new(context);
+    let source = context.source;
+    let image = context.program.image.clone();
     let mapped = context.program.regions.iter().any(|r| r.contains(address));
-    let available = mapped && source.as_ref().and_then(|v| v.upgrade()).is_some();
-    let view = source.clone();
-    menu = menu.item(
-        PopupMenuItem::new(if available {
-            "Show in program view"
-        } else {
-            "Show in program view (source unavailable)"
-        })
-        .disabled(!available)
-        .on_click(move |_, window, cx| {
-            if let Some(view) = &view {
-                let _ = view.update(cx, |panel, cx| {
-                    panel.navigate(address, cx);
-
-                    if whole_function {
-                        panel.select_function(address, cx);
-                    }
-                    window.focus(&panel.focus, cx);
-                });
-            }
-        }),
-    );
-    let view = source.clone();
-
-    if edit_region.is_none() {
-        menu = menu.item(
-            PopupMenuItem::new("Show references…")
-                .disabled(!available)
-                .on_click(move |_, window, cx| {
-                    if let Some(view) = &view {
-                        let _ =
-                            view.update(cx, |panel, cx| panel.show_references(address, window, cx));
-                    }
-                }),
-        );
-    }
-    menu = menu.separator();
-    let knowledge = crate::project::knowledge::snapshot(&context.program.image, cx);
+    let available =
+        Signal::derive_local(move || mapped && app.hub.contexts.with(|c| c.contains_key(&source)));
+    let ready = Signal::derive_local({
+        let image = image.clone();
+        move || mapped && crate::project::knowledge::ready(&image)
+    });
+    let unavailable = Signal::derive_local(move || !ready.get());
+    let knowledge = crate::project::knowledge::snapshot(&image);
     let name = kirin_app::symbols::name(&context.program, knowledge.as_deref(), address)
         .map(str::to_owned)
         .or_else(|| {
@@ -111,95 +58,166 @@ pub fn build(
                 .find(|r| r.start == address)
                 .map(|r| r.name.clone())
         });
-    for (label, value) in [
-        ("Copy address", Some(format!("0x{address:x}"))),
-        ("Copy name", name),
-    ] {
-        if value.is_none() {
-            continue;
-        }
-        menu = menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
-            if let Some(value) = &value {
-                cx.write_to_clipboard(ClipboardItem::new_string(value.clone()));
+    let function = whole_function
+        .then(|| context.program.functions.starting_at(address))
+        .flatten()
+        .map(|f| f.start..f.end);
+
+    let show = UnsyncCallback::new(move |()| {
+        crate::panels::program::navigate(app, source, address);
+        if let Some(range) = function.clone() {
+            let program = App::get()
+                .hub
+                .contexts
+                .with_untracked(|c| c.get(&source).map(|c| c.program.clone()));
+            if let Some(program) = program {
+                crate::panels::program::select(
+                    app,
+                    source,
+                    Selection::Range {
+                        start: program.location(range.start),
+                        length: range.end - range.start,
+                    },
+                );
             }
-        }));
-    }
-    let ready = mapped && crate::project::knowledge::ready(&context.program.image, cx);
-    let has_inline = rename.is_some();
-    menu = menu.separator();
+        }
+        crate::workspace::shell::show_panel(source);
+    });
+    let references = {
+        let here = here.clone();
+        UnsyncCallback::new(move |()| {
+            crate::panels::sidebar::register::show_references(app, source, address, here.clone())
+        })
+    };
+    let copy = move |value: String| {
+        let clipboard = clipboard.clone();
+        UnsyncCallback::new(move |()| {
+            if let Some(clipboard) = &clipboard {
+                clipboard.set_text(ClipboardKind::Standard, value.clone());
+            }
+        })
+    };
+    // The menu's top-left corner, where the pointer asked for it: forms the menu opens appear
+    // there.
+    let mark = NodeRef::new();
+    let anchor = {
+        let here = here.clone();
+        move || {
+            if let (Some(window), Some(at)) = (&here, crate::widgets::dialogs::Rect::of(mark)) {
+                crate::widgets::dialogs::anchor_at_pointer(window.id(), at.x, at.y);
+            }
+        }
+    };
+    let form = {
+        let (context, here, anchor) = (context.clone(), here.clone(), anchor.clone());
+        move |open: fn(App, ProgramContext, Option<WindowId>)| {
+            let (context, here, anchor) = (context.clone(), here.clone(), anchor.clone());
+            UnsyncCallback::new(move |()| {
+                anchor();
+                open(app, (*context).clone(), here.as_ref().map(WindowHandle::id));
+            })
+        }
+    };
+    let is_function = context.program.functions.starting_at(address).is_some();
+    let is_data = !is_function
+        && context
+            .program
+            .data_at(address)
+            .is_some_and(|data| data.address == address);
+    let file = crate::analysis::decode::source(&image);
 
-    if let Some(edit) = edit_region {
-        return menu.item(
-            PopupMenuItem::new("Edit region…")
-                .disabled(!ready)
-                .on_click(move |_, window, cx| edit(window, cx)),
-        );
-    }
-    if let Some(rename) = rename {
-        menu = menu.item(
-            PopupMenuItem::new("Rename")
-                .disabled(!ready)
-                .on_click(move |_, window, cx| rename(window, cx)),
-        );
-    }
-    for (label, property) in [
-        ("Rename…", Property::Name),
-        ("Edit comment…", Property::Comment),
-    ]
-    .into_iter()
-    .filter(|(_, property)| *property != Property::Name || !has_inline)
-    {
-        let context = context.clone();
-        menu = menu.item(PopupMenuItem::new(label).disabled(!ready).on_click(
-            move |_, window, cx| {
-                crate::project::knowledge::open_editor(context.clone(), property, window, cx)
-            },
-        ));
-    }
-
-    // Edits for the function or data item that starts here, matching the listing menu.
-    let file = source
-        .as_ref()
-        .and_then(|view| view.upgrade())
-        .and_then(|view| view.read(cx).source().cloned());
-    if context.program.functions.starting_at(address).is_some() {
-        let (edit, delete) = (context.clone(), context.clone());
-        menu = menu
-            .separator()
-            .item(
-                PopupMenuItem::new("Edit function…")
-                    .disabled(!ready)
-                    .on_click(move |_, window, cx| {
-                        crate::forms::function::open_edit(
-                            edit.clone(),
+    let show_item = view! {
+        MenuItem(disabled = Signal::derive_local(move || !available.get()), on_select = show) {
+            {{move || if available.get() {
+                "Show in program view"
+            } else {
+                "Show in program view (source unavailable)"
+            }}}
+        }
+    };
+    let references_item = edit_region.is_none().then(|| {
+        AnyView::new(view! {
+            MenuItem(disabled = Signal::derive_local(move || !available.get()), on_select = references) {
+                "Show references…"
+            }
+        })
+    });
+    let copy_items = view! {
+        MenuSeparator()
+        MenuItem(on_select = copy(format!("0x{address:x}"))) { "Copy address" }
+        {name.map(|name| AnyView::new(view! { MenuItem(on_select = copy(name)) { "Copy name" } }))}
+        MenuSeparator()
+    };
+    let edits = match edit_region {
+        Some(edit) => AnyView::new(view! {
+            MenuItem(disabled = unavailable, on_select = edit) { "Edit region…" }
+        }),
+        None => {
+            let has_inline = rename.is_some();
+            let rename_item = rename.map(|rename| {
+                AnyView::new(view! {
+                    MenuItem(disabled = unavailable, on_select = rename) { "Rename" }
+                })
+            });
+            let rename_form = (!has_inline).then(|| {
+                AnyView::new(view! {
+                    MenuItem(
+                        disabled = unavailable,
+                        on_select = form(|app, context, _| {
+                            crate::forms::annotation::edit(app, context, Property::Name)
+                        })
+                    ) { "Rename…" }
+                })
+            });
+            let comment = view! {
+                MenuItem(
+                    disabled = unavailable,
+                    on_select = form(|app, context, _| {
+                        crate::forms::annotation::edit(app, context, Property::Comment)
+                    })
+                ) { "Edit comment…" }
+            };
+            // A function's or data item's own edits, as in the listing.
+            let own = if is_function {
+                let edit = {
+                    let (context, here, file) = (context.clone(), here.clone(), file.clone());
+                    UnsyncCallback::new(move |()| {
+                        anchor();
+                        crate::forms::function::edit(
+                            app,
+                            (*context).clone(),
                             file.clone(),
                             None,
-                            window,
-                            cx,
-                        )
-                    }),
-            )
-            .separator()
-            .item(
-                PopupMenuItem::new("Delete function")
-                    .danger()
-                    .disabled(!ready)
-                    .on_click(move |_, window, cx| {
-                        crate::forms::function::delete(delete.clone(), window, cx)
-                    }),
-            );
-    } else if context
-        .program
-        .data_at(address)
-        .is_some_and(|data| data.address == address)
-    {
-        menu = menu.separator().item(
-            PopupMenuItem::new("Change type…")
-                .disabled(!ready)
-                .on_click(move |_, window, cx| {
-                    crate::forms::classification::open_type(context.clone(), None, window, cx)
-                }),
-        );
+                            here.as_ref().map(WindowHandle::id),
+                        );
+                    })
+                };
+                Some(AnyView::new(view! {
+                    MenuSeparator()
+                    MenuItem(disabled = unavailable, on_select = edit) { "Edit function…" }
+                    MenuSeparator()
+                    MenuItem(
+                        disabled = unavailable,
+                        destructive = true,
+                        on_select = form(crate::forms::function::delete)
+                    ) { "Delete function" }
+                }))
+            } else if is_data {
+                Some(AnyView::new(view! {
+                    MenuSeparator()
+                    MenuItem(
+                        disabled = unavailable,
+                        on_select = form(|_, context, _| crate::forms::classify::change_type(context, None))
+                    ) { "Change type…" }
+                }))
+            } else {
+                None
+            };
+            AnyView::new(view! { {rename_item} {rename_form} {comment} {own} })
+        }
+    };
+    view! {
+        box(class = "kirin-menu-mark", node_ref = mark) {}
+        {show_item} {references_item} {copy_items} {edits}
     }
-    menu
 }

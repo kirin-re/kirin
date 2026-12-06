@@ -1,0 +1,299 @@
+//! The startup dialog for unseen crash reports and unsaved work.
+//!
+//! If Kirin stopped without closing its projects, their working copies may hold unsaved changes
+//! (`project::orphans`). A single dialog over the first window lists the latest crash report, with
+//! Copy report and Show report buttons, and each such project. A project can be recovered, which
+//! opens it with its changes still unsaved, or discarded. Projects the user leaves alone are
+//! offered again at the next start.
+
+use crate::state::App;
+use crate::widgets::dialogs::show_modal;
+use kirin_app::diagnostics::{self, CrashReport};
+use kirin_app::project::{self, Orphan};
+use zgui::prelude::*;
+use zgui_ui::prelude::*;
+
+use crate::widgets::{IconProps, icons};
+use kirin_app::text::{ago, tilde};
+
+/// Looks for a crash report and left working copies, then asks about them over `window`.
+///
+/// Without a window, the window whose modal host registered last is used. The search runs off the
+/// UI thread.
+pub fn check(app: App, window: Option<WindowId>) {
+    let _ = app;
+    spawn_local(async move {
+        let (crashes, orphans) =
+            zgui::reactive::blocking(|| (diagnostics::unseen_crashes(), project::orphans())).await;
+        if crashes.is_empty() && orphans.is_empty() {
+            return;
+        }
+        show(window, crashes, orphans);
+    });
+}
+
+/// Shows the dialog for `crashes`, newest first, and for `orphans`, and marks the crashes as seen.
+pub fn show(window: Option<WindowId>, crashes: Vec<CrashReport>, orphans: Vec<Orphan>) {
+    let shown = show_modal(window, move |modal| {
+        let startup = Startup::new(crashes, orphans);
+        let _ = modal;
+        view! { StartupDialog(startup) }
+    });
+    if shown.is_none() {
+        log::warn!(target: "kirin::ui", "No window to show recovery in");
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum State {
+    Waiting,
+    /// Discard was clicked once, and a second click deletes the working copy.
+    Confirming,
+    Recovered,
+    Discarded,
+}
+
+#[derive(Copy, Clone)]
+struct Startup {
+    crash: StoredValue<Option<CrashReport>, LocalStorage>,
+    /// Further reports since the last start.
+    more: usize,
+    orphans: StoredValue<Vec<Orphan>, LocalStorage>,
+    states: RwSignal<Vec<State>, LocalStorage>,
+    copied: RwSignal<bool, LocalStorage>,
+}
+
+impl Startup {
+    fn new(crashes: Vec<CrashReport>, orphans: Vec<Orphan>) -> Self {
+        for report in &crashes {
+            diagnostics::mark_seen(report);
+        }
+        let more = crashes.len().saturating_sub(1);
+        let states = vec![State::Waiting; orphans.len()];
+        Self {
+            crash: StoredValue::new_local(crashes.into_iter().next()),
+            more,
+            orphans: StoredValue::new_local(orphans),
+            states: RwSignal::new_local(states),
+            copied: RwSignal::new_local(false),
+        }
+    }
+
+    fn state(self, index: usize) -> State {
+        self.states
+            .with(|s| s.get(index).copied().unwrap_or(State::Discarded))
+    }
+
+    fn set(self, index: usize, state: State) {
+        self.states.update(|s| {
+            if let Some(slot) = s.get_mut(index) {
+                *slot = state;
+            }
+        });
+    }
+
+    fn recover(self, index: usize) {
+        let Some(orphan) = self.orphans.with_value(|o| o.get(index).cloned()) else {
+            return;
+        };
+        self.set(index, State::Recovered);
+        if let Some(workspace) = crate::workspace::workspaces::Workspaces::get().frontmost() {
+            crate::workspace::projects::recover_project(workspace, orphan);
+        }
+    }
+
+    fn discard(self, index: usize) {
+        let state = self
+            .states
+            .with_untracked(|s| s.get(index).copied().unwrap_or(State::Discarded));
+        if state == State::Waiting {
+            self.set(index, State::Confirming);
+            return;
+        }
+        let Some(orphan) = self.orphans.with_value(|o| o.get(index).cloned()) else {
+            return;
+        };
+        self.set(index, State::Discarded);
+        log::info!(target: "kirin::project", "Discarded unsaved changes of {}", orphan.name);
+        let working = orphan.working;
+        spawn_local(async move {
+            zgui::reactive::blocking(move || project::discard_orphan(&working)).await;
+        });
+    }
+
+    fn pending(self) -> bool {
+        self.states.with(|s| {
+            s.iter()
+                .any(|s| matches!(s, State::Waiting | State::Confirming))
+        })
+    }
+}
+
+/// Returns what the crash message says after "because of".
+fn cause(report: &CrashReport) -> String {
+    if report.message.is_empty() {
+        "an internal error".to_owned()
+    } else {
+        format!("an internal error: {}", report.message)
+    }
+}
+
+/// Returns how many more reports were saved, as a sentence after the first.
+fn more_reports(more: usize) -> String {
+    match more {
+        0 => String::new(),
+        1 => " One more report was saved since.".into(),
+        n => format!(" {n} more reports were saved since."),
+    }
+}
+
+#[component]
+fn StartupDialog(startup: Startup) -> impl IntoView {
+    crate::widgets::controls::install();
+    let crashed = startup.crash.with_value(Option::is_some);
+    let title = if crashed {
+        "Kirin quit unexpectedly"
+    } else {
+        "Recover unsaved changes"
+    };
+    let has_rows = startup.orphans.with_value(|o| !o.is_empty());
+    view! {
+        DialogContent(class = "ki-dialog-medium") {
+            column(class = "ki-dialog-body") {
+                DialogHeader {
+                    DialogTitle {{title}}
+                }
+                if move || crashed {
+                    CrashPart(startup)
+                } else {}
+                if move || has_rows {
+                    SettingsGroup(a11y:label = "Unsaved changes") {
+                        // The dialog's title says it when nothing crashed.
+                        if move || crashed {
+                            SettingsGroupLabel {"Unsaved changes"}
+                        } else {}
+                        SettingsGroupDescription {
+                            "These projects had changes that were not saved when Kirin stopped. Recover opens a project with them, still unsaved."
+                        }
+                        ItemGroup(class = "kirin-item-list") {
+                            for index in move || (0..startup.orphans.with_value(Vec::len)).collect::<Vec<_>>(), key = |index: &usize| *index {
+                                OrphanRow(startup, index)
+                            }
+                        }
+                    }
+                } else {}
+                row(class = "ki-dialog-actions") {
+                    text(class = "kirin-hint kirin-spacer") {
+                        {move || if startup.pending() { "Projects left as they are are offered again next time." } else { "" }}
+                    }
+                    DialogClose(variant = ButtonVariant::Outline) {"Close"}
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn CrashPart(startup: Startup) -> impl IntoView {
+    let text = startup.crash.with_value(|report| {
+        report.as_ref().map(|report| {
+            format!(
+                "Kirin stopped {} because of {}. A crash report with the details was saved on \
+                 this computer; nothing was sent anywhere.{}",
+                ago(report.time),
+                cause(report),
+                more_reports(startup.more)
+            )
+        })
+    });
+    let clipboard = try_use_clipboard();
+    view! {
+        column(class = "ki-dialog-body") {
+            text(class = "kirin-hint") {{text.unwrap_or_default()}}
+            row(class = "kirin-actions") {
+                Button(
+                    size = ButtonSize::Sm,
+                    variant = ButtonVariant::Outline,
+                    on:click = move |_| {
+                        if let (Some(clipboard), Some(report)) = (clipboard.as_ref(), startup.crash.get_value()) {
+                            clipboard.set_text(ClipboardKind::Standard, report.text());
+                            startup.copied.set(true);
+                        }
+                    }
+                ) {{move || if startup.copied.get() { "Copied" } else { "Copy report" }}}
+                Button(
+                    size = ButtonSize::Sm,
+                    variant = ButtonVariant::Ghost,
+                    on:click = move |_| {
+                        if let Some(report) = startup.crash.get_value() {
+                            crate::desktop::open(&report.path);
+                        }
+                    }
+                ) {"Show report"}
+            }
+        }
+    }
+}
+
+#[component]
+fn OrphanRow(startup: Startup, index: usize) -> impl IntoView {
+    let orphan = startup
+        .orphans
+        .with_value(|o| o.get(index).cloned())
+        .expect("rows are the orphans");
+    let place = orphan
+        .file
+        .as_deref()
+        .map_or_else(|| "Untitled project".to_owned(), tilde);
+    let detail = format!("{place} · changed {}", ago(orphan.changed));
+    let state = move || startup.state(index);
+    let waiting = move || matches!(state(), State::Waiting | State::Confirming);
+    let confirming = move || state() == State::Confirming;
+    view! {
+        Item(size = ItemSize::Sm) {
+            ItemMedia { Icon(icon = icons::FILE, class = "kirin-muted") }
+            ItemContent(class = "kirin-item-text") {
+                ItemTitle {{orphan.name.clone()}}
+                ItemDescription {{detail}}
+            }
+            if move || waiting() {
+                ItemActions {
+                    Button(size = ButtonSize::Sm, on:click = move |_| startup.recover(index)) {"Recover"}
+                    if move || confirming() {
+                        Button(
+                            size = ButtonSize::Sm,
+                            variant = ButtonVariant::Destructive,
+                            on:click = move |_| startup.discard(index)
+                        ) {"Discard project?"}
+                    } else {
+                        Button(
+                            size = ButtonSize::Sm,
+                            variant = ButtonVariant::Ghost,
+                            on:click = move |_| startup.discard(index)
+                        ) {"Discard"}
+                    }
+                }
+            } else {
+                text(class = "kirin-hint") {{move || if state() == State::Recovered { "Recovered" } else { "Discarded" }}}
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn further_reports_are_counted() {
+        assert_eq!(more_reports(0), "");
+        assert_eq!(more_reports(1), " One more report was saved since.");
+        assert_eq!(more_reports(3), " 3 more reports were saved since.");
+        let report = CrashReport {
+            path: "/x".into(),
+            time: std::time::SystemTime::now(),
+            message: String::new(),
+        };
+        assert_eq!(cause(&report), "an internal error");
+    }
+}

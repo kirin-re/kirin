@@ -1,0 +1,327 @@
+/* The linear listing. Sizes that follow the zoom come from custom properties the listing sets
+   (`--kl-*`), so a zoom step restyles rows without rebuilding them. */
+.kl-listing {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    background-color: var(--kirin-panel, var(--zui-color-background));
+    font-family: var(--kirin-font-mono);
+    font-variant-ligatures: none;
+    font-size: var(--kl-font);
+    line-height: var(--kl-row-h);
+    cursor: default;
+}
+.kl-menu-area.kl-menu-area {
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+}
+.kl-content {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+}
+.kl-rows {
+    position: absolute;
+    top: 0;
+    left: 0;
+    min-width: 100%;
+}
+.kl-gutter {
+    position: absolute;
+    top: 0;
+    left: var(--kl-pad);
+    width: var(--kl-gutter-w);
+    height: 100%;
+}
+.kl-gutter-forward { color: var(--kirin-arrow); }
+.kl-gutter-backward { color: var(--zui-color-info); opacity: 0.75; }
+.kl-gutter-active { color: var(--kirin-arrow-active); }
+.kl-gutter-edge { color: var(--zui-color-border); }
+
+.kl-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    height: var(--kl-row-h);
+    min-width: 100%;
+    padding: 0 var(--kl-pad);
+    gap: var(--kl-gap);
+    white-space: pre;
+    box-sizing: border-box;
+}
+.kl-gutter-space {
+    flex-shrink: 0;
+    width: var(--kl-gutter-w);
+    height: 100%;
+}
+.kl-address {
+    flex-shrink: 0;
+    width: var(--kl-address);
+    color: var(--kirin-syntax-address, var(--zui-color-muted-foreground));
+}
+.kl-row.kl-selected .kl-address { color: var(--zui-color-primary); }
+.kl-bytes {
+    flex-shrink: 0;
+    width: var(--kl-bytes);
+    overflow: hidden;
+    font-size: var(--kl-small-font);
+    color: var(--kirin-bytes, var(--zui-color-muted-foreground));
+}
+.kl-bytes-wide { width: var(--kl-raw); }
+.kl-bytes-label { width: auto; min-width: var(--kl-raw); }
+.kl-body {
+    display: flex;
+    align-items: center;
+    flex: 1;
+    min-width: 0;
+    gap: var(--kl-body-gap);
+}
+.kl-facts {
+    flex-shrink: 0;
+    font-weight: var(--zui-type-weight-normal);
+    font-size: var(--kl-facts-font);
+    color: var(--zui-color-muted-foreground);
+}
+.kl-comment {
+    flex-shrink: 0;
+    font-weight: var(--zui-type-weight-normal);
+    color: var(--kirin-syntax-comment, var(--zui-color-muted-foreground));
+}
+.kl-xrefs {
+    flex-shrink: 0;
+    padding: var(--kl-xrefs-pad);
+    border-radius: var(--kl-xrefs-radius);
+    line-height: normal;
+    font-family: var(--zui-type-family-sans);
+    font-weight: var(--zui-type-weight-normal);
+    font-size: var(--kl-small-font);
+    color: var(--zui-color-foreground);
+    cursor: pointer;
+}
+.kl-xrefs:hover { background-color: var(--zui-color-secondary); }
+
+/* Row kinds. */
+.kl-muted { color: var(--zui-color-muted-foreground); }
+.kl-row.kl-gap {
+    background-color: var(--kirin-panel, var(--zui-color-background));
+    border-top: 1px solid color-mix(in oklab, var(--zui-color-border) 60%, transparent);
+}
+.kl-row.kl-region {
+    background-color: var(--kirin-panel, var(--zui-color-background));
+    color: var(--zui-color-info);
+    font-weight: var(--zui-type-weight-semibold);
+    border-top: 2px solid var(--zui-color-info);
+}
+.kl-row.kl-region .kl-bytes { color: var(--zui-color-info); }
+.kl-row.kl-closes { border-bottom: 1px solid var(--zui-color-border); }
+.kl-row.kl-closes-run {
+    border-bottom-color: color-mix(in oklab, var(--zui-color-border) 60%, transparent);
+}
+.kl-row.kl-selected { background-color: var(--kirin-selection, var(--zui-color-accent)); }
+
+/* Unclassified bytes: a text per column, cells marked under it. */
+.kl-cells {
+    position: relative;
+    flex-shrink: 0;
+    white-space: pre;
+}
+.kl-cells-text { position: relative; }
+.kl-cell-mark {
+    position: absolute;
+    top: 1px;
+    bottom: 1px;
+    border-radius: var(--zui-radius-sm);
+    background-color: var(--kirin-selection, var(--zui-color-accent));
+}
+.kl-cell-cursor { outline: 1px solid var(--zui-color-primary); }
+
+/* Character probes: the advances raw cells are laid out and hit-tested with. */
+.kl-probe {
+    position: absolute;
+    top: -200px;
+    left: 0;
+    white-space: pre;
+    opacity: 0;
+}
+.kl-probe-small { font-size: var(--kl-small-font); }
+
+/* Syntax. */
+.kl-tok-mnemonic { color: var(--kirin-syntax-keyword); }
+.kl-tok-register { color: var(--kirin-syntax-register); }
+.kl-tok-number { color: var(--kirin-syntax-number); }
+.kl-tok-string { color: var(--kirin-syntax-string); }
+.kl-tok-symbol { color: var(--kirin-syntax-function); }
+.kl-tok-punctuation { color: var(--kirin-syntax-punctuation); }
+.kl-tok-keyword { color: var(--kirin-syntax-type); }
+.kl-tok-comment { color: var(--kirin-syntax-comment); }
+.kl-tok-address { color: var(--zui-color-muted-foreground); }
+
+/* The pinned heading. */
+.kl-sticky {
+    position: absolute;
+    left: 0;
+    min-width: 100%;
+    height: var(--kl-row-h);
+    background-color: var(--kirin-panel, var(--zui-color-background));
+}
+
+/* Scrollbars, when the minimap does not stand in. */
+.kl-scrollbar {
+    position: absolute;
+    border-radius: var(--zui-radius-sm);
+}
+.kl-scrollbar-vertical { top: 0; right: 0; bottom: 0; width: 10px; }
+.kl-scrollbar-horizontal { left: 0; right: 0; bottom: 0; height: 10px; }
+.kl-scrollbar-thumb {
+    position: absolute;
+    border-radius: var(--zui-radius-sm);
+    background-color: var(--zui-color-muted-foreground);
+    opacity: 0.35;
+}
+.kl-scrollbar:hover .kl-scrollbar-thumb { opacity: 0.55; }
+.kl-scrollbar-vertical .kl-scrollbar-thumb { left: 2px; right: 2px; }
+.kl-scrollbar-horizontal .kl-scrollbar-thumb { top: 2px; bottom: 2px; }
+.kl-hidden { display: none; }
+
+/* The hover preview. */
+.kl-hover-card {
+    position: absolute;
+    z-index: 10;
+    max-width: 560px;
+    padding: 8px 12px;
+    gap: var(--zui-space-xs);
+    border-radius: var(--zui-radius-base);
+    border: 1px solid var(--zui-color-border);
+    background-color: var(--zui-color-popover);
+    color: var(--zui-color-popover-foreground);
+    box-shadow: var(--zui-shadow-md);
+    line-height: normal;
+}
+.kl-hover-title {
+    font-family: var(--zui-type-family-sans);
+    font-size: var(--zui-type-size-md);
+    font-weight: var(--zui-type-weight-semibold);
+}
+.kl-hover-lines {
+    font-size: var(--zui-type-size-xs);
+    white-space: pre;
+    overflow: hidden;
+}
+.kl-hover-line {
+    display: block;
+    padding: 0 4px;
+    margin: 0 -4px;
+    border-radius: var(--zui-radius-sm);
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.kl-hover-link { cursor: pointer; }
+.kl-hover-link:hover { background-color: var(--zui-color-accent); }
+
+/* The minimap. */
+.kl-minimap-area.kl-minimap-area {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 64px;
+    display: flex;
+}
+.kl-minimap-trigger.kl-minimap-trigger {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    align-items: stretch;
+}
+.kl-minimap {
+    position: relative;
+    flex: 1;
+    align-self: stretch;
+    overflow: hidden;
+    background-color: var(--kirin-panel, var(--zui-color-background));
+    border-left: 1px solid var(--zui-color-border);
+    cursor: grab;
+}
+.kl-minimap-layer {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+}
+.kl-minimap-functions { color: var(--kirin-syntax-function); }
+.kl-minimap-code { color: var(--kirin-map-code); }
+.kl-minimap-data { color: var(--kirin-map-data); }
+.kl-minimap-label {
+    position: absolute;
+    left: 1px;
+    right: 5px;
+    height: 14px;
+    padding-left: 2px;
+    /* Below the theme's smallest size, to fit the minimap's 14 px label rows. */
+    font-size: 10px;
+    line-height: 14px;
+    color: var(--zui-color-muted-foreground);
+    background-color: var(--kirin-panel, var(--zui-color-background));
+    opacity: 0.85;
+    white-space: pre;
+    overflow: hidden;
+}
+.kl-minimap-thumb {
+    position: absolute;
+    left: 1px;
+    right: 1px;
+    background-color: var(--kirin-map-viewport);
+}
+.kl-minimap-grip {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: 0;
+    width: 4px;
+    background-color: var(--zui-color-foreground);
+    opacity: 0.7;
+}
+.kl-minimap-selection {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background-color: var(--kirin-syntax-function);
+}
+
+/* Folds, label rows and item headings. */
+.kl-fold {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--kl-fold);
+    height: var(--kl-fold);
+    border-radius: var(--zui-radius-sm);
+    color: var(--zui-color-muted-foreground);
+}
+.kl-fold-toggle { cursor: pointer; }
+.kl-fold-toggle:hover { background-color: var(--kirin-hover); color: var(--zui-color-foreground); }
+.kl-fold-toggle:active { background-color: color-mix(in oklab, var(--zui-color-foreground) 18%, transparent); }
+.kl-fold .kirin-icon.kirin-icon { width: calc(var(--kl-fold) * 0.75); height: calc(var(--kl-fold) * 0.75); }
+.kl-row.kl-heading {
+    font-weight: var(--zui-type-weight-semibold);
+    background-color: var(--kirin-heading, var(--zui-color-secondary));
+    border-top: 1px solid var(--zui-color-border);
+}
+.kl-row.kl-label {
+    border-top: 1px solid color-mix(in oklab, var(--zui-color-border) 40%, transparent);
+}
+.kl-row.kl-label-automatic .kl-tok-symbol { color: var(--zui-color-muted-foreground); }
+.kl-tok-guide { color: var(--zui-color-border); }

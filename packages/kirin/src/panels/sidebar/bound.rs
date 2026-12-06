@@ -1,0 +1,129 @@
+//! Tracks which program view a sidebar panel follows, and the context it shows.
+
+use std::sync::Arc;
+
+use crate::state::App;
+use crate::state::hub::WindowKey;
+use crate::state::reactive::Shared;
+use crate::widgets::source_menu::{SourceMode, SourceState};
+use kirin_app::context::{BoundContext, ProgramContext};
+use kirin_app::navigation::Binding;
+use kirin_core::program::Program;
+use zgui::prelude::*;
+use zgui::reactive::RenderEffect;
+
+/// The binding of a sidebar panel and the program context it resolves to.
+///
+/// A linked panel follows its window's active program view. An unlinked one keeps a snapshot
+/// of the selection it had.
+#[derive(Copy, Clone)]
+pub struct Bound {
+    pub binding: RwSignal<Binding, LocalStorage>,
+    /// Main window that the panel is in, as the workspace reports it.
+    pub window: RwSignal<Option<WindowKey>, LocalStorage>,
+    /// The context shown: the followed view's, or the last one while its source is closed.
+    pub retained: RwSignal<Option<ProgramContext>, LocalStorage>,
+    /// If true, the program view of the retained context has closed.
+    pub source_closed: RwSignal<bool, LocalStorage>,
+    /// The retained context's program, compared by identity.
+    pub program: Memo<Option<Shared<Program>>>,
+    /// The retained context's address.
+    pub address: Memo<u64>,
+}
+
+impl Bound {
+    /// Follows `binding` from now on, for as long as the current owner lives.
+    pub fn new(app: App, binding: Binding) -> Self {
+        let binding = RwSignal::new_local(binding);
+        let window = RwSignal::new_local(None::<WindowKey>);
+        let retained = RwSignal::new_local(None::<ProgramContext>);
+        let source_closed = RwSignal::new_local(false);
+        let state = StoredValue::new_local(BoundContext::default());
+        let effect = RenderEffect::new(move |_| {
+            let current = binding.get();
+            let window = window.get().unwrap_or_default();
+            let (context, closed, canonical) = app.hub.sources.with(|sources| {
+                app.hub.contexts.with(|contexts| {
+                    state.update_value(|state| {
+                        state.binding = current.clone();
+                        state.refresh(sources, contexts, window);
+                    });
+                    state.with_value(|s| (s.retained.clone(), s.source_closed, s.binding.clone()))
+                })
+            });
+            if canonical != current {
+                binding.set(canonical);
+            }
+            let unchanged = retained.with_untracked(|old| match (old, &context) {
+                (Some(old), Some(new)) => same(old, new),
+                (None, None) => true,
+                _ => false,
+            });
+            if !unchanged {
+                retained.set(context);
+            }
+            if source_closed.get_untracked() != closed {
+                source_closed.set(closed);
+            }
+        });
+        on_cleanup_local(move || drop(effect));
+        let program = Memo::new(move |_| {
+            retained.with(|c| c.as_ref().map(|c| Shared::new(Arc::clone(&c.program))))
+        });
+        let address =
+            Memo::new(move |_| retained.with(|c| c.as_ref().map_or(0, ProgramContext::address)));
+        Self {
+            binding,
+            window,
+            retained,
+            source_closed,
+            program,
+            address,
+        }
+    }
+
+    /// Returns true if the panel has stopped following and is pinned to a snapshot.
+    pub fn pinned(self) -> bool {
+        self.binding.with(|b| matches!(b, Binding::Pinned { .. }))
+    }
+
+    /// Follows the active program view again, or freezes on the current context.
+    pub fn set_linked(self, linked: bool) {
+        let mut state = BoundContext {
+            binding: self.binding.get_untracked(),
+            retained: self.retained.get_untracked(),
+            source_closed: self.source_closed.get_untracked(),
+        };
+        state.set_linked(linked);
+        self.binding.set(state.binding);
+    }
+
+    /// Returns the state that the Follow and Unfollow controls show.
+    pub fn source_state(self) -> SourceState {
+        SourceState {
+            pinned: self.pinned(),
+            retained: self
+                .retained
+                .with(|c| c.as_ref().map(|c| (c.program.name.clone(), c.address()))),
+            source_closed: self.source_closed.get(),
+        }
+    }
+
+    /// Follows or unfollows, as the Follow / Unfollow controls ask.
+    pub fn apply(self, mode: SourceMode) {
+        self.set_linked(mode == SourceMode::Linked);
+    }
+
+    /// Returns the retained context without tracking.
+    pub fn context(self) -> Option<ProgramContext> {
+        self.retained.get_untracked()
+    }
+}
+
+/// Returns true if two contexts show the same thing.
+fn same(a: &ProgramContext, b: &ProgramContext) -> bool {
+    a.source == b.source
+        && Arc::ptr_eq(&a.program, &b.program)
+        && Arc::ptr_eq(&a.references, &b.references)
+        && a.selection == b.selection
+}

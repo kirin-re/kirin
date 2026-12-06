@@ -1,220 +1,153 @@
-//! Follows Ctrl+clicked tokens in the decompiler to addresses and local declarations.
+//! Ctrl+click in the code.
+//!
+//! A click follows links from the engine's token map, such as callees and globals, then names the
+//! program knows, then numeric addresses. When a token cannot be followed, a message says why
+//! instead of ignoring the click.
 
-use super::*;
+use std::rc::Rc;
+
+use crate::state::App;
+use crate::widgets::alerts::Tone;
 use kirin_app::decompile::{
     lookup::{self, Outcome},
     references::{self, Reference, Target},
 };
+use zgui::prelude::*;
 
+use crate::panels::decompiler::model::{Decompiler, Key};
+
+/// The inputs the links were resolved for.
 #[derive(Clone, PartialEq, Eq)]
 struct CacheKey {
-    output: Option<(String, u64, u64)>,
+    output: Option<Key>,
     generation: u64,
     annotations: Option<u64>,
 }
 
+/// The links of the shown result, by start.
 #[derive(Default)]
-pub(super) struct State {
+pub(crate) struct Resolved {
+    pub followable: Vec<Reference>,
+    /// Tokens a Ctrl+click cannot follow, and why.
+    pub unfollowable: Vec<lookup::Token>,
+}
+
+#[derive(Default)]
+pub(crate) struct Links {
     key: Option<CacheKey>,
-
-    /// Followable links in the shown output, sorted by start offset.
-    links: Vec<Reference>,
-
-    /// Tokens that a Ctrl+click cannot follow, each with the reason.
-    unfollowable: Vec<lookup::Token>,
-    pub hovered: Option<Reference>,
+    resolved: Rc<Resolved>,
 }
 
-/// Returns `true` if only the platform command key is held (Cmd on macOS, Ctrl elsewhere).
-fn control_only(modifiers: Modifiers) -> bool {
-    crate::keybindings::command_only(modifiers)
-}
-
-impl DecompilerPanel {
-    /// Returns the followable link under `position`.
-    fn reference_at(
-        &mut self,
-        position: Point<Pixels>,
-        cx: &mut Context<Self>,
-    ) -> Option<Reference> {
-        self.token_at(position, cx).and_then(Result::ok)
+impl Decompiler {
+    /// Returns the links of the shown result, resolved once per result and knowledge revision.
+    pub(crate) fn links(self) -> Option<Rc<Resolved>> {
+        let context = self.context.get_untracked()?;
+        let result = self.result.get_untracked()?;
+        let key = CacheKey {
+            output: self.key.get_untracked(),
+            generation: self.generation.get_untracked(),
+            annotations: self.inner.with_value(|inner| inner.annotation_revision),
+        };
+        let cached = self.inner.with_value(|inner| {
+            (inner.links.key.as_ref() == Some(&key)).then(|| Rc::clone(&inner.links.resolved))
+        });
+        if let Some(cached) = cached {
+            return Some(cached);
+        }
+        let knowledge = crate::project::knowledge::snapshot(&context.program.image);
+        let mut followable = references::resolve(&result, &context.program, knowledge.as_deref());
+        // Names the program knows that this result's native evidence did not link (a function
+        // found after it was decompiled), and addresses written as numbers.
+        let (found, unfollowable): (Vec<_>, Vec<_>) =
+            lookup::tokens(&result, &context.program, knowledge.as_deref(), &followable)
+                .into_iter()
+                .partition(|token| matches!(token.outcome, Outcome::Address(_)));
+        followable.extend(found.into_iter().filter_map(|token| match token.outcome {
+            Outcome::Address(address) => Some(Reference {
+                range: token.range,
+                target: Target::Address(address),
+            }),
+            _ => None,
+        }));
+        followable.sort_by_key(|reference| reference.range.start);
+        let resolved = Rc::new(Resolved {
+            followable,
+            unfollowable,
+        });
+        self.inner.update_value(|inner| {
+            inner.links = Links {
+                key: Some(key),
+                resolved: Rc::clone(&resolved),
+            }
+        });
+        Some(resolved)
     }
 
-    /// Returns the link under `position`, or otherwise a token there that a Ctrl+click
-    /// cannot follow.
-    ///
-    /// Returns `None` while the output is edited or saved, is not current, or its source
-    /// view is closed.
-    fn token_at(
-        &mut self,
-        position: Point<Pixels>,
-        cx: &mut Context<Self>,
-    ) -> Option<Result<Reference, lookup::Token>> {
-        if self.edit_state.is_some()
-            || self.saving
-            || !self.is_current()
-            || self.state.source_closed
+    /// Returns the link at `offset`, or the token there if a Ctrl+click cannot follow it.
+    fn token_link(self, offset: usize) -> Option<Result<Reference, lookup::Token>> {
+        if self.edit.with_untracked(Option::is_some)
+            || self.saving.get_untracked()
+            || !self.current_now()
+            || self.source_closed.get_untracked()
         {
             return None;
         }
-        let context = self.state.retained.as_ref()?;
-        let result = self.result.as_ref()?;
-        let editor = self.editor.read(cx);
-
-        if !editor
-            .text_bounds()
-            .is_some_and(|bounds| bounds.contains(&position))
-        {
-            return None;
-        }
-        let key = CacheKey {
-            output: self.key.clone(),
-            generation: self.generation,
-            annotations: self.annotation_revision,
-        };
-
-        if self.reference_navigation.key.as_ref() != Some(&key) {
-            let knowledge = crate::project::knowledge::snapshot(&context.program.image, cx);
-            let mut links = references::resolve(result, &context.program, knowledge.as_deref());
-
-            // The engine links only the names it knew while decompiling. Lookup adds
-            // names the program learned later, such as a function found after this
-            // decompilation, and addresses written as numbers.
-            let (followable, unfollowable): (Vec<_>, Vec<_>) =
-                lookup::tokens(result, &context.program, knowledge.as_deref(), &links)
-                    .into_iter()
-                    .partition(|token| matches!(token.outcome, Outcome::Address(_)));
-            links.extend(
-                followable
-                    .into_iter()
-                    .filter_map(|token| match token.outcome {
-                        Outcome::Address(address) => Some(Reference {
-                            range: token.range,
-                            target: Target::Address(address),
-                        }),
-                        _ => None,
-                    }),
-            );
-            links.sort_by_key(|reference| reference.range.start);
-            self.reference_navigation.links = links;
-            self.reference_navigation.unfollowable = unfollowable;
-            self.reference_navigation.key = Some(key);
-        }
-        let hit = |range: &std::ops::Range<usize>| {
-            editor
-                .range_to_bounds(range)
-                .is_some_and(|bounds| bounds.contains(&position))
-        };
-
-        if let Some(reference) = self
-            .reference_navigation
-            .links
+        let links = self.links()?;
+        if let Some(reference) = links
+            .followable
             .iter()
-            .find(|reference| hit(&reference.range))
+            .find(|reference| reference.range.contains(&offset))
         {
             return Some(Ok(reference.clone()));
         }
-        self.reference_navigation
+        links
             .unfollowable
             .iter()
-            .find(|token| hit(&token.range))
+            .find(|token| token.range.contains(&offset))
             .cloned()
             .map(Err)
     }
 
-    pub(super) fn hover_reference(
-        &mut self,
-        position: Point<Pixels>,
-        modifiers: Modifiers,
-        cx: &mut Context<Self>,
-    ) {
-        let hovered = control_only(modifiers)
-            .then(|| self.reference_at(position, cx))
-            .flatten();
-        if self.reference_navigation.hovered != hovered {
-            self.reference_navigation.hovered = hovered;
-            cx.notify();
+    /// Updates the hover underline for the pointer over `offset`.
+    ///
+    /// `offset` is `None` when the pointer is off the text. The link is underlined only while Ctrl
+    /// (`command`) is held.
+    pub(crate) fn hover_reference(self, offset: Option<usize>, command: bool) {
+        let hovered = offset
+            .filter(|_| command)
+            .and_then(|offset| self.token_link(offset))
+            .and_then(Result::ok);
+        if self.hovered.with_untracked(|h| *h != hovered) {
+            self.hovered.set(hovered);
         }
     }
 
-    pub(super) fn follow_reference(
-        &mut self,
-        event: &MouseDownEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if event.button != MouseButton::Left || !control_only(event.modifiers) {
-            return;
-        }
-        let reference = match self.token_at(event.position, cx) {
+    /// Follows the Ctrl+click at `offset`.
+    ///
+    /// Returns true if the click was taken, in which case the editor must not start a selection.
+    pub(crate) fn follow_reference(self, offset: usize) -> bool {
+        let reference = match self.token_link(offset) {
             Some(Ok(reference)) => reference,
             Some(Err(token)) => {
-                // Tell the user why the click does nothing.
-                if let Some(message) = token.explanation() {
-                    window.prevent_default();
-                    cx.stop_propagation();
-                    crate::widgets::alerts::toast(
-                        window,
-                        crate::widgets::alerts::Tone::Info,
-                        message,
-                        cx,
-                    );
-                }
-                return;
-            }
-            None => return,
-        };
-
-        // Consume the click before the editor starts a selection, so following a
-        // link does not overwrite the current selection or history before navigating.
-        window.prevent_default();
-        cx.stop_propagation();
-        self.reference_navigation.hovered = None;
-
-        match reference.target {
-            Target::Address(address) => {
-                let Some(context) = &self.state.retained else {
-                    return;
+                // Say why nothing happens rather than ignoring the click.
+                let Some(message) = token.explanation() else {
+                    return false;
                 };
-                let source = context.source;
-                panel_hub::hub(cx).update(cx, |_, cx| {
-                    cx.emit(panel_hub::RevealProgram { source, address })
-                });
+                App::get()
+                    .toasts
+                    .show(self.here().map(|h| h.id()), Tone::Info, message);
+                return true;
             }
-            Target::Declaration(range) => {
-                self.editor.update(cx, |editor, cx| {
-                    // Reveal the far end too, so a parameter near the right edge
-                    // is fully visible after following a short use below it.
-                    editor.set_selected_range_with_direction(range, true, cx);
-                    editor.focus_handle(cx).focus(window, cx);
-                });
-            }
-        }
-        cx.notify();
+            None => return false,
+        };
+        self.hovered.set(None);
+        let Some(source) = self
+            .context
+            .with_untracked(|c| c.as_ref().map(|c| c.source))
+        else {
+            return true;
+        };
+        self.follow(reference.target, source, false);
+        true
     }
-}
-
-/// Creates an overlay that shows a pointing-hand cursor over the hovered link.
-///
-/// The hitbox is painted after the I-beam region of the editor so it takes precedence.
-/// It covers only the hovered token, so editor selection handling stays intact elsewhere.
-pub(super) fn pointer(
-    editor: Entity<EditorState>,
-    range: std::ops::Range<usize>,
-) -> impl IntoElement {
-    canvas(
-        move |_, window, cx| {
-            let editor = editor.read(cx);
-            let bounds = editor.range_to_bounds(&range)?;
-            let viewport = editor.text_bounds()?;
-            Some(window.insert_hitbox(bounds.intersect(&viewport), HitboxBehavior::Normal))
-        },
-        |_, hitbox, window, _| {
-            if let Some(hitbox) = hitbox {
-                window.set_cursor_style(CursorStyle::PointingHand, &hitbox);
-            }
-        },
-    )
-    .absolute()
-    .size_full()
 }

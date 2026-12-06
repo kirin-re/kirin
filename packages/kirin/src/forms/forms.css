@@ -1,0 +1,157 @@
+/* Form windows: a quiet title bar, a padded body and a footer of buttons. Every value is a
+   token, so the forms follow the theme. */
+
+.kirin-form {
+    font-size: var(--zui-type-size-md);
+}
+
+.kirin-form__scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.kirin-form__body {
+    gap: 10px;
+    padding: 14px 16px;
+}
+
+.kirin-form__footer {
+    flex: none;
+    align-items: center;
+    gap: var(--zui-space-sm);
+    padding: 8px 12px;
+    border-top: 1px solid var(--zui-color-border);
+}
+
+.kirin-form__footer-start {
+    flex: 1 1 auto;
+    min-width: 0;
+    align-items: center;
+    gap: var(--zui-space-sm);
+}
+
+/* A labelled field: its label above, a hint below. */
+.kirin-field {
+    gap: 4px;
+}
+
+.kirin-field__label {
+    font-size: var(--zui-type-size-sm);
+    font-weight: var(--zui-type-weight-medium);
+}
+
+/* A row of a form whose labels sit beside their controls. */
+.kirin-form-row {
+    align-items: center;
+    gap: var(--zui-space-sm);
+    min-height: 30px;
+}
+
+.kirin-form-row__label {
+    flex: none;
+    width: 96px;
+    font-size: var(--zui-type-size-sm);
+    color: var(--zui-color-muted-foreground);
+}
+
+.kirin-form-row__value {
+    flex: 1 1 auto;
+    min-width: 0;
+    align-items: center;
+    gap: var(--zui-space-sm);
+}
+
+.kirin-form .zui-input,
+.kirin-form .zui-textarea {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.kirin-subject {
+    font-size: var(--zui-type-size-sm);
+    color: var(--zui-color-muted-foreground);
+}
+
+.kirin-warning {
+    font-size: var(--zui-type-size-sm);
+    color: var(--zui-color-warning);
+}
+
+.kirin-form .kirin-mono,
+.kirin-form .zui-input.kirin-mono.kirin-mono {
+    font-family: var(--kirin-font-mono);
+}
+
+.kirin-comment-box.kirin-comment-box {
+    height: 130px;
+}
+
+.kirin-form-rows {
+    gap: var(--zui-space-sm);
+}
+
+.kirin-check {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--zui-space-sm);
+    font-size: var(--zui-type-size-sm);
+}
+
+/* A wrapper inside the frame that still lets the body grow and the footer sit at the bottom. */
+.kirin-form__grow {
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.kirin-form:focus-visible {
+    outline: none;
+}
+
+/* About Kirin. */
+.kirin-about {
+    flex: 1 1 auto;
+    gap: 10px;
+    padding: 18px 20px;
+}
+
+.kirin-about__name {
+    align-items: baseline;
+    gap: var(--zui-space-lg);
+}
+
+.kirin-about__wordmark {
+    font-size: var(--zui-type-size-xl);
+    font-weight: var(--zui-type-weight-semibold);
+    letter-spacing: 0.08em;
+}
+
+/* A form in a popover: no title bar to drag, a title over the body, and no taller than the
+   room the window leaves it. */
+.kirin-form.kirin-form--popover {
+    height: auto;
+    max-height: var(--zui-popper-available-height);
+    background-color: transparent;
+}
+
+.kirin-form__heading {
+    flex: none;
+    padding: 12px 16px 0 16px;
+    font-size: var(--zui-type-size-sm);
+    font-weight: var(--zui-type-weight-semibold);
+}
+
+.kirin-form--popover .kirin-form__body {
+    padding: 10px 16px 12px 16px;
+}
+
+.kirin-form--popover .kirin-form__footer {
+    border-top: none;
+    padding: 0 16px 12px 16px;
+}
+
+/* A field that takes the rest of its row, such as the signature. */
+.kirin-form-row__value .kirin-grow {
+    flex: 1 1 auto;
+    min-width: 0;
+}

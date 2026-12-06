@@ -1,9 +1,9 @@
-//! Separate windows that open beside the main window instead of docking in it.
+//! Windows that open beside the main window, such as Types, Strings, References and Preferences.
 
-pub(crate) mod about;
-pub(crate) mod memory;
-pub(crate) mod preferences;
-pub(crate) mod references;
-pub(crate) mod shortcuts;
-pub(crate) mod strings;
-pub(crate) mod types;
+pub mod about;
+pub mod memory_regions;
+pub mod preferences;
+pub mod references;
+pub mod shortcuts;
+pub mod strings;
+pub mod types;

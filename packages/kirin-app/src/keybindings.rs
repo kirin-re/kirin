@@ -5,7 +5,7 @@
 //! Overrides live in `keybindings.json` beside `preferences.json`. A command that has
 //! no override keeps its defaults.
 //!
-//! Keys use the GPUI keystroke syntax, such as `ctrl-shift-p`, `alt-left` or `*`, and
+//! Keys are written as chords such as `ctrl-shift-p`, `alt-left` or `*`, and
 //! are normalized so that each key has a single spelling. `secondary` stands for the
 //! platform command key, which is Cmd on macOS and Ctrl elsewhere. Defaults use
 //! `secondary` where macOS uses Cmd, and normalizing replaces it with the platform key.

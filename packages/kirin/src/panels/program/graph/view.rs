@@ -1,0 +1,648 @@
+//! Shows the graph presentation of the function at the cursor.
+
+use std::rc::Rc;
+use std::sync::Arc;
+
+use crate::state::reactive::Shared;
+use kirin_app::knowledge::Knowledge;
+use kirin_app::program_view::graph::{Graph, Hit, overview::Rect};
+use kirin_core::Selection;
+use kirin_core::program::Program;
+use zgui::geom::CssPx;
+use zgui::prelude::*;
+use zgui::reactive::RenderEffect;
+use zgui_ui::prelude::*;
+
+use crate::panels::program::graph::block::BlockProps;
+use crate::panels::program::graph::camera::{
+    Area, Camera, DETAIL_SCALE, LABEL_SCALE, OVERVIEW_SIZE, fit, held, overview_position,
+    overview_scale,
+};
+use crate::panels::program::graph::context::{Ctx, Request, Requests, px};
+use crate::panels::program::graph::edge_label::EdgeLabelProps;
+use crate::panels::program::graph::layers::Layers;
+use crate::panels::program::graph::overview::OverviewProps;
+use crate::panels::program::graph::scene::{self, Input, Scene};
+use crate::panels::program::graph::state::{CameraAction, GraphKey, GraphState, Laid};
+use crate::panels::program::graph::toolbar::ToolbarProps;
+use crate::widgets::icons;
+use crate::widgets::panel_state::{EmptyStateProps, LoadingProps};
+
+const CSS: &str = include_str!("graph.css");
+
+/// Frees `value` on a worker: dropping a large graph on the UI thread stalls it.
+fn retire<T: Send + 'static>(value: T) {
+    drop(blocking(move || drop(value)));
+}
+
+/// A press on a row, followed while the button is down.
+#[derive(Clone, Copy)]
+struct RowDrag {
+    /// Where the press was, vertically, in the surface.
+    y: f32,
+    /// Where the selection is anchored.
+    anchor: u64,
+    /// The address the selection last reached.
+    head: u64,
+}
+
+/// Returns the listing's menu for the row the menu was asked for over.
+fn menu_items(
+    menu: RwSignal<Option<u64>, LocalStorage>,
+    row_menu: Rc<dyn Fn(u64) -> AnyView>,
+) -> impl Fn() -> Option<AnyView> {
+    move || menu.get().map(|address| row_menu(address))
+}
+
+/// Returns the address a part of a block stands for.
+///
+/// That is its instruction, or the function's start for the function comment.
+fn row_address(laid: &Laid, node: usize, hit: Hit) -> Option<u64> {
+    let node = &laid.graph.nodes[node];
+    match hit {
+        Hit::Header => None,
+        Hit::Comment => Some(node.start),
+        Hit::Line(line) => Some(laid.program.instructions[node.lines[line].index].address),
+    }
+}
+
+/// Shows the graph of the function that holds the selection's cursor. The layout runs on a worker.
+///
+/// - `state` is the program view's [`GraphState`], which outlives this view.
+/// - `program` and `knowledge` are the snapshots to show. A new snapshot lays the function out
+///   again, and the old graph stays on screen until the new one is ready.
+/// - `selection` is the view's address selection. Its location is the cursor.
+/// - `requests` receives what presses, links and labels ask the program view to do.
+/// - `row_menu` builds the listing's context menu for an address, opened on a row.
+/// - `on_camera_changed` is called on every camera change so that the session can save it. Nothing
+///   else displays the camera, so nothing else needs to hear about it.
+#[component]
+pub fn GraphView(
+    state: GraphState,
+    #[prop(into)] program: Signal<Shared<Program>, LocalStorage>,
+    #[prop(into)] knowledge: Signal<Option<Shared<Knowledge>>, LocalStorage>,
+    #[prop(into)] selection: Signal<Selection, LocalStorage>,
+    requests: Requests,
+    row_menu: Rc<dyn Fn(u64) -> AnyView>,
+    #[prop(default = None)] on_camera_changed: Option<Rc<dyn Fn(Camera)>>,
+) -> impl IntoView {
+    install_stylesheet("kirin-graph", CSS);
+    crate::panels::program::graph::assembly_style::install();
+    // Motions run on this window's frame clock, and stop with the view.
+    state.timers.set_value(Timers::current());
+    on_cleanup_local(move || {
+        state.settle();
+        let _ = state.timers.try_set_value(None);
+    });
+    let device: Signal<f32, LocalStorage> = match try_use_window() {
+        Some(window) => {
+            let scale = window.scale();
+            Signal::derive_local(move || scale.get().max(0.1))
+        }
+        None => Signal::stored_local(1.),
+    };
+    let cursor = Memo::new(move |_| selection.with(|s| s.location().virtual_address));
+    let key = Memo::new(move |_| {
+        let program = program.get();
+        let knowledge = knowledge.get();
+        let start = program.function_at(cursor.get())?.start;
+        Some(GraphKey::new(
+            start,
+            &program.0,
+            knowledge.as_ref().map(|k| &k.0),
+        ))
+    });
+
+    // One layout at a time; the newest request starts when the running one ends, since a
+    // started layout cannot be interrupted.
+    let layout = RenderEffect::new(move |_| {
+        let Some(wanted) = key.get() else { return };
+        if state.busy.get()
+            || state
+                .laid
+                .with(|l| l.as_ref().is_some_and(|l| l.key == wanted))
+        {
+            return;
+        }
+        let program = program.get_untracked().0.clone();
+        let knowledge = knowledge.get_untracked().map(|k| k.0.clone());
+        state.busy.set(true);
+        spawn_local(async move {
+            let source = program.clone();
+            let start = wanted.start;
+            let graph = blocking(move || {
+                // The snapshot owns the function for the lifetime of this job.
+                let function = source.function_at(start).expect("requested function");
+                Arc::new(Graph::layout_with_knowledge(
+                    &source,
+                    function,
+                    knowledge.as_deref(),
+                ))
+            })
+            .await;
+            let _ = state.busy.try_set(false);
+            if key.try_get_untracked().flatten().as_ref() != Some(&wanted) {
+                retire(graph);
+                return;
+            }
+            let laid = Laid {
+                key: wanted,
+                graph,
+                program,
+            };
+            if let Some(Some(old)) = state.laid.try_update(|l| l.replace(laid)) {
+                retire(old.graph);
+            }
+            // Runs are ordered by the old snapshot's instruction indices.
+            state.text.clear();
+        });
+    });
+    // The graph shown: the function's, even from an older snapshot while the new one is laid
+    // out, so background updates do not blank it.
+    let current = Memo::new(move |_| {
+        let start = key.get()?.start;
+        state
+            .laid
+            .with(|l| l.clone().filter(|l| l.key.start == start))
+    });
+
+    let surface = NodeRef::new();
+    state.surface.set_value(Some(surface));
+    on_cleanup_local(move || {
+        let _ = state.surface.try_update_value(|s| {
+            if *s == Some(surface) {
+                *s = None;
+            }
+        });
+    });
+    let content = surface.observe_content_size();
+    let measure = RenderEffect::new(move |_| {
+        let (size, device) = (content.get(), device.get());
+        let size = [size.width.0 / device, size.height.0 / device];
+        if state.size.get_untracked() != size {
+            state.size.set(size);
+        }
+    });
+
+    // Camera moves asked for before the graph or the surface's size was known.
+    let aim = RenderEffect::new(move |_| {
+        let laid = state.laid.get();
+        let Some(laid) = laid.filter(|l| key.get().as_ref() == Some(&l.key)) else {
+            return;
+        };
+        let size = state.size.get();
+        let (fit_pending, pending) = (state.fit_pending.get(), state.pending.get());
+        if size[0] <= 0. || size[1] <= 0. {
+            return;
+        }
+        let overview = state.overview.get_untracked();
+        let overview = overview
+            .visible
+            .then(|| overview_position(overview.position, size));
+        let cursor = cursor.get_untracked();
+        let graph = &laid.graph;
+        let mut camera = state.camera.get_untracked();
+        let center = |camera: &mut Camera| {
+            if let Some(node) = graph.node_at(cursor) {
+                camera.center = node.center();
+            }
+        };
+        let fitted =
+            |camera: &mut Camera| (camera.center, camera.scale) = fit(graph, size, overview);
+        if fit_pending {
+            state.fit_pending.set(false);
+            fitted(&mut camera);
+        } else if let Some(action) = pending {
+            state.pending.set(None);
+            match action {
+                CameraAction::Center => center(&mut camera),
+                CameraAction::Reveal => {
+                    camera.center = graph.reveal_instruction(
+                        &laid.program,
+                        cursor,
+                        camera.center,
+                        camera.zoom(),
+                        size,
+                    );
+                }
+                CameraAction::Present if camera.function != Some(laid.key.start) => {
+                    fitted(&mut camera)
+                }
+                CameraAction::Present => {
+                    let scale = camera.zoom();
+                    let shown = graph.node_at(cursor).is_none_or(|node| {
+                        let c = node.center();
+                        (c[0] - camera.center[0]).abs() * scale < size[0] / 2.
+                            && (c[1] - camera.center[1]).abs() * scale < size[1] / 2.
+                    });
+                    if !shown {
+                        center(&mut camera);
+                    }
+                }
+            }
+        }
+        if camera.center == [0., 0.] {
+            center(&mut camera);
+        }
+        camera.function = Some(laid.key.start);
+        if camera != state.camera.get_untracked() {
+            state.camera.set(camera);
+        }
+    });
+    let saved = on_camera_changed.map(|changed| {
+        RenderEffect::new(move |seen: Option<()>| {
+            let camera = state.camera.get();
+            if seen.is_some() {
+                changed(camera);
+            }
+        })
+    });
+
+    let scale = Memo::new(move |_| state.camera.with(Camera::zoom));
+    let corner = Memo::new(move |_| {
+        state
+            .camera
+            .with(|c| c.corner(state.size.get(), device.get()))
+    });
+    let visible = move || {
+        let (c, s) = (corner.get(), state.size.get());
+        [c[0], c[1], c[0] + s[0], c[1] + s[1]]
+    };
+    let detailed = Memo::new(move |_| scale.get() >= DETAIL_SCALE);
+    // Painted marks cover a screen around the view; elements half a screen.
+    let painted = Memo::new(move |previous: Option<&(f32, Area)>| {
+        let scale = scale.get();
+        let previous = previous.filter(|p| p.0 == scale).map(|p| p.1);
+        (scale, held(previous, visible(), 1., 0.25, device.get()))
+    });
+    let mounted = Memo::new(move |previous: Option<&(f32, Area)>| {
+        let scale = scale.get();
+        let previous = previous.filter(|p| p.0 == scale).map(|p| p.1);
+        (scale, held(previous, visible(), 0.5, 0.1, device.get()))
+    });
+
+    let (layers, layer_views) = Layers::new();
+    let paint = RenderEffect::new(move |_| {
+        let Some(laid) = current.get() else {
+            layers.show(Scene::default());
+            return;
+        };
+        let area = painted.get().1;
+        let scene = selection.with(|selection| {
+            scene::build(&Input {
+                graph: &laid.graph,
+                program: &laid.program,
+                selection,
+                cursor: cursor.get(),
+                scale: scale.get(),
+                device: device.get(),
+                area,
+                detailed: detailed.get(),
+            })
+        });
+        layers.show(scene);
+    });
+    on_cleanup_local(move || {
+        drop((layout, measure, aim, saved, paint));
+    });
+
+    let selected_block = Memo::new(move |_| {
+        let cursor = cursor.get();
+        current.with(|l| l.as_ref()?.graph.node_at(cursor).map(|n| n.start))
+    });
+    let cx = Ctx {
+        scale,
+        device,
+        area: mounted,
+        selection,
+        cursor,
+        selected_block,
+        text: state.text,
+    };
+    let blocks = Memo::new(move |_| {
+        if !detailed.get() {
+            return Vec::new();
+        }
+        let Some(laid) = current.get() else {
+            return Vec::new();
+        };
+        let (scale, area) = mounted.get();
+        let indices = laid.graph.visible_nodes(
+            [area[0] / scale, area[1] / scale],
+            [area[2] / scale, area[3] / scale],
+        );
+        indices
+            .into_iter()
+            .map(|i| (laid.clone(), i))
+            .collect::<Vec<_>>()
+    });
+    let labels = Memo::new(move |_| {
+        if scale.get() < LABEL_SCALE {
+            return Vec::new();
+        }
+        let Some(laid) = current.get() else {
+            return Vec::new();
+        };
+        let (scale, area) = mounted.get();
+        let indices = laid.graph.visible_edges(
+            [area[0] / scale, area[1] / scale],
+            [area[2] / scale, area[3] / scale],
+        );
+        indices
+            .into_iter()
+            .filter(|&i| {
+                let [x, y] = laid.graph.edges[i].points[0].map(|v| v * scale);
+                area[0] <= x && x <= area[2] && area[1] <= y && y <= area[3]
+            })
+            .map(|i| (laid.clone(), i))
+            .collect::<Vec<_>>()
+    });
+    let painted_area = move |index: usize| {
+        let area = painted.get().1;
+        px([area[0], area[1], area[2] - area[0], area[3] - area[1]][index])
+    };
+
+    // Pointer handling on the surface, hit-testing the layout rather than listening on rows.
+    // Events carry no geometry: the surface's box comes from the last frame.
+    let local = move |position: zgui::geom::Point<CssPx, zgui::geom::Css>| {
+        let device = surface.scale().max(0.1);
+        let origin = surface
+            .window_bounds()
+            .map_or([0., 0.], |b| [b.origin.x.0 / device, b.origin.y.0 / device]);
+        [position.x.0 - origin[0], position.y.0 - origin[1]]
+    };
+    let hit = move |at: [f32; 2]| -> Option<(Laid, usize, Hit)> {
+        let laid = current.get_untracked()?;
+        let size = state.size.get_untracked();
+        let overview = state.overview.get_untracked();
+        if overview.visible {
+            let [x, y] = overview_position(overview.position, size);
+            if (x..x + OVERVIEW_SIZE[0]).contains(&at[0])
+                && (y..y + OVERVIEW_SIZE[1]).contains(&at[1])
+            {
+                return None;
+            }
+        }
+        let point = state.camera.get_untracked().unproject(at, size);
+        let (node, hit) = laid.graph.hit(point)?;
+        Some((laid, node, hit))
+    };
+    let pan = StoredValue::new_local(None::<[f32; 2]>);
+    let rows = StoredValue::new_local(None::<RowDrag>);
+    let menu = RwSignal::new_local(None::<u64>);
+    let press = {
+        let requests = requests.clone();
+        move |ev: &mut EventCx<'_, events::PointerDown>| {
+            let at = local(ev.position);
+            match ev.button {
+                Some(PointerButton::Primary) => {
+                    requests(Request::Focus);
+                    let Some((laid, node, hit)) = hit(at) else {
+                        return;
+                    };
+                    if hit == Hit::Header {
+                        requests(Request::SelectBlock(laid.graph.nodes[node].start));
+                        return;
+                    }
+                    let Some(address) =
+                        row_address(&laid, node, hit).filter(|_| hit != Hit::Comment)
+                    else {
+                        return;
+                    };
+                    let shift = ev.modifiers.held().shift();
+                    let anchor = if shift {
+                        cursor.get_untracked()
+                    } else {
+                        address
+                    };
+                    rows.set_value(Some(RowDrag {
+                        y: at[1],
+                        anchor,
+                        head: address,
+                    }));
+                    requests(if shift {
+                        Request::Extend(address)
+                    } else {
+                        Request::Select(address)
+                    });
+                }
+                Some(PointerButton::Middle) => {
+                    requests(Request::Focus);
+                    pan.set_value(Some([ev.position.x.0, ev.position.y.0]));
+                    ev.capture_pointer();
+                    ev.prevent_default();
+                }
+                Some(PointerButton::Secondary) => {
+                    // Headings, edges and empty space have no menu.
+                    match hit(at).and_then(|(laid, node, hit)| row_address(&laid, node, hit)) {
+                        Some(address) => menu.set(Some(address)),
+                        None => {
+                            ev.stop_propagation();
+                            ev.prevent_default();
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    };
+    let ask = move |ev: &mut EventCx<'_, events::ContextMenu>| {
+        let at = local(ev.position);
+        match hit(at).and_then(|(laid, node, hit)| row_address(&laid, node, hit)) {
+            Some(address) => menu.set(Some(address)),
+            None => {
+                ev.stop_propagation();
+                ev.prevent_default();
+            }
+        }
+    };
+    let drag = {
+        let requests = requests.clone();
+        move |ev: &mut EventCx<'_, events::PointerMove>| {
+            if let Some(last) = pan.get_value() {
+                let now = [ev.position.x.0, ev.position.y.0];
+                pan.set_value(Some(now));
+                state.settle();
+                state
+                    .camera
+                    .update(|c| *c = c.panned([last[0] - now[0], last[1] - now[1]]));
+                return;
+            }
+            // Dragging over rows selects them, only within the block: an address range reaching
+            // another block would also select every block laid out between them.
+            let Some(mut drag) = rows.get_value() else {
+                return;
+            };
+            let at = local(ev.position);
+            if (at[1] - drag.y).abs() <= 3. {
+                return;
+            }
+            let Some((laid, node, hit @ Hit::Line(_))) = hit(at) else {
+                return;
+            };
+            let Some(address) = row_address(&laid, node, hit) else {
+                return;
+            };
+            let block = &laid.graph.nodes[node];
+            if (block.start..block.end).contains(&drag.anchor) && drag.head != address {
+                drag.head = address;
+                rows.set_value(Some(drag));
+                requests(Request::Extend(address));
+            }
+        }
+    };
+    let release = move |ev: &mut EventCx<'_, events::PointerUp>| {
+        if pan.get_value().is_some() {
+            pan.set_value(None);
+            ev.release_pointer();
+        }
+        rows.set_value(None);
+        state.text.end_drag();
+    };
+    // Moves carry no button state, so a release elsewhere (the toolbar, another panel, outside
+    // the window) must end drags too.
+    let abandon = move || {
+        rows.set_value(None);
+        state.text.end_drag();
+    };
+    let wheel = move |ev: &mut EventCx<'_, events::Wheel>| {
+        let delta = ev.delta.to_pixels(CssPx(24.));
+        let (dx, dy) = (delta.width.0, delta.height.0);
+        // A wheel's steps ease; a touchpad's movement follows the fingers.
+        let stepped = crate::panels::program::graph::motion::stepped(&ev.delta, (**ev).phase);
+        if ev.modifiers.held().primary() {
+            let at = local(ev.position);
+            let factor = crate::widgets::wheel::zoom(&ev.delta);
+            if stepped {
+                state.zoom_smoothly(factor, Some(at));
+            } else {
+                state.settle();
+                let size = state.size.get_untracked();
+                state.camera.update(|c| *c = c.zoomed_at(factor, at, size));
+            }
+        } else if stepped {
+            state.pan_smoothly([dx, dy]);
+        } else {
+            state.settle();
+            state.camera.update(|c| *c = c.panned([dx, dy]));
+        }
+        ev.prevent_default();
+        ev.stop_propagation();
+    };
+    let keys = move |held: Modifiers| state.text.set_command(held.held().primary());
+
+    let toolbar_requests = requests.clone();
+    let block_requests = requests.clone();
+    let label_requests = requests.clone();
+    let overview_shown = Memo::new(move |_| state.overview.with(|o| o.visible));
+    let overview_selected = Signal::derive_local(move || {
+        let cursor = cursor.get();
+        current.with(|laid| {
+            let graph = &laid.as_ref()?.graph;
+            graph
+                .node_at(cursor)
+                .map(|n| Rect::node(n, overview_scale(graph)))
+        })
+    });
+    let overview_visible = Signal::derive_local(move || {
+        let (camera, size) = (state.camera.get(), state.size.get());
+        let scale = camera.zoom();
+        let (width, height) = (size[0] / scale, size[1] / scale);
+        [
+            camera.center[0] - width / 2.,
+            camera.center[1] - height / 2.,
+            width,
+            height,
+        ]
+    });
+    view! {
+        column(
+            class = "kirin-graph",
+            on:key_down = move |ev| keys(ev.modifiers),
+            on:key_up = move |ev| keys(ev.modifiers),
+            on:pointer_up = move |_| abandon()
+        ) {
+            if move || current.with(Option::is_some) {
+                Toolbar(state = state, requests = toolbar_requests.clone())
+            }
+            ContextMenu {
+                ContextMenuTrigger(class = "kirin-graph-trigger") {
+                    box(
+                        class = "kirin-graph-surface",
+                        node_ref = surface,
+                        on:pointer_down = press,
+                        on:pointer_move = drag,
+                        on:pointer_up = release,
+                        on:wheel = wheel,
+                        on:context_menu = ask,
+                        on:pointer_leave = move |_| abandon(),
+                        on:pointer_cancel = move |_| abandon()
+                    ) {
+                        box(
+                            class = "kirin-graph-world",
+                            style:transform = move || {
+                                let c = corner.get();
+                                Some(match state.preview.get() {
+                                    // A zoom on its way: what is laid out, scaled about the anchor.
+                                    Some((ratio, [x, y])) => format!(
+                                        "translate({x}px, {y}px) scale({ratio}) translate({}px, {}px) translate({}px, {}px)",
+                                        -x, -y, -c[0], -c[1]
+                                    ),
+                                    None => format!("translate({}px, {}px)", -c[0], -c[1]),
+                                })
+                            },
+                            style:font-size = move || px(14. * scale.get())
+                        ) {
+                            box(
+                                class = "kirin-graph-layers",
+                                style:left = move || painted_area(0),
+                                style:top = move || painted_area(1),
+                                style:width = move || painted_area(2),
+                                style:height = move || painted_area(3)
+                            ) {
+                                {layer_views}
+                            }
+                            for item in move || blocks.get(), key = |(laid, i): &(Laid, usize)| (Arc::as_ptr(&laid.graph) as usize, *i) {
+                                Block(laid = item.0.clone(), index = item.1, cx = cx, requests = block_requests.clone())
+                            }
+                            for item in move || labels.get(), key = |(laid, i): &(Laid, usize)| (Arc::as_ptr(&laid.graph) as usize, *i) {
+                                EdgeLabel(edge = item.0.graph.edges[item.1].clone(), cx = cx, requests = label_requests.clone())
+                            }
+                        }
+                        {move || {
+                            let laid = current.get()?;
+                            overview_shown.get().then(|| AnyView::new(view! {
+                                Overview(
+                                    state = state,
+                                    graph = laid.graph.clone(),
+                                    selected = overview_selected,
+                                    visible = overview_visible
+                                )
+                            }))
+                        }}
+                        {move || match (key.with(Option::is_some), current.with(Option::is_some)) {
+                            (false, _) => Some(AnyView::new(view! {
+                                box(class = "kirin-graph-message") {
+                                    EmptyState(
+                                        icon = icons::NETWORK,
+                                        title = "No control-flow graph here".to_owned(),
+                                        detail = "Select an address inside a function to see its graph.".to_owned()
+                                    )
+                                }
+                            })),
+                            (true, false) => Some(AnyView::new(view! {
+                                box(class = "kirin-graph-message") {
+                                    Loading(title = "Laying out control flow…".to_owned())
+                                }
+                            })),
+                            (true, true) => None,
+                        }}
+                    }
+                }
+                ContextMenuContent {
+                    {menu_items(menu, row_menu.clone())}
+                }
+            }
+        }
+    }
+}

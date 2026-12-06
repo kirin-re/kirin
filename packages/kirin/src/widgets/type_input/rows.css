@@ -1,0 +1,45 @@
+.kirin-type-rows {
+    min-width: 280px;
+    max-width: 480px;
+    padding: 3px;
+    background: var(--zui-color-popover);
+    color: var(--zui-color-popover-foreground);
+    border: 1px solid var(--zui-color-border);
+    border-radius: var(--zui-radius-md);
+    box-shadow: var(--zui-shadow-md);
+}
+
+.kirin-type-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 6px;
+    border-radius: var(--zui-radius-md);
+    font-size: var(--zui-type-size-sm);
+    cursor: default;
+}
+
+.kirin-type-row.chosen {
+    background: var(--zui-color-accent);
+    color: var(--zui-color-accent-foreground);
+}
+
+.kirin-type-row-kind {
+    width: 56px;
+    flex-shrink: 0;
+    white-space: nowrap;
+    color: var(--zui-color-muted-foreground);
+}
+
+.kirin-type-row-name {
+    flex-shrink: 0;
+    white-space: nowrap;
+    font-family: var(--kirin-font-mono);
+}
+
+.kirin-type-row-detail {
+    flex: 1;
+    min-width: 0;
+    text-align: right;
+    color: var(--zui-color-muted-foreground);
+}

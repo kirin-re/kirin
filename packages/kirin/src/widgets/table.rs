@@ -1,0 +1,367 @@
+//! A sortable table of fixed-height rows, used for references and strings.
+//!
+//! Only the rows in view exist. One row is selected at a time, and each row has a context menu. The
+//! table is one tab stop. Up and Down move the selection, Page Up and Page Down move by a
+//! screenful, and Home and End jump to either end. Enter or a double click activates the selected
+//! row.
+
+use std::rc::Rc;
+
+use crate::widgets::{IconProps, icons};
+use zgui::geom::{Device, DevicePx, Point};
+use zgui::prelude::*;
+use zgui::reactive::UnsyncCallback;
+use zgui_ui::data_table::ColumnResizerProps;
+use zgui_ui::prelude::*;
+use zgui_ui::virtualize::Virtualize;
+
+use crate::widgets::location_menu::LocationMenuItemsProps;
+use crate::widgets::panel_state::EmptyStateProps;
+use kirin_app::context::ProgramContext;
+
+/// Height of every row in CSS pixels. The stylesheet uses the same value.
+pub const ROW: f32 = 24.;
+/// The column headings, which stick to the top.
+const HEAD: f32 = 26.;
+
+/// Which way a column sorts.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Sort {
+    Ascending,
+    Descending,
+}
+
+/// A column: its heading and starting width.
+#[derive(Clone)]
+pub struct Column {
+    pub label: String,
+    pub width: f32,
+}
+
+/// Icon, title and detail that the table shows when it has no rows.
+pub type Empty = Option<(&'static str, String, String)>;
+
+/// Builds one cell: the row's visible position and the column. Return a `kirin-table__td`.
+pub type Cell = Rc<dyn Fn(usize, usize) -> AnyView>;
+/// The program view and address a row's context menu is about.
+pub type Menu = Rc<dyn Fn(usize) -> Option<(ProgramContext, u64)>>;
+
+/// The table's state, owned by whoever fills it.
+#[derive(Copy, Clone)]
+pub struct TableState {
+    /// The sorted column, `None` for the rows' own order.
+    pub sort: RwSignal<Option<(usize, Sort)>, LocalStorage>,
+    /// The selected row's visible position.
+    pub selected: RwSignal<Option<usize>, LocalStorage>,
+    pub widths: RwSignal<Vec<f32>, LocalStorage>,
+    /// The scroll container, which is also what takes focus.
+    pub port: NodeRef,
+    /// The row a context menu was asked for.
+    menu_row: RwSignal<Option<usize>, LocalStorage>,
+    /// Number of rows shown, as the table last reported.
+    rows: StoredValue<usize, LocalStorage>,
+}
+
+impl TableState {
+    pub fn new(columns: &[Column]) -> Self {
+        Self {
+            sort: RwSignal::new_local(None),
+            selected: RwSignal::new_local(None),
+            widths: RwSignal::new_local(columns.iter().map(|c| c.width).collect()),
+            port: NodeRef::new(),
+            menu_row: RwSignal::new_local(None),
+            rows: StoredValue::new_local(0),
+        }
+    }
+
+    /// Scrolls row `position` into view.
+    pub fn reveal(self, position: usize) {
+        let scale = self.port.scale();
+        let scale = if scale > 0. { scale } else { 1. };
+        let scroll = self.port.scroll_position();
+        let top = scroll.offset.y.0 / scale;
+        let port = scroll.scrollport.height.0 / scale;
+        // A list too long for its container maps its scroll range onto the rows.
+        let rows = self.rows.try_get_value().unwrap_or(0).max(position + 1);
+        let row = zgui_ui::virtualize::window(rows, ROW, port, 0., 0).offset_of(position);
+        let wanted = if row < top {
+            Some(row)
+        } else if row + ROW + HEAD > top + port {
+            Some(row + ROW + HEAD - port)
+        } else {
+            None
+        };
+        if let Some(y) = wanted {
+            self.port.scroll_to(
+                ScrollTarget::Offset(Point::<DevicePx, Device>::new(
+                    DevicePx(scroll.offset.x.0),
+                    DevicePx(y.max(0.) * scale),
+                )),
+                ScrollBehavior::Instant,
+            );
+        }
+    }
+
+    /// Scrolls back to the first row.
+    pub fn scroll_to_top(self) {
+        self.port.scroll_to(
+            ScrollTarget::Offset(Point::<DevicePx, Device>::new(DevicePx(0.), DevicePx(0.))),
+            ScrollBehavior::Instant,
+        );
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+#[component]
+pub fn Table(
+    state: TableState,
+    columns: Vec<Column>,
+    /// Number of rows shown.
+    #[prop(into)]
+    count: Signal<usize, LocalStorage>,
+    /// Changes whenever the rows or their order change, so the rows on screen are built again.
+    #[prop(into)]
+    generation: Signal<u64, LocalStorage>,
+    cell: Cell,
+    menu: Menu,
+    #[prop(into)] empty: Signal<Empty, LocalStorage>,
+    /// The user moved the selection to a row.
+    #[prop(optional)]
+    on_select: Option<UnsyncCallback<usize>>,
+    /// Enter or a double click on a row.
+    #[prop(optional)]
+    on_activate: Option<UnsyncCallback<usize>>,
+    #[prop(into)] label: String,
+) -> impl IntoView {
+    install_stylesheet("kirin-table", include_str!("table.css"));
+    let port = state.port;
+    let seen = Virtualize::new(port, count, ROW, 4);
+    let counting = zgui::reactive::RenderEffect::new(move |_| state.rows.set_value(count.get()));
+    on_cleanup_local(move || drop(counting));
+    let window = Signal::derive_local(move || seen.window());
+    let tracks = move || {
+        Some(state.widths.with(|widths| {
+            widths
+                .iter()
+                .enumerate()
+                .map(|(i, width)| {
+                    // The last column takes what is left.
+                    if i + 1 == widths.len() {
+                        format!("minmax({width}px, 1fr)")
+                    } else {
+                        format!("{width}px")
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
+        }))
+    };
+    let min_width = move || {
+        Some(format!(
+            "{}px",
+            state.widths.with(|w| w.iter().sum::<f32>())
+        ))
+    };
+    let select = move |position: usize, user: bool| {
+        state.selected.set(Some(position));
+        state.reveal(position);
+        if user && let Some(on_select) = on_select {
+            on_select.run(position);
+        }
+    };
+    let step = move |delta: isize| {
+        let total = count.get_untracked();
+        if total == 0 {
+            return;
+        }
+        let current = state.selected.get_untracked();
+        let next = match (current, delta) {
+            (None, d) if d < 0 => total - 1,
+            (None, _) => 0,
+            (Some(at), d) => (at as isize).saturating_add(d).clamp(0, total as isize - 1) as usize,
+        };
+        select(next, true);
+    };
+    let page = move || {
+        let scale = port.scale();
+        let height =
+            port.scroll_position().scrollport.height.0 / if scale > 0. { scale } else { 1. };
+        (((height - HEAD) / ROW).floor() as isize).max(1)
+    };
+    let on_key = move |ev: &mut EventCx<'_, events::KeyDown>| {
+        if !ev.modifiers.is_empty() {
+            return;
+        }
+        match &ev.key {
+            Key::Named(NamedKey::ArrowUp) => step(-1),
+            Key::Named(NamedKey::ArrowDown) => step(1),
+            Key::Named(NamedKey::PageUp) => step(-page()),
+            Key::Named(NamedKey::PageDown) => step(page()),
+            Key::Named(NamedKey::Home) => step(isize::MIN / 2),
+            Key::Named(NamedKey::End) => step(isize::MAX / 2),
+            Key::Named(NamedKey::Enter) => match (state.selected.get_untracked(), on_activate) {
+                (Some(row), Some(activate)) => activate.run(row),
+                _ => return,
+            },
+            _ => return,
+        }
+        ev.prevent_default();
+        ev.stop_propagation();
+    };
+    let cell = Rc::new(cell);
+    let headings: Vec<AnyView> = columns
+        .iter()
+        .enumerate()
+        .map(|(index, column)| AnyView::new(heading(state, index, column.label.clone())))
+        .collect();
+    let column_count = columns.len();
+    let menu_items = move || {
+        state
+            .menu_row
+            .get()
+            .and_then(|row| menu(row))
+            .map(|(context, address)| {
+                AnyView::new(view! { LocationMenuItems(context = context, address = address) })
+            })
+    };
+
+    view! {
+        box(class = "kirin-table", var:--kirin-table-cols = tracks) {
+            ContextMenu {
+                ContextMenuTrigger(class = "kirin-table__area") {
+                    scroll(
+                        node_ref = port,
+                        class = "kirin-table__port",
+                        tabindex = Focus::Sequential,
+                        a11y:role = Role::Grid,
+                        a11y:label = label.clone(),
+                        on:key_down = on_key
+                    ) {
+                        row(
+                            class = "kirin-table__head",
+                            style:grid-template-columns = tracks,
+                            style:min-width = min_width,
+                            a11y:role = Role::Row
+                        ) {
+                            {headings}
+                        }
+                        column(
+                            class = "kirin-table__pane",
+                            style:min-width = min_width,
+                            style:padding-top = move || Some(format!("{}px", window.get().lead.max(0.))),
+                            style:padding-bottom = move || Some(format!("{}px", window.get().trail.max(0.))),
+                            style:margin-top = move || Some(format!("{}px", window.get().lead.min(0.))),
+                            style:margin-bottom = move || Some(format!("{}px", window.get().trail.min(0.)))
+                        ) {
+                            for key in move || {
+                                let generation = generation.get();
+                                let shown = window.get();
+                                let end = shown.end().min(count.get());
+                                (shown.first.min(end)..end).map(|i| (generation, i)).collect::<Vec<_>>()
+                            }, key = |key: &(u64, usize)| *key {
+                                TableRow(
+                                    state = state,
+                                    position = key.1,
+                                    columns = column_count,
+                                    cell = Rc::clone(&cell),
+                                    tracks = Signal::derive_local(move || tracks().unwrap_or_default()),
+                                    on_press = UnsyncCallback::new(move |position: usize| select(position, true)),
+                                    on_activate = on_activate
+                                )
+                            }
+                        }
+                    }
+                }
+                ContextMenuContent {
+                    {menu_items.clone()}
+                }
+            }
+            {move || empty.get().map(|(icon, title, detail)| view! {
+                box(class = "kirin-table__empty") {
+                    EmptyState(icon = icon, title = title, detail = Signal::stored_local(detail))
+                }
+            })}
+        }
+    }
+}
+
+/// Shows a column heading whose presses sort ascending, then descending, then not at all.
+fn heading(state: TableState, index: usize, label: String) -> impl IntoView {
+    let cell = NodeRef::new();
+    let sorted = move || {
+        state
+            .sort
+            .get()
+            .filter(|(column, _)| *column == index)
+            .map(|(_, s)| s)
+    };
+    let resize = UnsyncCallback::new(move |width: f32| {
+        state.widths.update(|w| {
+            if let Some(slot) = w.get_mut(index) {
+                *slot = width;
+            }
+        });
+    });
+    let name = label.clone();
+    view! {
+        control(
+            node_ref = cell,
+            class = "kirin-table__th",
+            a11y:role = Role::ColumnHeader,
+            a11y:label = label.clone(),
+            on:click = move |_| state.sort.update(|sort| {
+                *sort = match *sort {
+                    Some((column, Sort::Ascending)) if column == index => Some((index, Sort::Descending)),
+                    Some((column, Sort::Descending)) if column == index => None,
+                    _ => Some((index, Sort::Ascending)),
+                };
+            })
+        ) {
+            text {{label}}
+            {move || sorted().map(|sort| AnyView::new(view! {
+                Icon(icon = if sort == Sort::Ascending { icons::CHEVRON_UP } else { icons::CHEVRON_DOWN })
+            }))}
+            ColumnResizer(header = cell, label = name, on_resize = resize)
+        }
+    }
+}
+
+/// Shows one row, built once for its position in the current generation of rows.
+#[component]
+fn TableRow(
+    state: TableState,
+    position: usize,
+    columns: usize,
+    cell: Rc<Cell>,
+    tracks: Signal<String, LocalStorage>,
+    on_press: UnsyncCallback<usize>,
+    #[prop(optional)] on_activate: Option<UnsyncCallback<usize>>,
+) -> impl IntoView {
+    let selected = move || state.selected.get() == Some(position);
+    let cells: Vec<AnyView> = (0..columns).map(|column| cell(position, column)).collect();
+    view! {
+        row(
+            class = "kirin-list-row kirin-table__row",
+            style:grid-template-columns = move || Some(tracks.get()),
+            a11y:role = Role::Row,
+            a11y:selected = selected,
+            attr:data-selected = move || selected().then(String::new),
+            on:pointer_down = move |ev| match ev.button {
+                Some(PointerButton::Primary) => {
+                    ev.prevent_default();
+                    state.port.focus();
+                    on_press.run(position);
+                }
+                Some(PointerButton::Secondary) => state.menu_row.set(Some(position)),
+                _ => {}
+            },
+            on:double_click = move |_| {
+                if let Some(activate) = on_activate {
+                    activate.run(position);
+                }
+            }
+        ) {
+            {cells}
+        }
+    }
+}

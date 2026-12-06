@@ -1,0 +1,22 @@
+/* A selectable run: one line, never wrapped, its width exactly its characters'. */
+.kirin-selectable {
+    display: inline-block;
+    flex-shrink: 0;
+    white-space: pre;
+}
+.kirin-selectable__selected {
+    background-color: color-mix(in oklab, var(--zui-color-primary) 30%, transparent);
+}
+.kirin-selectable__occurrence {
+    background-color: color-mix(in oklab, var(--zui-color-warning) 22%, transparent);
+    border-radius: var(--zui-radius-sm);
+}
+/* Operands naming an import, coloured as the Inventory's imports. */
+.kirin-selectable .kirin-selectable__import { color: var(--kirin-import); }
+.kirin-selectable .kirin-selectable__link { color: var(--kirin-link); }
+.kirin-selectable__link {
+    color: var(--kirin-link);
+    text-decoration-line: underline;
+    text-decoration-color: var(--kirin-link);
+    cursor: pointer;
+}
