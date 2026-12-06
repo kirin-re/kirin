@@ -842,5 +842,6 @@ impl Render for Workspace {
             )
             .child(self.render_palette(window, cx))
             .child(file_drop::overlay(cx))
+            .children(crate::widgets::form_popover::layer(window, cx))
     }
 }

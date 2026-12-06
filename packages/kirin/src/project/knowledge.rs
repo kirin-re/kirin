@@ -1,6 +1,9 @@
 //! Tracks the open projects and applies UI annotation edits to their knowledge stores.
 
-use crate::panel_hub;
+use crate::{
+    panel_hub,
+    widgets::{alerts, form_popover},
+};
 use gpui_kit::{
     component::{
         Disableable,
@@ -461,6 +464,9 @@ struct EditForm {
     document: Arc<Knowledge>,
     property: Property,
     field: Field,
+
+    /// Explains what an empty field means.
+    hint: &'static str,
     busy: bool,
     error: Option<String>,
 }
@@ -494,99 +500,87 @@ pub fn open_editor(context: ProgramContext, property: Property, window: &mut Win
     }
     let location = context.program.location(context.address());
     let value = document.value(&location, property).unwrap_or("").to_owned();
+    let address = context.address();
     let title = {
-        let address = context.address();
         let item = kirin_app::symbols::name(&context.program, Some(&document), address)
             .map_or_else(|| format!("0x{address:x}"), str::to_owned);
-        format!("Edit {}: {item}", property.label())
+        match property {
+            Property::Name => format!("Rename: {item}"),
+            _ => format!("Edit {}: {item}", property.label()),
+        }
     };
-    let key = format!(
-        "annotation:{}:{:x}:{}",
-        context.program.image,
-        context.address(),
-        property.label()
-    );
-    let height = if property == Property::Name {
-        230.
-    } else {
-        330.
+
+    // An empty name falls back to the name the analysis gives the address.
+    let analysis_name =
+        kirin_app::symbols::name(&context.program, None, address).map(str::to_owned);
+    let hint = match (property, &analysis_name) {
+        (Property::Name, Some(_)) => "Leave empty to use the analysis name.",
+        (Property::Name, None) => "Leave empty to remove the name.",
+        _ => "Shift+Enter starts a new line. Leave empty to remove the comment.",
     };
-    crate::widgets::dialog_window::open(
-        key,
-        title,
-        size(px(500.), px(height)),
-        window,
-        cx,
-        move |window, cx| {
-            let field = if property == Property::Name {
-                Field::Name(cx.new(|cx| InputState::new(window, cx).default_value(value)))
-            } else {
-                Field::Comment(cx.new(|cx| TextareaState::new(window, cx).default_value(value)))
-            };
-            let form = cx.new(|cx| {
-                if let Field::Name(state) = &field {
-                    cx.subscribe_in(
-                        state,
-                        window,
-                        |this: &mut EditForm,
-                         _,
-                         event: &gpui_kit::component::input::InputEvent,
-                         window,
-                         cx| {
-                            if matches!(
-                                event,
-                                gpui_kit::component::input::InputEvent::PressEnter { .. }
-                            ) {
-                                this.save(window, cx);
-                            }
-                        },
-                    )
-                    .detach();
+    form_popover::open(title, px(500.), window, cx, move |window, cx| {
+        let field = if property == Property::Name {
+            Field::Name(cx.new(|cx| {
+                let state = InputState::new(window, cx).default_value(value);
+                match analysis_name {
+                    Some(name) => state.placeholder(name),
+                    None => state,
                 }
-                EditForm {
-                    context,
-                    document,
-                    property,
-                    field,
-                    busy: false,
-                    error: None,
-                }
-            });
-            form.update(cx, |form, cx| form.field.focus(window, cx));
-            let (footer, busy) = (form.clone(), form.clone());
-            crate::widgets::dialog_window::Content::new(form)
-                .busy(move |cx| busy.read(cx).busy)
-                .footer(move |_, cx| {
-                    let busy = footer.read(cx).busy;
-                    let save = footer.clone();
-                    div()
-                        .flex()
-                        .gap_2()
-                        .child(
-                            Button::new("cancel-annotation")
-                                .ghost()
-                                .label("Cancel")
-                                .disabled(busy)
-                                .on_click(|_, window, _| window.remove_window()),
-                        )
-                        .child(
-                            Button::new("save-annotation")
-                                .primary()
-                                .tooltip(if property == Property::Name {
-                                    "Save (Enter)"
-                                } else {
-                                    "Save (Enter). New line (Shift+Enter)"
-                                })
-                                .label(if busy { "Saving…" } else { "Save" })
-                                .disabled(busy)
-                                .on_click(move |_, window, cx| {
-                                    save.update(cx, |form, cx| form.save(window, cx));
-                                }),
-                        )
-                        .into_any_element()
-                })
-        },
-    );
+            }))
+        } else {
+            Field::Comment(cx.new(|cx| TextareaState::new(window, cx).default_value(value)))
+        };
+        let form = cx.new(|cx| {
+            if let Field::Name(state) = &field {
+                cx.subscribe_in(
+                    state,
+                    window,
+                    |this: &mut EditForm,
+                     _,
+                     event: &gpui_kit::component::input::InputEvent,
+                     window,
+                     cx| {
+                        if matches!(
+                            event,
+                            gpui_kit::component::input::InputEvent::PressEnter { .. }
+                        ) {
+                            this.save(window, cx);
+                        }
+                    },
+                )
+                .detach();
+            }
+            EditForm {
+                context,
+                document,
+                property,
+                field,
+                hint,
+                busy: false,
+                error: None,
+            }
+        });
+        form.update(cx, |form, cx| form.field.focus(window, cx));
+        let (footer, busy) = (form.clone(), form.clone());
+        form_popover::Content::new(form)
+            .busy(move |cx| busy.read(cx).busy)
+            .footer(move |_, cx| {
+                let busy = footer.read(cx).busy;
+                let save = footer.clone();
+                form_popover::buttons(
+                    None,
+                    Button::new("save-annotation")
+                        .primary()
+                        .tooltip("Save (Enter)")
+                        .label(if busy { "Saving…" } else { "Save" })
+                        .disabled(busy)
+                        .on_click(move |_, window, cx| {
+                            save.update(cx, |form, cx| form.save(window, cx));
+                        }),
+                    busy,
+                )
+            })
+    });
 }
 impl EditForm {
     fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -632,7 +626,7 @@ impl EditForm {
                     this.error = error;
 
                     if this.error.is_none() {
-                        window.remove_window();
+                        form_popover::close(window, cx);
                     } else {
                         cx.notify();
                     }
@@ -652,24 +646,42 @@ impl Render for EditForm {
                 .disabled(self.busy)
                 .into_any_element(),
         };
-        let mut body=div().flex().flex_col().gap_3().child(format!("{} at 0x{:x}",self.context.program.name,self.context.address()))
-            .child("User annotation only. Engine analysis is unchanged. Clear the field to remove the annotation.")
-            .child(field);
-        if let Some(error) = &self.error {
-            body = body.child(error.clone());
-        }
-        body.capture_action(cx.listener(
-            |this, action: &gpui_kit::component::input::Enter, window, cx| {
-                if let Field::Comment(state) = &this.field
-                    && state.focus_handle(cx).is_focused(window)
-                    && !action.shift
-                {
-                    this.save(window, cx);
-                    cx.stop_propagation();
-                } else {
-                    cx.propagate();
-                }
-            },
-        ))
+        let label = match self.property {
+            Property::Name => "Name",
+            Property::Comment => "Comment",
+            Property::FunctionComment => "Function comment",
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(form_popover::field(
+                label,
+                field,
+                Some(self.hint.into()),
+                cx,
+            ))
+            .children(self.error.clone().map(|error| {
+                alerts::strip(
+                    alerts::Tone::Error,
+                    None,
+                    error,
+                    alerts::Density::Compact,
+                    cx,
+                )
+            }))
+            .capture_action(cx.listener(
+                |this, action: &gpui_kit::component::input::Enter, window, cx| {
+                    if let Field::Comment(state) = &this.field
+                        && state.focus_handle(cx).is_focused(window)
+                        && !action.shift
+                    {
+                        this.save(window, cx);
+                        cx.stop_propagation();
+                    } else {
+                        cx.propagate();
+                    }
+                },
+            ))
     }
 }

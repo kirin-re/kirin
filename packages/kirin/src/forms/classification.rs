@@ -3,8 +3,11 @@
 //! An edit covers the selected ranges, or the item under the cursor when nothing is selected.
 //! Each edit captures the program and project revision it started from, and can be undone.
 
-use crate::{panel_hub, project::knowledge};
-use gpui_kit::prelude::FluentBuilder;
+use crate::{
+    panel_hub,
+    project::knowledge,
+    widgets::{alerts, form_popover},
+};
 use gpui_kit::{
     component::{
         ActiveTheme, Disableable, WindowExt,
@@ -307,58 +310,50 @@ pub fn open_type(
         ),
         None => format!("Change type: 0x{address:x}"),
     };
-    let key = format!("define-data:{}", context.program.image);
-    crate::widgets::dialog_window::open(
-        key,
-        title,
-        size(px(540.), px(460.)),
-        window,
-        cx,
-        move |window, cx| {
-            let data_type = cx.new(|cx| {
-                InputState::new(window, cx)
-                    .default_value(initial)
-                    .placeholder("u32, ptr, string, u8[16], or a type such as Node[4]")
-            });
-            let image = context.program.image.clone();
-            let program = context.program.clone();
-            let list = crate::widgets::type_completion::list(
-                &data_type,
-                Vocabulary::Data,
-                program.layout,
-                std::rc::Rc::new(move |cx| current_types(&image, &program, cx)),
-                window,
-                cx,
-            );
-            let form = cx.new(|_| TypeForm {
-                context,
-                document,
-                data_type: data_type.clone(),
-                types: list,
-                busy: false,
-                error: None,
-            });
-            {
-                let form = form.clone();
-                window
-                    .subscribe(&data_type, cx, move |_, event, window, cx| match event {
-                        InputEvent::PressEnter { .. } => {
-                            form.update(cx, |form, cx| form.submit(window, cx))
-                        }
+    form_popover::open(title, px(540.), window, cx, move |window, cx| {
+        let data_type = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value(initial)
+                .placeholder("u32, ptr, string, u8[16], or a type such as Node[4]")
+        });
+        let image = context.program.image.clone();
+        let program = context.program.clone();
+        let list = crate::widgets::type_completion::list(
+            &data_type,
+            Vocabulary::Data,
+            program.layout,
+            std::rc::Rc::new(move |cx| current_types(&image, &program, cx)),
+            window,
+            cx,
+        );
+        let form = cx.new(|_| TypeForm {
+            context,
+            document,
+            data_type: data_type.clone(),
+            types: list,
+            busy: false,
+            error: None,
+        });
+        {
+            let form = form.clone();
+            window
+                .subscribe(&data_type, cx, move |_, event, window, cx| match event {
+                    InputEvent::PressEnter { .. } => {
+                        form.update(cx, |form, cx| form.submit(window, cx))
+                    }
 
-                        // Rerender so the preview follows the text.
-                        InputEvent::Change => form.update(cx, |_, cx| cx.notify()),
-                        _ => {}
-                    })
-                    .detach();
-            }
-            data_type.update(cx, |field, cx| field.focus(window, cx));
-            let (footer, busy) = (form.clone(), form.clone());
-            crate::widgets::dialog_window::Content::new(form)
-                .busy(move |cx| busy.read(cx).busy)
-                .footer(move |_, cx| footer.read(cx).buttons(&footer))
-        },
-    );
+                    // Rerender so the preview follows the text.
+                    InputEvent::Change => form.update(cx, |_, cx| cx.notify()),
+                    _ => {}
+                })
+                .detach();
+        }
+        data_type.update(cx, |field, cx| field.focus(window, cx));
+        let (footer, busy) = (form.clone(), form.clone());
+        form_popover::Content::new(form)
+            .busy(move |cx| busy.read(cx).busy)
+            .footer(move |_, cx| footer.read(cx).buttons(&footer))
+    });
 }
 
 // Returns the current project types, including types added since the program was composed.
@@ -423,7 +418,7 @@ impl TypeForm {
                 });
 
                 if error.is_none() {
-                    window.remove_window();
+                    form_popover::close(window, cx);
                 }
             });
         })
@@ -501,7 +496,7 @@ impl TypeForm {
                 });
 
                 if error.is_none() {
-                    window.remove_window();
+                    form_popover::close(window, cx);
                     crate::windows::types::open(context, Some(id), cx);
                 }
             },
@@ -567,31 +562,27 @@ impl TypeForm {
 impl TypeForm {
     fn buttons(&self, form: &Entity<Self>) -> AnyElement {
         let (apply, structure) = (form.clone(), form.clone());
-        div()
-            .flex()
-            .gap_2()
-            .when_some(self.structure_length(), |row, length| {
-                row.child(
-                    Button::new("new-structure-here")
-                        .ghost()
-                        .label(format!("New structure of 0x{length:x} bytes"))
-                        .tooltip("Create an empty structure the size of the selection, type the selection with it and edit it")
-                        .disabled(self.busy)
-                        .on_click(move |_, window, cx| {
-                            structure.update(cx, |this, cx| this.new_structure(window, cx))
-                        }),
-                )
-            })
-            .child(
-                Button::new("apply-classification")
-                    .primary()
-                    .label(if self.busy { "Applying…" } else { "Apply" })
+        form_popover::buttons(
+            self.structure_length().map(|length| {
+                Button::new("new-structure-here")
+                    .outline()
+                    .label(format!("New structure of 0x{length:x} bytes"))
+                    .tooltip("Create an empty structure the size of the selection, type the selection with it and edit it")
                     .disabled(self.busy)
                     .on_click(move |_, window, cx| {
-                        apply.update(cx, |this, cx| this.submit(window, cx))
-                    }),
-            )
-            .into_any_element()
+                        structure.update(cx, |this, cx| this.new_structure(window, cx))
+                    })
+            }),
+            Button::new("apply-classification")
+                .primary()
+                .tooltip("Apply (Enter)")
+                .label(if self.busy { "Applying…" } else { "Apply" })
+                .disabled(self.busy)
+                .on_click(move |_, window, cx| {
+                    apply.update(cx, |this, cx| this.submit(window, cx))
+                }),
+            self.busy,
+        )
     }
 }
 
@@ -601,42 +592,34 @@ impl Render for TypeForm {
             .flex()
             .flex_col()
             .gap_3()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(div().text_sm().child("Type"))
-                    .child(
-                        Input::new(&self.data_type)
-                            .font_family(cx.theme().mono_font_family.clone())
-                            .disabled(self.busy)
-                            .list(&self.types),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(self.preview(cx).unwrap_or_else(|| {
-                                if self.context.selection.is_range() {
-                                    "Items of this type fill the selection. A string fills it as one item."
-                                } else {
-                                    "Defines one item. A string extends through its terminator."
-                                }
-                                .into()
-                            })),
-                    ),
-            )
+            .child(form_popover::field(
+                "Type",
+                Input::new(&self.data_type)
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .disabled(self.busy)
+                    .list(&self.types),
+                Some(
+                    self.preview(cx)
+                        .unwrap_or_else(|| {
+                            if self.context.selection.is_range() {
+                                "Items of this type fill the selection. A string fills it as one item."
+                            } else {
+                                "Defines one item. A string extends through its terminator."
+                            }
+                            .into()
+                        })
+                        .into(),
+                ),
+                cx,
+            ))
             .child(
                 div()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
                     .child("Changes can be undone. Source bytes are not modified."),
             )
-            .children(
-                self.error
-                    .clone()
-                    .map(|error| div().text_sm().text_color(cx.theme().danger).child(error)),
-            )
+            .children(self.error.clone().map(|error| {
+                alerts::strip(alerts::Tone::Error, None, error, alerts::Density::Compact, cx)
+            }))
     }
 }

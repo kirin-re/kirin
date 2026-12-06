@@ -63,12 +63,6 @@ impl Content {
         self.footer = Some(Box::new(footer));
         self
     }
-
-    /// Sets why the form is busy, which disables its close controls.
-    pub fn busy(mut self, busy: impl Fn(&App) -> bool + 'static) -> Self {
-        self.busy = Some(Box::new(busy));
-        self
-    }
 }
 
 /// Opens a form window titled `title` with the given `size`, placed over `parent`.

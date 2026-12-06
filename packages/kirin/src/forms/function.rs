@@ -3,10 +3,14 @@
 //! Each edit is a single project assertion that can be undone and that applies over the
 //! analysis results.
 
-use crate::{panel_hub, project::knowledge};
+use crate::{
+    panel_hub,
+    project::knowledge,
+    widgets::{alerts, form_popover},
+};
 use gpui_kit::{
     component::{
-        Disableable,
+        ActiveTheme, Disableable,
         button::{Button, ButtonVariants},
         checkbox::Checkbox,
         input::{Input, InputState},
@@ -210,97 +214,80 @@ pub fn open_edit(
             .unwrap_or(&function.name)
             .to_owned();
     let title = format!("Edit function: {display_name}");
-    let key = format!("function:{}:{:x}", context.program.image, function.start);
-    crate::widgets::dialog_window::open(
-        key,
-        title,
-        size(px(460.), px(330.)),
-        window,
-        cx,
-        move |window, cx| {
-            let name = cx.new(|cx| InputState::new(window, cx).default_value(display_name.clone()));
-            let end = cx.new(|cx| {
-                InputState::new(window, cx)
-                    .default_value(format!("0x{:x}", function.end))
-                    .placeholder("Exclusive end address")
-            });
-            let arm = context
+    form_popover::open(title, px(460.), window, cx, move |window, cx| {
+        let name = cx.new(|cx| InputState::new(window, cx).default_value(display_name.clone()));
+        let end = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value(format!("0x{:x}", function.end))
+                .placeholder("Exclusive end address")
+        });
+        let arm = context
+            .program
+            .raw_image
+            .as_ref()
+            .is_some_and(|raw| raw.isa.is_some());
+        let isa = function.isa.clone().or_else(|| {
+            context
                 .program
                 .raw_image
                 .as_ref()
-                .is_some_and(|raw| raw.isa.is_some());
-            let isa = function.isa.clone().or_else(|| {
-                context
-                    .program
-                    .raw_image
-                    .as_ref()
-                    .and_then(|raw| raw.isa.clone())
-            });
-            let form = cx.new(|cx| {
-                for input in [&name, &end] {
-                    cx.subscribe_in(
-                        input,
-                        window,
-                        |this: &mut EditForm,
-                         _,
-                         event: &gpui_kit::component::input::InputEvent,
-                         window,
-                         cx| {
-                            if matches!(
-                                event,
-                                gpui_kit::component::input::InputEvent::PressEnter { .. }
-                            ) {
-                                this.save(window, cx);
-                            }
-                        },
-                    )
-                    .detach();
-                }
-                EditForm {
-                    context,
-                    source,
-                    start: function.start,
-                    name,
-                    end,
-                    noreturn: function.noreturn,
-                    isa,
-                    arm,
-                    busy: false,
-                    error: None,
-                }
-            });
-            let field = form.read(cx).name.clone();
-            field.update(cx, |name, cx| name.focus(window, cx));
-            let (footer, busy) = (form.clone(), form.clone());
-            crate::widgets::dialog_window::Content::new(form)
-                .busy(move |cx| busy.read(cx).busy)
-                .footer(move |_, cx| {
-                    let busy = footer.read(cx).busy;
-                    let save = footer.clone();
-                    div()
-                        .flex()
-                        .gap_2()
-                        .child(
-                            Button::new("cancel-function")
-                                .ghost()
-                                .label("Cancel")
-                                .disabled(busy)
-                                .on_click(|_, window, _| window.remove_window()),
-                        )
-                        .child(
-                            Button::new("save-function")
-                                .primary()
-                                .tooltip("Save (Enter)")
-                                .label(if busy { "Saving…" } else { "Save" })
-                                .disabled(busy)
-                                .on_click(move |_, window, cx| {
-                                    save.update(cx, |form, cx| form.save(window, cx));
-                                }),
-                        )
-                        .into_any_element()
-                })
-        },
-    );
+                .and_then(|raw| raw.isa.clone())
+        });
+        let form = cx.new(|cx| {
+            for input in [&name, &end] {
+                cx.subscribe_in(
+                    input,
+                    window,
+                    |this: &mut EditForm,
+                     _,
+                     event: &gpui_kit::component::input::InputEvent,
+                     window,
+                     cx| {
+                        if matches!(
+                            event,
+                            gpui_kit::component::input::InputEvent::PressEnter { .. }
+                        ) {
+                            this.save(window, cx);
+                        }
+                    },
+                )
+                .detach();
+            }
+            EditForm {
+                context,
+                source,
+                start: function.start,
+                name,
+                end,
+                noreturn: function.noreturn,
+                isa,
+                arm,
+                busy: false,
+                error: None,
+            }
+        });
+        let field = form.read(cx).name.clone();
+        field.update(cx, |name, cx| name.focus(window, cx));
+        let (footer, busy) = (form.clone(), form.clone());
+        form_popover::Content::new(form)
+            .busy(move |cx| busy.read(cx).busy)
+            .footer(move |_, cx| {
+                let busy = footer.read(cx).busy;
+                let save = footer.clone();
+                form_popover::buttons(
+                    None,
+                    Button::new("save-function")
+                        .primary()
+                        .tooltip("Save (Enter)")
+                        .label(if busy { "Saving…" } else { "Save" })
+                        .disabled(busy)
+                        .on_click(move |_, window, cx| {
+                            save.update(cx, |form, cx| form.save(window, cx));
+                        }),
+                    busy,
+                )
+            })
+    });
 }
 
 fn parse_address(text: &str) -> Option<u64> {
@@ -378,7 +365,7 @@ impl EditForm {
                     this.error = error;
 
                     if this.error.is_none() {
-                        window.remove_window();
+                        form_popover::close(window, cx);
                     } else {
                         cx.notify();
                     }
@@ -428,7 +415,15 @@ impl EditForm {
 
 impl Render for EditForm {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let label = |text: &'static str| div().w(px(90.)).flex_shrink_0().text_sm().child(text);
+        let label = |text: &'static str| {
+            div()
+                .w(px(112.))
+                .flex_shrink_0()
+                .text_sm()
+                .font_weight(FontWeight::MEDIUM)
+                .child(text)
+        };
+        let mono = cx.theme().mono_font_family.clone();
         let row = || div().flex().items_center().gap_2();
         let mut body = div()
             .flex()
@@ -440,17 +435,20 @@ impl Render for EditForm {
                     .child(Input::new(&self.name).disabled(self.busy)),
             )
             .child(
-                row()
-                    .child(label("Start"))
-                    .child(div().text_sm().child(format!("0x{:x}", self.start))),
+                row().child(label("Start")).child(
+                    div()
+                        .text_sm()
+                        .font_family(mono.clone())
+                        .child(format!("0x{:x}", self.start)),
+                ),
             )
             .child(
                 row()
                     .child(label("End"))
-                    .child(Input::new(&self.end).disabled(self.busy))
+                    .child(Input::new(&self.end).font_family(mono).disabled(self.busy))
                     .child(
                         Button::new("fit-function")
-                            .ghost()
+                            .outline()
                             .label("Fit to code")
                             .tooltip("End after the last instruction reachable from the start")
                             .disabled(self.busy)
@@ -485,9 +483,14 @@ impl Render for EditForm {
                 ),
             );
         }
-        if let Some(error) = &self.error {
-            body = body.child(div().text_sm().child(error.clone()));
-        }
-        body
+        body.children(self.error.clone().map(|error| {
+            alerts::strip(
+                alerts::Tone::Error,
+                None,
+                error,
+                alerts::Density::Compact,
+                cx,
+            )
+        }))
     }
 }

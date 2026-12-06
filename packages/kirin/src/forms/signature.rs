@@ -4,7 +4,11 @@
 //! The forms open over the decompiler. Each edit is saved as project knowledge, which the next
 //! decompile applies.
 
-use crate::{panel_hub, project::knowledge};
+use crate::{
+    panel_hub,
+    project::knowledge,
+    widgets::{alerts, form_popover},
+};
 use gpui_kit::{
     component::{
         ActiveTheme, Disableable,
@@ -12,7 +16,6 @@ use gpui_kit::{
         input::{Input, InputEvent, InputState},
         list::ListState,
     },
-    prelude::FluentBuilder,
     *,
 };
 use kirin_app::{context::ProgramContext, knowledge::Knowledge, types::c};
@@ -213,56 +216,48 @@ fn open(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let key = format!("signature:{}:{title}", context.program.image);
-    crate::widgets::dialog_window::open(
-        key,
-        title,
-        size(px(560.), px(460.)),
-        window,
-        cx,
-        move |window, cx| {
-            let input = cx.new(|cx| {
-                InputState::new(window, cx)
-                    .default_value(initial)
-                    .placeholder(placeholder)
-            });
-            let table = document.types(&context.program);
-            let layout = context.program.layout;
-            let types = crate::widgets::type_completion::list(
-                &input,
-                Default::default(),
-                layout,
-                std::rc::Rc::new(move |_| table.clone()),
-                window,
-                cx,
-            );
-            let form = cx.new(|_| Form {
-                context,
-                document,
-                target,
-                input: input.clone(),
-                busy: false,
-                error: None,
-                saved,
-                types,
-            });
-            {
-                let form = form.clone();
-                window
-                    .subscribe(&input, cx, move |_, event, window, cx| {
-                        if matches!(event, InputEvent::PressEnter { .. }) {
-                            form.update(cx, |form, cx| form.submit(false, window, cx));
-                        }
-                    })
-                    .detach();
-            }
-            input.update(cx, |field, cx| field.focus(window, cx));
-            let (footer, busy) = (form.clone(), form.clone());
-            crate::widgets::dialog_window::Content::new(form)
-                .busy(move |cx| busy.read(cx).busy)
-                .footer(move |_, cx| footer.read(cx).buttons(&footer))
-        },
-    );
+    form_popover::open(title, px(560.), window, cx, move |window, cx| {
+        let input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value(initial)
+                .placeholder(placeholder)
+        });
+        let table = document.types(&context.program);
+        let layout = context.program.layout;
+        let types = crate::widgets::type_completion::list(
+            &input,
+            Default::default(),
+            layout,
+            std::rc::Rc::new(move |_| table.clone()),
+            window,
+            cx,
+        );
+        let form = cx.new(|_| Form {
+            context,
+            document,
+            target,
+            input: input.clone(),
+            busy: false,
+            error: None,
+            saved,
+            types,
+        });
+        {
+            let form = form.clone();
+            window
+                .subscribe(&input, cx, move |_, event, window, cx| {
+                    if matches!(event, InputEvent::PressEnter { .. }) {
+                        form.update(cx, |form, cx| form.submit(false, window, cx));
+                    }
+                })
+                .detach();
+        }
+        input.update(cx, |field, cx| field.focus(window, cx));
+        let (footer, busy) = (form.clone(), form.clone());
+        form_popover::Content::new(form)
+            .busy(move |cx| busy.read(cx).busy)
+            .footer(move |_, cx| footer.read(cx).buttons(&footer))
+    });
 }
 
 impl Form {
@@ -372,7 +367,7 @@ impl Form {
                 });
 
                 if error.is_none() {
-                    window.remove_window();
+                    form_popover::close(window, cx);
                 }
             });
         })
@@ -408,34 +403,30 @@ fn parse_signature(
 impl Form {
     fn buttons(&self, form: &Entity<Self>) -> AnyElement {
         let (save, clear) = (form.clone(), form.clone());
-        div()
-            .flex()
-            .gap_2()
-            .when(self.saved, |row| {
-                row.child(
-                    Button::new("signature-clear")
-                        .ghost()
-                        .label(match self.target {
-                            Target::Local { .. } => "Use the decompiler's type",
-                            Target::Signature { .. } => "Use the decompiler's signature",
-                            Target::Call { .. } => "Remove override",
-                        })
-                        .disabled(self.busy)
-                        .on_click(move |_, window, cx| {
-                            clear.update(cx, |form, cx| form.submit(true, window, cx))
-                        }),
-                )
-            })
-            .child(
-                Button::new("signature-save")
-                    .primary()
-                    .label(if self.busy { "Saving…" } else { "Save" })
+        form_popover::buttons(
+            self.saved.then(|| {
+                Button::new("signature-clear")
+                    .outline()
+                    .label(match self.target {
+                        Target::Local { .. } => "Use the decompiler's type",
+                        Target::Signature { .. } => "Use the decompiler's signature",
+                        Target::Call { .. } => "Remove override",
+                    })
                     .disabled(self.busy)
                     .on_click(move |_, window, cx| {
-                        save.update(cx, |form, cx| form.submit(false, window, cx))
-                    }),
-            )
-            .into_any_element()
+                        clear.update(cx, |form, cx| form.submit(true, window, cx))
+                    })
+            }),
+            Button::new("signature-save")
+                .primary()
+                .tooltip("Save (Enter)")
+                .label(if self.busy { "Saving…" } else { "Save" })
+                .disabled(self.busy)
+                .on_click(move |_, window, cx| {
+                    save.update(cx, |form, cx| form.submit(false, window, cx))
+                }),
+            self.busy,
+        )
     }
 }
 
@@ -446,33 +437,24 @@ impl Render for Form {
             .flex()
             .flex_col()
             .gap_3()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(div().text_sm().child(if local { "Type" } else { "Prototype" }))
-                    .child(
-                        Input::new(&self.input)
-                            .font_family(cx.theme().mono_font_family.clone())
-                            .disabled(self.busy)
-                            .list(&self.types),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(match self.target {
-                                Target::Local { .. } => "Built-in names (u32, char *) or your types (struct Node *). The decompiler applies it on its next run.",
-                                Target::Signature { .. } => "Parameter names and types replace the decompiler's. Your types can be used by name.",
-                                Target::Call { .. } => "This call alone is read with these arguments and result, as for a call through a pointer or with variable arguments. The function's name is not used.",
-                            }),
-                    ),
-            )
-            .children(
-                self.error
-                    .clone()
-                    .map(|error| div().text_sm().text_color(cx.theme().danger).child(error)),
-            )
+            .child(form_popover::field(
+                if local { "Type" } else { "Prototype" },
+                Input::new(&self.input)
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .disabled(self.busy)
+                    .list(&self.types),
+                Some(
+                    match self.target {
+                        Target::Local { .. } => "Built-in names (u32, char *) or your types (struct Node *). The decompiler applies it on its next run.",
+                        Target::Signature { .. } => "Parameter names and types replace the decompiler's. Your types can be used by name.",
+                        Target::Call { .. } => "This call alone is read with these arguments and result, as for a call through a pointer or with variable arguments. The function's name is not used.",
+                    }
+                    .into(),
+                ),
+                cx,
+            ))
+            .children(self.error.clone().map(|error| {
+                alerts::strip(alerts::Tone::Error, None, error, alerts::Density::Compact, cx)
+            }))
     }
 }

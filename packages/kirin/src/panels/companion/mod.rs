@@ -1362,6 +1362,7 @@ impl CompanionPanel {
                 .tooltip(tooltip)
                 .disabled(!editable)
                 .on_click(move |_, window, cx| {
+                    crate::widgets::form_popover::anchor_at_mouse(window, cx);
                     crate::project::knowledge::open_editor(context.clone(), property, window, cx)
                 })
         };
