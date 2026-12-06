@@ -243,7 +243,11 @@ pub fn start(targets: Vec<Target>, choice: Choice, cx: &mut App) {
 ///
 /// - New signature files are matched against unnamed functions on a background thread.
 /// - Removed signature files name no further functions, but names they already gave stay.
+/// - The registers of a new SVD file are read, and the mapped ones are typed as data.
 /// - The new baseline is cached and recorded in the project like an analysis.
+///
+/// If the options cannot be applied, the program keeps its options and its analysis notes
+/// say why.
 pub fn apply(targets: Vec<Target>, choice: Choice, cx: &mut App) {
     for target in targets {
         let Some(program) = baseline(&target.image, cx) else {
@@ -291,8 +295,20 @@ pub fn apply(targets: Vec<Target>, choice: Choice, cx: &mut App) {
         });
         let (image, choice) = (target.image.clone(), choice.clone());
         cx.spawn(async move |cx| {
-            let Ok((view, notes)) = work.await else {
-                return;
+            let (view, notes) = match work.await {
+                Ok(applied) => applied,
+                Err(error) => {
+                    // The program keeps its options, and the analysis notes say why. A
+                    // program whose panels closed meanwhile has no notes to show.
+                    entity.update(cx, |hub, cx| {
+                        if let Some((_, notes)) = hub.expanded.get_mut(&image) {
+                            Arc::make_mut(notes)
+                                .push(format!("The analysis options were not applied: {error}"));
+                            cx.notify();
+                        }
+                    });
+                    return;
+                }
             };
             let stale = entity.update(cx, |hub, cx| {
                 // Background decoding published a newer baseline, so apply to that instead.
