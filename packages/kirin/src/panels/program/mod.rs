@@ -1546,6 +1546,22 @@ impl Render for ProgramPanel {
                             .function_at(address)
                             .is_some_and(|f| f.start != address))
                     .then(|| kirin_app::symbols::local_label(address));
+                    let register_accesses: Vec<_> = match &row {
+                        Row::Instruction { .. } => program
+                            .instructions
+                            .binary_search_by_key(&address, |instruction| instruction.address)
+                            .map(|at| {
+                                kirin_app::symbols::register_accesses(
+                                    &program,
+                                    knowledge.as_deref(),
+                                    &program.instructions[at],
+                                )
+                            })
+                            .into_iter()
+                            .flatten()
+                            .collect(),
+                        _ => Vec::new(),
+                    };
                     let syntax = match &row {
                         Row::Instruction {
                             mnemonic,
@@ -2048,6 +2064,29 @@ impl Render for ProgramPanel {
                                         cx,
                                     )
                                 })
+                                // Registers the instruction reaches through a register,
+                                // pointing away from the row, where `◂` names the row.
+                                .children(register_accesses.into_iter().enumerate().map(
+                                    |(at, access)| {
+                                        let view = weak.clone();
+                                        div()
+                                            .id(SharedString::from(format!(
+                                                "listing-register-{index}-{at}"
+                                            )))
+                                            .flex_shrink_0()
+                                            .text_color(cx.theme().muted_foreground.opacity(0.8))
+                                            .child(format!("→ {}", access.label))
+                                            .when_some(access.target, |chip, target| {
+                                                chip.cursor_pointer()
+                                                    .hover(|chip| chip.underline())
+                                                    .on_click(move |_, _, cx| {
+                                                        let _ = view.update(cx, |panel, cx| {
+                                                            panel.navigate(target, cx)
+                                                        });
+                                                    })
+                                            })
+                                    },
+                                ))
                                 .when_some(auto_label, |body, label| {
                                     body.child(
                                         div()

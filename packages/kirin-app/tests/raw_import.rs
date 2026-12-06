@@ -386,7 +386,7 @@ fn mmio_regions_keep_every_register_read() {
 }
 
 /// An SVD file names peripheral registers wherever code reaches them. A register in mapped
-/// memory becomes data, and every access is noted in the listing. The project embeds the
+/// memory becomes data, and the listing names the register of every access. The project embeds the
 /// file, so a reopened project names the registers after the original file is gone.
 #[test]
 #[ignore = "requires the pinned Kuna executable"]
@@ -467,13 +467,16 @@ fn svd_files_name_registers_and_travel_with_the_project() {
         }
         (*program).clone()
     };
-    let listed = |program: &Program, address: u64| {
+    let accessed = |program: &Program, address: u64| {
         let instruction = program
             .instructions
             .iter()
             .find(|instruction| instruction.address == address)
             .unwrap();
-        kirin_app::symbols::operands(program, None, address, &instruction.operands, None)
+        kirin_app::symbols::register_accesses(program, None, instruction)
+            .into_iter()
+            .map(|access| (access.label, access.target))
+            .collect::<Vec<_>>()
     };
 
     let opened = OpenRequest::default()
@@ -483,8 +486,14 @@ fn svd_files_name_registers_and_travel_with_the_project() {
     assert!(code.contains("RCC_CFGR = (short)RCC_CR;"), "{code}");
 
     let program = decoded(opened.program.clone());
-    assert!(listed(&program, 0x800_0008).ends_with("; RCC_CR"));
-    assert!(listed(&program, 0x800_000a).ends_with("; RCC_CFGR"));
+    assert_eq!(
+        accessed(&program, 0x800_0008),
+        [("RCC_CR".to_owned(), None)]
+    );
+    assert_eq!(
+        accessed(&program, 0x800_000a),
+        [("RCC_CFGR".to_owned(), Some(0x4002_1004))]
+    );
     let data: Vec<_> = kirin_app::inventory::rows(&program, "RCC")
         .into_iter()
         .filter(|row| row.category == kirin_app::inventory::Category::Data && row.address.is_some())

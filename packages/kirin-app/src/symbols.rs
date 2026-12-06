@@ -126,10 +126,6 @@ pub fn place(program: &Program, knowledge: Option<&Knowledge>, address: u64) -> 
 /// - A hexadecimal literal that the instruction references is replaced by the name of
 ///   that address, so `push 0x4012` reads `push message`.
 ///
-/// A peripheral register that the instruction reads or writes without naming it in a
-/// literal, as `ldr r0, [r1]` does, is noted after the operands: `[r1]  ; RCC_CR`, or
-/// `; RCC_CR+0x2` for an access inside the register.
-///
 /// All other operands and architecture-specific syntax keep the engine text.
 pub fn operands(
     program: &Program,
@@ -193,39 +189,66 @@ fn named_operands(
     shown.push_str(rest);
     shown.push_str(&original[code..]);
 
-    let accesses: Vec<u64> = references
-        .iter()
-        .filter(|reference| {
-            matches!(reference.kind, ReferenceKind::Read | ReferenceKind::Write)
-                && !named
-                    .iter()
-                    .any(|(_, address)| *address == reference.address)
-        })
-        .map(|reference| reference.address)
-        .collect();
+    (shown, named)
+}
+
+/// Peripheral register that an instruction reads or writes without naming it in an operand.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RegisterAccess {
+    /// Name of the register, with the offset of an access inside it, such as `RCC_CR+0x2`.
+    pub label: String,
+
+    /// Start of the register if it is mapped, so that the listing can go there.
+    pub target: Option<u64>,
+}
+
+/// Returns the peripheral registers that `instruction` reads or writes without naming them.
+///
+/// `ldr r0, [r1]` reaches a register only through `r1`, so the listing shows the register
+/// beside the operands. An operand literal that [`operands`] already replaced with the
+/// register name needs no such note. Forming an address is not an access.
+pub fn register_accesses(
+    program: &Program,
+    knowledge: Option<&Knowledge>,
+    instruction: &kirin_core::program::Instruction,
+) -> Vec<RegisterAccess> {
+    let (_, named) = named_operands(
+        program,
+        knowledge,
+        &instruction.operands,
+        instruction.target,
+        &instruction.memory_references,
+    );
+    let mut accesses: Vec<RegisterAccess> = Vec::new();
     let mut noted = Vec::new();
 
-    for address in accesses {
-        if let Some(register) = program.peripheral_register(address)
-            && !noted.contains(&address)
+    for reference in instruction.memory_references.iter() {
+        let address = reference.address;
+        if !matches!(reference.kind, ReferenceKind::Read | ReferenceKind::Write)
+            || named.iter().any(|(_, named)| *named == address)
+            || noted.contains(&address)
         {
-            noted.push(address);
-            shown.push_str(if noted.len() == 1 { "  ; " } else { ", " });
-            let start = shown.len();
-            let name = name(program, knowledge, register.address).unwrap_or(&register.name);
-            shown.push_str(name);
-
-            // Only a mapped register has a place in the listing to go to.
-            if program.regions.iter().any(|r| r.contains(register.address)) {
-                named.push((start..shown.len(), register.address));
-            }
-            let offset = address - register.address;
-            if offset > 0 {
-                shown.push_str(&format!("+0x{offset:x}"));
-            }
+            continue;
         }
+        let Some(register) = program.peripheral_register(address) else {
+            continue;
+        };
+        noted.push(address);
+        let name = name(program, knowledge, register.address).unwrap_or(&register.name);
+        let offset = address - register.address;
+        accesses.push(RegisterAccess {
+            label: match offset {
+                0 => name.to_owned(),
+                offset => format!("{name}+0x{offset:x}"),
+            },
+            target: program
+                .regions
+                .iter()
+                .any(|region| region.contains(register.address))
+                .then_some(register.address),
+        });
     }
-    (shown, named)
+    accesses
 }
 
 // Returns the range and value of the first whole-word `0x…` literal in `text`.
@@ -360,7 +383,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn register_accesses_without_a_literal_are_noted_after_the_operands() {
+    fn registers_reached_without_a_literal_are_listed_as_accesses() {
         use kirin_core::{data::DataSymbol, program::MemoryReference};
         let mut program = kirin_core::program::sample();
         let register = |address, size, name: &str| DataSymbol {
@@ -368,38 +391,79 @@ mod tests {
             size,
             name: name.into(),
         };
+
+        // RCC_CR is unmapped. The sample maps 0x2000, where `greeting` is.
         program.peripheral_registers = std::sync::Arc::new(vec![
+            register(0x2000, 4, "MAPPED"),
             register(0x4002_1000, 4, "RCC_CR"),
             register(0x4002_1004, 2, "RCC_CFGR"),
         ]);
-        let access = |address, kind| MemoryReference {
-            address,
-            kind,
-            size: 2,
+        let mut instruction = program.instructions[0].clone();
+        let mut accesses = |operands: &str, references: &[(u64, ReferenceKind)]| {
+            instruction.operands = operands.into();
+            instruction.target = None;
+            instruction.memory_references = references
+                .iter()
+                .map(|&(address, kind)| MemoryReference {
+                    address,
+                    kind,
+                    size: 2,
+                })
+                .collect::<Vec<_>>()
+                .into();
+            let shown = operands_of(&program, &instruction);
+            let accesses = register_accesses(&program, None, &instruction)
+                .into_iter()
+                .map(|access| (access.label, access.target))
+                .collect::<Vec<_>>();
+            (shown, accesses)
         };
-        let shown = |operands: &str, references: &[MemoryReference]| {
-            named_operands(&program, None, operands, None, references)
-        };
+        let read = ReferenceKind::Read;
 
-        // Unmapped registers have no place in the listing, so their notes are not links.
-        let (text, ranges) = shown(
-            "r0, [r1, #0x2]",
-            &[access(0x4002_1002, ReferenceKind::Read)],
+        // The operands keep their text, and only a mapped register is a link.
+        assert_eq!(
+            accesses("r0, [r1, #0x2]", &[(0x4002_1002, read)]),
+            (
+                "r0, [r1, #0x2]".to_owned(),
+                vec![("RCC_CR+0x2".to_owned(), None)]
+            )
         );
-        assert_eq!(text, "r0, [r1, #0x2]  ; RCC_CR+0x2");
-        assert!(ranges.is_empty());
-        let both = [
-            access(0x4002_1000, ReferenceKind::Read),
-            access(0x4002_1004, ReferenceKind::Write),
-        ];
-        assert_eq!(shown("r0, [r1]", &both).0, "r0, [r1]  ; RCC_CR, RCC_CFGR");
+        assert_eq!(
+            accesses(
+                "r0, [r1]",
+                &[(0x4002_1000, read), (0x4002_1004, ReferenceKind::Write)]
+            )
+            .1,
+            [("RCC_CR".to_owned(), None), ("RCC_CFGR".to_owned(), None)]
+        );
+        assert_eq!(
+            accesses("r0, [r1]", &[(0x2002, read)]).1,
+            [("greeting+0x2".to_owned(), Some(0x2000))]
+        );
 
         // A literal already names the register, and forming an address is no access.
-        let read = [access(0x4002_1000, ReferenceKind::Read)];
-        assert_eq!(shown("eax, [0x40021000]", &read).0, "eax, [RCC_CR]");
-        let formed = [access(0x4002_1000, ReferenceKind::Address)];
-        assert_eq!(shown("r1, #0x4002", &formed).0, "r1, #0x4002");
+        assert_eq!(
+            accesses("eax, [0x40021000]", &[(0x4002_1000, read)]),
+            ("eax, [RCC_CR]".to_owned(), vec![])
+        );
+        assert!(
+            accesses("r1, #0x4002", &[(0x4002_1000, ReferenceKind::Address)])
+                .1
+                .is_empty()
+        );
     }
+
+    fn operands_of(program: &Program, instruction: &kirin_core::program::Instruction) -> String {
+        named_operands(
+            program,
+            None,
+            &instruction.operands,
+            instruction.target,
+            &instruction.memory_references,
+        )
+        .0
+    }
+
     #[test]
     fn pointer_rows_link_their_value_and_destination_when_mapped() {
         let program = kirin_core::program::sample();
