@@ -47,7 +47,7 @@ Tests that need the engine are marked `#[ignore]` and read `KIRIN_KUNA`. `agents
 There are three ways a request reaches the engine:
 
 - **One-off commands.** A process starts, answers and exits. Function discovery (`functions`), the string inventory (`strings`), reading relocated bytes (`read`) and name demangling (`demangle`) run this way.
-- **The decompile server.** `kuna serve` keeps one program loaded and answers decompile and library-identification requests. Loading is most of the cost of a decompile, so the server pays it once. Each request runs in a forked copy of the loaded program, so a crash or a cancellation ends only that request. Servers are pooled by engine, input file, load flags and type table, so a type edit starts a new server.
+- **The decompile server.** `kuna serve` keeps one program loaded and answers decompile and library-identification requests. Loading is most of the cost of a decompile, so the server pays it once. Each request runs in a forked copy of the loaded program, so a crash or a cancellation ends only that request. Servers are pooled by engine, input file, load flags and type table, so a type edit starts a new server. The SVD file of the analysis options is one of the load flags (`--svd`): the engine declares each peripheral register as a volatile global, and a `data` directive at the same address overrides it.
 - **The decode server.** `kuna serve --decode` runs the decoding commands (`raw-pcode`, `disassemble`) against a program it loaded once. If the server cannot answer, the same command runs as a one-off process. `KIRIN_DECODE_SERVER=0` turns the server off.
 
 ## Limits on engine runs
@@ -85,6 +85,8 @@ The patches add these features, which Kirin depends on:
 - Requests to split a merged variable, force a union field, format a constant and override a call prototype.
 - A demangling command (`kuna demangle`).
 - Memory-map documents as program inputs, for every command Kirin runs.
+- The language a program loaded in, reported by `functions --json`.
+- A command that lists the registers of an SVD file (`kuna svd-registers`).
 
 `kirin/README.md` in the fork is the reference for all of this. It lists every patch, every hook into upstream code and the tests that cover each.
 

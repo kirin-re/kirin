@@ -15,6 +15,7 @@ mod decode;
 mod decompile;
 mod kuna;
 mod load;
+mod peripherals;
 
 pub use analyze::Analysis;
 pub use decode::{DecodeSession, free_seeds, isa};

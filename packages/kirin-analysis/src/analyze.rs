@@ -113,7 +113,7 @@ impl Kuna {
         if let Some(entry) = options.entry {
             analysis.entry = entry;
         }
-        analysis.program.analysis = Some(options.clone());
+        self.set_analysis_options(&mut analysis.program, options, cancel)?;
 
         Ok(analysis)
     }
@@ -321,7 +321,7 @@ impl Kuna {
         if layout.is_none() {
             unwind::join_fragments(&mut program, &unwind::extents(&source.bytes));
         }
-        program.analysis = Some(options.clone());
+        self.set_analysis_options(&mut program, options, cancel)?;
 
         // The first listing follows the flow of the entry function, the same way background
         // decoding handles the other known functions.

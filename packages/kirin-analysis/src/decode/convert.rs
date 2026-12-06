@@ -210,9 +210,11 @@ pub(super) fn convert_instructions(
     Ok(decoded)
 }
 
-/// Adds the mapped addresses that `instruction` formed from propagated values as references.
+/// Adds the addresses that `instruction` formed from propagated values as references.
 ///
-/// The addresses come from `constprop::Formed`.
+/// The addresses come from `constprop::Formed`. A read or write is an access, so it is kept
+/// even outside mapped memory, where the memory-mapped registers of a device usually lie.
+/// An address that is only formed may be any constant, so it is kept only when mapped.
 pub(crate) fn add_formed(
     program: &Program,
     instruction: &mut Instruction,
@@ -226,13 +228,12 @@ pub(crate) fn add_formed(
             Formed::Write(address, size) => (address, ReferenceKind::Write, size),
             Formed::Address(address) => (address, ReferenceKind::Address, 0),
         };
-        let mapped = address >= MIN_CONSTANT_ADDRESS
-            && address
-                .checked_add(size.max(1))
-                .is_some_and(|end| program.contains_range(&(address..end)));
+        let kept = address >= MIN_CONSTANT_ADDRESS
+            && (kind != ReferenceKind::Address
+                || program.contains_range(&(address..address.saturating_add(1))));
         let references = &mut instruction.memory_references;
 
-        if mapped
+        if kept
             && !references
                 .iter()
                 .any(|r| r.address == address && r.kind == kind)

@@ -243,7 +243,11 @@ pub fn start(targets: Vec<Target>, choice: Choice, cx: &mut App) {
 ///
 /// - New signature files are matched against unnamed functions on a background thread.
 /// - Removed signature files name no further functions, but names they already gave stay.
+/// - The registers of a new SVD file are read, and the mapped ones are typed as data.
 /// - The new baseline is cached and recorded in the project like an analysis.
+///
+/// If the options cannot be applied, the program keeps its options and its analysis notes
+/// say why.
 pub fn apply(targets: Vec<Target>, choice: Choice, cx: &mut App) {
     for target in targets {
         let Some(program) = baseline(&target.image, cx) else {
@@ -276,7 +280,7 @@ pub fn apply(targets: Vec<Target>, choice: Choice, cx: &mut App) {
                 // names functions that are still unnamed.
                 program.identified.clear();
             }
-            program.analysis = Some(options);
+            kirin_app::analysis::peripherals::set_options(&mut program, &options)?;
             program.revision += 1;
 
             // Cache the baseline under the new options, which a reopened project looks up.
@@ -291,8 +295,20 @@ pub fn apply(targets: Vec<Target>, choice: Choice, cx: &mut App) {
         });
         let (image, choice) = (target.image.clone(), choice.clone());
         cx.spawn(async move |cx| {
-            let Ok((view, notes)) = work.await else {
-                return;
+            let (view, notes) = match work.await {
+                Ok(applied) => applied,
+                Err(error) => {
+                    // The program keeps its options, and the analysis notes say why. A
+                    // program whose panels closed meanwhile has no notes to show.
+                    entity.update(cx, |hub, cx| {
+                        if let Some((_, notes)) = hub.expanded.get_mut(&image) {
+                            Arc::make_mut(notes)
+                                .push(format!("The analysis options were not applied: {error}"));
+                            cx.notify();
+                        }
+                    });
+                    return;
+                }
             };
             let stale = entity.update(cx, |hub, cx| {
                 // Background decoding published a newer baseline, so apply to that instead.
@@ -864,15 +880,89 @@ impl Form {
         };
 
         // Save the choices as the starting point for the next dialog, without the program's
-        // own signature files or entry point.
+        // own signature files, entry point or SVD file.
         let defaults = AnalysisOptions {
             signatures: Vec::new(),
             entry: None,
+            svd: None,
             ..choice.options.clone()
         };
         preferences::edit(cx, move |preferences| preferences.analysis = defaults);
         start(self.targets.clone(), choice, cx);
         true
+    }
+
+    // Asks for the SVD file of the device. The project embeds it when the options are applied
+    // or analyzed with.
+    fn choose_svd(&mut self, cx: &mut Context<Self>) {
+        let selection = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Choose SVD file".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = selection.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let file = kirin_app::project::identify(&path)?;
+                    kirin_app::analysis::peripherals::check(&file.id)?;
+                    Ok::<_, String>(file)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                match result {
+                    Ok(file) => {
+                        this.options.svd = Some(file.id);
+                        this.error = None;
+                    }
+                    Err(error) => this.error = Some(error),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    // Returns the row that names the SVD file, with buttons to choose and remove it.
+    fn svd_row(&self, cx: &mut Context<Self>) -> Div {
+        let chosen = self.options.svd.as_deref();
+        let description = match chosen.map(kirin_app::project::registered_name) {
+            None => "Name and type memory-mapped peripheral registers from the CMSIS-SVD file of the device.".to_owned(),
+            Some(Some(name)) => format!("Peripheral registers are named and typed from {name}."),
+            Some(None) => "The SVD file is unavailable. Choose it again.".to_owned(),
+        };
+        let controls = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .when(chosen.is_some(), |controls| {
+                controls.child(
+                    Button::new("analysis-svd-remove")
+                        .icon(IconName::Close)
+                        .small()
+                        .ghost()
+                        .tooltip("Remove the SVD file")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.options.svd = None;
+                            cx.notify();
+                        })),
+                )
+            })
+            .child(
+                Button::new("analysis-svd-choose")
+                    .label("Choose…")
+                    .small()
+                    .outline()
+                    .on_click(cx.listener(|this, _, _, cx| this.choose_svd(cx))),
+            );
+        row("SVD file", description, controls, cx)
     }
 
     fn add_files(&mut self, cx: &mut Context<Self>) {
@@ -1067,8 +1157,9 @@ impl Form {
 
 impl Render for Form {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Build the debug rows first, because their listeners need the context that the rows
-        // below borrow.
+        // Build the debug and SVD rows first, because their listeners need the context that
+        // the rows below borrow.
+        let svd_row = self.svd_row(cx);
         let debug_rows: Vec<Div> = match self.debug.clone() {
             Some(found) => [
                 (found.dwarf || found.dwarf_file.is_some())
@@ -1199,6 +1290,7 @@ impl Render for Form {
                         |group| group.footer("Debug information changes apply by reanalyzing."),
                     ),
             )
+            .child(group("Peripherals").child(svd_row))
             .child(
                 group("Library signatures")
                     .child(row(

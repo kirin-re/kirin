@@ -41,11 +41,12 @@ const MAX_SCANNED_WORDS: u64 = 1 << 20;
 /// Replaces `program.data` with data items inferred from loader evidence and accesses.
 ///
 /// Each pass types only bytes that earlier passes left free. The passes run in this order:
-/// symbols, import slots, relocated pointers, string evidence, referenced strings, access
-/// widths, and scanned pointers in raw images.
+/// symbols, peripheral registers, import slots, relocated pointers, string evidence,
+/// referenced strings, access widths, and scanned pointers in raw images.
 pub fn infer(program: &mut Program) {
     let mut inference = Inference::new(program);
     inference.symbols();
+    inference.registers();
     inference.import_slots();
     inference.pointers();
     inference.strings();
@@ -79,7 +80,7 @@ struct Inference<'a> {
     /// Addresses whose contents code reads or whose address code forms.
     string_candidates: BTreeSet<u64>,
 
-    /// Labels for placed items, from symbols and import slots.
+    /// Labels for placed items, from symbols, peripheral registers and import slots.
     names: BTreeMap<u64, std::borrow::Cow<'a, str>>,
 
     /// Ranges already taken by placed items, mapping start to end.
@@ -140,6 +141,18 @@ impl<'a> Inference<'a> {
                 boundaries.insert(end);
             }
             names.insert(symbol.address, symbol.name.as_str().into());
+        }
+
+        // A peripheral register is a data symbol of the device. A loader symbol at the same
+        // address keeps its name.
+        for register in program.peripheral_registers.iter() {
+            boundaries.insert(register.address);
+            if let Some(end) = register.address.checked_add(register.size) {
+                boundaries.insert(end);
+            }
+            names
+                .entry(register.address)
+                .or_insert_with(|| register.name.as_str().into());
         }
 
         // Each import slot is a separate pointer. Unless a symbol already names it, it is
@@ -358,6 +371,21 @@ impl<'a> Inference<'a> {
     ///
     /// The symbol gives the name and extent of the object. Evidence inside the extent,
     /// such as relocations, strings, and access widths, gives its type.
+    // Types each mapped peripheral register as an unsigned value of its width. A register
+    // outside mapped memory has no bytes, so it gets no data item.
+    fn registers(&mut self) {
+        for register in self.program.peripheral_registers.iter() {
+            if let Ok(width @ (1 | 2 | 4 | 8)) = u8::try_from(register.size)
+                && let Some(end) = register.address.checked_add(register.size)
+            {
+                self.place(
+                    register.address..end,
+                    DataType::Scalar(Scalar::Unsigned(width)),
+                );
+            }
+        }
+    }
+
     fn symbols(&mut self) {
         for symbol in &self.program.evidence.symbols {
             let Some(end) = symbol.address.checked_add(symbol.size) else {
@@ -1041,6 +1069,30 @@ mod tests {
             .iter()
             .map(|d| (d.address, d.label.clone(), d.kind.to_string()))
             .collect()
+    }
+
+    #[test]
+    fn mapped_peripheral_registers_become_data_named_after_them() {
+        let mut program = fixture();
+        let register = |address, size, name: &str| DataSymbol {
+            address,
+            size,
+            name: name.into(),
+        };
+        program.peripheral_registers = std::sync::Arc::new(vec![
+            register(0x2018, 4, "TIM_CNT"),
+            register(0x2070, 2, "TIM_SR"),
+            register(0x4002_1000, 4, "RCC_CR"),
+        ]);
+        infer(&mut program);
+        let item = |address| program.data.iter().find(|d| d.address == address);
+
+        // A loader symbol keeps its name. An unmapped register has no bytes to type.
+        assert_eq!(item(0x2018).unwrap().label, "counter");
+        let status = item(0x2070).unwrap();
+        assert_eq!(status.label, "TIM_SR");
+        assert_eq!(status.kind, DataType::Scalar(Scalar::Unsigned(2)));
+        assert!(item(0x4002_1000).is_none());
     }
 
     #[test]
