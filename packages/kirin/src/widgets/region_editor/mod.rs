@@ -1062,8 +1062,7 @@ impl RegionEditor {
                             .text_xs()
                             .text_color(cx.theme().muted_foreground)
                             .child(
-                                "Memory-mapped registers. The decompiler keeps every read \
-                                 and write of them.",
+                                "Memory-mapped I/O. This marks the region as volatile, meaning the decompiler keeps every read/write.",
                             ),
                     );
                 }
