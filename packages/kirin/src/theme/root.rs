@@ -1,10 +1,13 @@
 //! Applies the theme and font preferences to a window.
 //!
 //! Every window mounts [`ThemeRoot`] first. A preference change then restyles all windows through
-//! CSS without rebuilding any view.
+//! CSS without rebuilding any view. The root also sets how long tooltips wait before they appear.
+
+use std::time::Duration;
 
 use zgui::prelude::*;
 use zgui::reactive::RenderEffect;
+use zgui_ui::tooltip::TooltipProviderProps;
 use zgui_ui_tokens::prelude::*;
 
 use super::{FOLLOW_SYSTEM, Mode, ThemeSource};
@@ -86,6 +89,12 @@ fn sheet(applied: &Applied) -> String {
     }
 }
 
+/// Time the pointer rests on a control before its tooltip appears.
+///
+/// Without it, moving the pointer across a toolbar raises a tooltip at every button it passes.
+/// Once one tooltip shows, moving to a neighbouring control shows the next one at once.
+const TOOLTIP_DELAY: Duration = Duration::from_millis(500);
+
 /// Wraps a window's content in the chosen theme. Every Kirin window starts with it.
 #[component]
 pub fn ThemeRoot(children: Children) -> impl IntoView {
@@ -115,7 +124,9 @@ pub fn ThemeRoot(children: Children) -> impl IntoView {
     on_cleanup_local(move || drop(effect));
     view! {
         ThemeProvider(light = light, dark = dark, scheme = scheme) {
-            {children.into_view_once()}
+            TooltipProvider(delay = TOOLTIP_DELAY) {
+                {children.into_view_once()}
+            }
         }
     }
 }

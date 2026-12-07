@@ -112,6 +112,7 @@
     align-items: center;
     justify-content: center;
     border-radius: var(--zui-radius-full);
+    transition: background-color var(--zui-motion-duration-fast) var(--zui-motion-ease-out);
 }
 
 .kirin-window-control:hover > .kirin-window-control__disc {
