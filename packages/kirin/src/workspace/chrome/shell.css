@@ -372,7 +372,7 @@
     flex-direction: row;
     flex: 1 1 0;
     min-width: 0;
-    gap: 16px;
+    gap: 12px;
     padding: 16px;
     align-items: flex-start;
     border-radius: var(--zui-radius-lg);
@@ -398,7 +398,7 @@
 }
 
 .kirin-welcome__card-text {
-    gap: 4px;
+    gap: 8px;
     min-width: 0;
 }
 

@@ -9,6 +9,13 @@ const CALM_FRAME: f32 = 1.0 / 30.0;
 
 const RIPPLE_LIFE: f32 = 2.5;
 const RIPPLES: usize = 8;
+
+// Syntax colors the accretion disk is drawn in, from its cool outer edge to its hot inner edge.
+const DISK_COLORS: [&str; 3] = [
+    "kirin-syntax-type",
+    "kirin-syntax-keyword",
+    "kirin-syntax-constant",
+];
 // Sentinel in the 9-bit age field marking a finished ripple.
 const RIPPLE_OVER: u32 = 511;
 
@@ -17,17 +24,14 @@ const RIPPLE_OVER: u32 = 511;
 struct Params {
     ripples_a: [u32; 4],
     ripples_b: [u32; 4],
-
-    /// pointer pos
-    pointer: [f32; 2],
-    /// Pointer influence in `0..=1`.
-    presence: f32,
-    /// Pointer speed factor in `0..=1`.
-    stir: f32,
-
+    /// Disk colors from cool to hot, each packed by [`rgba8`].
+    palette: [u32; 3],
     time: f32,
+    /// Element-local device pixels, packed by [`Pointer::packed_position`].
+    pointer: u32,
+    /// Pointer influence and speed in `0..=1`, packed by [`Pointer::packed_motion`].
+    motion: u32,
     base_color: u32,
-    accent_color: u32,
     content_height: f32,
 }
 
@@ -39,13 +43,23 @@ static SKY: ShaderEffect<Params> = shader! {
         struct Params {
             ripples_a: vec4<u32>,
             ripples_b: vec4<u32>,
-            pointer: vec2<f32>,
-            presence: f32,
-            stir: f32,
+            palette: vec3<u32>,
             time: f32,
+            pointer: u32,
+            motion: u32,
             base_color: u32,
-            accent_color: u32,
             content_height: f32,
+        }
+
+        // Offset that keeps a packed pointer position positive while the spring overshoots.
+        const POINTER_BIAS: f32 = 16384.0;
+
+        // Color at `t` along the disk palette, from cool at 0 to hot at 1.
+        fn disk_color(palette: vec3<u32>, t: f32) -> vec3<f32> {
+            let cool = unpack4x8unorm(palette.x).rgb;
+            let warm = unpack4x8unorm(palette.y).rgb;
+            let hot = unpack4x8unorm(palette.z).rgb;
+            return mix(mix(cool, warm, smoothstep(0.0, 0.5, t)), hot, smoothstep(0.5, 1.0, t));
         }
 
         const RIPPLE_LIFE: f32 = 2.5;
@@ -135,10 +149,17 @@ static SKY: ShaderEffect<Params> = shader! {
             let time = params.time;
 
             // Warp sample coordinates around the pointer and active ripples.
-            let from_pointer = centre - params.pointer;
+            let pointer = vec2<f32>(
+                f32(params.pointer & 0xFFFFu),
+                f32(params.pointer >> 16u),
+            ) - POINTER_BIAS;
+            let motion = unpack2x16unorm(params.motion);
+            let presence = motion.x;
+            let stir = motion.y;
+            let from_pointer = centre - pointer;
             let reach = 42.0 * css;
             let apart = dot(from_pointer, from_pointer);
-            var at = centre - from_pointer * params.presence * reach * reach / (apart + 0.5 * reach * reach);
+            var at = centre - from_pointer * presence * reach * reach / (apart + 0.5 * reach * reach);
             var wave = 0.0;
             var push = vec2<f32>(0.0);
             for (var slot = 0u; slot < 8u; slot++) {
@@ -192,7 +213,8 @@ static SKY: ShaderEffect<Params> = shader! {
             let orbit = max(length(on_disk), 0.001);
             let body = smoothstep(1.5, 2.0, orbit) * exp(-max(orbit - 2.0, 0.0) * 0.55);
             let beaming = 1.0 - 0.45 * on_disk.x / orbit;
-            var disk = body * beaming * (0.22 + gas(atan2(on_disk.y, on_disk.x) / TAU, orbit, time));
+            let streak = gas(atan2(on_disk.y, on_disk.x) / TAU, orbit, time);
+            var disk = body * beaming * (0.22 + streak);
             // Occlude the far half behind the event horizon.
             let outside = smoothstep(0.98, 1.08, r);
             if q.y < 0.0 {
@@ -215,7 +237,7 @@ static SKY: ShaderEffect<Params> = shader! {
             let drift = vec2<f32>(-5.0, -2.0) * css * time;
             let behind = hole + p * (1.0 - 2.2 / max(r * r, 0.2)) * horizon;
             let star_cell = vec2<i32>(floor((behind - drift) / cell));
-            let near = params.presence * exp(-apart / pow((80.0 + 70.0 * params.stir) * css, 2.0));
+            let near = presence * exp(-apart / pow((80.0 + 70.0 * stir) * css, 2.0));
             var star = 0.0;
             if hash(star_cell, 7u) > 0.988 {
                 let size = hash(star_cell, 11u);
@@ -231,10 +253,12 @@ static SKY: ShaderEffect<Params> = shader! {
 
             var glyph = u32(lit * 9.99);
             var alpha = 0.14 + 0.46 * lit;
-            var warmth = heat;
+            let base_color = unpack4x8unorm(params.base_color);
+            // Streaks shift the hue along the palette, so the disk mixes its colors.
+            var color = disk_color(params.palette, saturate(heat + 0.5 * (streak - 0.5)));
             if glyph == 0u {
                 let faint = max(star, dust);
-                warmth = 0.6 * wave;
+                color = mix(base_color.rgb, disk_color(params.palette, 0.5), 0.6 * wave);
                 alpha = 0.62 * saturate(faint);
                 if faint < 0.08 {
                     return vec4<f32>(0.0);
@@ -257,8 +281,6 @@ static SKY: ShaderEffect<Params> = shader! {
             } else {
                 lit_bit = (rows.y >> (bit - 20u)) & 1u;
             }
-            let base_color = unpack4x8unorm(params.base_color);
-            let color = mix(base_color.rgb, unpack4x8unorm(params.accent_color).rgb, warmth);
             return premultiplied(color, alpha * base_color.a * f32(lit_bit));
         }
     "#,
@@ -303,6 +325,19 @@ impl Pointer {
         self.stir += (speed.min(1.0) - self.stir) * ease;
     }
 
+    /// Packs `at`, in element-local device pixels, as two 16-bit values offset by
+    /// `POINTER_BIAS` in the shader.
+    fn packed_position(at: [f32; 2]) -> u32 {
+        let biased = |value: f32| (value + 16384.0).round().clamp(0.0, 65535.0) as u32;
+        biased(at[0]) | biased(at[1]) << 16
+    }
+
+    /// Packs presence and stir for the shader's `unpack2x16unorm`.
+    fn packed_motion(&self) -> u32 {
+        let unorm = |value: f32| (value.clamp(0.0, 1.0) * 65535.0).round() as u32;
+        unorm(self.presence) | unorm(self.stir) << 16
+    }
+
     fn moving(&self) -> bool {
         let fading = match self.target {
             Some(_) => self.presence < 0.99,
@@ -343,7 +378,8 @@ fn rgba8(color: Color) -> u32 {
 
 struct Sky {
     effect: ShaderHandle<Params>,
-    accent_color: Option<Color>,
+    /// Disk palette from the theme, cool to hot. `None` for a theme without syntax colors.
+    palette: Option<[Color; 3]>,
     pointer: Pointer,
     ripples: [Ripple; RIPPLES],
     content_height: f32,
@@ -373,7 +409,12 @@ impl Sky {
 
 impl CustomElement for Sky {
     fn layout(&mut self, cx: &mut CustomLayoutCx<'_>) -> CustomMeasured {
-        self.accent_color = zgui_css::values::custom::color(cx.style, "zui-color-primary");
+        let syntax = |name| zgui_css::values::custom::color(cx.style, name);
+        self.palette = DISK_COLORS
+            .iter()
+            .map(|name| syntax(name))
+            .collect::<Option<Vec<_>>>()
+            .map(|colors| colors.try_into().expect("one color per name"));
         // Size is driven by the stylesheet.
         CustomMeasured {
             width: cx.known_width.unwrap_or(0.0),
@@ -394,13 +435,12 @@ impl CustomElement for Sky {
         self.effect.set_params(Params {
             ripples_a: ripples_a.try_into().expect("half the ripples"),
             ripples_b: ripples_b.try_into().expect("half the ripples"),
-            pointer: local(self.pointer.at),
-            presence: self.pointer.presence,
-            stir: self.pointer.stir,
+            pointer: Pointer::packed_position(local(self.pointer.at)),
+            motion: self.pointer.packed_motion(),
             time: self.clock as f32,
             base_color: rgba8(base_color),
-            // Fall back to base_color when no primary theme color is set.
-            accent_color: rgba8(self.accent_color.unwrap_or(base_color)),
+            // A user theme without syntax colors draws the disk in the text color.
+            palette: self.palette.unwrap_or([base_color; 3]).map(rgba8),
             content_height: self.content_height,
         });
         let whole = Rect::new(Point::new(DevicePx(0.0), DevicePx(0.0)), painter.size());
@@ -408,7 +448,7 @@ impl CustomElement for Sky {
     }
 
     fn custom_properties_read(&self) -> Option<&'static [&'static str]> {
-        Some(&["zui-color-primary"])
+        Some(&["kirin-syntax-*"])
     }
 }
 
@@ -449,7 +489,7 @@ impl SkyHandle {
 pub fn sky() -> (AnyView, SkyHandle) {
     let (element, handle) = zgui::custom::custom(Sky {
         effect: SKY.register(),
-        accent_color: None,
+        palette: None,
         pointer: Pointer {
             target: None,
             at: [0.0; 2],
