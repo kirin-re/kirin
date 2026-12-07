@@ -128,7 +128,7 @@ pub fn GraphView(
         let program = program.get_untracked().0.clone();
         let knowledge = knowledge.get_untracked().map(|k| k.0.clone());
         state.busy.set(true);
-        spawn_local(async move {
+        zgui::reactive::spawn_detached(async move {
             let source = program.clone();
             let start = wanted.start;
             let graph = blocking(move || {
@@ -151,7 +151,11 @@ pub fn GraphView(
                 graph,
                 program,
             };
-            if let Some(Some(old)) = state.laid.try_update(|l| l.replace(laid)) {
+            // `None` when the panel closed while the graph was laid out.
+            let Some(old) = state.laid.try_update(|l| l.replace(laid)) else {
+                return;
+            };
+            if let Some(old) = old {
                 retire(old.graph);
             }
             // Runs are ordered by the old snapshot's instruction indices.
