@@ -5,6 +5,7 @@
 //! every window.
 
 use std::collections::HashMap;
+use std::future::Future;
 use std::rc::Rc;
 
 use crate::state::hub::WindowKey;
@@ -113,6 +114,18 @@ impl Workspaces {
             o.insert(key, mounted);
         });
         value
+    }
+
+    /// Runs `future` on the UI thread until it finishes or window `key` is disposed.
+    ///
+    /// Work that a button or dialog starts for a window keeps running after that control
+    /// unmounts. Nothing runs if the window is already disposed.
+    pub fn spawn(self, key: WindowKey, future: impl Future<Output = ()> + 'static) {
+        self.owners.with_value(|o| {
+            if let Some(mounted) = o.get(&key) {
+                mounted.with(|| spawn_local(future));
+            }
+        });
     }
 
     /// Closes `handle` and disposes of everything window `key` owned once the window is gone.

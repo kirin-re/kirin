@@ -42,7 +42,7 @@ pub fn drafts_block(frame: Frame) -> bool {
 /// A project that is open already is shown where it is. Otherwise it opens in `workspace`, or in a
 /// new window when `workspace` is occupied.
 pub fn open_project(workspace: Workspace, file: PathBuf) {
-    spawn_local(async move {
+    Workspaces::get().spawn(workspace.key, async move {
         let already = core_project::already_open(file.clone()).await;
         let _zone = zgui::reactive::enter_non_reactive_zone();
         match already {
@@ -60,13 +60,17 @@ pub fn open_project(workspace: Workspace, file: PathBuf) {
 /// Recovers a working copy that a stopped Kirin left.
 ///
 /// It opens in `workspace` unless that window holds a project, and otherwise in a new window.
-pub fn recover_project(workspace: Workspace, orphan: Orphan) {
-    if workspace.occupied() {
-        crate::workspace::startup::open_window_then(move |workspace| {
-            load(workspace, Load::Recovered(orphan))
+/// `then` learns whether it opened.
+pub fn recover_project(workspace: Workspace, orphan: Orphan, then: impl FnOnce(bool) + 'static) {
+    let recover = move |workspace: Workspace| {
+        Workspaces::get().spawn(workspace.key, async move {
+            then(open_in(workspace, Load::Recovered(orphan)).await);
         });
+    };
+    if workspace.occupied() {
+        crate::workspace::startup::open_window_then(recover);
     } else {
-        load(workspace, Load::Recovered(orphan));
+        recover(workspace);
     }
 }
 
@@ -105,44 +109,57 @@ fn reveal_project(image: &str) {
 }
 
 fn load(workspace: Workspace, load: Load) {
+    Workspaces::get().spawn(workspace.key, async move {
+        open_in(workspace, load).await;
+    });
+}
+
+/// Opens `load` in `workspace` and returns true if its project is shown.
+///
+/// Returns false if the project could not be opened, which a banner says, or a later open in the
+/// same window superseded this one.
+async fn open_in(workspace: Workspace, load: Load) -> bool {
     let label = load.label();
     workspace.dismiss_banner("open");
     let (request, generation) = workspace.opening.begin(label.clone());
-    spawn_local(async move {
-        let result = core_project::open(load.clone(), request).await;
-        let _zone = zgui::reactive::enter_non_reactive_zone();
-        if !workspace.opening.finish(generation) {
-            if let Ok(Opening::Opened(opened)) = result {
-                opened.discard();
-            }
-            return;
+    let result = core_project::open(load.clone(), request).await;
+    let _zone = zgui::reactive::enter_non_reactive_zone();
+    if !workspace.opening.finish(generation) {
+        if let Ok(Opening::Opened(opened)) = result {
+            opened.discard();
         }
-        match result {
-            Ok(Opening::Opened(opened)) => {
-                let file = load.file();
-                for program in core_project::adopt(&load, *opened, workspace.key) {
-                    // Analysis the cache no longer holds runs again in the background, as the
-                    // project chose it.
-                    let target = Target::imported(&program.prepared);
-                    crate::workspace::views::open(workspace, program.prepared, file.clone());
-                    if let Some(options) = program.pending {
-                        crate::workspace::import::analyze_again(target, options);
-                    }
+        return false;
+    }
+    match result {
+        Ok(Opening::Opened(opened)) => {
+            let file = load.file();
+            for program in core_project::adopt(&load, *opened, workspace.key) {
+                // Analysis the cache no longer holds runs again in the background, as the
+                // project chose it.
+                let target = Target::imported(&program.prepared);
+                crate::workspace::views::open(workspace, program.prepared, file.clone());
+                if let Some(options) = program.pending {
+                    crate::workspace::import::analyze_again(target, options);
                 }
-                log::info!(target: "kirin::ui", "Opened project {label}");
             }
-            Ok(Opening::AlreadyOpen(image)) => {
-                show_open_project(workspace, &image, "That project is open already.")
-            }
-            Err(error) => workspace.show_banner(Banner {
+            log::info!(target: "kirin::ui", "Opened project {label}");
+            true
+        }
+        Ok(Opening::AlreadyOpen(image)) => {
+            show_open_project(workspace, &image, "That project is open already.");
+            true
+        }
+        Err(error) => {
+            workspace.show_banner(Banner {
                 key: "open",
                 tone: Tone::Error,
                 title: Some(format!("Could not open {label}")),
                 message: error,
                 retry: None,
-            }),
+            });
+            false
         }
-    });
+    }
 }
 
 /// Returns a path to save to without the file picker, for headless checks of debug builds.
@@ -178,7 +195,7 @@ pub fn save_project(
         choose = false;
     }
     let here = workspace.frame.window_id();
-    spawn_local(async move {
+    Workspaces::get().spawn(workspace.key, async move {
         let saved = core_project::save(image, choose, here).await;
         let _zone = zgui::reactive::enter_non_reactive_zone();
         match saved {

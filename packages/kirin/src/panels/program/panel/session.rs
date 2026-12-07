@@ -1,8 +1,9 @@
 //! Saves and restores program views with the session.
 //!
-//! A saved view records `{version, id, image, project, navigation}`. Only views of saved projects
-//! can be reopened. Restoring a view reopens its project, unless another restored view already did,
-//! then restores the cached analysis and the view's position.
+//! A saved view records `{version, id, image, project, navigation}`. Views of untitled projects are
+//! not saved, since only saved projects can be reopened. Restoring a view reopens its project,
+//! unless another restored view already did, then restores the cached analysis and the view's
+//! position.
 
 use std::path::PathBuf;
 
@@ -19,17 +20,26 @@ use zgui::prelude::*;
 
 use super::model;
 
+/// Image of the built-in sample program, which `--sample` restores without a project.
+const SAMPLE: &str = "kirin.sample.v1";
+
 /// Returns the state of program view `id` for the session.
+///
+/// Views of untitled projects are left out, since a later session could not reopen them.
 pub fn save(app: App, id: PanelId) -> Option<Value> {
     let model = model(app, id)?;
     // Tracked so that navigating or zooming saves the session. Scrolling and panning do not: the
     // position is recorded by the next save and by the save on quit.
     model.view.track();
     let image = model.image();
+    // Tracked so that saving an untitled project records its views.
     let project = app
         .hub
         .projects
-        .with_untracked(|p| p.get(&image).and_then(|project| project.file.clone()));
+        .with(|p| p.get(&image).and_then(|project| project.file.clone()));
+    if project.is_none() && image != SAMPLE {
+        return None;
+    }
     Some(json!({
         "version": 2,
         "id": id,
@@ -80,7 +90,7 @@ type Prepared = (
 
 fn prepare(app: App, value: &Value) -> Result<Prepared, String> {
     let (program, notes, source, pending) = match value["image"].as_str() {
-        Some(image) if image != "kirin.sample.v1" => {
+        Some(image) if image != SAMPLE => {
             let file = value["project"]
                 .as_str()
                 .filter(|file| !file.is_empty())
@@ -150,7 +160,7 @@ fn prepare(app: App, value: &Value) -> Result<Prepared, String> {
                 }
             }
         }
-        Some("kirin.sample.v1") if std::env::args().any(|arg| arg == "--sample") => {
+        Some(SAMPLE) if std::env::args().any(|arg| arg == "--sample") => {
             (kirin_core::program::sample(), Vec::new(), None, None)
         }
         _ => return Err("Import a binary to create a program view.".into()),

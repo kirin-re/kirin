@@ -49,8 +49,24 @@ enum State {
     Waiting,
     /// Discard was clicked once, and a second click deletes the working copy.
     Confirming,
+    Recovering,
+    Discarding,
     Recovered,
     Discarded,
+}
+
+impl State {
+    /// Returns true while the row still shows its buttons.
+    fn open(self) -> bool {
+        matches!(
+            self,
+            Self::Waiting | Self::Confirming | Self::Recovering | Self::Discarding
+        )
+    }
+
+    fn busy(self) -> bool {
+        matches!(self, Self::Recovering | Self::Discarding)
+    }
 }
 
 #[derive(Copy, Clone)]
@@ -84,8 +100,9 @@ impl Startup {
             .with(|s| s.get(index).copied().unwrap_or(State::Discarded))
     }
 
+    /// Sets the state of row `index`, or does nothing once the dialog is closed.
     fn set(self, index: usize, state: State) {
-        self.states.update(|s| {
+        self.states.try_update(|s| {
             if let Some(slot) = s.get_mut(index) {
                 *slot = state;
             }
@@ -96,10 +113,18 @@ impl Startup {
         let Some(orphan) = self.orphans.with_value(|o| o.get(index).cloned()) else {
             return;
         };
-        self.set(index, State::Recovered);
-        if let Some(workspace) = crate::workspace::workspaces::Workspaces::get().frontmost() {
-            crate::workspace::projects::recover_project(workspace, orphan);
-        }
+        let Some(workspace) = crate::workspace::workspaces::Workspaces::get().frontmost() else {
+            return;
+        };
+        self.set(index, State::Recovering);
+        crate::workspace::projects::recover_project(workspace, orphan, move |recovered| {
+            let state = if recovered {
+                State::Recovered
+            } else {
+                State::Waiting
+            };
+            self.set(index, state);
+        });
     }
 
     fn discard(self, index: usize) {
@@ -113,11 +138,13 @@ impl Startup {
         let Some(orphan) = self.orphans.with_value(|o| o.get(index).cloned()) else {
             return;
         };
-        self.set(index, State::Discarded);
-        log::info!(target: "kirin::project", "Discarded unsaved changes of {}", orphan.name);
+        self.set(index, State::Discarding);
         let working = orphan.working;
-        spawn_local(async move {
+        // The deletion finishes even if the dialog closes first.
+        crate::state::tasks::run(async move {
             zgui::reactive::blocking(move || project::discard_orphan(&working)).await;
+            log::info!(target: "kirin::project", "Discarded unsaved changes of {}", orphan.name);
+            self.set(index, State::Discarded);
         });
     }
 
@@ -167,7 +194,7 @@ fn StartupDialog(startup: Startup) -> impl IntoView {
                     CrashPart(startup)
                 } else {}
                 if move || has_rows {
-                    SettingsGroup(a11y:label = "Unsaved changes") {
+                    SettingsGroup(a11y:label = "Unsaved changes", class = "ki-dialog-fill") {
                         // The dialog's title says it when nothing crashed.
                         if move || crashed {
                             SettingsGroupLabel {"Unsaved changes"}
@@ -175,7 +202,7 @@ fn StartupDialog(startup: Startup) -> impl IntoView {
                         SettingsGroupDescription {
                             "These projects had changes that were not saved when Kirin stopped. Recover opens a project with them, still unsaved."
                         }
-                        ItemGroup(class = "kirin-item-list") {
+                        ItemGroup(class = "kirin-item-list ki-dialog-fill ki-dialog-scroll") {
                             for index in move || (0..startup.orphans.with_value(Vec::len)).collect::<Vec<_>>(), key = |index: &usize| *index {
                                 OrphanRow(startup, index)
                             }
@@ -247,8 +274,9 @@ fn OrphanRow(startup: Startup, index: usize) -> impl IntoView {
         .map_or_else(|| "Untitled project".to_owned(), tilde);
     let detail = format!("{place} · changed {}", ago(orphan.changed));
     let state = move || startup.state(index);
-    let waiting = move || matches!(state(), State::Waiting | State::Confirming);
-    let confirming = move || state() == State::Confirming;
+    let open = move || state().open();
+    let busy = Signal::derive_local(move || state().busy());
+    let confirming = move || matches!(state(), State::Confirming | State::Discarding);
     view! {
         Item(size = ItemSize::Sm) {
             ItemMedia { Icon(icon = icons::FILE, class = "kirin-muted") }
@@ -256,19 +284,27 @@ fn OrphanRow(startup: Startup, index: usize) -> impl IntoView {
                 ItemTitle {{orphan.name.clone()}}
                 ItemDescription {{detail}}
             }
-            if move || waiting() {
+            if move || open() {
                 ItemActions {
-                    Button(size = ButtonSize::Sm, on:click = move |_| startup.recover(index)) {"Recover"}
+                    Button(size = ButtonSize::Sm, disabled = busy, on:click = move |_| startup.recover(index)) {
+                        if move || state() == State::Recovering { Spinner() } else {}
+                        "Recover"
+                    }
                     if move || confirming() {
                         Button(
                             size = ButtonSize::Sm,
                             variant = ButtonVariant::Destructive,
+                            disabled = busy,
                             on:click = move |_| startup.discard(index)
-                        ) {"Discard project?"}
+                        ) {
+                            if move || state() == State::Discarding { Spinner() } else {}
+                            "Discard project?"
+                        }
                     } else {
                         Button(
                             size = ButtonSize::Sm,
                             variant = ButtonVariant::Ghost,
+                            disabled = busy,
                             on:click = move |_| startup.discard(index)
                         ) {"Discard"}
                     }
