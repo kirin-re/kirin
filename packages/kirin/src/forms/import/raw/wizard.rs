@@ -50,6 +50,8 @@ pub struct Wizard {
     /// They are registered by identity, and embedded in the project the import creates.
     others: RwSignal<Vec<(FileChoice, u64)>, LocalStorage>,
     pub error: RwSignal<Option<String>, LocalStorage>,
+    /// Owner of the wizard, which keeps its tasks alive while the step views come and go.
+    owner: StoredValue<Owner, LocalStorage>,
     modal: Modal,
     import: StoredValue<Import, LocalStorage>,
 }
@@ -98,6 +100,9 @@ impl Wizard {
             guessing: StoredValue::new_local(None),
             others: RwSignal::new_local(Vec::new()),
             error: RwSignal::new_local(None),
+            owner: StoredValue::new_local(
+                Owner::current().expect("the wizard is created in its modal"),
+            ),
             modal,
             import: StoredValue::new_local(Rc::new(import)),
         };
@@ -184,7 +189,9 @@ impl Wizard {
         self.guessing.set_value(Some(target));
         let path = self.path.get_value();
         let id = TARGETS[target].1;
-        spawn_local(async move {
+        // The step change that starts the guess also unmounts the processor step it was started
+        // from, which would cancel a task spawned under that step.
+        self.spawn(async move {
             let found = zgui::reactive::blocking(move || {
                 use std::io::Read;
                 let mut bytes = Vec::new();
@@ -208,6 +215,12 @@ impl Wizard {
                 self.regions.propose_start(found.address, false);
             }
         });
+    }
+
+    /// Runs `future` for as long as the wizard is open.
+    fn spawn(self, future: impl Future<Output = ()> + 'static) {
+        self.owner
+            .with_value(|owner| owner.with(|| spawn_local(future)));
     }
 
     /// Returns the guessed load address for the chosen processor.

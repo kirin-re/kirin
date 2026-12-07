@@ -75,6 +75,13 @@ pub fn guess(bytes: &[u8], target: &str) -> Option<LoadAddressGuess> {
         return Some(found);
     }
 
+    // Processors with 16-bit absolute calls are placed by them, whatever address size
+    // their target declares: CIP-51 and MX51 are 24-bit targets whose code still calls
+    // with a 16-bit `LCALL`.
+    if let Some(calls) = calls(processor) {
+        return by_calls(bytes, &calls);
+    }
+
     // Nearly every ARM instruction word reads 0xe…: its condition is
     // "always". Thousands of them line up with strings by chance, and code
     // is rarely loaded there (peripherals and system registers are).
@@ -82,7 +89,6 @@ pub fn guess(bytes: &[u8], target: &str) -> Option<LoadAddressGuess> {
     let pointer = |value: u64| !(arm && value >> 28 == 0xe);
 
     match size {
-        16 => by_calls(bytes, &calls(processor)?),
         32 => by_strings(bytes, 4, little, pointer),
         64 => by_strings(bytes, 8, little, pointer),
         _ => None,
@@ -513,6 +519,10 @@ mod tests {
         assert_eq!(guess.address, base);
         assert_eq!(guess.evidence, Evidence::Calls);
         assert_eq!(guess.matches, 30);
+
+        for variant in ["8051:BE:24:cip-51:default", "8051:BE:24:mx51:default"] {
+            assert_eq!(super::guess(&image, variant).map(|g| g.address), Some(base));
+        }
     }
 
     // Builds a Cortex-M image at `base`: a vector table whose handlers start with `b .`,
