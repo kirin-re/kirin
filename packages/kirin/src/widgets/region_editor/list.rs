@@ -4,6 +4,7 @@ use zgui::prelude::*;
 use zgui_ui::prelude::*;
 
 use super::chips::PermissionLettersProps;
+use super::detail::Action;
 use super::form::Page;
 use super::model::RegionEditor;
 use crate::widgets::scroll::follow_row;
@@ -14,6 +15,8 @@ const ROW: f32 = 44.0;
 #[component]
 pub fn RegionList(editor: RegionEditor) -> impl IntoView {
     let port = NodeRef::new();
+    // The row whose context menu is open.
+    let menu = RwSignal::new_local(None::<usize>);
     let count = Signal::derive_local(move || editor.layout.with(|l| l.blocks.len()));
     follow_row(port, ROW, editor.reveal, move || {
         editor.selected.get_untracked()
@@ -39,20 +42,31 @@ pub fn RegionList(editor: RegionEditor) -> impl IntoView {
                     }
                 } else {}
             }
-            VirtualList(
-                count = count,
-                row_size = ROW,
-                label = "Memory regions",
-                node_ref = port,
-                class = "ki-region-list__rows",
-                row = move |index: usize| view! { RegionRow(editor, index) }
-            )
+            ContextMenu {
+                ContextMenuTrigger(class = "ki-region-list__menu-area") {
+                    VirtualList(
+                        count = count,
+                        row_size = ROW,
+                        label = "Memory regions",
+                        node_ref = port,
+                        class = "ki-region-list__rows",
+                        row = move |index: usize| view! { RegionRow(editor, index, menu) }
+                    )
+                }
+                ContextMenuContent {
+                    {move || menu.get().map(|index| view! { RegionMenu(editor, index) }.into_view())}
+                }
+            }
         }
     }
 }
 
 #[component]
-fn RegionRow(editor: RegionEditor, index: usize) -> impl IntoView {
+fn RegionRow(
+    editor: RegionEditor,
+    index: usize,
+    menu: RwSignal<Option<usize>, LocalStorage>,
+) -> impl IntoView {
     let selected = move || editor.selected.get() == Some(index);
     let disabled = move || (editor.busy.get() || editor.editing()) && !selected();
     let label = move || {
@@ -85,7 +99,14 @@ fn RegionRow(editor: RegionEditor, index: usize) -> impl IntoView {
             a11y:selected = selected,
             a11y:disabled = disabled,
             // Selecting waits while a page is open or the host is busy.
-            on:click = move |_| editor.select(index)
+            on:click = move |_| editor.select(index),
+            // A right click selects the row too, so its menu acts on it.
+            on:pointer_down = move |ev| {
+                if ev.button == Some(PointerButton::Secondary) {
+                    editor.select(index);
+                    menu.set(Some(index));
+                }
+            }
         ) {
             row(class = "ki-region-row__top") {
                 text(class = "ki-region-row__name kirin-ellipsis") {{label}}
@@ -94,4 +115,27 @@ fn RegionRow(editor: RegionEditor, index: usize) -> impl IntoView {
             text(class = "ki-region-row__span kirin-mono kirin-ellipsis") {{move || span().unwrap_or_default()}}
         }
     }
+}
+
+/// Creates the context menu of row `index`.
+///
+/// The actions apply to the selected region, so they are disabled while another row stays
+/// selected, as it does while a page is open.
+#[component]
+fn RegionMenu(editor: RegionEditor, index: usize) -> impl IntoView {
+    let mut items = Vec::new();
+    for &action in Action::offered(editor) {
+        if action == Action::Remove {
+            items.push(AnyView::new(view! { MenuSeparator() }));
+        }
+        let enabled = move || action.enabled(editor) && editor.selected.get() == Some(index);
+        items.push(AnyView::new(view! {
+            MenuItem(
+                destructive = action == Action::Remove,
+                disabled = Signal::derive_local(move || !enabled()),
+                on_select = UnsyncCallback::new(move |()| action.run(editor))
+            ) {{action.label()}}
+        }));
+    }
+    items
 }

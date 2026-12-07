@@ -25,9 +25,65 @@ pub fn Property(
     }
 }
 
+/// What can be done with the selected region, from its buttons or from the list's context menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum Action {
+    Edit,
+    Split,
+    Merge,
+    Remove,
+}
+
+impl Action {
+    /// Returns the actions `editor` offers. Removing a region needs an editor that edits the
+    /// structure.
+    pub(super) fn offered(editor: RegionEditor) -> &'static [Action] {
+        if editor.options.structure {
+            &[Action::Edit, Action::Split, Action::Merge, Action::Remove]
+        } else {
+            &[Action::Edit, Action::Split, Action::Merge]
+        }
+    }
+
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Action::Edit => "Edit…",
+            Action::Split => "Split…",
+            Action::Merge => "Merge with next",
+            Action::Remove => "Remove",
+        }
+    }
+
+    /// Returns true if the action can run on the selected region now.
+    pub(super) fn enabled(self, editor: RegionEditor) -> bool {
+        if !editor.ready.get() || editor.busy.get() || editor.editing() {
+            return false;
+        }
+        let Some(index) = editor.selected.get() else {
+            return false;
+        };
+        match self {
+            Action::Edit => true,
+            Action::Split => editor
+                .layout
+                .with(|l| l.blocks.get(index).is_some_and(|b| b.length >= 2)),
+            Action::Merge => editor.mergeable().is_some(),
+            Action::Remove => editor.layout.with(|l| l.blocks.len() >= 2),
+        }
+    }
+
+    pub(super) fn run(self, editor: RegionEditor) {
+        match self {
+            Action::Edit => editor.open(Page::Edit),
+            Action::Split => editor.open(Page::Split),
+            Action::Merge => editor.merge(),
+            Action::Remove => editor.remove(),
+        }
+    }
+}
+
 #[component]
 pub fn RegionDetail(editor: RegionEditor, block: Block, index: usize) -> impl IntoView {
-    let enabled = move || editor.ready.get() && !editor.busy.get();
     let label = editor
         .overview
         .with_untracked(|o| o.labels.get(index).cloned())
@@ -42,8 +98,10 @@ pub fn RegionDetail(editor: RegionEditor, block: Block, index: usize) -> impl In
         }
     });
     let length = block.length;
-    let structure = editor.options.structure;
-    let backing = structure.then(|| backing_rows(editor, &block).into_view());
+    let backing = editor
+        .options
+        .structure
+        .then(|| backing_rows(editor, &block).into_view());
     let flags = [block.readable, block.writable, block.executable];
     view! {
         column(class = "ki-detail") {
@@ -52,32 +110,14 @@ pub fn RegionDetail(editor: RegionEditor, block: Block, index: usize) -> impl In
                 {space.map(|space| view! { text(class = "kirin-hint") {{space}} })}
             }
             row(class = "ki-detail__actions") {
-                Button(
-                    size = ButtonSize::Sm,
-                    variant = ButtonVariant::Outline,
-                    disabled = Signal::derive_local(move || !enabled()),
-                    on:click = move |_| editor.open(Page::Edit)
-                ) {"Edit"}
-                Button(
-                    size = ButtonSize::Sm,
-                    variant = ButtonVariant::Outline,
-                    disabled = Signal::derive_local(move || !enabled() || length < 2),
-                    on:click = move |_| editor.open(Page::Split)
-                ) {"Split"}
-                Button(
-                    size = ButtonSize::Sm,
-                    variant = ButtonVariant::Outline,
-                    disabled = Signal::derive_local(move || !enabled() || editor.mergeable().is_none()),
-                    on:click = move |_| editor.merge()
-                ) {"Merge with next"}
-                if move || structure {
+                for action in move || Action::offered(editor).to_vec(), key = |action: &Action| *action {
                     Button(
                         size = ButtonSize::Sm,
                         variant = ButtonVariant::Outline,
-                        disabled = Signal::derive_local(move || !enabled() || editor.layout.with(|l| l.blocks.len() < 2)),
-                        on:click = move |_| editor.remove()
-                    ) {"Remove"}
-                } else {}
+                        disabled = Signal::derive_local(move || !action.enabled(editor)),
+                        on:click = move |_| action.run(editor)
+                    ) {{action.label()}}
+                }
             }
             Separator()
             Property(label = "Start", value = format!("0x{:x}", block.start), mono = true)

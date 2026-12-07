@@ -136,6 +136,13 @@
   color: var(--zui-color-muted-foreground);
 }
 
+.ki-region-list__menu-area {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
 .ki-region-list__rows {
   flex: 1;
   min-height: 0;
