@@ -75,7 +75,7 @@ pub fn start(app: App, arguments: Arguments) {
         crate::workspace::import::begin(first, path, arguments.raw);
     }
     crate::forms::import::recovery::check(app, first.frame.window_id());
-    // Saved 200 ms after anything in it changes.
+    // Saved shortly after anything in it changes.
     let effect = RenderEffect::new(move |_| {
         let session = snapshot();
         workspaces.session.changed(session, |error| {

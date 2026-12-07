@@ -17,6 +17,9 @@ use kirin_dock::{Dock, DockState};
 use serde::{Deserialize, Serialize};
 use zgui::prelude::*;
 
+/// Time a session change waits before it is saved, so that a burst of changes saves once.
+const SAVE_DELAY: std::time::Duration = std::time::Duration::from_secs(1);
+
 /// The format this build writes. A file of another version is replaced by the default layout.
 pub const VERSION: u32 = 3;
 
@@ -250,7 +253,7 @@ impl Saver {
         self.writable.set_value(writable);
     }
 
-    /// Notes the session as it is now and saves it 200 ms later.
+    /// Notes the session as it is now and saves it after [`SAVE_DELAY`].
     ///
     /// The save waits again if the session changes meanwhile. `failed` hears of a write that
     /// failed.
@@ -262,11 +265,12 @@ impl Saver {
         let writer = self.writer.get_value();
         let generation = writer.request();
         spawn_local(async move {
-            let result = blocking(move || {
-                std::thread::sleep(std::time::Duration::from_millis(200));
-                writer.write(generation, &session)
-            })
-            .await;
+            // The wait stays off the blocking pool, which a stream of changes would otherwise fill.
+            crate::state::tasks::sleep(SAVE_DELAY).await;
+            if !writer.is_latest(generation) {
+                return;
+            }
+            let result = blocking(move || writer.write(generation, &session)).await;
             let _zone = zgui::reactive::enter_non_reactive_zone();
             if let Err(error) = result {
                 failed(error.to_string());

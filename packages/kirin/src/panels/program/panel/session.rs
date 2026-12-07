@@ -22,12 +22,9 @@ use super::model;
 /// Returns the state of program view `id` for the session.
 pub fn save(app: App, id: PanelId) -> Option<Value> {
     let model = model(app, id)?;
-    // Tracked: the workspace saves the session (debounced) whenever the view moves, scrolls, zooms
-    // or pans its graph.
+    // Tracked so that navigating or zooming saves the session. Scrolling and panning do not: the
+    // position is recorded by the next save and by the save on quit.
     model.view.track();
-    model.scroll.track();
-    model.left.track();
-    model.camera.track();
     let image = model.image();
     let project = app
         .hub

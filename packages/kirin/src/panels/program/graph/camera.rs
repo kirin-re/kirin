@@ -7,7 +7,7 @@
 use kirin_app::program_view::graph::{Graph, overview};
 
 /// The zoom limits.
-pub const MIN_SCALE: f32 = 0.15;
+pub const MIN_SCALE: f32 = 0.05;
 pub const MAX_SCALE: f32 = 3.0;
 /// Zoom below which blocks are drawn as outlines, with their text as bars rather than text.
 ///
