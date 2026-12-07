@@ -21,8 +21,21 @@
     border-radius: var(--zui-radius-lg);
 }
 
+/* A row's text keeps at least 260px. When the row is too narrow for that and the control, the
+   control wraps below the text, at its start. */
 .kirin-settings-card__body > .zui-settings__item {
+    flex-wrap: wrap;
+    row-gap: 10px;
     padding-block: 0;
+}
+
+.kirin-settings-card__body > .zui-settings__item > .zui-field__content {
+    flex: 1 1 260px;
+    min-width: 0;
+}
+
+.kirin-settings-card__body > .zui-settings__item > .zui-settings__item-control {
+    max-width: 100%;
 }
 
 .kirin-settings-card__body > .zui-settings__item + .zui-settings__item {
