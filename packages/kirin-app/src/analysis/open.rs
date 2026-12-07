@@ -29,7 +29,7 @@ pub const SUPPORTED_ENGINE_VERSION: &str = kirin_analysis::TESTED_VERSION;
 /// Raise this version whenever a change would make a fresh analysis differ.
 /// A cache is reloaded and saved again repeatedly, so raising this version ensures that
 /// results from an earlier analysis cannot outlive the change that invalidates them.
-pub const ANALYSIS_VERSION: u32 = 28;
+pub const ANALYSIS_VERSION: u32 = 29;
 
 /// Opened program with the metadata stored alongside it in the analysis cache.
 #[derive(Serialize, Deserialize)]
