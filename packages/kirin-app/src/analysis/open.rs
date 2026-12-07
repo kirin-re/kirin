@@ -14,14 +14,14 @@ use std::{
 ///
 /// Returns an error if the engine cannot read the file.
 pub fn source_identity(path: &Path) -> Result<String, String> {
-    kirin_analysis::Kuna::image_identity(path).map_err(|e| e.to_string())
+    kirin_analysis::Engine::image_identity(path).map_err(|e| e.to_string())
 }
 
 /// A member of a static library, as listed by the engine.
 pub use kirin_analysis::archive::Member;
 
-/// Engine version that this build of Kirin was tested against.
-pub const SUPPORTED_ENGINE_VERSION: &str = kirin_analysis::TESTED_VERSION;
+/// Kuna build of the engine this build of Kirin uses, such as `kirin-v1.1016.1`.
+pub const SUPPORTED_ENGINE_VERSION: &str = kirin_analysis::ENGINE;
 
 /// Version of the output of Kirin's own analysis, stored with every analysis cache.
 ///
@@ -105,7 +105,7 @@ pub fn needs_raw_import(path: &Path) -> Result<bool, String> {
     if crate::project::is_project(path) {
         return Err("This is a Kirin project. Open it with File → Open project…".into());
     }
-    kirin_analysis::Kuna::has_container_header(path)
+    kirin_analysis::Engine::has_container_header(path)
         .map(|header| !header)
         .map_err(|e| e.to_string())
 }
@@ -137,14 +137,11 @@ impl OpenRequest {
         let Some(options) = options else {
             return self.loaded_raw(path, raw);
         };
-        let image = kirin_analysis::Kuna::raw_image_identity(raw).map_err(|e| e.to_string())?;
+        let image = kirin_analysis::Engine::raw_image_identity(raw).map_err(|e| e.to_string())?;
         if let Ok(cached) = restore_at(&image, Some(path))
             && cached.program.raw_image.as_ref() == Some(raw)
             && cached.program.analysis.as_ref() == Some(options)
         {
-            kirin_analysis::Kuna::discover()
-                .version(&self.cancellation)
-                .map_err(|e| e.to_string())?;
             return Ok(cached);
         }
         let opened = self.fresh_raw(path, raw, options)?;
@@ -156,7 +153,7 @@ impl OpenRequest {
         path: &Path,
         raw: &kirin_core::raw_image::RawImage,
     ) -> Result<OpenedProgram, String> {
-        let result = kirin_analysis::Kuna::discover()
+        let result = kirin_analysis::Engine::discover()
             .load_raw(path, raw, &self.cancellation)
             .map_err(|e| e.to_string())?;
         self.opened(result)
@@ -168,7 +165,7 @@ impl OpenRequest {
         raw: &kirin_core::raw_image::RawImage,
         options: &kirin_core::analysis::AnalysisOptions,
     ) -> Result<OpenedProgram, String> {
-        let mut result = kirin_analysis::Kuna::discover()
+        let mut result = kirin_analysis::Engine::discover()
             .analyze_raw(path, raw, options, &self.cancellation)
             .map_err(|e| e.to_string())?;
         result.program.analysis = Some(options.clone());
@@ -279,9 +276,6 @@ impl OpenRequest {
         if cached.program.analysis.as_ref() != options {
             return Ok(None);
         }
-        kirin_analysis::Kuna::discover()
-            .version(&self.cancellation)
-            .map_err(|e| e.to_string())?;
         cached.source = source.canonicalize().map_err(|e| e.to_string())?;
         Ok(Some(cached))
     }
@@ -292,14 +286,14 @@ impl OpenRequest {
         member: Option<&str>,
         options: &kirin_core::analysis::AnalysisOptions,
     ) -> Result<OpenedProgram, String> {
-        let result = kirin_analysis::Kuna::discover()
+        let result = kirin_analysis::Engine::discover()
             .analyze_with(source, member, options, &self.cancellation)
             .map_err(|e| e.to_string())?;
         self.derived(result)
     }
 
     fn loaded(&self, source: &Path, member: Option<&str>) -> Result<OpenedProgram, String> {
-        let result = kirin_analysis::Kuna::discover()
+        let result = kirin_analysis::Engine::discover()
             .load(source, member, &self.cancellation)
             .map_err(|e| e.to_string())?;
         self.opened(result)
@@ -345,7 +339,7 @@ impl OpenRequest {
         options: Option<&kirin_core::analysis::AnalysisOptions>,
     ) -> Result<OpenedProgram, String> {
         let image =
-            kirin_analysis::Kuna::member_identity(path, selector).map_err(|e| e.to_string())?;
+            kirin_analysis::Engine::member_identity(path, selector).map_err(|e| e.to_string())?;
         self.open_image(&image, path, Some(selector), options)
     }
 
@@ -425,7 +419,7 @@ impl OpenRequest {
 
     /// Returns the members of the static library at `path`, in archive order.
     pub fn members(&self, path: &Path) -> Result<Vec<kirin_analysis::archive::Member>, String> {
-        kirin_analysis::Kuna::discover()
+        kirin_analysis::Engine::discover()
             .archive_members(path, &self.cancellation)
             .map_err(|e| e.to_string())
     }
@@ -476,7 +470,7 @@ impl OpenRequest {
         options: Option<&kirin_core::analysis::AnalysisOptions>,
     ) -> Result<OpenedProgram, String> {
         let started = std::time::Instant::now();
-        let image = kirin_analysis::Kuna::image_identity(path).map_err(|e| e.to_string())?;
+        let image = kirin_analysis::Engine::image_identity(path).map_err(|e| e.to_string())?;
         let result = self.open_image(&image, path, None, options);
 
         match &result {
@@ -554,7 +548,7 @@ fn restore_at(image: &str, source: Option<&Path>) -> Result<OpenedProgram, Strin
     let mut opened: OpenedProgram =
         serde_json::from_slice(&data).map_err(|e| format!("Invalid analysis cache: {e}"))?;
     if opened.program.image != image
-        || opened.engine_version != kirin_analysis::TESTED_VERSION
+        || opened.engine_version != kirin_analysis::ENGINE
         || opened.analysis_version != ANALYSIS_VERSION
     {
         return Err("Cached analysis is incompatible; reopen the binary to rebuild it".into());
@@ -566,8 +560,8 @@ fn restore_at(image: &str, source: Option<&Path>) -> Result<OpenedProgram, Strin
 
     if opened.program.memory.is_empty() {
         let memory = match &opened.program.raw_image {
-            Some(raw) => kirin_analysis::Kuna::raw_memory(&opened.source, raw),
-            None => kirin_analysis::Kuna::loaded_memory(&opened.source, &opened.program),
+            Some(raw) => kirin_analysis::Engine::raw_memory(&opened.source, raw),
+            None => kirin_analysis::Engine::loaded_memory(&opened.source, &opened.program),
         };
         if let Ok(memory) = memory {
             opened.program.memory = memory;
@@ -699,7 +693,7 @@ pub(crate) fn identify(
     }
     let types = crate::decompile::engine_types(program, &program.debug.types);
 
-    match kirin_analysis::Kuna::discover()
+    match kirin_analysis::Engine::discover()
         .identify(source, program, created, &types, cancel, background)
     {
         Ok(identified) => {
@@ -750,7 +744,7 @@ mod tests {
             program: kirin_core::program::sample(),
             source: PathBuf::from("unused"),
             entry: 0x1000,
-            engine_version: kirin_analysis::TESTED_VERSION.into(),
+            engine_version: kirin_analysis::ENGINE.into(),
             analysis_version: ANALYSIS_VERSION,
             notes: vec![],
         })
@@ -770,7 +764,7 @@ mod tests {
             program: kirin_core::program::sample(),
             source: PathBuf::from("unused"),
             entry: 0x1000,
-            engine_version: kirin_analysis::TESTED_VERSION.into(),
+            engine_version: kirin_analysis::ENGINE.into(),
             analysis_version: ANALYSIS_VERSION,
             notes: vec![],
         };

@@ -6,6 +6,7 @@ members = [
     "packages/kirin-app",
     "packages/kirin",
     "packages/kirin-dock",
+    "packages/kirin-engine-protocol",
 ]
 default-members = ["packages/kirin"]
 resolver = "2"
@@ -24,6 +25,7 @@ kirin-project = { path = "packages/kirin-project" }
 kirin-analysis = { path = "packages/kirin-analysis" }
 kirin-app = { path = "packages/kirin-app" }
 kirin-dock = { path = "packages/kirin-dock" }
+kirin-engine-protocol = { path = "packages/kirin-engine-protocol" }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 zgui = { git = "https://github.com/kirin-re/zgui" }

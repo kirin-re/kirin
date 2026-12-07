@@ -360,7 +360,7 @@ impl DecompileRequest {
         types: &kirin_core::types::EngineTypes,
         annotations: &[kirin_core::decompiler::Annotation],
     ) -> Result<DecompilerOutput, String> {
-        let mut result = kirin_analysis::Kuna::discover()
+        let mut result = kirin_analysis::Engine::discover()
             .decompile_in(
                 source,
                 program,

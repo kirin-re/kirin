@@ -64,7 +64,7 @@ pub fn export(
         .file_stem()
         .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
     let types = crate::decompile::engine_types(program, &program.debug.types);
-    kirin_analysis::Kuna::discover()
+    kirin_analysis::Engine::discover()
         .export_signatures(
             source,
             program,

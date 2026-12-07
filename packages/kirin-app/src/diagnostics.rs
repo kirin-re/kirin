@@ -155,7 +155,7 @@ pub fn init(echo: bool) {
         target: "kirin",
         "Kirin {} started (engine {}, {})",
         env!("CARGO_PKG_VERSION"),
-        kirin_analysis::TESTED_VERSION,
+        kirin_analysis::ENGINE,
         system()
     );
 }
@@ -212,7 +212,7 @@ fn write_report(info: &std::panic::PanicHookInfo) -> Option<PathBuf> {
          Recent log:\n{}\n",
         timestamp(now),
         env!("CARGO_PKG_VERSION"),
-        kirin_analysis::TESTED_VERSION,
+        kirin_analysis::ENGINE,
         system(),
         std::env::consts::ARCH,
         thread.name().unwrap_or("unnamed"),

@@ -1,0 +1,143 @@
+//! Decompiling: a program loaded with Kirin's types, and one function decompiled per request.
+//!
+//! - `types` installs Kirin's types while the program loads.
+//! - `marks` applies the splits and union facets of a request and marks each token.
+//! - `function` converts the engine's result to the protocol.
+
+mod function;
+mod marks;
+mod types;
+
+use kirin_core::types::EngineTypes;
+use kirin_engine_protocol::{Decompile, Decompiled, DirectiveOutcome, Input};
+use kuna_cli::kirin::{Load, Purpose};
+use kuna_console::assertions::{self, Body, Outcome};
+use kuna_console::engine::ConsoleProgram;
+use kuna_console::kirin_observer;
+use std::rc::Rc;
+
+use marks::{Marks, TokenMarks};
+
+/// Program loaded for decompiling.
+pub struct Session {
+    load: Load,
+    prog: ConsoleProgram,
+    // The print language the program loaded with, which a request without its own uses.
+    language: String,
+    memory_map: bool,
+}
+
+impl Session {
+    /// Loads `input` with `types` installed, before the load-time passes when the load has them.
+    ///
+    /// `directives` and the registers of an `svd` file are program-scoped directives applied
+    /// while loading.
+    ///
+    /// # Returns
+    ///
+    /// Returns the session and the declarations the engine refused, with its reasons.
+    ///
+    /// # Errors
+    ///
+    /// Returns the loader's message, or the first directive that does not parse.
+    pub fn open(
+        input: &Input,
+        types: &EngineTypes,
+        directives: &[String],
+        svd: Option<&std::path::Path>,
+    ) -> Result<(Session, Vec<(String, String)>), String> {
+        let mut load = crate::input::load(input)?;
+        let mut parsed = kuna_cli::kirin::parse_directives(directives)?;
+        if let Some(svd) = svd {
+            let path = svd.to_str().ok_or("the SVD path is not valid UTF-8")?;
+            parsed.extend(kuna_cli::kirin::svd_directives(path)?);
+        }
+        load.add_directives(parsed);
+        let installer = Rc::new(types::Installer::new(types.clone()));
+        kirin_observer::install(Some(installer.clone()));
+        let prog = load.program(Purpose::Decompile);
+        kirin_observer::install(None);
+        let prog = prog?;
+        let refused = installer.finish(prog.arch());
+        let language = prog.arch().print().get_name().to_owned();
+        let session = Session {
+            load,
+            prog,
+            language,
+            memory_map: input.memory_map.is_some(),
+        };
+        Ok((session, refused))
+    }
+
+    /// Decompiles the function a request names.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if no function starts there, a directive does not parse, a
+    /// program-scoped directive is not a `prototype` or `data` directive, or the language
+    /// is unknown.
+    pub fn decompile(&mut self, request: &Decompile) -> Result<Decompiled, String> {
+        let program = kuna_cli::kirin::parse_directives(&request.program)?;
+        let function = kuna_cli::kirin::parse_directives(&request.function)?;
+        let prog = &mut self.prog;
+        let mut outcomes = Vec::new();
+        if !program.is_empty() {
+            // Only these apply after the load: the other program-scoped directives feed the
+            // load-time passes.
+            if !program
+                .iter()
+                .all(|d| matches!(d.body, Body::Prototype { .. } | Body::Data { .. }))
+            {
+                return Err("only prototype and data directives may be sent per request".into());
+            }
+            prog.set_assertions(program);
+            assertions::apply_program_scoped(prog);
+            outcomes = prog.assertion_outcomes();
+        }
+        prog.set_assertions(function);
+        let language = request.language.as_deref().unwrap_or(&self.language);
+        prog.arch_mut()
+            .set_print_language_checked(language)
+            .map_err(|e| e.explain().to_string())?;
+
+        let marks = Rc::new(Marks::new(request.splits.clone(), request.facets.clone()));
+        kirin_observer::install(Some(marks.clone()));
+        let results = self.load.decompile(prog, request.address, true);
+        kirin_observer::install(None);
+        let result = results?
+            .into_iter()
+            .next()
+            .expect("a function the request resolved has a result");
+        outcomes.extend(prog.assertion_outcomes());
+        Ok(Decompiled {
+            language: language.to_owned(),
+            directives: outcomes.into_iter().map(outcome).collect(),
+            splits: marks.split_outcomes(),
+            facets: marks.facet_outcomes(),
+            function: function::convert(result, &marks),
+        })
+    }
+
+    pub fn program(&self) -> &ConsoleProgram {
+        &self.prog
+    }
+
+    /// Returns the file the program was loaded from.
+    pub fn binary(&self) -> &str {
+        self.load.binary()
+    }
+
+    /// Returns true if the program was loaded from a memory map rather than its file.
+    pub fn memory_map(&self) -> bool {
+        self.memory_map
+    }
+}
+
+fn outcome(outcome: Outcome) -> DirectiveOutcome {
+    DirectiveOutcome {
+        directive: outcome.directive,
+        status: outcome.status.to_owned(),
+        detail: outcome.detail,
+        fatal: outcome.fatal,
+    }
+}

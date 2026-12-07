@@ -7,7 +7,7 @@ use kirin_app::{
 use kirin_core::raw_image::RawImage;
 
 #[test]
-#[ignore = "requires the pinned Kuna executable"]
+#[ignore = "requires kirin-engine"]
 fn raw_import_survives_cache_loss_and_memory_edits() {
     let Some(root) = std::env::var_os("KIRIN_RAW_TEST_ROOT") else {
         let root = std::env::temp_dir().join(format!("kirin-raw-test-{}", std::process::id()));
@@ -227,7 +227,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
 /// A raw image without an entry opens unanalysed; a seed grows analysis
 /// through its calls, and an image with an entry grows from that.
 #[test]
-#[ignore = "requires the pinned Kuna executable"]
+#[ignore = "requires kirin-engine"]
 fn raw_import_without_entry_grows_from_seeds() {
     let Some(root) = std::env::var_os("KIRIN_RAW_TEST_ROOT") else {
         let root = std::env::temp_dir().join(format!("kirin-raw-seed-{}", std::process::id()));
@@ -338,7 +338,7 @@ fn raw_import_without_entry_grows_from_seeds() {
 /// MMIO registers keep every access: two reads of one register stay two reads, where
 /// zero-filled memory folds them into one.
 #[test]
-#[ignore = "requires the pinned Kuna executable"]
+#[ignore = "requires kirin-engine"]
 fn mmio_regions_keep_every_register_read() {
     use kirin_core::raw_image::RawRegion;
     let root =
@@ -389,7 +389,7 @@ fn mmio_regions_keep_every_register_read() {
 /// memory becomes data, and every access is noted in the listing. The project embeds the
 /// file, so a reopened project names the registers after the original file is gone.
 #[test]
-#[ignore = "requires the pinned Kuna executable"]
+#[ignore = "requires kirin-engine"]
 fn svd_files_name_registers_and_travel_with_the_project() {
     use kirin_app::analysis::decode::background::BackgroundAnalysis;
     use kirin_core::{program::Program, raw_image::RawRegion};

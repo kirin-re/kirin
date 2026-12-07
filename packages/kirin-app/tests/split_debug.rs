@@ -1,9 +1,9 @@
 //! Debug info outside a program's own sections: compressed sections, a
 //! separate debug file (found by `.gnu_debuglink` or build ID, or chosen),
 //! and dwz's supplementary file. Needs gcc, objcopy, dwz and the pinned
-//! Kuna (`KIRIN_KUNA`).
+//! Kuna (`KIRIN_ENGINE`).
 
-use kirin_analysis::{Cancellation, Kuna};
+use kirin_analysis::{Cancellation, Engine};
 use kirin_app::types::{
     debug::{Available, DebugFile, available, choose_debug_file, declarations, layer},
     separate::{self, Located},
@@ -53,7 +53,7 @@ fn directory(name: &str) -> PathBuf {
 }
 
 fn program(path: &Path) -> kirin_core::program::Program {
-    Kuna::discover()
+    Engine::discover()
         .load(path, None, &Cancellation::default())
         .unwrap()
         .program
@@ -64,7 +64,7 @@ fn types_text(path: &Path) -> String {
 }
 
 #[test]
-#[ignore = "requires gcc and the pinned Kuna"]
+#[ignore = "requires gcc and the kirin-engine"]
 fn compressed_debug_sections_are_read() {
     let dir = directory("compressed");
     for compression in ["zlib", "zstd"] {
@@ -83,7 +83,7 @@ fn compressed_debug_sections_are_read() {
 }
 
 #[test]
-#[ignore = "requires gcc, objcopy and the pinned Kuna"]
+#[ignore = "requires gcc, objcopy and the kirin-engine"]
 fn a_separate_debug_file_is_found_checked_and_chosen() {
     let dir = directory("separate");
     let full = build(&dir, "a", "area_of", &[]);
@@ -175,7 +175,7 @@ fn a_separate_debug_file_is_found_checked_and_chosen() {
 }
 
 #[test]
-#[ignore = "requires gcc, objcopy, dwz and the pinned Kuna"]
+#[ignore = "requires gcc, objcopy, dwz and the kirin-engine"]
 fn dwz_supplementary_files_are_followed() {
     let dir = directory("dwz");
     let a = build(&dir, "a", "area_of", &[]);
@@ -232,7 +232,7 @@ fn dwz_supplementary_files_are_followed() {
 /// A separate debug file is embedded in the project and found from it by
 /// build ID once the program has moved and the file is gone.
 #[test]
-#[ignore = "requires gcc, objcopy and the pinned Kuna"]
+#[ignore = "requires gcc, objcopy and the kirin-engine"]
 fn a_separate_debug_file_travels_with_its_project() {
     use kirin_app::project;
     let dir = directory("project");

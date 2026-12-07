@@ -17,7 +17,7 @@ use std::{ops::Range, path::Path};
 
 /// Checks that the engine can decode `range` before a classification uses it.
 pub fn validate_decode(source: &Path, program: &Program, range: Range<u64>) -> Result<(), String> {
-    kirin_analysis::Kuna::discover()
+    kirin_analysis::Engine::discover()
         .decode_range(
             source,
             program,
@@ -96,7 +96,7 @@ pub fn reachable_code(
     start: u64,
     into_code: bool,
 ) -> Result<Vec<Range<u64>>, String> {
-    kirin_analysis::Kuna::discover()
+    kirin_analysis::Engine::discover()
         .reachable_code(
             source,
             program,
@@ -145,7 +145,7 @@ impl ClassificationRequest {
             knowledge,
             |program, range| {
                 let source = source.ok_or("Disassembly requires the original binary")?;
-                kirin_analysis::Kuna::discover()
+                kirin_analysis::Engine::discover()
                     .decode_range(source, program, range, &self.cancellation)
                     .map_err(|error| error.to_string())
             },

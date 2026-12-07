@@ -127,12 +127,12 @@ fn EnginesGroup() -> impl IntoView {
         SettingsCard(title = "Engine processes") {
             SettingsItem(
                 label = "Engine path",
-                description = "Path of the Kuna executable. Leave empty to use KIRIN_KUNA, a kuna beside Kirin, or kuna on the search path."
+                description = "Path of the kirin-engine executable. Leave empty to use KIRIN_ENGINE, a kirin-engine beside Kirin, or kirin-engine on the search path."
             ) {
                 Input(
                     value = path,
                     on_change = path_changed,
-                    placeholder = "Search for kuna",
+                    placeholder = "Search for kirin-engine",
                     label = "Engine path",
                     class = "kirin-prefs__control kirin-prefs__path kirin-mono"
                 )

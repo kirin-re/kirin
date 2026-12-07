@@ -268,7 +268,7 @@ impl Knowledge {
         self.local_types(&baseline.function)
             .into_iter()
             .partition(|record| {
-                record.engine == kirin_analysis::TESTED_VERSION
+                record.engine == kirin_analysis::ENGINE
                     && baseline
                         .variables
                         .iter()
@@ -359,7 +359,7 @@ impl Knowledge {
             Some(ty) => Some(Assertion {
                 value: serde_json::to_string(&LocalType {
                     version: 1,
-                    engine: kirin_analysis::TESTED_VERSION.into(),
+                    engine: kirin_analysis::ENGINE.into(),
                     selector: selector.clone(),
                     ty: ty.clone(),
                     evidence,

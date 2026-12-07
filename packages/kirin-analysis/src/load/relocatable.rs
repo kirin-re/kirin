@@ -23,6 +23,7 @@ use kirin_core::{
     linkage::{Export, Import, Linkage, SymbolKind},
     program::{MemoryBlock, Region},
 };
+use kirin_engine_protocol::ObjectLocation;
 use object::{Object, ObjectSection, ObjectSymbol, SectionFlags, SectionIndex, SymbolSection};
 
 /// Address at which the engine places the first section of a relocatable object.
@@ -276,13 +277,6 @@ pub(crate) fn inspect(
         .sort_by(|a, b| a.address.cmp(&b.address).then_with(|| a.name.cmp(&b.name)));
 
     Ok((regions, memory, evidence, linkage))
-}
-
-/// Location of a function reported by the engine, as a section index and offset in the object.
-#[derive(Clone, Copy, Debug, serde::Deserialize)]
-pub(crate) struct ObjectLocation {
-    pub section_index: usize,
-    pub offset: u64,
 }
 
 /// Checks `layout` against where the engine put each function and assigns external addresses.

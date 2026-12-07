@@ -1,7 +1,7 @@
-//! Run with KIRIN_KUNA=/path/to/kuna cargo test -p kirin-analysis --test live -- --ignored.
+//! Run with KIRIN_ENGINE=/path/to/kirin-engine cargo test -p kirin-analysis --test live -- --ignored.
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use kirin_analysis::{Cancellation, Error, Kuna};
+use kirin_analysis::{Cancellation, Engine, Error};
 use std::{path::PathBuf, process::Command};
 
 struct Fixture(PathBuf);
@@ -35,11 +35,11 @@ fn fixture() -> Fixture {
 }
 
 #[test]
-#[ignore = "requires the pinned Kuna executable and an x86-64 C toolchain"]
+#[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn decompiler_annotations_round_trip_and_report_rejections() {
     use kirin_core::decompiler::Annotation;
     let fixture = fixture();
-    let engine = Kuna::discover();
+    let engine = Engine::discover();
     let cancel = Cancellation::default();
     let input = fixture.0.join("example");
     let analysis = engine.analyze(&input, &cancel).unwrap();
@@ -110,10 +110,10 @@ fn decompiler_annotations_round_trip_and_report_rejections() {
 }
 
 #[test]
-#[ignore = "requires the pinned Kuna executable and an x86-64 C toolchain"]
+#[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn real_binary_has_semantic_calls_cfg_strings_and_mapped_gaps() {
     let fixture = fixture();
-    let analysis = Kuna::discover()
+    let analysis = Engine::discover()
         .analyze(&fixture.0.join("example"), &Cancellation::default())
         .unwrap();
     let program = &analysis.program;
@@ -219,7 +219,7 @@ fn real_binary_has_semantic_calls_cfg_strings_and_mapped_gaps() {
     );
     assert!(analysis.notes.is_empty(), "{:?}", analysis.notes);
     assert!(program.listing().is_ok());
-    let output = Kuna::discover()
+    let output = Engine::discover()
         .decompile(
             &analysis.input,
             program,
@@ -238,7 +238,7 @@ fn real_binary_has_semantic_calls_cfg_strings_and_mapped_gaps() {
     );
     std::fs::write(&analysis.input, b"changed input").unwrap();
     assert!(
-        Kuna::discover()
+        Engine::discover()
             .decompile(
                 &analysis.input,
                 program,
@@ -252,18 +252,18 @@ fn real_binary_has_semantic_calls_cfg_strings_and_mapped_gaps() {
 }
 
 #[test]
-#[ignore = "requires the pinned Kuna executable"]
+#[ignore = "requires kirin-engine"]
 fn cancelled_open_does_not_start_engine_work() {
     let cancel = Cancellation::default();
     cancel.cancel();
     assert!(matches!(
-        Kuna::discover().analyze(std::path::Path::new("/bin/true"), &cancel),
+        Engine::discover().analyze(std::path::Path::new("/bin/true"), &cancel),
         Err(Error::Cancelled)
     ));
 }
 
 #[test]
-#[ignore = "requires the pinned Kuna executable and an x86-64 C toolchain"]
+#[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn incremental_decode_reaches_beyond_startup_budget_and_preserves_existing_analysis() {
     let fixture = fixture();
     let source = fixture.0.join("far.S");
@@ -279,8 +279,8 @@ fn incremental_decode_reaches_beyond_startup_budget_and_preserves_existing_analy
             .unwrap()
             .success()
     );
-    let kuna = Kuna::discover();
-    let original = kuna
+    let engine = Engine::discover();
+    let original = engine
         .analyze(&binary, &Cancellation::default())
         .unwrap()
         .program;
@@ -301,7 +301,7 @@ fn incremental_decode_reaches_beyond_startup_budget_and_preserves_existing_analy
         .iter()
         .find(|f| f.name == "helper")
         .unwrap();
-    let (updated, notes) = kuna
+    let (updated, notes) = engine
         .decode_function(&binary, &original, distant.start, &Cancellation::default())
         .unwrap();
     assert!(notes.is_empty(), "{notes:?}");
@@ -336,7 +336,7 @@ fn incremental_decode_reaches_beyond_startup_budget_and_preserves_existing_analy
     // Manual decoding does not require a symbol, function record, or DWARF.
     let mut unclassified = original.clone();
     unclassified.functions.retain(|f| f.start != distant.start);
-    let (manual, _) = kuna
+    let (manual, _) = engine
         .decode_range(
             &binary,
             &unclassified,
@@ -350,7 +350,7 @@ fn incremental_decode_reaches_beyond_startup_budget_and_preserves_existing_analy
     assert!(manual.listing().is_ok());
 
     // A truncated last instruction must not consume bytes outside the range.
-    let (partial, notes) = kuna
+    let (partial, notes) = engine
         .decode_range(
             &binary,
             &unclassified,
@@ -368,7 +368,7 @@ fn incremental_decode_reaches_beyond_startup_budget_and_preserves_existing_analy
     // Invalid ranges fail before invoking the engine, even with no executable.
     for range in [distant.start..distant.start, 0..u64::MAX] {
         assert!(matches!(
-            Kuna::new("/nonexistent-kirin-test-engine").decode_range(
+            Engine::new("/nonexistent-kirin-test-engine").decode_range(
                 &binary,
                 &unclassified,
                 range,
@@ -380,12 +380,13 @@ fn incremental_decode_reaches_beyond_startup_budget_and_preserves_existing_analy
     let cancelled = Cancellation::default();
     cancelled.cancel();
     assert!(matches!(
-        kuna.decode_function(&binary, &original, distant.start, &cancelled),
+        engine.decode_function(&binary, &original, distant.start, &cancelled),
         Err(Error::Cancelled)
     ));
     std::fs::write(&binary, b"changed").unwrap();
     assert!(
-        kuna.decode_function(&binary, &original, distant.start, &Cancellation::default())
+        engine
+            .decode_function(&binary, &original, distant.start, &Cancellation::default())
             .unwrap_err()
             .to_string()
             .contains("Input changed")
@@ -393,7 +394,7 @@ fn incremental_decode_reaches_beyond_startup_budget_and_preserves_existing_analy
 }
 
 #[test]
-#[ignore = "requires the pinned Kuna executable"]
+#[ignore = "requires kirin-engine"]
 fn raw_images_decode_decompile_and_keep_interpretations_separate() {
     use kirin_core::raw_image::{RawImage, TARGETS, target_index};
     // The former presets, by catalog lookup rather than position.
@@ -410,7 +411,7 @@ fn raw_images_decode_decompile_and_keep_interpretations_separate() {
     ]
     .map(|(target, isa)| (TARGETS[target_index(target).unwrap()].1, isa));
     let dir = tempfile::tempdir().unwrap();
-    let engine = Kuna::discover();
+    let engine = Engine::discover();
     let cancel = Cancellation::default();
 
     for (target, bytes) in [
@@ -434,7 +435,7 @@ fn raw_images_decode_decompile_and_keep_interpretations_separate() {
         std::fs::write(&input, &bytes).unwrap();
         let mut raw = RawImage::whole_file(
             presets[target].0,
-            &Kuna::image_identity(&input).unwrap(),
+            &Engine::image_identity(&input).unwrap(),
             0x4000,
             bytes.len() as u64,
         );
@@ -478,18 +479,18 @@ fn raw_images_decode_decompile_and_keep_interpretations_separate() {
                 .decompile(&input, &analysis.program, 0x4000, &cancel)
                 .is_err()
         );
-        assert!(Kuna::raw_memory(&input, &raw).is_err());
+        assert!(Engine::raw_memory(&input, &raw).is_err());
     }
 }
 
 #[test]
-#[ignore = "requires the pinned Kuna executable"]
+#[ignore = "requires kirin-engine"]
 fn raw_import_keeps_bytes_when_entry_is_not_decodable() {
     let input = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(input.path(), [0x0f]).unwrap();
     let raw = kirin_core::raw_image::RawImage::whole_file(
         "x86:LE:64:default:gcc",
-        &Kuna::image_identity(input.path()).unwrap(),
+        &Engine::image_identity(input.path()).unwrap(),
         0x4000,
         1,
     );
@@ -497,7 +498,7 @@ fn raw_import_keeps_bytes_when_entry_is_not_decodable() {
         entry: Some(0x4000),
         ..Default::default()
     };
-    let analysis = Kuna::discover()
+    let analysis = Engine::discover()
         .analyze_raw(input.path(), &raw, &options, &Cancellation::default())
         .unwrap();
     assert_eq!(analysis.program.memory[0].bytes.as_ref(), [0x0f]);
@@ -510,7 +511,7 @@ fn raw_import_keeps_bytes_when_entry_is_not_decodable() {
 /// User types reach the engine as declarations it accepts, and a prototype or
 /// a retype makes the decompiler read fields by name.
 #[test]
-#[ignore = "requires the pinned Kuna executable and an x86-64 C toolchain"]
+#[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn user_types_are_accepted_and_name_fields() {
     use kirin_core::{
         data::{DataLayout, Scalar},
@@ -628,7 +629,7 @@ fn user_types_are_accepted_and_name_fields() {
     let mut annotations = Vec::new();
     let parameter = table.declare(&TypeExpr::Named(TypeId(3)), "n", Spelling::Engine);
     assert_eq!(parameter, "struct Node *n");
-    let engine = Kuna::discover();
+    let engine = Engine::discover();
     let cancel = Cancellation::default();
     let analysis = engine.analyze(&binary, &cancel).unwrap();
     let walk = analysis
@@ -775,10 +776,10 @@ fn archive() -> (Fixture, PathBuf) {
 }
 
 #[test]
-#[ignore = "requires the pinned Kuna executable and an x86-64 C toolchain"]
+#[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn archive_members_load_in_the_engine_layout_with_relocated_bytes() {
     let (fixture, library) = archive();
-    let engine = Kuna::discover();
+    let engine = Engine::discover();
     let cancel = Cancellation::default();
     let members = engine.archive_members(&library, &cancel).unwrap();
     let selectors: Vec<_> = members.iter().map(|m| m.selector.as_str()).collect();
@@ -793,11 +794,11 @@ fn archive_members_load_in_the_engine_layout_with_relocated_bytes() {
     assert_eq!(member.selector, "util.o#1");
     assert_eq!(
         program.source_identity(),
-        Kuna::image_identity(&library).unwrap()
+        Engine::image_identity(&library).unwrap()
     );
     assert_eq!(
         program.image,
-        Kuna::member_identity(&library, "util.o#1").unwrap()
+        Engine::member_identity(&library, "util.o#1").unwrap()
     );
     let greet = program
         .functions
@@ -844,7 +845,7 @@ fn archive_members_load_in_the_engine_layout_with_relocated_bytes() {
     assert!(code.code.contains("puts"), "{}", code.code);
 
     // Restoring reads the same relocated bytes again.
-    let memory = Kuna::loaded_memory(&library, program).unwrap();
+    let memory = Engine::loaded_memory(&library, program).unwrap();
     assert_eq!(memory.len(), program.memory.len());
 
     for (a, b) in memory.iter().zip(&program.memory) {
@@ -870,7 +871,7 @@ fn archive_members_load_in_the_engine_layout_with_relocated_bytes() {
 }
 
 #[test]
-#[ignore = "requires the pinned Kuna executable and an x86-64 C toolchain"]
+#[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn alignment_padding_after_a_function_belongs_to_no_function() {
     let fixture = fixture();
     let source = fixture.0.join("padded.S");
@@ -890,8 +891,8 @@ fn alignment_padding_after_a_function_belongs_to_no_function() {
             .unwrap()
             .success()
     );
-    let kuna = Kuna::discover();
-    let mut program = kuna
+    let engine = Engine::discover();
+    let mut program = engine
         .analyze(&binary, &Cancellation::default())
         .unwrap()
         .program;
@@ -905,7 +906,7 @@ fn alignment_padding_after_a_function_belongs_to_no_function() {
     };
     for name in ["_start", "helper", "table"] {
         let address = start(&program, name);
-        program = kuna
+        program = engine
             .decode_function(&binary, &program, address, &Cancellation::default())
             .unwrap()
             .0;
@@ -952,7 +953,7 @@ fn alignment_padding_after_a_function_belongs_to_no_function() {
 }
 
 #[test]
-#[ignore = "requires the pinned Kuna executable and an x86-64 C toolchain"]
+#[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn alignment_padding_that_no_flow_reaches_has_no_block() {
     let fixture = fixture();
     let source = fixture.0.join("aligned-loop.S");
@@ -972,8 +973,8 @@ fn alignment_padding_that_no_flow_reaches_has_no_block() {
             .unwrap()
             .success()
     );
-    let kuna = Kuna::discover();
-    let program = kuna
+    let engine = Engine::discover();
+    let program = engine
         .analyze(&binary, &Cancellation::default())
         .unwrap()
         .program;
@@ -983,7 +984,7 @@ fn alignment_padding_that_no_flow_reaches_has_no_block() {
         .find(|f| f.name == "_start")
         .unwrap()
         .start;
-    let program = kuna
+    let program = engine
         .decode_function(&binary, &program, entry, &Cancellation::default())
         .unwrap()
         .0;
@@ -1025,7 +1026,7 @@ fn alignment_padding_that_no_flow_reaches_has_no_block() {
 }
 
 #[test]
-#[ignore = "requires the pinned Kuna executable and an x86-64 C toolchain"]
+#[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn an_import_thunk_ends_at_its_jump_through_the_slot() {
     let fixture = fixture();
     let source = fixture.0.join("thunk.c");
@@ -1048,8 +1049,8 @@ fn an_import_thunk_ends_at_its_jump_through_the_slot() {
             .unwrap()
             .success()
     );
-    let kuna = Kuna::discover();
-    let program = kuna
+    let engine = Engine::discover();
+    let program = engine
         .analyze_initial(&binary, &Cancellation::default())
         .unwrap()
         .program;
@@ -1059,7 +1060,7 @@ fn an_import_thunk_ends_at_its_jump_through_the_slot() {
         .find(|f| f.name == "getenv")
         .unwrap()
         .start;
-    let (program, _) = kuna
+    let (program, _) = engine
         .decode_function(&binary, &program, thunk, &Cancellation::default())
         .unwrap();
     let function = program.function_at(thunk).unwrap();
@@ -1080,7 +1081,7 @@ fn an_import_thunk_ends_at_its_jump_through_the_slot() {
 }
 
 #[test]
-#[ignore = "requires the pinned Kuna executable and arm-none-eabi-gcc"]
+#[ignore = "requires kirin-engine and arm-none-eabi-gcc"]
 fn thumb_firmware_enters_at_an_even_address_and_decodes_past_many_literal_pools() {
     let fixture = fixture();
     let source = fixture.0.join("pools.S");
@@ -1108,8 +1109,8 @@ fn thumb_firmware_enters_at_an_even_address_and_decodes_past_many_literal_pools(
             .unwrap()
             .success()
     );
-    let kuna = Kuna::discover();
-    let analysis = kuna
+    let engine = Engine::discover();
+    let analysis = engine
         .analyze_initial(&binary, &Cancellation::default())
         .unwrap();
     let start = |name: &str| {
@@ -1126,7 +1127,7 @@ fn thumb_firmware_enters_at_an_even_address_and_decodes_past_many_literal_pools(
     assert_eq!(analysis.entry, start("entry"));
 
     let pools = start("pools");
-    let (program, _) = kuna
+    let (program, _) = engine
         .decode_function(&binary, &analysis.program, pools, &Cancellation::default())
         .unwrap();
     let function = program.function_at(pools).unwrap();
@@ -1145,7 +1146,7 @@ fn thumb_firmware_enters_at_an_even_address_and_decodes_past_many_literal_pools(
 }
 
 #[test]
-#[ignore = "requires the pinned Kuna executable and an x86-64 C toolchain"]
+#[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn a_wrapper_around_an_import_that_never_returns_never_returns() {
     let fixture = fixture();
     let source = fixture.0.join("die.c");
@@ -1178,8 +1179,8 @@ int main(int argc, char **argv) {
             .unwrap()
             .success()
     );
-    let kuna = Kuna::discover();
-    let program = kuna
+    let engine = Engine::discover();
+    let program = engine
         .analyze_initial(&binary, &Cancellation::default())
         .unwrap()
         .program;
@@ -1194,14 +1195,14 @@ int main(int argc, char **argv) {
     assert!(function(&program, "exit").noreturn);
 
     let die = function(&program, "die").start;
-    let (program, _) = kuna
+    let (program, _) = engine
         .decode_function(&binary, &program, die, &Cancellation::default())
         .unwrap();
     assert!(function(&program, "die").noreturn);
 }
 
 #[test]
-#[ignore = "requires the pinned Kuna executable and an x86-64 C toolchain"]
+#[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn a_cold_fragment_entered_at_several_points_is_one_function() {
     use object::{Object, ObjectSymbol};
     let fixture = fixture();
@@ -1250,7 +1251,7 @@ int main(int argc, char **argv) { return work(argc, argc - 1, argc - 2); }
             .unwrap()
             .success()
     );
-    let program = Kuna::discover()
+    let program = Engine::discover()
         .analyze_initial(&binary, &Cancellation::default())
         .unwrap()
         .program;
@@ -1272,7 +1273,7 @@ int main(int argc, char **argv) { return work(argc, argc - 1, argc - 2); }
 }
 
 #[test]
-#[ignore = "requires the pinned Kuna executable and an x86-64 C toolchain"]
+#[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn an_object_without_functions_still_has_its_relocations_applied() {
     let fixture = fixture();
     let source = fixture.0.join("bare.S");
@@ -1294,7 +1295,7 @@ fn an_object_without_functions_still_has_its_relocations_applied() {
     );
 
     // Discovery finds no function in untyped labels, yet the pointer is relocated.
-    let program = Kuna::discover()
+    let program = Engine::discover()
         .analyze_initial(&object, &Cancellation::default())
         .unwrap()
         .program;
@@ -1319,15 +1320,18 @@ fn an_object_without_functions_still_has_its_relocations_applied() {
     assert_eq!(word(&program.memory), spin);
 
     // Memory rebuilt from the file, as a restored analysis does, needs no engine run.
-    assert_eq!(word(&Kuna::loaded_memory(&object, &program).unwrap()), spin);
+    assert_eq!(
+        word(&Engine::loaded_memory(&object, &program).unwrap()),
+        spin
+    );
 }
 
 #[test]
-#[ignore = "requires the pinned Kuna executable"]
+#[ignore = "requires kirin-engine"]
 fn mach_o_chained_fixups_load_as_pointers() {
     let binary = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/macho-chained-fixups-arm64");
-    let program = Kuna::discover()
+    let program = Engine::discover()
         .analyze_initial(&binary, &Cancellation::default())
         .unwrap()
         .program;
@@ -1344,7 +1348,7 @@ fn mach_o_chained_fixups_load_as_pointers() {
 }
 
 #[test]
-#[ignore = "requires the pinned Kuna executable and an x86-64 C toolchain"]
+#[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn memory_holds_relocated_pointers_that_the_file_leaves_zero() {
     use object::{Object, ObjectSegment, ObjectSymbol};
     let fixture = fixture();
@@ -1394,8 +1398,8 @@ fn memory_holds_relocated_pointers_that_the_file_leaves_zero() {
     bytes[offset..offset + 8].fill(0);
     std::fs::write(&binary, &bytes).unwrap();
 
-    let kuna = Kuna::discover();
-    let program = kuna
+    let engine = Engine::discover();
+    let program = engine
         .analyze_initial(&binary, &Cancellation::default())
         .unwrap()
         .program;
@@ -1411,7 +1415,7 @@ fn memory_holds_relocated_pointers_that_the_file_leaves_zero() {
 
     // Memory rebuilt from the file, as a restored analysis does, holds it too.
     assert_eq!(
-        read(&Kuna::loaded_memory(&binary, &program).unwrap()),
+        read(&Engine::loaded_memory(&binary, &program).unwrap()),
         target
     );
 }
@@ -1420,7 +1424,7 @@ fn memory_holds_relocated_pointers_that_the_file_leaves_zero() {
 /// functions. The object still opens: the first label of its code starts a
 /// function (later labels may name data), and its external is placed.
 #[test]
-#[ignore = "requires the pinned Kuna executable and an x86 assembler (cc)"]
+#[ignore = "requires kirin-engine and an x86 assembler (cc)"]
 fn object_without_function_symbols_decodes_its_first_label() {
     let unique = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1446,7 +1450,7 @@ fn object_without_function_symbols_decodes_its_first_label() {
             .unwrap()
             .success()
     );
-    let analysis = Kuna::discover()
+    let analysis = Engine::discover()
         .analyze_initial(&object, &Cancellation::default())
         .unwrap();
 
@@ -1495,7 +1499,7 @@ fn object_without_function_symbols_decodes_its_first_label() {
 }
 
 #[test]
-#[ignore = "requires the pinned Kuna executable and an x86-64 C++ toolchain"]
+#[ignore = "requires kirin-engine and an x86-64 C++ toolchain"]
 fn linkage_names_read_as_the_engine_names_functions() {
     let fixture = fixture();
     let source = fixture.0.join("lib.cc");
@@ -1517,7 +1521,7 @@ fn linkage_names_read_as_the_engine_names_functions() {
             .unwrap()
             .success()
     );
-    let program = Kuna::discover()
+    let program = Engine::discover()
         .load(&library, None, &Cancellation::default())
         .unwrap()
         .program;

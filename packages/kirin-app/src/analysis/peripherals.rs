@@ -15,7 +15,7 @@ use kirin_core::{analysis::AnalysisOptions, program::Program};
 /// that the engine reads.
 pub fn set_options(program: &mut Program, options: &AnalysisOptions) -> Result<(), String> {
     let before = program.peripheral_registers.clone();
-    kirin_analysis::Kuna::discover()
+    kirin_analysis::Engine::discover()
         .set_analysis_options(program, options, &Default::default())
         .map_err(|e| e.to_string())?;
 
@@ -31,7 +31,7 @@ pub fn set_options(program: &mut Program, options: &AnalysisOptions) -> Result<(
 ///
 /// Returns a message if the engine cannot read the file as a CMSIS-SVD device description.
 pub fn check(svd: &str) -> Result<(), String> {
-    kirin_analysis::Kuna::discover()
+    kirin_analysis::Engine::discover()
         .peripheral_registers(svd, &Default::default())
         .map(|_| ())
         .map_err(|e| e.to_string())

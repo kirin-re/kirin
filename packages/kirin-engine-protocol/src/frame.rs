@@ -1,0 +1,114 @@
+//! Frames: a little-endian `u32` byte length, then that many bytes of postcard.
+
+use serde::{Serialize, de::DeserializeOwned};
+use std::io::{self, Read, Write};
+
+/// Largest frame either side accepts.
+///
+/// The largest messages are lifted windows and decompiler output, which stay far
+/// below this. A longer length prefix means the stream is not a frame stream.
+pub const MAX_FRAME: u32 = 1 << 30;
+
+/// Encodes `message` as one frame.
+///
+/// # Panics
+///
+/// Panics if the encoding exceeds [`MAX_FRAME`].
+pub fn encode<T: Serialize>(message: &T) -> Vec<u8> {
+    let mut bytes = vec![0; 4];
+    postcard::to_io(message, &mut bytes).expect("encoding into memory");
+    let length = u32::try_from(bytes.len() - 4)
+        .ok()
+        .filter(|&length| length <= MAX_FRAME)
+        .expect("a message within the frame limit");
+    bytes[..4].copy_from_slice(&length.to_le_bytes());
+    bytes
+}
+
+/// Writes `message` as one frame and flushes `writer`.
+///
+/// # Errors
+///
+/// Returns the error of the underlying write.
+pub fn write<T: Serialize>(writer: &mut impl Write, message: &T) -> io::Result<()> {
+    writer.write_all(&encode(message))?;
+    writer.flush()
+}
+
+/// Reads one frame and decodes it.
+///
+/// # Returns
+///
+/// Returns `Ok(None)` if the stream ends before the first byte of a frame.
+///
+/// # Errors
+///
+/// Returns `InvalidData` for a frame over [`MAX_FRAME`] or one that does not decode
+/// as `T`, and `UnexpectedEof` for a stream that ends inside a frame.
+pub fn read<T: DeserializeOwned>(reader: &mut impl Read) -> io::Result<Option<T>> {
+    let mut prefix = [0; 4];
+    let mut filled = 0;
+    while filled < prefix.len() {
+        match reader.read(&mut prefix[filled..])? {
+            0 if filled == 0 => return Ok(None),
+            0 => return Err(io::ErrorKind::UnexpectedEof.into()),
+            n => filled += n,
+        }
+    }
+    let length = u32::from_le_bytes(prefix);
+    if length > MAX_FRAME {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("a frame of {length} bytes exceeds the limit"),
+        ));
+    }
+    let mut bytes = vec![0; length as usize];
+    reader.read_exact(&mut bytes)?;
+    decode(&bytes).map(Some)
+}
+
+/// Decodes the body of one frame, without its length prefix.
+///
+/// # Errors
+///
+/// Returns `InvalidData` if the bytes do not decode as `T`.
+pub fn decode<T: DeserializeOwned>(bytes: &[u8]) -> io::Result<T> {
+    postcard::from_bytes(bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frames_round_trip_and_end_cleanly() {
+        let mut stream = Vec::new();
+        write(&mut stream, &("first".to_owned(), 7u64)).unwrap();
+        write(&mut stream, &vec![Some(1u8), None]).unwrap();
+        let mut reader = stream.as_slice();
+
+        assert_eq!(
+            read::<(String, u64)>(&mut reader).unwrap(),
+            Some(("first".to_owned(), 7))
+        );
+        assert_eq!(
+            read::<Vec<Option<u8>>>(&mut reader).unwrap(),
+            Some(vec![Some(1), None])
+        );
+        assert_eq!(read::<u8>(&mut reader).unwrap(), None);
+    }
+
+    #[test]
+    fn a_stream_cut_inside_a_frame_is_an_error() {
+        let stream = encode(&"text".to_owned());
+        let error = read::<String>(&mut &stream[..stream.len() - 1]).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
+    }
+
+    #[test]
+    fn an_oversized_length_is_refused_before_reading_it() {
+        let stream = (MAX_FRAME + 1).to_le_bytes();
+        let error = read::<String>(&mut &stream[..]).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    }
+}

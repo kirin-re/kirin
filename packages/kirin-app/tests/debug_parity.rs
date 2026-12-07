@@ -8,7 +8,7 @@
 //! `KIRIN_PARITY_INPUT=PATH` compares an extra binary too.
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use kirin_analysis::{Cancellation, Kuna};
+use kirin_analysis::{Cancellation, Engine};
 use kirin_app::decompile::DecompileRequest;
 use std::{
     path::{Path, PathBuf},
@@ -212,7 +212,7 @@ struct Tally {
 
 fn compare(name: &str, binary: &Path, report: &Path) -> Tally {
     let cancel = Cancellation::default();
-    let mut analysis = Kuna::discover().analyze(binary, &cancel).unwrap();
+    let mut analysis = Engine::discover().analyze(binary, &cancel).unwrap();
     analysis.program.debug =
         std::sync::Arc::new(kirin_app::types::debug::layer(&analysis.program, binary).unwrap());
     let program = analysis.program;
@@ -242,7 +242,7 @@ fn compare(name: &str, binary: &Path, report: &Path) -> Tally {
             continue;
         }
         tally.functions += 1;
-        let old = Kuna::discover().decompile_in(
+        let old = Engine::discover().decompile_in(
             binary,
             &engine_reads,
             function.start,
@@ -285,7 +285,7 @@ fn compare(name: &str, binary: &Path, report: &Path) -> Tally {
 }
 
 #[test]
-#[ignore = "requires pinned Kuna, gcc and clang; decompiles every fixture function twice"]
+#[ignore = "requires kirin-engine, gcc and clang; decompiles every fixture function twice"]
 fn kirins_debug_info_reads_as_well_as_the_engines() {
     let dir = std::env::temp_dir().join(format!("kirin-debug-parity-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -329,7 +329,7 @@ fn kirins_debug_info_reads_as_well_as_the_engines() {
 /// read: its types are listed but cannot be edited, and the decompiler keeps
 /// its own debug-info pass.
 #[test]
-#[ignore = "requires pinned Kuna and g++ or rustc"]
+#[ignore = "requires kirin-engine and g++ or rustc"]
 fn other_languages_debug_info_is_the_engines() {
     let dir = std::env::temp_dir().join(format!("kirin-debug-engine-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -398,7 +398,7 @@ fn other_languages_debug_info_is_the_engines() {
     let cancel = Cancellation::default();
 
     for (language, binary) in &inputs {
-        let mut analysis = Kuna::discover().analyze(binary, &cancel).unwrap();
+        let mut analysis = Engine::discover().analyze(binary, &cancel).unwrap();
         let debug = kirin_app::types::debug::layer(&analysis.program, binary).unwrap();
         assert_eq!(
             debug.engine_language.as_deref(),
@@ -453,7 +453,7 @@ fn other_languages_debug_info_is_the_engines() {
 /// A PE's PDB is read beside it, embedded in its project, and found from
 /// the project once the program has moved away from it.
 #[test]
-#[ignore = "requires pinned Kuna, clang-cl and rust-lld"]
+#[ignore = "requires kirin-engine, clang-cl and rust-lld"]
 fn a_pdb_travels_with_its_project() {
     use kirin_app::{project, types::debug::layer};
     let dir = std::env::temp_dir().join(format!("kirin-pdb-project-{}", std::process::id()));
@@ -465,7 +465,7 @@ fn a_pdb_travels_with_its_project() {
         panic!("clang-cl and rust-lld could not build a PE with a PDB");
     };
     let cancel = Cancellation::default();
-    let mut analysis = Kuna::discover().analyze(&binary, &cancel).unwrap();
+    let mut analysis = Engine::discover().analyze(&binary, &cancel).unwrap();
     let debug = layer(&analysis.program, &binary).unwrap();
     assert!(debug.from_kirin(), "no PDB was read");
     assert_eq!(debug.files.len(), 1, "the PDB is the debug info's file");
@@ -519,7 +519,7 @@ fn a_pdb_travels_with_its_project() {
 /// the user chooses is read only when it is the one the program was linked
 /// with, and the analysis then reads it.
 #[test]
-#[ignore = "requires pinned Kuna, clang-cl and rust-lld"]
+#[ignore = "requires kirin-engine, clang-cl and rust-lld"]
 fn a_chosen_pdb_must_match_its_program() {
     use kirin_app::types::debug::{Available, DebugFile, available, choose_pdb, layer};
     let dir = std::env::temp_dir().join(format!("kirin-pdb-choose-{}", std::process::id()));
@@ -534,7 +534,10 @@ fn a_chosen_pdb_must_match_its_program() {
     };
     let (binary, other) = (exe("clang-cl-x86_64-O1"), exe("clang-cl-i686-O1"));
     let cancel = Cancellation::default();
-    let program = Kuna::discover().analyze(&binary, &cancel).unwrap().program;
+    let program = Engine::discover()
+        .analyze(&binary, &cancel)
+        .unwrap()
+        .program;
     let pdb = binary.with_extension("pdb");
 
     assert_eq!(
@@ -587,7 +590,7 @@ fn a_chosen_pdb_must_match_its_program() {
 
     // An ELF with DWARF offers DWARF and no PDB; stripped, nothing.
     let elf = exe("gcc-x86_64-O0");
-    let program = Kuna::discover().analyze(&elf, &cancel).unwrap().program;
+    let program = Engine::discover().analyze(&elf, &cancel).unwrap().program;
 
     assert_eq!(
         available(&program, &elf),

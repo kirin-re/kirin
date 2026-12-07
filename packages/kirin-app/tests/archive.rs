@@ -10,7 +10,7 @@ use kirin_app::{
 use std::process::Command;
 
 #[test]
-#[ignore = "requires the pinned Kuna executable and an x86-64 C toolchain"]
+#[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn archive_members_share_one_project_across_reopening() {
     let Some(root) = std::env::var_os("KIRIN_ARCHIVE_TEST_ROOT") else {
         let root = std::env::temp_dir().join(format!("kirin-archive-test-{}", std::process::id()));
@@ -154,7 +154,7 @@ fn archive_members_share_one_project_across_reopening() {
 }
 
 #[test]
-#[ignore = "requires the pinned Kuna executable, clang and llvm-ar"]
+#[ignore = "requires kirin-engine, clang and llvm-ar"]
 fn coff_objects_and_libraries_load() {
     let Some(root) = std::env::var_os("KIRIN_COFF_TEST_ROOT") else {
         let root = std::env::temp_dir().join(format!("kirin-coff-test-{}", std::process::id()));

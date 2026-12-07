@@ -4,28 +4,22 @@
 
 use super::{
     Decoding, LARGEST_FUNCTION, free_seeds,
-    window::{cache, lifts_past, run_window, window_args},
+    window::{cache, lifts_past, run_window},
 };
 use crate::{
-    Cancellation, Error, Kuna, Result,
-    kuna::{gate, process, wire},
+    Cancellation, Engine, Error, Result,
+    engine::{gate, process, server},
 };
 use kirin_core::program::Program;
-use std::{
-    ffi::{OsStr, OsString},
-    io::Write,
-    ops::Range,
-    path::Path,
-    time::Duration,
-};
+use kirin_engine_protocol::{Query, Reply};
+use std::{ops::Range, path::Path, time::Duration};
 
 /// Engine session over a verified source file, used by bounded background jobs.
 ///
-/// Hashing and the version check happen once per session instead of once per function.
-/// Each query then re-checks the file stamp, so results for changed bytes are never
-/// published.
+/// Hashing happens once per session instead of once per function. Each query then
+/// re-checks the file stamp, so results for changed bytes are never published.
 pub struct DecodeSession {
-    kuna: Kuna,
+    engine: Engine,
     source: std::path::PathBuf,
 
     /// Stamp under which the content was hashed.
@@ -41,7 +35,7 @@ pub struct DecodeSession {
 // once the memory of a first engine is measured, takes effect at once. Workers stop under
 // the queue lock, so a worker that found the queue empty has counted itself out before a
 // new queue is set.
-fn fetch_ahead(ahead: &std::sync::Arc<Ahead>, executable: &Path, cancel: &Cancellation) {
+fn fetch_ahead(ahead: &std::sync::Arc<Ahead>, cancel: &Cancellation) {
     use std::sync::atomic::Ordering;
     let spawn = {
         let queue = ahead.queue.lock().unwrap();
@@ -55,7 +49,6 @@ fn fetch_ahead(ahead: &std::sync::Arc<Ahead>, executable: &Path, cancel: &Cancel
 
     for _ in 0..spawn {
         let ahead = ahead.clone();
-        let executable = executable.to_owned();
         let cancel = cancel.clone();
         std::thread::spawn(move || {
             process::yield_thread_to_foreground();
@@ -75,27 +68,22 @@ fn fetch_ahead(ahead: &std::sync::Arc<Ahead>, executable: &Path, cancel: &Cancel
                     next
                 };
 
-                let Some((key, args, window, facts)) = next else {
+                let Some((key, decoder, window, facts)) = next else {
                     break;
                 };
-                let args: Vec<&OsStr> = args.iter().map(OsString::as_os_str).collect();
+                let past = lifts_past(&facts);
                 cache::prefetch(key, &cancel, || {
-                    run_window(&executable, &args, &cancel, true, &facts, &window)
+                    run_window(&decoder, &cancel, true, &facts, &window, past)
                 });
-                fetch_ahead(&ahead, &executable, &cancel);
+                fetch_ahead(&ahead, &cancel);
             }
         });
     }
 }
 
-/// Window to fetch ahead, as its cache key, engine arguments, range and the facts its
+/// Window to fetch ahead, as its cache key, decode server, range and the facts its
 /// conversion reads.
-type Prefetch = (
-    cache::Key,
-    Vec<OsString>,
-    Range<u64>,
-    std::sync::Arc<Program>,
-);
+type Prefetch = (cache::Key, server::Key, Range<u64>, std::sync::Arc<Program>);
 
 #[derive(Default)]
 struct Ahead {
@@ -104,18 +92,15 @@ struct Ahead {
 }
 
 impl DecodeSession {
-    /// Opens a session over `source` after checking the engine version and the source hash.
+    /// Opens a session over `source` after checking the source hash.
     ///
     /// # Errors
     ///
-    /// Returns an error if the engine version is unsupported or `source` no longer has the
-    /// content hash of `program`.
+    /// Returns an error if `source` no longer has the content hash of `program`.
     pub fn new(source: &Path, program: &Program, cancel: &Cancellation) -> Result<Self> {
-        let kuna = Kuna::discover();
-        kuna.version(cancel)?;
         let stamp = crate::source::verified_stamp(source, program.source_identity(), cancel)?;
         Ok(Self {
-            kuna,
+            engine: Engine::discover(),
             source: source.into(),
             stamp,
             image: program.image.clone(),
@@ -132,27 +117,20 @@ impl DecodeSession {
 
     /// Reads the engine string inventory and adds it to `program` as string data.
     pub fn discover_strings(&self, program: &mut Program, cancel: &Cancellation) -> Result<()> {
-        let engine = crate::kuna::input::for_program(&self.source, program, cancel)?;
-        let bytes = process::run_output_with_priority(
-            &self.kuna.executable,
-            &[
-                OsStr::new("strings"),
-                engine.path.as_os_str(),
-                OsStr::new("--encoding"),
-                OsStr::new("all"),
-                OsStr::new("--no-xrefs"),
-                OsStr::new("--json"),
-            ]
-            .into_iter()
-            .chain(engine.args())
-            .collect::<Vec<_>>(),
+        let input = crate::engine::input::for_program(&self.source, program, cancel)?;
+        let query = Query::Strings { input };
+        let reply = process::query(
+            &self.engine.executable,
+            &query,
             cancel,
             Duration::from_secs(10),
             true,
         )?;
-        let strings: wire::Strings = serde_json::from_slice(&process::checked_output(bytes)?)?;
+        let Reply::Strings(strings) = reply else {
+            return Err(crate::engine::unexpected());
+        };
         self.unchanged()?;
-        crate::load::container::add_strings(program, strings.strings)?;
+        crate::load::container::add_strings(program, strings)?;
         program.revision += 1;
 
         Ok(())
@@ -179,40 +157,27 @@ impl DecodeSession {
         if seeds.is_empty() {
             return Ok(vec![]);
         }
-        let engine = crate::kuna::input::for_program(&self.source, program, cancel)?;
-        let mut list = tempfile::NamedTempFile::new()?;
-
-        for seed in seeds {
-            writeln!(list, "0x{seed:x}")?;
-        }
-        list.flush()?;
-        let mut declared = OsString::from("@");
-        declared.push(list.path());
-        let output = process::run_output_with_priority(
-            &self.kuna.executable,
-            &[
-                OsStr::new("functions"),
-                engine.path.as_os_str(),
-                OsStr::new("--json"),
-                OsStr::new("--define-function"),
-                &declared,
-            ]
-            .into_iter()
-            .chain(engine.args())
-            .collect::<Vec<_>>(),
+        let mut input = crate::engine::input::for_program(&self.source, program, cancel)?;
+        input.functions = seeds.to_vec();
+        let query = Query::Discover { input, lanes: None };
+        let reply = process::query(
+            &self.engine.executable,
+            &query,
             cancel,
             Duration::from_secs(60),
             true,
         )?;
-        let inventory: wire::Inventory = serde_json::from_slice(&process::checked_output(output)?)?;
+        let Reply::Discovered(discovery) = reply else {
+            return Err(crate::engine::unexpected());
+        };
         self.unchanged()?;
 
-        if let Some(error) = inventory.error {
+        if let Some(error) = discovery.error {
             return Err(Error::Engine(error));
         }
         let mut added = Vec::new();
 
-        for function in inventory.functions {
+        for function in discovery.functions {
             let start = function.address;
             let known = program
                 .functions
@@ -323,7 +288,7 @@ impl DecodeSession {
             return Err(Error::Unsupported("Function exceeds the automatic 64 KiB job budget; disassemble a smaller range manually".into()));
         }
         let notes = self
-            .kuna
+            .engine
             .decode_range_mut(&self.source, program, range, cancel, true, Decoding::Linear)?
             .notes;
         self.unchanged()?;
@@ -374,7 +339,7 @@ impl DecodeSession {
         if size > LARGEST_FUNCTION || (size > 64 * 1024 && !alone) {
             return Err(Error::Unsupported("Function exceeds the automatic 1 MiB job budget; disassemble a smaller range manually".into()));
         }
-        let decoded = self.kuna.decode_range_mut(
+        let decoded = self.engine.decode_range_mut(
             &self.source,
             program,
             range,
@@ -399,7 +364,7 @@ impl DecodeSession {
         if program.image != self.image || jobs.is_empty() {
             return;
         }
-        let Ok(engine) = crate::kuna::input::decode_input(&self.source, program, cancel) else {
+        let Ok(engine) = crate::engine::input::decode_input(&self.source, program, cancel) else {
             return;
         };
 
@@ -423,17 +388,9 @@ impl DecodeSession {
                     job.clone()
                 };
                 let isa = crate::decode::isa::at(program, job.start);
-                let engine = engine.window(&window).ok()?;
-                let args = window_args(
-                    &engine,
-                    program,
-                    window.clone(),
-                    isa.as_deref(),
-                    lifts_past(program),
-                );
-                let borrowed: Vec<&OsStr> = args.iter().map(OsString::as_os_str).collect();
-                let key = cache::key(&self.kuna.executable, &engine.path, &borrowed)?;
-                Some((key, args, window, facts.clone()))
+                let decoder = self.engine.decoder(program, &engine, isa.as_deref());
+                let key = cache::key(&decoder, &window, lifts_past(program))?;
+                Some((key, decoder, window, facts.clone()))
             })
             .collect();
         cache::keep_predicted(
@@ -445,7 +402,7 @@ impl DecodeSession {
         {
             *self.ahead.queue.lock().unwrap() = windows;
         }
-        fetch_ahead(&self.ahead, &self.kuna.executable, cancel);
+        fetch_ahead(&self.ahead, cancel);
     }
 
     /// Decodes by control flow from `range.start`, a seed outside every function.
@@ -470,7 +427,7 @@ impl DecodeSession {
         if range.end.saturating_sub(range.start) > 64 * 1024 {
             return Err(Error::Unsupported("Function exceeds the automatic 64 KiB job budget; disassemble a smaller range manually".into()));
         }
-        let decoded = self.kuna.decode_range_mut(
+        let decoded = self.engine.decode_range_mut(
             &self.source,
             program,
             range,

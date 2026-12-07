@@ -1,0 +1,103 @@
+//! Loads a protocol [`Input`] through Kuna's command-line loader.
+//!
+//! The input becomes the flags `kuna decompile` would take for it, so a program loads here
+//! exactly as Kuna's own commands load it. A memory map is staged in place of the file.
+
+use kirin_engine_protocol::{Backing, Input, MemoryMap};
+use kuna_cli::kirin::Load;
+use kuna_console::engine::{ArmIsa, LoadEntry, LoadMap, LoadRegion};
+use std::io::{Read, Seek, SeekFrom};
+use std::sync::Arc;
+
+/// Returns the load of `input`.
+///
+/// # Errors
+///
+/// Returns the parser's message for an option Kuna refuses, or the reason a memory map
+/// region cannot be read.
+pub fn load(input: &Input) -> Result<Load, String> {
+    parse(input, arguments(input))
+}
+
+/// Returns the load of `input` from its flags `argv`, which [`arguments`] gives with any
+/// flags a command adds.
+///
+/// # Errors
+///
+/// Returns the parser's message for a flag Kuna refuses, or the reason a memory map region
+/// cannot be read.
+pub fn parse(input: &Input, argv: Vec<String>) -> Result<Load, String> {
+    let load = Load::parse(&argv)?;
+    match &input.memory_map {
+        Some(map) => Ok(load.with_memory_map(memory_map(map, &input.functions)?)),
+        None => Ok(load),
+    }
+}
+
+/// Returns the `kuna decompile` flags that load `input`, with the file first.
+pub fn arguments(input: &Input) -> Vec<String> {
+    let mut argv = vec![input.file.to_string_lossy().into_owned()];
+    if let Some(member) = &input.member {
+        argv.extend(["--member".into(), member.clone()]);
+    }
+    if let Some(isa) = &input.isa {
+        argv.extend(["--isa".into(), isa.clone()]);
+    }
+    if let Some(mode) = &input.mode {
+        argv.extend(["--mode".into(), mode.clone()]);
+    }
+    for (name, value) in &input.options {
+        argv.extend(["--option".into(), name.clone(), value.clone()]);
+    }
+    for start in &input.functions {
+        argv.extend(["--define-function".into(), format!("0x{start:x}")]);
+    }
+    argv
+}
+
+fn memory_map(map: &MemoryMap, functions: &[u64]) -> Result<kuna_cli::kirin::MemoryMap, String> {
+    let isa = map.isa.as_deref().map(ArmIsa::parse).transpose()?.flatten();
+    let mut load = LoadMap::new();
+    for region in &map.regions {
+        let loaded = match &region.backing {
+            Backing::File {
+                path,
+                offset,
+                length,
+            } => LoadRegion::bytes(region.address, file_bytes(path, *offset, *length)?),
+            Backing::Zero { length, volatile } => {
+                LoadRegion::zero_filled(region.address, *length).volatile(*volatile)
+            }
+        };
+        load = load.region(loaded.writable(region.write).executable(region.execute));
+    }
+    // Kuna needs an entry to load a map. Without declared functions, the first code is that
+    // entry and the load drops it again, so nothing is discovered.
+    let view = functions.is_empty();
+    let entries: Vec<u64> = if view {
+        let code = map.regions.iter().find(|region| region.execute);
+        code.map(|region| region.address).into_iter().collect()
+    } else {
+        functions.to_vec()
+    };
+    for entry in entries {
+        load = load.entry(LoadEntry::new(entry));
+    }
+    Ok(kuna_cli::kirin::MemoryMap {
+        map: load,
+        target: map.target.clone(),
+        isa,
+        view,
+    })
+}
+
+fn file_bytes(path: &std::path::Path, offset: u64, length: u64) -> Result<Arc<[u8]>, String> {
+    let fail = |e: std::io::Error| format!("{} at 0x{offset:x}+0x{length:x}: {e}", path.display());
+    let size =
+        usize::try_from(length).map_err(|_| format!("{}: region too large", path.display()))?;
+    let mut file = std::fs::File::open(path).map_err(fail)?;
+    file.seek(SeekFrom::Start(offset)).map_err(fail)?;
+    let mut bytes = vec![0; size];
+    file.read_exact(&mut bytes).map_err(fail)?;
+    Ok(bytes.into())
+}

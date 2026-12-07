@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate packages/kirin-core/src/raw_targets.rs from the pinned Kuna engine.
+"""Regenerate packages/kirin-core/src/raw_targets.rs from kirin-engine.
 
 Reads the Sleigh language definitions embedded in the executable, probes each
 language as a raw image, and keeps those that load and address bytes one to
@@ -9,8 +9,8 @@ mode, which needs segment modelling.
 
     python3 agents/tools/raw_targets.py [ENGINE]
 
-ENGINE defaults to the KIRIN_KUNA environment variable, then to the engine in
-runtime/kuna. Needs rustfmt.
+ENGINE defaults to the KIRIN_ENGINE environment variable, then to the release
+build in engine/target (agents/tools/engine build --release). Needs rustfmt.
 """
 import json
 import os
@@ -21,8 +21,8 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-BUNDLED = os.path.join(ROOT, "runtime", "kuna", "kuna.exe" if os.name == "nt" else "kuna")
-ENGINE = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("KIRIN_KUNA", BUNDLED)
+BUILT = os.path.join(ROOT, "engine", "target", "release", "kirin-engine.exe" if os.name == "nt" else "kirin-engine")
+ENGINE = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("KIRIN_ENGINE", BUILT)
 OUTPUT = os.path.join(ROOT, "packages", "kirin-core", "src", "raw_targets.rs")
 
 
@@ -59,7 +59,7 @@ def rust(text):
 
 def main():
     if not os.path.isfile(ENGINE):
-        sys.exit(f"no engine at {ENGINE}; pass its path or set KIRIN_KUNA")
+        sys.exit(f"no engine at {ENGINE}; pass its path or set KIRIN_ENGINE")
     version = subprocess.run([ENGINE, "--version"], capture_output=True, text=True).stdout.strip()
     candidates = [
         language for language in languages(ENGINE)

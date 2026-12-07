@@ -1,20 +1,19 @@
 //! Reads static libraries (`ar` archives) and their members.
 //!
-//! Each member is a relocatable object that the engine loads with `--member`. A member is
+//! Each member is a relocatable object that the engine loads by its selector. A member is
 //! named by the selector the engine uses: its name, or `name#K` for the K-th of several
 //! members with the same name.
 
-use crate::{Cancellation, Error, Kuna, Result};
+use crate::{Cancellation, Engine, Error, Result};
 use kirin_core::{bytes::Bytes, program::ArchiveMember};
-use serde::Deserialize;
+use kirin_engine_protocol::{Query, Reply};
 use sha2::{Digest, Sha256};
-use std::{ffi::OsStr, path::Path};
+use std::path::Path;
 
 /// Archive member as the engine lists it.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Member {
     /// Engine selector for the member, `name` or `name#K`.
-    #[serde(rename = "name")]
     pub selector: String,
 
     /// Size of the member in bytes.
@@ -22,11 +21,6 @@ pub struct Member {
 
     /// If true, the engine can load the member as an object file.
     pub object: bool,
-}
-
-#[derive(Deserialize)]
-struct Listing {
-    members: Vec<Member>,
 }
 
 /// Returns the identity of an archive member.
@@ -97,21 +91,23 @@ pub fn member_name(selector: &str) -> &str {
     }
 }
 
-impl Kuna {
+impl Engine {
     /// Lists the members of `archive` in archive order, as the engine reports them.
     pub fn archive_members(&self, archive: &Path, cancel: &Cancellation) -> Result<Vec<Member>> {
-        self.version(cancel)?;
-        let listing: Listing = self.query(
-            &[
-                OsStr::new("functions"),
-                archive.as_os_str(),
-                OsStr::new("--member"),
-                OsStr::new("--json"),
-            ],
-            cancel,
-        )?;
-
-        Ok(listing.members)
+        let query = Query::ArchiveMembers {
+            path: archive.to_owned(),
+        };
+        let Reply::ArchiveMembers(members) = self.query(&query, cancel, false)? else {
+            return Err(crate::engine::unexpected());
+        };
+        Ok(members
+            .into_iter()
+            .map(|member| Member {
+                selector: member.selector,
+                size: member.size,
+                object: member.object,
+            })
+            .collect())
     }
 }
 

@@ -1,145 +1,21 @@
-//! Runs decompiler requests through the Kuna engine and parses its answers.
+//! Runs decompiler requests through the engine and converts its answers.
 //!
 //! A request carries the function entry, the user annotations and the output language.
 //! The answer holds the decompiled text, its line and token maps, and the directives the
 //! engine refused.
 
-use crate::{Cancellation, Error, Kuna, Result};
+use crate::{Cancellation, Engine, Error, Result};
 use kirin_core::{
     Location,
-    decompiler::{
-        Annotation, CommentSpan, DecompilerOutput, EngineType, LineMapping, OutputLanguage,
-        Rejection, Variable,
-    },
+    decompiler::{Annotation, CommentSpan, DecompilerOutput, OutputLanguage, Rejection},
     program::Program,
     types::EngineTypes,
 };
-use serde::Deserialize;
+use kirin_engine_protocol::{
+    Decompile, DecompiledFunction, DirectiveOutcome, Purpose, Token as EngineToken, Warning,
+};
 use sha2::{Digest, Sha256};
-use std::{ffi::OsString, path::Path, time::Duration};
-
-//
-// MARK: Engine output
-//
-#[derive(Deserialize)]
-struct Response {
-    language: String,
-    error: Option<String>,
-    functions: Vec<Function>,
-    #[serde(default)]
-    assertions: Vec<AssertionResult>,
-}
-
-#[derive(Deserialize)]
-struct AssertionResult {
-    directive: String,
-    status: String,
-    detail: Option<String>,
-    fatal: bool,
-}
-
-#[derive(Deserialize)]
-struct Function {
-    address: u64,
-    #[serde(default)]
-    ranges: Vec<BodyRange>,
-    name: String,
-    code: Option<String>,
-    error: Option<String>,
-    warnings: Vec<Warning>,
-    line_mappings: Vec<Mapping>,
-    #[serde(default)]
-    variables: Vec<Variable>,
-    #[serde(default)]
-    types: Vec<EngineType>,
-
-    /// `--tokens`: the verified token map (empty with `tokens_error` when the
-    /// engine could not verify one).
-    #[serde(default)]
-    tokens: Vec<EngineToken>,
-}
-
-/// One token as the engine reports it: 1-based line, UTF-16 column and length.
-#[derive(Clone, Debug, Deserialize)]
-struct EngineToken {
-    line: usize,
-    col: usize,
-    len: usize,
-    kind: kirin_core::decompiler::TokenKind,
-    text: String,
-    address: Option<u64>,
-    callee: Option<u64>,
-    var: Option<usize>,
-    decl: Option<kirin_core::decompiler::Declaration>,
-    #[serde(rename = "type")]
-    ty: Option<String>,
-    field: Option<i64>,
-    global: Option<u64>,
-    split: Option<EngineSplit>,
-    facet: Option<EngineFacet>,
-    constant: Option<EngineConstant>,
-    call: Option<kirin_core::decompiler::CallSite>,
-}
-
-/// A constant token's constant as the engine reports it; the value is
-/// hexadecimal text.
-#[derive(Clone, Debug, Deserialize)]
-struct EngineConstant {
-    address: u64,
-    value: String,
-    size: u32,
-}
-
-impl EngineConstant {
-    fn constant(&self) -> Option<kirin_core::decompiler::Constant> {
-        let digits = self.value.strip_prefix("0x")?;
-        Some(kirin_core::decompiler::Constant {
-            address: self.address,
-            value: u64::from_str_radix(digits, 16).ok()?,
-            size: self.size,
-        })
-    }
-}
-
-/// A union field token's edge as the engine reports it.
-#[derive(Clone, Debug, Deserialize)]
-struct EngineFacet {
-    address: u64,
-    hash: String,
-    union: String,
-    fields: Vec<String>,
-}
-
-impl EngineFacet {
-    fn edge(&self) -> Option<kirin_core::decompiler::UnionEdge> {
-        let digits = self.hash.strip_prefix("0x")?;
-        Some(kirin_core::decompiler::UnionEdge {
-            address: self.address,
-            hash: u64::from_str_radix(digits, 16).ok()?,
-            union: self.union.clone(),
-            fields: self.fields.clone(),
-        })
-    }
-}
-
-/// A token's split as the engine reports it; the hash is hexadecimal text.
-#[derive(Clone, Debug, Deserialize)]
-struct EngineSplit {
-    address: u64,
-    hash: String,
-    size: u32,
-}
-
-impl EngineSplit {
-    fn split(&self) -> Option<kirin_core::decompiler::Split> {
-        let digits = self.hash.strip_prefix("0x")?;
-        Some(kirin_core::decompiler::Split {
-            address: self.address,
-            hash: u64::from_str_radix(digits, 16).ok()?,
-            size: self.size,
-        })
-    }
-}
+use std::{path::Path, time::Duration};
 
 //
 // MARK: Tokens
@@ -172,12 +48,12 @@ fn tokens(code: &str, tokens: Vec<EngineToken>) -> Vec<kirin_core::decompiler::T
         };
         let line = code[start..].split('\n').next().unwrap_or("");
         let units: usize = token.text.chars().map(char::len_utf16).sum();
-        let Some(begin) = byte(line, start, token.col) else {
+        let Some(begin) = byte(line, start, token.column) else {
             return Vec::new();
         };
         let end = begin + token.text.len();
 
-        if units != token.len || code.get(begin..end) != Some(token.text.as_str()) {
+        if units != token.length || code.get(begin..end) != Some(token.text.as_str()) {
             return Vec::new();
         }
         out.push(kirin_core::decompiler::Token {
@@ -185,25 +61,19 @@ fn tokens(code: &str, tokens: Vec<EngineToken>) -> Vec<kirin_core::decompiler::T
             kind: token.kind,
             address: token.address,
             callee: token.callee,
-            variable: token.var,
-            declaration: token.decl,
+            variable: token.variable,
+            declaration: token.declaration,
             ty: token.ty,
             field: token.field,
             global: token.global,
-            split: token.split.as_ref().and_then(EngineSplit::split),
-            union_edge: token.facet.as_ref().and_then(EngineFacet::edge),
-            constant: token.constant.as_ref().and_then(EngineConstant::constant),
-            call: token.call.clone(),
+            split: token.split,
+            union_edge: token.facet,
+            constant: token.constant,
+            call: token.call,
         });
     }
 
     out
-}
-
-#[derive(Deserialize)]
-struct BodyRange {
-    start: u64,
-    end: u64,
 }
 
 //
@@ -320,8 +190,8 @@ fn declaration(text: &str) -> Result<()> {
 // The preamble holds forward declarations, opaque shells and record or enum bodies,
 // with the blank lines between them. Every line-based result moves up by the lines
 // removed. The definitions themselves arrive in `types`.
-fn strip_preamble(function: &mut Function) {
-    let Some(code) = &function.code else { return };
+fn strip_preamble(function: &mut DecompiledFunction) {
+    let code = &function.code;
     let mut removed = 0usize;
     let mut offset = 0usize;
     let mut body = false;
@@ -353,11 +223,11 @@ fn strip_preamble(function: &mut Function) {
     if removed == 0 || body || offset >= code.len() {
         return;
     }
-    function.code = Some(code[offset..].to_owned());
+    function.code = code[offset..].to_owned();
     let shift = |line: &mut usize| *line = line.saturating_sub(removed).max(1);
 
     for mapping in &mut function.line_mappings {
-        shift(&mut mapping.line_number);
+        shift(&mut mapping.line);
     }
     for variable in &mut function.variables {
         variable.line_numbers.retain(|line| *line > removed);
@@ -389,7 +259,7 @@ fn comment_marker(address: u64, text: &str) -> String {
 // request sends one-line placeholders, and this expands their standalone comment lines
 // and translates every line-based result through the same expansion map.
 fn restore_comments(
-    function: &mut Function,
+    function: &mut DecompiledFunction,
     annotations: &[Annotation],
 ) -> Result<Vec<CommentSpan>> {
     use std::collections::{BTreeMap, BTreeSet};
@@ -407,10 +277,7 @@ fn restore_comments(
     if comments.is_empty() {
         return Ok(vec![]);
     }
-    let code = function
-        .code
-        .as_ref()
-        .ok_or_else(|| Error::Protocol("Decompiler omitted its text".into()))?;
+    let code = &function.code;
     let mut output = String::with_capacity(code.len());
     let mut expanded = Vec::new();
     let mut found = BTreeSet::new();
@@ -460,7 +327,7 @@ fn restore_comments(
     };
 
     for mapping in &mut function.line_mappings {
-        mapping.line_number = translate(mapping.line_number);
+        mapping.line = translate(mapping.line);
     }
     for variable in &mut function.variables {
         for line in &mut variable.line_numbers {
@@ -481,7 +348,7 @@ fn restore_comments(
     for token in &mut function.tokens {
         token.line = translate(token.line);
     }
-    function.code = Some(output);
+    function.code = output;
 
     Ok(spans)
 }
@@ -493,7 +360,7 @@ fn restore_comments(
 fn check_assertions(
     requested: &[String],
     soft: &[bool],
-    reported: &[AssertionResult],
+    reported: &[DirectiveOutcome],
 ) -> Result<Vec<Rejection>> {
     let mut rejected = Vec::new();
     if requested.len() != reported.len() {
@@ -535,39 +402,23 @@ fn check_assertions(
     Ok(rejected)
 }
 
-// Kuna diagnostics are structured even when decompilation succeeds.
-#[derive(Deserialize)]
-struct Warning {
-    kind: String,
-    message: String,
-    line: Option<usize>,
-    address: Option<u64>,
-}
-
-impl Warning {
-    fn display(self) -> String {
-        let mut text = format!("{}: {}", self.kind, self.message);
-        if let Some(line) = self.line {
-            text.push_str(&format!(" · line {line}"));
-        }
-        if let Some(address) = self.address {
-            text.push_str(&format!(" · 0x{address:x}"));
-        }
-
-        text
+// Returns the text a warning is shown with.
+fn warning_text(warning: Warning) -> String {
+    let mut text = format!("{}: {}", warning.kind, warning.message);
+    if let Some(line) = warning.line {
+        text.push_str(&format!(" · line {line}"));
     }
-}
+    if let Some(address) = warning.address {
+        text.push_str(&format!(" · 0x{address:x}"));
+    }
 
-#[derive(Deserialize)]
-struct Mapping {
-    line_number: usize,
-    addresses: Vec<u64>,
+    text
 }
 
 //
 // MARK: Decompilation
 //
-impl Kuna {
+impl Engine {
     /// Decompiles the function at `address` without annotations.
     pub fn decompile(
         &self,
@@ -611,17 +462,11 @@ impl Kuna {
         isa: Option<&str>,
         types: &EngineTypes,
         cancel: &Cancellation,
-    ) -> Result<crate::kuna::server::Key> {
-        let engine = crate::kuna::input::for_program(input, program, cancel)?;
-        let mut arguments: Vec<OsString> = vec![
-            engine.path.clone().into(),
-            // Report the types the function names; the preamble this prints
-            // is removed again below.
-            "--option".into(),
-            "structdefs".into(),
-            "on".into(),
-            "--tokens".into(),
-        ];
+    ) -> Result<crate::engine::server::Key> {
+        let mut engine = crate::engine::input::for_program(input, program, cancel)?;
+        // Report the types the function names; the preamble this prints is removed again
+        // below.
+        engine.options.push(("structdefs".into(), "on".into()));
 
         // C debug info reaches the engine as Kirin's types (one type system);
         // it reads other languages' itself. The server installs Kirin's types
@@ -629,22 +474,27 @@ impl Kuna {
         // interns from debug info with its pass off adopt them.
         // With DWARF turned off in the analysis options, the engine reads none either.
         if program.debug.from_kirin() || program.analysis.as_ref().is_some_and(|o| !o.dwarf) {
-            arguments.extend(["--option".into(), "dwarf".into(), "off".into()]);
+            engine.options.push(("dwarf".into(), "off".into()));
         }
+        engine.isa = isa.map(str::to_owned);
 
         // The engine declares each register of the SVD file as a volatile global, which
         // `data` directives for the same address override.
-        if let Some(svd) = program.analysis.as_ref().and_then(|o| o.svd.as_deref()) {
-            let path = crate::peripherals::svd_path(svd, cancel)?;
-            arguments.extend(["--svd".into(), path.into()]);
-        }
-        arguments.extend(engine.args().map(OsString::from));
-        arguments.extend(crate::decode::isa::args(isa));
-        Ok(crate::kuna::server::Key {
+        let svd = program
+            .analysis
+            .as_ref()
+            .and_then(|o| o.svd.as_deref())
+            .map(|svd| crate::peripherals::svd_path(svd, cancel))
+            .transpose()?;
+        Ok(crate::engine::server::Key {
             image: program.image.clone(),
             executable: self.executable.clone(),
-            args: arguments,
-            types: types.clone(),
+            input: engine,
+            purpose: Purpose::Decompile {
+                types: types.clone(),
+                directives: Vec::new(),
+                svd,
+            },
         })
     }
 
@@ -669,7 +519,6 @@ impl Kuna {
                 "Select a known function to decompile".into(),
             ));
         }
-        self.version(cancel)?;
         let verify =
             || -> Result<()> { crate::source::verify(input, program.source_identity(), cancel) };
         verify()?;
@@ -686,7 +535,7 @@ impl Kuna {
             )
         };
 
-        // Splits are sent apart from the directives (`kuna serve`'s `splits`).
+        // Splits are sent apart from the directives (`Decompile::splits`).
         let splits: Vec<kirin_core::decompiler::Split> = annotations
             .iter()
             .filter_map(|a| match a {
@@ -696,10 +545,10 @@ impl Kuna {
             .collect();
 
         // Forced union fields likewise (`facets`).
-        let facets: Vec<&kirin_core::decompiler::UnionField> = annotations
+        let facets: Vec<kirin_core::decompiler::UnionField> = annotations
             .iter()
             .filter_map(|a| match a {
-                Annotation::UnionField(field) => Some(field),
+                Annotation::UnionField(field) => Some(field.clone()),
                 _ => None,
             })
             .collect();
@@ -733,39 +582,25 @@ impl Kuna {
             types,
             cancel,
         )?;
-        let request = serde_json::json!({
-            "op": "decompile",
-            "address": address,
-            "program": directives[..split],
-            "assertions": directives[split..],
-            "language": language.map(|l| format!("{}-language", l.id())),
-            "splits": splits.iter().map(|s| serde_json::json!({
-                "address": s.address,
-                "hash": format!("0x{:x}", s.hash),
-                "size": s.size,
-            })).collect::<Vec<_>>(),
-            "facets": facets.iter().map(|f| serde_json::json!({
-                "address": f.address,
-                "hash": format!("0x{:x}", f.hash),
-                "union": f.union,
-                "field": f.field,
-            })).collect::<Vec<_>>(),
-        });
-        let reply =
-            crate::kuna::server::decompile(&key, request, cancel, Duration::from_secs(120))?;
-        let mut response: Response = serde_json::from_value(reply.document)?;
+        let request = Decompile {
+            address,
+            program: directives[..split].to_vec(),
+            function: directives[split..].to_vec(),
+            language: language.map(|l| format!("{}-language", l.id())),
+            splits: splits.clone(),
+            facets: facets.clone(),
+        };
+        let (decompiled, refused) =
+            crate::engine::server::decompile(&key, request, cancel, Duration::from_secs(120))?;
         verify()?;
 
-        if let Some(error) = response.error {
-            return Err(Error::Engine(error));
-        }
-        let mut rejected = check_assertions(&directives, &soft, &response.assertions)?;
+        let mut rejected = check_assertions(&directives, &soft, &decompiled.directives)?;
 
         // A split whose value is gone, or that the engine merged back anyway.
         rejected.extend(
             splits
                 .iter()
-                .zip(&reply.splits)
+                .zip(&decompiled.splits)
                 .filter(|(_, applied)| !**applied)
                 .map(|(split, _)| Rejection {
                     directive: split.directive(),
@@ -777,7 +612,7 @@ impl Kuna {
         rejected.extend(
             facets
                 .iter()
-                .zip(&reply.facets)
+                .zip(&decompiled.facets)
                 .filter(|(_, applied)| !**applied)
                 .map(|(field, _)| Rejection {
                     directive: field.directive(),
@@ -796,33 +631,22 @@ impl Kuna {
             !(advisory.contains(&&r.directive) && r.detail.starts_with("nothing is declared as"))
         });
 
-        if response.functions.len() != 1 || response.functions[0].address != address {
-            return Err(Error::Protocol(
-                "Decompiler returned a different function".into(),
-            ));
-        }
-        let mut function = response.functions.remove(0);
-
-        if let Some(error) = &function.error {
-            return Err(Error::Engine(error.clone()));
-        }
+        let mut function = decompiled.function.map_err(Error::Engine)?;
         strip_preamble(&mut function);
         let comments = restore_comments(&mut function, annotations)?;
 
-        if function.ranges.iter().any(|range| range.start >= range.end)
+        if function.ranges.iter().any(|&(start, end)| start >= end)
             || (!function.ranges.is_empty()
                 && !function
                     .ranges
                     .iter()
-                    .any(|range| range.start <= address && address < range.end))
+                    .any(|&(start, end)| start <= address && address < end))
         {
             return Err(Error::Protocol(
                 "Decompiler returned an invalid function body".into(),
             ));
         }
-        let code = function
-            .code
-            .ok_or_else(|| Error::Protocol("Decompiler omitted its text".into()))?;
+        let code = std::mem::take(&mut function.code);
 
         // Types the engine refused when it loaded the program, where this
         // function would have used them.
@@ -838,8 +662,7 @@ impl Kuna {
             word(&code) || directives.iter().any(|d| word(d))
         };
         rejected.extend(
-            reply
-                .refused
+            refused
                 .iter()
                 .filter(|(text, _)| mentions(declared_name(text)))
                 .map(|(text, detail)| Rejection {
@@ -852,7 +675,7 @@ impl Kuna {
             body: function
                 .ranges
                 .into_iter()
-                .map(|range| range.start..range.end)
+                .map(|(start, end)| start..end)
                 .collect(),
             identifiers: Default::default(),
             comments,
@@ -866,25 +689,14 @@ impl Kuna {
             types: function.types,
             rejected,
             name: function.name,
-            language: response
+            language: decompiled
                 .language
                 .strip_suffix("-language")
-                .unwrap_or(&response.language)
+                .unwrap_or(&decompiled.language)
                 .to_owned(),
             code,
-            mappings: function
-                .line_mappings
-                .into_iter()
-                .map(|m| LineMapping {
-                    line: m.line_number,
-                    addresses: m.addresses,
-                })
-                .collect(),
-            warnings: function
-                .warnings
-                .into_iter()
-                .map(Warning::display)
-                .collect(),
+            mappings: function.line_mappings,
+            warnings: function.warnings.into_iter().map(warning_text).collect(),
         };
 
         if result.mappings.iter().any(|m| {
@@ -905,6 +717,7 @@ impl Kuna {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kirin_core::decompiler::{LineMapping, TokenKind, Variable};
 
     #[test]
     fn refused_types_are_matched_by_the_name_they_declare() {
@@ -917,28 +730,58 @@ mod tests {
         );
     }
 
-    fn engine_token(line: usize, col: usize, text: &str, kind: &str) -> EngineToken {
-        serde_json::from_value(serde_json::json!({
-            "line": line, "col": col, "len": text.encode_utf16().count(),
-            "kind": kind, "text": text,
-        }))
-        .unwrap()
+    fn engine_token(line: usize, column: usize, text: &str, kind: TokenKind) -> EngineToken {
+        EngineToken {
+            line,
+            column,
+            length: text.encode_utf16().count(),
+            kind,
+            text: text.into(),
+            address: None,
+            callee: None,
+            variable: None,
+            declaration: None,
+            ty: None,
+            field: None,
+            global: None,
+            split: None,
+            facet: None,
+            constant: None,
+            call: None,
+        }
+    }
+
+    fn function(code: &str) -> DecompiledFunction {
+        DecompiledFunction {
+            name: "f".into(),
+            code: code.into(),
+            ranges: Vec::new(),
+            warnings: Vec::new(),
+            line_mappings: Vec::new(),
+            variables: Vec::new(),
+            types: Vec::new(),
+            tokens: Vec::new(),
+            tokens_error: None,
+        }
+    }
+
+    fn mapping(line: usize, addresses: Vec<u64>) -> LineMapping {
+        LineMapping { line, addresses }
     }
 
     #[test]
     fn typedef_definitions_are_part_of_the_preamble() {
-        let mut function: Function = serde_json::from_value(serde_json::json!({
-            "address": 10, "name": "f", "code": "typedef struct T T;\n\nstruct T {\n    int a;\n};\n\ntypedef enum E {\n    A = 0x0,\n    B = 0x1\n} E;\n\nint f(void)\n{\n  return A;\n}",
-            "error": null, "warnings": [], "line_mappings": [{"line_number": 14, "addresses": [10]}],
-        }))
-        .unwrap();
+        let mut function = function(
+            "typedef struct T T;\n\nstruct T {\n    int a;\n};\n\ntypedef enum E {\n    A = 0x0,\n    B = 0x1\n} E;\n\nint f(void)\n{\n  return A;\n}",
+        );
+        function.line_mappings = vec![mapping(14, vec![10])];
         strip_preamble(&mut function);
         assert!(
-            function.code.as_deref().unwrap().starts_with("int f(void)"),
+            function.code.starts_with("int f(void)"),
             "{:?}",
             function.code
         );
-        assert_eq!(function.line_mappings[0].line_number, 3);
+        assert_eq!(function.line_mappings[0].line, 3);
     }
 
     #[test]
@@ -948,31 +791,28 @@ mod tests {
             text: "two\nlines".into(),
         };
         let marker = comment_marker(10, "two\nlines");
-        let mut function: Function = serde_json::from_value(serde_json::json!({
-            "address": 10, "name": "f", "code": format!(
-                "typedef struct S S;\n\nint f(void)\n{{\n  // {marker}\n  return \"é\" + s.next;\n}}"),
-            "error": null, "warnings": [], "line_mappings": [],
-        }))
-        .unwrap();
+        let mut function = function(&format!(
+            "typedef struct S S;\n\nint f(void)\n{{\n  // {marker}\n  return \"é\" + s.next;\n}}"
+        ));
         function.tokens = vec![
-            engine_token(1, 0, "typedef", "syntax"),
-            engine_token(3, 4, "f", "funcname"),
-            engine_token(5, 2, &format!("// {marker}"), "comment"),
-            engine_token(6, 2, "return", "syntax"),
+            engine_token(1, 0, "typedef", TokenKind::Syntax),
+            engine_token(3, 4, "f", TokenKind::Function),
+            engine_token(5, 2, &format!("// {marker}"), TokenKind::Comment),
+            engine_token(6, 2, "return", TokenKind::Syntax),
             // UTF-16 column 15 is past the two-byte `é`.
-            engine_token(6, 15, "s", "variable"),
-            engine_token(6, 17, "next", "field"),
+            engine_token(6, 15, "s", TokenKind::Variable),
+            engine_token(6, 17, "next", TokenKind::Field),
         ];
         strip_preamble(&mut function);
         restore_comments(&mut function, &[note]).unwrap();
-        let code = function.code.clone().unwrap();
+        let code = function.code.clone();
         let mapped = tokens(&code, std::mem::take(&mut function.tokens));
         let texts: Vec<_> = mapped.iter().map(|t| &code[t.range.clone()]).collect();
         assert_eq!(texts, ["f", "return", "s", "next"], "{code}");
-        assert_eq!(mapped[3].kind, kirin_core::decompiler::TokenKind::Field);
+        assert_eq!(mapped[3].kind, TokenKind::Field);
 
         // One token that does not read its text drops the whole map.
-        assert!(tokens(&code, vec![engine_token(1, 4, "g", "funcname")]).is_empty());
+        assert!(tokens(&code, vec![engine_token(1, 4, "g", TokenKind::Function)]).is_empty());
     }
 
     #[test]
@@ -989,27 +829,8 @@ mod tests {
                 text: second.into(),
             },
         ];
-        let mut function = Function {
-            tokens: Vec::new(),
-            ranges: Vec::new(),
-            address: 10,
-            name: "test".into(),
-            error: None,
-            code: Some(format!(
-                "  /* {} */\nif (a0) {{\n  // {}\nreturn a0;\n}}\n",
-                comment_marker(10, first),
-                comment_marker(20, second)
-            )),
-            line_mappings: vec![
-                Mapping {
-                    line_number: 2,
-                    addresses: vec![10],
-                },
-                Mapping {
-                    line_number: 4,
-                    addresses: vec![20],
-                },
-            ],
+        let mut function = DecompiledFunction {
+            line_mappings: vec![mapping(2, vec![10]), mapping(4, vec![20])],
             variables: vec![Variable {
                 ty: None,
                 name: "a0".into(),
@@ -1026,36 +847,34 @@ mod tests {
                 line: Some(4),
                 address: Some(20),
             }],
-            types: Vec::new(),
+            ..function(&format!(
+                "  /* {} */\nif (a0) {{\n  // {}\nreturn a0;\n}}\n",
+                comment_marker(10, first),
+                comment_marker(20, second)
+            ))
         };
         let spans = restore_comments(&mut function, &annotations).unwrap();
         assert_eq!(
             spans.iter().map(|span| span.address).collect::<Vec<_>>(),
             [10, 20]
         );
-        assert_eq!(
-            &function.code.as_ref().unwrap()[spans[0].range.clone()],
-            "one\n* / two"
-        );
-        assert_eq!(
-            &function.code.as_ref().unwrap()[spans[1].range.clone()],
-            second
-        );
+        assert_eq!(&function.code[spans[0].range.clone()], "one\n* / two");
+        assert_eq!(&function.code[spans[1].range.clone()], second);
         assert_eq!(
             function
                 .line_mappings
                 .iter()
-                .map(|m| m.line_number)
+                .map(|m| m.line)
                 .collect::<Vec<_>>(),
             [3, 7]
         );
         assert_eq!(function.variables[0].line_numbers, [3, 7]);
         assert_eq!(function.warnings[0].line, Some(7));
-        let lines: Vec<_> = function.code.as_ref().unwrap().lines().collect();
+        let lines: Vec<_> = function.code.lines().collect();
         assert_eq!(lines[2], "if (a0) {");
         assert_eq!(lines[6], "return a0;");
         assert_eq!(lines[1], "* / two */");
-        assert!(!function.code.as_ref().unwrap().contains("kirin_comment_"));
+        assert!(!function.code.contains("kirin_comment_"));
         let before = function.code.clone();
         assert!(restore_comments(&mut function, &annotations).is_err());
         assert_eq!(
@@ -1068,7 +887,7 @@ mod tests {
     fn annotation_results_must_match_every_request_and_confirm_application() {
         let requested = vec!["name v1 result".to_owned()];
         let hard = [false];
-        let mut reported = vec![AssertionResult {
+        let mut reported = vec![DirectiveOutcome {
             directive: requested[0].clone(),
             status: "applied".into(),
             detail: None,
@@ -1104,19 +923,8 @@ mod tests {
 
     #[test]
     fn structdefs_preamble_is_removed_and_lines_move_up() {
-        let mut function = Function {
-            tokens: Vec::new(),
-            ranges: Vec::new(),
-            address: 10,
-            name: "f".into(),
-            error: None,
-            code: Some(
-                "typedef struct struct_0 struct_0;\ntypedef struct FILE FILE; /* opaque */\n\nstruct struct_0 {\n    long field_0x0;\n};\n\nvoid f(struct_0 *a0)\n{\n  a0->field_0x0 = 1;\n}".into(),
-            ),
-            line_mappings: vec![Mapping {
-                line_number: 10,
-                addresses: vec![10],
-            }],
+        let mut function = DecompiledFunction {
+            line_mappings: vec![mapping(10, vec![10])],
             variables: vec![Variable {
                 name: "a0".into(),
                 kind: "arg".into(),
@@ -1127,18 +935,13 @@ mod tests {
                 addresses: vec![10],
                 ty: Some("struct_0 *".into()),
             }],
-            warnings: vec![],
-            types: vec![],
+            ..function(
+                "typedef struct struct_0 struct_0;\ntypedef struct FILE FILE; /* opaque */\n\nstruct struct_0 {\n    long field_0x0;\n};\n\nvoid f(struct_0 *a0)\n{\n  a0->field_0x0 = 1;\n}",
+            )
         };
         strip_preamble(&mut function);
-        assert!(
-            function
-                .code
-                .as_ref()
-                .unwrap()
-                .starts_with("void f(struct_0 *a0)")
-        );
-        assert_eq!(function.line_mappings[0].line_number, 3);
+        assert!(function.code.starts_with("void f(struct_0 *a0)"));
+        assert_eq!(function.line_mappings[0].line, 3);
         assert_eq!(function.variables[0].line_numbers, [1, 3]);
 
         // Without a preamble nothing changes.
@@ -1177,30 +980,20 @@ mod tests {
     }
 
     #[test]
-    fn successful_decompilation_can_include_structured_warnings() {
-        // Shape emitted by Kuna 1.1007 for /usr/bin/ab main.
-        let response: Response = serde_json::from_str(r#"{
-            "language": "c-language", "error": null, "functions": [{
-                "name": "main", "address": 28992, "code": "int main() { return 0; }",
-                "error": null, "warnings": [
-                    {"kind": "return-dupe", "message": "duplicated shared epilogue", "line": 1, "address": 28992},
-                    {"kind": "analysis", "message": "diagnostic without a location", "line": null, "address": null}
-                ], "line_mappings": [{"line_number": 1, "addresses": [28992]}]
-            }]
-        }"#).unwrap();
-        let function = response.functions.into_iter().next().unwrap();
-        assert!(function.error.is_none());
-        assert_eq!(function.code.as_deref(), Some("int main() { return 0; }"));
-        let warnings: Vec<_> = function
-            .warnings
-            .into_iter()
-            .map(Warning::display)
-            .collect();
+    fn warnings_show_their_line_and_address_when_known() {
+        let warning = |line, address| Warning {
+            kind: "return-dupe".into(),
+            message: "duplicated shared epilogue".into(),
+            line,
+            address,
+        };
         assert_eq!(
-            warnings[0],
+            warning_text(warning(Some(1), Some(28992))),
             "return-dupe: duplicated shared epilogue · line 1 · 0x7140"
         );
-        assert_eq!(warnings[1], "analysis: diagnostic without a location");
-        assert_eq!(function.line_mappings[0].addresses, [28992]);
+        assert_eq!(
+            warning_text(warning(None, None)),
+            "return-dupe: duplicated shared epilogue"
+        );
     }
 }

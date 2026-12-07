@@ -378,7 +378,7 @@ impl Layout {
                             None => {
                                 if primary.is_none() {
                                     primary = Some(
-                                        kirin_analysis::Kuna::verified_image_bytes(
+                                        kirin_analysis::Engine::verified_image_bytes(
                                             source.ok_or(
                                                 "The original binary is required for this file mapping",
                                             )?,
@@ -655,7 +655,7 @@ mod tests {
             std::iter::once(0x1000..0x1080).collect::<Vec<_>>()
         );
         assert!(
-            kirin_analysis::Kuna::discover()
+            kirin_analysis::Engine::discover()
                 .decode_range(
                     Path::new("missing"),
                     &changed,

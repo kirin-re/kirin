@@ -1,33 +1,53 @@
-//! Decoding windows: one linear run of the engine over a range, its
-//! arguments, its listing read in pieces when it prints too much, and the
-//! cache where windows fetched ahead wait for the job that reads them.
+//! Decoding windows: one linear lift of a range on a decode server, converted to
+//! instructions, and the cache where windows fetched ahead wait for the job that reads them.
 
-use super::{convert::convert_instructions, flow};
+use super::{
+    convert::convert_instructions,
+    flow,
+    pcode::{self, Listing},
+};
 use crate::{
-    Cancellation, Error, Kuna, Result,
-    kuna::{process, wire},
+    Cancellation, Engine, Error, Result,
+    engine::{process, server},
 };
 use kirin_core::program::{Instruction, MemoryReference, Program};
-use std::{
-    collections::BTreeSet,
-    ffi::{OsStr, OsString},
-    ops::Range,
-    path::Path,
-    time::Duration,
-};
+use kirin_engine_protocol::{Answer, Input, Lift, Purpose, Request};
+use std::{collections::BTreeSet, ops::Range, time::Duration};
 
-impl Kuna {
-    /// Runs one linear decode from `range.start`, stopping where Kuna stops.
+impl Engine {
+    /// Returns the decode server that reads the code of `program` through `input` in mode
+    /// `isa`.
+    pub(crate) fn decoder(
+        &self,
+        program: &Program,
+        input: &Input,
+        isa: Option<&str>,
+    ) -> server::Key {
+        let mut input = input.clone();
+        super::isa::decode_load(program, &mut input);
+        if let Some(isa) = isa {
+            input.isa = Some(isa.to_owned());
+        }
+        server::Key {
+            image: program.image.clone(),
+            executable: self.executable.clone(),
+            input,
+            purpose: Purpose::Decode,
+        }
+    }
+
+    /// Runs one linear decode from `range.start` on `decoder`, stopping where the engine
+    /// stops.
     pub(super) fn linear(
         &self,
-        engine: &crate::kuna::input::Input,
+        decoder: &server::Key,
         program: &Program,
-        window: (Range<u64>, Option<&str>),
+        range: Range<u64>,
         cancel: &Cancellation,
         verified: bool,
         notes: &mut Vec<String>,
-    ) -> Result<Vec<(Instruction, flow::Flow)>> {
-        self.linear_window(engine, program, window, cancel, verified, notes, false)
+    ) -> Result<Linear> {
+        self.linear_window(decoder, program, range, cancel, verified, notes, false)
             .map(|(decoded, _)| decoded)
     }
 
@@ -38,29 +58,18 @@ impl Kuna {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn linear_window(
         &self,
-        engine: &crate::kuna::input::Input,
+        decoder: &server::Key,
         program: &Program,
-        (requested, isa): (Range<u64>, Option<&str>),
+        requested: Range<u64>,
         cancel: &Cancellation,
         verified: bool,
         notes: &mut Vec<String>,
         past: bool,
     ) -> Result<(Linear, std::sync::Arc<Window>)> {
         let range = format!("0x{:x}-0x{:x}", requested.start, requested.end);
-        let mode = isa;
-        let engine = &engine.window(&requested)?;
-        let args = window_args(engine, program, requested.clone(), isa, past);
-        let args: Vec<&OsStr> = args.iter().map(OsString::as_os_str).collect();
-        let key = cache::key(&self.executable, &engine.path, &args);
+        let key = cache::key(decoder, &requested, past);
         let window = cache::fetch(key, || {
-            run_window(
-                &self.executable,
-                &args,
-                cancel,
-                verified,
-                program,
-                &requested,
-            )
+            run_window(decoder, cancel, verified, program, &requested, past)
         })?;
         notes.extend(window.notes.iter().cloned());
 
@@ -74,10 +83,7 @@ impl Kuna {
             notes.push(format!("Decoding {range} is incomplete"));
         }
         let decoded = window.decoded.clone().map_err(Error::Protocol)?;
-        Ok((
-            self.unbundle(engine, program, mode, decoded, cancel)?,
-            window,
-        ))
+        Ok((self.unbundle(decoder, program, decoded, cancel)?, window))
     }
 }
 
@@ -86,36 +92,6 @@ impl Kuna {
 //
 /// Instructions and flow operations produced by a linear decode.
 type Linear = Vec<(Instruction, flow::Flow)>;
-
-/// Returns the engine arguments for a linear decode of `range` in mode `isa`.
-pub(super) fn window_args(
-    engine: &crate::kuna::input::Input,
-    program: &Program,
-    range: Range<u64>,
-    isa: Option<&str>,
-    past: bool,
-) -> Vec<OsString> {
-    let limit = (range.end - range.start).to_string();
-
-    // `with_range` rewrites the range (third) and both limits.
-    [
-        OsString::from("raw-pcode"),
-        engine.path.clone().into_os_string(),
-        format!("0x{:x}-0x{:x}", range.start, range.end).into(),
-        "--count".into(),
-        limit.clone().into(),
-        "--bytes".into(),
-        limit.into(),
-        "--json".into(),
-        "--context-commits".into(),
-    ]
-    .into_iter()
-    .chain(engine.args().map(OsStr::to_owned))
-    .chain(crate::decode::isa::decode_mode(program))
-    .chain(crate::decode::isa::args(isa))
-    .chain(past.then(|| "--past-undecodable".into()))
-    .collect()
-}
 
 /// Returns `true` if flow decoding of `program` may reuse the part of a window lifted past
 /// undecodable bytes (see `Window::serve`).
@@ -142,10 +118,10 @@ pub(crate) struct Window {
     /// The instructions, or why the listing could not be read.
     decoded: std::result::Result<Vec<(Instruction, flow::Flow)>, String>,
 
-    /// With `--past-undecodable`: what the engine lifted after the first
-    /// unit that did not lift, as it printed it, and the units that did not
-    /// lift. `decoded` ends where a plain run would have stopped.
-    beyond: Vec<wire::Instruction>,
+    /// When lifting past undecodable units: what the engine lifted after the first unit
+    /// that did not lift, and the units that did not lift. `decoded` ends where a plain
+    /// run would have stopped.
+    beyond: Vec<pcode::Instruction>,
     skipped: BTreeSet<u64>,
 }
 
@@ -166,7 +142,7 @@ impl Window {
     ///
     /// Returns `None` if `range.start` is not where an instruction or skipped unit begins,
     /// or if the listing ends before the range does.
-    pub(super) fn serve(&self, range: &Range<u64>) -> Option<Vec<wire::Instruction>> {
+    pub(super) fn serve(&self, range: &Range<u64>) -> Option<Vec<pcode::Instruction>> {
         if self.skipped.contains(&range.start) {
             return Some(Vec::new());
         }
@@ -220,7 +196,7 @@ impl Window {
             .beyond
             .iter()
             .map(|instruction| {
-                std::mem::size_of::<wire::Instruction>()
+                std::mem::size_of::<pcode::Instruction>()
                     + instruction.bytes.len()
                     + instruction.mnemonic.len()
                     + instruction.operands.len()
@@ -228,8 +204,8 @@ impl Window {
                         .ops
                         .iter()
                         .map(|op| {
-                            std::mem::size_of::<wire::Op>()
-                                + op.inputs.len() * std::mem::size_of::<wire::Varnode>()
+                            std::mem::size_of::<pcode::Op>()
+                                + op.inputs.len() * std::mem::size_of::<pcode::Varnode>()
                         })
                         .sum::<usize>()
             })
@@ -251,175 +227,89 @@ impl Window {
     }
 }
 
-/// Runs a decoding window and converts it for `program` (or its facts):
-/// background work (bounded to two seconds) once the session verified its
-/// input, else foreground. Returns the window and its size in memory.
+/// Lifts a decoding window and converts it for `program` (or its facts).
+///
+/// Once the session verified its input (`verified`), this is background work, bounded to
+/// two seconds before it runs again with the foreground limit. Returns the window and its
+/// size in memory.
 pub(super) fn run_window(
-    executable: &Path,
-    args: &[&OsStr],
+    decoder: &server::Key,
     cancel: &Cancellation,
     verified: bool,
     program: &Program,
     requested: &Range<u64>,
+    past: bool,
 ) -> Result<(std::sync::Arc<Window>, usize)> {
-    let listing = run_listing(executable, args, cancel, verified, requested.clone())?;
+    let listing = lift(decoder, requested.clone(), past, cancel, verified)?;
     let window = convert_window(listing, program, requested.clone());
     let size = window.size();
     Ok((std::sync::Arc::new(window), size))
 }
 
-// Runs one linear decode and returns its output.
-//
-// Dense code can print more than the runner keeps, since a 64 KiB window of QEMU's
-// x86-64 code prints over 64 MB of p-code. A run that overflows is read again in
-// halves, the second from where the first stopped at its end, which produces the same
-// listing in two runs.
-fn run_listing(
-    executable: &Path,
-    args: &[&OsStr],
-    cancel: &Cancellation,
-    verified: bool,
-    range: Range<u64>,
-) -> Result<wire::Disassembly> {
-    if range.end - range.start > PIECE {
-        let piece = range.start + PIECE;
-        return split_listing(executable, args, cancel, verified, range, piece);
-    }
-    let run =
-        |timeout| process::run_output_with_priority(executable, args, cancel, timeout, verified);
-    let result = match run(if verified {
-        BACKGROUND_TIME
-    } else {
-        FOREGROUND_TIME
-    }) {
-        // A background engine runs niced beside others and the user's
-        // decompiles, so a window that takes half a second alone can pass
-        // its limit on a busy machine. Running out of time says nothing
-        // about the bytes: the window runs again with the foreground limit,
-        // so what decodes never depends on timing.
-        Err(Error::Engine(message)) if verified && message == process::TIMED_OUT => {
-            run(FOREGROUND_TIME)
-        }
-        result => result,
-    };
-    let output = match result {
-        Err(Error::Engine(message))
-            if message == process::OUTPUT_OVERFLOW && range.end - range.start >= 2 * MIN_SPLIT =>
-        {
-            let middle = range.start + (range.end - range.start) / 2;
-            return split_listing(executable, args, cancel, verified, range, middle);
-        }
-        output => output?,
-    };
-
-    decode_listing(output)
-}
-
-//
-// MARK: Listings
-//
 /// Time limit for the first attempt at a background decoding window.
 ///
 /// It keeps a stuck window from holding a job.
 const BACKGROUND_TIME: Duration = Duration::from_secs(2);
 
-/// Time limit for a decoding window run in the foreground.
+/// Time limit for a decoding window lifted in the foreground.
 const FOREGROUND_TIME: Duration = Duration::from_secs(120);
 
-/// Shortest run, in bytes, that is split in halves after overflowing the output limit.
+/// Lifts `range` linearly on the decode server for `decoder`.
 ///
-/// A shorter run that overflows fails.
-const MIN_SPLIT: u64 = 1024;
-
-/// Length of the consecutive runs that make up a longer window.
+/// If `past` is true, the engine notes and skips each unit that does not lift and goes on
+/// to the end of the range. If `background` is true, the lift waits for a background engine
+/// slot.
 ///
-/// One run would print more than the output limit (x86-64 prints about 48 MB per 64 KiB)
-/// and be read again in halves, each overflowing in turn.
-const PIECE: u64 = 64 * 1024;
-
-// Reads `range` as a run up to `middle` and one from where that stopped.
-//
-// The result is the listing a single run would give. A single run also stops at the first
-// byte it cannot read.
-fn split_listing(
-    executable: &Path,
-    args: &[&OsStr],
-    cancel: &Cancellation,
-    verified: bool,
+/// # Errors
+///
+/// Returns the engine failure, such as a range that does not start in mapped memory.
+pub(crate) fn lift(
+    decoder: &server::Key,
     range: Range<u64>,
-    middle: u64,
-) -> Result<wire::Disassembly> {
-    let run = |range: Range<u64>| {
-        let args = with_range(args, &range);
-        let args: Vec<&OsStr> = args.iter().map(OsString::as_os_str).collect();
-        run_listing(executable, &args, cancel, verified, range)
-    };
-    let mut first = run(range.start..middle)?;
-
-    // A run past undecodable units that skipped one goes no further: a
-    // plain run stopped there, and what the first part lifted past it
-    // answers the resumes nearby. Reading every further piece of a long
-    // extent of data cost one engine run after another.
-    if !first.skipped.is_empty() {
-        return Ok(first);
-    }
-    let end = first
-        .instructions
-        .last()
-        .map_or(range.start, |i| i.address + i.size);
-
-    // The first half stops at its end, before an instruction that crosses
-    // it, or where the whole run would have stopped too.
-    let resume = match &first.error {
-        Some(error) if error.address == end && error.message.contains("crosses the requested") => {
-            Some(error.address)
+    past: bool,
+    cancel: &Cancellation,
+    background: bool,
+) -> Result<Listing> {
+    let length = range.end - range.start;
+    let request = Request::Lift(Lift {
+        window: kirin_engine_protocol::Window {
+            start: range.start,
+            count: Some(u32::try_from(length).unwrap_or(u32::MAX)),
+            bytes: Some(length),
+        },
+        past_undecodable: past,
+    });
+    let ask = |timeout| server::ask(decoder, request.clone(), cancel, timeout, background);
+    let answer = match ask(if background {
+        BACKGROUND_TIME
+    } else {
+        FOREGROUND_TIME
+    }) {
+        // A background engine runs niced beside others and the user's decompiles, so a
+        // window that takes half a second alone can pass its limit on a busy machine.
+        // Running out of time says nothing about the bytes: the window runs again with the
+        // foreground limit, so what decodes never depends on timing.
+        Err(Error::Engine(message)) if background && message == process::TIMED_OUT => {
+            ask(FOREGROUND_TIME)
         }
-        None if end >= middle => Some(end),
-        _ => None,
+        answer => answer,
+    }?;
+    let (Answer::Lifted(lifted), _) = answer else {
+        return Err(crate::engine::unexpected());
     };
-
-    let Some(resume) = resume.filter(|resume| *resume < range.end) else {
-        return Ok(first);
-    };
-    let second = run(resume..range.end)?;
-    first.instructions.extend(second.instructions);
-    first.skipped = second.skipped;
-    first.notes.extend(second.notes);
-    first.error = second.error;
-    first.stop_reason = second.stop_reason;
-    first.truncated = second.truncated;
-
-    Ok(first)
-}
-
-// Returns the `args` of a linear decode (`window_args`) for `range` instead.
-fn with_range(args: &[&OsStr], range: &Range<u64>) -> Vec<OsString> {
-    let length = (range.end - range.start).to_string();
-    let mut out: Vec<OsString> = args.iter().map(|arg| arg.to_os_string()).collect();
-    out[2] = format!("0x{:x}-0x{:x}", range.start, range.end).into();
-
-    for (index, arg) in args.iter().enumerate() {
-        if (*arg == "--count" || *arg == "--bytes") && index + 1 < out.len() {
-            out[index + 1] = length.clone().into();
-        }
-    }
-    out
+    Listing::of(lifted)
 }
 
 // Converts one linear decode from `requested.start` into instructions and flow, as far
 // as the engine went.
-fn convert_window(
-    mut listing: wire::Disassembly,
-    program: &Program,
-    requested: Range<u64>,
-) -> Window {
+fn convert_window(mut listing: Listing, program: &Program, requested: Range<u64>) -> Window {
     // A run past undecodable units reads as the plain run up to the first
     // of them (stopped there, truncated), plus what lies beyond it.
     let beyond = match listing.skipped.first() {
         Some(first) => {
             let at = listing
                 .instructions
-                .partition_point(|i| i.address < first.address);
+                .partition_point(|i| i.address < first.0);
             listing.error = Some(first.clone());
             listing.truncated = true;
             listing.instructions.split_off(at)
@@ -428,11 +318,15 @@ fn convert_window(
     };
     let mut window = Window {
         notes: listing.notes,
-        error: listing.error.map(|error| (error.address, error.message)),
+        error: listing.error,
         truncated: listing.truncated,
         decoded: Ok(Vec::new()),
         beyond,
-        skipped: listing.skipped.iter().map(|s| s.address).collect(),
+        skipped: listing
+            .skipped
+            .into_iter()
+            .map(|(address, _)| address)
+            .collect(),
     };
     window.decoded = convert_instructions(listing.instructions, program, requested).map_err(
         |error| match error {
@@ -442,27 +336,6 @@ fn convert_window(
     );
 
     window
-}
-
-/// Parses the output of a decode run.
-///
-/// Kuna keeps valid instructions in its JSON when the walk reaches an undecodable byte
-/// or cuts through an instruction. Only that documented partial result is usable.
-pub(crate) fn decode_listing(output: std::process::Output) -> Result<wire::Disassembly> {
-    if output.status.success() {
-        return Ok(serde_json::from_slice(&output.stdout)?);
-    }
-    if output.status.code() == Some(1)
-        && let Ok(listing) = serde_json::from_slice::<wire::Disassembly>(&output.stdout)
-        && listing.truncated
-        && listing.error.is_some()
-        && listing.stop_reason.as_deref() == Some("decode_error")
-    {
-        return Ok(listing);
-    }
-    process::checked_output(output)?;
-
-    unreachable!("unsuccessful output is rejected")
 }
 
 //
@@ -476,12 +349,11 @@ pub(crate) fn decode_listing(output: std::process::Output) -> Result<wire::Disas
 /// in parallel (`DecodeSession::prefetch`) and wait here until a job reads
 /// them; a window already being fetched is waited for, never run twice.
 pub(super) mod cache {
-    use crate::Result;
+    use crate::{Result, engine::server};
     type Disassembly = std::sync::Arc<super::Window>;
     use std::{
         collections::VecDeque,
-        ffi::{OsStr, OsString},
-        path::{Path, PathBuf},
+        ops::Range,
         sync::{
             Condvar, Mutex,
             atomic::{AtomicBool, Ordering},
@@ -501,10 +373,10 @@ pub(super) mod cache {
     /// Identity of a decode window kept for reuse.
     #[derive(Clone, PartialEq)]
     pub struct Key {
-        executable: PathBuf,
-        input: PathBuf,
+        decoder: server::Key,
         stamp: (u64, SystemTime),
-        args: Vec<OsString>,
+        range: Range<u64>,
+        past: bool,
     }
 
     struct Entry {
@@ -540,14 +412,14 @@ pub(super) mod cache {
         )
     }
 
-    /// Returns the key for a run reading `input`, unless its file cannot be stamped.
-    pub fn key(executable: &Path, input: &Path, args: &[&OsStr]) -> Option<Key> {
-        let metadata = std::fs::metadata(input).ok()?;
+    /// Returns the key for lifting `range` on `decoder`, unless its file cannot be stamped.
+    pub fn key(decoder: &server::Key, range: &Range<u64>, past: bool) -> Option<Key> {
+        let metadata = std::fs::metadata(&decoder.input.file).ok()?;
         Some(Key {
-            executable: executable.to_owned(),
-            input: input.to_owned(),
+            decoder: decoder.clone(),
             stamp: (metadata.len(), metadata.modified().ok()?),
-            args: args.iter().map(|arg| (*arg).to_owned()).collect(),
+            range: range.clone(),
+            past,
         })
     }
 
@@ -705,87 +577,5 @@ pub(super) mod cache {
             store(&mut cache, key, size, listing);
         }
         FETCHED.notify_all();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn split_windows_rewrite_their_range_and_limits() {
-        let args = [
-            "raw-pcode",
-            "input.elf",
-            "0x1000-0x11000",
-            "--count",
-            "65536",
-            "--bytes",
-            "65536",
-            "--json",
-            "--isa",
-            "thumb",
-        ]
-        .map(OsStr::new);
-        let split = with_range(&args, &(0x1000..0x9000));
-        assert_eq!(
-            split,
-            [
-                "raw-pcode",
-                "input.elf",
-                "0x1000-0x9000",
-                "--count",
-                "32768",
-                "--bytes",
-                "32768",
-                "--json",
-                "--isa",
-                "thumb",
-            ]
-            .map(OsString::from)
-        );
-    }
-}
-
-#[cfg(all(test, unix))]
-mod partial_listing_tests {
-    use super::*;
-    use std::os::unix::process::ExitStatusExt;
-
-    fn output(code: i32, body: &[u8]) -> std::process::Output {
-        std::process::Output {
-            status: std::process::ExitStatus::from_raw(code << 8),
-            stdout: body.to_vec(),
-            stderr: b"decode stopped".to_vec(),
-        }
-    }
-
-    #[test]
-    fn decode_boundary_keeps_valid_instructions_and_reports_the_stop() {
-        let body = br#"{
-            "instructions": [{"address": 4096, "size": 1, "bytes": "90",
-                "mnemonic": "NOP", "operands": "", "ops": []}],
-            "truncated": true, "notes": [], "stop_reason": "decode_error",
-            "error": {"address": 4097, "message": "instruction crosses the requested or mapped boundary"}
-        }"#;
-        let listing = decode_listing(output(1, body)).unwrap();
-        assert_eq!(listing.instructions.len(), 1);
-        assert_eq!(listing.instructions[0].address, 4096);
-        assert_eq!(listing.error.unwrap().address, 4097);
-        assert!(decode_listing(output(2, body)).is_err());
-    }
-
-    #[test]
-    fn process_errors_are_not_mistaken_for_partial_analysis() {
-        assert!(decode_listing(output(1, b"not JSON")).is_err());
-        assert!(
-            decode_listing(output(
-                1,
-                br#"{
-            "instructions": [], "truncated": false, "notes": [],
-            "stop_reason": "complete", "error": null
-        }"#
-            ))
-            .is_err()
-        );
     }
 }

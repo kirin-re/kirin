@@ -1,6 +1,6 @@
 fn main() {
     let path = std::env::args_os().nth(1).expect("binary path required");
-    match kirin_analysis::Kuna::discover().analyze(
+    match kirin_analysis::Engine::discover().analyze(
         std::path::Path::new(&path),
         &kirin_analysis::Cancellation::default(),
     ) {

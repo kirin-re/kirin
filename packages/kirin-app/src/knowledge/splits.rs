@@ -84,7 +84,7 @@ impl Knowledge {
         }
         let record = Record {
             version: 1,
-            engine: kirin_analysis::TESTED_VERSION.into(),
+            engine: kirin_analysis::ENGINE.into(),
             split,
         };
         let mut changes = vec![Change {
@@ -194,7 +194,7 @@ impl Knowledge {
             };
             current.push(key.clone());
             let engine = value.get("engine").and_then(|e| e.as_str());
-            if engine != Some(kirin_analysis::TESTED_VERSION)
+            if engine != Some(kirin_analysis::ENGINE)
                 || unique(after, &evidence).is_some()
                 || unique(before, &evidence).is_none()
             {

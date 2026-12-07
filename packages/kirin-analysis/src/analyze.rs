@@ -5,20 +5,17 @@
 //! the entry function. Background decoding continues from there (`decode`).
 
 use crate::{
-    Cancellation, Error, Kuna, Result,
-    decode::{self, constprop, decode_listing, flow},
-    kuna::{input, process, wire},
+    Cancellation, Engine, Error, Result,
+    decode::{self, constprop, flow},
+    engine::input,
     load::{container, load_object, raw_image, relocatable, unwind},
     source,
 };
 use kirin_core::program::{Function, Program};
-use std::{
-    ffi::OsStr,
-    path::{Path, PathBuf},
-    time::Duration,
-};
+use kirin_engine_protocol::{LoadFacts, PointerCoverage, Query, Reply};
+use std::path::{Path, PathBuf};
 
-/// Program opened by one of the `Kuna` analysis entry points.
+/// Program opened by one of the `Engine` analysis entry points.
 pub struct Analysis {
     pub program: Program,
 
@@ -35,7 +32,7 @@ pub struct Analysis {
     pub notes: Vec<String>,
 }
 
-impl Kuna {
+impl Engine {
     /// Analyzes the program at `input` with default options and a full startup listing.
     ///
     /// Every executable region has its first 64 KiB decoded and the string inventory is
@@ -138,7 +135,7 @@ impl Kuna {
         options: Option<&kirin_core::analysis::AnalysisOptions>,
     ) -> Result<Analysis> {
         let input = input.canonicalize()?;
-        let engine_version = self.version(cancel)?;
+        let engine_version = crate::ENGINE.to_owned();
         let source = source::open(&input, cancel)?;
         let (mut program, entry, mut layout) = match raw {
             Some(raw) => {
@@ -199,27 +196,11 @@ impl Kuna {
         // on one lane.
         let lanes = match options.lanes {
             kirin_core::analysis::Lanes::Automatic => None,
-            kirin_core::analysis::Lanes::Fixed(count) => Some(count.max(1).to_string()),
+            kirin_core::analysis::Lanes::Fixed(count) => Some(count.max(1)),
         };
-        let jobs = lanes.as_deref().unwrap_or("auto");
-        let inventory = |jobs: &str| {
-            self.discovery(
-                &[
-                    OsStr::new("functions"),
-                    engine.path.as_os_str(),
-                    OsStr::new("--json"),
-                    OsStr::new("--jobs"),
-                    OsStr::new(jobs),
-                    OsStr::new("--load-facts"),
-                ]
-                .into_iter()
-                .chain(engine.args())
-                .collect::<Vec<_>>(),
-                cancel,
-            )
-        };
-        let inventory = match inventory(jobs) {
-            Err(Error::Memory { .. }) if lanes.is_none() => inventory("1"),
+        let inventory = |lanes| self.discovery(engine.clone(), lanes, cancel, false);
+        let inventory = match inventory(lanes) {
+            Err(Error::Memory { .. }) if lanes.is_none() => inventory(Some(1)),
             result => result,
         };
         let mut notes = Vec::new();
@@ -229,27 +210,23 @@ impl Kuna {
         // labels and no functions. Only the first label of each code section is decoded,
         // because a later label may name data instead of code.
         let mut unknown = false;
-        let discovery = inventory?;
-        let facts = discovery.load_facts;
-        let inventory = match discovery.inventory {
-            wire::Inventory {
-                error: Some(error), ..
-            } if error.contains("no functions discovered") => {
-                unknown = true;
+        let mut inventory = inventory?;
+        let facts = std::mem::take(&mut inventory.load_facts);
+        if inventory
+            .error
+            .as_ref()
+            .is_some_and(|error| error.contains("no functions discovered"))
+        {
+            unknown = true;
 
-                // The engine lists the externals of an ELF object as functions. Without that
-                // list, the engine places them the way it places COFF externals.
-                if let Some(layout) = &mut layout {
-                    layout.unlisted_externals = true;
-                }
-                wire::Inventory {
-                    target: None,
-                    error: None,
-                    functions: vec![],
-                }
+            // The engine lists the externals of an ELF object as functions. Without that
+            // list, the engine places them the way it places COFF externals.
+            if let Some(layout) = &mut layout {
+                layout.unlisted_externals = true;
             }
-            inventory => inventory,
-        };
+            inventory.error = None;
+            inventory.functions.clear();
+        }
 
         if let Some(layout) = &layout {
             let functions: Vec<_> = inventory
@@ -267,8 +244,8 @@ impl Kuna {
             program.relocatable = true;
         }
 
-        if raw.is_none() {
-            program.language = inventory.target;
+        if raw.is_none() && !unknown {
+            program.language = Some(inventory.target);
         }
         apply_load_facts(&mut program, &facts, &mut notes)?;
 
@@ -386,6 +363,12 @@ impl Kuna {
             }
         }
 
+        // The decode server background decoding uses, so it loads once.
+        let decoder = self.decoder(
+            &program,
+            &input::decode_input(&input, &program, cancel)?,
+            None,
+        );
         for region in program
             .regions
             .iter()
@@ -419,44 +402,17 @@ impl Kuna {
                     region.name
                 ));
             }
-            let range = format!("0x{:x}-0x{:x}", start, start + count);
-            let limit = count.to_string();
-            let output = process::run_output(
-                &self.executable,
-                &[
-                    OsStr::new("raw-pcode"),
-                    engine.path.as_os_str(),
-                    OsStr::new(&range),
-                    OsStr::new("--count"),
-                    OsStr::new(&limit),
-                    OsStr::new("--bytes"),
-                    OsStr::new(&limit),
-                    OsStr::new("--json"),
-                    OsStr::new("--context-commits"),
-                ]
-                .into_iter()
-                .chain(engine.args())
-                .chain(
-                    crate::decode::isa::decode_mode(&program)
-                        .iter()
-                        .map(|arg| arg.as_os_str()),
-                )
-                .collect::<Vec<_>>(),
-                cancel,
-                Duration::from_secs(120),
-            )?;
-            let listing = decode_listing(output)?;
+            let listing = decode::lift(&decoder, start..start + count, false, cancel, false)?;
 
-            if let Some(error) = &listing.error {
+            if let Some((address, message)) = &listing.error {
                 notes.push(format!(
-                    "Decoding stopped at 0x{:x}: {}; remaining bytes are undecoded",
-                    error.address, error.message
+                    "Decoding stopped at 0x{address:x}: {message}; remaining bytes are undecoded"
                 ));
             }
 
             if listing.truncated {
                 notes.push(format!(
-                    "Kuna returned a partial listing for {}",
+                    "The engine returned a partial listing for {}",
                     region.name
                 ));
             }
@@ -479,27 +435,15 @@ impl Kuna {
             }
             drop(memory);
 
-            for (instruction, flow) in self.unbundle(&engine, &program, None, decoded, cancel)? {
+            for (instruction, flow) in self.unbundle(&decoder, &program, decoded, cancel)? {
                 flows.insert(instruction.address, flow);
                 program.instructions.push(instruction);
             }
         }
         if !initial && raw.is_none() {
-            match self.query::<wire::Strings>(
-                &[
-                    OsStr::new("strings"),
-                    engine.path.as_os_str(),
-                    OsStr::new("--encoding"),
-                    OsStr::new("all"),
-                    OsStr::new("--no-xrefs"),
-                    OsStr::new("--json"),
-                ]
-                .into_iter()
-                .chain(engine.args())
-                .collect::<Vec<_>>(),
-                cancel,
-            ) {
-                Ok(strings) => container::add_strings(&mut program, strings.strings)?,
+            match self.query(&Query::Strings { input: engine }, cancel, false) {
+                Ok(Reply::Strings(strings)) => container::add_strings(&mut program, strings)?,
+                Ok(_) => return Err(crate::engine::unexpected()),
                 Err(Error::Cancelled) => return Err(Error::Cancelled),
                 Err(error) => notes.push(format!("Strings unavailable: {error}")),
             }
@@ -589,29 +533,34 @@ impl Kuna {
 //   typed as a single pointer.
 fn apply_load_facts(
     program: &mut Program,
-    facts: &wire::LoadFacts,
+    facts: &LoadFacts,
     notes: &mut Vec<String>,
 ) -> Result<()> {
-    program.load_fixups = facts.fixups.load_fixups()?;
+    program.load_fixups = facts.fixups.clone();
     crate::load::fixups::apply(&mut program.memory, &program.load_fixups);
-    if let Some(reason) = &facts.fixups.reason {
+    if let Some(reason) = &facts.fixups_incomplete {
         notes.push(format!(
             "Some load-time fixups could not be read, so their slots show the file's bytes: {reason}"
         ));
     }
 
-    let listed = &facts.data_pointers;
     let width = program.layout.pointer_bytes;
     let evidence = &mut program.evidence;
-    evidence.pointers = listed
+    evidence.pointers = facts
         .pointers
         .iter()
-        .filter(|(slot, _, size)| *size == width && slot % u64::from(width) == 0)
-        .map(|(slot, _, _)| *slot)
+        .filter(|pointer| {
+            u32::from(pointer.width) == u32::from(width) && pointer.slot % u64::from(width) == 0
+        })
+        .map(|pointer| pointer.slot)
         .collect();
-    evidence.relocated = listed.complete();
-    if matches!(listed.coverage.as_str(), "partial" | "unsupported")
-        && let Some(reason) = &listed.reason
+    evidence.relocated = facts.pointer_coverage == PointerCoverage::Complete;
+    if let PointerCoverage::Partial {
+        reason: Some(reason),
+    }
+    | PointerCoverage::Unsupported {
+        reason: Some(reason),
+    } = &facts.pointer_coverage
     {
         evidence.notes.push(format!(
             "Stored pointers are not all typed automatically: {reason}"

@@ -825,7 +825,7 @@ pub fn checkpoint(
         program,
         source,
         entry,
-        engine_version: kirin_analysis::TESTED_VERSION.into(),
+        engine_version: kirin_analysis::ENGINE.into(),
         analysis_version: crate::analysis::open::ANALYSIS_VERSION,
         notes,
     })

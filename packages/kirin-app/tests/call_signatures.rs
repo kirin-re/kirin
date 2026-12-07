@@ -3,7 +3,7 @@
 //! decompiler cannot see without it.
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use kirin_analysis::{Cancellation, Kuna};
+use kirin_analysis::{Cancellation, Engine};
 use kirin_app::{decompile::DecompileRequest, knowledge::Knowledge, types::c};
 use kirin_core::types::{Provenance, Signature, TypeKind};
 use std::{path::PathBuf, process::Command};
@@ -38,7 +38,7 @@ fn signature(
 }
 
 #[test]
-#[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
+#[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn a_call_signature_types_one_call() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
         "kirin-call-signatures-{}",
@@ -68,7 +68,7 @@ fn a_call_signature_types_one_call() {
             .success()
     );
 
-    let program = Kuna::discover()
+    let program = Engine::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap()
         .program;

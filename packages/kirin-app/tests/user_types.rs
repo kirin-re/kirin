@@ -1,6 +1,6 @@
 //! End-to-end: a user type applied to a global reaches the decompiler.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use kirin_analysis::{Cancellation, Kuna};
+use kirin_analysis::{Cancellation, Engine};
 use kirin_app::{
     classification::ClassificationRequest,
     decompile::DecompileRequest,
@@ -18,7 +18,7 @@ impl Drop for Fixture {
 }
 
 #[test]
-#[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
+#[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn typed_globals_decompile_with_their_field_names() {
     let fixture = Fixture(
         std::env::temp_dir().join(format!("kirin-user-types-{}", kirin_app::scratch::unique())),
@@ -49,7 +49,7 @@ fn typed_globals_decompile_with_their_field_names() {
             .success()
     );
 
-    let analysis = Kuna::discover()
+    let analysis = Engine::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap();
     let baseline = &analysis.program;
@@ -131,7 +131,7 @@ fn typed_globals_decompile_with_their_field_names() {
 }
 
 #[test]
-#[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
+#[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn local_types_and_signatures_name_fields() {
     let fixture = Fixture(
         std::env::temp_dir().join(format!("kirin-signatures-{}", kirin_app::scratch::unique())),
@@ -158,7 +158,7 @@ fn local_types_and_signatures_name_fields() {
             .success()
     );
 
-    let analysis = Kuna::discover()
+    let analysis = Engine::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap();
     let baseline_program = &analysis.program;
@@ -278,7 +278,7 @@ fn local_types_and_signatures_name_fields() {
 }
 
 #[test]
-#[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
+#[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn recovered_records_adopt_and_rename_fields() {
     let fixture =
         Fixture(std::env::temp_dir().join(format!("kirin-adopt-{}", kirin_app::scratch::unique())));
@@ -312,7 +312,7 @@ fn recovered_records_adopt_and_rename_fields() {
             .success()
     );
 
-    let analysis = Kuna::discover()
+    let analysis = Engine::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap();
     let program = &analysis.program;
@@ -427,7 +427,7 @@ fn recovered_records_adopt_and_rename_fields() {
 /// `/usr/bin/ls`), applies it where other functions read part of it, renames two fields
 /// and reads the names in each.
 #[test]
-#[ignore = "requires pinned Kuna and an installed binary; decompiles many functions"]
+#[ignore = "requires kirin-engine and an installed binary; decompiles many functions"]
 fn installed_binary_records_share_adopted_names() {
     let binary = PathBuf::from(
         std::env::var("KIRIN_INSTALLED_BINARY").unwrap_or_else(|_| "/usr/bin/ls".into()),
@@ -436,7 +436,7 @@ fn installed_binary_records_share_adopted_names() {
         std::env::temp_dir().join(format!("kirin-installed-{}", kirin_app::scratch::unique())),
     );
     std::fs::create_dir(&fixture.0).unwrap();
-    let analysis = Kuna::discover()
+    let analysis = Engine::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap();
     let program = &analysis.program;
@@ -547,7 +547,7 @@ fn installed_binary_records_share_adopted_names() {
 /// pointer through a phi, then auto-fills it from another function that reads a field the
 /// first never touches.
 #[test]
-#[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
+#[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn structures_from_uses_and_auto_fill() {
     use kirin_app::types::uses;
     let fixture =
@@ -575,7 +575,7 @@ fn structures_from_uses_and_auto_fill() {
             .success()
     );
 
-    let analysis = Kuna::discover()
+    let analysis = Engine::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap();
     let program = &analysis.program;
@@ -667,7 +667,7 @@ fn structures_from_uses_and_auto_fill() {
 }
 
 #[test]
-#[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
+#[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn prototype_drafts_save_and_undo_as_one_change() {
     use kirin_app::decompile::{DeclarationEdit, declarations};
     let fixture = Fixture(std::env::temp_dir().join(format!(
@@ -696,7 +696,7 @@ fn prototype_drafts_save_and_undo_as_one_change() {
             .success()
     );
 
-    let analysis = Kuna::discover()
+    let analysis = Engine::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap();
     let baseline_program = &analysis.program;
@@ -829,7 +829,7 @@ fn prototype_drafts_save_and_undo_as_one_change() {
 }
 
 #[test]
-#[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
+#[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn debug_info_types_are_edited_where_the_debug_info_uses_them() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
         "kirin-debug-layer-{}",
@@ -861,7 +861,7 @@ fn debug_info_types_are_edited_where_the_debug_info_uses_them() {
             .success()
     );
 
-    let mut analysis = Kuna::discover()
+    let mut analysis = Engine::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap();
 
@@ -967,7 +967,7 @@ fn debug_info_types_are_edited_where_the_debug_info_uses_them() {
 }
 
 #[test]
-#[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
+#[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn debug_info_bit_fields_resolve_without_an_engine_owner() {
     let fixture = Fixture(
         std::env::temp_dir().join(format!("kirin-debug-bits-{}", kirin_app::scratch::unique())),
@@ -994,7 +994,7 @@ fn debug_info_bit_fields_resolve_without_an_engine_owner() {
             .success()
     );
 
-    let mut analysis = Kuna::discover()
+    let mut analysis = Engine::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap();
     analysis.program.debug =
@@ -1032,7 +1032,7 @@ fn debug_info_bit_fields_resolve_without_an_engine_owner() {
 }
 
 #[test]
-#[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
+#[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn unnamed_records_of_one_shape_keep_their_own_fields() {
     let fixture = Fixture(
         std::env::temp_dir().join(format!("kirin-debug-anon-{}", kirin_app::scratch::unique())),
@@ -1062,7 +1062,7 @@ fn unnamed_records_of_one_shape_keep_their_own_fields() {
             .success()
     );
 
-    let mut analysis = Kuna::discover()
+    let mut analysis = Engine::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap();
     analysis.program.debug =
@@ -1099,7 +1099,7 @@ fn unnamed_records_of_one_shape_keep_their_own_fields() {
 /// A global the debug info types and names is renamed where the decompiler
 /// reads it, inside its fields too, and the new name reaches the engine.
 #[test]
-#[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
+#[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn debug_info_globals_are_renamed_in_the_decompiler() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
         "kirin-debug-global-{}",
@@ -1128,7 +1128,7 @@ fn debug_info_globals_are_renamed_in_the_decompiler() {
             .success()
     );
 
-    let mut analysis = Kuna::discover()
+    let mut analysis = Engine::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap();
     analysis.program.debug =
@@ -1199,7 +1199,7 @@ fn debug_info_globals_are_renamed_in_the_decompiler() {
 /// A callee's saved signature types what its callers pass it and receive
 /// from it, as Ghidra propagates a prototype into its callers.
 #[test]
-#[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
+#[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn callee_signatures_type_their_callers() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
         "kirin-callee-signatures-{}",
@@ -1231,7 +1231,7 @@ fn callee_signatures_type_their_callers() {
             .success()
     );
 
-    let analysis = Kuna::discover()
+    let analysis = Engine::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap();
     let program = &analysis.program;

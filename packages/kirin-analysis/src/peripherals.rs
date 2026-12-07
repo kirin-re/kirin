@@ -1,24 +1,19 @@
 //! Reads the peripheral registers that the SVD file of the analysis options names.
 //!
-//! The engine parses the file (`kuna svd-registers`), so the registers carry the names
-//! that the decompiler gives them with `--svd`.
+//! The engine parses the file, so the registers carry the names that the decompiler gives
+//! them when a decompile server loads the same file.
 
-use crate::{Cancellation, Error, Kuna, Result};
+use crate::{Cancellation, Engine, Error, Result};
 use kirin_core::{analysis::AnalysisOptions, data::DataSymbol, program::Program};
-use serde::Deserialize;
+use kirin_engine_protocol::{Query, Reply};
 use std::path::PathBuf;
 
-#[derive(Deserialize)]
-struct Registers {
-    registers: Vec<DataSymbol>,
-}
-
-impl Kuna {
+impl Engine {
     /// Sets `options` as the analysis options of `program`, with the registers of their SVD file.
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`Kuna::peripheral_registers`].
+    /// Returns the errors of [`Engine::peripheral_registers`].
     pub fn set_analysis_options(
         &self,
         program: &mut Program,
@@ -45,9 +40,10 @@ impl Kuna {
         cancel: &Cancellation,
     ) -> Result<Vec<DataSymbol>> {
         let path = svd_path(svd, cancel)?;
-        let listed: Registers =
-            self.query(&["svd-registers".as_ref(), path.as_os_str()], cancel)?;
-        Ok(listed.registers)
+        match self.query(&Query::SvdRegisters { path }, cancel, false)? {
+            Reply::SvdRegisters(registers) => Ok(registers),
+            _ => Err(crate::engine::unexpected()),
+        }
     }
 }
 

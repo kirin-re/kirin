@@ -1,7 +1,7 @@
 //! End-to-end project knowledge → Kuna → displayed decompiler output.
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use kirin_analysis::{Cancellation, Kuna};
+use kirin_analysis::{Cancellation, Engine};
 use kirin_app::{decompile::DecompileRequest, knowledge::Knowledge};
 use std::{path::PathBuf, process::Command};
 
@@ -13,7 +13,7 @@ impl Drop for Fixture {
 }
 
 #[test]
-#[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
+#[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
         "kirin-annotations-{}",
@@ -40,7 +40,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
             .success()
     );
 
-    let analysis = Kuna::discover()
+    let analysis = Engine::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap();
     let program = &analysis.program;
@@ -412,7 +412,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
 }
 
 #[test]
-#[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
+#[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn local_comments_survive_engine_renames_and_reopen() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
         "kirin-local-comments-{}",
@@ -434,7 +434,7 @@ fn local_comments_survive_engine_renames_and_reopen() {
             .success()
     );
 
-    let analysis = Kuna::discover()
+    let analysis = Engine::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap();
     let program = &analysis.program;
@@ -529,7 +529,7 @@ fn local_comments_survive_engine_renames_and_reopen() {
 }
 
 #[test]
-#[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
+#[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn call_and_global_edits_keep_caller_context_and_reapply_labels() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
         "kirin-external-labels-{}",
@@ -556,7 +556,7 @@ fn call_and_global_edits_keep_caller_context_and_reapply_labels() {
             .success()
     );
 
-    let analysis = Kuna::discover()
+    let analysis = Engine::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap();
     let program = &analysis.program;
@@ -652,7 +652,7 @@ fn call_and_global_edits_keep_caller_context_and_reapply_labels() {
 }
 
 #[test]
-#[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
+#[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn compiler_suffixes_resolve_in_original_output_and_remain_editable() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
         "kirin-native-identifiers-{}",
@@ -674,7 +674,7 @@ fn compiler_suffixes_resolve_in_original_output_and_remain_editable() {
             .success()
     );
 
-    let program = Kuna::discover()
+    let program = Engine::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap()
         .program;

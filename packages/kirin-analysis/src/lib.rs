@@ -1,9 +1,9 @@
-//! Turns a file into a `Program` through Kuna, Kirin's headless analysis engine.
+//! Turns a file into a `Program` through `kirin-engine`, Kirin's analysis engine built on Kuna.
 //!
-//! The crate covers container loading, flow analysis and decompilation. Kuna runs as a
-//! separate process so that cancellation and crashes stay out of the application. This is
-//! isolation, not sandboxing. The engine command lines and server wire protocols are
-//! private to this crate.
+//! The crate covers container loading, flow analysis and decompilation. The engine runs as
+//! a separate process so that cancellation and crashes stay out of the application. This is
+//! isolation, not sandboxing. The engine messages (`kirin-engine-protocol`) are private to
+//! this crate.
 
 pub mod identifier;
 pub mod paths;
@@ -13,14 +13,14 @@ pub mod source;
 mod analyze;
 mod decode;
 mod decompile;
-mod kuna;
+mod engine;
 mod load;
 mod peripherals;
 
 pub use analyze::Analysis;
 pub use decode::{DecodeSession, free_seeds, isa};
-pub use kuna::{
-    Kuna,
+pub use engine::{
+    Engine,
     gate::{EngineCount, background_parallelism, engine_ceiling, set_engine_count},
     memory::{MINIMUM_LIMIT, Memory, MemoryPolicy, automatic_limit, memory_now, set_memory_policy},
     process::Cancellation,
@@ -30,10 +30,7 @@ pub use load::archive;
 
 use std::fmt;
 
-/// Kuna version that Kirin is built and tested against.
-///
-/// `Kuna::version` rejects any other engine version with `Error::Unsupported`.
-pub const TESTED_VERSION: &str = "1.1015-kirin.18";
+pub use kirin_engine_protocol::ENGINE;
 
 /// Error returned by engine runs, loaders and decoders in this crate.
 #[derive(Debug)]
@@ -46,7 +43,7 @@ pub enum Error {
     /// The engine ran but reported a failure.
     Engine(String),
 
-    /// The input, the request or the engine version is not supported.
+    /// The input, the request or the engine build is not supported.
     Unsupported(String),
 
     /// The engine reached its memory cap.

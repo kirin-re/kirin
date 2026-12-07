@@ -34,7 +34,7 @@ impl LocalComment {
     /// Returns `None` if the comment was saved by another engine version, or if no
     /// variable or several variables match its evidence.
     pub fn resolve(&self, baseline: &DecompilerOutput) -> Option<usize> {
-        if self.engine != kirin_analysis::TESTED_VERSION {
+        if self.engine != kirin_analysis::ENGINE {
             return None;
         }
         let mut matches = baseline
@@ -118,7 +118,7 @@ impl Knowledge {
         }
         let record = LocalComment {
             version: 1,
-            engine: kirin_analysis::TESTED_VERSION.into(),
+            engine: kirin_analysis::ENGINE.into(),
             selector: selector.into(),
             text: text.into(),
             evidence: locals::evidence(variable),

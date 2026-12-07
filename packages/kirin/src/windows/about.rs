@@ -34,7 +34,7 @@ fn About() -> impl IntoView {
                 text {"Graphical static analysis & reverse-engineering workbench."}
                 Separator()
                 text(class = "kirin-subject") {
-                    {format!("Powered by Kuna {}", kirin_app::analysis::open::SUPPORTED_ENGINE_VERSION)}
+                    {format!("Powered by Kuna ({})", kirin_app::analysis::open::SUPPORTED_ENGINE_VERSION)}
                 }
             }
         }

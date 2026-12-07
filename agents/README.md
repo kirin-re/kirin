@@ -2,19 +2,19 @@
 
 Scripts for agents working on Kirin. Run them from anywhere in the repository.
 
-The shell scripts need a POSIX shell and `cargo`, and the Python scripts need Python 3.9 or later. `check`, `fetch_kuna.py` and `raw_targets.py` run on Linux, macOS and Windows (the shell script from Git Bash). `ui` runs on Linux only.
+The shell scripts need a POSIX shell and `cargo`, and the Python scripts need Python 3.9 or later. `check`, `engine` and `raw_targets.py` run on Linux, macOS and Windows (the shell script from Git Bash). `ui` runs on Linux only.
 
 A fresh clone needs two things before everything here works:
 
-- **The engine.** `python3 agents/tools/fetch_kuna.py` downloads it into `runtime/kuna`.
+- **The engine.** `agents/tools/engine build` builds it from `engine/`. The first build takes several minutes, and `check live` runs it for you.
 - **System libraries, on Linux.** Kirin links Wayland, X11, xkbcommon, fontconfig, freetype, EGL and Vulkan. `.github/workflows/ci.yml` lists the packages for Ubuntu.
 
 | Tool | Purpose |
 | --- | --- |
 | `agents/tools/check` | Runs the workspace checks with short output. |
 | `agents/tools/ui` | Runs Kirin headless under a script, for screenshots and checks. |
-| `agents/tools/fetch_kuna.py` | Downloads the Kuna engine that Kirin is pinned to. |
-| `agents/tools/raw_targets.py` | Regenerates the raw-image target list from the Kuna engine. |
+| `agents/tools/engine` | Builds and checks the engine, optionally against a local checkout of the Kuna fork. |
+| `agents/tools/raw_targets.py` | Regenerates the raw-image target list from the engine. |
 
 ## `check`
 
@@ -29,8 +29,8 @@ Each check prints one line. A failing check also prints the relevant part of
 its output, and the complete log is in `target/check/<check>.log`. The exit
 status is non-zero if any check failed.
 
-`live` runs the `#[ignore]` tests against a real engine. It uses
-`runtime/kuna/kuna` unless `KIRIN_KUNA` names another executable. Arguments
+`live` runs the `#[ignore]` tests against a real engine. It uses the engine
+`KIRIN_ENGINE` names, and otherwise builds `engine/` first. Arguments
 after `live` go to `cargo test`. Some of these tests build their own fixtures
 with `cc`, `gcc`, `clang`, `c++`, `rustc`, `objcopy` or `dwz`, and fail when
 the tool they need is missing.
@@ -83,17 +83,19 @@ Things to know:
   panel the keys are for first.
 - An injected event is not proof that the action happened. Take a screenshot and look.
 
-## `fetch_kuna.py`
+## `engine`
 
 ```sh
-python3 agents/tools/fetch_kuna.py [--destination DIR] [--force]
+agents/tools/engine build [--release] [--kuna PATH]   # prints the path of the executable
+agents/tools/engine check [--kuna PATH]               # fmt, clippy and the engine's tests
+agents/tools/engine test [--kuna PATH] [ARGS...]      # the engine's tests, then `check live`
 ```
 
-Downloads the engine version named by `TESTED_VERSION` from the releases of
-`github.com/kirin-re/kuna`, for the platform it runs on, into `runtime/kuna`.
-The download is checked against the digest GitHub publishes for it. An engine
-of the pinned version that is already there is kept, because it may be a local
-build. `--force` replaces it.
+Builds `engine/`, the `kirin-engine` executable, which is a Cargo workspace of
+its own. `--kuna PATH` builds the Kuna crates from a checkout of the fork,
+uncommitted changes included, instead of the tag `engine/Cargo.toml` pins, and
+leaves `engine/Cargo.lock` as it was. `agents/docs/engine.md` describes the
+engine and how to move it to a new Kuna release.
 
 ## `raw_targets.py`
 
@@ -103,8 +105,8 @@ python3 agents/tools/raw_targets.py [ENGINE]
 
 Rewrites `packages/kirin-core/src/raw_targets.rs` with every byte-addressed
 language that the engine loads as a raw image. Run it after changing the
-engine version. The engine is `ENGINE` if given, otherwise `KIRIN_KUNA`,
-otherwise `runtime/kuna/kuna`. It needs `rustfmt`.
+engine version. The engine is `ENGINE` if given, otherwise `KIRIN_ENGINE`,
+otherwise `engine/target/release/kirin-engine`. It needs `rustfmt`.
 
 ## `themes/generate.py`
 
@@ -121,5 +123,5 @@ run the script again, rather than editing its CSS.
 | Document | Subject |
 | --- | --- |
 | `agents/docs/data-model.md` | How a program is represented: the layers, the identifiers, the project file and the analysis cache. |
-| `agents/docs/kuna.md` | The analysis engine: how Kirin finds and runs it, the fork, and how its version changes. |
+| `agents/docs/engine.md` | The analysis engine: its protocol and servers, how Kirin runs it, the Kuna fork, and how to rebase it. |
 | `agents/docs/ui.md` | How the interface is built: the shared widgets, where things appear, wording and visual style. |

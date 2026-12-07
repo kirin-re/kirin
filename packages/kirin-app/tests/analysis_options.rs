@@ -69,7 +69,7 @@ fn run(root: &Path, program: &str, args: &[&str]) {
 }
 
 #[test]
-#[ignore = "requires the pinned Kuna executable and an x86-64 C and C++ toolchain"]
+#[ignore = "requires kirin-engine and an x86-64 C and C++ toolchain"]
 fn programs_load_then_analyze_with_their_options() {
     let Some(root) = std::env::var_os("KIRIN_ANALYSIS_TEST_ROOT") else {
         let root =
@@ -103,8 +103,8 @@ fn programs_load_then_analyze_with_their_options() {
     );
 
     run(&root, "strip", &["-o", "stripped", "typed"]);
-    let engine = std::env::var_os("KIRIN_KUNA").map_or_else(
-        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../runtime/kuna/kuna"),
+    let engine = std::env::var_os("KIRIN_ENGINE").map_or_else(
+        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../engine/target/debug/kirin-engine"),
         std::path::PathBuf::from,
     );
     let engine = engine.to_string_lossy().into_owned();
@@ -400,7 +400,7 @@ int main(int argc, char **argv) {
 /// Signature files exported from one program's named functions name the
 /// same functions in another, stripped program placed elsewhere.
 #[test]
-#[ignore = "requires the pinned Kuna executable and an x86-64 C toolchain"]
+#[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn exported_signatures_name_another_programs_functions() {
     let Some(root) = std::env::var_os("KIRIN_EXPORT_TEST_ROOT") else {
         let root = std::env::temp_dir().join(format!("kirin-export-{}", std::process::id()));

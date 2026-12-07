@@ -1,7 +1,9 @@
-//! Decodes instructions incrementally through Kuna, following control flow and crawling gaps.
+//! Decodes instructions incrementally through the engine, following control flow and
+//! crawling gaps.
 //!
-//! - `window`: reads a range from the engine as windows.
-//! - `convert`, `computed` and `constprop`: turn engine output into instructions.
+//! - `window`: lifts a range on a decode server as windows.
+//! - `pcode`: the lifted instructions those windows hold.
+//! - `convert`, `computed` and `constprop`: turn lifted instructions into instructions.
 //! - `filler`: recognizes padding instructions from their p-code.
 //! - `descend` and `flow`: follow control flow and build blocks.
 //! - `session`: the API that background jobs use.
@@ -16,6 +18,7 @@ mod computed;
 mod convert;
 mod descend;
 mod filler;
+mod pcode;
 mod session;
 mod window;
 
@@ -23,9 +26,9 @@ pub use session::DecodeSession;
 
 pub(crate) use computed::resolve_computed;
 pub(crate) use convert::{add_formed, convert, memory_reader};
-pub(crate) use window::decode_listing;
+pub(crate) use window::lift;
 
-use crate::{Cancellation, Error, Kuna, Result};
+use crate::{Cancellation, Engine, Error, Result};
 use convert::convert_instructions;
 use descend::{descend, reachable};
 use kirin_core::program::Program;
@@ -62,7 +65,7 @@ fn reserve_instructions(
         })
 }
 
-impl Kuna {
+impl Engine {
     /// Decodes the function starting at `address` by following its control flow.
     ///
     /// Returns an updated copy of `program` and notes for the user.
@@ -133,19 +136,12 @@ impl Kuna {
         {
             return Err(Error::Unsupported("Disassembly of changed memory mappings is unavailable; restore the loader layout first".into()));
         }
-        self.version(cancel)?;
         crate::source::verify(input, program.source_identity(), cancel)?;
-        let engine = crate::kuna::input::decode_input(input, program, cancel)?;
+        let engine = crate::engine::input::decode_input(input, program, cancel)?;
         let mut notes = Vec::new();
         let isa = crate::decode::isa::at(program, start);
-        let linear = self.linear(
-            &engine,
-            program,
-            (start..end, isa.as_deref()),
-            cancel,
-            true,
-            &mut notes,
-        )?;
+        let decoder = self.decoder(program, &engine, isa.as_deref());
+        let linear = self.linear(&decoder, program, start..end, cancel, true, &mut notes)?;
         let ranges = reachable(&linear, start);
 
         if ranges.is_empty() {
@@ -184,8 +180,8 @@ impl Kuna {
 
     /// Decodes `requested` into `program` in place, using the strategy in `mode`.
     ///
-    /// If `verified` is true, the caller has already checked the engine version and the
-    /// source hash, and the final listing check is skipped.
+    /// If `verified` is true, the caller has already checked the source hash, decoding runs
+    /// as background work, and the final listing check is skipped.
     ///
     /// # Errors
     ///
@@ -261,10 +257,9 @@ impl Kuna {
         };
 
         if !verified {
-            self.version(cancel)?;
             verify()?;
         }
-        let engine = crate::kuna::input::decode_input(input, program, cancel)?;
+        let engine = crate::engine::input::decode_input(input, program, cancel)?;
         let mut notes = Vec::new();
         let pass_isa = crate::decode::isa::at(program, requested.start);
 
@@ -275,10 +270,11 @@ impl Kuna {
         } else {
             requested.clone()
         };
+        let decoder = self.decoder(program, &engine, pass_isa.as_deref());
         let (linear, first) = self.linear_window(
-            &engine,
+            &decoder,
             program,
-            (window.clone(), pass_isa.as_deref()),
+            window.clone(),
             cancel,
             verified,
             &mut notes,
@@ -318,19 +314,11 @@ impl Kuna {
                     && let Some(listing) = first.serve(&range)
                 {
                     let decoded = convert_instructions(listing, program, range)?;
-                    return self
-                        .unbundle(&engine, program, isa, decoded, cancel)
-                        .map(Some);
+                    return self.unbundle(&decoder, program, decoded, cancel).map(Some);
                 }
-                self.linear(
-                    &engine,
-                    program,
-                    (range, isa),
-                    cancel,
-                    verified,
-                    &mut ignored,
-                )
-                .map(Some)
+                let decoder = self.decoder(program, &engine, isa);
+                self.linear(&decoder, program, range, cancel, verified, &mut ignored)
+                    .map(Some)
             })?;
             notes.extend(reach.notes);
             crawl_stop = reach.crawl_stop;
@@ -571,10 +559,10 @@ mod tests {
     #[test]
     fn ranges_cannot_destroy_defined_data_or_split_existing_instructions() {
         let program = kirin_core::program::sample();
-        let kuna = Kuna::new("/nonexistent-kirin-range-test");
+        let engine = Engine::new("/nonexistent-kirin-range-test");
 
         for range in [0x2000..0x2004, 0x1002..0x1004, 0x1001..0x1003] {
-            let error = kuna
+            let error = engine
                 .decode_range(
                     Path::new("unused"),
                     &program,
