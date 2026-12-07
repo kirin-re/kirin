@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Downloads the Kuna engine that this checkout of Kirin is pinned to.
 
-    python3 agents/tools/fetch_kuna.py [--destination DIR] [--force]
+    python3 agents/tools/fetch_kuna.py [--destination DIR] [--platform NAME] [--force]
 
 The version is `TESTED_VERSION` in packages/kirin-analysis/src/lib.rs. The
 engine comes from the release of that version at github.com/kirin-re/kuna,
@@ -11,12 +11,15 @@ look for the engine.
 
 An engine of the pinned version that is already in DIR is kept, since it may
 be a local build. `--force` replaces it.
+
+`--platform` fetches the engine of another platform, such as macos-x86_64 for
+a universal macOS package built on an arm64 Mac. That engine cannot run here,
+so only its digest is checked, and an engine already in DIR is replaced.
 """
 import argparse
 import hashlib
 import io
 import json
-import os
 import pathlib
 import platform
 import re
@@ -39,22 +42,23 @@ def pinned_version():
     return match.group(1)
 
 
-def asset_suffix():
-    system = platform.system()
+PLATFORMS = {
+    "linux-x86_64": "linux-x86_64.tar.gz",
+    "linux-arm64": "linux-arm64.tar.gz",
+    "macos-arm64": "macos-arm64.tar.gz",
+    "macos-x86_64": "macos-x86_64.tar.gz",
+    "windows-x86_64": "windows-x86_64.zip",
+}
+
+
+def host_platform():
+    system = {"Linux": "linux", "Darwin": "macos", "Windows": "windows"}.get(platform.system())
     machine = platform.machine().lower()
-    arm = machine in ("arm64", "aarch64")
-    intel = machine in ("x86_64", "amd64")
-    if system == "Linux" and intel:
-        return "linux-x86_64.tar.gz"
-    if system == "Linux" and arm:
-        return "linux-arm64.tar.gz"
-    if system == "Darwin" and arm:
-        return "macos-arm64.tar.gz"
-    if system == "Darwin" and intel:
-        return "macos-x86_64.tar.gz"
-    if system == "Windows" and intel:
-        return "windows-x86_64.zip"
-    sys.exit(f"no engine is published for {system} {machine}; build it from github.com/{REPOSITORY}")
+    arch = {"x86_64": "x86_64", "amd64": "x86_64", "arm64": "arm64", "aarch64": "arm64"}.get(machine)
+    name = f"{system}-{arch}"
+    if name not in PLATFORMS:
+        sys.exit(f"no engine is published for {platform.system()} {machine}; build it from github.com/{REPOSITORY}")
+    return name
 
 
 def get(url):
@@ -91,19 +95,23 @@ def files(archive, name):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--destination", type=pathlib.Path, default=ROOT / "runtime" / "kuna")
+    parser.add_argument("--platform", choices=sorted(PLATFORMS), help="fetch the engine of another platform")
     parser.add_argument("--force", action="store_true", help="replace an engine that is already there")
     args = parser.parse_args()
 
     version = pinned_version()
-    executable = args.destination / ("kuna.exe" if os.name == "nt" else "kuna")
-    if executable.is_file() and not args.force:
+    host = host_platform()
+    target = args.platform or host
+    runnable = target == host
+    executable = args.destination / ("kuna.exe" if target.startswith("windows") else "kuna")
+    if executable.is_file() and runnable and not args.force:
         found = installed_version(executable)
         if found == version:
             print(f"{executable} is already Kuna {version}")
             return
         sys.exit(f"{executable} is Kuna {found}, and Kirin is pinned to {version}; pass --force to replace it")
 
-    name = f"kuna-v{version}-{asset_suffix()}"
+    name = f"kuna-v{version}-{PLATFORMS[target]}"
     release = json.loads(get(f"https://api.github.com/repos/{REPOSITORY}/releases/tags/v{version}"))
     asset = next((asset for asset in release.get("assets", []) if asset["name"] == name), None)
     if asset is None:
@@ -130,6 +138,9 @@ def main():
     if executable.name not in written:
         sys.exit(f"{name} holds no {executable.name}")
 
+    if not runnable:
+        print(f"{executable} is Kuna {version} for {target}")
+        return
     found = installed_version(executable)
     if found != version:
         sys.exit(f"the downloaded engine reports version {found}, not {version}")

@@ -5,6 +5,9 @@
 //! live in `workspace`, `panels`, `windows` and `forms`; analysis and project state that the
 //! screens share live in `state`, `analysis` and `project`.
 
+// A release build on Windows is a GUI program, so starting it opens no console window. Development
+// builds keep the console for their log output.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 // `view!` needs a closure wherever a value changes (`if move || shown()`), which clippy reads as
 // redundant.
 #![allow(clippy::redundant_closure)]
@@ -32,6 +35,13 @@ use zgui::prelude::*;
 /// arena locks of glibc make the interface wait on them. A `dynamic_linking` build keeps the
 /// system allocator, because zgui and the standard library it shares are built for it, and memory
 /// freed by the other allocator crashes.
+/// Application ID that names Kirin to the desktop.
+///
+/// It is the Flatpak ID, the name of the Linux `.desktop` file and the Wayland app ID, and they
+/// must match for the desktop to find Kirin's icon. The packaging files under `packaging/` repeat
+/// it.
+pub const APP_ID: &str = "re.kirin.Kirin";
+
 #[cfg(not(feature = "dynamic_linking"))]
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
@@ -45,7 +55,7 @@ fn main() -> Result<(), zgui::Error> {
     let arguments = workspace::startup::Arguments::parse(std::env::args_os().skip(1));
     let builder = app()
         .with_title("Kirin")
-        .with_application_id("kirin")
+        .with_application_id(APP_ID)
         .without_primary_window()
         .with_exit_policy(ExitPolicy::Explicit);
     Fonts::register(builder.fonts());

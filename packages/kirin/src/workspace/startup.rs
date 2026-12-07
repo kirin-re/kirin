@@ -156,7 +156,6 @@ pub fn open_window(state: Option<WindowState>) -> Workspace {
     }
     if let Some(windows) = App::get().dialogs.registry() {
         let options = crate::widgets::window::options("Kirin")
-            .with_application_id("kirin")
             .with_size(size.0, size.1)
             .with_min_size(MIN_SIZE.0, MIN_SIZE.1);
         let handle = windows.open(

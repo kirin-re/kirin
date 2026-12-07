@@ -1,11 +1,30 @@
 //! Embeds every bundled theme (`themes/*.css`) and icon (`icons/*.svg`), so adding one is adding
-//! a file.
+//! a file. On Windows it also gives the executable Kirin's icon and version information.
 
 use std::{env, fs, path::Path};
 
 fn main() {
     themes();
     icons();
+    #[cfg(windows)]
+    windows_resources();
+}
+
+/// Embeds the application icon and version information into the Windows executable.
+///
+/// Explorer, the taskbar and the installer show them. The version comes from the package. Kirin
+/// is built for Windows only on Windows, so the build script host decides.
+#[cfg(windows)]
+fn windows_resources() {
+    let icon =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging/icons/re.kirin.Kirin.ico");
+    println!("cargo::rerun-if-changed={}", icon.display());
+    winresource::WindowsResource::new()
+        .set_icon(&icon.to_string_lossy())
+        .set("ProductName", "Kirin")
+        .set("FileDescription", "Kirin")
+        .compile()
+        .expect("the Windows resource compiler embeds the icon and version information");
 }
 
 /// Files with `extension` in the crate directory `name`, sorted, each watched.

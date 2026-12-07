@@ -2,6 +2,8 @@
 name = "kirin-dock"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "Kirin's docking layout: tab groups in splits, side docks, drag and drop"
 
 [dependencies]

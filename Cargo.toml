@@ -13,9 +13,11 @@ resolver = "2"
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
+license = "MPL-2.0"
+repository = "https://github.com/kirin-re/kirin"
 
 [workspace.dependencies]
-mimalloc = "0.1.52"
+mimalloc = { git = "https://github.com/microsoft/mimalloc", tag = "v3.7.2" }
 dirs = "6"
 kirin-core = { path = "packages/kirin-core" }
 kirin-project = { path = "packages/kirin-project" }
@@ -35,6 +37,13 @@ zgui-editor = { git = "https://github.com/zortax/zgui-editor" }
 
 [profile.dev]
 debug = 0
+
+# Release builds are what the packages under `packaging/` ship. Thin LTO keeps the build time of
+# the release jobs reasonable, and stripping the symbols keeps the download small.
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
 
 # Dependencies are optimized in development builds: zgui layout and rendering are too slow to
 # judge responsiveness without it.

@@ -1,0 +1,227 @@
+name: Release
+
+# A pushed tag such as v0.2.0 builds every package and leaves them in a draft release, whose notes
+# are written by hand before it is published. Running the workflow by hand builds the packages as
+# workflow artifacts only.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # appimagetool 1.9.1, checked against these digests.
+  APPIMAGETOOL_URL: https://github.com/AppImage/appimagetool/releases/download/1.9.1
+  APPIMAGETOOL_SHA256_x86_64: ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+  APPIMAGETOOL_SHA256_aarch64: f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158
+  WIX_VERSION: 5.0.2
+
+jobs:
+  notices:
+    name: Third-party notices
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check that the tag names the workspace version
+        if: github.ref_type == 'tag'
+        shell: python
+        run: |
+          import os, sys, tomllib
+          version = tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"]
+          tag = os.environ["GITHUB_REF_NAME"]
+          if tag != f"v{version}":
+              sys.exit(f"tag {tag} does not match the workspace version {version}")
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about
+      - run: python packaging/package.py notices --out notices
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notices
+          path: notices/THIRD-PARTY-NOTICES.html
+          if-no-files-found: error
+
+  linux:
+    name: Linux ${{ matrix.arch }}
+    needs: notices
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest supported Ubuntu sets the oldest glibc the AppImage runs on.
+          - arch: x86_64
+            appimage_arch: x86_64
+            os: ubuntu-22.04
+          - arch: arm64
+            appimage_arch: aarch64
+            os: ubuntu-22.04-arm
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Linux system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libfontconfig-dev libfreetype-dev \
+            libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libx11-xcb-dev libxcb1-dev libegl-dev libvulkan-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p kirin --locked
+      - run: python agents/tools/fetch_kuna.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: notices
+      - name: Download appimagetool
+        env:
+          TOOL: appimagetool-${{ matrix.appimage_arch }}.AppImage
+          DIGEST: ${{ env[format('APPIMAGETOOL_SHA256_{0}', matrix.appimage_arch)] }}
+        run: |
+          curl --fail --location --output "$RUNNER_TEMP/appimagetool" "$APPIMAGETOOL_URL/$TOOL"
+          echo "$DIGEST  $RUNNER_TEMP/appimagetool" | sha256sum --check
+          chmod +x "$RUNNER_TEMP/appimagetool"
+          echo "APPIMAGETOOL=$RUNNER_TEMP/appimagetool" >> "$GITHUB_ENV"
+      - run: >
+          python packaging/package.py appimage --arch ${{ matrix.arch }}
+          --kirin target/release/kirin --kuna runtime/kuna --notices THIRD-PARTY-NOTICES.html --out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-linux-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
+  flatpak:
+    name: Flatpak ${{ matrix.arch }}
+    needs: notices
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            os: ubuntu-24.04
+          - arch: arm64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder
+      # Only vendors the crates: Kirin is compiled inside the Flatpak SDK.
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v4
+        with:
+          name: notices
+      - run: python agents/tools/fetch_kuna.py
+      - run: >
+          python packaging/package.py flatpak --arch ${{ matrix.arch }}
+          --kuna runtime/kuna --notices THIRD-PARTY-NOTICES.html --out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-flatpak-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
+  macos:
+    name: macOS universal
+    needs: notices
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p kirin --locked --target aarch64-apple-darwin
+      - run: cargo build --release -p kirin --locked --target x86_64-apple-darwin
+      - run: python agents/tools/fetch_kuna.py --destination runtime/kuna-arm64 --platform macos-arm64
+      - run: python agents/tools/fetch_kuna.py --destination runtime/kuna-x86_64 --platform macos-x86_64
+      - uses: actions/download-artifact@v4
+        with:
+          name: notices
+      - run: >
+          python packaging/package.py dmg
+          --kirin target/aarch64-apple-darwin/release/kirin --kuna runtime/kuna-arm64
+          --kirin target/x86_64-apple-darwin/release/kirin --kuna runtime/kuna-x86_64
+          --notices THIRD-PARTY-NOTICES.html --out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-macos
+          path: dist/*
+          if-no-files-found: error
+
+  windows:
+    name: Windows x86_64
+    needs: notices
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p kirin --locked
+      - run: python agents/tools/fetch_kuna.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: notices
+      - run: dotnet tool install --global wix --version $env:WIX_VERSION
+      - run: >
+          python packaging/package.py msi
+          --kirin target/release/kirin.exe --kuna runtime/kuna --notices THIRD-PARTY-NOTICES.html --out dist
+      - run: >
+          python packaging/package.py zip
+          --kirin target/release/kirin.exe --kuna runtime/kuna --notices THIRD-PARTY-NOTICES.html --out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-windows-x86_64
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: Draft release
+    if: github.ref_type == 'tag'
+    needs: [linux, flatpak, macos, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
+          path: dist
+          merge-multiple: true
+      - name: Write checksums
+        working-directory: dist
+        run: sha256sum * > SHA256SUMS
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/*
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" dist/*
+          --repo "$GITHUB_REPOSITORY" --draft --verify-tag
+          --title "Kirin ${GITHUB_REF_NAME#v}" --notes ""

@@ -2,6 +2,8 @@
 name = "kirin"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "Kirin native reverse-engineering workbench"
 
 [features]
@@ -39,6 +41,11 @@ zgui-platform-headless = { git = "https://github.com/kirin-re/zgui", optional = 
 zgui-render-wgpu = { git = "https://github.com/kirin-re/zgui", optional = true }
 zgui-render-vector-vello = { git = "https://github.com/kirin-re/zgui", optional = true }
 png = { version = "0.18", optional = true }
+
+# Windows resources: the executable's icon and version information (see `build.rs`). Kirin is
+# built for Windows on Windows, so the build script's host is the target.
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
 
 # Checking the desktop portal before showing a file picker (`widgets::dialogs::pick`). rfd answers
 # a missing portal as a cancel. Same version rfd uses through ashpd.
