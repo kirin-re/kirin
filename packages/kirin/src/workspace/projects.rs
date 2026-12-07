@@ -1,0 +1,638 @@
+//! Connects project files to windows.
+//!
+//! This module opens, saves and closes projects, closes windows, quits, and asks about unsaved
+//! changes. The file operations themselves are in `crate::project::files`.
+//!
+//! Any program in a project identifies it, whether the program is a member of a static library or a
+//! file added to the project. Each main window holds at most one project. Edits are written to a
+//! private working copy straight away, and Save writes the project file.
+
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use crate::analysis::runs::Target;
+use crate::project::files::{self as core_project, Load, Opening};
+use crate::state::App;
+use crate::state::hub::WindowKey;
+use crate::widgets::alerts::Tone;
+use kirin_app::navigation::PanelId;
+use kirin_app::project::Orphan;
+use zgui::prelude::*;
+
+use crate::workspace::frame::{Banner, Frame, Workspace};
+use crate::workspace::prompt::{Decision, Prompt};
+use crate::workspace::workspaces::Workspaces;
+
+/// Returns true if an unsaved decompiler edit keeps views from being discarded.
+///
+/// It says so in `frame`.
+pub fn drafts_block(frame: Frame) -> bool {
+    let open = App::get()
+        .hub
+        .annotation_drafts
+        .with_untracked(|d| !d.is_empty());
+    if open {
+        frame.toast(Tone::Warning, "Save or cancel the decompiler edit first.");
+    }
+    open
+}
+
+/// Opens a project file.
+///
+/// A project that is open already is shown where it is. Otherwise it opens in `workspace`, or in a
+/// new window when `workspace` is occupied.
+pub fn open_project(workspace: Workspace, file: PathBuf) {
+    Workspaces::get().spawn(workspace.key, async move {
+        let already = core_project::already_open(file.clone()).await;
+        let _zone = zgui::reactive::enter_non_reactive_zone();
+        match already {
+            Some(image) => show_open_project(workspace, &image, "That project is open already."),
+            None if workspace.occupied() => {
+                crate::workspace::startup::open_window_then(move |workspace| {
+                    load(workspace, Load::File(file))
+                });
+            }
+            None => load(workspace, Load::File(file)),
+        }
+    });
+}
+
+/// Recovers a working copy that a stopped Kirin left.
+///
+/// It opens in `workspace` unless that window holds a project, and otherwise in a new window.
+/// `then` learns whether it opened.
+pub fn recover_project(workspace: Workspace, orphan: Orphan, then: impl FnOnce(bool) + 'static) {
+    let recover = move |workspace: Workspace| {
+        Workspaces::get().spawn(workspace.key, async move {
+            then(open_in(workspace, Load::Recovered(orphan)).await);
+        });
+    };
+    if workspace.occupied() {
+        crate::workspace::startup::open_window_then(recover);
+    } else {
+        recover(workspace);
+    }
+}
+
+/// Shows the open project holding `image`, in whichever window has it, and says `message`.
+pub fn show_open_project(workspace: Workspace, image: &str, message: &'static str) {
+    let owner = App::get()
+        .hub
+        .projects
+        .with_untracked(|p| p.get(image).map(|project| project.window));
+    let other = owner
+        .filter(|owner| *owner != workspace.key)
+        .and_then(|owner| Workspaces::get().workspace_untracked(owner));
+    match other {
+        Some(other) => {
+            // Said here too: a compositor may not raise the other window.
+            workspace
+                .frame
+                .toast(Tone::Info, format!("{message} It is in another window."));
+            if let Some(handle) = other.frame.handle() {
+                handle.focus();
+            }
+            reveal_project(image);
+        }
+        None => {
+            reveal_project(image);
+            workspace.frame.toast(Tone::Info, message);
+        }
+    }
+}
+
+/// Shows a view of the project holding `image`.
+fn reveal_project(image: &str) {
+    if let Some(view) = core_project::views_of(image).first() {
+        crate::workspace::shell::show_panel(*view);
+    }
+}
+
+fn load(workspace: Workspace, load: Load) {
+    Workspaces::get().spawn(workspace.key, async move {
+        open_in(workspace, load).await;
+    });
+}
+
+/// Opens `load` in `workspace` and returns true if its project is shown.
+///
+/// Returns false if the project could not be opened, which a banner says, or a later open in the
+/// same window superseded this one.
+async fn open_in(workspace: Workspace, load: Load) -> bool {
+    let label = load.label();
+    workspace.dismiss_banner("open");
+    let (request, generation) = workspace.opening.begin(label.clone());
+    let result = core_project::open(load.clone(), request).await;
+    let _zone = zgui::reactive::enter_non_reactive_zone();
+    if !workspace.opening.finish(generation) {
+        if let Ok(Opening::Opened(opened)) = result {
+            opened.discard();
+        }
+        return false;
+    }
+    match result {
+        Ok(Opening::Opened(opened)) => {
+            let file = load.file();
+            for program in core_project::adopt(&load, *opened, workspace.key) {
+                // Analysis the cache no longer holds runs again in the background, as the
+                // project chose it.
+                let target = Target::imported(&program.prepared);
+                crate::workspace::views::open(workspace, program.prepared, file.clone());
+                if let Some(options) = program.pending {
+                    crate::workspace::import::analyze_again(target, options);
+                }
+            }
+            log::info!(target: "kirin::ui", "Opened project {label}");
+            true
+        }
+        Ok(Opening::AlreadyOpen(image)) => {
+            show_open_project(workspace, &image, "That project is open already.");
+            true
+        }
+        Err(error) => {
+            workspace.show_banner(Banner {
+                key: "open",
+                tone: Tone::Error,
+                title: Some(format!("Could not open {label}")),
+                message: error,
+                retry: None,
+            });
+            false
+        }
+    }
+}
+
+/// Returns a path to save to without the file picker, for headless checks of debug builds.
+///
+/// The path comes from `KIRIN_DEBUG_SAVE_AS`, since the desktop's picker cannot be driven in a test
+/// compositor.
+fn debug_save_path() -> Option<PathBuf> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    std::env::var_os("KIRIN_DEBUG_SAVE_AS").map(PathBuf::from)
+}
+
+/// Saves the project holding `image`, asking for a file when it has none or `choose` is set.
+///
+/// `then` learns whether it was saved.
+pub fn save_project(
+    workspace: Workspace,
+    image: String,
+    choose: bool,
+    then: impl FnOnce(bool) + 'static,
+) {
+    let mut choose = choose;
+    if let Some(path) = debug_save_path() {
+        let path = kirin_app::project::with_extension(&path);
+        App::get().hub.projects.update(|p| {
+            if let Some(state) = p.get_mut(&image)
+                && (choose || state.file.is_none())
+            {
+                state.file = Some(path);
+            }
+        });
+        choose = false;
+    }
+    let here = workspace.frame.window_id();
+    Workspaces::get().spawn(workspace.key, async move {
+        let saved = core_project::save(image, choose, here).await;
+        let _zone = zgui::reactive::enter_non_reactive_zone();
+        match saved {
+            Some(saved) => {
+                let workspaces = Workspaces::get();
+                workspaces.recent.update(|recent| {
+                    recent.opened(saved.file.clone());
+                    recent.set_label(saved.file, saved.title, saved.detail);
+                });
+                workspaces.touch();
+                then(true);
+            }
+            None => then(false),
+        }
+    });
+}
+
+/// Closes every view of the project holding `image`, asking about unsaved changes first.
+pub fn close_project(workspace: Workspace, image: String) {
+    if drafts_block(workspace.frame) {
+        return;
+    }
+    let Some((modified, title)) = core_project::modified(&image) else {
+        return;
+    };
+    if !modified {
+        remove_project(&image);
+        return;
+    }
+    workspace.frame.ask(Prompt::unsaved(
+        format!("Save changes to {title}?"),
+        "Your changes are lost if you don't save them.".into(),
+        "Save",
+        move |decision| {
+            let image = image.clone();
+            match decision {
+                Decision::Save => save_project(workspace, image.clone(), false, move |saved| {
+                    if saved {
+                        remove_project(&image);
+                    }
+                }),
+                Decision::Discard => remove_project(&image),
+                Decision::Cancel => {}
+            }
+        },
+    ));
+}
+
+/// Forgets the project holding `image` and closes its views, without asking.
+fn remove_project(image: &str) {
+    let views = core_project::views_of(image);
+    // Forgotten first, so its views closing do not ask again.
+    core_project::close(image);
+    for view in views {
+        remove_panel(view);
+    }
+}
+
+thread_local! {
+    /// Panels taken out of their dock whose models are not disposed yet.
+    ///
+    /// They no longer count as views of their project.
+    static REMOVING: std::cell::RefCell<std::collections::BTreeSet<PanelId>> =
+        const { std::cell::RefCell::new(std::collections::BTreeSet::new()) };
+}
+
+fn removing(id: PanelId) -> bool {
+    REMOVING.with_borrow(|r| r.contains(&id))
+}
+
+/// Returns the image that program view `id` shows.
+fn image_of(id: PanelId) -> Option<String> {
+    App::get()
+        .hub
+        .contexts
+        .with_untracked(|c| c.get(&id).map(|c| c.program.image.clone()))
+}
+
+/// Returns the project of program view `panel` and its title, if the view is the project's last.
+///
+/// Views being closed do not count. The project must also have unsaved changes.
+fn last_view_of_modified(panel: PanelId) -> Option<(String, String)> {
+    let image = image_of(panel)?;
+    let (modified, title) = core_project::modified(&image)?;
+    let others = core_project::views_of(&image)
+        .into_iter()
+        .any(|view| view != panel && !removing(view));
+    (modified && !others).then_some((image, title))
+}
+
+/// Closes panel `id`, like its close button does.
+///
+/// If it is the last view of a project with unsaved changes, the user is asked whether to save
+/// first.
+pub fn close_panel(id: PanelId) {
+    let workspaces = Workspaces::get();
+    let Some(frame) = workspaces.frame_of(id) else {
+        remove_panel(id);
+        return;
+    };
+    // An unsaved decompiler edit keeps program views and the editing decompiler open.
+    if blocks_close(id) && drafts_block(frame) {
+        return;
+    }
+    let Some((image, title)) = last_view_of_modified(id) else {
+        remove_panel(id);
+        return;
+    };
+    let Some(workspace) = workspaces.workspace_untracked(frame.main) else {
+        return;
+    };
+    frame.ask(Prompt::unsaved(
+        format!("Save changes to {title}?"),
+        "This is its last open view. Your changes are lost if you don't save them.".into(),
+        "Save",
+        move |decision| {
+            let image = image.clone();
+            match decision {
+                Decision::Save => save_project(workspace, image, false, move |saved| {
+                    if saved {
+                        remove_panel(id);
+                    }
+                }),
+                Decision::Discard => {
+                    // Forgotten first, so the view closing does not ask.
+                    core_project::close(&image);
+                    remove_panel(id);
+                }
+                Decision::Cancel => {}
+            }
+        },
+    ));
+}
+
+/// Returns true if an open decompiler edit keeps panel `id` from closing.
+///
+/// That covers program views and the decompiler holding the edit.
+fn blocks_close(id: PanelId) -> bool {
+    let app = App::get();
+    app.panels.kind(id) == Some(crate::workspace::panel_kinds::PROGRAM)
+        || app
+            .hub
+            .annotation_drafts
+            .with_untracked(|d| d.contains(&id))
+}
+
+/// Removes panel `id` from its window and disposes of it.
+///
+/// A project left without any views closes, and so does a detached window left without panels. If
+/// `id` was the last view of a project with unsaved changes and the user has not been asked yet,
+/// the user is asked now. Choosing Cancel puts the view back.
+pub fn remove_panel(id: PanelId) {
+    let workspaces = Workspaces::get();
+    let frame = workspaces.frame_of(id);
+    let unsettled = last_view_of_modified(id);
+    if let Some(frame) = frame {
+        frame.dock.remove(id);
+    }
+    REMOVING.with_borrow_mut(|r| r.insert(id));
+    match (unsettled, frame) {
+        (Some((image, title)), Some(frame)) => {
+            let Some(workspace) = workspaces.workspace_untracked(frame.main) else {
+                dispose(id, frame);
+                return;
+            };
+            frame.ask(Prompt::unsaved(
+                format!("Save changes to {title}?"),
+                "This was its last open view. Your changes are lost if you don't save them.".into(),
+                "Save",
+                move |decision| {
+                    let image = image.clone();
+                    match decision {
+                        Decision::Save => save_project(workspace, image, false, move |saved| {
+                            if saved {
+                                dispose(id, frame);
+                            } else {
+                                reopen(id, frame);
+                            }
+                        }),
+                        Decision::Discard => {
+                            core_project::close(&image);
+                            dispose(id, frame);
+                        }
+                        Decision::Cancel => reopen(id, frame),
+                    }
+                },
+            ));
+        }
+        (_, Some(frame)) => dispose(id, frame),
+        (_, None) => after_unmount(move || {
+            forget(id);
+            REMOVING.with_borrow_mut(|r| r.remove(&id));
+        }),
+    }
+}
+
+/// Disposes of removed panel `id` once its view has unmounted.
+///
+/// A project left without views closes, and so does a detached window left without panels.
+fn dispose(id: PanelId, frame: Frame) {
+    let image = image_of(id);
+    after_unmount(move || {
+        forget(id);
+        REMOVING.with_borrow_mut(|r| r.remove(&id));
+        if let Some(image) = image
+            && !core_project::still_open(&image)
+            && core_project::modified(&image).is_some_and(|(modified, _)| !modified)
+        {
+            core_project::close(&image);
+        }
+    });
+    if frame.is_detached() && frame.dock.panels().is_empty() {
+        crate::workspace::detached::remove(frame);
+    }
+}
+
+/// Puts removed panel `id` back where it can go.
+///
+/// That is its window, or otherwise its main window's center.
+fn reopen(id: PanelId, frame: Frame) {
+    REMOVING.with_borrow_mut(|r| r.remove(&id));
+    let workspaces = Workspaces::get();
+    let target = workspaces
+        .frame(frame.own)
+        .or_else(|| workspaces.workspace_untracked(frame.main).map(|w| w.frame));
+    if let Some(target) = target {
+        target.dock.insert(id, kirin_dock::Place::Center);
+        crate::workspace::shell::placed(id, target.main);
+    }
+}
+
+/// Runs `then` once the views removed now have unmounted, in the next frames.
+///
+/// It may then dispose of what they read.
+pub fn after_unmount(then: impl FnOnce() + 'static) {
+    crate::state::tasks::run(async move {
+        crate::state::tasks::sleep(std::time::Duration::from_millis(50)).await;
+        let _zone = zgui::reactive::enter_non_reactive_zone();
+        then();
+    });
+}
+
+/// Disposes of panel `id`'s model and its registration as a program view.
+pub fn forget(id: PanelId) {
+    let app = App::get();
+    if app
+        .hub
+        .sources
+        .with_untracked(|s| s.programs.contains_key(&id))
+    {
+        app.hub.sources.update(|s| s.close(id));
+    }
+    app.panels.remove(id);
+    if app.hub.contexts.with_untracked(|c| c.contains_key(&id)) {
+        app.hub.contexts.update(|c| {
+            c.remove(&id);
+        });
+    }
+}
+
+/// Handles program views of `window` closing together: projects left without views close.
+pub fn views_closed(window: WindowKey) {
+    let images: Vec<String> = App::get().hub.projects.with_untracked(|p| {
+        p.iter()
+            .filter(|(_, state)| state.window == window)
+            .map(|(image, _)| image.clone())
+            .collect()
+    });
+    for image in images {
+        // A project with unsaved changes is asked about where its last view closes.
+        if !core_project::still_open(&image)
+            && core_project::modified(&image).is_some_and(|(modified, _)| !modified)
+        {
+            core_project::close(&image);
+        }
+    }
+}
+
+/// Closes `workspace`'s window and its project, asking about unsaved changes first.
+///
+/// Closing the last window quits instead.
+pub fn close_window(workspace: Workspace) {
+    let workspaces = Workspaces::get();
+    if crate::project::cleanup::quitting() {
+        return;
+    }
+    if drafts_block(workspace.frame) {
+        return;
+    }
+    if workspaces.all().len() <= 1 {
+        quit(workspace.frame);
+        return;
+    }
+    let Some(image) = workspace.project() else {
+        remove_window(workspace);
+        return;
+    };
+    let Some((modified, title)) = core_project::modified(&image) else {
+        remove_window(workspace);
+        return;
+    };
+    if !modified {
+        remove_project(&image);
+        remove_window(workspace);
+        return;
+    }
+    workspace.frame.ask(Prompt::unsaved(
+        format!("Save changes to {title}?"),
+        "Your changes are lost if you don't save them.".into(),
+        "Save",
+        move |decision| {
+            let image = image.clone();
+            match decision {
+                Decision::Save => save_project(workspace, image.clone(), false, move |saved| {
+                    if saved {
+                        remove_project(&image);
+                        remove_window(workspace);
+                    }
+                }),
+                Decision::Discard => {
+                    remove_project(&image);
+                    remove_window(workspace);
+                }
+                Decision::Cancel => {}
+            }
+        },
+    ));
+}
+
+/// Removes a main window whose project is closed: its detached windows, its panels, the window.
+fn remove_window(workspace: Workspace) {
+    let workspaces = Workspaces::get();
+    workspace.opening.cancel();
+    for detached in workspaces.detached_of(workspace.key) {
+        crate::workspace::detached::remove(detached.frame);
+    }
+    workspaces.unregister(workspace.key);
+    // Out of the dock first, so no view reads a model being disposed.
+    let panels = workspace.dock().panels();
+    for panel in &panels {
+        workspace.dock().remove(*panel);
+    }
+    after_unmount(move || {
+        for panel in panels {
+            forget(panel);
+        }
+    });
+    workspaces.close_and_dispose(workspace.key, workspace.frame.handle());
+}
+
+/// Quits once every modified project is saved or discarded. The prompts appear in the window of
+/// `frame`.
+pub fn quit(frame: Frame) {
+    let workspaces = Workspaces::get();
+    if crate::project::cleanup::quitting() {
+        return;
+    }
+    let Some(workspace) = workspaces.workspace_untracked(frame.main) else {
+        return;
+    };
+    let modified = core_project::modified_projects();
+    if modified.is_empty() {
+        finish_quit();
+        return;
+    }
+    let titles: Vec<String> = modified.iter().map(|(_, title)| title.clone()).collect();
+    let (title, save) = if titles.len() == 1 {
+        (
+            format!("Save changes to {} before quitting?", titles[0]),
+            "Save",
+        )
+    } else {
+        (
+            format!("Save changes to {} projects before quitting?", titles.len()),
+            "Save all",
+        )
+    };
+    let description = if titles.len() == 1 {
+        "Your changes are lost if you don't save them.".to_owned()
+    } else {
+        format!(
+            "Unsaved: {}. Your changes are lost if you don't save them.",
+            core_project::names(&titles)
+        )
+    };
+    let images: Rc<Vec<String>> = Rc::new(modified.into_iter().map(|(image, _)| image).collect());
+    frame.ask(Prompt::unsaved(
+        title,
+        description,
+        save,
+        move |decision| match decision {
+            Decision::Save => save_then_quit(workspace, images.to_vec()),
+            Decision::Discard => finish_quit(),
+            Decision::Cancel => {}
+        },
+    ));
+}
+
+fn save_then_quit(workspace: Workspace, mut images: Vec<String>) {
+    let Some(image) = images.pop() else {
+        finish_quit();
+        return;
+    };
+    // Each project is saved from the window holding it.
+    let owner = App::get()
+        .hub
+        .projects
+        .with_untracked(|p| p.get(&image).map(|s| s.window))
+        .and_then(|key| Workspaces::get().workspace_untracked(key))
+        .unwrap_or(workspace);
+    save_project(owner, image, false, move |saved| {
+        // A cancelled Save As cancels quitting.
+        if saved {
+            save_then_quit(workspace, images);
+        }
+    });
+}
+
+/// Quits Kirin, writing the session and recent files and deleting every working copy.
+///
+/// Untitled projects close first, since a later session could not reopen them.
+fn finish_quit() {
+    let workspaces = Workspaces::get();
+    for workspace in workspaces.all() {
+        for image in core_project::untitled_of(workspace.key) {
+            remove_project(&image);
+        }
+    }
+    // The session as it stands, saved projects' views included.
+    let session = crate::workspace::startup::snapshot();
+    core_project::finish_quit(move || {
+        crate::state::tasks::run(async move {
+            workspaces.recent.flush().await;
+            workspaces.session.flush(session).await;
+            if let Some(windows) = App::get().dialogs.registry() {
+                windows.quit();
+            }
+        });
+    });
+}

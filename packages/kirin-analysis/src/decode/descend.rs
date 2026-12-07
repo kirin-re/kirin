@@ -28,6 +28,9 @@ pub(super) struct Reach {
     pub(super) flows: BTreeMap<u64, flow::Flow>,
 
     /// Functions whose flow is fully known, with the end of their reachable code.
+    ///
+    /// In an object, only functions followed by nothing but filler up to the end of their
+    /// extent are listed.
     pub(super) extents: Vec<(u64, u64)>,
     pub(super) notes: Vec<String>,
 
@@ -282,7 +285,7 @@ pub(super) fn descend(
         .collect();
     let mut crawled: BTreeMap<u64, Option<String>> = BTreeMap::new();
     let mut crawl_stop = None;
-    let (mut kept, mut flows, extents, notes) = 'settle: loop {
+    let (mut kept, mut flows, mut extents, notes) = 'settle: loop {
         let mut learned = false;
         let mut kept: BTreeMap<u64, Instruction> = BTreeMap::new();
         let mut flows = BTreeMap::new();
@@ -732,6 +735,25 @@ pub(super) fn descend(
         }
     }
 
+    // An object's extent from the engine runs to the next entry, so it ends at
+    // the flow only where filler alone follows the reachable code. Anything
+    // else there, such as a literal pool or a jump table, stays in the function.
+    if program.raw_image.is_none() {
+        extents.retain(|(start, end)| {
+            let Some(function) = program.functions.starting_at(*start) else {
+                return false;
+            };
+            let mut cursor = *end;
+
+            while cursor < function.end
+                && let Some(instruction) = kept.get(&cursor).filter(|i| filler(i))
+            {
+                cursor += instruction.bytes.len() as u64;
+            }
+            cursor == function.end
+        });
+    }
+
     // Keep the first of any overlapping readings, so the listing stays valid.
     let mut instructions: Vec<Instruction> = Vec::with_capacity(kept.len());
 
@@ -1003,7 +1025,22 @@ mod tests {
         let none = |_, _: Option<&str>| -> Result<Option<Vec<_>>> { panic!("nothing to resume") };
         let reach = descend(&program, 0x1000..0x1040, &linear(&flows), false, none).unwrap();
         assert_eq!(addresses(&reach), [0x1000, 0x1004, 0x1008, 0x100c]);
+
+        // Data after the reachable code stays in the function. Filler alone ends the
+        // function at its flow, and stays listed outside it.
+        assert!(reach.extents.is_empty());
+        let padded: Vec<_> = linear(&flows)
+            .into_iter()
+            .map(|(mut instruction, flow)| {
+                if instruction.address >= 0x1010 {
+                    instruction.mnemonic = "nop".into();
+                }
+                (instruction, flow)
+            })
+            .collect();
+        let reach = descend(&program, 0x1000..0x1040, &padded, false, none).unwrap();
         assert_eq!(reach.extents, [(0x1000, 0x1010)]);
+        assert_eq!(reach.instructions.len(), 16);
 
         // A linear pass that stopped early resumes at the reachable address.
         let all = linear(&flows);

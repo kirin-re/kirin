@@ -1,0 +1,122 @@
+/* The Preferences window: pages down the side, a scrolling pane of compact settings. */
+
+.kirin-prefs.kirin-prefs {
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.kirin-prefs.kirin-prefs .zui-settings__pages {
+    width: 200px;
+    padding: 10px 8px;
+    gap: 2px;
+    background-color: var(--kirin-sidebar);
+    border-right: 1px solid var(--zui-color-border);
+}
+
+.kirin-prefs.kirin-prefs .zui-settings__page {
+    min-height: 28px;
+    font-size: var(--zui-type-size-sm);
+    /* Only the background eases: a colour transition left inactive pages in the old theme's
+       colour after a theme change until the next repaint. */
+    transition-property: background-color;
+}
+
+/* Each page scrolls on its own, keeping its gutter so moving between pages never rewraps. */
+.kirin-prefs .zui-settings__pane.zui-settings__pane {
+    gap: 28px;
+    padding: 0 20px 24px;
+    overflow-y: scroll;
+}
+
+/* The heading's divider runs the full width of the pane, through the pane's side padding. */
+.kirin-prefs__heading {
+    flex: none;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--zui-space-lg);
+    margin: 0 -20px;
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--zui-color-border);
+}
+
+.kirin-prefs__heading-text {
+    min-width: 0;
+    gap: 10px;
+}
+
+.kirin-prefs__title {
+    font-size: var(--zui-type-size-lg);
+    font-weight: var(--zui-type-weight-medium);
+}
+
+.kirin-prefs__control.kirin-prefs__control {
+    width: 240px;
+}
+
+/* A path field keeps the width of the other controls however long its description is. */
+.kirin-prefs__path.kirin-prefs__path {
+    flex: none;
+}
+
+.kirin-prefs__number.kirin-prefs__number {
+    width: 96px;
+    flex: none;
+}
+
+.kirin-prefs__buttons {
+    gap: var(--zui-space-sm);
+    align-items: center;
+}
+
+.kirin-prefs__preview {
+    gap: var(--zui-space-sm);
+    padding: 10px 12px;
+    border-radius: var(--zui-radius-md);
+    background-color: var(--kirin-chrome);
+}
+
+.kirin-prefs__code {
+    gap: 16px;
+    white-space: pre;
+}
+
+.kirin-prefs__token {
+    white-space: pre;
+}
+
+.kirin-prefs__address {
+    color: var(--kirin-syntax-address);
+}
+
+.kirin-prefs__token[data-kind="keyword"] { color: var(--kirin-syntax-keyword); }
+.kirin-prefs__token[data-kind="register"] { color: var(--kirin-syntax-register); }
+.kirin-prefs__token[data-kind="number"] { color: var(--kirin-syntax-number); }
+.kirin-prefs__token[data-kind="string"] { color: var(--kirin-syntax-string); }
+.kirin-prefs__token[data-kind="function"] { color: var(--kirin-syntax-function); }
+.kirin-prefs__token[data-kind="punctuation"] { color: var(--kirin-syntax-punctuation); }
+.kirin-prefs__token[data-kind="type"] { color: var(--kirin-syntax-type); }
+.kirin-prefs__token[data-kind="comment"] { color: var(--kirin-syntax-comment); }
+.kirin-prefs__token[data-kind="address"] { color: var(--kirin-syntax-address); }
+.kirin-prefs__token[data-kind="muted"] { color: var(--zui-color-muted-foreground); }
+.kirin-prefs__token[data-kind="guide"] { color: var(--zui-color-border); }
+
+.kirin-prefs__warning {
+    align-items: center;
+    gap: var(--zui-space-sm);
+    font-size: var(--zui-type-size-sm);
+    color: var(--zui-color-warning);
+}
+
+.kirin-prefs__problem {
+    flex: none;
+    padding: 8px 16px;
+    border-top: 1px solid var(--zui-color-border);
+}
+
+/* Holds the focus when a popover closes, so Escape still closes the window. */
+.kirin-prefs-focus {
+    flex: 1 1 0;
+    min-height: 0;
+    min-width: 0;
+    outline: none;
+}

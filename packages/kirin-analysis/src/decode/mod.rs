@@ -422,12 +422,14 @@ impl Kuna {
                 }
             }
             functions.sort_by_key(|f| f.start);
+        }
 
-            // A raw image has no object extents to trust over the flow.
-            for (start, end) in &extents {
-                if let Some(function) = functions.iter_mut().find(|f| f.start == *start) {
-                    function.end = *end;
-                }
+        // A raw image has no object extents to trust over the flow. In an object, the flow
+        // moves the end before trailing alignment padding, which then belongs to no function.
+        let flow_ends: BTreeMap<u64, u64> = extents.iter().copied().collect();
+        for function in functions.iter_mut() {
+            if let Some(end) = flow_ends.get(&function.start) {
+                function.end = *end;
             }
         }
 

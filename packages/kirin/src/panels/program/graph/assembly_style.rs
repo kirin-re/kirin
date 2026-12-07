@@ -1,0 +1,128 @@
+//! Token kinds in assembly text and the theme colours they are drawn in. The listing, the graph,
+//! hover cards, the Context panel and the references table all share them.
+//!
+//! Each colour is a class, such as `kirin-asm-mnemonic`, whose rule in `assembly.css` reads a
+//! `--kirin-syntax-*` theme token. Switching themes recolours the text without rebuilding it.
+
+use std::ops::Range;
+
+use kirin_app::program_view::assembly::{Kind, Line};
+use zgui::prelude::*;
+
+/// Every kind, in declaration order (`kind as usize` indexes it).
+pub const KINDS: [Kind; 12] = [
+    Kind::Mnemonic,
+    Kind::Register,
+    Kind::Number,
+    Kind::String,
+    Kind::Symbol,
+    Kind::Punctuation,
+    Kind::Keyword,
+    Kind::Comment,
+    Kind::Address,
+    Kind::Type,
+    Kind::Index,
+    Kind::Guide,
+];
+
+/// Returns the class that tokens of `kind` are drawn with.
+pub fn class(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Mnemonic => "kirin-asm-mnemonic",
+        Kind::Register => "kirin-asm-register",
+        Kind::Number => "kirin-asm-number",
+        Kind::String => "kirin-asm-string",
+        Kind::Symbol => "kirin-asm-symbol",
+        Kind::Punctuation => "kirin-asm-punctuation",
+        Kind::Keyword => "kirin-asm-keyword",
+        Kind::Comment => "kirin-asm-comment",
+        Kind::Address => "kirin-asm-address",
+        Kind::Type => "kirin-asm-type",
+        Kind::Index => "kirin-asm-index",
+        Kind::Guide => "kirin-asm-guide",
+    }
+}
+
+/// The rules behind [`class`]. Installed by [`install`].
+pub const CSS: &str = include_str!("assembly.css");
+
+/// Installs the token colours in the current window. Every component drawing assembly calls it.
+pub fn install() {
+    install_stylesheet("kirin-assembly", CSS);
+}
+
+/// Returns `text` cut into runs that each lie in one token or between tokens, covering all of it.
+///
+/// `tokens` are byte ranges in order, as [`Line::tokens`] holds them.
+pub fn runs(text: &str, tokens: &[(Range<usize>, Kind)]) -> Vec<(Range<usize>, Option<Kind>)> {
+    let mut runs = Vec::with_capacity(tokens.len() * 2 + 1);
+    let mut at = 0;
+    for (range, kind) in tokens {
+        let (start, end) = (
+            range.start.max(at).min(text.len()),
+            range.end.min(text.len()),
+        );
+        if start >= end {
+            continue;
+        }
+        if at < start {
+            runs.push((at..start, None));
+        }
+        runs.push((start..end, Some(*kind)));
+        at = end;
+    }
+    if at < text.len() {
+        runs.push((at..text.len(), None));
+    }
+    runs
+}
+
+/// Shows one line of assembly as inline text, each token in its colour.
+///
+/// For text that is not selectable. The listing and graph rows use
+/// `SelectableText`.
+#[component]
+pub fn AssemblyText(line: Line) -> impl IntoView {
+    install();
+    let parts: Vec<_> = runs(&line.text, &line.tokens)
+        .into_iter()
+        .map(|(range, kind)| {
+            let text = line.text[range].to_owned();
+            let class = kind.map_or("", self::class);
+            view! { text(class = class) {{text}} }
+        })
+        .collect();
+    view! { box(class = "kirin-asm") {{parts}} }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn runs_cover_the_text_once() {
+        let tokens = vec![
+            (0..3, Kind::Mnemonic),
+            (5..8, Kind::Register),
+            (20..40, Kind::Comment),
+        ];
+        let text = "mov  eax, [rbx+0x8]  ; note";
+        let runs = runs(text, &tokens);
+        assert_eq!(runs[0], (0..3, Some(Kind::Mnemonic)));
+        assert_eq!(runs[1], (3..5, None));
+        assert_eq!(runs[2], (5..8, Some(Kind::Register)));
+        assert_eq!(runs[3], (8..20, None));
+        assert_eq!(runs[4], (20..text.len(), Some(Kind::Comment)));
+        assert_eq!(runs.len(), 5);
+        assert!(super::runs("", &tokens).is_empty());
+    }
+
+    #[test]
+    fn every_kind_has_its_own_class() {
+        let mut classes: Vec<_> = KINDS.iter().map(|k| class(*k)).collect();
+        classes.sort_unstable();
+        classes.dedup();
+        assert_eq!(classes.len(), KINDS.len());
+        assert!(KINDS.iter().enumerate().all(|(i, k)| *k as usize == i));
+    }
+}

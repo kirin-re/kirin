@@ -1,68 +1,66 @@
-//! Discards project working copies off the GUI thread and delays quitting until they finish.
+//! Deletes working copies off the UI thread and holds the flag that says Kirin is quitting.
 
-use gpui_kit::*;
-use kirin_app::knowledge::Knowledge;
 use std::sync::Arc;
+use std::time::Duration;
 
-#[derive(Default)]
-struct Cleanup {
-    pending: Vec<Task<()>>,
-    quitting: bool,
+use crate::state::App;
+use kirin_app::knowledge::Knowledge;
+use zgui::prelude::*;
+
+/// Pending working-copy discards and whether Kirin is quitting.
+#[derive(Copy, Clone)]
+pub struct Cleanup {
+    pending: RwSignal<usize, LocalStorage>,
+    /// Set once a quit has begun: no further knowledge edits, no second Quit flow.
+    pub quitting: RwSignal<bool, LocalStorage>,
 }
-impl Global for Cleanup {}
 
-/// Installs the cleanup state used to delay quitting.
-pub fn init(cx: &mut App) {
-    cx.set_global(Cleanup::default());
+impl Cleanup {
+    pub(crate) fn new() -> Self {
+        Self {
+            pending: RwSignal::new_local(0),
+            quitting: RwSignal::new_local(false),
+        }
+    }
 }
 
-/// Deletes the working copy of `document` on a background thread.
-pub fn discard(document: Arc<Knowledge>, cx: &mut App) {
-    let task = cx.background_executor().spawn(async move {
-        kirin_app::project::discard(&document);
+/// Deletes `document`'s working copy on a worker.
+pub fn discard(document: Arc<Knowledge>) {
+    let cleanup = App::get().cleanup;
+    cleanup.pending.update(|n| *n += 1);
+    crate::state::tasks::run(async move {
+        zgui::reactive::blocking(move || kirin_app::project::discard(&document)).await;
+        cleanup.pending.update(|n| *n = n.saturating_sub(1));
     });
-    let state = cx.global_mut::<Cleanup>();
-    state.pending.retain(|task| !task.is_ready());
-    state.pending.push(task);
 }
 
-/// Returns `true` if the application has started quitting.
-pub fn quitting(cx: &App) -> bool {
-    cx.has_global::<Cleanup>() && cx.global::<Cleanup>().quitting
+/// Returns true once Kirin has started quitting.
+pub fn quitting() -> bool {
+    App::current().is_some_and(|core| core.cleanup.quitting.get())
 }
 
-/// Marks the application as quitting.
+/// Starts quitting, after which knowledge edits are refused.
 ///
-/// Prevents duplicate Quit flows and further knowledge edits while closing.
-///
-/// # Returns
-///
-/// Returns `false` if a Quit flow is already in progress.
-pub fn begin_quit(cx: &mut App) -> bool {
-    let state = cx.global_mut::<Cleanup>();
-    if state.quitting {
+/// Returns false if a quit has already begun, so that a second Quit flow does nothing.
+pub fn begin_quit() -> bool {
+    let cleanup = App::get().cleanup;
+    if cleanup.quitting.get_untracked() {
         return false;
     }
-    state.quitting = true;
+    cleanup.quitting.set(true);
     true
 }
 
-/// Quits the application once every pending working-copy cleanup has finished.
+/// Calls `then`, which exits, once every pending discard has finished.
 ///
-/// The GPUI shutdown timeout is too short for deleting large working copies, so cleanup is
-/// awaited while the normal event loop still runs.
-pub fn quit_when_idle(cx: &mut App) {
-    cx.spawn(async move |cx| {
-        loop {
-            let tasks = cx.update(|cx| std::mem::take(&mut cx.global_mut::<Cleanup>().pending));
-            if tasks.is_empty() {
-                cx.update(|cx| cx.quit());
-                return;
-            }
-            for task in tasks {
-                task.await;
-            }
+/// The event loop keeps running meanwhile, because deleting a large working copy takes longer
+/// than an exit allows.
+pub fn quit_when_idle(then: impl FnOnce() + 'static) {
+    let cleanup = App::get().cleanup;
+    crate::state::tasks::run(async move {
+        while cleanup.pending.get_untracked() > 0 {
+            crate::state::tasks::sleep(Duration::from_millis(50)).await;
         }
-    })
-    .detach();
+        then();
+    });
 }

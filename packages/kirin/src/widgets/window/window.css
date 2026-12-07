@@ -1,0 +1,144 @@
+/* The frame a window draws for itself where the desktop draws none. The window is transparent
+   outside the rounded corners. */
+:root {
+    background-color: transparent;
+}
+
+.kirin-window {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    border-radius: var(--zui-radius-base);
+    border: 1px solid var(--zui-color-border);
+    background-color: var(--zui-color-background);
+    color: var(--zui-color-foreground);
+}
+
+.kirin-window.unframed {
+    border-radius: 0;
+    border-width: 0;
+}
+
+.kirin-window__body {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+}
+
+.kirin-window__body:focus,
+.kirin-window__body:focus-visible {
+    outline: none;
+}
+
+/* The title bar of a window without a menubar. */
+.kirin-window__bar {
+    display: flex;
+    flex-direction: row;
+    flex: none;
+    height: 32px;
+    align-items: center;
+    gap: var(--zui-space-sm);
+    --kirin-bar-start: var(--zui-space-lg);
+    --kirin-bar-end: var(--zui-space-sm);
+    padding: 0 var(--kirin-bar-end) 0 var(--kirin-bar-start);
+    background-color: var(--kirin-chrome);
+    /* A subtle top highlight: the top edge mixes in the window background. */
+    background-image: linear-gradient(to bottom, color-mix(in srgb, var(--kirin-chrome) 55%, var(--zui-color-background)), var(--kirin-chrome));
+    border-bottom: 1px solid var(--kirin-chrome-border);
+}
+
+.kirin-window__title {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--zui-type-size-sm);
+    font-weight: var(--zui-type-weight-medium);
+}
+
+.kirin-window__actions {
+    display: flex;
+    flex-direction: row;
+    flex: none;
+    align-items: center;
+    gap: 2px;
+}
+
+/* Window buttons. Each button's target fills the bar's height and the outer ones reach the window
+   edge, so a press in the corner of a maximized window still lands on a button. Only the disc
+   inside it is drawn, and only under the pointer. */
+.kirin-window-controls {
+    display: flex;
+    flex-direction: row;
+    flex: none;
+    align-self: stretch;
+    align-items: stretch;
+}
+
+.kirin-window-controls[data-side="start"] {
+    margin-left: calc(-1 * var(--kirin-bar-start, 0px));
+}
+
+.kirin-window-controls[data-side="end"] {
+    margin-right: calc(-1 * var(--kirin-bar-end, 0px));
+}
+
+/* Room for the macOS window buttons, which the desktop draws over the start of the bar. The
+   buttons start 12px in and take about 52px. */
+.kirin-window-controls--native {
+    width: 76px;
+}
+
+/* The size attribute outranks zgui-ui's own size rule, which installs after this sheet. */
+.kirin-window-control.kirin-window-control[data-size] {
+    width: 32px;
+    height: auto;
+    padding: 0;
+    border-radius: 0;
+    align-items: center;
+    justify-content: center;
+    color: var(--zui-color-foreground);
+}
+
+.kirin-window-control.kirin-window-control[data-size]:hover,
+.kirin-window-control.kirin-window-control[data-size]:active {
+    background-color: transparent;
+}
+
+.kirin-window-control__disc {
+    display: flex;
+    width: 24px;
+    height: 24px;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--zui-radius-full);
+    transition: background-color var(--zui-motion-duration-fast) var(--zui-motion-ease-out);
+}
+
+.kirin-window-control:hover > .kirin-window-control__disc {
+    background-color: color-mix(in oklab, var(--zui-color-foreground) 10%, transparent);
+}
+
+.kirin-window-control:active > .kirin-window-control__disc {
+    background-color: color-mix(in oklab, var(--zui-color-foreground) 18%, transparent);
+}
+
+/* Resize edges, over the border. */
+.kirin-grip {
+    position: absolute;
+}
+
+.kirin-grip--n { top: 0; left: 8px; right: 8px; height: 4px; }
+.kirin-grip--s { bottom: 0; left: 8px; right: 8px; height: 4px; }
+.kirin-grip--w { left: 0; top: 8px; bottom: 8px; width: 4px; }
+.kirin-grip--e { right: 0; top: 8px; bottom: 8px; width: 4px; }
+.kirin-grip--nw { left: 0; top: 0; width: 8px; height: 8px; }
+.kirin-grip--ne { right: 0; top: 0; width: 8px; height: 8px; }
+.kirin-grip--sw { left: 0; bottom: 0; width: 8px; height: 8px; }
+.kirin-grip--se { right: 0; bottom: 0; width: 8px; height: 8px; }

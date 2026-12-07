@@ -1,0 +1,159 @@
+/* The decompiler panel: a compact toolbar, notices, the code and the draft bar. */
+.kirin-decompiler {
+    /* The semantic colours, read by the code's colour probe. */
+    --kirin-decompiler-function: var(--kirin-syntax-function);
+    --kirin-decompiler-variable: var(--kirin-syntax-variable);
+    --kirin-decompiler-label: var(--kirin-syntax-label);
+    --kirin-decompiler-import: var(--kirin-import);
+    --kirin-decompiler-link: var(--zui-color-primary);
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background-color: var(--kirin-panel);
+    font-size: var(--zui-type-size-md);
+}
+
+.kirin-decompiler__toolbar { flex-wrap: wrap; }
+.kirin-decompiler__count { font-size: var(--zui-type-size-sm); }
+
+.kirin-decompiler__body {
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+}
+
+/* The code. Colours are Kirin's theme roles; the editor reads them as custom properties. */
+.kirin-decompiler__code {
+    font-family: var(--kirin-font-mono);
+    font-variant-ligatures: none;
+    color: var(--zui-color-foreground);
+    background-color: var(--kirin-panel);
+    padding: 4px 0;
+    --editor-selection: var(--kirin-selection);
+    --editor-cursor: var(--zui-color-foreground);
+    --editor-current-line: var(--kirin-cursor-line);
+    --editor-gutter-bg: var(--kirin-panel);
+    --editor-gutter-fg: var(--zui-color-muted-foreground);
+    --editor-gutter-current-fg: var(--zui-color-foreground);
+    --editor-scrollbar-thumb: color-mix(in oklab, var(--zui-color-muted-foreground) 35%, transparent);
+    --editor-scrollbar-track: transparent;
+    --syntax-keyword: var(--kirin-syntax-keyword);
+    --syntax-type: var(--kirin-syntax-type);
+    --syntax-constructor: var(--kirin-syntax-type);
+    --syntax-function: var(--kirin-syntax-function);
+    --syntax-variable: var(--kirin-syntax-variable);
+    --syntax-property: var(--kirin-syntax-property);
+    --syntax-constant: var(--kirin-syntax-constant);
+    --syntax-number: var(--kirin-syntax-number);
+    --syntax-string: var(--kirin-syntax-string);
+    --syntax-escape: var(--kirin-syntax-string);
+    --syntax-comment: var(--kirin-syntax-comment);
+    --syntax-operator: var(--kirin-syntax-operator);
+    --syntax-delimiter: var(--kirin-syntax-punctuation);
+    --syntax-punctuation: var(--kirin-syntax-punctuation);
+    --syntax-label: var(--kirin-syntax-label);
+    --syntax-attribute: var(--kirin-syntax-attribute);
+    /* Kirin's own marks. */
+    --kirin-decompiler-selection: var(--kirin-selection-inactive);
+    --kirin-decompiler-draft: var(--zui-color-primary);
+    --kirin-decompiler-occurrence: color-mix(in oklab, var(--zui-color-primary) 12%, transparent);
+    --kirin-decompiler-occurrence-line: color-mix(in oklab, var(--zui-color-primary) 50%, transparent);
+    --kirin-decompiler-match: color-mix(in oklab, var(--zui-color-warning) 28%, transparent);
+    --kirin-decompiler-match-current: color-mix(in oklab, var(--zui-color-warning) 55%, transparent);
+}
+
+/* Reads the semantic colours; takes no room. */
+.kirin-decompiler__colors { position: absolute; width: 0; height: 0; }
+
+/* Ctrl+hover over a followable token. */
+.kirin-decompiler__body[data-link="true"] .kirin-decompiler__code { cursor: pointer; }
+
+/* The context menu region fills the body. */
+.kirin-decompiler__menu-area {
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+/* Find. */
+
+.kirin-decompiler__find > .kirin-filter { flex: 1; min-width: 60px; }
+.kirin-decompiler__find-count {
+    font-size: var(--zui-type-size-sm);
+    color: var(--zui-color-muted-foreground);
+    min-width: 56px;
+}
+
+/* Type names offered in a declaration draft. */
+.kirin-decompiler__completion {
+    position: absolute;
+    z-index: 10;
+    min-width: 180px;
+    max-width: 360px;
+    max-height: 220px;
+    overflow-y: auto;
+    padding: 3px;
+    border: 1px solid var(--zui-color-border);
+    border-radius: var(--zui-radius-base);
+    background-color: var(--zui-color-popover);
+    color: var(--zui-color-popover-foreground);
+    box-shadow: var(--zui-shadow-sm);
+    font-family: var(--kirin-font-mono);
+    font-size: var(--zui-type-size-sm);
+}
+.kirin-decompiler__completion-item {
+    gap: 8px;
+    padding: 2px 6px;
+    border-radius: var(--zui-radius-sm);
+    align-items: baseline;
+}
+.kirin-decompiler__completion-item[data-active="true"] {
+    background-color: var(--zui-color-accent);
+    color: var(--zui-color-accent-foreground);
+}
+.kirin-decompiler__completion-detail {
+    color: var(--zui-color-muted-foreground);
+    font-family: var(--zui-type-family-sans);
+    font-size: var(--zui-type-size-xs);
+}
+
+/* The draft bar. */
+.kirin-decompiler__draft {
+    flex-shrink: 0;
+    flex-direction: column;
+    gap: var(--zui-space-sm);
+    padding: 6px 10px;
+    border-top: 1px solid var(--zui-color-border);
+    background-color: color-mix(in oklab, var(--zui-color-secondary) 35%, var(--kirin-panel));
+}
+.kirin-decompiler__draft-row { align-items: center; gap: var(--zui-space-sm); }
+.kirin-decompiler__draft-text {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--zui-type-size-sm);
+}
+.kirin-decompiler__draft-title {
+    font-weight: var(--zui-type-weight-medium);
+}
+.kirin-decompiler__draft-state { color: var(--zui-color-muted-foreground); }
+.kirin-decompiler__draft-error {
+    gap: var(--zui-space-sm);
+    align-items: flex-start;
+    font-size: var(--zui-type-size-sm);
+    line-height: 16px;
+    color: var(--zui-color-foreground);
+}
+.kirin-decompiler__draft-error-icon { color: var(--zui-color-warning); margin-top: 2px; }
+.kirin-decompiler__draft-error-text {
+    flex: 1;
+    min-width: 0;
+    max-height: 72px;
+    overflow-y: auto;
+}

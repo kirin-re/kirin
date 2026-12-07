@@ -1,0 +1,140 @@
+//! Program views, projects and analysis progress, shared by every window and panel.
+//!
+//! Each part is a separate signal, so a panel only updates when something it reads changes.
+
+pub mod projects;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use kirin_app::context::ProgramContext;
+use kirin_app::navigation::{PanelId, Sources};
+use kirin_app::program_view::ProgramView;
+use zgui::prelude::*;
+
+pub use self::projects::{Projects, State as Project};
+use crate::state::reactive::Channel;
+
+/// Identifier of a main window, under which program views, projects and the session register.
+///
+/// A detached window uses the key of its main window.
+pub type WindowKey = u64;
+
+/// Latest baseline of a program.
+///
+/// Background analysis and classification publish new views of the program here, and every view
+/// of that image picks them up.
+#[derive(Clone)]
+pub struct Baseline {
+    pub view: ProgramView,
+    pub notes: Arc<Vec<String>>,
+}
+
+/// A companion asks the window holding a program view to show it at `address`.
+#[derive(Clone, Debug)]
+pub struct Reveal {
+    pub source: PanelId,
+    pub address: u64,
+}
+
+/// Program views closed together: a project closed, or a window.
+#[derive(Clone, Debug)]
+pub struct ViewsClosed {
+    pub window: WindowKey,
+    pub views: Vec<PanelId>,
+}
+
+/// Shared program and project state.
+///
+/// Its getters read signals in a tracked way, so a component that calls them updates when the
+/// value changes.
+#[derive(Copy, Clone)]
+pub struct Hub {
+    /// Which program view each panel follows, and each window's active one.
+    pub sources: RwSignal<Sources, LocalStorage>,
+    /// Program and selection of each program view, published for the panels that follow it.
+    pub contexts: RwSignal<BTreeMap<PanelId, ProgramContext>, LocalStorage>,
+    /// The open projects.
+    pub projects: RwSignal<Projects, LocalStorage>,
+    /// Each image's latest baseline, once background work replaced the one it opened with.
+    pub baselines: RwSignal<BTreeMap<String, Baseline>, LocalStorage>,
+    /// Images whose background decoding is running.
+    pub decoding: RwSignal<BTreeSet<String>, LocalStorage>,
+    /// Prototypes of the functions decompiled this session, keyed by image and start address.
+    ///
+    /// Function headings in the listing show them. They are not saved.
+    pub signatures: RwSignal<BTreeMap<(String, u64), String>, LocalStorage>,
+    /// One replaceable activity message per owner (a panel, a task), for the status bar.
+    pub activity: RwSignal<BTreeMap<u64, String>, LocalStorage>,
+    /// Decompiler panels holding an unsaved edit. Views cannot be closed while any are listed.
+    pub annotation_drafts: RwSignal<BTreeSet<u64>, LocalStorage>,
+    /// Program source → the pane owning the current selection gesture. Not persisted.
+    pub selection_owners: StoredValue<BTreeMap<PanelId, PanelId>, LocalStorage>,
+    pub reveal: Channel<Reveal>,
+    pub views_closed: Channel<ViewsClosed>,
+}
+
+impl Hub {
+    pub fn new() -> Self {
+        Self {
+            sources: RwSignal::new_local(Sources::default()),
+            contexts: RwSignal::new_local(BTreeMap::new()),
+            projects: RwSignal::new_local(Projects::default()),
+            baselines: RwSignal::new_local(BTreeMap::new()),
+            decoding: RwSignal::new_local(BTreeSet::new()),
+            signatures: RwSignal::new_local(BTreeMap::new()),
+            activity: RwSignal::new_local(BTreeMap::new()),
+            annotation_drafts: RwSignal::new_local(BTreeSet::new()),
+            selection_owners: StoredValue::new_local(BTreeMap::new()),
+            reveal: Channel::new(),
+            views_closed: Channel::new(),
+        }
+    }
+
+    /// Sets or clears `owner`'s activity message. Writes nothing when it is unchanged.
+    pub fn set_activity(self, owner: u64, message: Option<String>) {
+        let unchanged = self
+            .activity
+            .with_untracked(|a| a.get(&owner) == message.as_ref());
+        if unchanged {
+            return;
+        }
+        self.activity.update(|a| match message {
+            Some(message) => {
+                a.insert(owner, message);
+            }
+            None => {
+                a.remove(&owner);
+            }
+        });
+    }
+
+    /// Returns the knowledge of the project that holds `image`.
+    pub fn knowledge(self, image: &str) -> Option<Arc<kirin_app::knowledge::Knowledge>> {
+        self.projects
+            .with(|p| p.get(image).and_then(|s| s.document.clone()))
+    }
+
+    /// Returns the program view that `window` used last.
+    pub fn active_panel(self, window: WindowKey) -> Option<PanelId> {
+        self.sources.with(|s| s.last_active.get(&window).copied())
+    }
+
+    /// Returns the program, address and selection shown by the program view that `window` used
+    /// last.
+    pub fn active_context(self, window: WindowKey) -> Option<kirin_app::context::ProgramContext> {
+        let panel = self.active_panel(window)?;
+        self.contexts.with(|c| c.get(&panel).cloned())
+    }
+
+    /// Returns the main window that `panel` belongs to.
+    pub fn window_of(self, panel: PanelId) -> Option<WindowKey> {
+        self.sources.with(|s| s.programs.get(&panel).copied())
+    }
+}
+
+impl Default for Hub {
+    fn default() -> Self {
+        Self::new()
+    }
+}

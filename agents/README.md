@@ -12,7 +12,7 @@ A fresh clone needs two things before everything here works:
 | Tool | Purpose |
 | --- | --- |
 | `agents/tools/check` | Runs the workspace checks with short output. |
-| `agents/tools/ui` | Runs Kirin in a private headless session and drives it. |
+| `agents/tools/ui` | Runs Kirin headless under a script, for screenshots and checks. |
 | `agents/tools/fetch_kuna.py` | Downloads the Kuna engine that Kirin is pinned to. |
 | `agents/tools/raw_targets.py` | Regenerates the raw-image target list from the Kuna engine. |
 
@@ -37,62 +37,51 @@ the tool they need is missing.
 
 ## `ui`
 
-Use this for every visual check. It never touches the user's desktop: Kirin
-runs under [fakeland](https://github.com/zortax/fakeland), a headless Wayland
-compositor, with its own preferences, saved layout, recent files and caches.
+Use this for every visual check. It runs Kirin on zgui's headless platform: the windows draw
+offscreen on the machine's graphics device, nothing appears on the user's desktop, and the
+session has its own preferences, saved layout, recent files and caches.
 
 ```sh
-agents/tools/ui start -- BINARY           # builds Kirin, opens the binary
-agents/tools/ui shot                      # prints the path of a new PNG
-agents/tools/ui click 946 763
-agents/tools/ui key ctrl+o
-agents/tools/ui type "main"
-agents/tools/ui log                       # the app's stdout and stderr
-agents/tools/ui stop
+agents/tools/ui SCRIPT -- BINARY          # builds Kirin, opens the binary, runs SCRIPT
+agents/tools/ui -n NAME --fresh SCRIPT    # a named session, started from nothing
 ```
 
-Read the PNG that `shot` prints to see the window. Pass the binary to open
-after `--`. Any executable on the host works, such as the one
+A script holds one command per line. The full list is at the top of
+`packages/kirin/src/headless.rs`:
+
+```text
+wait 2500                # lets background work run; the clock moves only here
+click 946 755            # also rclick, dclick, move, drag, scroll
+key g                    # a chord such as ctrl+shift+p, enter or f5
+type main
+shot target/ui/main.png  # writes the window as a PNG; read it to see the window
+```
+
+Pass the binary to open after `--`. Any executable on the host works, such as the one
 `command -v ls` prints.
 
-- **Commands:** `start`, `shot`, `log`, `stop` and `setup` belong to the tool.
-  Every other command goes to `fakeland ctl`, which has many more: `dclick`,
-  `rclick`, `drag`, `scroll`, `move`, `wait settled`, `window resize WxH`,
-  `clipboard`, `record`, `stats`, `run`. List them with `agents/tools/ui help`.
-- **Start options:** `--size WxH` (default `1600x1000`), `--scale N`,
-  `--memory SIZE` (default `6G`, or `none`), `--renderer NAME`, `--no-build`,
-  and `--app PATH` to run a different executable.
-- **Sessions:** `agents/tools/ui -n NAME ...` names a session, so several can
-  run at once. The default name is `default`. A session keeps its files in
-  `target/ui/NAME/`: screenshots, `app.log`, `serve.log` and the private
-  `config`, `cache`, `data` and `state` directories. State persists between
-  runs of the same session; delete the directory for a first-run state.
-- **Setup:** `agents/tools/ui setup` clones and builds fakeland into
-  `target/tools/fakeland` if it is missing. It needs `git`, `cargo`, a C
-  compiler and the libraries libgbm, libdrm, pixman and libxkbcommon. Set
-  `FAKELAND` to use a fakeland executable that is already built.
+- **Options:** `-n NAME` names the session (default `default`), `--fresh` deletes its state
+  first, `--memory SIZE` sets the memory limit (default `6G`, or `none`), and `--no-build` skips
+  the build.
+- **Sessions:** a session keeps its files in `target/ui/NAME/`: `app.log` and the private
+  `config`, `cache`, `data` and `state` directories. State persists between runs of the same
+  session. Relative paths in a script are relative to the directory the tool runs in.
+- **Exit status:** non-zero when a script line fails or Kirin panics. The panic is printed, and
+  the whole output is in `app.log`.
 
 Things to know:
 
-- `start` rebuilds Kirin first, so a screenshot always shows the current
-  code. `--no-build` skips that.
-- The session runs under a memory limit, because it may share the machine
-  with a desktop. If the app disappears, check whether it reached the limit
-  before raising `--memory`. The limit is a systemd user scope. On a host
-  without one, such as most containers, `start` prints a warning and runs
-  without a limit.
-- Kirin draws with the GPU. On a host without one, a software Vulkan driver
-  such as lavapipe must be installed. `--renderer pixman` makes the
-  compositor itself draw without a GPU.
-- `stop` exits with an error if `app.log` holds a panic. Always stop a
-  session when finished.
-- In a scenario file for `run`, write durations as strings with units, such
-  as `"800ms"`. fakeland reads a bare number as milliseconds and expands a
-  glide in memory before running it. The tool rejects bare numbers.
-- An injected event is not proof that the action happened. Take a screenshot
-  and look. Focus changes sometimes need a second click.
-- fakeland ignores window move requests, and resizing through the compositor
-  can bypass the minimum window size.
+- The tool rebuilds Kirin (`cargo build -p kirin --features headless`) first, so a screenshot
+  always shows the current code.
+- The session runs under a memory limit (a systemd user scope), because it may share the machine
+  with a desktop. If the app disappears, check whether it reached the limit before raising
+  `--memory`. On a host without a user manager, such as most containers, the tool prints a
+  warning and runs without a limit.
+- Kirin draws with the GPU. On a host without one, a software Vulkan driver such as lavapipe must
+  be installed.
+- Input goes where a compositor would send it. A key reaches the focused element, so click the
+  panel the keys are for first.
+- An injected event is not proof that the action happened. Take a screenshot and look.
 
 ## `fetch_kuna.py`
 
@@ -116,6 +105,14 @@ Rewrites `packages/kirin-core/src/raw_targets.rs` with every byte-addressed
 language that the engine loads as a raw image. Run it after changing the
 engine version. The engine is `ENGINE` if given, otherwise `KIRIN_KUNA`,
 otherwise `runtime/kuna/kuna`. It needs `rustfmt`.
+
+## `themes/generate.py`
+
+Writes the bundled themes in `packages/kirin/themes/` from the GPUI version's theme files
+in `themes/gpui/`. Each is laid over gpui-kit's Default Light or Dark, gpui-kit's rules fill
+in the colours it leaves out, and Kirin's tokens are derived the way the GPUI views coloured
+themselves, so the zgui themes show the colours the GPUI version did. Edit a theme there and
+run the script again, rather than editing its CSS.
 
 ## Documents
 

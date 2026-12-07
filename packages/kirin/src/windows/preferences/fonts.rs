@@ -1,0 +1,99 @@
+//! The choices offered by the font pickers.
+//!
+//! They are the bundled code font, the system default and every installed family, each given as one
+//! select value.
+
+use crate::theme::MONO_FAMILY;
+use kirin_app::preferences::FontChoice;
+
+/// Returns the select value for `choice`.
+///
+/// The interface has no bundled face, so it reads as the system's.
+pub fn selected(choice: &FontChoice, monospace: bool) -> String {
+    match choice {
+        FontChoice::Bundled if monospace => "bundled".into(),
+        FontChoice::Bundled | FontChoice::System => "system".into(),
+        FontChoice::Family(name) => format!("family:{name}"),
+    }
+}
+
+/// Returns the choice a select value stands for.
+pub fn choice(value: &str) -> FontChoice {
+    match value {
+        "bundled" => FontChoice::Bundled,
+        "system" => FontChoice::System,
+        _ => value
+            .strip_prefix("family:")
+            .map(|name| FontChoice::Family(name.into()))
+            .unwrap_or_default(),
+    }
+}
+
+/// Returns every choice as a pair of value and label.
+///
+/// The bundled font is only offered for code, and the system default has the value `system`. If the
+/// chosen family is not installed, it stays in the list and its label says which font is used in
+/// its place.
+pub fn options(
+    monospace: bool,
+    current: &FontChoice,
+    families: &[String],
+    system: &str,
+) -> Vec<(String, String)> {
+    let fallback = if monospace { MONO_FAMILY } else { system };
+    let mut options = Vec::new();
+    if monospace {
+        options.push(("bundled".to_owned(), format!("{MONO_FAMILY} (bundled)")));
+    }
+    options.push(("system".to_owned(), format!("System default ({system})")));
+    options.extend(
+        families
+            .iter()
+            .map(|name| (format!("family:{name}"), name.clone())),
+    );
+    if let FontChoice::Family(name) = current
+        && !families.contains(name)
+    {
+        options.push((
+            selected(current, monospace),
+            format!("{name} (unavailable; using {fallback})"),
+        ));
+    }
+    options
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_family_stays_chosen_and_says_what_is_used() {
+        let choice = FontChoice::Family("Missing".into());
+        assert_eq!(super::choice(&selected(&choice, true)), choice);
+        let options = options(true, &choice, &[], "DejaVu Sans Mono");
+        assert_eq!(
+            options.last().unwrap().1,
+            "Missing (unavailable; using JetBrains Mono)"
+        );
+    }
+
+    #[test]
+    fn installed_and_system_choices_are_distinct() {
+        let families = vec!["Custom".to_owned()];
+        let options = options(true, &FontChoice::Bundled, &families, "DejaVu Sans Mono");
+        assert_eq!(
+            options,
+            vec![
+                ("bundled".to_owned(), "JetBrains Mono (bundled)".to_owned()),
+                (
+                    "system".to_owned(),
+                    "System default (DejaVu Sans Mono)".to_owned()
+                ),
+                ("family:Custom".to_owned(), "Custom".to_owned()),
+            ]
+        );
+        assert_eq!(choice("family:Custom"), FontChoice::Family("Custom".into()));
+        assert_eq!(choice("system"), FontChoice::System);
+        assert_eq!(selected(&FontChoice::Bundled, false), "system");
+    }
+}

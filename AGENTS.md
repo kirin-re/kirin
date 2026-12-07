@@ -2,13 +2,24 @@
 
 ## Workspace Overview
 
-Kirin is a 5-crate Rust workspace:
+Kirin is a Rust workspace of four core crates and a desktop frontend built on [zgui](https://github.com/zortax/zgui):
 
 - `packages/kirin-core`: Pure domain types and immutable snapshots (`Program`, `Location`, `Selection`, `TypeTable`, `DecompilerOutput`).
 - `packages/kirin-project`: SQLite-backed project storage (`Store`, `Project`, `Assertion`, undo/redo transactions).
 - `packages/kirin-analysis`: Loader integration, flow decoding, and out-of-process `kuna` engine orchestration.
 - `packages/kirin-app`: Headless application state (navigation, listing/graph view models, knowledge layering, decompile coordination).
-- `packages/kirin`: GPUI desktop frontend (windows, panels, widgets, keybindings).
+
+The desktop is two crates:
+
+- `packages/kirin-dock`: Docking layout (tab groups in splits, side docks, drag and drop). It knows panels only by id and depends on no other Kirin crate.
+- `packages/kirin`: The application. Its modules under `src/`:
+  - `state`: Shared reactive state: `App` (every shared handle), `Hub` (signals that windows and panels share), commands, keymap, preferences, panel models and background tasks.
+  - `project` and `analysis`: Services that tie the core crates to that state: open projects and their knowledge edits, analysis runs, background decoding and classification.
+  - `workspace`: Main and detached windows: chrome, menus, the dock host, session, palette, welcome screen and project flows.
+  - `panels`: Dock panels: the program view (linear listing, graph, minimap), the decompiler, and the Inventory, Context and References sidebars.
+  - `windows`: Windows of their own: Types, Strings, Follow target, Memory regions, Preferences (with the keyboard shortcut editor) and About.
+  - `forms`: Edit forms and the import flows (raw import wizard, archive picker, Analysis options, recovery, signature export).
+  - `widgets` and `theme`: Reusable components that hold no application state, and the CSS themes, fonts and icons.
 
 ## Code Guidelines
 
@@ -18,7 +29,7 @@ Write code for the engineer who has to change it next. The compiler and the test
 
 - **Search for existing code first:** Before adding a helper, type, or constant, search the workspace for one that already does the job. Extend or reuse it. If two existing functions nearly match, merge them instead of adding a third.
 - **Read the whole module you are changing:** Read its `//!` docs, its public items, and its callers. A change should match the naming, error handling, and layering already used there.
-- **Respect the crate layers:** Dependencies point one way: `kirin-core` ← `kirin-project` and `kirin-analysis` ← `kirin-app` ← `kirin`. Put code in the lowest crate that can own it. Never move UI concerns into `kirin-app`, or I/O into `kirin-core`.
+- **Respect the crate layers:** Dependencies point one way: `kirin-core` ← `kirin-project` and `kirin-analysis` ← `kirin-app` ← `kirin`. `kirin-dock` depends on no Kirin crate. Put code in the lowest crate that can own it: anything that does not need zgui belongs in the core crates, usually `kirin-app`. Inside `kirin`, modules call each other directly; do not add seams or single-implementation traits between them. Never move UI concerns into `kirin-app`, or I/O into `kirin-core`.
 
 ### 2. Change the Design Instead of Patching Around It
 
@@ -148,7 +159,7 @@ Avoid affected, telegraphic, or "literary" phrasing:
 
 - **`//!` (module docs):** State what the module owns in 1–3 plain sentences. For pipeline or architectural modules, summarize the flow or list submodules cleanly rather than cramming everything into nested parentheticals.
 - **`///` (API docs):** Required on `pub` items in library crates (`kirin-core`, `kirin-project`, `kirin-analysis`, `kirin-app`). Describe the caller-facing contract, invariants, and edge cases. Do not put `///` on routine private helpers unless a structured doc comment genuinely helps maintainers; prefer normal `//` comments internally.
-- **`//` (inline comments):** Explain *why*, not *what*. Document non-obvious invariants, allocator/performance constraints, platform differences, GPUI layout/focus quirks, or `kuna` engine behavior.
+- **`//` (inline comments):** Explain *why*, not *what*. Document non-obvious invariants, allocator/performance constraints, platform differences, zgui layout and focus quirks, or `kuna` engine behavior.
 - **Section markers (`// MARK:`):** In large files with genuinely distinct sections, group code using the three-line header format below so sections show up in editor outlines and minimaps:
   ```rust
   //

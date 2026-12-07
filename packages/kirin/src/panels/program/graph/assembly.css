@@ -1,0 +1,14 @@
+/* Assembly token colours: each class reads the theme's syntax token. */
+.kirin-asm { white-space: pre; }
+.kirin-asm-mnemonic { color: var(--kirin-syntax-keyword); }
+.kirin-asm-register { color: var(--kirin-syntax-register); }
+.kirin-asm-number { color: var(--kirin-syntax-number); }
+.kirin-asm-string { color: var(--kirin-syntax-string); }
+.kirin-asm-symbol { color: var(--kirin-syntax-function); }
+.kirin-asm-punctuation { color: var(--kirin-syntax-punctuation); }
+.kirin-asm-keyword { color: var(--kirin-syntax-type); }
+.kirin-asm-comment { color: var(--kirin-syntax-comment); }
+.kirin-asm-address { color: var(--kirin-syntax-address); }
+.kirin-asm-type { color: var(--zui-color-muted-foreground); }
+.kirin-asm-index { color: var(--zui-color-muted-foreground); }
+.kirin-asm-guide { color: var(--zui-color-border); }

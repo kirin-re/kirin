@@ -1,0 +1,26 @@
+.kirin-sidebar-row {
+    width: 100%;
+    align-items: center;
+    gap: 8px;
+    padding-left: 4px;
+    font-size: var(--zui-type-size-sm);
+    text-align: left;
+    overflow: hidden;
+    min-width: 0;
+}
+.kirin-sidebar-row-icon { width: 12px; height: 12px; flex-shrink: 0; }
+.kirin-sidebar-row-kind {
+    width: 48px;
+    flex-shrink: 0;
+    color: var(--zui-color-muted-foreground);
+}
+.kirin-sidebar-row-name {
+    flex: 1;
+    min-width: 0;
+}
+/* A long trailing value (an import's library) truncates before it crowds out the name. */
+.kirin-sidebar-row-trailing {
+    flex-shrink: 0;
+    max-width: 45%;
+    color: var(--zui-color-muted-foreground);
+}

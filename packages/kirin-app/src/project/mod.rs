@@ -110,12 +110,6 @@ pub fn distinct_names(paths: &[&Path]) -> Vec<String> {
 }
 
 // Returns the file name of `path` without its folders.
-fn file_name(path: &Path) -> String {
-    path.file_name()
-        .unwrap_or(path.as_os_str())
-        .to_string_lossy()
-        .into_owned()
-}
 
 fn image_identity(program: &Program, source: Option<&Path>) -> ImageIdentity {
     let primary = program.source_identity();
@@ -167,7 +161,7 @@ pub fn create_in(
         (
             SourceFile {
                 id: file.identity.clone(),
-                name: file_name(path),
+                name: crate::text::file_name(path),
                 original_path: path.to_string_lossy().into_owned(),
                 size: file.bytes.len() as u64,
             },
@@ -287,7 +281,7 @@ fn other_files(
             Ok((
                 SourceFile {
                     id: id.to_owned(),
-                    name: file_name(&path),
+                    name: crate::text::file_name(&path),
                     original_path: path.to_string_lossy().into_owned(),
                     size: file.bytes.len() as u64,
                 },
@@ -468,7 +462,7 @@ pub fn add_program(
         .map_err(|e| format!("The imported file changed: {e}"))?;
     let embedded = SourceFile {
         id: file.identity.clone(),
-        name: file_name(source),
+        name: crate::text::file_name(source),
         original_path: source.to_string_lossy().into_owned(),
         size: file.bytes.len() as u64,
     };
@@ -777,7 +771,7 @@ pub fn identify(path: &Path) -> Result<SourceFile, String> {
     kirin_analysis::source::register(&file.identity, path);
     Ok(SourceFile {
         id: file.identity,
-        name: file_name(path),
+        name: crate::text::file_name(path),
         original_path: path.to_string_lossy().into_owned(),
         size: file.bytes.len() as u64,
     })
@@ -787,7 +781,7 @@ pub fn identify(path: &Path) -> Result<SourceFile, String> {
 ///
 /// Returns `None` if the file has not been chosen, imported or unpacked in this session.
 pub fn registered_name(id: &str) -> Option<String> {
-    kirin_analysis::source::location(id).map(|path| file_name(&path))
+    kirin_analysis::source::location(id).map(|path| crate::text::file_name(&path))
 }
 
 /// Embeds the file at `path` in the project, so memory regions can read it.
@@ -807,7 +801,7 @@ pub fn add_source(knowledge: &Knowledge, path: &Path) -> Result<(Knowledge, Sour
 
     let source = SourceFile {
         id: file.identity.clone(),
-        name: file_name(path),
+        name: crate::text::file_name(path),
         original_path: path.to_string_lossy().into_owned(),
         size: file.bytes.len() as u64,
     };

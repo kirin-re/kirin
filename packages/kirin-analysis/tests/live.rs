@@ -869,6 +869,89 @@ fn archive_members_load_in_the_engine_layout_with_relocated_bytes() {
     assert!(engine.analyze_initial(&library, &cancel).is_err());
 }
 
+#[test]
+#[ignore = "requires the pinned Kuna executable and an x86-64 C toolchain"]
+fn alignment_padding_after_a_function_belongs_to_no_function() {
+    let fixture = fixture();
+    let source = fixture.0.join("padded.S");
+    std::fs::write(
+        &source,
+        ".text\n.global _start\n.type _start,@function\n_start:\n call helper\n add $1,%eax\n ret\n.size _start,.-_start\n.p2align 5\n.global helper\n.type helper,@function\nhelper:\n mov $42,%eax\n ret\n.size helper,.-helper\n.p2align 5\n.global table\n.type table,@function\ntable:\n ret\n.quad 0\n.size table,.-table\n.p2align 5\n.global last\n.type last,@function\nlast:\n ret\n.size last,.-last\n",
+    )
+    .unwrap();
+    let binary = fixture.0.join("padded");
+    assert!(
+        Command::new("cc")
+            .args(["-nostdlib", "-no-pie", "-Wl,--build-id=none"])
+            .arg(&source)
+            .arg("-o")
+            .arg(&binary)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let kuna = Kuna::discover();
+    let mut program = kuna
+        .analyze(&binary, &Cancellation::default())
+        .unwrap()
+        .program;
+    let start = |program: &kirin_core::program::Program, name: &str| {
+        program
+            .functions
+            .iter()
+            .find(|f| f.name == name)
+            .unwrap()
+            .start
+    };
+    for name in ["_start", "helper", "table"] {
+        let address = start(&program, name);
+        program = kuna
+            .decode_function(&binary, &program, address, &Cancellation::default())
+            .unwrap()
+            .0;
+    }
+    let listing = program.listing().unwrap();
+
+    // Each function ends after its last reachable instruction, and the alignment
+    // filler up to the next function is decoded but belongs to no function.
+    for (name, next) in [("_start", "helper"), ("helper", "table")] {
+        let function = program.function_at(start(&program, name)).unwrap();
+        let last = program
+            .instructions
+            .iter()
+            .rev()
+            .find(|i| i.address < function.end)
+            .unwrap();
+        assert!(
+            last.mnemonic.eq_ignore_ascii_case("ret"),
+            "{name} ends at {}",
+            last.mnemonic
+        );
+        let padding: Vec<_> = program
+            .instructions
+            .iter()
+            .filter(|i| function.end <= i.address && i.address < start(&program, next))
+            .collect();
+        assert!(!padding.is_empty(), "{name} is followed by padding");
+        assert!(
+            padding
+                .iter()
+                .all(|i| kirin_core::program::is_filler(&i.mnemonic)
+                    && program.function_at(i.address).is_none())
+        );
+        if padding.len() >= 2 {
+            assert_eq!(
+                listing.padding_at(function.end).unwrap().0,
+                function.end..start(&program, next)
+            );
+        }
+    }
+
+    // Data after the reachable code keeps the function's extent up to the next entry.
+    let table = program.function_at(start(&program, "table")).unwrap();
+    assert_eq!(table.end, start(&program, "last"));
+}
+
 /// Hand-written assembly has only untyped labels, so the engine discovers no
 /// functions. The object still opens: the first label of its code starts a
 /// function (later labels may name data), and its external is placed.

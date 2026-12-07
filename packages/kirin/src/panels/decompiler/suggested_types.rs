@@ -1,27 +1,38 @@
-//! Offers records recovered by the decompiler (`struct_N`) for adoption as project types.
+//! Offers the records the decompiler recovered, named `struct_N`, for adoption as project types.
 //!
-//! Adopting a record also sets the type of the locals that used it.
+//! Adopting a record also gives its type to the locals that used it.
 
-use super::*;
+use crate::state::App;
+use crate::widgets::alerts::Tone;
 use kirin_app::types::suggest::{self, Suggestion};
+use zgui::prelude::*;
 
-/// Suggestions computed for a single decompiler result and project revision.
+use crate::panels::decompiler::menu::Entry;
+use crate::panels::decompiler::model::Decompiler;
+use crate::project::knowledge;
+
+/// Suggestions for one result and project revision.
 #[derive(Default)]
-pub(super) struct Cache {
+pub(crate) struct Cache {
     key: Option<(kirin_core::Location, u64, u64)>,
     suggestions: Vec<Suggestion>,
 }
 
-impl DecompilerPanel {
-    pub(super) fn suggestions(&mut self, cx: &App) -> Vec<Suggestion> {
-        let (Some(baseline), Some(context)) = (&self.baseline, &self.state.retained) else {
+impl Decompiler {
+    /// Returns the records to offer for the shown result. The value updates when the result or the
+    /// knowledge changes.
+    pub(crate) fn suggestions(self) -> Vec<Suggestion> {
+        let app = App::get();
+        let Some(baseline) = self.baseline.get() else {
             return Vec::new();
         };
-
-        if !self.editable() || self.state.source_closed {
+        if !self.editable() || self.source_closed.get() {
             return Vec::new();
         }
-        let Some(document) = crate::project::knowledge::snapshot(&context.program.image, cx) else {
+        let Some(context) = self.context.get() else {
+            return Vec::new();
+        };
+        let Some(document) = app.hub.knowledge(&context.program.image) else {
             return Vec::new();
         };
         let key = (
@@ -29,131 +40,101 @@ impl DecompilerPanel {
             baseline.revision,
             document.revision(),
         );
-
-        if self.suggested.key.as_ref() != Some(&key) {
-            let table = document.types(&context.program);
-            let layout = context.program.layout;
-            let suggestions = suggest::suggestions(baseline, &table, layout)
-                .into_iter()
-                // Hide a suggestion for an existing type that is already applied to
-                // every local that used the record.
-                .filter(|suggestion| {
-                    suggestion.existing.is_none() || {
-                        let (_, locals) = suggest::adoption(baseline, suggestion, &table, layout);
-                        locals.iter().any(|(variable, _, ty)| {
-                            document
-                                .local_type(&baseline.function, variable)
-                                .is_none_or(|saved| saved.ty != *ty)
-                        })
-                    }
-                })
-                .collect();
-            self.suggested = Cache {
-                suggestions,
+        let cached = self.inner.with_value(|inner| {
+            (inner.suggested.key.as_ref() == Some(&key))
+                .then(|| inner.suggested.suggestions.clone())
+        });
+        if let Some(cached) = cached {
+            return cached;
+        }
+        let table = document.types(&context.program);
+        let layout = context.program.layout;
+        let suggestions: Vec<Suggestion> = suggest::suggestions(&baseline, &table, layout)
+            .into_iter()
+            // A type already applied to every local that used the record.
+            .filter(|suggestion| {
+                suggestion.existing.is_none() || {
+                    let (_, locals) = suggest::adoption(&baseline, suggestion, &table, layout);
+                    locals.iter().any(|(variable, _, ty)| {
+                        document
+                            .local_type(&baseline.function, variable)
+                            .is_none_or(|saved| saved.ty != *ty)
+                    })
+                }
+            })
+            .collect();
+        self.inner.update_value(|inner| {
+            inner.suggested = Cache {
+                suggestions: suggestions.clone(),
                 key: Some(key),
+            }
+        });
+        suggestions
+    }
+
+    /// Returns the cached suggestions without tracking.
+    pub(crate) fn suggestions_now(self) -> Vec<Suggestion> {
+        self.inner
+            .with_value(|inner| inner.suggested.suggestions.clone())
+    }
+
+    /// Returns the recovered types menu.
+    pub(crate) fn suggestions_menu(self, suggestions: Vec<Suggestion>) -> Vec<Entry> {
+        let mut entries = vec![Entry::Label("Recovered by the decompiler".into())];
+        for suggestion in suggestions {
+            let users = match suggestion.users.as_slice() {
+                [] => String::new(),
+                users => format!(", used by {}", users.join(", ")),
             };
+            let label = if suggestion.existing.is_some() {
+                format!(
+                    "Use {} for {} (0x{:x} bytes{users})",
+                    suggestion.def.name, suggestion.engine_name, suggestion.size
+                )
+            } else {
+                format!(
+                    "Adopt {} as {} (0x{:x} bytes{users})",
+                    suggestion.engine_name, suggestion.def.name, suggestion.size
+                )
+            };
+            entries.push(Entry::item(label, move || self.adopt(suggestion.clone())));
         }
-        self.suggested.suggestions.clone()
+        entries
     }
 
-    pub(super) fn suggestions_menu(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let suggestions = self.suggestions(cx);
-
-        if suggestions.is_empty() {
-            return None;
-        }
-        let weak = cx.entity().downgrade();
-        let count = suggestions.len();
-        Some(
-            Button::new("decompiler-suggested-types")
-                .small()
-                .ghost()
-                .icon(gpui_kit::assets::IconName::Braces)
-                .label(count.to_string())
-                .tooltip(if count == 1 {
-                    "1 recovered type to adopt".to_owned()
-                } else {
-                    format!("{count} recovered types to adopt")
-                })
-                .accessibility_label(format!("{count} suggested types"))
-                .disabled(self.saving || self.edit_state.is_some())
-                .dropdown_menu(move |mut menu, _, _| {
-                    menu = menu.label("Recovered by the decompiler");
-
-                    for suggestion in &suggestions {
-                        let weak = weak.clone();
-                        let users = match suggestion.users.as_slice() {
-                            [] => String::new(),
-                            users => format!(", used by {}", users.join(", ")),
-                        };
-                        let suggestion = suggestion.clone();
-                        menu = menu.item(
-                            PopupMenuItem::new(if suggestion.existing.is_some() {
-                                format!(
-                                    "Use {} for {} (0x{:x} bytes{users})",
-                                    suggestion.def.name, suggestion.engine_name, suggestion.size
-                                )
-                            } else {
-                                format!(
-                                    "Adopt {} as {} (0x{:x} bytes{users})",
-                                    suggestion.engine_name, suggestion.def.name, suggestion.size
-                                )
-                            })
-                            .on_click(move |_, window, cx| {
-                                let _ = weak.update(cx, |this, cx| {
-                                    this.adopt(suggestion.clone(), window, cx)
-                                });
-                            }),
-                        );
-                    }
-                    menu
-                })
-                .into_any_element(),
-        )
-    }
-
-    fn adopt(&mut self, suggestion: Suggestion, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(baseline), Some(context)) = (self.baseline.clone(), self.state.retained.clone())
+    fn adopt(self, suggestion: Suggestion) {
+        let (Some(baseline), Some(context)) =
+            (self.baseline.get_untracked(), self.context.get_untracked())
         else {
             return;
         };
         let image = context.program.image.clone();
-        let Some(document) = crate::project::knowledge::snapshot(&image, cx) else {
+        let Some(document) = knowledge::document(&image) else {
             return;
         };
-
-        if !crate::project::knowledge::ready(&image, cx) {
-            return;
-        }
         let program = context.program.clone();
         let table = document.types(&program);
         let (id, locals) = suggest::adoption(&baseline, &suggestion, &table, program.layout);
         let created = suggestion.existing.is_none();
-        panel_hub::hub(cx).update(cx, |hub, cx| {
-            if let Some(state) = hub.knowledge.get_mut(&image) {
-                state.busy = true;
-            }
-            cx.notify();
-        });
+        knowledge::set_busy(&image, true);
         let def = suggestion.def;
-        let work = cx.background_executor().spawn(async move {
-            document.adopt_type(document.revision(), &program, &baseline, id, def, &locals)
-        });
-        cx.spawn_in(window, async move |_, cx| {
-            let result = work.await;
-            let _ = cx.update(|window, cx| {
-                match crate::project::knowledge::finish(&image, result, false, cx) {
-                    None if created => crate::windows::types::open(context, Some(id), cx),
-                    None => {}
-                    Some(error) => crate::widgets::alerts::toast(
-                        window,
-                        crate::widgets::alerts::Tone::Error,
-                        format!("Could not adopt the type: {error}"),
-                        cx,
-                    ),
+        let here = self.here();
+        self.spawn(async move {
+            let result = zgui::reactive::blocking(move || {
+                document.adopt_type(document.revision(), &program, &baseline, id, def, &locals)
+            })
+            .await;
+            match knowledge::finish(&image, result, false) {
+                None if created => {
+                    crate::windows::types::open(App::get(), context, Some(id));
                 }
-            });
-        })
-        .detach();
+                None => {}
+                Some(error) => App::get().toasts.show(
+                    here.map(|h| h.id()),
+                    Tone::Error,
+                    format!("Could not adopt the type: {error}"),
+                ),
+            }
+        });
     }
 }

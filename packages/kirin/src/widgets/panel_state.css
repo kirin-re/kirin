@@ -1,0 +1,11 @@
+/* Panels can be narrow: trade the empty state's generous padding for content. */
+.kirin-panel-state {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    padding: 16px;
+    border-width: 0;
+    font-size: var(--zui-type-size-md);
+}
+.kirin-panel-state .kirin-panel-state-icon { color: var(--zui-color-muted-foreground); }
+.kirin-panel-state[data-tone="warning"] .kirin-panel-state-icon { color: var(--zui-color-warning); }

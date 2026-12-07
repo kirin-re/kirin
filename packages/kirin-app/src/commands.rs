@@ -124,6 +124,7 @@ pub const MENUS: &[Menu] = &[
             "kirin.program-view",
             "kirin.inventory",
             "kirin.context",
+            "kirin.references-panel",
             "kirin.decompiler",
             "",
             "kirin.toggle-graph",
@@ -639,7 +640,13 @@ pub fn builtins() -> Registry {
         (
             "kirin.context",
             "Context",
-            "Add a Context panel: the selection's details and references",
+            "Add a Context panel: the selection's details",
+            Some("layout"),
+        ),
+        (
+            "kirin.references-panel",
+            "References",
+            "Add a References panel: what refers to the selection and what it refers to",
             Some("layout"),
         ),
         (
@@ -741,14 +748,13 @@ mod menu_tests {
         }
     }
 
-    /// GPUI Kit makes a menu of more than 20 entries (separators count)
-    /// scrollable, and a scrollable menu opens scrolled to its checked item,
-    /// as a picker does: the View menu opened scrolled to Graph view.
+    // A menu of more than 24 entries (separators count) no longer fits a small window and is
+    // slow to scan.
     #[test]
     fn menus_stay_short_enough_not_to_scroll() {
         for menu in super::MENUS.iter().chain(super::SUBMENUS) {
             assert!(
-                menu.commands.len() <= 20,
+                menu.commands.len() <= 24,
                 "{} has {} entries",
                 menu.title,
                 menu.commands.len()

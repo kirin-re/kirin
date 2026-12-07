@@ -1,76 +1,109 @@
-//! Kirin desktop application (GPUI frontend).
+//! Kirin's desktop application.
+//!
+//! `main` sets up logging and fonts, registers every panel kind and command, and hands the command
+//! line to `workspace::startup`, which restores the saved windows or opens a new one. The screens
+//! live in `workspace`, `panels`, `windows` and `forms`; analysis and project state that the
+//! screens share live in `state`, `analysis` and `project`.
 
-mod assets;
-mod command_actions;
-mod fonts;
+// `view!` needs a closure wherever a value changes (`if move || shown()`), which clippy reads as
+// redundant.
+#![allow(clippy::redundant_closure)]
+
+pub mod analysis;
+mod desktop;
 mod forms;
-mod keybindings;
-mod panel_hub;
+#[cfg(feature = "headless")]
+mod headless;
 mod panels;
-mod project;
-mod retire;
-mod themes;
+pub mod project;
+mod state;
+mod theme;
 mod widgets;
 mod windows;
 mod workspace;
 
-use std::rc::Rc;
+use crate::state::App;
+use crate::theme::Fonts;
+use zgui::prelude::*;
 
-/// Global allocator for the desktop process.
+/// Global allocator: mimalloc, except in development builds that link zgui as a shared library.
 ///
-/// Program snapshots are built, cloned and freed on background threads while the GUI thread
-/// draws. The glibc allocator makes the GUI thread wait on its arena locks for up to a second
-/// at a time on large programs.
+/// Programs are built, cloned and freed on background threads while the interface draws, and the
+/// arena locks of glibc make the interface wait on them. A `dynamic_linking` build keeps the
+/// system allocator, because zgui and the standard library it shares are built for it, and memory
+/// freed by the other allocator crashes.
+#[cfg(not(feature = "dynamic_linking"))]
 #[global_allocator]
-static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+#[cfg(feature = "dynamic_linking")]
+use mimalloc as _;
 
-fn main() {
+fn main() -> Result<(), zgui::Error> {
     use std::io::IsTerminal;
     kirin_app::diagnostics::init(std::io::stderr().is_terminal());
-    gpui_kit::application()
-        .with_assets(assets::Assets)
-        .run(|cx| {
-            gpui_kit::init(cx);
-            fonts::init(cx);
-            windows::preferences::init(cx);
-            themes::reload(cx);
-            panels::program::init(cx);
-            panels::decompiler::init(cx);
-            windows::memory::init(cx);
-            windows::types::init(cx);
-            windows::references::init(cx);
-            windows::strings::init(cx);
-            windows::about::init(cx);
-            windows::shortcuts::init(cx);
-            widgets::form_popover::init(cx);
+    let fonts = Fonts::installed();
+    let arguments = workspace::startup::Arguments::parse(std::env::args_os().skip(1));
+    let builder = app()
+        .with_title("Kirin")
+        .with_application_id("kirin")
+        .without_primary_window()
+        .with_exit_policy(ExitPolicy::Explicit);
+    Fonts::register(builder.fonts());
+    let builder = if workspace::native_menu::NATIVE {
+        builder.with_menu(workspace::native_menu::menus)
+    } else {
+        builder
+    };
+    let builder = builder.with_context(move || {
+        let app = App::provide(fonts);
+        if let Some(windows) = try_use_windows() {
+            app.dialogs.attach(windows);
+        }
+        register(app);
+        if workspace::native_menu::NATIVE {
+            let workspaces = workspace::workspaces::Workspaces::get();
+            std::mem::forget(zgui::desktop::on_menu(move |id| {
+                workspace::native_menu::picked(workspaces, id)
+            }));
+        }
+        workspace::startup::start(app, arguments);
+    });
+    #[cfg(feature = "headless")]
+    if let Some(script) = std::env::var_os("KIRIN_HEADLESS") {
+        if let Err(error) = headless::run(builder, &script.to_string_lossy()) {
+            eprintln!("kirin: {error}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    builder.run(|| ())
+}
 
-            // Last: command shortcuts replace any earlier command bindings.
-            keybindings::init(cx);
-            workspace::menus::init(cx);
-            command_actions::listen_app(cx, Rc::new(workspace::workspaces::run_app_command));
-            panel_hub::init(cx);
-            project::cleanup::init(cx);
-            panels::register(cx);
-            let startup = workspace::workspaces::init(cx);
-            let mut windows = startup.windows.into_iter();
-            let first = workspace::workspaces::open(windows.next(), true, cx);
+/// Registers the panel kinds and commands of every screen module.
+///
+/// The workspace registers last, adding fallbacks for shared commands that no module handles.
+fn register(app: App) {
+    analysis::register(app);
+    panels::unavailable::register(app);
+    panels::program::register(app);
+    panels::decompiler::register(app);
+    panels::sidebar::register(app);
+    windows::types::register(app);
+    forms::register(app);
+    forms::import::register(app);
+    workspace::workspaces::Workspaces::provide();
+    workspace::shell::install(app);
+    workspace::panel_kinds::register(app);
+    workspace::commands::register(app);
+}
 
-            for state in windows {
-                workspace::workspaces::open(Some(state), false, cx);
-            }
-            if let (Some((title, message)), Some((_, workspace))) = (
-                startup.warning,
-                workspace::workspaces::all(cx).into_iter().next(),
-            ) {
-                workspace.update(cx, |workspace, cx| {
-                    workspace.warn("layout", title, message);
-                    cx.notify();
-                });
-            }
-            if first.is_none() {
-                cx.quit();
-            }
-            project::recovery::check(cx);
-            cx.activate(true);
-        });
+/// Erases a view's type, for code that picks one of several views.
+trait Boxed {
+    fn boxed(self) -> zgui::view::AnyView;
+}
+
+impl<V: IntoView> Boxed for V {
+    fn boxed(self) -> zgui::view::AnyView {
+        zgui::view::AnyView::new(self)
+    }
 }

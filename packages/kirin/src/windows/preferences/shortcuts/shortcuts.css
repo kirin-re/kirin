@@ -1,0 +1,104 @@
+/* The Keyboard shortcuts page: sections of compact rows, keys as chips. */
+
+.kirin-shortcuts {
+    gap: var(--zui-space-md);
+    outline: none;
+}
+
+/* The page's own gap is the one between its rows. The heading's divider wants more room. */
+.kirin-shortcuts > .kirin-prefs__heading {
+    margin-bottom: var(--zui-space-md);
+}
+
+.kirin-shortcuts__section {
+    gap: 0;
+    padding-top: 4px;
+}
+
+.kirin-shortcuts__heading {
+    font-size: var(--zui-type-size-sm);
+    font-weight: var(--zui-type-weight-semibold);
+    padding-bottom: 4px;
+    margin-bottom: 2px;
+    border-bottom: 1px solid var(--zui-color-border);
+}
+
+.kirin-shortcut {
+    gap: 2px;
+    padding: 1px 0;
+}
+
+.kirin-shortcut__row {
+    align-items: center;
+    gap: var(--zui-space-lg);
+    min-height: 28px;
+}
+
+.kirin-shortcut__label {
+    flex: none;
+    width: 210px;
+    font-size: var(--zui-type-size-sm);
+}
+
+.kirin-shortcut__label.customized {
+    font-weight: var(--zui-type-weight-semibold);
+}
+
+.kirin-shortcut__keys {
+    flex: 1 1 auto;
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+}
+
+.kirin-shortcut__actions {
+    flex: none;
+    gap: 2px;
+}
+
+.kirin-shortcut__chip {
+    align-items: center;
+    gap: 1px;
+}
+
+/* A chip's remove button shows on hover and focus only, so rows stay quiet. */
+.kirin-shortcut__remove.kirin-shortcut__remove {
+    width: 16px;
+    height: 16px;
+    opacity: 0;
+}
+
+.kirin-shortcut__chip:hover .kirin-shortcut__remove,
+.kirin-shortcut__remove:focus-visible {
+    opacity: 1;
+}
+
+.kirin-shortcut__recording {
+    padding: 1px 8px;
+    border: 1px solid var(--zui-color-ring);
+    border-radius: var(--zui-radius-sm);
+    font-size: var(--zui-type-size-xs);
+}
+
+.kirin-shortcut__notice {
+    padding-left: 222px;
+}
+
+.kirin-shortcuts__fixed {
+    gap: var(--zui-space-lg);
+    padding: 3px 0;
+    font-size: var(--zui-type-size-sm);
+}
+
+.kirin-shortcuts__fixed-keys {
+    flex: none;
+    width: 210px;
+}
+
+.kirin-shortcuts__fixed-what {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+

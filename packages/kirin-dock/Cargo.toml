@@ -1,0 +1,15 @@
+[package]
+name = "kirin-dock"
+version.workspace = true
+edition.workspace = true
+description = "Kirin's docking layout: tab groups in splits, side docks, drag and drop"
+
+[dependencies]
+zgui.workspace = true
+zgui-ui.workspace = true
+zgui-ui-tokens.workspace = true
+zgui-ui-icons.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

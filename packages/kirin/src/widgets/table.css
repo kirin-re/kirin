@@ -1,0 +1,92 @@
+/* The shared table (references, strings), with the toolbar above it and the footer below. */
+.kirin-table {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    font-size: var(--zui-type-size-sm);
+}
+.kirin-table__area {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+}
+.kirin-table__port {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+}
+.kirin-table__port:focus-visible { outline: 1px solid var(--zui-color-ring); outline-offset: -1px; }
+.kirin-table__head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: grid;
+    height: 26px;
+    background-color: var(--kirin-panel);
+    border-bottom: 1px solid var(--zui-color-border);
+}
+.kirin-table__th {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    padding: 0 8px;
+    min-width: 0;
+    color: var(--zui-color-muted-foreground);
+    white-space: nowrap;
+    overflow: hidden;
+    cursor: default;
+}
+.kirin-table__th:hover { color: var(--zui-color-foreground); }
+.kirin-table__th:focus-visible { outline: 2px solid var(--zui-color-ring); outline-offset: -2px; }
+.kirin-table__pane {
+    display: flex;
+    flex-direction: column;
+}
+.kirin-table__row {
+    display: grid;
+    flex: none;
+    height: 24px;
+    align-items: center;
+}
+.kirin-table__td {
+    padding: 0 8px;
+    min-width: 0;
+}
+.kirin-table__td[data-mono] { font-family: var(--kirin-font-mono); font-variant-ligatures: none; }
+.kirin-table__td[data-tone="muted"] { color: var(--zui-color-muted-foreground); }
+.kirin-table__td[data-tone="read"] { color: var(--zui-color-info); }
+.kirin-table__td[data-tone="write"] { color: var(--zui-color-warning); }
+.kirin-table__td[data-tone="flow"] { color: var(--zui-color-success); }
+.kirin-table__td[data-tone="number"] { color: var(--kirin-syntax-number); }
+.kirin-table__td[data-tone="function"] { color: var(--kirin-syntax-function); }
+.kirin-table__td[data-tone="variable"] { color: var(--kirin-syntax-variable); }
+.kirin-table__td[data-tone="string"] { color: var(--kirin-syntax-string); }
+.kirin-table__empty {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 26px;
+    bottom: 0;
+    display: flex;
+}
+.kirin-table__footer {
+    flex: none;
+    padding: 3px 8px;
+    font-size: var(--zui-type-size-xs);
+    color: var(--zui-color-muted-foreground);
+    border-top: 1px solid var(--zui-color-border);
+}
+.kirin-table__toolbar {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--zui-space-sm);
+    flex: none;
+    padding: 6px;
+}
+.kirin-table__address { flex: none; font-size: var(--zui-type-size-sm); }

@@ -1,0 +1,414 @@
+//! Starts, cancels and applies analysis after import.
+//!
+//! Importing only loads a program. The Analysis options dialog in
+//! [`crate::forms::import::analysis`] asks how to analyze it, then calls [`start`] or [`apply`].
+//! When a run finishes, its result replaces the loaded baseline in every view through
+//! [`crate::analysis::decode::replace_baseline`] and is recorded in the project.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use kirin_app::analysis::open::{OpenRequest, PreparedProgram};
+use kirin_core::analysis::AnalysisOptions;
+use kirin_core::program::Program;
+use zgui::prelude::*;
+
+use crate::state::App;
+use crate::state::tasks;
+
+/// A program to analyze.
+#[derive(Clone, Debug)]
+pub struct Target {
+    pub image: String,
+    pub name: String,
+    /// Path the engine reads the program from. For a static-library member, this is the archive.
+    pub source: PathBuf,
+    /// Program as it was when analysis was asked for.
+    ///
+    /// A later baseline published meanwhile is analyzed instead.
+    pub program: Arc<Program>,
+}
+
+impl Target {
+    /// Creates the target for a program that was just opened or imported.
+    pub fn imported(prepared: &PreparedProgram) -> Self {
+        Self {
+            image: prepared.view.program.image.clone(),
+            name: prepared.view.program.name.clone(),
+            source: prepared.source.clone(),
+            program: prepared.view.program.clone(),
+        }
+    }
+}
+
+/// A program's analysis, while it runs or after it failed.
+#[derive(Clone)]
+pub enum Run {
+    Running { request: OpenRequest, id: u64 },
+    Failed(String),
+}
+
+/// State of an analysis run as the interface shows it: [`Run`] without its handles.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RunState {
+    Running,
+    Failed(String),
+}
+
+/// Analysis options chosen in the Analysis options dialog or recorded in a project.
+///
+/// Options from the dialog list only the signature files chosen for this program.
+/// [`Choice::resolve`] adds the files of the signature folder. Options recorded in a project are
+/// already resolved.
+#[derive(Clone)]
+pub struct Choice {
+    pub options: AnalysisOptions,
+    /// If true, `options.signatures` does not include the files of the signature folder yet.
+    pub scan_folder: bool,
+}
+
+impl Choice {
+    /// Returns the options to analyze with: files from the signature folder, then those chosen.
+    ///
+    /// Reads directories, so call it on a worker.
+    pub fn resolve(self) -> AnalysisOptions {
+        use kirin_app::preferences::{signature_files, signature_folder};
+        let mut files = if self.scan_folder && self.options.folder {
+            signature_files(&signature_folder())
+        } else {
+            Vec::new()
+        };
+        for file in self.options.signatures.iter() {
+            if !files.contains(file) {
+                files.push(file.clone());
+            }
+        }
+        AnalysisOptions {
+            signatures: files,
+            ..self.options
+        }
+    }
+}
+
+/// Analysis run service, reached through `App::analysis`.
+#[derive(Copy, Clone)]
+pub struct Analysis {
+    runs: RwSignal<BTreeMap<String, Run>, LocalStorage>,
+}
+
+impl Analysis {
+    pub(crate) fn new() -> Self {
+        Self {
+            runs: RwSignal::new_local(BTreeMap::new()),
+        }
+    }
+}
+
+fn runs() -> RwSignal<BTreeMap<String, Run>, LocalStorage> {
+    App::get().analysis.runs
+}
+
+/// Activity owners of analysis runs, apart from every panel's.
+static RUNS: AtomicU64 = AtomicU64::new(1 << 48);
+
+/// Asks how to analyze the programs just imported. Every import asks, except for programs that are
+/// already analyzed.
+pub fn after_import(targets: Vec<Target>, here: Option<WindowHandle>) {
+    let targets: Vec<_> = targets
+        .into_iter()
+        .filter(|target| target.program.analysis.is_none())
+        .collect();
+    prompt(targets, here);
+}
+
+/// Opens the Analysis options dialog for `targets`. Used by Analyze program… and by the notice in
+/// an unanalyzed view.
+pub fn prompt(targets: Vec<Target>, here: Option<WindowHandle>) {
+    if targets.is_empty() {
+        return;
+    }
+    crate::forms::import::analysis::ask(App::get(), here.as_ref().map(WindowHandle::id), targets);
+}
+
+/// Returns the baseline that analysis last published for `image`.
+///
+/// If analysis has not published one yet, returns the program a view shows.
+pub fn baseline(image: &str) -> Option<Arc<Program>> {
+    let hub = App::get().hub;
+    hub.baselines
+        .with_untracked(|b| b.get(image).map(|b| b.view.program.clone()))
+        .or_else(|| {
+            hub.contexts.with_untracked(|c| {
+                c.values()
+                    .find(|context| context.program.image == image)
+                    .map(|context| context.program.clone())
+            })
+        })
+}
+
+/// Returns the analysis run of `image` while it runs or after it fails.
+pub fn run(image: &str) -> Option<RunState> {
+    runs().with(|r| {
+        r.get(image).map(|run| match run {
+            Run::Running { .. } => RunState::Running,
+            Run::Failed(error) => RunState::Failed(error.clone()),
+        })
+    })
+}
+
+/// Returns true while `image` is being analyzed.
+pub fn running(image: &str) -> bool {
+    runs().with(|r| matches!(r.get(image), Some(Run::Running { .. })))
+}
+
+fn running_now(image: &str) -> bool {
+    runs().with_untracked(|r| matches!(r.get(image), Some(Run::Running { .. })))
+}
+
+/// Stops the analysis of `image` and leaves the program as it was.
+pub fn cancel(image: &str) {
+    let hub = App::get().hub;
+    let mut removed = None;
+    if runs().with_untracked(|r| r.contains_key(image)) {
+        runs().update(|r| removed = r.remove(image));
+    }
+    if let Some(Run::Running { request, id }) = removed {
+        request.cancel();
+        hub.set_activity(id, None);
+    }
+}
+
+/// Analyzes each of `targets` with `choice`, in the background.
+pub fn start(targets: Vec<Target>, choice: Choice) {
+    let core = App::get();
+    let hub = core.hub;
+    for target in targets {
+        let program = baseline(&target.image)
+            .filter(|program| program.revision >= target.program.revision)
+            .unwrap_or_else(|| target.program.clone());
+        if running_now(&target.image) {
+            continue;
+        }
+        let request = OpenRequest::default();
+        let id = RUNS.fetch_add(1, Ordering::Relaxed);
+        runs().update(|r| {
+            r.insert(
+                target.image.clone(),
+                Run::Running {
+                    request: request.clone(),
+                    id,
+                },
+            );
+        });
+        hub.set_activity(id, Some(format!("Analyzing {}", target.name)));
+        let (choice, source, worker) = (choice.clone(), target.source.clone(), request.clone());
+        tasks::run(async move {
+            let result = zgui::reactive::blocking(move || {
+                let options = choice.resolve();
+                worker
+                    .analyze(&program, &source, &options)
+                    .and_then(|opened| opened.prepare())
+            })
+            .await;
+            let image = target.image.clone();
+            let current = runs().with_untracked(|r| {
+                matches!(r.get(&image), Some(Run::Running { id: current, .. }) if *current == id)
+            });
+            if !current {
+                if let Ok(prepared) = result {
+                    crate::state::retire::retire(crate::state::retire::parts(prepared.view));
+                }
+                return;
+            }
+            hub.set_activity(id, None);
+            let open = hub.baselines.with_untracked(|b| b.contains_key(&image))
+                || hub
+                    .contexts
+                    .with_untracked(|c| c.values().any(|c| c.program.image == image));
+            let published = match result {
+                Ok(prepared) if !open => {
+                    runs().update(|r| {
+                        r.remove(&image);
+                    });
+                    crate::state::retire::retire(crate::state::retire::parts(prepared.view));
+                    None
+                }
+                Ok(prepared) => {
+                    runs().update(|r| {
+                        r.remove(&image);
+                    });
+                    let program = prepared.view.program.clone();
+                    crate::analysis::decode::replace_baseline(
+                        &image,
+                        prepared.view,
+                        prepared.notes,
+                        target.source,
+                    );
+                    Some(program)
+                }
+                Err(_) if request.is_cancelled() => {
+                    runs().update(|r| {
+                        r.remove(&image);
+                    });
+                    None
+                }
+                Err(error) => {
+                    runs().update(|r| {
+                        r.insert(image.clone(), Run::Failed(error));
+                    });
+                    None
+                }
+            };
+            if let Some(program) = published {
+                record(image, program).await;
+            }
+        });
+    }
+}
+
+/// Gives each analyzed program of `targets` the options of `choice` without analyzing it again.
+///
+/// The options decide how functions are named from now on:
+///
+/// - New signature files are matched against unnamed functions in the background.
+/// - Removed signature files name no more functions, but names they gave stay.
+/// - The registers of a new SVD file are read, and the mapped registers are typed as data.
+///
+/// The new baseline is cached and recorded in the project like an analysis. If the options cannot
+/// be applied, the program keeps its options and its analysis notes explain why.
+pub fn apply(targets: Vec<Target>, choice: Choice) {
+    let hub = App::get().hub;
+    for target in targets {
+        let Some(program) = baseline(&target.image) else {
+            continue;
+        };
+        if program.analysis.is_none() || running_now(&target.image) {
+            continue;
+        }
+        let notes = hub
+            .baselines
+            .with_untracked(|b| b.get(&target.image).map(|b| b.notes.clone()))
+            .unwrap_or_default();
+        let revision = program.revision;
+        let (worker_choice, source) = (choice.clone(), target.source.clone());
+        let choice = choice.clone();
+        tasks::run(async move {
+            let work = zgui::reactive::blocking(move || {
+                let options = worker_choice.resolve();
+                let mut program = (*program).clone();
+                let old = program.analysis.take().unwrap_or_default();
+                if options
+                    .signatures
+                    .iter()
+                    .any(|file| !old.signatures.contains(file))
+                {
+                    // Matched again, now with the new files too; names are only given to
+                    // functions still unnamed.
+                    program.identified.clear();
+                }
+                kirin_app::analysis::peripherals::set_options(&mut program, &options)?;
+                program.revision += 1;
+                // A reopened project finds the cache with the options it records.
+                let _ = kirin_app::analysis::decode::background::checkpoint(
+                    &program,
+                    source,
+                    notes.as_ref().clone(),
+                );
+                kirin_app::program_view::ProgramView::new(program)
+                    .map(|view| (view, notes.as_ref().clone()))
+                    .map_err(str::to_owned)
+            })
+            .await;
+            let image = target.image.clone();
+            let (view, notes) = match work {
+                Ok(applied) => applied,
+                Err(error) => {
+                    // The program keeps its options, and the analysis notes say why. A program
+                    // whose panels closed meanwhile has no notes to show.
+                    hub.baselines.update(|baselines| {
+                        if let Some(baseline) = baselines.get_mut(&image) {
+                            Arc::make_mut(&mut baseline.notes)
+                                .push(format!("The analysis options were not applied: {error}"));
+                        }
+                    });
+                    return;
+                }
+            };
+            // Background decoding published meanwhile: apply to that.
+            let stale = hub.baselines.with_untracked(|b| {
+                b.get(&image)
+                    .is_some_and(|b| b.view.program.revision != revision)
+            });
+            if stale {
+                crate::state::retire::retire(crate::state::retire::parts(view));
+                apply(vec![target], choice);
+                return;
+            }
+            crate::analysis::decode::replace_baseline(&image, view, notes, target.source.clone());
+            if let Some(program) = baseline(&image) {
+                record(image, program).await;
+            }
+        });
+    }
+}
+
+/// Records that `image` is labelled by hand, so that its view stops offering analysis.
+///
+/// The × of the analysis notice calls this. Analysis → Analyze program… still works.
+pub fn label_by_hand(image: String) {
+    let hub = App::get().hub;
+    hub.projects.update(|p| {
+        if let Some(state) = p.get_mut(&image) {
+            state.manual.insert(image.clone());
+        }
+    });
+    tasks::run(async move {
+        let Some(document) = crate::project::knowledge::when_ready(&image).await else {
+            return;
+        };
+        crate::project::knowledge::set_busy(&image, true);
+        let worker = image.clone();
+        let result = zgui::reactive::blocking(move || {
+            kirin_app::project::set_manual(&document, &worker, true)
+        })
+        .await;
+        crate::project::knowledge::finish(&image, result, false);
+    });
+}
+
+/// Returns true if views of `program` should offer to analyze it.
+///
+/// They offer it until the program is analyzed or the user dismisses the offer.
+pub fn offered(program: &Program) -> bool {
+    program.analysis.is_none()
+        && !App::get().hub.projects.with(|p| {
+            p.get(&program.image)
+                .is_some_and(|state| state.manual.contains(&program.image))
+        })
+}
+
+/// Records in the project that `program` was analyzed.
+///
+/// Waits until the project can take the edit, because the project of an import may still be
+/// being created.
+async fn record(image: String, program: Arc<Program>) {
+    let Some(document) = crate::project::knowledge::when_ready(&image).await else {
+        return;
+    };
+    let hub = App::get().hub;
+    hub.projects.update(|p| {
+        if let Some(state) = p.get_mut(&image) {
+            state.busy = true;
+            if let Some(options) = &program.analysis {
+                state.analyses.insert(image.clone(), options.clone());
+            }
+            state.manual.remove(&image);
+        }
+    });
+    let result =
+        zgui::reactive::blocking(move || kirin_app::project::record_analysis(&document, &program))
+            .await;
+    crate::project::knowledge::finish(&image, result, false);
+}

@@ -1,0 +1,493 @@
+//! Actions on tokens in the code.
+//!
+//! This covers the entries of the context menu, following a token with Ctrl+click, and the edits
+//! that act on a single token: Split, Force union field, Display as, Change type, Edit signature,
+//! Override call signature and Rename.
+//!
+//! Every action remembers the generation it was offered in, and is dropped if the shown function
+//! has changed since.
+
+use std::ops::Range;
+use std::sync::Arc;
+
+use crate::state::App;
+use crate::widgets::alerts::Tone;
+use kirin_app::decompile::{
+    self, ConstantDisplayEdit, DecompileRequest, LocalSplit, UnionFieldEdit,
+    references::{Reference, Target},
+};
+use kirin_app::knowledge::Knowledge;
+use kirin_core::decompiler::{
+    CallSite, Constant, DisplayAs, Split, UnionEdge, UnionField, Variable,
+};
+use zgui::prelude::*;
+
+use crate::panels::decompiler::model::Decompiler;
+use crate::project::knowledge;
+
+impl Decompiler {
+    /// Returns the local printed at `offset`, as the unannotated result knows it.
+    pub(crate) fn local_at(self, offset: usize) -> Option<(Variable, String)> {
+        if !self.editable_now()
+            || self.saving.get_untracked()
+            || self.edit.with_untracked(Option::is_some)
+            || self.source_closed.get_untracked()
+        {
+            return None;
+        }
+        let fields = self.fields.get_untracked();
+        let field = fields.iter().find(|field| field.range.contains(&offset))?;
+        decompile::fields::original_local(
+            &*self.baseline.get_untracked()?,
+            &*self.result.get_untracked()?,
+            field,
+        )
+        .ok()
+    }
+
+    pub(crate) fn can_edit_knowledge(self) -> bool {
+        self.editable_now()
+            && !self.saving.get_untracked()
+            && self.edit.with_untracked(Option::is_none)
+            && !self.source_closed.get_untracked()
+            && !self.pinned()
+    }
+
+    /// Returns what `read` makes of the token at `offset` in the shown result, if any.
+    fn token_at<T>(
+        self,
+        offset: usize,
+        read: impl FnOnce(&kirin_core::decompiler::Token, &str) -> Option<T>,
+    ) -> Option<T> {
+        self.result.with_untracked(|result| {
+            let result = result.as_ref()?;
+            let token = result
+                .tokens
+                .iter()
+                .find(|token| token.range.contains(&offset))?;
+            read(token, &result.code)
+        })
+    }
+
+    /// Returns the split for the variable token at `offset` and the instruction it stands for.
+    ///
+    /// Only a variable that merges values which could be kept apart can be split.
+    pub(crate) fn split_at(self, offset: usize) -> Option<(Split, u64)> {
+        if !self.can_edit_knowledge() || self.baseline.with_untracked(Option::is_none) {
+            return None;
+        }
+        self.result.with_untracked(|result| {
+            let token = result
+                .as_ref()?
+                .tokens
+                .iter()
+                .find(|token| token.range.contains(&offset) && token.split.is_some())?;
+            let split = token.split?;
+            Some((split, token.address.unwrap_or(split.address)))
+        })
+    }
+
+    /// Returns the knowledge of the shown program without tracking.
+    fn knowledge(self) -> Option<Arc<Knowledge>> {
+        let image = self
+            .context
+            .with_untracked(|c| c.as_ref().map(|c| c.program.image.clone()))?;
+        crate::project::knowledge::snapshot(&image)
+    }
+
+    /// Returns the union edge of the field token at `offset`, and the field forced there, if any.
+    pub(crate) fn union_edge_at(self, offset: usize) -> Option<(UnionEdge, Option<UnionField>)> {
+        if !self.can_edit_knowledge() || self.baseline.with_untracked(Option::is_none) {
+            return None;
+        }
+        let edge = self.token_at(offset, |token, _| token.union_edge.clone())?;
+        let function = self
+            .result
+            .with_untracked(|r| r.as_ref().map(|r| r.function.clone()))?;
+        let forced = self
+            .knowledge()?
+            .union_fields(&function)
+            .into_iter()
+            .find(|field| field.at(&edge));
+        Some((edge, forced))
+    }
+
+    /// Returns the constant the token at `offset` prints, and its chosen display if it has one.
+    pub(crate) fn constant_at(self, offset: usize) -> Option<(Constant, Option<DisplayAs>)> {
+        if !self.can_edit_knowledge() || self.baseline.with_untracked(Option::is_none) {
+            return None;
+        }
+        let constant = self.token_at(offset, |token, _| token.constant)?;
+        let function = self
+            .result
+            .with_untracked(|r| r.as_ref().map(|r| r.function.clone()))?;
+        let display = self
+            .knowledge()?
+            .constant_displays(&function)
+            .into_iter()
+            .find(|(c, _)| *c == constant)
+            .map(|(_, display)| display);
+        Some((constant, display))
+    }
+
+    /// Returns the call whose expression holds the token at `offset`.
+    pub(crate) fn call_at(self, offset: usize) -> Option<CallSite> {
+        self.token_at(offset, |token, _| token.call.clone())
+    }
+
+    /// Returns the text of the token at `offset`.
+    pub(crate) fn token_text(self, offset: usize) -> Option<String> {
+        self.token_at(offset, |token, code| {
+            code.get(token.range.clone()).map(str::to_owned)
+        })
+    }
+
+    /// Returns the entry of the callee named at `offset`, other than the shown function.
+    pub(crate) fn callee_at(self, offset: usize) -> Option<u64> {
+        let function = self
+            .result
+            .with_untracked(|r| r.as_ref().map(|r| r.function.virtual_address));
+        self.token_at(offset, |token, _| token.callee)
+            .filter(|callee| Some(*callee) != function)
+    }
+
+    /// Returns the range of the name at `offset`, if Rename can draft it.
+    ///
+    /// Names are locals, the function, globals and members.
+    pub(crate) fn identifier_at(self, offset: usize) -> Option<Range<usize>> {
+        if !self.editable_now()
+            || self.saving.get_untracked()
+            || self.edit.with_untracked(Option::is_some)
+            || self.source_closed.get_untracked()
+            || self.pinned()
+        {
+            return None;
+        }
+        let result = self.result.get_untracked()?;
+        let context = self.context.get_untracked()?;
+        self.fields
+            .get_untracked()
+            .iter()
+            .find(|field| field.range.contains(&offset))
+            .map(|field| field.range.clone())
+            .or_else(|| {
+                decompile::labels::declaration_name(&result)
+                    .ok()
+                    .filter(|range| range.contains(&offset))
+            })
+            .or_else(|| {
+                let knowledge = crate::project::knowledge::snapshot(&context.program.image)?;
+                decompile::symbols::fields(&result, &context.program, &knowledge)
+                    .into_iter()
+                    .find(|field| field.range.contains(&offset))
+                    .map(|field| field.range)
+            })
+            .or_else(|| {
+                let knowledge = crate::project::knowledge::snapshot(&context.program.image)?;
+                decompile::members::members(
+                    &result,
+                    &knowledge.types(&context.program),
+                    context.program.layout,
+                )
+                .into_iter()
+                .find(|member| member.range.contains(&offset))
+                .map(|member| member.range)
+            })
+    }
+
+    /// Returns the link at `offset`, which a Ctrl+click there follows.
+    pub(crate) fn link_at(self, offset: usize) -> Option<Reference> {
+        if self.edit.with_untracked(Option::is_some)
+            || self.saving.get_untracked()
+            || !self.current_now()
+            || self.source_closed.get_untracked()
+        {
+            return None;
+        }
+        self.links().and_then(|links| {
+            links
+                .followable
+                .iter()
+                .find(|link| link.range.contains(&offset))
+                .cloned()
+        })
+    }
+
+    /// Opens a draft on the name at `offset`, selected, for the Rename menu item.
+    pub(crate) fn rename_identifier(self, generation: u64, offset: usize) {
+        if generation != self.generation.get_untracked() {
+            return;
+        }
+        let Some(range) = self.identifier_at(offset) else {
+            return;
+        };
+        let Some(text) = self
+            .result
+            .with_untracked(|r| r.as_ref().map(|r| r.code.clone()))
+        else {
+            return;
+        };
+        let previous = self.selection.get_untracked();
+        self.selection.set((range.clone(), false));
+        // Opening a field draft doesn't change its contents. The same resolver, captured
+        // knowledge revision and save/cancel path handle direct typing.
+        if !self.accept_edit(&text) {
+            self.selection.set(previous);
+            return;
+        }
+        self.select_text(range, false, true);
+    }
+
+    /// Opens Change type of… for the local at `offset`.
+    pub(crate) fn retype_identifier(self, generation: u64, offset: usize) {
+        if generation != self.generation.get_untracked() {
+            return;
+        }
+        let (Some((variable, selector)), Some(context), Some(baseline)) = (
+            self.local_at(offset),
+            self.context.get_untracked(),
+            self.baseline.get_untracked(),
+        ) else {
+            return;
+        };
+        crate::forms::signature::retype(context, (*baseline).clone(), variable, selector);
+    }
+
+    /// Opens Edit function… for the shown function, or for `function` (a callee) chosen at
+    /// `offset`.
+    pub(crate) fn edit_function(
+        self,
+        generation: u64,
+        function: Option<u64>,
+        offset: Option<usize>,
+    ) {
+        if generation != self.generation.get_untracked() || !self.can_edit_knowledge() {
+            return;
+        }
+        let (Some(context), Some(result)) =
+            (self.context.get_untracked(), self.result.get_untracked())
+        else {
+            return;
+        };
+        let shown = result.function.virtual_address;
+        let (target, prototype) = match function.filter(|callee| *callee != shown) {
+            // A callee not decompiled this session starts from the prototype of the call.
+            Some(callee) => (
+                callee,
+                offset
+                    .and_then(|offset| self.call_at(offset))
+                    .map(|call| call.prototype),
+            ),
+            None => (shown, decompile::signature(&result.code)),
+        };
+        let mut context = context;
+        context.selection = kirin_core::Selection::Object(context.program.location(target));
+        let app = App::get();
+        let source = crate::forms::knowledge::source(app, &context);
+        let here = self.here().as_ref().map(WindowHandle::id);
+        crate::forms::function::edit(app, context, source, prototype, here);
+    }
+
+    /// Opens Override call signature… for the call holding the token at `offset`.
+    pub(crate) fn override_call_signature(self, generation: u64, offset: usize) {
+        if generation != self.generation.get_untracked() || !self.can_edit_knowledge() {
+            return;
+        }
+        let (Some(call), Some(context), Some(function)) = (
+            self.call_at(offset),
+            self.context.get_untracked(),
+            self.result
+                .with_untracked(|r| r.as_ref().map(|r| r.function.virtual_address)),
+        ) else {
+            return;
+        };
+        crate::forms::signature::override_call_signature(context, function, call);
+    }
+
+    /// Follows the link of the token at `offset`, like Ctrl+click.
+    ///
+    /// When `references` is true, it shows the references to the linked address instead.
+    pub(crate) fn follow_token(self, generation: u64, offset: usize, references: bool) {
+        if generation != self.generation.get_untracked() {
+            return;
+        }
+        let (Some(link), Some(source)) = (
+            self.link_at(offset),
+            self.context
+                .with_untracked(|c| c.as_ref().map(|c| c.source)),
+        ) else {
+            return;
+        };
+        self.follow(link.target, source, references);
+    }
+
+    /// Follows `target`, revealing an address in the program view or a local's declaration here.
+    pub(crate) fn follow(
+        self,
+        target: Target,
+        source: kirin_app::navigation::PanelId,
+        references: bool,
+    ) {
+        let app = App::get();
+        match target {
+            Target::Address(address) if references => {
+                crate::panels::sidebar::register::show_references(app, source, address);
+            }
+            Target::Address(address) => {
+                app.hub
+                    .reveal
+                    .emit(&crate::state::hub::Reveal { source, address });
+            }
+            Target::Declaration(range) => {
+                // Reveal the far end too, so a parameter near the right edge is fully visible
+                // after following a short use below it.
+                self.select_text(range, true, true);
+            }
+        }
+    }
+
+    /// Runs a knowledge edit on a worker, showing `activity` while it runs.
+    ///
+    /// Nothing is saved when the engine refuses the edit, and a toast shows `failure` and why.
+    fn run_edit(
+        self,
+        activity: &'static str,
+        failure: &'static str,
+        work: impl FnOnce(
+            &std::path::Path,
+            &kirin_core::program::Program,
+            &Knowledge,
+            &DecompileRequest,
+        ) -> Result<Knowledge, String>
+        + Send
+        + 'static,
+    ) {
+        let (Some(context), Some(source)) = (self.context.get_untracked(), self.source()) else {
+            return;
+        };
+        let image = context.program.image.clone();
+        let Some(document) = knowledge::document(&image) else {
+            return;
+        };
+        let app = App::get();
+        let program = context.program.clone();
+        let request = DecompileRequest::default();
+        self.inner
+            .update_value(|inner| inner.request = Some(request.clone()));
+        self.pending.set(true);
+        self.saving.set(true);
+        app.hub.set_activity(self.id, Some(activity.into()));
+        let here = self.here();
+        self.spawn(async move {
+            let result =
+                zgui::reactive::blocking(move || work(&source, &program, &document, &request))
+                    .await;
+            self.inner.update_value(|inner| inner.request = None);
+            self.pending.set(false);
+            self.saving.set(false);
+            app.hub.set_activity(self.id, None);
+            if let Some(error) = knowledge::finish(&image, result, false) {
+                app.toasts.show(
+                    here.map(|h| h.id()),
+                    Tone::Error,
+                    format!("{failure}: {error}"),
+                );
+            }
+        });
+    }
+
+    /// Splits the variable token at `offset` out as a new variable.
+    pub(crate) fn split_variable(self, generation: u64, offset: usize) {
+        if generation != self.generation.get_untracked() {
+            return;
+        }
+        let (Some((split, at)), Some(baseline)) =
+            (self.split_at(offset), self.baseline.get_untracked())
+        else {
+            return;
+        };
+        self.run_edit(
+            "Splitting variable…",
+            "Could not split the variable",
+            move |source, program, knowledge, request| {
+                request
+                    .split_local(
+                        source,
+                        program,
+                        knowledge,
+                        LocalSplit {
+                            baseline: &baseline,
+                            split,
+                            at,
+                        },
+                    )
+                    .map(|(knowledge, _)| knowledge)
+            },
+        );
+    }
+
+    /// Forces the union field of the token at `offset`, or Automatic for `None`.
+    pub(crate) fn force_union_field(self, generation: u64, offset: usize, field: Option<usize>) {
+        if generation != self.generation.get_untracked() {
+            return;
+        }
+        let (Some((edge, _)), Some(baseline)) =
+            (self.union_edge_at(offset), self.baseline.get_untracked())
+        else {
+            return;
+        };
+        self.run_edit(
+            "Forcing union field…",
+            "Could not force the union field",
+            move |source, program, knowledge, request| {
+                request
+                    .force_union_field(
+                        source,
+                        program,
+                        knowledge,
+                        UnionFieldEdit {
+                            baseline: &baseline,
+                            edge: &edge,
+                            field,
+                        },
+                    )
+                    .map(|(knowledge, _)| knowledge)
+            },
+        );
+    }
+
+    /// Sets how the constant at `offset` displays, or Default for `None`.
+    pub(crate) fn display_constant(
+        self,
+        generation: u64,
+        offset: usize,
+        display: Option<DisplayAs>,
+    ) {
+        if generation != self.generation.get_untracked() {
+            return;
+        }
+        let (Some((constant, _)), Some(baseline)) =
+            (self.constant_at(offset), self.baseline.get_untracked())
+        else {
+            return;
+        };
+        self.run_edit(
+            "Changing how the constant displays…",
+            "Could not change how the constant displays",
+            move |source, program, knowledge, request| {
+                request
+                    .display_constant(
+                        source,
+                        program,
+                        knowledge,
+                        ConstantDisplayEdit {
+                            baseline: &baseline,
+                            constant,
+                            display,
+                        },
+                    )
+                    .map(|(knowledge, _)| knowledge)
+            },
+        );
+    }
+}

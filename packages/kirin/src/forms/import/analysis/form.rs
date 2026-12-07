@@ -1,0 +1,489 @@
+//! State of the Analysis options dialog and the actions of its buttons.
+
+use std::path::PathBuf;
+
+use crate::state::App;
+use crate::widgets::dialogs::pick_file;
+use crate::widgets::dialogs::{Modal, PickFile};
+use kirin_app::types::debug::{self, Available, DebugFile};
+use kirin_core::analysis::{AnalysisOptions, Lanes, SignatureKind};
+use zgui::prelude::*;
+
+use crate::analysis::runs::{Choice, Target};
+
+/// A kind of separate debug file the dialog can ask for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Separate {
+    Pdb,
+    Dwarf,
+}
+
+#[derive(Copy, Clone)]
+pub struct Form {
+    /// The program's own signature files are `options.signatures`.
+    pub options: RwSignal<AnalysisOptions, LocalStorage>,
+    /// The program's options, when it is analyzed already.
+    ///
+    /// Apply then changes how functions are named from now on, without analyzing again.
+    pub current: StoredValue<Option<AnalysisOptions>, LocalStorage>,
+    /// The signature folder's files, once read.
+    pub folder_files: RwSignal<Option<Vec<PathBuf>>, LocalStorage>,
+    /// The custom lane count, as typed.
+    pub count: RwSignal<String, LocalStorage>,
+    /// Entry point of a raw image in hexadecimal, or empty for none. `None` for other programs.
+    pub entry: Option<RwSignal<String, LocalStorage>>,
+    pub targets: StoredValue<Vec<Target>, LocalStorage>,
+    pub error: RwSignal<Option<String>, LocalStorage>,
+    /// The debug information the programs offer, once read.
+    pub debug: RwSignal<Option<Available>, LocalStorage>,
+    /// A debug file was chosen by hand in this dialog, which only analyzing reads.
+    pub chose_file: RwSignal<bool, LocalStorage>,
+    pub modal: Modal,
+    app: App,
+}
+
+impl Form {
+    pub fn new(
+        app: App,
+        targets: Vec<Target>,
+        start: AnalysisOptions,
+        current: Option<AnalysisOptions>,
+        modal: Modal,
+    ) -> Self {
+        // A raw image has no loader entry: the user says where analysis starts.
+        let entry = match targets.as_slice() {
+            [one] if one.program.raw_image.is_some() => Some(RwSignal::new_local(
+                start
+                    .entry
+                    .map(|entry| format!("{entry:x}"))
+                    .unwrap_or_default(),
+            )),
+            _ => None,
+        };
+        let lanes = match start.lanes {
+            Lanes::Automatic => 2,
+            Lanes::Fixed(count) => count,
+        };
+        let form = Self {
+            options: RwSignal::new_local(start),
+            current: StoredValue::new_local(current),
+            folder_files: RwSignal::new_local(None),
+            count: RwSignal::new_local(lanes.to_string()),
+            entry,
+            targets: StoredValue::new_local(targets),
+            error: RwSignal::new_local(None),
+            debug: RwSignal::new_local(None),
+            chose_file: RwSignal::new_local(false),
+            modal,
+            app,
+        };
+        form.scan();
+        form.detect();
+        form
+    }
+
+    pub fn analyzed(self) -> bool {
+        self.current.with_value(Option::is_some)
+    }
+
+    pub fn single(self) -> bool {
+        self.targets.with_value(|t| t.len() == 1)
+    }
+
+    /// Returns true if engine discovery runs, which never happens on raw images.
+    pub fn discovery(self) -> bool {
+        !self
+            .targets
+            .with_value(|t| t.iter().all(|target| target.program.raw_image.is_some()))
+    }
+
+    /// Reads what debug information the programs offer.
+    ///
+    /// Several programs, such as an archive's members, never read a PDB.
+    fn detect(self) {
+        let targets: Vec<_> = self.targets.with_value(|t| {
+            t.iter()
+                .map(|t| (t.program.clone(), t.source.clone()))
+                .collect()
+        });
+        spawn_local(async move {
+            let found = zgui::reactive::blocking(move || {
+                let found: Vec<Available> = targets
+                    .iter()
+                    .map(|(program, source)| debug::available(program, source))
+                    .collect();
+                match found.as_slice() {
+                    [one] => one.clone(),
+                    many => Available {
+                        dwarf: many.iter().any(|a| a.dwarf),
+                        dwarf_file: None,
+                        pdb: None,
+                    },
+                }
+            })
+            .await;
+            if self.debug.try_get_untracked().is_some() {
+                self.debug.set(Some(found));
+            }
+        });
+    }
+
+    /// Reads the signature folder.
+    ///
+    /// Files added to it while the dialog is open are counted when Kirin is back in front.
+    pub fn scan(self) {
+        spawn_local(async move {
+            let files = zgui::reactive::blocking(|| {
+                use kirin_app::preferences::{signature_files, signature_folder};
+                signature_files(&signature_folder())
+            })
+            .await;
+            if self.folder_files.try_get_untracked().is_some() {
+                self.folder_files.set(Some(files));
+            }
+        });
+    }
+
+    /// Asks for the separate debug file of `kind` the program names and checks it matches.
+    pub fn choose_debug_file(self, kind: Separate) {
+        let Some(source) = self.targets.with_value(|t| match t.as_slice() {
+            [one] => Some(one.source.clone()),
+            _ => None,
+        }) else {
+            return;
+        };
+        spawn_local(async move {
+            let title = match kind {
+                Separate::Pdb => "Choose PDB",
+                Separate::Dwarf => "Choose debug file",
+            };
+            let picked = pick_file(PickFile {
+                title: title.into(),
+                ..PickFile::default()
+            })
+            .await;
+            let Some(path) = picked.into_iter().next() else {
+                return;
+            };
+            let checked = path.clone();
+            let result = zgui::reactive::blocking(move || match kind {
+                Separate::Pdb => debug::choose_pdb(&source, &checked),
+                Separate::Dwarf => debug::choose_debug_file(&source, &checked),
+            })
+            .await;
+            if self.error.try_get_untracked().is_none() {
+                return;
+            }
+            match result {
+                Ok(()) => {
+                    self.debug.update(|debug| {
+                        if let Some(debug) = debug {
+                            let slot = match kind {
+                                Separate::Pdb => &mut debug.pdb,
+                                Separate::Dwarf => &mut debug.dwarf_file,
+                            };
+                            *slot = Some(DebugFile::Found(path));
+                        }
+                    });
+                    self.options.update(|options| match kind {
+                        Separate::Pdb => options.pdb = true,
+                        Separate::Dwarf => options.dwarf = true,
+                    });
+                    self.chose_file.set(true);
+                    self.error.set(None);
+                }
+                Err(error) => self.error.set(Some(error)),
+            }
+        });
+    }
+
+    /// Asks for the CMSIS-SVD file of the device, and checks that it reads.
+    ///
+    /// The project embeds it when the options are applied or analyzed with.
+    pub fn choose_svd(self) {
+        spawn_local(async move {
+            let picked = pick_file(PickFile {
+                title: "Choose SVD file".into(),
+                ..PickFile::default()
+            })
+            .await;
+            let Some(path) = picked.into_iter().next() else {
+                return;
+            };
+            let result = zgui::reactive::blocking(move || {
+                let file = kirin_app::project::identify(&path)?;
+                kirin_app::analysis::peripherals::check(&file.id)?;
+                Ok::<_, String>(file)
+            })
+            .await;
+            if self.error.try_get_untracked().is_none() {
+                return;
+            }
+            match result {
+                Ok(file) => {
+                    self.options.update(|options| options.svd = Some(file.id));
+                    self.error.set(None);
+                }
+                Err(error) => self.error.set(Some(error)),
+            }
+        });
+    }
+
+    /// Asks for this program's own signature files.
+    pub fn add_files(self) {
+        spawn_local(async move {
+            let paths = pick_file(PickFile {
+                title: "Add signature files".into(),
+                multiple: true,
+                ..PickFile::default()
+            })
+            .await;
+            if paths.is_empty() || self.error.try_get_untracked().is_none() {
+                return;
+            }
+            let mut refused = Vec::new();
+            self.options.update(|options| {
+                for path in paths {
+                    if SignatureKind::of(&path).is_none() {
+                        refused.push(kirin_app::text::file_name(&path));
+                    } else if !options.signatures.contains(&path) {
+                        options.signatures.push(path);
+                    }
+                }
+            });
+            self.error.set(refused_files(&refused));
+        });
+    }
+
+    /// Returns the options chosen, checked.
+    pub fn choice(self) -> Result<Choice, String> {
+        let mut options = self.options.get_untracked();
+        if let Lanes::Fixed(_) = options.lanes {
+            options.lanes = Lanes::Fixed(lanes(&self.count.get_untracked())?);
+        }
+        options.entry = self.entry_untracked()?;
+        Ok(Choice {
+            options,
+            scan_folder: true,
+        })
+    }
+
+    fn entry_untracked(self) -> Result<Option<u64>, String> {
+        let Some(input) = self.entry else {
+            return Ok(None);
+        };
+        self.check_entry(&input.get_untracked())
+    }
+
+    /// Returns the typed entry point after checking it against the raw image's memory map.
+    pub fn entry(self) -> Result<Option<u64>, String> {
+        let Some(input) = self.entry else {
+            return Ok(None);
+        };
+        self.check_entry(&input.get())
+    }
+
+    fn check_entry(self, text: &str) -> Result<Option<u64>, String> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Ok(None);
+        }
+        let entry = kirin_app::text::parse_hex(text)
+            .ok_or_else(|| "Enter the entry point in hexadecimal.".to_owned())?;
+        self.targets.with_value(|targets| {
+            if let [target] = targets.as_slice()
+                && let Some(raw) = &target.program.raw_image
+            {
+                raw.validate_entry(entry)
+                    .map_err(|error| format!("{error}."))?;
+            }
+            Ok(Some(entry))
+        })
+    }
+
+    /// Returns true if the entry point differs from the one the program was analyzed with.
+    pub fn entry_changed(self) -> bool {
+        let entry = self.entry();
+        self.current
+            .with_value(|current| current.as_ref().is_some_and(|c| entry != Ok(c.entry)))
+    }
+
+    /// Returns true if Apply can use these options.
+    ///
+    /// Debug information and the entry point are only read during analysis, so changing them needs
+    /// Reanalyze.
+    pub fn applicable(self) -> bool {
+        let (dwarf, pdb) = self.options.with(|o| (o.dwarf, o.pdb));
+        self.applies(dwarf, pdb, self.entry(), self.chose_file.get())
+    }
+
+    fn applicable_now(self) -> bool {
+        let (dwarf, pdb) = self.options.with_untracked(|o| (o.dwarf, o.pdb));
+        let entry = self.entry_untracked();
+        self.applies(dwarf, pdb, entry, self.chose_file.get_untracked())
+    }
+
+    fn applies(
+        self,
+        dwarf: bool,
+        pdb: bool,
+        entry: Result<Option<u64>, String>,
+        chose: bool,
+    ) -> bool {
+        !chose
+            && self.current.with_value(|current| {
+                current.as_ref().is_some_and(|current| {
+                    current.dwarf == dwarf
+                        && current.pdb == pdb
+                        && entry.as_ref().is_ok_and(|entry| *entry == current.entry)
+                })
+            })
+    }
+
+    /// Applies the signature and lane options to the analyzed program.
+    pub fn apply(self) {
+        if !self.applicable_now() {
+            return;
+        }
+        match self.choice() {
+            Ok(choice) => {
+                let targets = self.targets.get_value();
+                self.modal.close();
+                crate::analysis::runs::apply(targets, choice);
+            }
+            Err(error) => self.error.set(Some(error)),
+        }
+    }
+
+    /// Starts the analysis.
+    pub fn analyze(self) {
+        let choice = match self.choice() {
+            Ok(choice) => choice,
+            Err(error) => {
+                self.error.set(Some(error));
+                return;
+            }
+        };
+        // The choices (but not this program's own files, entry point or SVD file) are where the
+        // dialog starts next time.
+        let defaults = AnalysisOptions {
+            signatures: Vec::new(),
+            entry: None,
+            svd: None,
+            ..choice.options.clone()
+        };
+        self.app
+            .prefs
+            .edit(move |preferences| preferences.analysis = defaults);
+        let targets = self.targets.get_value();
+        self.modal.close();
+        crate::analysis::runs::start(targets, choice);
+    }
+
+    /// Confirms the dialog, which applies the options to an analyzed program and analyzes any
+    /// other. Enter calls this.
+    pub fn confirm(self) {
+        if self.analyzed() {
+            self.apply();
+        } else {
+            self.analyze();
+        }
+    }
+}
+
+/// Returns the lane count typed, checked.
+pub fn lanes(text: &str) -> Result<usize, String> {
+    text.trim()
+        .parse()
+        .ok()
+        .filter(|count| (1..=256).contains(count))
+        .ok_or_else(|| "Discovery lanes must be a whole number from 1 to 256.".to_owned())
+}
+
+/// Returns a note naming the files that were not signature files, if any.
+pub fn refused_files(refused: &[String]) -> Option<String> {
+    (!refused.is_empty()).then(|| {
+        format!(
+            "{} not a signature file (FLIRT .sig or Function ID .fid).",
+            match refused {
+                [one] => format!("{one} is"),
+                many => format!("{} are", many.join(", ")),
+            }
+        )
+    })
+}
+
+/// Returns what the signature folder holds, in a line.
+pub fn folder_summary(files: Option<&[PathBuf]>, place: &str) -> String {
+    match files {
+        None => format!("Reading {place}…"),
+        Some([]) => format!("No .sig or .fid files in {place} yet."),
+        Some(files) => {
+            let flirt = files
+                .iter()
+                .filter(|f| SignatureKind::of(f) == Some(SignatureKind::Flirt))
+                .count();
+            let kinds: Vec<String> = [
+                (flirt, "FLIRT signature", "FLIRT signatures"),
+                (
+                    files.len() - flirt,
+                    "Function ID database",
+                    "Function ID databases",
+                ),
+            ]
+            .into_iter()
+            .filter(|(n, ..)| *n > 0)
+            .map(|(n, one, many)| kirin_app::text::count(n, one, many))
+            .collect();
+            format!("{} in {place}", kinds.join(" and "))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lanes_are_counted_from_one_to_256() {
+        assert_eq!(lanes(" 8 "), Ok(8));
+        assert!(lanes("0").is_err());
+        assert!(lanes("257").is_err());
+        assert_eq!(
+            lanes("x").unwrap_err(),
+            "Discovery lanes must be a whole number from 1 to 256."
+        );
+    }
+
+    #[test]
+    fn the_folder_reads_as_a_sentence() {
+        let place = "~/.local/share/kirin/signatures";
+        assert_eq!(folder_summary(None, place), format!("Reading {place}…"));
+        assert_eq!(
+            folder_summary(Some(&[]), place),
+            format!("No .sig or .fid files in {place} yet.")
+        );
+        let files = [
+            PathBuf::from("a.sig"),
+            PathBuf::from("b.fid"),
+            PathBuf::from("c.fid"),
+        ];
+        assert_eq!(
+            folder_summary(Some(&files), place),
+            format!("1 FLIRT signature and 2 Function ID databases in {place}")
+        );
+    }
+
+    #[test]
+    fn refused_files_are_named() {
+        assert_eq!(refused_files(&[]), None);
+        assert_eq!(
+            refused_files(&["a.txt".into()]).unwrap(),
+            "a.txt is not a signature file (FLIRT .sig or Function ID .fid)."
+        );
+        assert_eq!(
+            refused_files(&["a".into(), "b".into()]).unwrap(),
+            "a, b are not a signature file (FLIRT .sig or Function ID .fid)."
+        );
+    }
+}

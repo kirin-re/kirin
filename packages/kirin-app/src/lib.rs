@@ -51,6 +51,7 @@ pub mod search;
 pub mod session;
 pub mod strings;
 pub mod symbols;
+pub mod text;
 pub mod types;
 
 /// Folders where Kirin keeps its files.

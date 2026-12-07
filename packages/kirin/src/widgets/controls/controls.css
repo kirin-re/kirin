@@ -1,0 +1,184 @@
+/* Controls and layouts that Kirin's dialogs share. */
+
+.ki-error {
+  gap: var(--zui-space-sm);
+  align-items: flex-start;
+  font-size: var(--zui-type-size-sm);
+  color: var(--zui-color-destructive);
+}
+
+/* Dialog layouts */
+
+.ki-dialog-body {
+  gap: 14px;
+  min-height: 0;
+}
+
+/* A part of a dialog body that shrinks when the dialog reaches its height cap. */
+.ki-dialog-fill {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+.ki-dialog-scroll {
+  overflow-y: auto;
+}
+
+.ki-dialog-actions {
+  gap: 8px;
+  align-items: center;
+  padding-top: 10px;
+  border-top: 1px solid var(--zui-color-border);
+}
+
+.ki-panel {
+  flex: 1;
+  min-height: 0;
+  border: 1px solid var(--zui-color-border);
+  border-radius: var(--zui-radius-md);
+  overflow: hidden;
+}
+
+.ki-list-empty {
+  padding: 12px;
+}
+
+.ki-pick-row {
+  display: flex;
+  flex-direction: row;
+  height: 28px;
+  padding: 0 8px;
+  gap: 10px;
+  align-items: center;
+  border-radius: var(--zui-radius-sm);
+  font-size: var(--zui-type-size-md);
+}
+
+.ki-pick-row__name {
+  flex: 1;
+  min-width: 0;
+}
+
+.ki-pick-row__id {
+  flex-shrink: 0;
+  font-size: var(--zui-type-size-xs);
+  color: var(--zui-color-muted-foreground);
+}
+
+.ki-steps {
+  gap: 8px;
+  align-items: center;
+}
+
+.ki-step {
+  gap: 8px;
+  align-items: center;
+  font-size: var(--zui-type-size-md);
+  color: var(--zui-color-muted-foreground);
+}
+
+.ki-step-reached {
+  color: var(--zui-color-foreground);
+}
+
+.ki-step__dot {
+  display: flex;
+  width: 22px;
+  height: 22px;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--zui-radius-full);
+  border: 1px solid var(--zui-color-border);
+  font-size: var(--zui-type-size-xs);
+}
+
+.ki-step-current .ki-step__dot {
+  background-color: var(--zui-color-primary);
+  border-color: var(--zui-color-primary);
+  color: var(--zui-color-primary-foreground);
+}
+
+.ki-step__line {
+  flex: 1;
+  height: 1px;
+  background-color: var(--zui-color-border);
+}
+
+.ki-wizard {
+  gap: 14px;
+  min-height: 0;
+}
+
+.ki-wizard__step {
+  height: clamp(440px, calc(100vh - 300px), 648px);
+  min-height: 0;
+  gap: 8px;
+}
+
+.ki-mode-row {
+  gap: var(--zui-space-lg);
+  align-items: center;
+  padding-top: 4px;
+}
+
+.ki-label {
+  font-size: var(--zui-type-size-md);
+  font-weight: var(--zui-type-weight-medium);
+}
+
+.ki-scroll-body {
+  max-height: calc(100vh - 220px);
+  min-height: 0;
+}
+
+/* Dialog sizes */
+
+/* Confirmations and short forms. Their header, body and footer sit further apart than the
+   fields inside the body. */
+.zui-dialog.zui-alert-dialog,
+.zui-dialog.ki-dialog-narrow {
+  max-width: 400px;
+  gap: var(--zui-space-xl);
+}
+
+/* A dialog title and the sentence under it read as one block, apart from what follows. */
+.zui-dialog .zui-dialog__header.zui-dialog__header {
+  gap: var(--zui-space-sm);
+}
+.zui-dialog .zui-dialog__title.zui-dialog__title {
+  line-height: var(--zui-type-leading-lg);
+}
+
+.zui-dialog.ki-dialog-wide {
+  width: 860px;
+  max-width: calc(100vw - 32px);
+}
+
+.zui-dialog.ki-dialog-medium {
+  width: 600px;
+  max-width: calc(100vw - 32px);
+}
+
+.ki-pick-list {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  padding: 4px;
+}
+
+.ki-members {
+  height: 320px;
+  flex: none;
+}
+
+.ki-dialog-actions--end {
+  justify-content: flex-end;
+}
+
+.zui-settings__item-control .ki-narrow-input {
+  width: 140px;
+}
+
+.zui-settings__item-control .ki-count-input {
+  width: 80px;
+}

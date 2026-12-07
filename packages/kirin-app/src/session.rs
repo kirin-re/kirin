@@ -78,6 +78,11 @@ impl Writer {
             + 1
     }
 
+    /// Returns true if no request has started since `generation`.
+    pub fn is_latest(&self, generation: u64) -> bool {
+        generation == self.generation.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     /// Writes `state` if `generation` is still the latest request.
     ///
     /// Returns `Ok(true)` if the file was written and `Ok(false)` if a newer request
@@ -91,7 +96,7 @@ impl Writer {
             .lock
             .lock()
             .map_err(|_| io::Error::other("Session writer lock poisoned"))?;
-        if generation != self.generation.load(std::sync::atomic::Ordering::SeqCst) {
+        if !self.is_latest(generation) {
             return Ok(false);
         }
         save(&self.path, state)?;

@@ -350,23 +350,14 @@ pub fn item_tag(kind: kirin_core::program::ItemKind) -> &'static str {
 
 /// Returns the type and size shown on an item heading, such as `u32[16] · 64 bytes`.
 pub fn item_facts(title: &str, length: u64) -> String {
-    format!("{title} · {}", size_text(length))
-}
-
-/// Formats a byte count for headings in bytes below 1 KiB, and otherwise in KiB or MiB.
-pub fn size_text(bytes: u64) -> String {
-    match bytes {
-        0..1024 => format!("{bytes} bytes"),
-        1024..1_048_576 => format!("{:.1} KiB", bytes as f64 / 1024.),
-        _ => format!("{:.1} MiB", bytes as f64 / 1_048_576.),
-    }
+    format!("{title} · {}", crate::text::byte_size(length))
 }
 
 /// Returns the heading text of a memory region.
 pub fn region_text(name: &str, permissions: &str, start: u64, end: u64) -> String {
     format!(
         "REGION {name}  {permissions}  0x{start:x}–0x{end:x} · {}",
-        size_text(end - start)
+        crate::text::byte_size(end - start)
     )
 }
 
@@ -374,7 +365,7 @@ pub fn region_text(name: &str, permissions: &str, start: u64, end: u64) -> Strin
 pub fn gap_text(start: u64, end: u64) -> String {
     format!(
         "UNCLASSIFIED 0x{start:x}–0x{end:x} · {}",
-        size_text(end - start)
+        crate::text::byte_size(end - start)
     )
 }
 
@@ -383,9 +374,15 @@ pub fn padding_text(start: u64, end: u64, fill: &kirin_core::program::Fill) -> S
     use kirin_core::program::Fill;
 
     match fill {
-        Fill::Byte(byte) => format!("Padding: {byte:02x} × {}", size_text(end - start)),
+        Fill::Byte(byte) => format!(
+            "Padding: {byte:02x} × {}",
+            crate::text::byte_size(end - start)
+        ),
         Fill::Code { mnemonic, count } => {
-            format!("Padding: {mnemonic} × {count} · {}", size_text(end - start))
+            format!(
+                "Padding: {mnemonic} × {count} · {}",
+                crate::text::byte_size(end - start)
+            )
         }
     }
 }

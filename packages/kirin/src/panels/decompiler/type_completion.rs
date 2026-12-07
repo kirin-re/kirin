@@ -1,41 +1,47 @@
-//! Offers type names in the code editor completion menu while a declaration is drafted.
+//! Suggests type names in a popup under the caret while the user edits a declaration, either the
+//! prototype or a local's.
 //!
-//! A drafted declaration is either the function prototype or a local variable.
-//! The provider runs inside the update of the editor, so it cannot read the panel.
-//! Instead, the panel keeps a [`Scope`] current with the declarations of the shown
-//! code or the draft being edited, and the provider reads only that.
+//! The panel keeps a [`Scope`] up to date with the declarations in the shown code or in the draft
+//! being edited. Completion reads only that scope and the typed text.
 
-use gpui_kit::component::input::{CompletionProvider, Rope, RopeExt};
-use gpui_kit::*;
-use kirin_app::types::complete;
+use std::ops::Range;
+use std::sync::Arc;
+
+use crate::widgets::type_input::{Vocabulary, offer};
 use kirin_core::program::Program;
-use lsp_types::{
-    CompletionContext, CompletionItem, CompletionItemKind, CompletionResponse, CompletionTextEdit,
-    TextEdit,
-};
-use std::{cell::RefCell, ops::Range, rc::Rc, sync::Arc};
+use kirin_core::types::TypeTable;
 
-/// Declaration regions where type completion applies.
 #[derive(Default)]
-pub(super) struct Scope {
+pub(crate) struct Scope {
     program: Option<Arc<Program>>,
-
-    /// Declaration ranges in the shown code, which is `length` bytes long.
+    /// Declaration ranges of the shown code, of `length` bytes.
     regions: Vec<Range<usize>>,
     length: usize,
-
-    /// Byte lengths of the fixed text before and after the draft, while one is edited.
+    /// While a declaration is drafted: the fixed text before and after it.
     draft: Option<(usize, usize)>,
-
-    /// If true, a keystroke in a shown declaration may start a new draft.
     may_start: bool,
 }
 
-pub(super) type Shared = Rc<RefCell<Scope>>;
+/// One offered type name.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Item {
+    pub name: String,
+    pub detail: String,
+}
+
+/// The open popup: what it offers, which entry is lit, and the text it replaces.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Completion {
+    pub items: Vec<Item>,
+    pub selected: usize,
+    pub replaces: Range<usize>,
+    /// The word typed there, which must still be there when a row is taken.
+    pub word: String,
+}
 
 impl Scope {
-    /// Updates the scope for newly shown decompiler output.
-    pub(super) fn show(
+    /// Updates the scope for the code now shown, after it changed.
+    pub(crate) fn show(
         &mut self,
         program: Option<Arc<Program>>,
         result: &kirin_core::decompiler::DecompilerOutput,
@@ -48,15 +54,17 @@ impl Scope {
         self.length = result.code.len();
     }
 
-    /// Sets the draft being edited and whether a new draft may start.
-    ///
-    /// `fixed` holds the byte lengths of the fixed text before and after the draft.
-    pub(super) fn draft(&mut self, fixed: Option<(usize, usize)>, may_start: bool) {
+    /// Sets the open draft (`fixed`), and whether a new one may start in a shown declaration.
+    pub(crate) fn draft(&mut self, fixed: Option<(usize, usize)>, may_start: bool) {
         self.draft = fixed;
         self.may_start = may_start;
     }
 
-    /// Returns the declaration range holding `offset` in a document of `length` bytes.
+    pub(crate) fn program(&self) -> Option<&Arc<Program>> {
+        self.program.as_ref()
+    }
+
+    /// Returns the declaration holding `offset` in a document of `length` bytes.
     fn region(&self, offset: usize, length: usize) -> Option<Range<usize>> {
         if let Some((prefix, suffix)) = self.draft {
             let end = length.checked_sub(suffix)?;
@@ -65,81 +73,95 @@ impl Scope {
         if !self.may_start {
             return None;
         }
-
-        // Before a draft begins, the only change to the code is the keystroke
-        // that starts it, so the region containing the keystroke grew by the
-        // length difference.
+        // Before a draft begins, only the keystroke starting it has changed the code, inside the
+        // region it starts.
         let grown = length as isize - self.length as isize;
         self.regions.iter().find_map(|range| {
             let end = (range.end as isize + grown).max(range.start as isize) as usize;
             (range.start <= offset && offset <= end).then_some(range.start..end)
         })
     }
+
+    /// Returns the type names to offer at `offset` of `text`, from `table`.
+    ///
+    /// The names are offered as every type field offers them, by
+    /// `crate::widgets::type_input::offer`.
+    pub(crate) fn complete(
+        &self,
+        text: &str,
+        offset: usize,
+        table: &TypeTable,
+    ) -> Option<Completion> {
+        let program = self.program.as_ref()?;
+        let region = self.region(offset, text.len())?;
+        let code = text.get(region.clone())?;
+        let found = offer(
+            Vocabulary::C,
+            code,
+            offset - region.start,
+            table,
+            program.layout,
+        )?;
+        Some(Completion {
+            items: found
+                .items
+                .iter()
+                .map(|item| Item {
+                    name: item.name.clone(),
+                    detail: if item.detail.is_empty() {
+                        item.kind.to_owned()
+                    } else {
+                        format!("{} · {}", item.kind, item.detail)
+                    },
+                })
+                .collect(),
+            selected: 0,
+            replaces: region.start + found.range.start..region.start + found.range.end,
+            word: found.word,
+        })
+    }
 }
 
-pub(super) struct Provider(pub(super) Shared);
+/// Returns true if typing `inserted` asks for completion.
+pub(crate) fn triggers(inserted: &str) -> bool {
+    !inserted.is_empty() && inserted.chars().all(|c| c.is_alphanumeric() || c == '_')
+}
 
-impl CompletionProvider for Provider {
-    fn completions(
-        &self,
-        text: &Rope,
-        offset: usize,
-        _: CompletionContext,
-        _: &mut Window,
-        cx: &mut App,
-    ) -> Task<anyhow::Result<CompletionResponse>> {
-        let scope = self.0.borrow();
-        let empty = || Task::ready(Ok(CompletionResponse::Array(Vec::new())));
-        let (Some(program), Some(region)) = (&scope.program, scope.region(offset, text.len()))
-        else {
-            return empty();
-        };
-        let code = text.slice(region.clone()).to_string();
-        let table = crate::project::knowledge::snapshot(&program.image, cx)
-            .map(|document| document.types(program))
-            .unwrap_or_else(|| (*program.types).clone());
-        let Some(found) = complete::complete(&code, offset - region.start, &table, program.layout)
-        else {
-            return empty();
-        };
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-        if found.items.len() == 1 && found.items[0].name == found.word {
-            return empty();
-        }
-        let replace = lsp_types::Range::new(
-            text.offset_to_position(region.start + found.range.start),
-            text.offset_to_position(region.start + found.range.end),
-        );
-        let items = found
-            .items
-            .iter()
-            .map(|item| CompletionItem {
-                label: item.name.clone(),
-                kind: Some(match item.kind {
-                    "struct" | "union" => CompletionItemKind::STRUCT,
-                    "enum" => CompletionItemKind::ENUM,
-                    "typedef" => CompletionItemKind::CLASS,
-                    _ => CompletionItemKind::TYPE_PARAMETER,
-                }),
-                detail: Some(if item.detail.is_empty() {
-                    item.kind.to_owned()
-                } else {
-                    format!("{} · {}", item.kind, item.detail)
-                }),
-                filter_text: Some(found.word.clone()),
-                text_edit: Some(CompletionTextEdit::Edit(TextEdit::new(
-                    replace,
-                    item.name.clone(),
-                ))),
-                ..Default::default()
-            })
-            .collect();
-        Task::ready(Ok(CompletionResponse::Array(items)))
+    #[test]
+    fn a_draft_bounds_completion_by_its_fixed_text() {
+        let scope = Scope {
+            draft: Some((4, 3)),
+            ..Scope::default()
+        };
+        // "abc{ int x; }def": the draft is between the fixed four and three bytes.
+        assert_eq!(scope.region(6, 20), Some(4..17));
+        assert_eq!(scope.region(2, 20), None);
+        assert_eq!(scope.region(18, 20), None);
     }
 
-    fn is_completion_trigger(&self, _: usize, new_text: &str, _: &mut App) -> bool {
-        !new_text.is_empty()
-            && new_text.chars().all(|c| c.is_alphanumeric() || c == '_')
-            && self.0.borrow().program.is_some()
+    #[test]
+    fn a_keystroke_may_start_a_draft_in_a_shown_declaration() {
+        let mut scope = Scope {
+            regions: std::iter::once(10..20).collect(),
+            length: 100,
+            ..Scope::default()
+        };
+        assert_eq!(scope.region(12, 101), None);
+        scope.draft(None, true);
+        assert_eq!(scope.region(12, 101), Some(10..21));
+        assert_eq!(scope.region(25, 101), None);
+    }
+
+    #[test]
+    fn only_identifier_text_triggers() {
+        assert!(triggers("u"));
+        assert!(triggers("_8"));
+        assert!(!triggers(" "));
+        assert!(!triggers(""));
+        assert!(!triggers("*"));
     }
 }

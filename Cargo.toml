@@ -5,6 +5,7 @@ members = [
     "packages/kirin-analysis",
     "packages/kirin-app",
     "packages/kirin",
+    "packages/kirin-dock",
 ]
 default-members = ["packages/kirin"]
 resolver = "2"
@@ -20,18 +21,39 @@ kirin-core = { path = "packages/kirin-core" }
 kirin-project = { path = "packages/kirin-project" }
 kirin-analysis = { path = "packages/kirin-analysis" }
 kirin-app = { path = "packages/kirin-app" }
+kirin-dock = { path = "packages/kirin-dock" }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
-gpui-kit = { version = "=0.12.0", default-features = false, features = [
-    "gpui-fast",
-    "component",
-    "assets",
-    "x11",
-    "web-threads",
-    "tree-sitter-c",
-    "tree-sitter-rust",
-    "tree-sitter-go",
-] }
+zgui = { git = "https://github.com/kirin-re/zgui" }
+zgui-ui = { git = "https://github.com/kirin-re/zgui" }
+zgui-ui-tokens = { git = "https://github.com/kirin-re/zgui" }
+zgui-ui-icons = { git = "https://github.com/kirin-re/zgui" }
+zgui-ui-primitives = { git = "https://github.com/kirin-re/zgui" }
+# Reading computed colors: the decompiler hands the editor literal colors.
+zgui-css = { git = "https://github.com/kirin-re/zgui" }
+zgui-editor = { git = "https://github.com/zortax/zgui-editor" }
 
 [profile.dev]
 debug = 0
+
+# Dependencies are optimized in development builds: zgui layout and rendering are too slow to
+# judge responsiveness without it.
+[profile.dev.package."*"]
+opt-level = 3
+
+# wgpu turns on the Vulkan validation layers when built with debug assertions, which took a third
+# of the UI thread's time while scrolling. `WGPU_VALIDATION=1` turns them back on.
+[profile.dev.package.wgpu-types]
+debug-assertions = false
+
+# zgui-editor depends on upstream zgui. Its zgui crates come from Kirin's fork too, so there is
+# only one copy of zgui in the build.
+[patch."https://github.com/zortax/zgui"]
+zgui = { git = "https://github.com/kirin-re/zgui" }
+zgui-interned = { git = "https://github.com/kirin-re/zgui" }
+zgui-css = { git = "https://github.com/kirin-re/zgui" }
+zgui-text-style = { git = "https://github.com/kirin-re/zgui" }
+
+# zgui patches fontique (see the zgui README).
+[patch.crates-io]
+fontique = { git = "https://github.com/kirin-re/zgui" }

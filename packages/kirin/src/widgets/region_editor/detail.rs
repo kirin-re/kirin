@@ -1,0 +1,166 @@
+//! Details of the selected region: where it is, where its bytes come from, and what can be done
+//! with it.
+
+use kirin_app::memory::layout::{Backing, Block};
+use zgui::prelude::*;
+use zgui_ui::prelude::*;
+
+use super::chips::PermissionLettersProps;
+use super::form::Page;
+use super::model::RegionEditor;
+use kirin_app::text::exact_size;
+
+/// Shows a label and its value.
+#[component]
+pub fn Property(
+    #[prop(into)] label: String,
+    #[prop(into)] value: String,
+    #[prop(default = false)] mono: bool,
+) -> impl IntoView {
+    view! {
+        row(class = "ki-property") {
+            text(class = "ki-property__label") {{label}}
+            text(class = "ki-property__value", class:kirin-mono = mono) {{value}}
+        }
+    }
+}
+
+/// What can be done with the selected region, from its buttons or from the list's context menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum Action {
+    Edit,
+    Split,
+    Merge,
+    Remove,
+}
+
+impl Action {
+    /// Returns the actions `editor` offers. Removing a region needs an editor that edits the
+    /// structure.
+    pub(super) fn offered(editor: RegionEditor) -> &'static [Action] {
+        if editor.options.structure {
+            &[Action::Edit, Action::Split, Action::Merge, Action::Remove]
+        } else {
+            &[Action::Edit, Action::Split, Action::Merge]
+        }
+    }
+
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Action::Edit => "Edit…",
+            Action::Split => "Split…",
+            Action::Merge => "Merge with next",
+            Action::Remove => "Remove",
+        }
+    }
+
+    /// Returns true if the action can run on the selected region now.
+    pub(super) fn enabled(self, editor: RegionEditor) -> bool {
+        if !editor.ready.get() || editor.busy.get() || editor.editing() {
+            return false;
+        }
+        let Some(index) = editor.selected.get() else {
+            return false;
+        };
+        match self {
+            Action::Edit => true,
+            Action::Split => editor
+                .layout
+                .with(|l| l.blocks.get(index).is_some_and(|b| b.length >= 2)),
+            Action::Merge => editor.mergeable().is_some(),
+            Action::Remove => editor.layout.with(|l| l.blocks.len() >= 2),
+        }
+    }
+
+    pub(super) fn run(self, editor: RegionEditor) {
+        match self {
+            Action::Edit => editor.open(Page::Edit),
+            Action::Split => editor.open(Page::Split),
+            Action::Merge => editor.merge(),
+            Action::Remove => editor.remove(),
+        }
+    }
+}
+
+#[component]
+pub fn RegionDetail(editor: RegionEditor, block: Block, index: usize) -> impl IntoView {
+    let label = editor
+        .overview
+        .with_untracked(|o| o.labels.get(index).cloned())
+        .unwrap_or_else(|| block.name.clone());
+    let end = block.end().unwrap_or(block.start);
+    let primary = editor.primary();
+    let space = editor.options.spaces.then(|| {
+        if block.space == primary {
+            format!("Address space: {}", block.space)
+        } else {
+            format!("Overlay space: {} (not analyzed)", block.space)
+        }
+    });
+    let length = block.length;
+    let backing = editor
+        .options
+        .structure
+        .then(|| backing_rows(editor, &block).into_view());
+    let flags = [block.readable, block.writable, block.executable];
+    view! {
+        column(class = "ki-detail") {
+            column(class = "ki-detail__title") {
+                text(class = "ki-detail__name kirin-mono") {{label}}
+                {space.map(|space| view! { text(class = "kirin-hint") {{space}} })}
+            }
+            row(class = "ki-detail__actions") {
+                for action in move || Action::offered(editor).to_vec(), key = |action: &Action| *action {
+                    Button(
+                        size = ButtonSize::Sm,
+                        variant = ButtonVariant::Outline,
+                        disabled = Signal::derive_local(move || !action.enabled(editor)),
+                        on:click = move |_| action.run(editor)
+                    ) {{action.label()}}
+                }
+            }
+            Separator()
+            Property(label = "Start", value = format!("0x{:x}", block.start), mono = true)
+            Property(label = "End", value = format!("0x{end:x}"), mono = true)
+            Property(label = "Size", value = exact_size(length))
+            row(class = "ki-property") {
+                text(class = "ki-property__label") {"Permissions"}
+                PermissionLetters(flags = flags)
+            }
+            {backing}
+        }
+    }
+}
+
+fn backing_rows(editor: RegionEditor, block: &Block) -> impl IntoView + use<> {
+    let rows: Vec<(String, String, bool)> = match &block.backing {
+        Backing::File {
+            source,
+            offset,
+            initialized,
+        } => {
+            let mut rows = vec![
+                ("Backing".into(), editor.file_name(source), false),
+                ("File offset".into(), format!("0x{offset:x}"), true),
+            ];
+            if *initialized < block.length {
+                rows.push(("From file".into(), exact_size(*initialized), false));
+                rows.push((
+                    "Zero-filled".into(),
+                    exact_size(block.length - initialized),
+                    false,
+                ));
+            }
+            rows
+        }
+        Backing::Zero => vec![("Backing".into(), "Zero-filled".into(), false)],
+        Backing::Mmio => vec![("Backing".into(), "MMIO registers".into(), false)],
+        Backing::Unavailable => vec![("Backing".into(), "No bytes available".into(), false)],
+    };
+    view! {
+        Separator()
+        for row in move || rows.clone(), key = |row: &(String, String, bool)| row.0.clone() {
+            Property(label = row.0, value = row.1, mono = row.2)
+        }
+    }
+}

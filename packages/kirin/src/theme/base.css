@@ -1,0 +1,165 @@
+/* Kirin's base: compact type, the code face, and quiet chrome. Themes set the tokens. */
+:root {
+    background-color: var(--zui-color-background);
+    color: var(--zui-color-foreground);
+    font-family: var(--zui-type-family-sans);
+    font-size: var(--zui-type-size-md);
+    line-height: 1.35;
+    /* Modal scrims dim without blurring what is behind them. */
+    --zui-scrim-blur: 0px;
+}
+.kirin-mono {
+    font-family: var(--kirin-font-mono);
+    font-variant-ligatures: none;
+}
+.kirin-muted { color: var(--zui-color-muted-foreground); }
+.kirin-spacer { flex: 1; }
+/* A row of buttons inside content. */
+.kirin-actions { flex: none; align-items: center; gap: var(--zui-space-sm); }
+/* Secondary text under or beside a control, at the size of zgui-ui field descriptions. */
+.kirin-hint {
+    font-size: var(--zui-type-size-sm);
+    line-height: var(--zui-type-leading-sm);
+    color: var(--zui-color-muted-foreground);
+}
+
+/* A panel toolbar: one row of controls over the content, with a hairline under it. */
+.kirin-toolbar {
+    display: flex;
+    flex-direction: row;
+    flex: none;
+    align-items: center;
+    gap: var(--zui-space-xs);
+    min-width: 0;
+    min-height: 32px;
+    padding: 0 var(--zui-space-sm);
+    border-bottom: 1px solid var(--kirin-chrome-border);
+    font-size: var(--zui-type-size-sm);
+}
+
+/* An `ItemGroup` with a hairline between its items. */
+.kirin-item-list > .zui-item + .zui-item { border-top-color: var(--zui-color-border); }
+
+/* Text kept to one line, ending in an ellipsis when it does not fit. */
+.kirin-ellipsis {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* An `ItemContent` whose lines end in an ellipsis instead of wrapping. */
+.kirin-item-text { min-width: 0; }
+.kirin-item-text > * {
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Kirin's control scale: zgui-ui controls are 28 px by default and 24 px at the small size, a
+   desktop density rather than zgui-ui's touch-friendly one. The extra class outranks zgui-ui's
+   sheets, which install after this one. */
+.zui-button.zui-button[data-size="md"] { height: 28px; padding: 0 var(--zui-space-md); }
+.zui-button.zui-button[data-size="sm"] { height: 24px; padding: 0 var(--zui-space-sm); }
+.zui-button.zui-button[data-size="icon"] { width: 28px; height: 28px; }
+.zui-button.zui-button[data-size="icon-sm"] { width: 24px; height: 24px; }
+.zui-input.zui-input { height: 28px; padding: 0 var(--zui-space-md); }
+.zui-input-group.zui-input-group { min-height: 28px; }
+.zui-select.zui-select { height: 28px; padding: 0 var(--zui-space-md); }
+.zui-select.zui-select[data-size="sm"] { height: 24px; padding: 0 var(--zui-space-sm); }
+.zui-toggle.zui-toggle { height: 28px; min-width: 28px; }
+.zui-toggle.zui-toggle[data-size="sm"] { height: 24px; min-width: 24px; padding: 0 var(--zui-space-sm); }
+/* Controls use the normal weight, so their labels read like the rest of the interface. */
+.zui-button.zui-button,
+.zui-toggle.zui-toggle,
+.zui-tabs__trigger.zui-tabs__trigger,
+.zui-menubar__trigger.zui-menubar__trigger,
+.zui-button-group__text.zui-button-group__text,
+.zui-input-group__addon.zui-input-group__addon { font-weight: var(--zui-type-weight-normal); }
+
+/* A compact tab strip that switches what a panel or window shows. The class is doubled to win
+   over the tab sheet, which installs after this one. */
+/* A switch between views of one thing: equal segments and a single pill (`SwitchPill`) that
+   slides to the shown one. `--kirin-switch-count` is set when there are more than two segments.
+   The variant attribute outranks the trough zgui-ui draws behind its own tab lists. */
+.kirin-view-switch.kirin-view-switch[data-variant] {
+    position: relative;
+    z-index: 0;
+    display: grid;
+    grid-template-columns: repeat(var(--kirin-switch-count, 2), 1fr);
+    height: 24px;
+    padding: 0;
+    gap: 0;
+    border-radius: var(--zui-radius-md);
+    background-color: transparent;
+}
+.kirin-view-switch__pill {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: -1;
+    width: calc(100% / var(--kirin-switch-count, 2));
+    transform: translateX(calc(var(--kirin-switch-index) * 100%));
+    border-radius: var(--zui-radius-md);
+    background-color: var(--zui-color-secondary);
+    transition: transform var(--zui-motion-duration-normal) var(--zui-motion-ease-standard);
+}
+.kirin-view-switch > * { display: flex; min-width: 0; }
+.kirin-view-switch.kirin-view-switch .zui-tabs__trigger.zui-tabs__trigger[data-state] {
+    flex: 1 1 auto;
+    height: 100%;
+    padding: 0 10px;
+    border-width: 0;
+    background-color: transparent;
+    box-shadow: none;
+    color: var(--zui-color-muted-foreground);
+    font-size: var(--zui-type-size-sm);
+}
+.kirin-view-switch.kirin-view-switch .zui-tabs__trigger.zui-tabs__trigger[data-state]:hover,
+.kirin-view-switch.kirin-view-switch .zui-tabs__trigger.zui-tabs__trigger[data-state="active"] {
+    color: var(--zui-color-foreground);
+}
+
+/* A row in a list or table. Every list shows hover, selection and focus the same way. */
+.kirin-list-row { cursor: default; }
+.kirin-list-row:hover { background-color: var(--kirin-hover); }
+.kirin-list-row[data-selected] { background-color: var(--kirin-selection); }
+.kirin-list-row:focus-visible { outline: 2px solid var(--zui-color-ring); outline-offset: -2px; }
+
+/* Code colours, as the listing and the decompiler use them. */
+.kirin-syntax-number { color: var(--kirin-syntax-number); }
+.kirin-syntax-function { color: var(--kirin-syntax-function); }
+.kirin-syntax-variable { color: var(--kirin-syntax-variable); }
+.kirin-syntax-type { color: var(--kirin-syntax-type); }
+.kirin-syntax-string { color: var(--kirin-syntax-string); }
+.kirin-syntax-keyword { color: var(--kirin-syntax-keyword); }
+.kirin-syntax-register { color: var(--kirin-syntax-register); }
+.kirin-syntax-punctuation { color: var(--kirin-syntax-punctuation); }
+.kirin-syntax-comment { color: var(--kirin-syntax-comment); }
+
+.kirin-guide-text { color: var(--zui-color-border); }
+
+/* The invisible box a form popover is placed against, at the edited item in window
+   coordinates (`widgets::dialogs::FormHost`). */
+.kirin-form-anchor {
+    position: fixed;
+    pointer-events: none;
+}
+
+/* A form popover: the form draws its own padding, title and footer. */
+.kirin-form-popover.kirin-form-popover {
+    width: auto;
+    padding: 0;
+    overflow: hidden;
+}
+
+/* A point at a menu's top-left corner, which places the forms the menu opens. */
+.kirin-menu-mark {
+    position: absolute;
+    left: 0px;
+    top: 0px;
+    width: 0px;
+    height: 0px;
+}

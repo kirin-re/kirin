@@ -1,0 +1,95 @@
+//! A toolbar button in the warning colour that opens a list of warnings or notes.
+//!
+//! The listing uses it for analysis notes and the decompiler for its warnings. The list is
+//! virtualized, so thousands of lines cost only the rows on screen.
+
+use std::rc::Rc;
+
+use crate::widgets::{IconProps, icons};
+use zgui::prelude::*;
+use zgui_ui::prelude::*;
+
+/// Height of a line in CSS pixels.
+const LINE_HEIGHT: f32 = 24.0;
+/// Tallest the list grows before it scrolls, in CSS pixels.
+const LIST_HEIGHT: f32 = 320.0;
+
+/// Shows the button while `count` is above zero, with a popover listing every line.
+///
+/// `line` reads a line by index, so rows on screen read only their own. The popover has a Copy
+/// button that copies every line.
+#[component]
+pub fn WarningsButton(
+    /// The popover title and the tooltip, such as "Analysis notes".
+    title: &'static str,
+    /// A muted line under the title.
+    #[prop(optional)]
+    description: Option<&'static str>,
+    #[prop(into)] count: Signal<usize, LocalStorage>,
+    line: Rc<dyn Fn(usize) -> String>,
+    /// If set, the caller holds whether the popover is open.
+    #[prop(into, optional)]
+    open: Binding<bool>,
+) -> impl IntoView {
+    install_stylesheet("kirin-warnings", include_str!("warnings.css"));
+    let line = StoredValue::new_local(line);
+    let row = move |index: usize| {
+        let text = move || line.with_value(|line| line(index));
+        view! { text(class = "kirin-warnings__line kirin-ellipsis", a11y:label = text) {{text}} }
+    };
+    let clipboard = StoredValue::new_local(try_use_clipboard());
+    let copy = move |_: &mut EventCx<'_, events::Click>| {
+        let text = line.with_value(|line| {
+            (0..count.get_untracked())
+                .map(|index| line(index))
+                .collect::<Vec<_>>()
+                .join("\n")
+        });
+        clipboard.with_value(|clipboard| {
+            if let Some(clipboard) = clipboard {
+                clipboard.set_text(ClipboardKind::Standard, text);
+            }
+        });
+    };
+    let label = move || format!("{title} ({})", count.get());
+    // The tooltip wraps the whole popover: inside it, the popover trigger would answer to the
+    // tooltip overlay instead of its own.
+    view! {
+        if move || count.get() > 0 {
+            Tooltip {
+                TooltipTrigger {
+                    Popover(open = open) {
+                        PopoverTrigger(
+                            variant = ButtonVariant::Ghost,
+                            size = ButtonSize::IconSm,
+                            class = "kirin-warnings__button",
+                            a11y:label = label
+                        ) {
+                            Icon(icon = icons::TRIANGLE_ALERT)
+                        }
+                        PopoverContent(class = "kirin-warnings") {
+                            row(class = "kirin-warnings__header") {
+                                PopoverHeader {
+                                    PopoverTitle {{label}}
+                                    {description.map(|d| view! { PopoverDescription {{d}} }.into_view())}
+                                }
+                                Button(variant = ButtonVariant::Ghost, size = ButtonSize::Xs, on:click = copy) {
+                                    Icon(icon = icons::COPY)
+                                    "Copy"
+                                }
+                            }
+                            VirtualList(
+                                count = count,
+                                row_size = LINE_HEIGHT,
+                                label = title,
+                                style:height = move || Some(format!("{}px", (count.get() as f32 * LINE_HEIGHT).min(LIST_HEIGHT))),
+                                row = row
+                            )
+                        }
+                    }
+                }
+                TooltipContent {{label}}
+            }
+        }
+    }
+}

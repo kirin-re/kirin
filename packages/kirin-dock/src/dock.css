@@ -1,0 +1,476 @@
+/* Kirin's dock: flat groups separated by hairlines, compact tab bars, and a quiet glide when the
+   layout changes. Surfaces come from Kirin's theme tokens, with zgui-ui's as fallbacks. */
+
+.kd-area {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    background-color: var(--kirin-panel, var(--zui-color-background));
+    color: var(--zui-color-foreground);
+    font-size: var(--zui-type-size-sm);
+}
+
+/* ---- Placement: frames, bodies and dividers glide to new rectangles when the layout changes;
+   while the window resizes or a divider is dragged they follow at once. -------------------- */
+
+.kd-frame,
+.kd-body,
+.kd-empty,
+.kd-splitter {
+    position: absolute;
+    box-sizing: border-box;
+}
+
+.kd-area[data-glide="true"] .kd-frame,
+.kd-area[data-glide="true"] .kd-body,
+.kd-area[data-glide="true"] .kd-empty,
+.kd-area[data-glide="true"] .kd-splitter {
+    transition-property: left, top, width, height;
+    transition-duration: var(--zui-motion-duration-normal, 160ms);
+    transition-timing-function: var(--zui-motion-ease-standard, ease);
+}
+
+/* ---- Groups ------------------------------------------------------------------------------ */
+
+.kd-frame {
+    z-index: 0;
+    display: flex;
+    flex-direction: column;
+    background-color: var(--kirin-panel, var(--zui-color-background));
+    animation: kd-arrive var(--zui-motion-duration-normal, 160ms) ease-out;
+}
+
+/* A collapsed side dock slides out of sight and then hides, so the keyboard skips it. A
+   collapsed bottom dock keeps its tab bar. */
+.kd-frame[data-collapsed="true"][data-region="left"],
+.kd-frame[data-collapsed="true"][data-region="right"],
+.kd-body[data-collapsed="true"] {
+    visibility: hidden;
+}
+
+.kd-area[data-glide="true"] .kd-frame[data-collapsed="true"][data-region="left"],
+.kd-area[data-glide="true"] .kd-frame[data-collapsed="true"][data-region="right"],
+.kd-area[data-glide="true"] .kd-body[data-collapsed="true"] {
+    transition-property: left, top, width, height, visibility;
+    transition-delay: 0s, 0s, 0s, 0s, var(--zui-motion-duration-normal, 160ms);
+}
+
+@keyframes kd-arrive {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+/* ---- Tab bars ---------------------------------------------------------------------------- */
+
+.kd-strip {
+    flex: none;
+    box-sizing: border-box;
+    height: 30px;
+    align-items: stretch;
+    /* The bar's bottom line is a shadow inside it, so the shown tab can paint over it. */
+    box-shadow: inset 0 -1px 0 var(--kirin-chrome-border, var(--zui-color-border));
+    background-color: var(--kirin-tab-bar, color-mix(in oklab, var(--zui-color-muted) 55%, var(--zui-color-background)));
+}
+
+.kd-tabs {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    align-items: stretch;
+    overflow: hidden;
+}
+
+/* The context menu region around a tab takes the tab's place in the bar. Its own sheet makes it
+   a column, which the extra class outranks. */
+.kd-tab-slot.kd-tab-slot {
+    flex: 0 1 auto;
+    flex-direction: row;
+    align-items: stretch;
+    min-width: 56px;
+}
+.kd-tab-slot > .kd-tab {
+    flex: 1 1 auto;
+}
+
+.kd-tab {
+    flex: 0 1 auto;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 56px;
+    padding: 0 4px 0 10px;
+    border-right: 1px solid var(--kirin-chrome-border, var(--zui-color-border));
+    box-shadow: inset 0 -1px 0 var(--kirin-chrome-border, var(--zui-color-border));
+    color: var(--zui-color-muted-foreground);
+    white-space: nowrap;
+    outline: none;
+    cursor: default;
+    transition: background-color var(--zui-motion-duration-fast, 100ms) ease,
+                color var(--zui-motion-duration-fast, 100ms) ease,
+                opacity var(--zui-motion-duration-fast, 100ms) ease;
+}
+
+.kd-tab:hover {
+    background-color: var(--kirin-hover, color-mix(in oklab, var(--zui-color-accent) 60%, transparent));
+    color: var(--zui-color-foreground);
+}
+
+/* The shown tab opens into its panel, without the bar's bottom line. */
+.kd-tab[data-active="true"] {
+    flex-shrink: 0.2;
+    background-color: var(--kirin-tab-active, var(--kirin-panel, var(--zui-color-background)));
+    color: var(--zui-color-foreground);
+    box-shadow: none;
+}
+
+/* The focused group's shown tab carries an accent along its top. */
+.kd-tab[data-focused="true"] {
+    box-shadow: inset 0 1px 0 var(--zui-color-primary);
+}
+
+.kd-tab:focus-visible {
+    box-shadow: inset 0 0 0 1px var(--zui-color-ring);
+}
+
+/* Out of its bar: the tab waits where it was, faded, while the ghost travels. */
+.kd-tab[data-lifted="true"] {
+    opacity: 0.45;
+}
+
+.kd-tab__title {
+    display: block;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 220px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.kd-tab__text {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+/* The unsaved dot and the close button share one cell. */
+.kd-tab__end {
+    display: grid;
+    flex: none;
+    width: 18px;
+    height: 18px;
+}
+
+.kd-tab__end > * {
+    grid-area: 1 / 1;
+}
+
+.kd-tab__dot {
+    align-self: center;
+    justify-self: center;
+    width: 7px;
+    height: 7px;
+    border-radius: var(--zui-radius-full);
+    background-color: var(--zui-color-foreground);
+    opacity: 0;
+    pointer-events: none;
+}
+
+.kd-tab__close {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--zui-radius-md);
+    color: var(--zui-color-muted-foreground);
+    opacity: 0;
+    outline: none;
+    transition: opacity var(--zui-motion-duration-fast, 100ms) ease,
+                background-color var(--zui-motion-duration-fast, 100ms) ease;
+}
+
+.kd-tab__close .zui-icon {
+    width: 12px;
+    height: 12px;
+}
+
+.kd-tab[data-active="true"] .kd-tab__close,
+.kd-tab:hover .kd-tab__close {
+    opacity: 1;
+}
+
+.kd-tab[data-modified="true"] .kd-tab__dot {
+    opacity: 0.7;
+}
+
+.kd-tab[data-modified="true"] .kd-tab__close {
+    opacity: 0;
+}
+
+.kd-tab[data-modified="true"]:hover .kd-tab__dot {
+    opacity: 0;
+}
+
+.kd-tab[data-modified="true"]:hover .kd-tab__close {
+    opacity: 1;
+}
+
+.kd-tab__close:hover {
+    background-color: var(--kirin-hover, var(--zui-color-accent));
+    color: var(--zui-color-foreground);
+}
+
+/* Where a dragged tab would go among the tabs. */
+.kd-marker {
+    position: absolute;
+    top: 5px;
+    bottom: 5px;
+    width: 2px;
+    border-radius: var(--zui-radius-full);
+    background-color: var(--zui-color-primary);
+    opacity: 0;
+    pointer-events: none;
+}
+
+.kd-marker[data-shown="true"] {
+    opacity: 1;
+}
+
+/* What the host puts in the dock's top corners. It reaches the window edge and fills the bar's
+   height, so window buttons placed there are easy to hit. */
+.kd-corner {
+    flex: none;
+    align-self: stretch;
+    align-items: stretch;
+}
+
+.kd-controls > .kd-corner {
+    margin-right: -4px;
+}
+
+.kd-controls {
+    flex: none;
+    align-items: center;
+    gap: 1px;
+    padding: 0 4px;
+}
+
+.kd-control.zui-button.zui-button {
+    width: 22px;
+    height: 22px;
+    min-width: 0;
+    color: var(--zui-color-muted-foreground);
+}
+
+.kd-control.zui-button.zui-button:hover {
+    color: var(--zui-color-foreground);
+}
+
+/* ---- Panel bodies ------------------------------------------------------------------------ */
+
+.kd-body {
+    z-index: 1;
+    display: none;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.kd-body[data-shown="true"] {
+    display: flex;
+}
+
+.kd-body > * {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+}
+
+.kd-empty {
+    display: none;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.kd-empty[data-shown="true"] {
+    display: flex;
+}
+
+/* ---- Dividers: a hairline, with seven pixels to the pointer. ----------------------------- */
+
+.kd-splitter {
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    outline: none;
+}
+
+.kd-splitter[data-axis="row"] {
+    width: 7px;
+    margin-left: -3px;
+    cursor: ew-resize;
+}
+
+.kd-splitter[data-axis="column"] {
+    height: 7px;
+    margin-top: -3px;
+    cursor: ns-resize;
+}
+
+.kd-splitter__line {
+    background-color: var(--kirin-chrome-border, var(--zui-color-border));
+    transition: background-color var(--zui-motion-duration-fast, 100ms) ease,
+                box-shadow var(--zui-motion-duration-fast, 100ms) ease;
+}
+
+.kd-splitter[data-axis="row"] > .kd-splitter__line {
+    width: 1px;
+    height: 100%;
+}
+
+.kd-splitter[data-axis="column"] > .kd-splitter__line {
+    width: 100%;
+    height: 1px;
+}
+
+.kd-splitter:hover > .kd-splitter__line,
+.kd-splitter:active > .kd-splitter__line,
+.kd-splitter:focus-visible > .kd-splitter__line {
+    background-color: var(--zui-color-primary);
+    box-shadow: 0 0 0 1px var(--zui-color-primary);
+}
+
+/* ---- Dragging ---------------------------------------------------------------------------- */
+
+.kd-preview {
+    position: absolute;
+    z-index: 20;
+    box-sizing: border-box;
+    border: 1px solid color-mix(in oklab, var(--zui-color-primary) 70%, transparent);
+    border-radius: var(--zui-radius-md);
+    background-color: var(--kirin-drop-target, color-mix(in oklab, var(--zui-color-primary) 18%, transparent));
+    opacity: 0;
+    pointer-events: none;
+    transition: left var(--zui-motion-duration-fast, 100ms) ease,
+                top var(--zui-motion-duration-fast, 100ms) ease,
+                width var(--zui-motion-duration-fast, 100ms) ease,
+                height var(--zui-motion-duration-fast, 100ms) ease,
+                opacity var(--zui-motion-duration-fast, 100ms) ease;
+}
+
+.kd-preview[data-shown="true"] {
+    opacity: 1;
+}
+
+.kd-ghost {
+    position: absolute;
+    z-index: 21;
+    display: none;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    pointer-events: none;
+}
+
+.kd-ghost[data-shown="true"] {
+    display: flex;
+}
+
+.kd-ghost__title {
+    max-width: 240px;
+    padding: 4px 10px;
+    overflow: hidden;
+    border: 1px solid var(--kirin-chrome-border, var(--zui-color-border));
+    border-radius: var(--zui-radius-md);
+    background-color: var(--kirin-tab-active, var(--zui-color-background));
+    color: var(--zui-color-foreground);
+    box-shadow: var(--zui-shadow-sm);
+    font-weight: var(--zui-type-weight-medium);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.kd-ghost__hint {
+    padding: 1px 6px;
+    border-radius: var(--zui-radius-md);
+    background-color: color-mix(in oklab, var(--zui-color-foreground) 82%, transparent);
+    color: var(--zui-color-background);
+    font-size: var(--zui-type-size-xs);
+    white-space: nowrap;
+}
+
+.kd-ghost[data-target="true"] .kd-ghost__title {
+    border-color: var(--zui-color-primary);
+}
+
+/* ---- Menus and the tab search ------------------------------------------------------------ */
+
+.kd-menu.kd-menu {
+    min-width: 200px;
+}
+
+.kd-search.kd-search {
+    width: 300px;
+    padding: 0;
+}
+
+.kd-row {
+    gap: 6px;
+}
+
+.kd-row__check {
+    flex: none;
+    display: flex;
+    width: 14px;
+    opacity: 0;
+}
+
+.kd-row__check[data-shown="true"] {
+    opacity: 1;
+}
+
+.kd-row__text {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.kd-row__title,
+.kd-row__detail {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.kd-row__detail {
+    color: var(--zui-color-muted-foreground);
+    font-size: var(--zui-type-size-xs);
+}
+
+.kd-row__close {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border-radius: var(--zui-radius-md);
+    color: var(--zui-color-muted-foreground);
+    opacity: 0;
+}
+
+.kd-row:hover .kd-row__close {
+    opacity: 1;
+}
+
+.kd-row__close:hover {
+    background-color: var(--kirin-hover, var(--zui-color-accent));
+    color: var(--zui-color-foreground);
+}
+
+/* A panel that may not close now shows neither its close button nor its dot. */
+.kd-tab__end[data-closable="false"] {
+    display: none;
+}

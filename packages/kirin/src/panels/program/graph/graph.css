@@ -1,0 +1,185 @@
+/* The graph presentation. Colours are theme tokens; layers take theirs as `color`. */
+.kirin-graph {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    background-color: var(--kirin-graph-background);
+}
+.kirin-graph-toolbar {
+    flex-wrap: wrap;
+    background-color: var(--kirin-panel);
+}
+.kirin-graph-zoom {
+    min-width: 40px;
+    text-align: center;
+    font-family: var(--kirin-font-mono);
+    font-variant-ligatures: none;
+    font-size: var(--zui-type-size-sm);
+    color: var(--zui-color-muted-foreground);
+}
+.kirin-graph-trigger {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+}
+.kirin-graph-surface {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    background-color: var(--kirin-graph-background);
+}
+.kirin-graph-world {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 0;
+    height: 0;
+    font-family: var(--kirin-font-mono);
+    font-variant-ligatures: none;
+    line-height: 1;
+}
+.kirin-graph-layers { position: absolute; pointer-events: none; }
+.kirin-graph-layer { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+
+.kirin-graph-layer--edge { color: color-mix(in oklab, var(--kirin-graph-edge) 60%, var(--kirin-graph-background)); }
+.kirin-graph-layer--edge-true { color: color-mix(in oklab, var(--kirin-graph-edge-true) 60%, var(--kirin-graph-background)); }
+.kirin-graph-layer--edge-false { color: color-mix(in oklab, var(--kirin-graph-edge-false) 60%, var(--kirin-graph-background)); }
+.kirin-graph-layer--edge-active { color: var(--kirin-graph-edge); }
+.kirin-graph-layer--edge-true-active { color: var(--kirin-graph-edge-true); }
+.kirin-graph-layer--edge-false-active { color: var(--kirin-graph-edge-false); }
+.kirin-graph-layer--block { color: var(--kirin-graph-block); }
+.kirin-graph-layer--header { color: color-mix(in oklab, var(--zui-color-muted) 50%, var(--kirin-graph-block)); }
+.kirin-graph-layer--title { color: color-mix(in oklab, var(--zui-color-muted-foreground) 35%, transparent); }
+.kirin-graph-layer--comment { color: color-mix(in oklab, var(--kirin-syntax-comment) 50%, transparent); }
+.kirin-graph-layer--label { color: color-mix(in oklab, var(--kirin-syntax-function) 50%, transparent); }
+.kirin-graph-layer--selection { color: var(--kirin-selection); }
+.kirin-graph-layer--address { color: color-mix(in oklab, var(--zui-color-muted-foreground) 40%, transparent); }
+.kirin-graph-layer--address-selected { color: color-mix(in oklab, var(--zui-color-primary) 80%, transparent); }
+.kirin-graph-layer--text { color: color-mix(in oklab, var(--zui-color-foreground) 50%, transparent); }
+.kirin-graph-layer--mnemonic { color: color-mix(in oklab, var(--kirin-syntax-keyword) 50%, transparent); }
+.kirin-graph-layer--register { color: color-mix(in oklab, var(--kirin-syntax-register) 50%, transparent); }
+.kirin-graph-layer--number { color: color-mix(in oklab, var(--kirin-syntax-number) 50%, transparent); }
+.kirin-graph-layer--string { color: color-mix(in oklab, var(--kirin-syntax-string) 50%, transparent); }
+.kirin-graph-layer--symbol { color: color-mix(in oklab, var(--kirin-syntax-function) 50%, transparent); }
+.kirin-graph-layer--punctuation { color: color-mix(in oklab, var(--kirin-syntax-punctuation) 50%, transparent); }
+.kirin-graph-layer--keyword { color: color-mix(in oklab, var(--kirin-syntax-type) 50%, transparent); }
+.kirin-graph-layer--kind-comment { color: color-mix(in oklab, var(--kirin-syntax-comment) 50%, transparent); }
+.kirin-graph-layer--kind-address { color: color-mix(in oklab, var(--kirin-syntax-address) 50%, transparent); }
+.kirin-graph-layer--type { color: color-mix(in oklab, var(--zui-color-muted-foreground) 50%, transparent); }
+.kirin-graph-layer--index { color: color-mix(in oklab, var(--zui-color-muted-foreground) 50%, transparent); }
+.kirin-graph-layer--guide { color: color-mix(in oklab, var(--zui-color-border) 50%, transparent); }
+.kirin-graph-layer--rule { color: var(--kirin-graph-block-border); }
+.kirin-graph-layer--border { color: var(--kirin-graph-block-border); }
+.kirin-graph-layer--border-selected { color: color-mix(in oklab, var(--zui-color-primary) 65%, transparent); }
+
+.kirin-graph-block {
+    position: absolute;
+    overflow: hidden;
+    border-radius: var(--zui-radius-sm);
+    background-color: var(--kirin-graph-block);
+}
+.kirin-graph-block__header {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    display: flex;
+    align-items: center;
+    padding: 0 0.667em;
+    font-size: 0.857em;
+    color: var(--zui-color-muted-foreground);
+    background-color: color-mix(in oklab, var(--zui-color-muted) 50%, var(--kirin-graph-block));
+    border-bottom: 1px solid var(--kirin-graph-block-border);
+}
+/* The border overlays the rows rather than taking layout space, which the layout's block
+   heights do not include. */
+.kirin-graph-block__border {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    border: 1px solid var(--kirin-graph-block-border);
+    border-radius: var(--zui-radius-sm);
+    pointer-events: none;
+}
+.kirin-graph-selected-block > .kirin-graph-block__border {
+    border-color: color-mix(in oklab, var(--zui-color-primary) 65%, transparent);
+}
+.kirin-graph-row {
+    position: absolute;
+    left: 0;
+    right: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.857em;
+    padding: 0 0.571em;
+    white-space: pre;
+}
+.kirin-graph-selected-row { background-color: var(--kirin-selection); }
+.kirin-graph-address {
+    flex-shrink: 0;
+    color: color-mix(in oklab, var(--zui-color-muted-foreground) 65%, transparent);
+}
+.kirin-graph-selected-row > .kirin-graph-address { color: var(--zui-color-primary); }
+.kirin-graph-comment { color: var(--zui-color-muted-foreground); }
+.kirin-graph-edge-label { position: absolute; }
+.kirin-graph-edge-label .zui-button { color: var(--zui-color-muted-foreground); }
+
+.kirin-graph-overview {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--zui-color-border);
+    border-radius: var(--zui-radius-md);
+    background-color: color-mix(in oklab, var(--zui-color-background) 94%, transparent);
+}
+.kirin-graph-overview__header {
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 2px 0 6px;
+    font-size: var(--zui-type-size-xs);
+    color: var(--zui-color-muted-foreground);
+    cursor: move;
+}
+.kirin-graph-overview__map {
+    position: relative;
+    flex: 1;
+    overflow: hidden;
+    cursor: pointer;
+}
+.kirin-graph-overview__blocks {
+    position: absolute;
+    left: 8px;
+    top: 8px;
+    right: 8px;
+    bottom: 8px;
+    color: color-mix(in oklab, var(--zui-color-muted-foreground) 30%, transparent);
+}
+.kirin-graph-overview__selected {
+    position: absolute;
+    background-color: var(--kirin-selection);
+}
+.kirin-graph-overview__viewport {
+    position: absolute;
+    background-color: color-mix(in oklab, var(--kirin-selection) 20%, transparent);
+    border: 1px solid color-mix(in oklab, var(--zui-color-muted-foreground) 70%, transparent);
+}
+
+/* Holds a panel state over the graph surface while there is no graph to draw. */
+.kirin-graph-message {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    background-color: var(--kirin-graph-background);
+}

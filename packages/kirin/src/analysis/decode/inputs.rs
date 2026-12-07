@@ -1,0 +1,108 @@
+//! Prepares the inputs of the decoding scheduler on a worker.
+//!
+//! Each image has its own worker. Inputs are compared by identity, so an unchanged state is
+//! detected without comparing contents.
+
+use std::sync::Arc;
+
+use kirin_app::analysis::decode::inputs::Prepared;
+use zgui::prelude::*;
+
+use super::Decode;
+
+#[derive(Default)]
+pub(super) struct Cache {
+    ready: Option<Arc<Prepared>>,
+    pending: Option<u64>,
+    pub reconciled: bool,
+}
+
+impl Drop for Cache {
+    fn drop(&mut self) {
+        if let Some(ready) = self.ready.take() {
+            crate::state::retire::retire([ready as _]);
+        }
+    }
+}
+
+/// Returns the prepared inputs of `image` if they match its current baseline and knowledge.
+///
+/// Untracked.
+pub(super) fn current(decode: Decode, image: &str) -> Option<Arc<Prepared>> {
+    let ready = decode
+        .states
+        .with_value(|s| s.get(image)?.inputs.ready.clone())?;
+    let hub = decode.hub;
+    let baseline = hub
+        .baselines
+        .with_untracked(|b| b.get(image).map(|b| b.view.program.clone()))?;
+    let document = hub
+        .projects
+        .with_untracked(|p| p.get(image).and_then(|s| s.document.clone()))?;
+    ready.matches(&baseline, &document).then_some(ready)
+}
+
+/// Returns the current inputs of `image`, or `None` while new inputs are prepared on a worker.
+///
+/// The arrival of new inputs wakes the driver.
+pub(super) fn request(decode: Decode, image: &str) -> Option<Arc<Prepared>> {
+    if let Some(ready) = current(decode, image) {
+        return Some(ready);
+    }
+    let pending = decode
+        .states
+        .with_value(|s| s.get(image).map(|s| s.inputs.pending.is_some()))?;
+    if pending {
+        return None;
+    }
+    let hub = decode.hub;
+    let baseline = hub
+        .baselines
+        .with_untracked(|b| b.get(image).map(|b| b.view.program.clone()))?;
+    let document = hub
+        .projects
+        .with_untracked(|p| p.get(image).and_then(|s| s.document.clone()))?;
+    let id = kirin_app::identity::allocate();
+    let image = image.to_owned();
+    decode.states.update_value(|s| {
+        if let Some(state) = s.get_mut(&image) {
+            state.inputs.pending = Some(id);
+        }
+    });
+    crate::state::tasks::run(async move {
+        let result = zgui::reactive::blocking(move || {
+            let result = Arc::new(Prepared::new(baseline, document));
+            crate::state::retire::retire([result.clone() as _]);
+            result
+        })
+        .await;
+        let baseline = hub
+            .baselines
+            .with_untracked(|b| b.get(&image).map(|b| b.view.program.clone()));
+        let document = hub
+            .projects
+            .with_untracked(|p| p.get(&image).and_then(|s| s.document.clone()));
+        let current = baseline
+            .zip(document)
+            .is_some_and(|(baseline, document)| result.matches(&baseline, &document));
+        let mut retired = None;
+        decode.states.update_value(|s| {
+            let Some(state) = s.get_mut(&image) else {
+                return;
+            };
+            if state.inputs.pending != Some(id) {
+                return;
+            }
+            state.inputs.pending = None;
+            if current {
+                retired = state.inputs.ready.replace(result);
+                state.inputs.reconciled = false;
+            }
+        });
+        if let Some(old) = retired {
+            crate::state::retire::retire([old as _]);
+        }
+        decode.wake();
+    });
+    None
+}

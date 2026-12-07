@@ -1,76 +1,96 @@
 # Kirin interface
 
-This document describes how the Kirin interface is built today: which shared parts exist, where each is used, and the conventions the existing screens follow. New interface work stays consistent by reusing these parts. Paths are relative to `packages/kirin/src`.
+This document describes how the Kirin interface is built today: which shared parts exist, where each is used, and the conventions the existing screens follow. New interface work stays consistent by reusing these parts. Paths are relative to `packages/`.
 
 ## Layers
 
 The interface is assembled from three layers. Each layer covers what the layer above it lacks.
 
-1. **GPUI Kit components** (`gpui_kit::component`) provide standard controls: `Button`, `Input`, `PopupMenu`, `Popover`, `Tooltip`, `Command`, `Empty`, `Spinner`, `Notification`, `TitleBar`, the dock, and settings fields.
-2. **Shared widgets** (`widgets/`) combine GPUI Kit components into the parts that several Kirin screens use.
-3. **Screens** are the dock panels (`panels/`), separate windows (`windows/`), and dialog forms (`forms/`).
+1. **zgui-ui components** (`zgui_ui::prelude`) provide standard controls: `Button`, `Input`, `Select`, `Checkbox`, `Dialog`, `AlertDialog`, `DropdownMenu`, `ContextMenu`, `Menubar`, `Popover`, `Tooltip`, `Tabs`, `Toaster` and the settings layout. Code text uses `zgui-editor`.
+2. **Shared parts** in `kirin/src/widgets` combine those components into the parts that several Kirin screens use. They hold no application state.
+3. **Screens** live in the other modules of `kirin/src`: dock panels (`panels`), windows of their own (`windows`), forms and import flows (`forms`), and the main windows around them (`workspace`).
 
-## Shared widgets
+Each screen module registers its panel kinds, commands and windows in a `register(app)` function, which `main` calls at startup. Modules call each other directly.
 
-| Widget | Provides | Used by |
+## Shared parts
+
+| Part | Provides | Used by |
 | --- | --- | --- |
-| `alerts` | Banners (`strip`) and toasts (`toast`) in four tones. | Workspace banners, panel notices, action outcomes. |
-| `panel_state` | `loading`, `empty` and `notice` states for a panel. | Every panel that waits for content or has none. |
-| `form_popover` | A popover that opens a form at the item it edits, with the `field` and `buttons` layouts for forms. | Every form in `forms/`, and the Rename and comment forms. |
-| `search_popover` | A search field over a list of rows in a popover. | The tab search and the status bar file picker. |
-| `location_menu` | The context menu for an address or symbol. | Inventory rows and Context entries. |
-| `sidebar_row` | The layout of a sidebar list row: icon, name, detail. | The Inventory and the Types window. |
-| `type_completion` | Completion of type names in a text field. | Every field that takes a type. |
-| `assembly_style` | Theme colors for assembly tokens. | The linear listing, the graph and hover cards. |
-| `pinch` | Touchpad pinch converted to zoom factors. | Every zoomable view. |
-| `region_editor` | The memory region list, overview and editing pages. | The Memory regions window and the raw-import wizard. |
+| `kirin/src/widgets/alerts` | Strips (`AlertStrip`) and toasts in four tones. | Workspace banners, panel notices, action outcomes. |
+| `kirin/src/widgets/dialogs/form.rs` | Form popovers (`show_form`): a popover that opens a form at the item it edits. Panels name that item with `provide_anchor`. | Every form in `kirin/src/forms`. |
+| `kirin/src/state/dialog_windows.rs` | Single-instance windows for tables and reference sheets (`app.dialogs.open`). | Types, Strings, Follow target, Memory regions, Preferences. |
+| `kirin/src/widgets/dialogs/modal.rs` | Modal dialogs over a window (`show_modal`). | Confirmations, import wizards, Analysis options, recovery. |
+| `kirin/src/widgets/icon.rs` | `Icon` and the bundled icons (`icons::*`). | Everything with an icon. |
+| `kirin/src/widgets/panel_state.rs` | `Loading`, `EmptyState` and `Notice` states for a panel. | Every panel that waits for content or has none. |
+| `kirin/src/widgets/window/` | The frame of every Kirin window. Every window draws its own title bar. On macOS, `options` keeps the desktop frame, shadow and window buttons. Elsewhere it opens a window with no desktop decorations, and `WindowFrame` draws the rounded border and resize edges. `WindowFrame`'s child column takes `kirin-window__body`. `WindowBar` is the title bar of a window without a menubar. `WindowControls` shows the window buttons on the side the desktop's `button-layout` puts them, or on macOS the room the desktop buttons take. | Every window. The main title bar and the corners of a detached dock use `WindowControls` directly. |
+| `kirin/src/widgets/filter.rs` | The compact search field (`Filter`), an input group with a search icon. | Inventory, Strings, References, the Keyboard shortcuts page of Preferences and the import pickers. |
+| `kirin/src/widgets/warnings.rs` | A warning-colored button with a popover that lists notes or warnings and copies them (`WarningsButton`). | The program view's analysis notes and the decompiler's warnings. |
+| `kirin/src/widgets/search_popover.rs` | A search field over a list of rows in a popover. | The status bar file picker. |
+| `kirin/src/widgets/settings.rs` | `SettingsCard`: a titled settings group drawn as a bordered card. | Preferences pages, Analysis options. |
+| `kirin/src/widgets/location_menu.rs` | The context menu for an address or symbol. | Inventory, Context, Strings and References rows. |
+| `kirin/src/widgets/sidebar_row.rs` | The layout of a sidebar list row: icon, kind, name, value. | The Inventory and the Types window list. |
+| `kirin/src/widgets/source_menu.rs` | Follow and Unfollow program view. | The Inventory, Context and Decompiler toolbars. |
+| `kirin/src/widgets/type_input` | Completion of type names in a text field (`TypeInput`). | Every field that takes a type. |
+| `kirin/src/panels/program/graph/assembly.css` | Theme colors for assembly tokens. | The linear listing, the graph and hover cards. |
+| `kirin/src/widgets/region_editor` | The memory region list, overview and editing pages. | The Memory regions window and the raw-import wizard. |
+| `kirin/src/widgets/controls` | A segmented choice, a toolbar icon button with a tooltip (`ToolButton`), a tooltip wrapper, an error line (`ErrorLine`) and the shared dialog layouts. | Panel toolbars, forms, Preferences, import dialogs and the region editor. |
+| `kirin/src/widgets/table.rs` | A virtualized, sortable table, with its toolbar (`kirin-table__toolbar`) and footer classes. | Strings and References. |
+| `kirin/src/desktop.rs` | Opening files and folders with the desktop and revealing them in the file manager. | Show logs, recovery, Preferences, the welcome screen. |
 
 ## Where things appear
 
-- **Dock panels** hold content that the user keeps open while working: the program view, the decompiler, and the companion panels (Inventory, Context).
-- **Windows** hold tables and tools that stay open beside the workspace. Types, Strings, References and Memory regions belong to one program. Preferences, Keyboard shortcuts and About belong to the application.
-- **Form popovers** hold a form that edits a single thing, such as a name, a function or a signature. The popover opens below the item it edits: the cursor row of the listing, the caret line or right-clicked line of the decompiler, or the button that opened it. A panel without an item to point at opens it near its top. Moving focus out of the popover closes it.
+- **Dock panels** hold content that the user keeps open while working: the program view, the decompiler, and the sidebar panels (Inventory, Context, References). A panel's state is its model in `app.panels`. Its view keeps nothing, because the dock mounts a new view whenever the panel moves.
+- **Windows** hold tables and tools that stay open beside the workspace. Types, Strings, Follow target and Memory regions belong to one program. Preferences (which includes the keyboard shortcut editor) and About belong to the application.
+- **Form popovers** hold a form that edits a single thing, such as a name, a comment, a type or a function. The popover opens below the item it edits: the cursor row of the listing or the graph, the caret line of the decompiler, or the right-clicked row of a menu. A panel without an item to point at opens it near its top. Escape and a press outside close it, except while it saves, and focus then returns where it was.
 - **Modal dialogs** are used when the workspace cannot continue without an answer, such as confirmations, the import wizards, the analysis options and the recovery of unsaved work.
 - **Popovers** hold short searchable lists.
 
-A form labels each field above it, with a muted hint below. Errors appear as a compact error strip under the fields. The footer holds Cancel and the primary action at the end, and an optional secondary action, such as "New structure", at the start.
+A form labels each field beside it, with a muted hint below. Errors appear as a compact error strip under the fields. The footer holds Cancel and the primary action at the end, and an optional secondary action, such as "New structure", at the start.
 
 ## Feedback
 
 All alerts share four tones with fixed icons and colors: Progress (spinner), Info, Warning and Error.
 
-- **Strips** sit above content and persist until the condition ends or the user dismisses them. Workspace banners use the regular density. Notices inside a panel use the compact density.
-- **Toasts** report the outcome of a user action, including why a command could not run. They hide themselves.
-- **The status bar** (`workspace/status_segments.rs`, `workspace/status_activity.rs`) shows ambient state: the program, its architecture, the current address, background analysis and running tasks. Its segments size to their content and appear only while occupied. Errors do not appear there.
+- **Strips** sit above content and persist until the condition ends or the user dismisses them. Workspace banners (`kirin/src/workspace/chrome/banners.rs`) use the regular density. Notices inside a panel use the compact density.
+- **Toasts** report the outcome of a user action, including why a command could not run. They go to the window the action concerns and hide themselves.
+- **The status bar** (`kirin/src/workspace/chrome/status.rs`, `kirin/src/workspace/chrome/activity.rs`) shows ambient state: the program, its architecture, the current address, background analysis and running tasks. Its segments size to their content and appear only while occupied. Errors do not appear there.
 - **Panel states** replace the content of a panel while it loads or has nothing to show.
 
 ## Commands, keys and menus
 
-- **Commands** are defined once in `kirin_app::commands`. Each has an action type in `command_actions.rs`. Menus, the command palette, keys and toolbar buttons all dispatch the same command.
-- **Shortcuts** are defined once in `kirin_app::keybindings::DEFAULTS`. Menus, tooltips, the palette and the shortcuts window read the effective table, which includes user overrides.
-- **Menus** list only the items that apply where the menu opens. An item that applies but cannot run now is disabled and states its reason. Destructive items use the `.danger()` style of GPUI Kit.
-- **The listing context menu** (`panels/program/context_menu.rs`) groups its items with separators: navigation, copying, naming and comments, classification, then a Function submenu.
+- **Commands** are defined once in `kirin_app::commands` (titles and menus). Each screen module registers the handlers it implements with `app.commands.register` or `register_with_state`. Menus, the command palette, keys and toolbar buttons all run commands through `kirin/src/workspace/dispatch.rs`.
+- **Shortcuts** are defined once in `kirin_app::keybindings::DEFAULTS`. Menus, tooltips, the palette and the shortcuts editor read the effective table (`app.keymap`), which includes user overrides. Never write a shortcut string by hand.
+- **Menus** list only the items that apply where the menu opens. An item that applies but cannot run now is disabled and states its reason. Delete items use the `destructive` style of zgui-ui. A menu holds at most 20 entries, separators included.
+- **The listing context menu** (`kirin/src/panels/program/menu.rs`) groups its items with separators: navigation, copying, naming and comments, classification, then a Function submenu.
 
 ## Wording
 
 - Labels use sentence case: "Import binary…", "Edit function…".
 - A label ends with "…" when the command opens a form or asks for more input before it acts.
-- One action has one name everywhere. Setting a type is "Change type…" in the listing, the decompiler and the Inventory.
+- One action has one name everywhere. Setting a type is "Change type…" in the listing, the decompiler and the Inventory. A function's name, signature and extent are all edited with "Edit function…".
 - Paired toggles name the action that a click performs: "Follow program view" and "Unfollow program view".
 - A disabled item or a refused action states the reason in plain words.
 
 ## Visual style
 
-- **Colors** come from the active theme (`cx.theme()`). Screens do not define their own colors. The roles in use are:
-  - `foreground` for primary text and `muted_foreground` for secondary text.
-  - `border` for dividers and `selection` for selected rows.
-  - `info`, `warning`, `danger` and `success` for status.
-  - `primary` for the accent.
-- **Type** has two sizes: `text_sm` for content and `text_xs` for secondary detail. Addresses, bytes, assembly and code use the theme's monospace family.
-- **Spacing** uses the 4-pixel spacing scale of GPUI Kit. Most rows use `gap_2` and `px_2`. Groups of controls use `gap_3`.
-- **Icons** come from `IconName` in GPUI Kit. Icons that GPUI Kit lacks are registered in `assets.rs`. Sidebar rows carry an icon colored by kind: function, data, string or label.
+- **Styles** are CSS. Each module embeds its sheets with `include_str!` or `style!`, beside its code, and interaction states use pseudo-classes. Kirin's base sheet is `kirin/src/theme/base.css`.
+- **Shared classes** in the base sheet cover what many screens need. Use them instead of a new rule:
+  - `kirin-list-row` gives a list or table row its hover, selection (`data-selected`) and focus ring.
+  - `kirin-hint` is muted secondary text, `kirin-muted` mutes a color, and `kirin-mono` sets the code font.
+  - `kirin-spacer` fills a row, pushing what follows to the end, and `kirin-actions` lays out a row of buttons.
+  - `kirin-toolbar` is the bar of controls at the top of a panel, as in the program view, the graph and the decompiler.
+  - `kirin-item-list` puts hairlines between the items of an `ItemGroup`, and `kirin-item-text` keeps the lines of an `ItemContent` to one line each.
+  - `kirin-view-switch` makes a `TabsList` that switches a view compact, as in the program view and the Types window.
+  - `kirin-syntax-*` colors code tokens from the theme.
+- **Settings** are `SettingsItem` rows inside a `SettingsCard`, both in Preferences and in dialogs such as Analysis options. Do not use zgui-ui's `SettingsGroup` directly. The card replaces its divided rows.
+- **A component of zgui-ui comes first.** Before writing markup and CSS for a control, check `zgui_ui::prelude` (for example `Field`, `Separator`, `Kbd`, `Empty`, `Item`, `InputGroup` and the popover header parts). Override its look only where Kirin's density needs it, and double the class when the component's own sheet installs later.
+- **Colors** come from theme tokens only: `--zui-*` for zgui-ui's roles and `--kirin-*` for Kirin's own (syntax, listing, graph, minimap). Screens never write literal colors. Colored text uses a class whose rule reads a token, so a theme switch recolors it without a rebuild.
+- **Type** uses the theme's size and weight tokens (`--zui-type-size-*`, `--zui-type-weight-*`), 12 to 13 px for content. Addresses, bytes, assembly and code use the code font (`kirin-mono`).
+- **Spacing** uses zgui-ui's spacing tokens (`--zui-space-*`). Rows and bars are about 26 to 30 px tall.
+- **Control sizes** come from Kirin's control scale in `theme/base.css`, which overrides zgui-ui's heights. Controls are 28 px at the default size and 24 px at `Sm` and `Xs`. Use `Sm` or `Xs` in toolbars, rows and settings, and the default for a dialog's main actions. Do not set a control's height in a stylesheet.
+- **Icons** are Lucide SVG files in `kirin/icons`, which `kirin/build.rs` turns into `icons::*` constants. Add a file there for a new icon. Sidebar rows carry an icon colored by kind: function, data, string or label.
 - **Selection** uses the same color in the listing, the decompiler and the sidebars. The program view and the decompiler share one address selection.
-- **Themes** are loaded by `themes.rs`. The bundled themes are in `packages/kirin/themes`, one JSON file per theme. `STARTERS` in `themes.rs` lists the files to bundle.
+- **Themes** are CSS files of custom properties in `kirin/themes`, embedded by `kirin/build.rs`, plus any in the user's themes folder. `ThemeRoot` applies the chosen theme and fonts to every window.
 
 ## Sizing and scrolling
 
@@ -80,12 +100,10 @@ All alerts share four tones with fixed icons and colors: Progress (spinner), Inf
 
 ## Checking a change
 
-Run the interface in a private session and look at it. `BINARY` is any executable to open. `agents/README.md` describes the tool.
+Run the interface headless under a script and look at the screenshots. `BINARY` is any executable to open. `agents/README.md` describes the tool and the script commands.
 
 ```sh
-agents/tools/ui start --size 1400x900 -- BINARY
-agents/tools/ui shot
-agents/tools/ui stop
+agents/tools/ui --fresh SCRIPT -- BINARY
 ```
 
 Check the minimum window size, a light theme and a dark theme, and keyboard access to anything new.

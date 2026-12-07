@@ -1,0 +1,134 @@
+//! Content of the Inventory panel: the filter, then the groups, or a message explaining why there
+//! are none.
+
+use std::rc::Rc;
+
+use crate::state::App;
+use crate::widgets::icons;
+use crate::widgets::panel_state::{EmptyStateProps, LoadingProps};
+use crate::widgets::source_menu::SourceToggleProps;
+use zgui::prelude::*;
+use zgui::reactive::UnsyncCallback;
+
+use super::arrange::{Arranged, arrange};
+use super::model::Inventory;
+use super::sections::SectionsProps;
+use super::tip::Tip;
+use crate::panels::sidebar::actions;
+use crate::panels::sidebar::companion::Companion;
+use crate::state::reactive::local_memo;
+use crate::widgets::filter::FilterProps;
+
+/// The row or header that a context menu was opened on in a group's list.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MenuTarget {
+    Entry {
+        category: kirin_app::inventory::Category,
+        address: u64,
+        function: bool,
+    },
+    Subgroup {
+        category: kirin_app::inventory::Category,
+    },
+}
+
+/// The state that every part of the Inventory's view reads.
+#[derive(Copy, Clone)]
+pub struct Context {
+    pub app: App,
+    pub companion: Companion,
+    pub inventory: Inventory,
+    /// The groups' layout, recomputed by frame while a group moves.
+    pub arranged: ReadSignal<Rc<Arranged>, LocalStorage>,
+    /// The window the panel is in, for forms and toasts.
+    pub here: StoredValue<Option<WindowHandle>, LocalStorage>,
+    /// The row or header a list's context menu is about.
+    pub menu: RwSignal<Option<MenuTarget>, LocalStorage>,
+    /// The rows' shared tooltip.
+    pub tip: Tip,
+}
+
+impl Context {
+    pub fn here(self) -> Option<WindowHandle> {
+        self.here.get_value()
+    }
+
+    /// Goes to `address` in the followed view. On a function's row, it selects the whole function.
+    pub fn navigate(self, address: u64, function: bool) {
+        if let Some(context) = self.companion.bound.context() {
+            actions::go(self.app, &context, address, function);
+        }
+    }
+}
+
+/// Which body the panel shows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Body {
+    Indexing,
+    NoMatches,
+    Groups,
+}
+
+#[component]
+pub fn InventoryView(companion: Companion) -> impl IntoView {
+    let app = App::get();
+    let inventory = companion
+        .inventory
+        .expect("the Inventory panel has an Inventory model");
+    let arranged = local_memo(move || Rc::new(arrange(inventory)));
+    let context = Context {
+        app,
+        companion,
+        inventory,
+        arranged,
+        here: StoredValue::new_local(try_use_window()),
+        menu: RwSignal::new_local(None),
+        tip: Tip::new(),
+    };
+    let body = local_memo(move || {
+        let indexed = inventory.grouped.with(|g| !g.entries.is_empty());
+        if inventory.loading.get() && !indexed {
+            Body::Indexing
+        } else if !indexed && inventory.filtering() {
+            Body::NoMatches
+        } else {
+            Body::Groups
+        }
+    });
+    // Enter in the filter goes to the first entry that shows, once the rows match the filter.
+    let on_key = move |ev: &mut EventCx<'_, events::KeyDown>| {
+        if ev.key != Key::Named(NamedKey::Enter) || !ev.modifiers.is_empty() {
+            return;
+        }
+        if inventory.loading.get_untracked() {
+            return;
+        }
+        let collapsed = inventory.active_collapsed_untracked().get_untracked();
+        let first = inventory
+            .grouped
+            .with_untracked(|g| g.first_navigation(&collapsed));
+        if let Some((address, function)) = first {
+            ev.prevent_default();
+            context.navigate(address, function);
+        }
+    };
+    let bound = companion.bound;
+    let source = Signal::derive_local(move || bound.source_state());
+    view! {
+        row(class = "kirin-companion__bar") {
+            Filter(value = inventory.query, placeholder = "Filter Inventory…", on:key_down = on_key)
+            SourceToggle(state = source, on_change = UnsyncCallback::new(move |mode| bound.apply(mode)))
+        }
+        {move || match body.get() {
+            Body::Indexing => AnyView::new(view! { Loading(title = "Indexing program…".to_owned()) }),
+            Body::NoMatches => AnyView::new(view! {
+                EmptyState(
+                    icon = icons::SEARCH,
+                    title = "No matches".to_owned(),
+                    detail = Signal::stored_local("Try a different name or address.".to_owned())
+                )
+            }),
+            Body::Groups => AnyView::new(view! { Sections(context = context) }),
+        }}
+    }
+}

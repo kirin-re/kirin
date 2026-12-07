@@ -1,0 +1,11 @@
+/* The compact field that toolbars and list headers share. The class is doubled to win over the
+   input group's own sheet, which installs after this one. */
+.kirin-filter.kirin-filter {
+    min-height: 24px;
+    height: 24px;
+}
+.kirin-filter > .zui-input-group__addon[data-align="inline-start"] { padding: 0 0 0 8px; }
+.kirin-filter .zui-input.zui-input {
+    height: 22px;
+    font-size: var(--zui-type-size-sm);
+}

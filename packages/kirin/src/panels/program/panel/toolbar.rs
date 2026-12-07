@@ -1,0 +1,183 @@
+//! The program view's toolbar, with Back and Forward, the cursor location, background decoding
+//! progress, analysis notes and the switch between Linear and Graph.
+//!
+//! The toolbar never shrinks. Pressing one of its buttons hands focus back to the view, so the
+//! view's keys keep working.
+
+use crate::state::keys::Scopes;
+use crate::widgets::icons;
+use kirin_app::navigation::Presentation;
+use zgui::prelude::*;
+use zgui::reactive::UnsyncCallback;
+use zgui_ui::prelude::*;
+
+use crate::panels::program::model::ProgramModel;
+use crate::widgets::controls::{SwitchPillProps, ToolButtonProps};
+use crate::widgets::warnings::WarningsButtonProps;
+
+/// Returns "label (key)", or the label alone when the command has no key.
+fn with_key(label: &str, key: Option<String>) -> String {
+    match key {
+        Some(key) => format!("{label} ({key})"),
+        None => label.to_owned(),
+    }
+}
+
+#[component]
+fn HistoryButton(model: ProgramModel, back: bool) -> impl IntoView {
+    let app = model.app;
+    let (label, command, icon) = if back {
+        ("Previous location", "kirin.back", icons::CHEVRON_LEFT)
+    } else {
+        ("Next location", "kirin.forward", icons::CHEVRON_RIGHT)
+    };
+    let disabled = move || {
+        model.view.with(|v| {
+            if back {
+                !v.navigation.can_go_back()
+            } else {
+                !v.navigation.can_go_forward()
+            }
+        })
+    };
+    view! {
+        ToolButton(
+            icon = icon,
+            label = label.to_owned(),
+            tooltip = Signal::derive_local(move || with_key(label, app.keymap.label(command))),
+            disabled = Signal::derive_local(disabled),
+            on_click = UnsyncCallback::new(move |()| {
+                model.history(back);
+                model.focus();
+            })
+        )
+    }
+}
+
+// `view!`'s `if` and `for` take a closure expression, even around a named closure.
+#[allow(clippy::redundant_closure)]
+#[component]
+pub fn Toolbar(model: ProgramModel, node: NodeRef) -> impl IntoView {
+    let app = model.app;
+    let breadcrumb = move || {
+        let program = model.program.get();
+        let selected = model.selection.with(|s| s.location().virtual_address);
+        let knowledge = app.hub.knowledge(&program.image);
+        match program.function_at(selected) {
+            Some(function) => {
+                kirin_app::symbols::name(&program, knowledge.as_deref(), function.start)
+                    .unwrap_or(&function.name)
+                    .to_owned()
+            }
+            None => format!("{}:0x{selected:x}", program.address_space),
+        }
+    };
+    let decoding = move || {
+        let image = model.program.with(|p| p.image.clone());
+        app.hub.decoding.with(|d| d.contains(&image))
+    };
+    // Graph needs decoded control flow at the cursor.
+    let graph_available = Memo::new(move |_| {
+        let program = model.program.get();
+        let selected = model.selection.with(|s| s.location().virtual_address);
+        program
+            .function_at(selected)
+            .is_some_and(|f| !f.blocks.is_empty())
+    });
+    let presentation = Binding::controlled(
+        Signal::derive_local(move || match model.presentation.get() {
+            Presentation::Graph => "graph".to_owned(),
+            _ => "linear".to_owned(),
+        }),
+        move |next: String| {
+            let mode = match next.as_str() {
+                "graph" => Presentation::Graph,
+                "linear" => Presentation::Linear,
+                _ => return,
+            };
+            model.change_presentation(mode);
+            model.focus();
+        },
+    );
+    // The switch acts on the press, as the menubar does; the click that follows changes nothing.
+    let press = move |ev: &mut EventCx<'_, events::PointerDown>, mode: Presentation| {
+        if ev.button != Some(PointerButton::Primary)
+            || mode == Presentation::Graph && !graph_available.get_untracked()
+        {
+            return;
+        }
+        model.change_presentation(mode);
+        model.focus();
+    };
+    let key = move || app.keymap.label("kirin.toggle-graph");
+    let graph_tip = move || {
+        if graph_available.get() {
+            with_key("Show this function’s control flow", key())
+        } else {
+            "No decoded control flow at this location".to_owned()
+        }
+    };
+    view! {
+        row(
+            node_ref = node,
+            class = "kirin-toolbar kl-toolbar",
+            attr:data-key-context = "ProgramControls",
+            on:key_down = move |ev| {
+                // The Program scope is inactive here: its keys type into or press the controls,
+                // and do not reach the workspace's bindings.
+                let chords = crate::state::keys::chords(ev);
+                let workspace = Scopes { workspace: true, program: false };
+                let program = Scopes { workspace: true, program: true };
+                if app.keymap.resolve(&chords, workspace).is_none()
+                    && app.keymap.resolve(&chords, program).is_some()
+                {
+                    ev.stop_propagation();
+                }
+            }
+        ) {
+            HistoryButton(model = model, back = true)
+            HistoryButton(model = model, back = false)
+            text(class = "kl-breadcrumb kirin-ellipsis") {{breadcrumb}}
+            if move || decoding() {
+                Tooltip {
+                    TooltipTrigger(class = "kl-toolbar-spinner") {
+                        Spinner(label = "Decoding functions")
+                    }
+                    TooltipContent {"Decoding functions"}
+                }
+            }
+            WarningsButton(
+                title = "Analysis notes",
+                description = "Analysis coverage and diagnostics for this binary.",
+                count = Signal::derive_local(move || model.notes.with(|n| n.len())),
+                line = std::rc::Rc::new(move |index: usize| {
+                    model.notes.with(|n| n.list().get(index).cloned().unwrap_or_default())
+                })
+            )
+            Tabs(value = presentation, label = "Presentation", class = "kl-presentation") {
+                TabsList(class = "kirin-view-switch") {
+                    SwitchPill(index = Signal::derive_local(move || usize::from(model.presentation.get() == Presentation::Graph)))
+                    Tooltip {
+                        TooltipTrigger {
+                            TabsTrigger(
+                                value = "linear",
+                                on:pointer_down = move |ev| press(ev, Presentation::Linear)
+                            ) {"Linear"}
+                        }
+                        TooltipContent {{move || with_key("Show the linear listing", key())}}
+                    }
+                    Tooltip {
+                        TooltipTrigger {
+                            TabsTrigger(
+                                value = "graph",
+                                disabled = Signal::derive_local(move || !graph_available.get()),
+                                on:pointer_down = move |ev| press(ev, Presentation::Graph)
+                            ) {"Graph"}
+                        }
+                        TooltipContent {{graph_tip}}
+                    }
+                }
+            }
+        }
+    }
+}

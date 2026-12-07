@@ -1,0 +1,335 @@
+/* Kirin's sidebar panels (Inventory, Context), the references and strings tables, and the
+   shared row. Colours are theme tokens only. */
+
+/* --- panels ------------------------------------------------------------- */
+
+.kirin-companion {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    gap: var(--zui-space-sm);
+    background-color: var(--kirin-panel);
+    color: var(--zui-color-foreground);
+    font-size: var(--zui-type-size-sm);
+}
+/* The panel pads only its top and bottom, so scrolled areas reach both edges and their scrollbars
+   sit flush against the panel's edge. Everything else insets itself by `--kirin-sidebar-inset`:
+   what does not scroll on both sides, a scrolled area inside its scrollbar. */
+.kirin-companion[data-role="inventory"] { --kirin-sidebar-inset: 4px; padding: 4px 0; }
+.kirin-companion[data-role="context"] { --kirin-sidebar-inset: 8px; padding: 8px 0; }
+/* The references table pads its own toolbar and ends in a footer bar that sits on the bottom edge. */
+.kirin-companion[data-role="references"] { --kirin-sidebar-inset: 8px; padding: 0; }
+
+.kirin-companion__bar {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+    min-width: 0;
+    padding: 0 var(--kirin-sidebar-inset);
+}
+.kirin-companion__bar > .kirin-filter { flex: 1; min-width: 0; }
+
+/* --- inventory groups ---------------------------------------------------- */
+
+.kirin-inventory__area {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+}
+.kirin-inventory__tip-bubble {
+    position: absolute;
+    z-index: 2;
+    max-width: 80%;
+    padding: 3px 8px;
+    border: 1px solid var(--zui-color-tooltip-border);
+    border-radius: calc(var(--zui-radius-base) * 0.8);
+    background-color: var(--zui-color-tooltip);
+    color: var(--zui-color-tooltip-foreground);
+    box-shadow: var(--zui-shadow-md);
+    font-size: var(--zui-type-size-sm);
+    pointer-events: none;
+}
+.kirin-inventory__sections {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+}
+.kirin-inventory__group {
+    display: flex;
+    flex-direction: column;
+    flex: none;
+    overflow: hidden;
+}
+/* Also a context menu region, whose own sheet makes it a column. */
+.kirin-inventory__group > .kirin-inventory__header {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    flex: none;
+    height: 24px;
+    margin: 0 var(--kirin-sidebar-inset);
+    padding-top: 3px;
+    box-sizing: border-box;
+}
+.kirin-inventory__group + .kirin-inventory__group > .kirin-inventory__header {
+    border-top: 1px solid var(--zui-color-border);
+}
+.kirin-inventory__toggle {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    flex: 1;
+    min-width: 0;
+    height: 21px;
+    padding: 0 4px;
+    border-radius: calc(var(--zui-radius-base) * 0.6);
+    font-size: var(--zui-type-size-xs);
+    color: var(--zui-color-foreground);
+    text-align: left;
+    justify-content: flex-start;
+    cursor: default;
+}
+.kirin-inventory__toggle:hover { background-color: var(--kirin-hover); }
+.kirin-inventory__toggle:focus-visible { outline: 2px solid var(--zui-color-ring); outline-offset: -2px; }
+.kirin-inventory__toggle > text {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.kirin-inventory__chevron { color: var(--zui-color-muted-foreground); }
+/* As tall as the toggle beside it. The extra class outranks zgui-ui's button sizes. */
+.kirin-inventory__action.kirin-inventory__action {
+    flex: none;
+    height: 21px;
+    font-size: var(--zui-type-size-xs);
+    gap: 4px;
+    padding: 0 6px;
+}
+
+/* A group's list: its height is set from the layout, its rows from the declared row height. */
+.kirin-inventory__list {
+    position: relative;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+}
+.kirin-inventory__list[data-symbols] { padding-left: 12px; }
+.kirin-inventory__port {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 0 var(--kirin-sidebar-inset);
+}
+/* The scrollbar track takes its own width, so rows already end clear of it. */
+.kirin-inventory__port[data-gutter] { padding-right: 0; }
+.kirin-inventory__pane {
+    display: flex;
+    flex-direction: column;
+}
+.kirin-inventory__slot {
+    position: relative;
+    flex: none;
+    height: 24px;
+}
+/* A row drawn above its slot while a subgroup opens or closes. */
+.kirin-inventory__shifted {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 24px;
+    background-color: var(--kirin-panel);
+}
+/* Symbols' current subgroup header: sticky at the top of the scrolled list, taking no space
+   of its own, and moved up by the header that follows. */
+.kirin-inventory__sticky {
+    position: sticky;
+    top: 0;
+    flex: none;
+    height: 24px;
+    margin-bottom: -24px;
+    background-color: var(--kirin-panel);
+    z-index: 1;
+}
+/* Hidden boxes still take presses here, so it also lets them through. */
+.kirin-inventory__sticky[data-hidden] { visibility: hidden; pointer-events: none; }
+.kirin-inventory__menu-area {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+}
+.kirin-inventory__subheader {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    height: 24px;
+    padding-top: 3px;
+    box-sizing: border-box;
+}
+
+/* --- rows ----------------------------------------------------------------- */
+
+/* An entry: the row's hit target, around kirin-core's SidebarRow content, filling its slot. */
+.kirin-inventory__tip {
+    display: flex;
+    width: 100%;
+    height: 24px;
+}
+.kirin-inventory__tip > .kirin-inventory__row { flex: 1; min-width: 0; }
+.kirin-inventory__row > .kirin-sidebar-row { flex: 1; min-width: 0; }
+.kirin-inventory__row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    height: 24px;
+    padding: 0 8px;
+    box-sizing: border-box;
+    border-radius: calc(var(--zui-radius-base) * 0.8);
+    min-width: 0;
+}
+.kirin-inventory__row[data-closed] { color: var(--zui-color-muted-foreground); }
+.kirin-inventory__row .kirin-sidebar-row { font-size: var(--zui-type-size-xs); }
+/* Symbol kinds, from the theme's base palette, whose hues stay distinct in every theme. */
+.kirin-symbol-function, .kirin-symbol-library { color: var(--zui-color-primary); }
+.kirin-symbol-data { color: var(--zui-color-info); }
+.kirin-symbol-string { color: var(--zui-color-success); }
+.kirin-symbol-label { color: var(--zui-color-warning); }
+/* Inline rename: the field sits exactly where the label was. */
+.kirin-inventory__rename {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    flex: 1;
+    min-width: 0;
+    padding-left: 4px;
+    font-size: var(--zui-type-size-xs);
+}
+.kirin-inventory__rename .zui-input {
+    flex: 1;
+    min-width: 0;
+    height: 18px;
+    padding: 0;
+    border-width: 0;
+    background-color: transparent;
+    box-shadow: none;
+    font-size: var(--zui-type-size-xs);
+    font-family: var(--kirin-font-mono);
+}
+
+/* --- context details ----------------------------------------------------- */
+
+.kirin-context__page {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 0 var(--kirin-sidebar-inset);
+}
+.kirin-details {
+    display: flex;
+    flex-direction: column;
+    gap: var(--zui-space-xs);
+}
+/* The address and the selection, with the panel's follow toggle at the end. */
+.kirin-details__head {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    gap: var(--zui-space-xs);
+}
+.kirin-details__location {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    padding-bottom: 3px;
+}
+.kirin-details__address {
+    font-size: var(--zui-type-size-lg);
+    color: var(--kirin-syntax-number);
+}
+.kirin-details__selection { font-size: var(--zui-type-size-xs); color: var(--zui-color-muted-foreground); }
+.kirin-details__section {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    gap: var(--zui-space-xs);
+    min-height: 22px;
+    margin-top: 3px;
+    padding-top: 6px;
+    border-top: 1px solid var(--zui-color-border);
+    font-size: var(--zui-type-size-xs);
+    font-weight: var(--zui-type-weight-semibold);
+    color: var(--zui-color-muted-foreground);
+}
+.kirin-details__section > text { flex: 1; }
+/* The actions overhang the label's line, so they neither push the label down nor make the header
+   taller than a header without them. */
+.kirin-details__section .zui-button { margin: -4px 0; }
+.kirin-details__row {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    gap: var(--zui-space-sm);
+    min-height: 20px;
+    min-width: 0;
+}
+.kirin-details__label {
+    flex: none;
+    width: 92px;
+    padding-top: 2px;
+    font-size: var(--zui-type-size-xs);
+    color: var(--zui-color-muted-foreground);
+}
+.kirin-details__value {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--zui-space-sm);
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+}
+.kirin-details__value text {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+}
+.kirin-details__link { cursor: pointer; }
+.kirin-details__link:hover { text-decoration-line: underline; }
+.kirin-details__wrap text { white-space: normal; }
+.kirin-details__comment {
+    max-height: 240px;
+    overflow-y: auto;
+    padding-right: 6px;
+    white-space: pre-wrap;
+    color: var(--kirin-syntax-comment);
+}
+.kirin-details__value-text { max-height: 54px; overflow: hidden; }
+.kirin-details__note { font-size: var(--zui-type-size-xs); color: var(--zui-color-muted-foreground); }
+
+/* --- references ---------------------------------------------------------- */
+
+.kirin-references {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+}

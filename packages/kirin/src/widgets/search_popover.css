@@ -1,0 +1,18 @@
+.kirin-search-popover {
+    width: 380px;
+    padding: 0;
+    overflow: hidden;
+}
+.kirin-search-popover-list { max-height: 360px; }
+.kirin-search-popover-row {
+    width: 100%;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+.kirin-search-popover-text { flex: 1; min-width: 0; }
+
+.kirin-search-popover-label { font-size: var(--zui-type-size-md); }
+.kirin-search-popover-row[data-checked="true"] .kirin-search-popover-label { font-weight: var(--zui-type-weight-medium); }
+.kirin-search-popover-detail { font-size: var(--zui-type-size-sm); color: var(--zui-color-muted-foreground); }
+.kirin-search-popover-check { color: var(--zui-color-muted-foreground); }

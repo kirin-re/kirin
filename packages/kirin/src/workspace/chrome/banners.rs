@@ -1,0 +1,58 @@
+//! Banners under the title bar. The first shows an import in progress with a Cancel button. Others
+//! show messages that can be dismissed, and a failed import can be retried.
+
+use crate::widgets::alerts::{AlertStripProps, Tone};
+use crate::widgets::{IconProps, icons};
+use zgui::prelude::*;
+use zgui_ui::prelude::*;
+
+use crate::workspace::frame::{Banner, Workspace};
+
+#[component]
+pub fn Banners(workspace: Workspace) -> impl IntoView {
+    let opening = workspace.opening.name;
+    view! {
+        column(class = "kirin-banners") {
+            {{move || opening.get().map(|name| view! {
+                AlertStrip(tone = Tone::Progress, message = format!("Importing {name}…")) {
+                    Button(
+                        size = ButtonSize::Xs,
+                        variant = ButtonVariant::Outline,
+                        on:click = move |_| crate::workspace::dispatch::run(workspace.frame, "kirin.cancel-analysis")
+                    ) {"Cancel"}
+                }
+            }.into_view())}}
+            for banner in move || workspace.banners.get(), key = |banner: &Banner| banner.key {
+                BannerStrip(workspace = workspace, banner = banner)
+            }
+        }
+    }
+}
+
+#[component]
+fn BannerStrip(workspace: Workspace, banner: Banner) -> impl IntoView {
+    let key = banner.key;
+    let retry = banner.retry.clone().map(|(path, raw)| {
+        view! {
+            Button(
+                size = ButtonSize::Xs,
+                variant = ButtonVariant::Outline,
+                on:click = move |_| crate::workspace::import::run(workspace, path.clone(), raw.clone())
+            ) {"Retry"}
+        }
+        .into_view()
+    });
+    view! {
+        AlertStrip(tone = banner.tone, title = banner.title.clone(), message = banner.message.clone()) {
+            {retry}
+            Button(
+                size = ButtonSize::IconXs,
+                variant = ButtonVariant::Ghost,
+                a11y:label = "Dismiss",
+                on:click = move |_| workspace.dismiss_banner(key)
+            ) {
+                Icon(icon = icons::X)
+            }
+        }
+    }
+}
