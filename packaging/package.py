@@ -223,13 +223,51 @@ def source_tree(directory):
             target = directory / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, target)
-    # One vendor directory serves both workspaces. The configuration cargo prints also replaces the
-    # engine's git sources with their vendored copies.
+    # One vendor directory serves the crates.io crates of both workspaces.
     print("+ cargo vendor", flush=True)
     config = subprocess.run([tool("cargo"), "vendor", "--locked", "--sync", "engine/Cargo.toml", "vendor"],
                             cwd=directory, check=True, stdout=subprocess.PIPE, text=True).stdout
+    # Git dependencies are built from whole checkouts instead: their build scripts read files
+    # elsewhere in their repository, which a vendored crate leaves behind. Cargo vendors them, and
+    # its configuration replaces their sources, so both are undone here.
+    for crate in (directory / "vendor").iterdir():
+        checksum = json.loads((crate / ".cargo-checksum.json").read_text(encoding="utf-8"))
+        if checksum["package"] is None:
+            shutil.rmtree(crate)
+    sections = config.split("\n[")
+    config = "\n[".join(part for part in sections if not part.startswith('source."git+'))
     (directory / ".cargo").mkdir()
     (directory / ".cargo" / "config.toml").write_text(config, encoding="utf-8")
+    git_mirrors(directory)
+
+
+def git_mirrors(directory):
+    """Stages a repository for each git dependency, and a git configuration that redirects to it.
+
+    Each repository holds only the locked commit, under the ref its dependency names. The Flatpak
+    build points `GIT_CONFIG_GLOBAL` at `gitconfig`, and cargo fetches with git from these copies.
+    """
+    mirrors = directory.parent / "git"
+    redirects = []
+    sources = set()
+    for lock in [directory / "Cargo.lock", directory / "engine" / "Cargo.lock"]:
+        for package in tomllib.loads(lock.read_text(encoding="utf-8"))["package"]:
+            if package.get("source", "").startswith("git+"):
+                sources.add(package["source"].removeprefix("git+"))
+    for index, source in enumerate(sorted(sources)):
+        location, commit = source.split("#")
+        url, _, reference = location.partition("?")
+        mirror = mirrors / str(index)
+        run("git", "init", "-q", "--bare", mirror)
+        run("git", "-C", mirror, "fetch", "-q", "--depth", "1", url, commit)
+        # Cargo fetches the ref the dependency names: its tag or branch, or else HEAD.
+        run("git", "-C", mirror, "update-ref", "refs/heads/main", commit)
+        run("git", "-C", mirror, "symbolic-ref", "HEAD", "refs/heads/main")
+        kind, _, name = reference.partition("=")
+        if kind in ("tag", "branch"):
+            run("git", "-C", mirror, "update-ref", f"refs/{kind}s/{name}", commit)
+        redirects.append(f'[url "file:///run/build/kirin/git/{index}"]\n\tinsteadOf = {url}\n')
+    (directory.parent / "gitconfig").write_text("".join(redirects), encoding="utf-8")
 
 
 def flatpak(args):

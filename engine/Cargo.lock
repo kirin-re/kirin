@@ -345,7 +345,7 @@ dependencies = [
 [[package]]
 name = "kirin-specs"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1016.1#c426ce8f8cd05bb29e6a53eaf319c68408fd46eb"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1016.2#4f15f4331f520f11225950c227f027173f675f8f"
 dependencies = [
  "kuna-slacomp",
 ]
@@ -353,7 +353,7 @@ dependencies = [
 [[package]]
 name = "kuna-analysis"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1016.1#c426ce8f8cd05bb29e6a53eaf319c68408fd46eb"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1016.2#4f15f4331f520f11225950c227f027173f675f8f"
 dependencies = [
  "cpp_demangle",
  "flate2",
@@ -376,7 +376,7 @@ dependencies = [
 [[package]]
 name = "kuna-base"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1016.1#c426ce8f8cd05bb29e6a53eaf319c68408fd46eb"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1016.2#4f15f4331f520f11225950c227f027173f675f8f"
 dependencies = [
  "flate2",
  "thiserror 2.0.21",
@@ -385,7 +385,7 @@ dependencies = [
 [[package]]
 name = "kuna-cli"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1016.1#c426ce8f8cd05bb29e6a53eaf319c68408fd46eb"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1016.2#4f15f4331f520f11225950c227f027173f675f8f"
 dependencies = [
  "kuna-analysis",
  "kuna-base",
@@ -410,7 +410,7 @@ dependencies = [
 [[package]]
 name = "kuna-console"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1016.1#c426ce8f8cd05bb29e6a53eaf319c68408fd46eb"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1016.2#4f15f4331f520f11225950c227f027173f675f8f"
 dependencies = [
  "kuna-analysis",
  "kuna-base",
@@ -424,7 +424,7 @@ dependencies = [
 [[package]]
 name = "kuna-decomp"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1016.1#c426ce8f8cd05bb29e6a53eaf319c68408fd46eb"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1016.2#4f15f4331f520f11225950c227f027173f675f8f"
 dependencies = [
  "kuna-base",
  "kuna-num",
@@ -439,12 +439,12 @@ dependencies = [
 [[package]]
 name = "kuna-dex"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1016.1#c426ce8f8cd05bb29e6a53eaf319c68408fd46eb"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1016.2#4f15f4331f520f11225950c227f027173f675f8f"
 
 [[package]]
 name = "kuna-jvm"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1016.1#c426ce8f8cd05bb29e6a53eaf319c68408fd46eb"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1016.2#4f15f4331f520f11225950c227f027173f675f8f"
 dependencies = [
  "flate2",
  "kuna-dex",
@@ -457,12 +457,12 @@ dependencies = [
 [[package]]
 name = "kuna-managed"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1016.1#c426ce8f8cd05bb29e6a53eaf319c68408fd46eb"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1016.2#4f15f4331f520f11225950c227f027173f675f8f"
 
 [[package]]
 name = "kuna-num"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1016.1#c426ce8f8cd05bb29e6a53eaf319c68408fd46eb"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1016.2#4f15f4331f520f11225950c227f027173f675f8f"
 dependencies = [
  "kuna-base",
 ]
@@ -470,7 +470,7 @@ dependencies = [
 [[package]]
 name = "kuna-slacomp"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1016.1#c426ce8f8cd05bb29e6a53eaf319c68408fd46eb"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1016.2#4f15f4331f520f11225950c227f027173f675f8f"
 dependencies = [
  "kuna-base",
  "kuna-num",
@@ -480,7 +480,7 @@ dependencies = [
 [[package]]
 name = "kuna-sleigh"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1016.1#c426ce8f8cd05bb29e6a53eaf319c68408fd46eb"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1016.2#4f15f4331f520f11225950c227f027173f675f8f"
 dependencies = [
  "kuna-base",
  "kuna-num",
