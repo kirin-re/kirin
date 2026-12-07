@@ -2,8 +2,6 @@
 //!
 //! It offers import and open, lists recent projects and shows a few shortcuts.
 
-mod art;
-
 use std::path::PathBuf;
 
 use crate::state::App;
@@ -38,35 +36,9 @@ const TIPS: &[(&str, &str)] = &[
 /// Shows the welcome screen of `workspace`'s window.
 #[component]
 pub fn Welcome(workspace: Workspace) -> impl IntoView {
-    let content = NodeRef::new();
-    let sky = NodeRef::new();
-    let content_box = content.observe_border_box();
-    let sky_box = sky.observe_border_box();
-    let canvas = zgui::elements::canvas()
-        .class("kirin-welcome__sky")
-        .draw(move |cx| {
-            let (width, height) = (f64::from(cx.size.width.0), f64::from(cx.size.height.0));
-            if width <= 0.0 || height <= 0.0 {
-                return;
-            }
-            let scale = f64::from(cx.scale.max(0.01));
-            let area = match (content_box.get(), sky_box.get()) {
-                (Some(content), Some(sky)) => Some(art::Area {
-                    left: f64::from(content.origin.x.0 - sky.origin.x.0) / scale,
-                    top: f64::from(content.origin.y.0 - sky.origin.y.0) / scale,
-                    right: f64::from(content.origin.x.0 + content.size.width.0 - sky.origin.x.0)
-                        / scale,
-                    bottom: f64::from(content.origin.y.0 + content.size.height.0 - sky.origin.y.0)
-                        / scale,
-                }),
-                _ => None,
-            };
-            art::paint(cx.scene, width, height, area);
-        });
     view! {
-        box(class = "kirin-welcome", node_ref = sky) {
-            {canvas}
-            column(class = "kirin-welcome__content", node_ref = content) {
+        box(class = "kirin-welcome") {
+            column(class = "kirin-welcome__content") {
                 Heading(workspace = workspace)
                 row(class = "kirin-welcome__actions") {
                     ActionCard(
@@ -81,7 +53,7 @@ pub fn Welcome(workspace: Workspace) -> impl IntoView {
                         command = "kirin.open-project",
                         icon = icons::FOLDER_OPEN,
                         title = "Open project…",
-                        description = "Continue working on a previously saved Kirin project."
+                        description = "Continue your work on a previously saved Kirin project."
                     )
                 }
                 row(class = "kirin-welcome__columns") {
@@ -148,15 +120,13 @@ fn ActionCard(
             a11y:label = title,
             on:click = move |_| crate::workspace::dispatch::run(workspace.frame, command)
         ) {
-            ItemMedia(variant = ItemMediaVariant::Icon, class = "kirin-welcome__card-icon") { Icon(icon = icon) }
-            ItemContent {
-                ItemTitle {
+            Icon(icon = icon, class = "kirin-welcome__card-icon")
+            column(class = "kirin-welcome__card-text") {
+                row(class = "kirin-welcome__card-title") {
                     text {{title}}
-                    {{move || key().map(|key| {
-                        view! { Kbd {{key}} }.into_view()
-                    })}}
+                    {move || key().map(|key| view! { text(class = "kirin-welcome__card-key") {{key}} }.into_view())}
                 }
-                ItemDescription {{description}}
+                text(class = "kirin-welcome__card-body") {{description}}
             }
         }
     }
@@ -181,6 +151,7 @@ fn RecentProjects(workspace: Workspace) -> impl IntoView {
             }
             if move || files.with(Vec::is_empty) {
                 column(class = "kirin-welcome__empty") {
+                    Icon(icon = icons::INBOX, class = "kirin-welcome__empty-icon")
                     text {"No recent projects"}
                     text(class = "kirin-muted") {"Projects you save or open appear here."}
                 }
