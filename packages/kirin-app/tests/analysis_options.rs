@@ -104,7 +104,7 @@ fn programs_load_then_analyze_with_their_options() {
 
     run(&root, "strip", &["-o", "stripped", "typed"]);
     let engine = std::env::var_os("KIRIN_ENGINE").map_or_else(
-        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../engine/target/debug/kirin-engine"),
+        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/debug/kirin-engine"),
         std::path::PathBuf::from,
     );
     let engine = engine.to_string_lossy().into_owned();

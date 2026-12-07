@@ -1,20 +1,15 @@
-# Kirin's engine process. A workspace of its own: it builds Kuna, which the desktop
-# application never links.
-
-[workspace]
-
 [package]
 name = "kirin-engine"
 description = "Kirin's engine process: Kuna behind Kirin's protocol"
-version = "0.0.1-alpha.2"
-edition = "2024"
-license = "MPL-2.0"
-repository = "https://github.com/kirin-re/kirin"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
 publish = false
 
 [dependencies]
-kirin-core = { path = "../packages/kirin-core" }
-kirin-engine-protocol = { path = "../packages/kirin-engine-protocol" }
+kirin-core.workspace = true
+kirin-engine-protocol.workspace = true
 kirin-specs = { git = "https://github.com/kirin-re/kuna", tag = "kirin-v1.1016.2" }
 kuna-analysis = { git = "https://github.com/kirin-re/kuna", tag = "kirin-v1.1016.2" }
 kuna-base = { git = "https://github.com/kirin-re/kuna", tag = "kirin-v1.1016.2" }
@@ -27,30 +22,10 @@ flirt-sig = { version = "=0.2.1", default-features = false }
 object = { version = "0.39", default-features = false, features = ["read_core", "elf", "pe", "macho", "coff", "std", "archive"] }
 
 postcard = { version = "1", features = ["use-std"] }
-serde = { version = "1", features = ["derive"] }
+serde.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_System_Console"] }
-
-[profile.release]
-lto = "thin"
-codegen-units = 1
-strip = "symbols"
-
-# The decompiler is too slow to test against real binaries without optimization.
-[profile.dev]
-debug = 0
-opt-level = 1
-
-[profile.dev.package."*"]
-opt-level = 3
-
-# kirin-specs compiles every SLEIGH spec in its build script.
-[profile.dev.build-override]
-opt-level = 3
-
-[profile.release.build-override]
-opt-level = 3

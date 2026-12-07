@@ -38,7 +38,7 @@ fn main() {
             hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
         }
     };
-    let engine = kuna_tag(&manifest.join("../../engine/Cargo.toml"));
+    let engine = kuna_tag(&manifest.join("../kirin-engine/Cargo.toml"));
     feed(engine.as_bytes());
     for file in &files {
         let relative = roots

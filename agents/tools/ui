@@ -74,7 +74,7 @@ runtime=$(mktemp -d "${TMPDIR:-/tmp}/kirin-ui-XXXXXX")
 chmod 700 "$runtime"
 trap 'rm -r -- "$runtime"' EXIT
 
-engine=${KIRIN_ENGINE:-$root/engine/target/debug/kirin-engine}
+engine=${KIRIN_ENGINE:-$root/target/debug/kirin-engine}
 [ -x "$engine" ] || {
     echo "ui: no engine at $engine; build it with agents/tools/engine build" >&2
     exit 2

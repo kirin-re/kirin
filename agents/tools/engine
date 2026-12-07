@@ -1,6 +1,6 @@
 #!/bin/sh
-# Builds and checks kirin-engine (engine/), optionally against a local
-# checkout of the Kuna fork instead of the tag engine/Cargo.toml pins.
+# Builds and checks kirin-engine (packages/kirin-engine), optionally against a
+# local checkout of the Kuna fork instead of the tag its manifest pins.
 #
 #   agents/tools/engine build [--release] [--kuna PATH]
 #       builds the engine and prints the path of the executable
@@ -12,7 +12,7 @@
 #
 # --kuna PATH builds the Kuna crates from the working tree at PATH,
 # uncommitted changes included, so a rebased or edited series is tested
-# before it is tagged. engine/Cargo.lock is left as it was.
+# before it is tagged. Cargo.lock is left as it was.
 #
 # Needs a POSIX shell, git and cargo. On Windows, run it from Git Bash.
 set -u
@@ -45,11 +45,14 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-# Runs cargo in engine/, with the Kuna crates patched to the checkout at
-# $kuna when one is given.
+# Runs cargo for the engine package, with the Kuna crates patched to the
+# checkout at $kuna when one is given.
 engine_cargo() {
+    subcommand=$1
+    shift
+    set -- "$subcommand" -p kirin-engine "$@"
     if [ -z "$kuna" ]; then
-        (cd "$root/engine" && cargo "$@")
+        (cd "$root" && cargo "$@")
         return
     fi
     # Cargo resolves the pinned source before it applies a patch. The rewrite
@@ -62,21 +65,21 @@ engine_cargo() {
     # see options before it. It also stays ahead of any `--` and the tool after it.
     subcommand=$1
     shift
-    for crate in $(sed -n "s|^\([a-z-]*\) = { git = \"$source\".*|\1|p" "$root/engine/Cargo.toml"); do
+    for crate in $(sed -n "s|^\([a-z-]*\) = { git = \"$source\".*|\1|p" "$root/packages/kirin-engine/Cargo.toml"); do
         set -- --config "patch.'$source'.$crate.path='$kuna/decompiler/crates/$crate'" "$@"
     done
     set -- "$subcommand" "$@"
     # A patch rewrites the lock file, which must keep naming the pinned tag.
-    lock=$root/engine/target/Cargo.lock.pinned
-    mkdir -p "$root/engine/target"
-    cp "$root/engine/Cargo.lock" "$lock"
-    (cd "$root/engine" && cargo "$@")
+    lock=$root/target/Cargo.lock.pinned
+    mkdir -p "$root/target"
+    cp "$root/Cargo.lock" "$lock"
+    (cd "$root" && cargo "$@")
     status=$?
-    cp "$lock" "$root/engine/Cargo.lock"
+    cp "$lock" "$root/Cargo.lock"
     return $status
 }
 
-exe=$root/engine/target/$profile/kirin-engine
+exe=$root/target/$profile/kirin-engine
 
 case $command in
 build)
@@ -85,7 +88,7 @@ build)
     echo "$exe"
     ;;
 check)
-    (cd "$root/engine" && cargo fmt -- --check) || exit 1
+    (cd "$root" && cargo fmt -p kirin-engine -- --check) || exit 1
     engine_cargo clippy --all-targets -- -D warnings || exit 1
     engine_cargo test
     ;;

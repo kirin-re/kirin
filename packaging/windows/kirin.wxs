@@ -21,14 +21,15 @@
     <StandardDirectory Id="ProgramMenuFolder" />
 
     <!-- Components in a per-user location keep a registry value as their key path, as Windows
-         Installer requires, and remove their folders on uninstall. -->
-    <Component Id="Program" Directory="INSTALLFOLDER">
+         Installer requires, and remove their folders on uninstall. WiX cannot generate the GUID
+         of a component that holds files under a registry key path, so those name a fixed one. -->
+    <Component Id="Program" Directory="INSTALLFOLDER" Guid="7674e329-57a1-48fb-9abf-e81e24bd4247">
       <RegistryValue Root="HKCU" Key="Software\Kirin" Name="Program" Type="integer" Value="1" KeyPath="yes" />
       <File Id="KirinExe" Source="$(Stage)\kirin.exe" />
       <File Source="$(Stage)\kirin-engine.exe" />
       <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
     </Component>
-    <Component Id="Licenses" Directory="LicensesFolder">
+    <Component Id="Licenses" Directory="LicensesFolder" Guid="7ac2169a-d391-4313-af41-87c5db0c4328">
       <RegistryValue Root="HKCU" Key="Software\Kirin" Name="Licenses" Type="integer" Value="1" KeyPath="yes" />
       <File Source="$(Stage)\licenses\LICENSE" />
       <File Source="$(Stage)\licenses\LICENSE-kuna" />

@@ -1,4 +1,4 @@
-//! Signature files from named functions, the reverse of [`super::identify`].
+//! Signature files from named functions, the reverse of [`super::identify()`].
 //!
 //! [`records`] builds the listing that identification builds and answers, for each named
 //! function:
@@ -9,7 +9,7 @@
 //!   pattern leaves variable every operand byte that encodes an address, as IDA's `idb2pat`
 //!   does.
 //!
-//! [`write`] turns records into a `.fid` and a `.sig` file. The records may come from several
+//! [`write()`] turns records into a `.fid` and a `.sig` file. The records may come from several
 //! servers, since 32-bit ARM loads one per instruction set.
 
 use super::code::Code;

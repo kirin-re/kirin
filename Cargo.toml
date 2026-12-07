@@ -6,6 +6,7 @@ members = [
     "packages/kirin-app",
     "packages/kirin",
     "packages/kirin-engine-protocol",
+    "packages/kirin-engine",
 ]
 default-members = ["packages/kirin"]
 resolver = "2"
@@ -49,6 +50,17 @@ strip = "symbols"
 # Dependencies are optimized in development builds: zgui layout and rendering are too slow to
 # judge responsiveness without it.
 [profile.dev.package."*"]
+opt-level = 3
+
+# The engine runs the decompiler on real binaries in its tests, which is too slow unoptimized.
+[profile.dev.package.kirin-engine]
+opt-level = 1
+
+# kirin-specs compiles every SLEIGH spec in its build script.
+[profile.dev.build-override]
+opt-level = 3
+
+[profile.release.build-override]
 opt-level = 3
 
 # wgpu turns on the Vulkan validation layers when built with debug assertions, which took a third

@@ -6,7 +6,7 @@ The shell scripts need a POSIX shell and `cargo`, and the Python scripts need Py
 
 A fresh clone needs two things before everything here works:
 
-- **The engine.** `agents/tools/engine build` builds it from `engine/`. The first build takes several minutes, and `check live` runs it for you.
+- **The engine.** `agents/tools/engine build` builds it from `packages/kirin-engine`. The first build takes several minutes, and `check live` runs it for you.
 - **System libraries, on Linux.** Kirin links Wayland, X11, xkbcommon, fontconfig, freetype, EGL and Vulkan. `.github/workflows/ci.yml` lists the packages for Ubuntu.
 
 | Tool | Purpose |
@@ -30,7 +30,7 @@ its output, and the complete log is in `target/check/<check>.log`. The exit
 status is non-zero if any check failed.
 
 `live` runs the `#[ignore]` tests against a real engine. It uses the engine
-`KIRIN_ENGINE` names, and otherwise builds `engine/` first. Arguments
+`KIRIN_ENGINE` names, and otherwise builds the engine first. Arguments
 after `live` go to `cargo test`. Some of these tests build their own fixtures
 with `cc`, `gcc`, `clang`, `c++`, `rustc`, `objcopy` or `dwz`, and fail when
 the tool they need is missing.
@@ -91,10 +91,10 @@ agents/tools/engine check [--kuna PATH]               # fmt, clippy and the engi
 agents/tools/engine test [--kuna PATH] [ARGS...]      # the engine's tests, then `check live`
 ```
 
-Builds `engine/`, the `kirin-engine` executable, which is a Cargo workspace of
-its own. `--kuna PATH` builds the Kuna crates from a checkout of the fork,
-uncommitted changes included, instead of the tag `engine/Cargo.toml` pins, and
-leaves `engine/Cargo.lock` as it was. `agents/docs/engine.md` describes the
+Builds `packages/kirin-engine`, the `kirin-engine` executable. `--kuna PATH`
+builds the Kuna crates from a checkout of the fork, uncommitted changes
+included, instead of the tag `packages/kirin-engine/Cargo.toml` pins, and leaves
+`Cargo.lock` as it was. `agents/docs/engine.md` describes the
 engine and how to move it to a new Kuna release.
 
 ## `raw_targets.py`
@@ -106,7 +106,7 @@ python3 agents/tools/raw_targets.py [ENGINE]
 Rewrites `packages/kirin-core/src/raw_targets.rs` with every byte-addressed
 language that the engine loads as a raw image. Run it after changing the
 engine version. The engine is `ENGINE` if given, otherwise `KIRIN_ENGINE`,
-otherwise `engine/target/release/kirin-engine`. It needs `rustfmt`.
+otherwise `target/release/kirin-engine`. It needs `rustfmt`.
 
 ## `themes/generate.py`
 

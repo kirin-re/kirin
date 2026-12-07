@@ -39,10 +39,9 @@ modules:
         CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
     build-commands:
       # Cargo reads the vendoring configuration in source/.cargo from the directory it runs in.
-      - cd source && cargo build --release --locked -p kirin
-      - cd source && cargo build --release --locked --manifest-path engine/Cargo.toml
+      - cd source && cargo build --release --locked -p kirin -p kirin-engine
       - install -Dm755 source/target/release/kirin /app/bin/kirin
-      - install -Dm755 source/engine/target/release/kirin-engine /app/bin/kirin-engine
+      - install -Dm755 source/target/release/kirin-engine /app/bin/kirin-engine
       - install -Dm644 re.kirin.Kirin.desktop /app/share/applications/re.kirin.Kirin.desktop
       - install -Dm644 re.kirin.Kirin.metainfo.xml /app/share/metainfo/re.kirin.Kirin.metainfo.xml
       - install -Dm644 re.kirin.Kirin.png /app/share/icons/hicolor/256x256/apps/re.kirin.Kirin.png

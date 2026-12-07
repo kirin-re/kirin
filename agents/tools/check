@@ -8,7 +8,7 @@
 #                                      ARGS go to `cargo test`, such as
 #                                      `-p kirin-app --test raw_import`
 #
-# `live` uses the engine KIRIN_ENGINE names, and otherwise builds engine/
+# `live` uses the engine KIRIN_ENGINE names, and otherwise builds it
 # with agents/tools/engine.
 #
 # Complete logs are kept in target/check/.

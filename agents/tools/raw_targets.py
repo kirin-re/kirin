@@ -10,7 +10,7 @@ mode, which needs segment modelling.
     python3 agents/tools/raw_targets.py [ENGINE]
 
 ENGINE defaults to the KIRIN_ENGINE environment variable, then to the release
-build in engine/target (agents/tools/engine build --release). Needs rustfmt.
+build in target/release (agents/tools/engine build --release). Needs rustfmt.
 """
 import json
 import os
@@ -21,7 +21,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-BUILT = os.path.join(ROOT, "engine", "target", "release", "kirin-engine.exe" if os.name == "nt" else "kirin-engine")
+BUILT = os.path.join(ROOT, "target", "release", "kirin-engine.exe" if os.name == "nt" else "kirin-engine")
 ENGINE = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("KIRIN_ENGINE", BUILT)
 OUTPUT = os.path.join(ROOT, "packages", "kirin-core", "src", "raw_targets.rs")
 

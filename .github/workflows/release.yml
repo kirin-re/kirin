@@ -79,13 +79,7 @@ jobs:
             libx11-xcb-dev libxcb1-dev libegl-dev libvulkan-dev
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-        with:
-          # The engine is a workspace of its own.
-          workspaces: |
-            . -> target
-            engine -> target
-      - run: cargo build --release -p kirin --locked
-      - run: cargo build --release --locked --manifest-path engine/Cargo.toml
+      - run: cargo build --release --locked -p kirin -p kirin-engine
       - uses: actions/download-artifact@v4
         with:
           name: notices
@@ -100,7 +94,7 @@ jobs:
           echo "APPIMAGETOOL=$RUNNER_TEMP/appimagetool" >> "$GITHUB_ENV"
       - run: >
           python packaging/package.py appimage --arch ${{ matrix.arch }}
-          --kirin target/release/kirin --engine engine/target/release/kirin-engine
+          --kirin target/release/kirin --engine target/release/kirin-engine
           --notices THIRD-PARTY-NOTICES.html --out dist
       - uses: actions/upload-artifact@v4
         with:
@@ -155,24 +149,18 @@ jobs:
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
-        with:
-          # The engine is a workspace of its own.
-          workspaces: |
-            . -> target
-            engine -> target
-      - run: cargo build --release -p kirin --locked --target aarch64-apple-darwin
-      - run: cargo build --release -p kirin --locked --target x86_64-apple-darwin
-      - run: cargo build --release --locked --manifest-path engine/Cargo.toml --target aarch64-apple-darwin
-      - run: cargo build --release --locked --manifest-path engine/Cargo.toml --target x86_64-apple-darwin
+      - run: >
+          cargo build --release --locked -p kirin -p kirin-engine
+          --target aarch64-apple-darwin --target x86_64-apple-darwin
       - uses: actions/download-artifact@v4
         with:
           name: notices
       - run: >
           python packaging/package.py dmg
           --kirin target/aarch64-apple-darwin/release/kirin
-          --engine engine/target/aarch64-apple-darwin/release/kirin-engine
+          --engine target/aarch64-apple-darwin/release/kirin-engine
           --kirin target/x86_64-apple-darwin/release/kirin
-          --engine engine/target/x86_64-apple-darwin/release/kirin-engine
+          --engine target/x86_64-apple-darwin/release/kirin-engine
           --notices THIRD-PARTY-NOTICES.html --out dist
       - uses: actions/upload-artifact@v4
         with:
@@ -191,24 +179,18 @@ jobs:
           python-version: "3.12"
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-        with:
-          # The engine is a workspace of its own.
-          workspaces: |
-            . -> target
-            engine -> target
-      - run: cargo build --release -p kirin --locked
-      - run: cargo build --release --locked --manifest-path engine/Cargo.toml
+      - run: cargo build --release --locked -p kirin -p kirin-engine
       - uses: actions/download-artifact@v4
         with:
           name: notices
       - run: dotnet tool install --global wix --version $env:WIX_VERSION
       - run: >
           python packaging/package.py msi
-          --kirin target/release/kirin.exe --engine engine/target/release/kirin-engine.exe
+          --kirin target/release/kirin.exe --engine target/release/kirin-engine.exe
           --notices THIRD-PARTY-NOTICES.html --out dist
       - run: >
           python packaging/package.py zip
-          --kirin target/release/kirin.exe --engine engine/target/release/kirin-engine.exe
+          --kirin target/release/kirin.exe --engine target/release/kirin-engine.exe
           --notices THIRD-PARTY-NOTICES.html --out dist
       - uses: actions/upload-artifact@v4
         with:

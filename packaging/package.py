@@ -8,8 +8,7 @@
     python3 packaging/package.py msi      --kirin BIN --engine BIN --notices FILE --out DIR
     python3 packaging/package.py zip      --kirin BIN --engine BIN --notices FILE --out DIR
 
-The engine is `kirin-engine`, built from engine/ with
-`cargo build --release --locked --manifest-path engine/Cargo.toml`.
+The engine is `kirin-engine`, built with `cargo build --release --locked -p kirin-engine`.
 
 `notices` writes THIRD-PARTY-NOTICES.html with cargo-about, for the crates of Kirin and of the
 engine. Each package then holds Kirin, the engine beside it, and the licenses: Kirin's, the
@@ -17,7 +16,7 @@ license and notice of Kuna (from the source of the Kuna fork the engine pins), t
 font license and the third-party notices.
 
 `flatpak` builds Kirin and the engine from this source tree inside the Flatpak SDK, so that both
-link against the glibc of the runtime they run on. The crates of both workspaces are vendored
+link against the glibc of the runtime they run on. The crates are vendored
 first, since the build runs offline.
 
 `dmg` takes one Kirin executable and one engine executable per architecture, and joins them into
@@ -35,7 +34,6 @@ The tools each format needs:
 """
 import argparse
 import datetime
-import html
 import json
 import os
 import pathlib
@@ -48,7 +46,6 @@ import tomllib
 import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-ENGINE_MANIFEST = ROOT / "engine" / "Cargo.toml"
 PACKAGING = ROOT / "packaging"
 APP_ID = "re.kirin.Kirin"
 REPOSITORY = ("kirin-re", "kirin")
@@ -89,8 +86,8 @@ def executable(path):
 def kuna_source():
     """Returns the directory of the pinned Kuna fork source that holds its LICENSE and NOTICE."""
     metadata = subprocess.run(
-        [tool("cargo"), "metadata", "--format-version", "1", "--locked", "--manifest-path", ENGINE_MANIFEST],
-        check=True, stdout=subprocess.PIPE, text=True,
+        [tool("cargo"), "metadata", "--format-version", "1", "--locked"],
+        cwd=ROOT, check=True, stdout=subprocess.PIPE, text=True,
     ).stdout
     manifest = next(p["manifest_path"] for p in json.loads(metadata)["packages"] if p["name"] == "kuna-cli")
     for directory in pathlib.Path(manifest).parents:
@@ -130,35 +127,21 @@ def metainfo(destination):
 #
 
 def notices(args):
-    """Writes THIRD-PARTY-NOTICES.html, with one section for Kirin's crates and one for the engine's.
-
-    cargo-about reads one workspace per run, and the engine is a workspace of its own. Each run
-    renders the section template, and its anchors take a prefix so the two sections do not
-    collide.
-    """
+    """Writes THIRD-PARTY-NOTICES.html, which lists the crates of Kirin and the engine by license."""
     out = pathlib.Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    sections = []
     with tempfile.TemporaryDirectory() as work:
-        for prefix, title, manifest in [
-            ("kirin-", "Kirin", ROOT / "Cargo.toml"),
-            ("engine-", "kirin-engine", ENGINE_MANIFEST),
-        ]:
-            fragment = pathlib.Path(work) / f"{prefix}html"
-            run(
-                tool("cargo-about", "CARGO_ABOUT"), "generate", "--locked",
-                "--manifest-path", manifest,
-                "--config", PACKAGING / "about.toml",
-                "--output-file", fragment,
-                PACKAGING / "about.hbs",
-                cwd=ROOT,
-            )
-            body = fragment.read_text(encoding="utf-8")
-            body = body.replace('id="', f'id="{prefix}').replace('href="#', f'href="#{prefix}')
-            sections.append(f"<h2>{html.escape(title)}</h2>\n{body}")
+        fragment = pathlib.Path(work) / "licenses.html"
+        run(
+            tool("cargo-about", "CARGO_ABOUT"), "generate", "--locked", "--workspace",
+            "--config", PACKAGING / "about.toml",
+            "--output-file", fragment,
+            PACKAGING / "about.hbs",
+            cwd=ROOT,
+        )
+        body = fragment.read_text(encoding="utf-8")
     page = (PACKAGING / "about.html").read_text(encoding="utf-8")
-    (out / "THIRD-PARTY-NOTICES.html").write_text(page.replace("@SECTIONS@", "\n".join(sections)),
-                                                  encoding="utf-8")
+    (out / "THIRD-PARTY-NOTICES.html").write_text(page.replace("@LICENSES@", body), encoding="utf-8")
 
 
 #
@@ -223,9 +206,8 @@ def source_tree(directory):
             target = directory / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, target)
-    # One vendor directory serves the crates.io crates of both workspaces.
     print("+ cargo vendor", flush=True)
-    config = subprocess.run([tool("cargo"), "vendor", "--locked", "--sync", "engine/Cargo.toml", "vendor"],
+    config = subprocess.run([tool("cargo"), "vendor", "--locked", "vendor"],
                             cwd=directory, check=True, stdout=subprocess.PIPE, text=True).stdout
     # Git dependencies are built from whole checkouts instead: their build scripts read files
     # elsewhere in their repository, which a vendored crate leaves behind. Cargo vendors them, and
@@ -250,10 +232,9 @@ def git_mirrors(directory):
     mirrors = directory.parent / "git"
     redirects = []
     sources = set()
-    for lock in [directory / "Cargo.lock", directory / "engine" / "Cargo.lock"]:
-        for package in tomllib.loads(lock.read_text(encoding="utf-8"))["package"]:
-            if package.get("source", "").startswith("git+"):
-                sources.add(package["source"].removeprefix("git+"))
+    for package in tomllib.loads((directory / "Cargo.lock").read_text(encoding="utf-8"))["package"]:
+        if package.get("source", "").startswith("git+"):
+            sources.add(package["source"].removeprefix("git+"))
     for index, source in enumerate(sorted(sources)):
         location, commit = source.split("#")
         url, _, reference = location.partition("?")

@@ -28,7 +28,6 @@ jobs:
         with:
           components: rustfmt
       - run: cargo fmt --all -- --check
-      - run: cargo fmt --all --manifest-path engine/Cargo.toml -- --check
 
   build:
     name: Build and test (${{ matrix.name }})
@@ -64,29 +63,17 @@ jobs:
           components: clippy
 
       - uses: Swatinem/rust-cache@v2
-        with:
-          # The engine is a workspace of its own.
-          workspaces: |
-            . -> target
-            engine -> target
 
       # Per platform: cfg(unix)/cfg(windows) code differs between runners.
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       # Live engine tests are #[ignore]d: they need a built engine
-      # (agents/tools/check live).
+      # (agents/tools/check live). The engine's own tests include the checks
+      # that the pinned Kuna still provides what the engine relies on.
       - name: Test
         # Every failing crate at once, not only the first.
         run: cargo test --workspace --locked --no-fail-fast
-
-      # The engine is a workspace of its own. Its tests include the checks that
-      # the pinned Kuna still provides what the engine relies on.
-      - name: Clippy (engine)
-        run: cargo clippy --manifest-path engine/Cargo.toml --all-targets --locked -- -D warnings
-
-      - name: Test (engine)
-        run: cargo test --manifest-path engine/Cargo.toml --locked
 
       - name: Build release binary
         run: cargo build --release -p kirin --locked
