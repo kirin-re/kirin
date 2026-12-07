@@ -1,4 +1,4 @@
-//! The view of an Inventory or Context panel. It is rebuilt from the panel's model on every mount.
+//! The view of an Inventory, Context or References panel. It is rebuilt from the panel's model on every mount.
 
 use crate::state::App;
 use crate::widgets::icons;
@@ -9,6 +9,7 @@ use zgui::prelude::*;
 use crate::panels::sidebar::companion::{Companion, Role};
 use crate::panels::sidebar::context::ContextViewProps;
 use crate::panels::sidebar::inventory::InventoryViewProps;
+use crate::panels::sidebar::references::ReferencesViewProps;
 
 /// The extra state a panel shows beside its content.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -35,10 +36,7 @@ pub fn CompanionPanel(id: PanelId) -> impl IntoView {
             Show::NoProgram
         }
     });
-    let role = match companion.role {
-        Role::Inventory => "inventory",
-        Role::Context => "context",
-    };
+    let role = companion.role.kind();
     Some(view! {
         column(class = "kirin-companion", attr:data-role = role) {
             {move || match show.get() {
@@ -68,6 +66,7 @@ pub fn CompanionPanel(id: PanelId) -> impl IntoView {
                     {match companion.role {
                         Role::Inventory => AnyView::new(view! { InventoryView(companion = companion) }),
                         Role::Context => AnyView::new(view! { ContextView(companion = companion) }),
+                        Role::References => AnyView::new(view! { ReferencesView(companion = companion) }),
                     }}
                 }),
             }}

@@ -20,6 +20,7 @@ const FORWARDED: &[&str] = &[
     "kirin.show-decompiler",
     "kirin.inventory",
     "kirin.context",
+    "kirin.references-panel",
     "kirin.program-view",
 ];
 

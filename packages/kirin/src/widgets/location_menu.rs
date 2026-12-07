@@ -83,12 +83,9 @@ pub fn LocationMenuItems(
         }
         crate::workspace::shell::show_panel(source);
     });
-    let references = {
-        let here = here.clone();
-        UnsyncCallback::new(move |()| {
-            crate::panels::sidebar::register::show_references(app, source, address, here.clone())
-        })
-    };
+    let references = UnsyncCallback::new(move |()| {
+        crate::panels::sidebar::register::show_references(app, source, address)
+    });
     let copy = move |value: String| {
         let clipboard = clipboard.clone();
         UnsyncCallback::new(move |()| {

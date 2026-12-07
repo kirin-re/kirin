@@ -41,6 +41,7 @@ pub struct DockHost {
     /// items.
     ///
     /// The items are `zgui_ui` `MenuItem`s and `MenuSeparator`s, built each time the menu opens.
+    /// The dock puts a separator after them, so they neither start nor end with one.
     pub menu: Rc<dyn Fn(PanelId) -> AnyView>,
     /// The focused panel changed: a click inside it, a tab chosen, a panel activated.
     pub focused: Rc<dyn Fn(PanelId)>,

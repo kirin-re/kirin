@@ -325,9 +325,8 @@ pub fn ListingMenu(
     };
     let follow_key = app.keymap.label("kirin.follow-target");
     if facts.targets.len() > 1 {
-        let here = here.clone();
         items.push(view! {
-            MenuItem(shortcut = follow_key, on_select = action(move || model.follow_at(address, here.clone()))) {"Follow target…"}
+            MenuItem(shortcut = follow_key, on_select = action(move || model.follow_at(address))) {"Follow target…"}
         }.boxed());
         leads = true;
     } else if let Some(target) = facts.targets.first().copied() {
@@ -367,9 +366,8 @@ pub fn ListingMenu(
             facts.incoming, facts.outgoing
         );
         let key = app.keymap.label("kirin.references");
-        let here = here.clone();
         items.push(view! {
-            MenuItem(shortcut = key, on_select = action(move || model.show_references(address, here.clone()))) {{label}}
+            MenuItem(shortcut = key, on_select = action(move || model.show_references(address))) {{label}}
         }.boxed());
         leads = true;
     }

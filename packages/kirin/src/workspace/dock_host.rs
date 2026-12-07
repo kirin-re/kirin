@@ -163,7 +163,6 @@ fn menu(frame: Frame, id: PanelId) -> AnyView {
     {
         return view! {
             MenuItem(disabled = true) {"Save or cancel the edit first"}
-            MenuSeparator()
         }
         .boxed();
     }
@@ -185,9 +184,8 @@ fn menu(frame: Frame, id: PanelId) -> AnyView {
         }
     });
     view! {
-        {own}
+        {own.map(|own| view! { {own} MenuSeparator() })}
         MenuItem(on_select = choose) {{label}}
-        MenuSeparator()
     }
     .boxed()
 }

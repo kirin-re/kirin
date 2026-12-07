@@ -87,7 +87,6 @@ pub fn GraphPresentation(model: ProgramModel) -> impl IntoView {
             })
         });
     }
-    let here = try_use_window();
     let timers = Timers::current();
     let program = Signal::derive_local(move || model.program.get());
     let knowledge = Signal::derive_local(move || {
@@ -103,7 +102,7 @@ pub fn GraphPresentation(model: ProgramModel) -> impl IntoView {
             model.focus();
             model.navigate(address);
         }
-        Request::Follow(address) => model.follow_at(address, here.clone()),
+        Request::Follow(address) => model.follow_at(address),
         Request::Hover { target, bounds } => hover::start(
             model,
             timers.clone(),

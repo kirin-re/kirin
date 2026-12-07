@@ -14,7 +14,7 @@ use kirin_dock::{DockState, Place, Side};
 use zgui::prelude::*;
 
 use crate::workspace::frame::Workspace;
-use crate::workspace::panel_kinds::{CONTEXT, DECOMPILER, INVENTORY, PROGRAM, WELCOME};
+use crate::workspace::panel_kinds::{CONTEXT, DECOMPILER, INVENTORY, PROGRAM, REFERENCES, WELCOME};
 use crate::workspace::session::Layout;
 
 /// The panels a layout has a home for.
@@ -22,6 +22,7 @@ use crate::workspace::session::Layout;
 pub enum Role {
     Inventory,
     Context,
+    References,
     Decompiler,
     Welcome,
 }
@@ -31,7 +32,7 @@ impl Role {
     pub fn side(self) -> Option<Side> {
         match self {
             Self::Inventory => Some(Side::Left),
-            Self::Context | Self::Decompiler => Some(Side::Right),
+            Self::Context | Self::References | Self::Decompiler => Some(Side::Right),
             Self::Welcome => None,
         }
     }
@@ -53,6 +54,7 @@ pub fn role_of(id: PanelId) -> Option<Role> {
         DECOMPILER => Some(Role::Decompiler),
         INVENTORY => Some(Role::Inventory),
         CONTEXT => Some(Role::Context),
+        REFERENCES => Some(Role::References),
         _ => None,
     }
 }
@@ -73,6 +75,12 @@ pub fn add(workspace: Workspace, role: Role) -> Option<PanelId> {
         Role::Context => crate::panels::sidebar::add_panel(
             app,
             crate::panels::sidebar::Role::Context,
+            workspace.key,
+            role.placement(),
+        ),
+        Role::References => crate::panels::sidebar::add_panel(
+            app,
+            crate::panels::sidebar::Role::References,
             workspace.key,
             role.placement(),
         ),

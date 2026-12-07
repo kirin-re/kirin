@@ -1,6 +1,6 @@
 //! A references table for one address that can be filtered and sorted.
 //!
-//! It is compact in the Context panel's References tab and full width in the References window.
+//! It is compact in the References panel and full width in the Follow target window.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -212,9 +212,9 @@ pub fn ReferenceTableView(
             on_activate.run(address);
         }
     });
-    // Without a compact layout (the window), selecting a row navigates; compact tables (the
-    // Context panel, which follows the selection) navigate on double-click or Enter, so the
-    // list stays in place.
+    // Without a compact layout (the Follow target window), selecting a row navigates. The compact
+    // References panel follows the selection, so it navigates on double-click or Enter instead and
+    // keeps its list in place while the selection moves.
     let navigate_on_select = !model.compact;
     let select = UnsyncCallback::new(move |position: usize| {
         model

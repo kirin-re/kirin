@@ -1,6 +1,6 @@
-//! The model shared by Inventory and Context panels.
+//! The model shared by the Inventory, Context and References panels.
 //!
-//! Both are one panel type with two roles. Each is bound to a program view and saved with the
+//! They are one panel type with three roles. Each is bound to a program view and saved with the
 //! session.
 
 use std::collections::BTreeSet;
@@ -14,17 +14,20 @@ use zgui::prelude::*;
 
 use crate::panels::sidebar::bound::Bound;
 use crate::panels::sidebar::inventory::Inventory;
-use crate::windows::references::ReferenceTable;
+use crate::panels::sidebar::references::References;
 
 /// The Inventory's panel kind, as the dock and the session name it.
 pub const INVENTORY: PanelKind = "inventory";
 /// The Context panel's kind.
 pub const CONTEXT: PanelKind = "context";
+/// The References panel's kind.
+pub const REFERENCES: PanelKind = "references";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Role {
     Inventory,
     Context,
+    References,
 }
 
 impl Role {
@@ -32,6 +35,7 @@ impl Role {
         match self {
             Self::Inventory => INVENTORY,
             Self::Context => CONTEXT,
+            Self::References => REFERENCES,
         }
     }
 
@@ -39,6 +43,7 @@ impl Role {
         match self {
             Self::Inventory => "Inventory",
             Self::Context => "Context",
+            Self::References => "References",
         }
     }
 }
@@ -49,12 +54,10 @@ impl Role {
 pub struct Companion {
     pub role: Role,
     pub bound: Bound,
-    /// State of the Inventory. `None` for a Context panel.
+    /// State of the Inventory. `None` for the other roles.
     pub inventory: Option<Inventory>,
-    /// If true, the Context panel shows References rather than Details.
-    pub references_tab: RwSignal<bool, LocalStorage>,
-    /// The references table of a Context panel. `None` for the Inventory.
-    pub references: Option<ReferenceTable>,
+    /// State of a References panel. `None` for the other roles.
+    pub references: Option<References>,
 }
 
 impl Companion {
@@ -66,8 +69,7 @@ impl Companion {
                 role,
                 bound,
                 inventory: (role == Role::Inventory).then(|| Inventory::new(app, id, bound)),
-                references_tab: RwSignal::new_local(false),
-                references: (role == Role::Context).then(|| ReferenceTable::new(false, true)),
+                references: (role == Role::References).then(References::new),
             }
         })
     }
@@ -79,10 +81,7 @@ impl Companion {
 
     /// Returns what the session keeps of the panel.
     pub fn save(self) -> serde_json::Value {
-        let role = match self.role {
-            Role::Inventory => "inventory",
-            Role::Context => "context",
-        };
+        let role = self.role.kind();
         let (query, collapsed) = self.inventory.map_or_else(Default::default, |inventory| {
             (inventory.query.get(), inventory.collapsed.get())
         });
@@ -91,7 +90,6 @@ impl Companion {
             "binding": self.bound.binding.get(),
             "query": query,
             "collapsed_groups": collapsed,
-            "context_tab": if self.references_tab.get() { "references" } else { "details" },
         })
     }
 
@@ -103,13 +101,12 @@ impl Companion {
         let role = match value["role"].as_str() {
             Some("inventory" | "explorer") => Role::Inventory,
             Some("context") => Role::Context,
+            Some("references") => Role::References,
             _ => role,
         };
         let binding =
             serde_json::from_value(value["binding"].clone()).unwrap_or(Binding::FollowActive);
         let this = Self::insert(app, id, role, binding);
-        this.references_tab
-            .set(value["context_tab"] == "references");
         if let Some(inventory) = this.inventory {
             let collapsed: BTreeSet<Category> =
                 serde_json::from_value(value["collapsed_groups"].clone()).unwrap_or_default();

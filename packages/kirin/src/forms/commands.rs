@@ -11,7 +11,7 @@ use kirin_core::data::{DataType, Encoding};
 use zgui::prelude::*;
 
 use crate::forms::{annotation, classify, function, knowledge};
-use crate::windows::{about, preferences, shortcuts};
+use crate::windows::{about, preferences};
 
 /// Returns the program context that a knowledge command runs on, or the reason it cannot run right
 /// now.
@@ -96,7 +96,7 @@ pub(crate) fn register(app: App) {
     app.commands
         .register("kirin.preferences", move |_| preferences::open(app));
     app.commands
-        .register("kirin.shortcuts", move |_| shortcuts::open(app));
+        .register("kirin.shortcuts", move |_| preferences::open_shortcuts(app));
     app.commands
         .register("kirin.about", move |_| about::open(app));
 

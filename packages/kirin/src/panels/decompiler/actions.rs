@@ -331,12 +331,7 @@ impl Decompiler {
         let app = App::get();
         match target {
             Target::Address(address) if references => {
-                crate::panels::sidebar::register::show_references(
-                    app,
-                    source,
-                    address,
-                    self.here(),
-                );
+                crate::panels::sidebar::register::show_references(app, source, address);
             }
             Target::Address(address) => {
                 app.hub

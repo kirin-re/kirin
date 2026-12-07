@@ -126,7 +126,6 @@ fn run(
 #[component]
 fn Xrefs(listing: Listing, address: u64, count: usize) -> impl IntoView {
     let model = listing.model;
-    let window = try_use_window();
     let timers = Timers::current();
     let leave_timers = timers.clone();
     view! {
@@ -136,7 +135,7 @@ fn Xrefs(listing: Listing, address: u64, count: usize) -> impl IntoView {
             on:pointer_down = move |ev| ev.stop_propagation(),
             on:click = move |_| {
                 hover::dismiss(model);
-                model.show_references(address, window.clone());
+                model.show_references(address);
             },
             on:pointer_enter = move |ev| {
                 hover::start(model, timers.clone(), address, true, (ev.position.x.0, ev.position.y.0, 0.0, 12.0));

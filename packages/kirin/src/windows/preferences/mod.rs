@@ -1,13 +1,17 @@
 //! The Preferences window.
 //!
-//! It has pages for appearance, the program view's listing and analysis limits. Every change
-//! applies to all windows straight away and is saved by `crate::state::prefs::Prefs`.
+//! It has pages for appearance, the program view's listing, analysis limits and keyboard
+//! shortcuts. Every change applies to all windows straight away. Preferences are saved by
+//! `crate::state::prefs::Prefs`, and shortcuts to `keybindings.json`.
 
 mod analysis;
 mod appearance;
 pub mod fonts;
 mod listing;
 mod parts;
+mod shortcuts;
+
+use std::cell::{Cell, RefCell};
 
 use crate::state::App;
 use zgui::prelude::*;
@@ -17,6 +21,26 @@ use crate::forms::frame::*;
 use crate::widgets::controls::ErrorLineProps;
 
 const KEY: &str = "preferences";
+const SHORTCUTS: &str = "shortcuts";
+
+thread_local! {
+    /// The page Preferences shows, kept while the window is closed so it opens where it was.
+    static PAGE: RefCell<String> = RefCell::new("appearance".to_owned());
+    /// The page signal of the open window.
+    ///
+    /// A signal belongs to the window that creates it and is disposed when that window closes,
+    /// so the page itself is kept in [`PAGE`].
+    static SHOWN: Cell<Option<RwSignal<String, LocalStorage>>> = const { Cell::new(None) };
+}
+
+/// Opens Preferences on the Keyboard shortcuts page, or raises it and shows that page.
+pub fn open_shortcuts(app: App) {
+    PAGE.with_borrow_mut(|page| SHORTCUTS.clone_into(page));
+    if let Some(shown) = SHOWN.get() {
+        shown.set(SHORTCUTS.to_owned());
+    }
+    open(app);
+}
 
 /// Opens Preferences, or raises it.
 pub fn open(app: App) {
@@ -50,14 +74,24 @@ fn PreferencesWindow() -> impl IntoView {
         }
     });
     on_cleanup_local(move || drop(refocus));
+    let page = RwSignal::new_local(PAGE.with_borrow(Clone::clone));
+    SHOWN.set(Some(page));
+    let remember = zgui::reactive::RenderEffect::new(move |_| {
+        page.with(|shown| PAGE.with_borrow_mut(|kept| shown.clone_into(kept)));
+    });
+    on_cleanup_local(move || {
+        SHOWN.set(None);
+        drop(remember);
+    });
     view! {
         FormFrame(title = "Preferences".to_owned(), focus_window = true) {
             column(class = "kirin-prefs-focus", node_ref = keeper, tabindex = Focus::Programmatic) {
-            Settings(default_page = "appearance", label = "Preferences", class = "kirin-prefs") {
+            Settings(page = page, label = "Preferences", class = "kirin-prefs") {
                 SettingsPages(label = "Pages") {
                     SettingsPage(value = "appearance") {"Appearance"}
                     SettingsPage(value = "program-view") {"Program view"}
                     SettingsPage(value = "analysis") {"Analysis"}
+                    SettingsPage(value = SHORTCUTS) {"Keyboard shortcuts"}
                 }
                 SettingsPane(value = "appearance") {
                     appearance::AppearancePane()
@@ -67,6 +101,9 @@ fn PreferencesWindow() -> impl IntoView {
                 }
                 SettingsPane(value = "analysis") {
                     analysis::AnalysisPane()
+                }
+                SettingsPane(value = SHORTCUTS) {
+                    shortcuts::ShortcutsPane()
                 }
             }
             }

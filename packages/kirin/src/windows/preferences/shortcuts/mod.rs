@@ -1,9 +1,9 @@
-//! The Keyboard shortcuts window, opened from Help. It lists every command by menu with its keys,
-//! which can be changed here.
+//! The Keyboard shortcuts page of Preferences. It lists every command by menu with its keys, which
+//! can be changed here.
 //!
 //! Changes are saved to `keybindings.json` and apply everywhere straight away. Recording listens in
-//! the capture phase, before anything else in the window, so the key being recorded never also runs
-//! the command it is bound to.
+//! the capture phase, before the window handles Escape or runs commands, so the key being recorded
+//! never also runs the command it is bound to.
 
 mod fixed;
 mod row;
@@ -18,22 +18,10 @@ use zgui::prelude::*;
 
 use zgui_ui::prelude::*;
 
-use crate::forms::frame::{self, *};
+use super::parts::PaneHeadingProps;
+use crate::forms::frame::{autofocus, is_escape};
 use crate::widgets::alerts::AlertStripProps;
 use crate::widgets::filter::FilterProps;
-
-/// Opens the editor, or raises it.
-pub fn open(app: App) {
-    frame::open(
-        app,
-        "shortcuts",
-        "Keyboard shortcuts",
-        (660.0, 640.0),
-        || {
-            view! { Editor() }
-        },
-    );
-}
 
 /// The editor's current action and the message it shows, shared by its rows.
 #[derive(Clone, Copy)]
@@ -49,7 +37,7 @@ pub(super) struct State {
 impl State {
     /// Applies `change` to the shortcuts, saves them, and returns what `change` returned.
     ///
-    /// If saving fails, the error is shown as the window's problem.
+    /// If saving fails, the error is shown as the page's problem.
     fn edit<R>(self, app: App, change: impl FnOnce(&mut Keybindings) -> R) -> R {
         let mut result = None;
         let saved = app.keymap.edit(|bindings| result = Some(change(bindings)));
@@ -178,7 +166,7 @@ fn command_rows(registry: &Registry, ids: &[String], state: State) -> Vec<AnyVie
 }
 
 #[component]
-fn Editor() -> impl IntoView {
+pub fn ShortcutsPane() -> impl IntoView {
     install_stylesheet("kirin-shortcuts", include_str!("shortcuts.css"));
     let app = App::get();
     let registry = Rc::new(commands::builtins());
@@ -195,6 +183,15 @@ fn Editor() -> impl IntoView {
     let query = RwSignal::new_local(String::new());
     let search = NodeRef::new();
     autofocus(search);
+    // A clicked button does not keep the focus, so the page takes it while it records. Otherwise
+    // the key would go to whatever Preferences focuses instead, outside the page.
+    let root = NodeRef::new();
+    let hold = zgui::reactive::RenderEffect::new(move |_| {
+        if state.recording.with(Option::is_some) {
+            root.focus();
+        }
+    });
+    on_cleanup_local(move || drop(hold));
 
     let record = {
         let registry = Rc::clone(&registry);
@@ -253,48 +250,48 @@ fn Editor() -> impl IntoView {
     let row_registry = Rc::clone(&registry);
     let saved_to = format!("Saved to {}", keybindings::path().display());
     view! {
-        FormFrame(title = "Keyboard shortcuts".to_owned()) {
-            column(class = "kirin-form__grow", on:key_down:capture = record) {
-                FormBody {
-                    if move || state.problem.with(Option::is_some) {
-                        AlertStrip(
-                            tone = crate::widgets::alerts::Tone::Warning,
-                            message = Signal::derive_local(move || state.problem.get().unwrap_or_default()),
-                            density = crate::widgets::alerts::Density::Compact
-                        )
-                    }
-                    Filter(value = query, node_ref = search, placeholder = "Search shortcuts…")
-                    for section in move || shown.get(), key = |section: &(&'static str, Vec<String>)| section.0 {
-                        column(class = "kirin-shortcuts__section") {
-                            text(class = "kirin-shortcuts__heading") {{section.0}}
-                            {command_rows(&row_registry, &section.1, state)}
+        column(
+            class = "kirin-shortcuts",
+            node_ref = root,
+            tabindex = Focus::Programmatic,
+            on:key_down:capture = record
+        ) {
+            row(class = "kirin-shortcuts__head") {
+                PaneHeading(title = "Keyboard shortcuts", description = saved_to)
+                Button(
+                    variant = ButtonVariant::Outline,
+                    size = ButtonSize::Sm,
+                    disabled = Signal::derive_local(move || !customized()),
+                    on:click = reset_all
+                ) {"Reset all"}
+            }
+            if move || state.problem.with(Option::is_some) {
+                AlertStrip(
+                    tone = crate::widgets::alerts::Tone::Warning,
+                    message = Signal::derive_local(move || state.problem.get().unwrap_or_default()),
+                    density = crate::widgets::alerts::Density::Compact
+                )
+            }
+            Filter(value = query, node_ref = search, placeholder = "Search shortcuts…")
+            for section in move || shown.get(), key = |section: &(&'static str, Vec<String>)| section.0 {
+                column(class = "kirin-shortcuts__section") {
+                    text(class = "kirin-shortcuts__heading") {{section.0}}
+                    {command_rows(&row_registry, &section.1, state)}
+                }
+            }
+            if move || fixed_rows.with(|rows| !rows.is_empty()) {
+                column(class = "kirin-shortcuts__section") {
+                    text(class = "kirin-shortcuts__heading") {"Program listing (fixed)"}
+                    for entry in move || fixed_rows.get(), key = |entry: &(String, &'static str)| entry.0.clone() {
+                        row(class = "kirin-shortcuts__fixed") {
+                            box(class = "kirin-shortcuts__fixed-keys") { Kbd {{entry.0.clone()}} }
+                            text(class = "kirin-shortcuts__fixed-what") {{entry.1}}
                         }
                     }
-                    if move || fixed_rows.with(|rows| !rows.is_empty()) {
-                        column(class = "kirin-shortcuts__section") {
-                            text(class = "kirin-shortcuts__heading") {"Program listing (fixed)"}
-                            for entry in move || fixed_rows.get(), key = |entry: &(String, &'static str)| entry.0.clone() {
-                                row(class = "kirin-shortcuts__fixed") {
-                                    box(class = "kirin-shortcuts__fixed-keys") { Kbd {{entry.0.clone()}} }
-                                    text(class = "kirin-shortcuts__fixed-what") {{entry.1}}
-                                }
-                            }
-                        }
-                    }
-                    if move || shown.with(Vec::is_empty) && fixed_rows.with(Vec::is_empty) {
-                        text(class = "kirin-hint") {"No command or key matches the search."}
-                    }
                 }
-                FormFooter(start = move || AnyView::new(view! {
-                    text(class = "kirin-hint kirin-shortcuts__path kirin-ellipsis") {{saved_to}}
-                })) {
-                    Button(
-                        variant = ButtonVariant::Outline,
-                        size = ButtonSize::Sm,
-                        disabled = Signal::derive_local(move || !customized()),
-                        on:click = reset_all
-                    ) {"Reset all"}
-                }
+            }
+            if move || shown.with(Vec::is_empty) && fixed_rows.with(Vec::is_empty) {
+                text(class = "kirin-hint") {"No command or key matches the search."}
             }
         }
     }

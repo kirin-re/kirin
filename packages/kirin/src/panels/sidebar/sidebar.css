@@ -17,7 +17,8 @@
    sit flush against the panel's edge. Everything else insets itself by `--kirin-sidebar-inset`:
    what does not scroll on both sides, a scrolled area inside its scrollbar. */
 .kirin-companion[data-role="inventory"] { --kirin-sidebar-inset: 4px; padding: 4px 0; }
-.kirin-companion[data-role="context"] { --kirin-sidebar-inset: 8px; padding: 8px 0; }
+.kirin-companion[data-role="context"],
+.kirin-companion[data-role="references"] { --kirin-sidebar-inset: 8px; padding: 8px 0; }
 
 .kirin-companion__bar {
     display: flex;
@@ -230,9 +231,6 @@
 
 /* --- context details ----------------------------------------------------- */
 
-.kirin-context__tabs { flex: none; }
-.kirin-context__tabs .zui-tabs__list { width: 100%; }
-.kirin-context__tabs .zui-tabs__trigger { flex: 1; }
 .kirin-context__page {
     flex: 1;
     min-height: 0;
@@ -245,9 +243,18 @@
     flex-direction: column;
     gap: var(--zui-space-xs);
 }
+/* The address and the selection, with the panel's follow toggle at the end. */
+.kirin-details__head {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    gap: var(--zui-space-xs);
+}
 .kirin-details__location {
     display: flex;
     flex-direction: column;
+    flex: 1;
+    min-width: 0;
     padding-bottom: 3px;
 }
 .kirin-details__address {
@@ -258,7 +265,7 @@
 .kirin-details__section {
     display: flex;
     flex-direction: row;
-    align-items: center;
+    align-items: flex-start;
     gap: var(--zui-space-xs);
     min-height: 22px;
     margin-top: 3px;
@@ -269,6 +276,9 @@
     color: var(--zui-color-muted-foreground);
 }
 .kirin-details__section > text { flex: 1; }
+/* The actions overhang the label's line, so they neither push the label down nor make the header
+   taller than a header without them. */
+.kirin-details__section .zui-button { margin: -4px 0; }
 .kirin-details__row {
     display: flex;
     flex-direction: row;
@@ -312,12 +322,12 @@
 .kirin-details__value-text { max-height: 54px; overflow: hidden; }
 .kirin-details__note { font-size: var(--zui-type-size-xs); color: var(--zui-color-muted-foreground); }
 
-/* The References tab's table, inside the Context panel. */
-.kirin-context__references {
+/* --- references ---------------------------------------------------------- */
+
+.kirin-references {
     display: flex;
     flex-direction: column;
     flex: 1;
     min-height: 0;
-    border-top: 1px solid var(--zui-color-border);
     overflow: hidden;
 }

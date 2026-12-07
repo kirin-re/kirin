@@ -20,14 +20,6 @@
     overflow: auto;
 }
 .kirin-table__port:focus-visible { outline: 1px solid var(--zui-color-ring); outline-offset: -1px; }
-.kirin-follow {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    gap: var(--zui-space-sm);
-    flex: none;
-    font-size: var(--zui-type-size-sm);
-}
 .kirin-table__head {
     position: sticky;
     top: 0;

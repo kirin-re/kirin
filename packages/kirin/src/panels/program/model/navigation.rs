@@ -347,7 +347,7 @@ impl ProgramModel {
     }
 
     /// Follows the reference at `address`: one target is navigated to, several are listed.
-    pub fn follow_at(self, address: u64, here: Option<WindowHandle>) {
+    pub fn follow_at(self, address: u64) {
         let targets = self
             .view
             .with_untracked(|v| v.references.targets(&v.program, address));
@@ -357,19 +357,17 @@ impl ProgramModel {
             crate::panels::sidebar::register::show_targets(
                 crate::state::App::get(),
                 self.context_at(address),
-                here,
             );
         }
     }
 
     /// Shows the references to `address`.
-    pub fn show_references(self, address: u64, here: Option<WindowHandle>) {
+    pub fn show_references(self, address: u64) {
         self.context_at(address);
         crate::panels::sidebar::register::show_references(
             crate::state::App::get(),
             self.id,
             address,
-            here,
         );
     }
 

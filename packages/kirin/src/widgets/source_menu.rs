@@ -97,8 +97,8 @@ pub fn SourceToggle(
 
 /// Shows the Follow and Unfollow items of a ⋯ menu.
 ///
-/// After a separator, it names the bound source as "{name} at 0x{address}", adding " (source
-/// closed)" once that view has closed. The Follow program view item below it is checked while the
+/// It names the bound source as "{name} at 0x{address}", adding " (source closed)" once that view
+/// has closed. The Follow program view item below it is checked while the
 /// panel follows. Place it inside the menu's content.
 #[component]
 pub fn SourceMenuItems(
@@ -121,7 +121,6 @@ pub fn SourceMenuItems(
         })
     };
     view! {
-        MenuSeparator()
         if move || state.with(|s| s.retained.is_some()) {
             MenuLabel {{source}}
         }

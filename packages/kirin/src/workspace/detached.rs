@@ -9,6 +9,7 @@
 //! its main window. Reset layout moves every detached panel back before it resets.
 
 use crate::state::App;
+use crate::state::hub::WindowKey;
 use crate::theme::ThemeRootProps;
 use crate::widgets::alerts::Tone;
 use kirin_app::navigation::PanelId;
@@ -107,6 +108,16 @@ pub fn detach(frame: Frame, id: PanelId) {
     }
     if frame.is_detached() && frame.dock.panels().is_empty() {
         remove(frame);
+    }
+}
+
+/// Opens panel `id`, which has no place yet, in a new detached window of main window `main`.
+pub fn open_panel(main: WindowKey, id: PanelId) {
+    let Some(main) = Workspaces::get().workspace_untracked(main) else {
+        return;
+    };
+    if open(main, DockState::new().with(id, Place::Center), DEFAULT_SIZE).is_some() {
+        crate::workspace::shell::placed(id, main.key);
     }
 }
 

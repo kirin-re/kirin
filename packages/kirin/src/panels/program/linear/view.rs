@@ -253,7 +253,6 @@ pub fn LinearListing(model: ProgramModel) -> impl IntoView {
     if let Some(root) = model.root.get_value() {
         crate::widgets::dialogs::provide_anchor(root, move || form_anchor(listing));
     }
-    let here = try_use_window();
     let timers = Timers::current();
     // Motions run on this window's frame clock, and stop when the listing goes.
     model.timers.set_value(timers.clone());
@@ -410,7 +409,6 @@ pub fn LinearListing(model: ProgramModel) -> impl IntoView {
         model.text.end_drag();
         end_drag();
     };
-    let follow_here = here.clone();
     let on_double_click = move |ev: &mut EventCx<'_, events::DoubleClick>| {
         let Some((row, x)) = listing.hit(ev.position.x.0, ev.position.y.0) else {
             return;
@@ -423,7 +421,7 @@ pub fn LinearListing(model: ProgramModel) -> impl IntoView {
             }
             Some(_) => {}
             None if data.selectable && part(listing, &data, x) == Part::Address => {
-                model.follow_at(data.address, follow_here.clone())
+                model.follow_at(data.address)
             }
             _ => {}
         }

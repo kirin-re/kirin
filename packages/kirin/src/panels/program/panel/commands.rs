@@ -70,7 +70,7 @@ pub(super) fn register(app: App) {
     register_view(
         app,
         "kirin.follow-target",
-        |model, invocation| model.follow_at(model.selected_address(), invocation.here.clone()),
+        |model, _| model.follow_at(model.selected_address()),
         |model| {
             model.view.with(|v| {
                 let mapped = v

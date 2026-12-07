@@ -1,4 +1,15 @@
-/* The keyboard shortcut editor: sections of compact rows, keys as chips. */
+/* The Keyboard shortcuts page: sections of compact rows, keys as chips. */
+
+.kirin-shortcuts {
+    gap: var(--zui-space-md);
+    outline: none;
+}
+
+.kirin-shortcuts__head {
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--zui-space-lg);
+}
 
 .kirin-shortcuts__section {
     gap: 0;

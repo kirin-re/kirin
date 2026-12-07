@@ -18,12 +18,12 @@ Each screen module registers its panel kinds, commands and windows in a `registe
 | --- | --- | --- |
 | `kirin/src/widgets/alerts` | Strips (`AlertStrip`) and toasts in four tones. | Workspace banners, panel notices, action outcomes. |
 | `kirin/src/widgets/dialogs/form.rs` | Form popovers (`show_form`): a popover that opens a form at the item it edits. Panels name that item with `provide_anchor`. | Every form in `kirin/src/forms`. |
-| `kirin/src/state/dialog_windows.rs` | Single-instance windows for tables and reference sheets (`app.dialogs.open`). | Types, Strings, References, Memory regions, Preferences. |
+| `kirin/src/state/dialog_windows.rs` | Single-instance windows for tables and reference sheets (`app.dialogs.open`). | Types, Strings, Follow target, Memory regions, Preferences. |
 | `kirin/src/widgets/dialogs/modal.rs` | Modal dialogs over a window (`show_modal`). | Confirmations, import wizards, Analysis options, recovery. |
 | `kirin/src/widgets/icon.rs` | `Icon` and the bundled icons (`icons::*`). | Everything with an icon. |
 | `kirin/src/widgets/panel_state.rs` | `Loading`, `EmptyState` and `Notice` states for a panel. | Every panel that waits for content or has none. |
 | `kirin/src/widgets/window/` | The frame of every Kirin window. `options` opens a window with no desktop decorations. `WindowFrame` draws the rounded border and resize edges, and its child column takes `kirin-window__body`. `WindowBar` is the title bar of a window without a menubar. `WindowControls` shows the window buttons on the side the desktop's `button-layout` puts them. | Every window. The main title bar and the corners of a detached dock use `WindowControls` directly. |
-| `kirin/src/widgets/filter.rs` | The compact search field (`Filter`), an input group with a search icon. | Inventory, Strings, References, Keyboard shortcuts and the import pickers. |
+| `kirin/src/widgets/filter.rs` | The compact search field (`Filter`), an input group with a search icon. | Inventory, Strings, References, the Keyboard shortcuts page of Preferences and the import pickers. |
 | `kirin/src/widgets/warnings.rs` | A warning-colored button with a popover that lists notes or warnings and copies them (`WarningsButton`). | The program view's analysis notes and the decompiler's warnings. |
 | `kirin/src/widgets/search_popover.rs` | A search field over a list of rows in a popover. | The status bar file picker. |
 | `kirin/src/widgets/location_menu.rs` | The context menu for an address or symbol. | Inventory, Context, Strings and References rows. |
@@ -38,8 +38,8 @@ Each screen module registers its panel kinds, commands and windows in a `registe
 
 ## Where things appear
 
-- **Dock panels** hold content that the user keeps open while working: the program view, the decompiler, and the sidebar panels (Inventory, Context). A panel's state is its model in `app.panels`. Its view keeps nothing, because the dock mounts a new view whenever the panel moves.
-- **Windows** hold tables and tools that stay open beside the workspace. Types, Strings, References and Memory regions belong to one program. Preferences, Keyboard shortcuts and About belong to the application.
+- **Dock panels** hold content that the user keeps open while working: the program view, the decompiler, and the sidebar panels (Inventory, Context, References). A panel's state is its model in `app.panels`. Its view keeps nothing, because the dock mounts a new view whenever the panel moves.
+- **Windows** hold tables and tools that stay open beside the workspace. Types, Strings, Follow target and Memory regions belong to one program. Preferences (which includes the keyboard shortcut editor) and About belong to the application.
 - **Form popovers** hold a form that edits a single thing, such as a name, a comment, a type or a function. The popover opens below the item it edits: the cursor row of the listing or the graph, the caret line of the decompiler, or the right-clicked row of a menu. A panel without an item to point at opens it near its top. Escape and a press outside close it, except while it saves, and focus then returns where it was.
 - **Modal dialogs** are used when the workspace cannot continue without an answer, such as confirmations, the import wizards, the analysis options and the recovery of unsaved work.
 - **Popovers** hold short searchable lists.
@@ -79,7 +79,7 @@ All alerts share four tones with fixed icons and colors: Progress (spinner), Inf
   - `kirin-spacer` fills a row, pushing what follows to the end, and `kirin-actions` lays out a row of buttons.
   - `kirin-toolbar` is the bar of controls at the top of a panel, as in the program view, the graph and the decompiler.
   - `kirin-item-list` puts hairlines between the items of an `ItemGroup`, and `kirin-item-text` keeps the lines of an `ItemContent` to one line each.
-  - `kirin-view-switch` makes a `TabsList` that switches a view compact, as in the program view, the Context panel and the Types window.
+  - `kirin-view-switch` makes a `TabsList` that switches a view compact, as in the program view and the Types window.
   - `kirin-syntax-*` colors code tokens from the theme.
 - **Settings** use zgui-ui's `SettingsGroup` and `SettingsItem`, both in Preferences and in dialogs such as Analysis options.
 - **A component of zgui-ui comes first.** Before writing markup and CSS for a control, check `zgui_ui::prelude` (for example `Field`, `Separator`, `Kbd`, `Empty`, `Item`, `InputGroup` and the popover header parts). Override its look only where Kirin's density needs it, and double the class when the component's own sheet installs later.

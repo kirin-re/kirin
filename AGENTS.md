@@ -16,8 +16,8 @@ The desktop is two crates:
   - `state`: Shared reactive state: `App` (every shared handle), `Hub` (signals that windows and panels share), commands, keymap, preferences, panel models and background tasks.
   - `project` and `analysis`: Services that tie the core crates to that state: open projects and their knowledge edits, analysis runs, background decoding and classification.
   - `workspace`: Main and detached windows: chrome, menus, the dock host, session, palette, welcome screen and project flows.
-  - `panels`: Dock panels: the program view (linear listing, graph, minimap), the decompiler, and the Inventory and Context sidebars.
-  - `windows`: Windows of their own: Types, Strings, References, Memory regions, Preferences, Keyboard shortcuts and About.
+  - `panels`: Dock panels: the program view (linear listing, graph, minimap), the decompiler, and the Inventory, Context and References sidebars.
+  - `windows`: Windows of their own: Types, Strings, Follow target, Memory regions, Preferences (with the keyboard shortcut editor) and About.
   - `forms`: Edit forms and the import flows (raw import wizard, archive picker, Analysis options, recovery, signature export).
   - `widgets` and `theme`: Reusable components that hold no application state, and the CSS themes, fonts and icons.
 

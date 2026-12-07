@@ -26,6 +26,7 @@ pub const WORKING: &str = "kirin.working-panel";
 pub const DECOMPILER: &str = crate::panels::decompiler::KIND;
 pub const INVENTORY: &str = crate::panels::sidebar::INVENTORY;
 pub const CONTEXT: &str = crate::panels::sidebar::CONTEXT;
+pub const REFERENCES: &str = crate::panels::sidebar::REFERENCES;
 
 /// A panel standing in for one that could not be restored.
 #[derive(Clone)]

@@ -1,5 +1,4 @@
-//! Registers the sidebar panel kinds and their commands, and opens the references window for other
-//! panels.
+//! Registers the sidebar panel kinds and their commands, and shows references for other panels.
 
 use std::rc::Rc;
 
@@ -15,16 +14,17 @@ use kirin_core::Selection;
 use zgui::prelude::*;
 use zgui::reactive::UnsyncCallback;
 
-use crate::panels::sidebar::companion::{Companion, Role};
+use crate::panels::sidebar::companion::{Companion, REFERENCES, Role};
 use crate::panels::sidebar::panel::CompanionPanelProps;
 
 pub fn register(app: App) {
-    for role in [Role::Inventory, Role::Context] {
+    for role in [Role::Inventory, Role::Context, Role::References] {
         app.panels.register_kind(role.kind(), kind(app, role));
     }
     for (id, role, placement) in [
         ("kirin.inventory", Role::Inventory, Placement::Left),
         ("kirin.context", Role::Context, Placement::Right),
+        ("kirin.references-panel", Role::References, Placement::Right),
     ] {
         app.commands.register(id, move |invocation| {
             add_panel(app, role, invocation.window, placement);
@@ -41,34 +41,56 @@ pub fn register(app: App) {
     );
     app.commands.register_with_state(
         "kirin.references",
-        move |invocation| {
-            if let Some(context) = app.hub.active_context(invocation.window) {
-                crate::windows::references::open(app, context, false, invocation.here.clone());
-            }
-        },
+        move |invocation| reveal_references(app, invocation.window),
         move |invocation| availability(app, invocation),
     );
 }
 
-/// Opens the references to `address` in program view `source`.
+/// Shows the references to `address` in program view `source`.
 ///
 /// If the view's selection does not include `address`, it selects it first, the same as the view's
-/// own Show references… item does.
-pub fn show_references(app: App, source: PanelId, address: u64, here: Option<WindowHandle>) {
-    let Some(mut context) = app.hub.contexts.with_untracked(|c| c.get(&source).cloned()) else {
+/// own Show references… item does. The References panel then lists the selection's references.
+pub fn show_references(app: App, source: PanelId, address: u64) {
+    let Some(context) = app.hub.contexts.with_untracked(|c| c.get(&source).cloned()) else {
         return;
     };
-    let location = context.program.location(address);
     if context.address() != address {
-        crate::panels::program::select(app, source, Selection::Object(location.clone()));
+        let location = context.program.location(address);
+        crate::panels::program::select(app, source, Selection::Object(location));
     }
-    context.selection = Selection::Object(location);
-    crate::windows::references::open(app, context, false, here);
+    if let Some(window) = app.hub.window_of(source) {
+        reveal_references(app, window);
+    }
 }
 
-/// Opens the references window listing only the targets, for a Follow target with several.
-pub fn show_targets(app: App, context: ProgramContext, here: Option<WindowHandle>) {
-    crate::windows::references::open(app, context, true, here);
+/// Opens the window listing only the targets, for a Follow target with several.
+pub fn show_targets(app: App, context: ProgramContext) {
+    crate::windows::targets::open(app, context);
+}
+
+/// Shows the References panel of main window `window`, following its program view.
+///
+/// A window without a References panel gets one in a new detached window, which the user can dock.
+fn reveal_references(app: App, window: WindowKey) {
+    let found = crate::workspace::shell::panels_of(window, REFERENCES)
+        .into_iter()
+        .next();
+    let id = match found {
+        Some(id) => {
+            if let Some(companion) = Companion::get(app, id) {
+                companion.bound.set_linked(true);
+            }
+            id
+        }
+        None => {
+            let id = kirin_app::identity::allocate();
+            let companion = Companion::insert(app, id, Role::References, Binding::FollowActive);
+            companion.bound.window.set(Some(window));
+            crate::workspace::detached::open_panel(window, id);
+            id
+        }
+    };
+    crate::workspace::shell::show_panel(id);
 }
 
 /// Returns whether Strings and References can run. Both need a program view.

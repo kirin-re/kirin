@@ -31,7 +31,13 @@ fn symbol_icon(symbol: Symbol) -> (&'static str, &'static str) {
 
 /// Shows the details of the selection in `context`, using `knowledge` from the same moment.
 #[component]
-pub fn Details(context: ProgramContext, knowledge: Option<Arc<Knowledge>>) -> impl IntoView {
+pub fn Details(
+    context: ProgramContext,
+    knowledge: Option<Arc<Knowledge>>,
+    /// Controls at the end of the address row.
+    #[prop(optional)]
+    children: Option<Children>,
+) -> impl IntoView {
     let app = App::get();
     let here = try_use_window();
     let address = context.address();
@@ -55,14 +61,17 @@ pub fn Details(context: ProgramContext, knowledge: Option<Arc<Knowledge>>) -> im
     };
     let menu_context = context.clone();
     parts.push(AnyView::new(view! {
-        ContextMenu {
-            ContextMenuTrigger(class = "kirin-details__location") {
-                text(class = "kirin-details__address kirin-mono") {{format!("0x{address:x}")}}
-                {selection.map(|s| view! { text(class = "kirin-details__selection kirin-mono") {{s}} })}
+        row(class = "kirin-details__head") {
+            ContextMenu {
+                ContextMenuTrigger(class = "kirin-details__location") {
+                    text(class = "kirin-details__address kirin-mono") {{format!("0x{address:x}")}}
+                    {selection.map(|s| view! { text(class = "kirin-details__selection kirin-mono") {{s}} })}
+                }
+                ContextMenuContent {
+                    LocationMenuItems(context = menu_context.clone(), address = address)
+                }
             }
-            ContextMenuContent {
-                LocationMenuItems(context = menu_context.clone(), address = address)
-            }
+            {children.map(|c| c.into_view_once())}
         }
     }));
 

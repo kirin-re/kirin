@@ -1,7 +1,7 @@
 //! The frame shared by every form.
 //!
-//! A form opens either as a popover anchored at the item it edits ([`popover`]), or as a small
-//! window ([`open`]) so that the program stays visible beside it.
+//! A form opens either as a popover anchored at the item it edits ([`popover`]), or in a window
+//! of its own, such as Preferences.
 //!
 //! [`FormFrame`] gives a form its title, closes it on Escape, and lays out a scrolling body and an
 //! optional footer. A form cannot be closed while it is saving, so a save always finishes.
@@ -19,32 +19,6 @@ use zgui::reactive::{RenderEffect, UnsyncCallback};
 
 use crate::forms::style;
 use crate::widgets::window::{WindowBarProps, WindowFrameProps};
-
-/// The smallest a form window may be made.
-const MIN_SIZE: (f32, f32) = (320.0, 160.0);
-
-/// Opens the form window `key`, titled `title`, about `size` CSS pixels.
-///
-/// The window holds what `view` builds, a [`FormFrame`]. If it is open already, it is raised
-/// instead.
-pub fn open<F, V>(
-    app: App,
-    key: impl Into<String>,
-    title: impl Into<String>,
-    size: (f32, f32),
-    view: F,
-) where
-    F: Fn() -> V + 'static,
-    V: IntoView + 'static,
-{
-    let title = title.into();
-    let options = crate::widgets::window::options(title.clone())
-        .with_size(size.0, size.1)
-        .with_min_size(MIN_SIZE.0, MIN_SIZE.1);
-    if app.dialogs.open(key, options, view).is_none() {
-        log::warn!(target: "kirin::ui", "Could not open {title}: no window is open yet");
-    }
-}
 
 /// Opens the form `view` builds in a popover over `window`, or the focused window if none.
 ///
