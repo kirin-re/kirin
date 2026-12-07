@@ -10,3 +10,7 @@ Kirin uses the [zgui](https://github.com/zortax/zgui) toolkit, themed with CSS, 
 > Additionally, this codebase heavily leans on AI assistance at the moment, although I don't intend this project to be a slopfest in the long-term. If that isn't your cup of tea, I totally understand.
 
 ![screenshot](./assets/screenshot.png)
+
+## License
+
+Kirin is licensed under the [Mozilla Public License 2.0](./LICENSE). Release packages also include [Kuna](https://github.com/kirin-re/kuna), which is licensed under the Apache License 2.0, and the fonts and Rust crates listed in each package's third-party notices.

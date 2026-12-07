@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Kirin
+GenericName=Reverse-Engineering Workbench
+Comment=Analyze, disassemble and decompile programs
+Exec=kirin %f
+Icon=re.kirin.Kirin
+Terminal=false
+Categories=Development;Debugger;
+Keywords=disassembler;decompiler;reverse engineering;binary;
+StartupWMClass=re.kirin.Kirin

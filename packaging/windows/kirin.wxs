@@ -1,0 +1,52 @@
+<!-- WiX 5 source of Kirin's MSI. packaging/package.py passes the preprocessor variables:
+     Version, Stage (the directory with kirin.exe, kuna.exe and licenses\) and Icon. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!-- A per-user install needs no administrator rights. Windows puts it in
+       %LOCALAPPDATA%\Programs\Kirin. The upgrade code must never change, so that a new version
+       replaces the old one. -->
+  <Package Name="Kirin" Manufacturer="Tropical" Version="$(Version)"
+           UpgradeCode="3e5762ab-b253-4f73-9c72-800220217bbe" Scope="perUser" Compressed="yes">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Kirin is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="kirin.ico" SourceFile="$(Icon)" />
+    <Property Id="ARPPRODUCTICON" Value="kirin.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/kirin-re/kirin" />
+
+    <StandardDirectory Id="ProgramFiles6432Folder">
+      <Directory Id="INSTALLFOLDER" Name="Kirin">
+        <Directory Id="LicensesFolder" Name="licenses" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <!-- Components in a per-user location keep a registry value as their key path, as Windows
+         Installer requires, and remove their folders on uninstall. -->
+    <Component Id="Program" Directory="INSTALLFOLDER">
+      <RegistryValue Root="HKCU" Key="Software\Kirin" Name="Program" Type="integer" Value="1" KeyPath="yes" />
+      <File Id="KirinExe" Source="$(Stage)\kirin.exe" />
+      <File Source="$(Stage)\kuna.exe" />
+      <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+    </Component>
+    <Component Id="Licenses" Directory="LicensesFolder">
+      <RegistryValue Root="HKCU" Key="Software\Kirin" Name="Licenses" Type="integer" Value="1" KeyPath="yes" />
+      <File Source="$(Stage)\licenses\LICENSE" />
+      <File Source="$(Stage)\licenses\LICENSE-kuna" />
+      <File Source="$(Stage)\licenses\NOTICE-kuna" />
+      <File Source="$(Stage)\licenses\LICENSE-JetBrainsMono" />
+      <File Source="$(Stage)\licenses\THIRD-PARTY-NOTICES.html" />
+      <RemoveFolder Id="RemoveLicensesFolder" On="uninstall" />
+    </Component>
+    <Component Id="StartMenuShortcut" Directory="ProgramMenuFolder">
+      <RegistryValue Root="HKCU" Key="Software\Kirin" Name="Shortcut" Type="integer" Value="1" KeyPath="yes" />
+      <Shortcut Id="KirinShortcut" Name="Kirin" Description="Analyze, disassemble and decompile programs"
+                Target="[#KirinExe]" WorkingDirectory="INSTALLFOLDER" />
+    </Component>
+
+    <Feature Id="Main">
+      <ComponentRef Id="Program" />
+      <ComponentRef Id="Licenses" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+  </Package>
+</Wix>

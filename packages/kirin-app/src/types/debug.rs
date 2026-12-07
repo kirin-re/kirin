@@ -375,7 +375,7 @@ fn own_dwarf(source: &Path) -> Result<(dwarf::Declarations, Vec<String>), String
     let sup = super::separate::supplementary(
         &object.bytes,
         source,
-        &[std::path::PathBuf::from(super::separate::ROOT)],
+        &super::separate::roots(),
     )
     .map_err(|name| {
         format!(

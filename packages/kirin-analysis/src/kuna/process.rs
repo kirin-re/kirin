@@ -103,6 +103,8 @@ pub(crate) fn run_output(
 
 /// Creates an engine command in its own process group, with a memory backstop and no core file.
 ///
+/// On Windows the engine gets no console window, since Kirin itself has none to share.
+///
 /// `limit` is the memory cap the engine runs under. The resident-memory watchdog enforces
 /// the cap on every platform. On Unix other than macOS, a data rlimit 50% above the cap
 /// backs the watchdog up.
@@ -110,8 +112,13 @@ pub(crate) fn run_output(
 /// macOS gets no data rlimit. Its allocator maps memory that `RLIMIT_DATA` does not count,
 /// and setting the limit there fails every capped start with `EINVAL`.
 pub(crate) fn engine_command(executable: &Path, limit: Option<u64>) -> Command {
-    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut command = Command::new(executable);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;

@@ -28,8 +28,11 @@ const TITLE_BAR_HEIGHT: f32 = 32.0;
 ///
 /// On macOS the window keeps the desktop frame without its title bar. Elsewhere it has no desktop
 /// decorations, because [`WindowFrame`] draws them, and is transparent outside its rounded corners.
+///
+/// Every window carries [`crate::APP_ID`], so that the desktop groups it under Kirin's launcher
+/// entry and shows its icon.
 pub fn options(title: impl Into<String>) -> WindowOptions {
-    let options = WindowOptions::new(title.into());
+    let options = WindowOptions::new(title.into()).with_application_id(crate::APP_ID);
     if NATIVE_FRAME {
         options
             .with_decorations(Decorations::NoTitleBar)

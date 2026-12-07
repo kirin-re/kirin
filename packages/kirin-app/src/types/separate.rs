@@ -22,8 +22,17 @@ use std::{
     sync::Mutex,
 };
 
-/// Directory where distributions install debug files.
-pub const ROOT: &str = "/usr/lib/debug";
+/// Returns the directories where distributions install debug files.
+///
+/// Inside a Flatpak sandbox `/usr` belongs to the runtime, and the host's `/usr/lib/debug` is under
+/// `/run/host` if the sandbox may read the host system. Elsewhere that directory does not exist,
+/// so searching it finds nothing.
+pub fn roots() -> Vec<PathBuf> {
+    vec![
+        PathBuf::from("/usr/lib/debug"),
+        PathBuf::from("/run/host/usr/lib/debug"),
+    ]
+}
 
 // Identifies the separate debug file that a program names.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -170,10 +179,10 @@ pub enum Located {
 /// file. A program that names its debug file only by build ID also returns `None` when
 /// the file is not found, because nearly every program has a build ID.
 pub fn locate(object: &[u8], source: &Path) -> Option<Located> {
-    locate_in(object, source, &[PathBuf::from(ROOT)])
+    locate_in(object, source, &roots())
 }
 
-/// Locates the separate debug file like [`locate`], searching `roots` instead of [`ROOT`].
+/// Locates the separate debug file like [`locate`], searching `roots` instead of [`roots()`].
 pub fn locate_in(object: &[u8], source: &Path, roots: &[PathBuf]) -> Option<Located> {
     let file = object::File::parse(object).ok()?;
     if !matches!(file.format(), object::BinaryFormat::Elf) || has_dwarf(&file) {

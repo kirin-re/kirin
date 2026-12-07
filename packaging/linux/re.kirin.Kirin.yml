@@ -1,0 +1,44 @@
+# Flatpak manifest. packaging/package.py builds it from a directory that holds Kirin's source with
+# its crates vendored (source/), the Kuna engine, the desktop files and the licenses. Kirin is
+# compiled here so that it links against the runtime's glibc. The engine is the published build.
+id: re.kirin.Kirin
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+command: kirin
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # Kirin reads files the user did not pick: the programs a project names, and the separate debug
+  # files and PDBs beside a program. The portal file picker grants only the chosen file, so the
+  # host is readable. Kirin writes only to its own data directory and to the files chosen in a save
+  # dialog, which the portal grants.
+  - --filesystem=host:ro
+  # The host's /usr/lib/debug, which Kirin searches at /run/host/usr/lib/debug.
+  - --filesystem=host-os:ro
+  # Show in Folder asks the file manager to select the file.
+  - --talk-name=org.freedesktop.FileManager1
+modules:
+  - name: kirin
+    buildsystem: simple
+    sources:
+      - type: dir
+        path: stage
+    build-options:
+      env:
+        CARGO_HOME: /run/build/kirin/cargo-home
+    build-commands:
+      # Cargo reads the vendoring configuration in source/.cargo from the directory it runs in.
+      - cd source && cargo --offline build --release --locked -p kirin
+      - install -Dm755 source/target/release/kirin /app/bin/kirin
+      - install -Dm755 kuna /app/bin/kuna
+      - install -Dm644 re.kirin.Kirin.desktop /app/share/applications/re.kirin.Kirin.desktop
+      - install -Dm644 re.kirin.Kirin.metainfo.xml /app/share/metainfo/re.kirin.Kirin.metainfo.xml
+      - install -Dm644 re.kirin.Kirin.png /app/share/icons/hicolor/256x256/apps/re.kirin.Kirin.png
+      - mkdir -p /app/share/licenses/re.kirin.Kirin && cp licenses/* /app/share/licenses/re.kirin.Kirin/

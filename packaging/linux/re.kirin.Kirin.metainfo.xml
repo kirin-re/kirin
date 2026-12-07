@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- packaging/package.py adds the <releases> entry for the version it packages. -->
+<component type="desktop-application">
+  <id>re.kirin.Kirin</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MPL-2.0</project_license>
+  <name>Kirin</name>
+  <summary>Analyze, disassemble and decompile programs</summary>
+  <developer id="re.kirin">
+    <name>Tropical</name>
+  </developer>
+  <description>
+    <p>
+      Kirin is an application for static analysis and software reverse engineering. It reads
+      executables and raw firmware images, finds their functions, and shows them as a listing, a
+      control-flow graph and decompiled code.
+    </p>
+    <p>
+      Kirin is in early development and is not yet ready for general use.
+    </p>
+  </description>
+  <launchable type="desktop-id">re.kirin.Kirin.desktop</launchable>
+  <url type="homepage">https://github.com/kirin-re/kirin</url>
+  <url type="bugtracker">https://github.com/kirin-re/kirin/issues</url>
+  <url type="vcs-browser">https://github.com/kirin-re/kirin</url>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/kirin-re/kirin/main/assets/screenshot.png</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <provides>
+    <binary>kirin</binary>
+  </provides>
+</component>
