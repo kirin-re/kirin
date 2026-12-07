@@ -359,6 +359,8 @@ pub fn LinearListing(model: ProgramModel) -> impl IntoView {
         let begin_drag = begin_drag.clone();
         move |ev: &mut EventCx<'_, events::PointerDown>| {
             hover::dismiss(model);
+            // A press stops a scroll that is still moving, such as a coast.
+            model.scroll_motion.stop();
             // The pinned heading handled its own press.
             if listing.sticky.contains(ev.target) {
                 return;
@@ -426,6 +428,12 @@ pub fn LinearListing(model: ProgramModel) -> impl IntoView {
             _ => {}
         }
     };
+    let across = move |dx: f32| {
+        let room = (listing.content_width.get_untracked() - viewport_width(model)).max(0.0);
+        let left = (model.left.get_untracked() + dx).clamp(0.0, room);
+        model.left.set(left);
+        model.left_pending.set(false);
+    };
     let on_wheel = move |ev: &mut EventCx<'_, events::Wheel>| {
         hover::dismiss(model);
         ev.prevent_default();
@@ -454,18 +462,23 @@ pub fn LinearListing(model: ProgramModel) -> impl IntoView {
         if ev.modifiers.shift() && dx == 0.0 {
             (dx, dy) = (dy, 0.0);
         }
-        if dy != 0.0 {
-            if stepped {
+        if stepped {
+            if dy != 0.0 {
                 model.scroll_smoothly(dy);
-            } else {
+            }
+        } else {
+            // Fingers on the touchpad again stop a coast, even before they move.
+            model.scroll_motion.stop();
+            if dy != 0.0 {
                 model.scroll_to(viewport.scrolled(dy));
             }
         }
         if dx != 0.0 {
-            let room = (listing.content_width.get_untracked() - viewport_width(model)).max(0.0);
-            let left = (model.left.get_untracked() + dx).clamp(0.0, room);
-            model.left.set(left);
-            model.left_pending.set(false);
+            across(dx);
+        }
+        if !stepped && let Some(coast) = model.inertia.follow((**ev).phase, [dx, dy], ev.timestamp)
+        {
+            model.coast(coast, across);
         }
     };
 

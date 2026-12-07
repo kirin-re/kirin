@@ -3,7 +3,11 @@
 //! A motion moves from its current value toward a target over a short time and slows as it arrives.
 //! When more input comes in during the motion, it heads for the new target from wherever it has got
 //! to.
+//!
+//! A touchpad gesture also coasts on after the fingers lift, at the speed it let go with, the way
+//! zgui's own scroll containers do.
 
+use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -70,6 +74,160 @@ impl Debounce {
     }
 }
 
+/// Share of a coast's speed that survives one second, the same as in zgui's scroll containers.
+const REMAINING_PER_SECOND: f32 = 0.002;
+
+/// Speed in pixels per second below which a coast stops.
+const STOPPED: f32 = 1.0;
+
+/// Time after a gesture's last movement past which its speed no longer holds, in seconds.
+///
+/// Fingers that rest before they lift let go with nothing.
+const STALE: f32 = 0.1;
+
+/// Gap between two events too short to measure a speed over, in seconds.
+const COALESCED: f32 = 0.001;
+
+/// Speed of a touchpad gesture, measured from its movements.
+#[derive(Copy, Clone, Default)]
+struct Flick {
+    /// Pixels per second on each axis.
+    velocity: [f32; 2],
+    last: Option<Duration>,
+    /// If true, `velocity` holds a measurement.
+    sampled: bool,
+}
+
+impl Flick {
+    fn measure(&mut self, delta: [f32; 2], at: Duration) {
+        let Some(last) = self.last.replace(at) else {
+            return;
+        };
+        let gap = at.saturating_sub(last).as_secs_f32();
+        if gap > STALE {
+            *self = Self {
+                last: Some(at),
+                ..Self::default()
+            };
+            return;
+        }
+        if gap < COALESCED {
+            self.last = Some(last);
+            return;
+        }
+        // The first measurement is taken whole, and each later one is averaged with the speed.
+        let weight = if self.sampled { 0.5 } else { 0.0 };
+        self.sampled = true;
+        self.velocity = std::array::from_fn(|axis| {
+            weight * self.velocity[axis] + (1.0 - weight) * delta[axis] / gap
+        });
+    }
+
+    fn released(&self, at: Duration) -> Option<Coast> {
+        let last = self.last?;
+        let fresh = self.sampled && at.saturating_sub(last).as_secs_f32() <= STALE;
+        let coast = Coast {
+            velocity: self.velocity,
+        };
+        (fresh && !coast.duration().is_zero()).then_some(coast)
+    }
+}
+
+/// Follows a touchpad gesture, so that the view can coast on once the fingers lift.
+///
+/// libinput sends nothing after the lift, so the view carries the movement on itself. Where the
+/// platform sends momentum events of its own, as macOS does, those move the view instead.
+#[derive(Copy, Clone)]
+pub struct Inertia {
+    flick: StoredValue<Flick, LocalStorage>,
+}
+
+impl Default for Inertia {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Inertia {
+    pub fn new() -> Self {
+        Self {
+            flick: StoredValue::new_local(Flick::default()),
+        }
+    }
+
+    /// Notes a touchpad scroll of `delta` pixels at `at`.
+    ///
+    /// # Returns
+    ///
+    /// Returns the coast to run when this event lifts the fingers with the gesture still moving.
+    pub fn follow(self, phase: ScrollPhase, delta: [f32; 2], at: Timestamp) -> Option<Coast> {
+        let at = at.since_origin();
+        match phase {
+            ScrollPhase::Started => {
+                self.flick.set_value(Flick::default());
+                None
+            }
+            ScrollPhase::Moved | ScrollPhase::Ended => {
+                // A lift usually reports no movement, and measuring it would halve the speed.
+                if delta.iter().any(|d| d.abs() >= 0.01) {
+                    self.flick.update_value(|f| f.measure(delta, at));
+                }
+                if phase != ScrollPhase::Ended {
+                    return None;
+                }
+                let coast = self.flick.with_value(|f| f.released(at));
+                self.flick.set_value(Flick::default());
+                coast
+            }
+            // Momentum means the platform carries this gesture on itself.
+            _ => {
+                self.flick.set_value(Flick::default());
+                None
+            }
+        }
+    }
+}
+
+/// Movement a touchpad gesture keeps after the fingers lift, slowing down exponentially.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct Coast {
+    /// Pixels per second on each axis at the lift.
+    velocity: [f32; 2],
+}
+
+impl Coast {
+    /// Returns how long the coast lasts before its speed drops below [`STOPPED`].
+    fn duration(&self) -> Duration {
+        let speed = self.velocity[0].abs().max(self.velocity[1].abs());
+        if speed < STOPPED {
+            return Duration::ZERO;
+        }
+        Duration::from_secs_f32((STOPPED / speed).ln() / REMAINING_PER_SECOND.ln())
+    }
+
+    /// Returns the distance on each axis travelled `seconds` after the lift.
+    ///
+    /// This is the integral of the decaying speed, so the distance does not depend on the frame
+    /// rate.
+    fn travelled(&self, seconds: f32) -> [f32; 2] {
+        let share = (1.0 - REMAINING_PER_SECOND.powf(seconds)) / -REMAINING_PER_SECOND.ln();
+        self.velocity.map(|v| v * share)
+    }
+
+    /// Runs the coast on `tween`, calling `step` each frame with the movement since the last one.
+    ///
+    /// Any other motion started on `tween`, or a stop, ends the coast.
+    pub fn run(self, tween: Tween, timers: &Timers, step: impl Fn([f32; 2]) + 'static) {
+        let duration = self.duration();
+        let done = Cell::new([0.0f32; 2]);
+        tween.run_linear(timers, duration, move |t| {
+            let now = self.travelled(duration.as_secs_f32() * t as f32);
+            let before = done.replace(now);
+            step(std::array::from_fn(|axis| now[axis] - before[axis]));
+        });
+    }
+}
+
 /// One motion at a time: starting another replaces it.
 #[derive(Copy, Clone)]
 pub struct Tween {
@@ -107,6 +265,14 @@ impl Tween {
     ///
     /// Progress goes from just above 0 to exactly 1 at the end.
     pub fn run(self, timers: &Timers, duration: Duration, step: impl Fn(f64) + 'static) {
+        self.run_linear(timers, duration, move |t| step(ease_out(t)));
+    }
+
+    /// Runs `step` once a frame with the share of `duration` that has passed, replacing any
+    /// motion running.
+    ///
+    /// The share goes from just above 0 to exactly 1 at the end.
+    pub fn run_linear(self, timers: &Timers, duration: Duration, step: impl Fn(f64) + 'static) {
         self.stop();
         let generation = self.generation.get_value();
         self.tick(timers.clone(), None, duration, generation, Rc::new(step));
@@ -135,7 +301,7 @@ impl Tween {
                 step(1.0);
                 return;
             }
-            step(ease_out(t));
+            step(t);
             self.tick(next, Some(start), duration, generation, step);
         });
         let _ = self.frame.try_set_value(Some(handle));
@@ -152,6 +318,40 @@ mod tests {
         assert_eq!(ease_out(1.0), 1.0);
         assert!(ease_out(0.25) > 0.5);
         assert_eq!(ease_out(2.0), 1.0);
+    }
+
+    fn stamp(ms: u64) -> Timestamp {
+        Timestamp::from_origin(Duration::from_millis(ms))
+    }
+
+    // Sends a gesture moving `per_event` pixels down every 10 ms, lifting `rest` ms after the last
+    // movement.
+    fn flick(per_event: f32, rest: u64) -> Option<Coast> {
+        let inertia = Inertia::new();
+        inertia.follow(ScrollPhase::Started, [0.0, 0.0], stamp(0));
+        for i in 1..=5 {
+            inertia.follow(ScrollPhase::Moved, [0.0, per_event], stamp(i * 10));
+        }
+        inertia.follow(ScrollPhase::Ended, [0.0, 0.0], stamp(50 + rest))
+    }
+
+    #[test]
+    fn a_flick_coasts_on_at_its_speed_and_stops() {
+        let _owner = zgui::reactive::Owner::new();
+        let coast = flick(20.0, 5).expect("a moving gesture coasts");
+        // 20 px every 10 ms.
+        assert!((coast.velocity[1] - 2000.0).abs() < 1.0);
+        let total = coast.travelled(coast.duration().as_secs_f32())[1];
+        assert!(total > 200.0 && total < 400.0, "{total}");
+        assert!(coast.duration() < Duration::from_secs(2));
+        let harder = flick(60.0, 5).expect("a moving gesture coasts");
+        assert!(harder.travelled(harder.duration().as_secs_f32())[1] > total * 2.0);
+    }
+
+    #[test]
+    fn fingers_that_rest_before_lifting_let_go_of_nothing() {
+        let _owner = zgui::reactive::Owner::new();
+        assert_eq!(flick(20.0, 200), None);
     }
 
     #[test]

@@ -398,6 +398,8 @@ pub fn GraphView(
         let requests = requests.clone();
         move |ev: &mut EventCx<'_, events::PointerDown>| {
             let at = local(ev.position);
+            // A press stops the camera where it is, such as during a coast.
+            state.settle();
             match ev.button {
                 Some(PointerButton::Primary) => {
                     requests(Request::Focus);
@@ -527,6 +529,9 @@ pub fn GraphView(
         } else {
             state.settle();
             state.camera.update(|c| *c = c.panned([dx, dy]));
+            if let Some(coast) = state.inertia.follow((**ev).phase, [dx, dy], ev.timestamp) {
+                state.coast(coast);
+            }
         }
         ev.prevent_default();
         ev.stop_propagation();

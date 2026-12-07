@@ -14,6 +14,7 @@ mod zoom;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use crate::panels::program::graph::motion::Coast;
 use crate::state::App;
 use crate::state::hub::WindowKey;
 use crate::state::reactive::Shared;
@@ -127,6 +128,8 @@ pub struct ProgramModel {
     /// The listing's wheel steps and zoom ease toward their targets.
     pub scroll_motion: crate::panels::program::graph::motion::Tween,
     pub scroll_target: StoredValue<Option<Position>, LocalStorage>,
+    /// Follows the listing's touchpad scrolling, which coasts on after the fingers lift.
+    pub inertia: crate::panels::program::graph::motion::Inertia,
     pub zoom_motion: crate::panels::program::graph::motion::Tween,
     pub zoom_target: StoredValue<Option<f32>, LocalStorage>,
     /// The point a zoom in progress keeps still, from the listing's top left corner.
@@ -199,6 +202,7 @@ impl ProgramModel {
             saved_signatures: RwSignal::new_local(Arc::default()),
             scroll_motion: crate::panels::program::graph::motion::Tween::new(),
             scroll_target: StoredValue::new_local(None),
+            inertia: crate::panels::program::graph::motion::Inertia::new(),
             zoom_motion: crate::panels::program::graph::motion::Tween::new(),
             zoom_target: StoredValue::new_local(None),
             zoom_gesture,
@@ -307,6 +311,24 @@ impl ProgramModel {
                 self.set_top(top);
             },
         );
+    }
+
+    /// Carries the listing on with `coast` after a touchpad gesture lifts.
+    ///
+    /// The rows move here, and `across` moves the listing sideways by the pixels it is given. Any
+    /// other scroll stops the coast.
+    pub fn coast(self, coast: Coast, across: impl Fn(f32) + 'static) {
+        let Some(timers) = self.timers.get_value() else {
+            return;
+        };
+        coast.run(self.scroll_motion, &timers, move |[dx, dy]| {
+            if dy != 0.0 {
+                self.set_top(self.viewport_now().scrolled(dy));
+            }
+            if dx != 0.0 {
+                across(dx);
+            }
+        });
     }
 
     /// Moves the listing's top, leaving a running scroll motion alone.

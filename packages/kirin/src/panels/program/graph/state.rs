@@ -13,7 +13,9 @@ use zgui::prelude::*;
 use crate::panels::program::graph::camera::{
     Camera, DETAIL_SCALE, LABEL_SCALE, MAX_SCALE, MIN_SCALE,
 };
-use crate::panels::program::graph::motion::{DURATION, Debounce, Tween, keeps_layout};
+use crate::panels::program::graph::motion::{
+    Coast, DURATION, Debounce, Inertia, Tween, keeps_layout,
+};
 use crate::panels::program::graph::text_selection::{TextSelection, TooLarge};
 
 /// Identifies the function and snapshot a graph was laid out for.
@@ -116,6 +118,8 @@ pub struct GraphState {
     pub(crate) motion: Tween,
     /// Where the running motion ends.
     pub(crate) target: StoredValue<Option<Camera>, LocalStorage>,
+    /// Follows touchpad panning, which coasts on after the fingers lift.
+    pub(crate) inertia: Inertia,
     /// The mounted view's frame clock, which motions run on.
     pub(crate) timers: StoredValue<Option<Timers>, LocalStorage>,
     /// The mounted view's surface.
@@ -163,6 +167,7 @@ impl GraphState {
             text: TextSelection::new(),
             motion: Tween::new(),
             target: StoredValue::new_local(None),
+            inertia: Inertia::new(),
             timers: StoredValue::new_local(None),
             surface: StoredValue::new_local(None),
         }
@@ -242,6 +247,21 @@ impl GraphState {
                 }
             };
             camera.set(next);
+        });
+    }
+
+    /// Carries the camera on with `coast` after a touchpad gesture lifts.
+    ///
+    /// Any other motion, or a touchpad gesture or press, stops it.
+    pub(crate) fn coast(self, coast: Coast) {
+        let Some(timers) = self.timers.get_value() else {
+            return;
+        };
+        // A coast has no end point, so a wheel step during it starts from the camera.
+        self.target.set_value(None);
+        let camera = self.camera;
+        coast.run(self.motion, &timers, move |delta| {
+            camera.update(|c| *c = c.panned(delta));
         });
     }
 
