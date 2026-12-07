@@ -51,7 +51,7 @@ jobs:
           if-no-files-found: error
 
   linux:
-    name: Linux ${{ matrix.arch }}
+    name: Linux AppImage ${{ matrix.arch }}
     needs: notices
     strategy:
       fail-fast: false
@@ -103,7 +103,7 @@ jobs:
           if-no-files-found: error
 
   flatpak:
-    name: Flatpak ${{ matrix.arch }}
+    name: Linux Flatpak ${{ matrix.arch }}
     needs: notices
     strategy:
       fail-fast: false
