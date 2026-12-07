@@ -307,13 +307,11 @@
     position: relative;
     flex: 1 1 0;
     min-height: 0;
-    overflow: auto;
     display: flex;
-    justify-content: center;
-    align-items: flex-start;
     background-color: var(--zui-color-background);
 }
 
+/* The sky stays put behind the content, which scrolls over it. */
 .kirin-welcome__sky {
     position: absolute;
     left: 0;
@@ -321,6 +319,17 @@
     width: 100%;
     height: 100%;
     color: var(--zui-color-foreground);
+}
+
+.kirin-welcome__scroll {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
 }
 
 .kirin-welcome__content {
@@ -368,6 +377,8 @@
     align-items: flex-start;
     border-radius: var(--zui-radius-lg);
     border: 1px solid var(--zui-color-border);
+    /* Opaque, so the sky does not show through the text. */
+    background-color: var(--zui-color-background);
     transition: background-color var(--zui-motion-duration-fast) var(--zui-motion-ease-out);
 }
 
@@ -447,6 +458,7 @@
     padding: 32px 16px;
     border: 1px dashed var(--zui-color-border);
     border-radius: var(--zui-radius-lg);
+    background-color: var(--zui-color-background);
     font-size: var(--zui-type-size-md);
     text-align: center;
 }

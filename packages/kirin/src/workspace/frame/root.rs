@@ -86,7 +86,11 @@ pub fn WorkspaceRoot(workspace: Workspace) -> impl IntoView {
                             Welcome(workspace = workspace)
                         }
                     }
-                    StatusBar(workspace = workspace)
+                    // Everything the status bar shows belongs to a program view, so the welcome
+                    // screen goes without it.
+                    if move || showing_dock() {
+                        StatusBar(workspace = workspace)
+                    }
                     Palette(frame = frame)
                     PromptDialog(frame = frame)
                     MovePanelDialog(workspace = workspace)

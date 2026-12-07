@@ -15,6 +15,8 @@ use zgui_ui::prelude::*;
 use crate::workspace::frame::Workspace;
 use crate::workspace::workspaces::Workspaces;
 
+mod sky;
+
 /// The name of the file manager on the platform Kirin runs on.
 const SHOW_IN_FOLDER: &str = if cfg!(target_os = "macos") {
     "Show in Finder"
@@ -36,29 +38,47 @@ const TIPS: &[(&str, &str)] = &[
 /// Shows the welcome screen of `workspace`'s window.
 #[component]
 pub fn Welcome(workspace: Workspace) -> impl IntoView {
+    let (sky, handle) = sky::sky();
+    let content = NodeRef::new();
+    let height = content.observe_border_size();
+    let (moved, left, pressed) = (handle.clone(), handle.clone(), handle.clone());
+    let measure = zgui::reactive::RenderEffect::new(move |_| {
+        if let Some(size) = height.get() {
+            handle.content_height(size.height.0);
+        }
+    });
+    on_cleanup_local(move || drop(measure));
     view! {
-        box(class = "kirin-welcome") {
-            column(class = "kirin-welcome__content") {
-                Heading(workspace = workspace)
-                row(class = "kirin-welcome__actions") {
-                    ActionCard(
-                        workspace = workspace,
-                        command = "kirin.import",
-                        icon = icons::FILE_PLUS,
-                        title = "Import binary…",
-                        description = "Import executables, object files, and raw binaries for analysis."
-                    )
-                    ActionCard(
-                        workspace = workspace,
-                        command = "kirin.open-project",
-                        icon = icons::FOLDER_OPEN,
-                        title = "Open project…",
-                        description = "Continue your work on a previously saved Kirin project."
-                    )
-                }
-                row(class = "kirin-welcome__columns") {
-                    RecentProjects(workspace = workspace)
-                    Shortcuts(workspace = workspace)
+        box(
+            class = "kirin-welcome",
+            on:pointer_move = move |ev| moved.moved(ev.position),
+            on:pointer_leave = move |_| left.left(),
+            on:pointer_down = move |ev| pressed.pressed(ev.position)
+        ) {
+            {sky}
+            box(class = "kirin-welcome__scroll") {
+                column(class = "kirin-welcome__content", node_ref = content) {
+                    Heading(workspace = workspace)
+                    row(class = "kirin-welcome__actions") {
+                        ActionCard(
+                            workspace = workspace,
+                            command = "kirin.import",
+                            icon = icons::FILE_PLUS,
+                            title = "Import binary…",
+                            description = "Import executables, object files, and raw binaries for analysis."
+                        )
+                        ActionCard(
+                            workspace = workspace,
+                            command = "kirin.open-project",
+                            icon = icons::FOLDER_OPEN,
+                            title = "Open project…",
+                            description = "Continue your work on a previously saved Kirin project."
+                        )
+                    }
+                    row(class = "kirin-welcome__columns") {
+                        RecentProjects(workspace = workspace)
+                        Shortcuts(workspace = workspace)
+                    }
                 }
             }
         }
@@ -124,7 +144,7 @@ fn ActionCard(
             column(class = "kirin-welcome__card-text") {
                 row(class = "kirin-welcome__card-title") {
                     text {{title}}
-                    {move || key().map(|key| view! { text(class = "kirin-welcome__card-key") {{key}} }.into_view())}
+                    {move || key().map(|key| view! { Kbd {{key}} }.into_view())}
                 }
                 text(class = "kirin-welcome__card-body") {{description}}
             }
