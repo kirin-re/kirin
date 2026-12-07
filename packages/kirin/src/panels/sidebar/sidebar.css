@@ -109,7 +109,8 @@
     text-overflow: ellipsis;
 }
 .kirin-inventory__chevron { color: var(--zui-color-muted-foreground); }
-.kirin-inventory__action {
+/* As tall as the toggle beside it. The extra class outranks zgui-ui's button sizes. */
+.kirin-inventory__action.kirin-inventory__action {
     flex: none;
     height: 21px;
     font-size: var(--zui-type-size-xs);

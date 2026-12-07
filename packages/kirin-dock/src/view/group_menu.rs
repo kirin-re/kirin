@@ -1,5 +1,5 @@
-//! Builds the ⋯ menu of a group. The host's items for the shown panel come first, then the dock's
-//! own items.
+//! Builds the menu of a panel: the group's ⋯ menu shows it for the shown panel, and a tab's context
+//! menu for the tab's panel. The host's items for the panel come first, then the dock's own items.
 
 use zgui::prelude::*;
 use zgui::reactive::UnsyncCallback;
@@ -15,43 +15,11 @@ use crate::model::state::Landing;
 use crate::model::tree::{NodeId, Zone};
 use crate::view::area::Area;
 
-/// Shows the menu of group `id`, which acts on the panel it shows when an item is chosen.
+/// Shows the ⋯ menu of group `id`, which holds the menu of the panel the group shows.
 #[component]
 pub fn GroupMenu(area: Area, id: NodeId) -> impl IntoView {
     let dock = area.dock;
-    let shown = move || {
-        dock.state
-            .with_untracked(|s| s.group(id).map(|(_, g)| g.active))
-    };
-    let act = move |run: fn(Dock, NodeId, PanelId)| {
-        UnsyncCallback::new(move |()| {
-            if let Some(panel) = shown() {
-                run(dock, id, panel);
-            }
-        })
-    };
-    let alone = Signal::derive_local(move || {
-        dock.arranged
-            .with(|a| a.group(id).is_none_or(|g| g.tabs.len() < 2))
-    });
-    let region = move || dock.arranged.with(|a| a.group(id).map(|g| g.region));
-    // Disabled while the shown panel may not close.
-    let closable = Signal::derive_local(move || {
-        let panel = dock.arranged.with(|a| a.group(id).map(|g| g.active));
-        match (panel, dock.host()) {
-            (Some(panel), Some(host)) => !(host.closable)(panel),
-            _ => false,
-        }
-    });
-    let host_items = move || {
-        let host = dock.host()?;
-        shown().map(|panel| (host.menu)(panel))
-    };
-    let side = move || match region() {
-        Some(Region::Side(side)) => Some(side),
-        _ => None,
-    };
-
+    let shown = move || dock.arranged.with(|a| a.group(id).map(|g| g.active));
     view! {
         DropdownMenu {
             DropdownMenuTrigger(
@@ -63,56 +31,77 @@ pub fn GroupMenu(area: Area, id: NodeId) -> impl IntoView {
                 Icon(icon = ELLIPSIS, size = IconSize::Sm)
             }
             DropdownMenuContent(class = "kd-menu") {
-                {host_items()}
-                MenuSeparator()
-                MenuItem(disabled = closable, on_select = act(|dock, _, p| dock.request_close(p))) {"Close"}
-                MenuItem(disabled = alone, on_select = act(|dock, _, p| dock.close_others(p))) {
-                    "Close others"
-                }
-                MenuSeparator()
-                MenuItem(disabled = alone, on_select = act(|dock, id, p| split(dock, id, p, Zone::Right))) {
-                    "Split right"
-                }
-                MenuItem(disabled = alone, on_select = act(|dock, id, p| split(dock, id, p, Zone::Bottom))) {
-                    "Split down"
-                }
-                for target in move || others(region()), key = |r: &Region| *r {
-                    MenuItem(on_select = move_to(dock, shown, target)) {{move_label(target)}}
-                }
-                if move || side().is_some() {
-                    MenuSeparator()
-                    MenuItem(on_select = UnsyncCallback::new(move |()| {
-                        if let Some(Region::Side(side)) = dock.state.with_untracked(|s| s.group(id).map(|(r, _)| r)) {
-                            dock.toggle_side(side);
-                        }
-                    })) {
-                        {move || format!("Collapse {}", side().map_or("", Side::label))}
-                    }
-                }
+                {move || shown().map(|panel| view! { PanelMenu(dock = dock, group = id, panel = panel) }.into_view())}
             }
         }
     }
 }
 
-/// Moves the panel `id` shows into a new group beside it.
+/// Shows the items of the menu of `panel`, which group `group` holds.
+#[component]
+pub fn PanelMenu(dock: Dock, group: NodeId, panel: PanelId) -> impl IntoView {
+    let act = move |run: fn(Dock, NodeId, PanelId)| {
+        UnsyncCallback::new(move |()| run(dock, group, panel))
+    };
+    let alone = Signal::derive_local(move || {
+        dock.arranged
+            .with(|a| a.group(group).is_none_or(|g| g.tabs.len() < 2))
+    });
+    let region = move || dock.arranged.with(|a| a.group(group).map(|g| g.region));
+    // Disabled while the panel may not close.
+    let closable = Signal::derive_local(move || match dock.host() {
+        Some(host) => !(host.closable)(panel),
+        None => false,
+    });
+    let host_items = dock.host().map(|host| (host.menu)(panel));
+    let side = move || match region() {
+        Some(Region::Side(side)) => Some(side),
+        _ => None,
+    };
+
+    view! {
+        {host_items}
+        MenuSeparator()
+        MenuItem(disabled = closable, on_select = act(|dock, _, p| dock.request_close(p))) {"Close"}
+        MenuItem(disabled = alone, on_select = act(|dock, _, p| dock.close_others(p))) {
+            "Close others"
+        }
+        MenuSeparator()
+        MenuItem(disabled = alone, on_select = act(|dock, id, p| split(dock, id, p, Zone::Right))) {
+            "Split right"
+        }
+        MenuItem(disabled = alone, on_select = act(|dock, id, p| split(dock, id, p, Zone::Bottom))) {
+            "Split down"
+        }
+        for target in move || others(region()), key = |r: &Region| *r {
+            MenuItem(on_select = move_to(dock, panel, target)) {{move_label(target)}}
+        }
+        if move || side().is_some() {
+            MenuSeparator()
+            MenuItem(on_select = UnsyncCallback::new(move |()| {
+                if let Some(Region::Side(side)) = dock.state.with_untracked(|s| s.group(group).map(|(r, _)| r)) {
+                    dock.toggle_side(side);
+                }
+            })) {
+                {move || format!("Collapse {}", side().map_or("", Side::label))}
+            }
+        }
+    }
+}
+
+/// Moves `panel` into a new group beside group `id`.
 fn split(dock: Dock, id: NodeId, panel: PanelId, zone: Zone) {
     dock.land(panel, Landing::Beside { group: id, zone });
 }
 
-/// Moves the shown panel to `target`.
-fn move_to(
-    dock: Dock,
-    shown: impl Fn() -> Option<PanelId> + 'static,
-    target: Region,
-) -> UnsyncCallback<()> {
+/// Moves `panel` to `target`.
+fn move_to(dock: Dock, panel: PanelId, target: Region) -> UnsyncCallback<()> {
     UnsyncCallback::new(move |()| {
-        if let Some(panel) = shown() {
-            let place = match target {
-                Region::Center => Place::Center,
-                Region::Side(side) => Place::Side(side),
-            };
-            dock.move_to(panel, place);
-        }
+        let place = match target {
+            Region::Center => Place::Center,
+            Region::Side(side) => Place::Side(side),
+        };
+        dock.move_to(panel, place);
     })
 }
 

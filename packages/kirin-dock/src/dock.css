@@ -82,6 +82,18 @@
     overflow: hidden;
 }
 
+/* The context menu region around a tab takes the tab's place in the bar. Its own sheet makes it
+   a column, which the extra class outranks. */
+.kd-tab-slot.kd-tab-slot {
+    flex: 0 1 auto;
+    flex-direction: row;
+    align-items: stretch;
+    min-width: 56px;
+}
+.kd-tab-slot > .kd-tab {
+    flex: 1 1 auto;
+}
+
 .kd-tab {
     flex: 0 1 auto;
     box-sizing: border-box;
