@@ -11,16 +11,11 @@ use std::{
 };
 
 // Returns `true` for alignment filler between functions, which no function starts at.
-fn padding(instruction: &Instruction) -> bool {
-    filler(instruction) || instruction.bytes.iter().all(|byte| *byte == 0)
-}
-
-// Returns `true` for an instruction that only fills space.
 //
-// Zero words are not included because they are also data, such as a literal pool's.
-fn filler(instruction: &Instruction) -> bool {
-    let mnemonic = instruction.mnemonic.to_ascii_lowercase();
-    mnemonic.starts_with("nop") || mnemonic == "int3" || mnemonic == "udf"
+// Zero words count only here, not as filler inside a function, because they are also data
+// such as a literal pool's.
+fn padding(instruction: &Instruction) -> bool {
+    instruction.filler || instruction.bytes.iter().all(|byte| *byte == 0)
 }
 
 pub(super) struct Reach {
@@ -720,7 +715,7 @@ pub(super) fn descend(
                 |(last, _)| last.address + last.bytes.len() as u64 == address,
             );
 
-            if filler(instruction) && follows {
+            if instruction.filler && follows {
                 run.push(entry);
                 let end = address + instruction.bytes.len() as u64;
                 if kept.contains_key(&end) || ends.contains(&end) {
@@ -746,7 +741,7 @@ pub(super) fn descend(
             let mut cursor = *end;
 
             while cursor < function.end
-                && let Some(instruction) = kept.get(&cursor).filter(|i| filler(i))
+                && let Some(instruction) = kept.get(&cursor).filter(|i| i.filler)
             {
                 cursor += instruction.bytes.len() as u64;
             }
@@ -854,6 +849,7 @@ mod tests {
                     target: None,
                     reference_kind: ReferenceKind::Unknown,
                     memory_references: Default::default(),
+                    filler: false,
                 },
                 flow,
             )
@@ -910,6 +906,7 @@ mod tests {
             target: None,
             reference_kind: ReferenceKind::Unknown,
             memory_references: Default::default(),
+            filler: mnemonic == "nop",
         };
         let flows = BTreeMap::from([
             // Calls 0x1018 and returns, then alignment padding.
@@ -998,6 +995,7 @@ mod tests {
             target: None,
             reference_kind: ReferenceKind::Unknown,
             memory_references: Default::default(),
+            filler: false,
         };
 
         // A loop that skips one instruction and ends in a self-jump at 0x100c;
@@ -1034,6 +1032,7 @@ mod tests {
             .map(|(mut instruction, flow)| {
                 if instruction.address >= 0x1010 {
                     instruction.mnemonic = "nop".into();
+                    instruction.filler = true;
                 }
                 (instruction, flow)
             })

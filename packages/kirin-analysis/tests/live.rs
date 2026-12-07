@@ -936,8 +936,7 @@ fn alignment_padding_after_a_function_belongs_to_no_function() {
         assert!(
             padding
                 .iter()
-                .all(|i| kirin_core::program::is_filler(&i.mnemonic)
-                    && program.function_at(i.address).is_none())
+                .all(|i| i.filler && program.function_at(i.address).is_none())
         );
         if padding.len() >= 2 {
             assert_eq!(
@@ -950,6 +949,79 @@ fn alignment_padding_after_a_function_belongs_to_no_function() {
     // Data after the reachable code keeps the function's extent up to the next entry.
     let table = program.function_at(start(&program, "table")).unwrap();
     assert_eq!(table.end, start(&program, "last"));
+}
+
+#[test]
+#[ignore = "requires the pinned Kuna executable and an x86-64 C toolchain"]
+fn alignment_padding_that_no_flow_reaches_has_no_block() {
+    let fixture = fixture();
+    let source = fixture.0.join("aligned-loop.S");
+    std::fs::write(
+        &source,
+        ".text\n.global _start\n.type _start,@function\n_start:\n xor %ecx,%ecx\n jmp check\n.p2align 4\nspin:\n inc %ecx\ncheck:\n cmp $10,%ecx\n jl spin\n mov %ecx,%eax\n ret\n.size _start,.-_start\n",
+    )
+    .unwrap();
+    let binary = fixture.0.join("aligned-loop");
+    assert!(
+        Command::new("cc")
+            .args(["-nostdlib", "-no-pie", "-Wl,--build-id=none"])
+            .arg(&source)
+            .arg("-o")
+            .arg(&binary)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let kuna = Kuna::discover();
+    let program = kuna
+        .analyze(&binary, &Cancellation::default())
+        .unwrap()
+        .program;
+    let entry = program
+        .functions
+        .iter()
+        .find(|f| f.name == "_start")
+        .unwrap()
+        .start;
+    let program = kuna
+        .decode_function(&binary, &program, entry, &Cancellation::default())
+        .unwrap()
+        .0;
+    let function = program.function_at(entry).unwrap();
+
+    // The listing keeps the `nop`s between the jump and the loop head.
+    let jump_end = program
+        .instructions
+        .iter()
+        .find(|i| i.address >= entry && i.mnemonic.eq_ignore_ascii_case("jmp"))
+        .map(|i| i.address + i.bytes.len() as u64)
+        .unwrap();
+    let padding = program
+        .instructions
+        .iter()
+        .find(|i| i.address == jump_end)
+        .unwrap();
+    assert!(padding.filler);
+
+    // The graph has no block for them, and every block but the entry is an edge target.
+    assert!(!function.blocks.is_empty());
+    assert!(
+        function
+            .blocks
+            .iter()
+            .all(|b| !(b.start <= jump_end && jump_end < b.end))
+    );
+    for block in &function.blocks {
+        assert!(
+            block.start == entry
+                || function
+                    .blocks
+                    .iter()
+                    .any(|b| b.edges.iter().any(|e| e.destination == block.start)),
+            "block at {:#x} is unreached",
+            block.start
+        );
+    }
 }
 
 #[test]
@@ -1003,7 +1075,7 @@ fn an_import_thunk_ends_at_its_jump_through_the_slot() {
         .iter()
         .find(|i| i.address == function.end)
         .unwrap();
-    assert!(kirin_core::program::is_filler(&filler.mnemonic));
+    assert!(filler.filler);
     assert!(program.function_at(filler.address).is_none());
 }
 

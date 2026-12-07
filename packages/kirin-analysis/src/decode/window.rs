@@ -107,6 +107,7 @@ pub(super) fn window_args(
         "--bytes".into(),
         limit.into(),
         "--json".into(),
+        "--context-commits".into(),
     ]
     .into_iter()
     .chain(engine.args().map(OsStr::to_owned))

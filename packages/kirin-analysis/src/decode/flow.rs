@@ -42,6 +42,9 @@ pub struct Table {
 /// - Into `data`, a map from start to end of bytes that code reads. Flow reaching such
 ///   bytes only shows that the path is dead, such as padding after a call that does not
 ///   return.
+///
+/// Alignment filler that no flow reaches, such as the `nop`s before a loop head that
+/// follows a jump, gets no block. The listing still shows it.
 pub fn blocks(program: &mut Program, flows: &BTreeMap<u64, Flow>, data: &BTreeMap<u64, u64>) {
     for function in &mut program.functions {
         let start = program
@@ -159,6 +162,48 @@ pub fn blocks(program: &mut Program, flows: &BTreeMap<u64, Flow>, data: &BTreeMa
                 _ => add(end, "fallthrough"),
             }
             function.blocks.push(Block { start, end, edges });
+        }
+
+        let entries: BTreeSet<u64> = program
+            .inner_entries
+            .range(function.start..function.end)
+            .copied()
+            .chain(
+                program
+                    .seeds
+                    .range(function.start..function.end)
+                    .map(|(seed, _)| *seed),
+            )
+            .chain([function.start])
+            .collect();
+        drop_unreached_filler(&mut function.blocks, &entries, instructions);
+    }
+}
+
+// Removes blocks that hold only filler and that neither an entry nor an edge reaches.
+//
+// Removing such a block removes its edges, which can leave the next filler block
+// unreached, so this repeats until nothing changes.
+fn drop_unreached_filler(
+    blocks: &mut Vec<Block>,
+    entries: &BTreeSet<u64>,
+    instructions: &[kirin_core::program::Instruction],
+) {
+    let filler = |block: &Block| {
+        let first = instructions.partition_point(|i| i.address < block.start);
+        let last = instructions.partition_point(|i| i.address < block.end);
+        instructions[first..last].iter().all(|i| i.filler)
+    };
+    loop {
+        let reached: BTreeSet<u64> = blocks
+            .iter()
+            .flat_map(|block| block.edges.iter().map(|edge| edge.destination))
+            .chain(entries.iter().copied())
+            .collect();
+        let before = blocks.len();
+        blocks.retain(|block| reached.contains(&block.start) || !filler(block));
+        if blocks.len() == before {
+            break;
         }
     }
 }

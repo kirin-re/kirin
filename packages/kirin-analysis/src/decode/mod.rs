@@ -2,6 +2,7 @@
 //!
 //! - `window`: reads a range from the engine as windows.
 //! - `convert`, `computed` and `constprop`: turn engine output into instructions.
+//! - `filler`: recognizes padding instructions from their p-code.
 //! - `descend` and `flow`: follow control flow and build blocks.
 //! - `session`: the API that background jobs use.
 //! - `isa`: what differs between instruction sets.
@@ -14,6 +15,7 @@ pub(crate) mod flow;
 mod computed;
 mod convert;
 mod descend;
+mod filler;
 mod session;
 mod window;
 

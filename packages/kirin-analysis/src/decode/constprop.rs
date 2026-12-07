@@ -789,6 +789,7 @@ mod tests {
             mnemonic: String::new(),
             operands: String::new(),
             ops,
+            context_commits: 0,
         }
     }
 

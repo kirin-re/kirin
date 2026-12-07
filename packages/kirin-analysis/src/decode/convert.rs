@@ -43,6 +43,7 @@ pub(crate) fn convert(
     }
     let flow = instruction.flow();
     let memory_references = instruction.memory_references(architecture);
+    let filler = super::filler::fills(&instruction);
     let (target, reference_kind) = match flow {
         flow::Flow::Call(target) => (Some(target), ReferenceKind::Call),
         flow::Flow::Jump(target) => (Some(target), ReferenceKind::Branch),
@@ -59,6 +60,7 @@ pub(crate) fn convert(
             target,
             memory_references: memory_references.into(),
             reference_kind,
+            filler,
         },
         flow,
     ))
@@ -284,6 +286,8 @@ pub(crate) fn split_bundles(
                     target: None,
                     reference_kind: ReferenceKind::Unknown,
                     memory_references: Default::default(),
+                    // A delay slot always runs, so it never fills space.
+                    filler: false,
                 };
                 out.push((instruction, flow::Flow::Next));
                 out.push((slot, flow));

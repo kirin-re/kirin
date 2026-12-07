@@ -6,12 +6,12 @@ Kuna is a separate executable. Kirin starts it as a child process and reads JSON
 
 ## Version
 
-Kirin works with exactly one engine version. `kirin_analysis::TESTED_VERSION` names it, currently `1.1015-kirin.17`. `Kuna::version` asks the executable for its version and fails with `Error::Unsupported` when the answer differs.
+Kirin works with exactly one engine version. `kirin_analysis::TESTED_VERSION` names it, currently `1.1015-kirin.18`. `Kuna::version` asks the executable for its version and fails with `Error::Unsupported` when the answer differs.
 
 The version has two parts:
 
 - `1.1015` is the upstream release (`github.com/Noelo-Lab/kuna`).
-- `kirin.17` is the patch level of the Kirin fork (`github.com/kirin-re/kuna`).
+- `kirin.18` is the patch level of the Kirin fork (`github.com/kirin-re/kuna`).
 
 The analysis cache also records the engine version, so a cache written by another engine version is rebuilt.
 
@@ -89,6 +89,7 @@ The patches add these features, which Kirin depends on:
 - Caller types installed before debug information is read (`--types-first`).
 - The resident servers (`kuna serve`, `kuna serve --decode`), including library identification and signature export.
 - Lifting past bytes that do not decode (`raw-pcode --past-undecodable`).
+- The number of decoding-context writes of each lifted instruction (`raw-pcode --context-commits`), which tells a Thumb `it` from a `nop` when Kirin finds padding (`decode::filler`).
 - Requests to split a merged variable, force a union field, format a constant and override a call prototype.
 - A demangling command (`kuna demangle`).
 - Memory-map documents as program inputs, for every command Kirin runs.

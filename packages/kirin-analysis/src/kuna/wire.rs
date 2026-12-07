@@ -150,6 +150,13 @@ pub struct Instruction {
     pub mnemonic: String,
     pub operands: String,
     pub ops: Vec<Op>,
+
+    /// Number of decoding-context writes the lift committed (`--context-commits`).
+    ///
+    /// SLEIGH writes some effects as context instead of p-code, such as the conditions a
+    /// Thumb `it` sets for the instructions after it.
+    #[serde(default)]
+    pub context_commits: u32,
 }
 
 /// Parses a hex byte string from engine output, ignoring whitespace.

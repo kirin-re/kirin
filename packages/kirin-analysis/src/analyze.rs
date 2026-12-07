@@ -432,6 +432,7 @@ impl Kuna {
                     OsStr::new("--bytes"),
                     OsStr::new(&limit),
                     OsStr::new("--json"),
+                    OsStr::new("--context-commits"),
                 ]
                 .into_iter()
                 .chain(engine.args())

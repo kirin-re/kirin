@@ -123,6 +123,14 @@ pub struct Instruction {
     pub reference_kind: ReferenceKind,
     #[serde(default)]
     pub memory_references: crate::encoding::References,
+
+    /// If true, the instruction only fills space, as alignment padding does.
+    ///
+    /// Analysis decides this from what the instruction does, so it holds on every
+    /// instruction set. Filler either changes no register, flag or memory, such as `nop`,
+    /// or only raises a trap and does not continue, such as x86 `int3` or ARM `udf`.
+    #[serde(default)]
+    pub filler: bool,
 }
 
 impl Instruction {
@@ -538,25 +546,6 @@ pub enum Fill {
 
     /// Decoded filler instructions outside any function.
     Code { mnemonic: String, count: u64 },
-}
-
-/// Returns `true` if a decoded instruction is filler (`nop`, `int3`, or `udf`).
-pub fn is_filler(mnemonic: &str) -> bool {
-    // Called for every instruction a listing shows: no allocation, and most
-    // mnemonics are rejected by their first letter.
-    if mnemonic.as_bytes().first().is_some_and(|b| {
-        b.is_ascii_alphanumeric() && !matches!(b.to_ascii_lowercase(), b'n' | b'i' | b'u')
-    }) {
-        return false;
-    }
-    let mnemonic = mnemonic.trim().as_bytes();
-    let starts = |prefix: &[u8]| {
-        mnemonic
-            .get(..prefix.len())
-            .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
-    };
-
-    starts(b"nop") || mnemonic.eq_ignore_ascii_case(b"int3") || starts(b"udf")
 }
 
 impl Program {
@@ -2291,7 +2280,7 @@ impl Program {
                 let outside = |address: u64| {
                     !starts_function(address) && self.functions.at(address).is_none()
                 };
-                let filler = |object: &ListingObject| matches!(object, ListingObject::Instruction(i) if is_filler(&i.mnemonic));
+                let filler = |object: &ListingObject| matches!(object, ListingObject::Instruction(i) if i.filler);
                 if filler(&object) && outside(address) {
                     let mut run = vec![object];
                     let mut run_end = next;
@@ -2375,6 +2364,7 @@ pub fn sample() -> Program {
             0x1009 => ReferenceKind::Call,
             _ => ReferenceKind::Unknown,
         },
+        filler: mnemonic == "nop",
     };
     Program {
         relocatable: false,
@@ -2768,6 +2758,7 @@ mod tests {
                 mnemonic: mnemonic.into(),
                 operands: "".into(),
                 target: None,
+                filler: true,
                 ..template.clone()
             });
         }
