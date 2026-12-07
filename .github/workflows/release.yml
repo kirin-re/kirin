@@ -98,7 +98,7 @@ jobs:
           --notices THIRD-PARTY-NOTICES.html --out dist
       - uses: actions/upload-artifact@v4
         with:
-          name: package-linux-${{ matrix.arch }}
+          name: kirin-linux-appimage-${{ matrix.arch }}
           path: dist/*
           if-no-files-found: error
 
@@ -132,7 +132,7 @@ jobs:
           --notices THIRD-PARTY-NOTICES.html --out dist
       - uses: actions/upload-artifact@v4
         with:
-          name: package-flatpak-${{ matrix.arch }}
+          name: kirin-linux-flatpak-${{ matrix.arch }}
           path: dist/*
           if-no-files-found: error
 
@@ -164,7 +164,7 @@ jobs:
           --notices THIRD-PARTY-NOTICES.html --out dist
       - uses: actions/upload-artifact@v4
         with:
-          name: package-macos
+          name: kirin-macos-universal
           path: dist/*
           if-no-files-found: error
 
@@ -194,7 +194,7 @@ jobs:
           --notices THIRD-PARTY-NOTICES.html --out dist
       - uses: actions/upload-artifact@v4
         with:
-          name: package-windows-x86_64
+          name: kirin-windows-x86_64
           path: dist/*
           if-no-files-found: error
 
@@ -210,7 +210,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: package-*
+          pattern: kirin-*
           path: dist
           merge-multiple: true
       - name: Write checksums
