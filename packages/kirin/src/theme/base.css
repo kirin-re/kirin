@@ -5,6 +5,8 @@
     font-family: var(--zui-type-family-sans);
     font-size: var(--zui-type-size-md);
     line-height: 1.35;
+    /* Modal scrims dim without blurring what is behind them. */
+    --zui-scrim-blur: 0px;
 }
 .kirin-mono {
     font-family: var(--kirin-font-mono);

@@ -181,14 +181,37 @@
     max-width: 640px;
 }
 
+/* The query band is as tall as a toolbar, and its text is the size of the rows it filters. */
+.zui-command__dialog .kirin-command .zui-command__field {
+    height: 36px;
+    padding: 0 12px;
+}
+
+/* Kirin's magnifier stands where the field's own one would, which is hidden. */
+.kirin-command .zui-command__field > .zui-icon { visibility: hidden; }
+.kirin-palette__icon.kirin-palette__icon {
+    position: absolute;
+    top: 11px;
+    left: 13px;
+    color: var(--zui-color-muted-foreground);
+    pointer-events: none;
+}
+
+.kirin-command .zui-command__field .zui-command__input {
+    font-size: var(--zui-type-size-md);
+}
+
 .kirin-command-list.kirin-command-list {
     max-height: clamp(80px, calc(90vh - 140px), 420px);
 }
 
-.kirin-command .zui-command__item,
-.kirin-command [role="option"] {
+/* Every row is 28 px, with or without a shortcut badge. The class is doubled to win over the
+   item's own padding. */
+.kirin-command.kirin-command .zui-command__item,
+.kirin-command.kirin-command [role="option"] {
     gap: 10px;
     min-height: 28px;
+    padding: 4px 8px;
     font-size: var(--zui-type-size-md);
 }
 

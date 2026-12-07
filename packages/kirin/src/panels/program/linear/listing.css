@@ -234,15 +234,6 @@
     width: 64px;
     display: flex;
 }
-.kl-minimap-trigger.kl-minimap-trigger {
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    display: flex;
-    align-items: stretch;
-}
 .kl-minimap {
     position: relative;
     flex: 1;

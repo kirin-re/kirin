@@ -154,63 +154,58 @@ pub fn Minimap(model: ProgramModel, viewport: Memo<Viewport>) -> impl IntoView {
     view! {
         ContextMenu {
             ContextMenuTrigger(class = "kl-minimap-area") {
-                Tooltip(delay = std::time::Duration::from_millis(600)) {
-                    TooltipTrigger(class = "kl-minimap-trigger") {
-                        box(
-                            node_ref = node,
-                            class = "kl-minimap",
-                            on:pointer_down = move |ev| {
-                                if ev.button != Some(PointerButton::Primary) {
-                                    return;
-                                }
-                                ev.stop_propagation();
-                                ev.capture_pointer();
-                                let (top, size) = geometry();
-                                let y = node
-                                    .window_bounds()
-                                    .map_or(0.0, |b| ev.position.y.0 - b.origin.y.0 / node.scale().max(0.1));
-                                grab.set_value(Some(if y >= top && y <= top + size { y - top } else { size / 2.0 }));
-                                scroll(ev.position.y.0);
-                            },
-                            on:pointer_move = move |ev| {
-                                if grab.get_value().is_some() {
-                                    scroll(ev.position.y.0);
-                                }
-                            },
-                            on:pointer_up = move |ev| {
-                                grab.set_value(None);
-                                ev.release_pointer();
-                            },
-                            on:wheel = move |ev| {
-                                ev.stop_propagation();
-                                ev.prevent_default();
-                                let viewport = viewport.get_untracked();
-                                let line = viewport.row_height * crate::widgets::wheel::ROWS_PER_LINE;
-                                let dy = ev.delta.to_pixels(zgui::geom::CssPx(line)).height.0;
-                                model.scroll_to(viewport.scrolled(dy));
-                            }
-                        ) {
-                            {layer(overview, |b| b.functions, 4.0, 4.0, "kl-minimap-functions")}
-                            {layer(overview, |b| b.code, 10.0, 38.0, "kl-minimap-code")}
-                            {layer(overview, |b| b.data, 24.0, 32.0, "kl-minimap-data")}
-                            for label in move || labels(), key = |label: &(u32, String)| label.clone() {
-                                text(class = "kl-minimap-label", style:top = format!("{}px", f32::from_bits(label.0))) {{label.1.clone()}}
-                            }
-                            box(
-                                class = "kl-minimap-thumb",
-                                style:top = move || Some(format!("{}px", geometry().0)),
-                                style:height = move || Some(format!("{}px", geometry().1))
-                            ) {
-                                box(class = "kl-minimap-grip")
-                            }
-                            box(
-                                class = "kl-minimap-selection",
-                                class:kl-hidden = move || selected.get().is_none(),
-                                style:top = marker
-                            )
+                box(
+                    node_ref = node,
+                    class = "kl-minimap",
+                    on:pointer_down = move |ev| {
+                        if ev.button != Some(PointerButton::Primary) {
+                            return;
                         }
+                        ev.stop_propagation();
+                        ev.capture_pointer();
+                        let (top, size) = geometry();
+                        let y = node
+                            .window_bounds()
+                            .map_or(0.0, |b| ev.position.y.0 - b.origin.y.0 / node.scale().max(0.1));
+                        grab.set_value(Some(if y >= top && y <= top + size { y - top } else { size / 2.0 }));
+                        scroll(ev.position.y.0);
+                    },
+                    on:pointer_move = move |ev| {
+                        if grab.get_value().is_some() {
+                            scroll(ev.position.y.0);
+                        }
+                    },
+                    on:pointer_up = move |ev| {
+                        grab.set_value(None);
+                        ev.release_pointer();
+                    },
+                    on:wheel = move |ev| {
+                        ev.stop_propagation();
+                        ev.prevent_default();
+                        let viewport = viewport.get_untracked();
+                        let line = viewport.row_height * crate::widgets::wheel::ROWS_PER_LINE;
+                        let dy = ev.delta.to_pixels(zgui::geom::CssPx(line)).height.0;
+                        model.scroll_to(viewport.scrolled(dy));
                     }
-                    TooltipContent {"Overview of functions, code and data. Click or drag to scroll"}
+                ) {
+                    {layer(overview, |b| b.functions, 4.0, 4.0, "kl-minimap-functions")}
+                    {layer(overview, |b| b.code, 10.0, 38.0, "kl-minimap-code")}
+                    {layer(overview, |b| b.data, 24.0, 32.0, "kl-minimap-data")}
+                    for label in move || labels(), key = |label: &(u32, String)| label.clone() {
+                        text(class = "kl-minimap-label", style:top = format!("{}px", f32::from_bits(label.0))) {{label.1.clone()}}
+                    }
+                    box(
+                        class = "kl-minimap-thumb",
+                        style:top = move || Some(format!("{}px", geometry().0)),
+                        style:height = move || Some(format!("{}px", geometry().1))
+                    ) {
+                        box(class = "kl-minimap-grip")
+                    }
+                    box(
+                        class = "kl-minimap-selection",
+                        class:kl-hidden = move || selected.get().is_none(),
+                        style:top = marker
+                    )
                 }
             }
             ContextMenuContent {
