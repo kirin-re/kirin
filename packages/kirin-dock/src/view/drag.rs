@@ -1,13 +1,14 @@
 //! Dragging a tab.
 //!
 //! Along its own tab bar, a dragged tab reorders. Over another group, it joins that group's tabs or
-//! splits the group, and over an edge of the dock it opens the side dock there. A tab dragged out
+//! splits the group, and over an edge of the dock it goes along that whole edge. A tab dragged out
 //! of the window is handed to the host. Escape cancels the drag.
 
 use zgui::prelude::*;
 
 use crate::PanelId;
-use crate::model::geometry::{STRIP, side_preview};
+use crate::model::geometry::{STRIP, edge_rect};
+use crate::model::place::Edge;
 use crate::model::state::Landing;
 use crate::model::targets::{Px, edge_at, slot_at, zone_at};
 use crate::model::tree::{NodeId, Zone};
@@ -142,7 +143,7 @@ impl Area {
         let groups = self.dock.arranged.with_untracked(|a| {
             a.groups
                 .iter()
-                .map(|g| (g.id, g.tabs.clone(), g.collapsed))
+                .map(|g| (g.id, g.tabs.clone()))
                 .collect::<Vec<_>>()
         });
 
@@ -154,8 +155,8 @@ impl Area {
         {
             let tabs = groups
                 .iter()
-                .find(|(id, ..)| *id == drag.from)
-                .map(|(_, tabs, _)| tabs.clone())
+                .find(|(id, _)| *id == drag.from)
+                .map(|(_, tabs)| tabs.clone())
                 .unwrap_or_default();
             return (
                 Phase::Reorder {
@@ -166,7 +167,7 @@ impl Area {
         }
 
         // Another group's tab bar: among its tabs.
-        for (id, tabs, _) in &groups {
+        for (id, tabs) in &groups {
             if *id == drag.from {
                 continue;
             }
@@ -182,29 +183,22 @@ impl Area {
             }
         }
 
-        // An edge of the dock whose side dock is collapsed or gone.
-        if let Some(side) = edge_at(field, x, y)
-            && !self
-                .dock
-                .state
-                .with_untracked(|s| s.side(side).root.is_some() && s.side(side).open)
+        // An edge of the whole dock, while it has panels to go beside.
+        if let Some(edge) = edge_at(field, x, y)
+            && self.dock.state.with_untracked(|s| s.root.is_some())
         {
-            let preview = self.dock.state.with_untracked(|s| side_preview(s, side));
-            let [px, py, pw, ph] = preview.resolve((f64::from(field.w), f64::from(field.h)));
+            let preview = edge_rect((f64::from(field.w), f64::from(field.h)), edge);
             let rect = Px {
-                x: px as f32,
-                y: py as f32,
-                w: pw as f32,
-                h: ph as f32,
+                x: preview.x as f32,
+                y: preview.y as f32,
+                w: preview.w as f32,
+                h: preview.h as f32,
             };
-            return (Phase::Over(Some(Landing::Side(side))), Some(rect));
+            return (Phase::Over(Some(Landing::Edge(edge))), Some(rect));
         }
 
         // A group's content: beside it, or in its tabs.
-        for (id, tabs, collapsed) in &groups {
-            if *collapsed {
-                continue;
-            }
+        for (id, tabs) in &groups {
             let Some(card) = self.measure(id, |r: &Refs| &r.frames) else {
                 continue;
             };
@@ -234,12 +228,12 @@ impl Area {
             return (Phase::Over(Some(landing)), Some(local(preview)));
         }
 
-        // The empty center.
-        if self.dock.state.with_untracked(|s| s.center.is_none())
+        // An empty dock.
+        if self.dock.state.with_untracked(|s| s.root.is_none())
             && let Some(empty) = crate::view::area::px_of(self.empty)
             && empty.contains(x, y)
         {
-            return (Phase::Over(Some(Landing::Center)), Some(local(empty)));
+            return (Phase::Over(Some(Landing::Empty)), Some(local(empty)));
         }
         (Phase::Over(None), None)
     }
@@ -298,7 +292,7 @@ impl Area {
             let panel = self
                 .dock
                 .state
-                .with_untracked(|s| s.group(id).map(|(_, g)| g.active));
+                .with_untracked(|s| s.group(id).map(|g| g.active));
             match (panel, self.dock.host()) {
                 (Some(panel), Some(host)) => (host.title)(panel),
                 _ => "the group".to_owned(),
@@ -318,8 +312,16 @@ impl Area {
                 };
                 format!("Split {side} {}", title(group))
             }
-            Phase::Over(Some(Landing::Side(side))) => format!("Open in the {}", side.label()),
-            Phase::Over(Some(Landing::Center)) => "Open in the center".to_owned(),
+            Phase::Over(Some(Landing::Edge(edge))) => {
+                let side = match edge {
+                    Edge::Left => "left",
+                    Edge::Right => "right",
+                    Edge::Top => "top",
+                    Edge::Bottom => "bottom",
+                };
+                format!("Place along the {side} edge")
+            }
+            Phase::Over(Some(Landing::Empty)) => "Open here".to_owned(),
             Phase::Outside => "Release to detach".to_owned(),
             Phase::Reorder { .. } | Phase::Cancelled => String::new(),
         }

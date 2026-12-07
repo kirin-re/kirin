@@ -6,7 +6,6 @@
 use std::path::PathBuf;
 
 use crate::state::App;
-use crate::workspace::shell::Placement;
 use kirin_app::analysis::open::PreparedProgram;
 use kirin_app::navigation::PanelId;
 use zgui::prelude::*;
@@ -29,10 +28,11 @@ pub fn open(workspace: Workspace, prepared: PreparedProgram, project: Option<Pat
     }
     let first = !workspace.has_views();
     let id = create(prepared);
+    // Added first, so that the view takes the welcome panel's tab group before the panel goes.
+    crate::workspace::shell::add_panel(workspace.key, id);
     if first {
         crate::workspace::layout::remove_welcome(workspace);
     }
-    crate::workspace::shell::add_panel(workspace.key, id, Placement::Center);
     id
 }
 
@@ -120,6 +120,6 @@ pub fn open_sample(workspace: Workspace) {
     };
     let id = kirin_app::identity::allocate();
     crate::panels::program::create(App::get(), id, view, Vec::new(), None);
+    crate::workspace::shell::add_panel(workspace.key, id);
     crate::workspace::layout::remove_welcome(workspace);
-    crate::workspace::shell::add_panel(workspace.key, id, Placement::Center);
 }

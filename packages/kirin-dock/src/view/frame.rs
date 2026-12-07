@@ -17,21 +17,8 @@ pub fn GroupFrame(area: Area, id: NodeId) -> impl IntoView {
     let node = NodeRef::new();
     area.register(id, node, |r: &mut Refs| &mut r.frames);
 
-    let size = area.size;
-    let rect = Memo::new(move |_| {
-        let size = size.get();
-        dock.arranged
-            .with(|a| a.group(id).map(|g| g.rect.css(size)))
-    });
+    let rect = Memo::new(move |_| dock.arranged.with(|a| a.group(id).map(|g| g.rect.css())));
     let side = move |edge: usize| rect.with(|r| r.as_ref().map(|r| r[edge].clone()));
-    let region = move || {
-        dock.arranged
-            .with(|a| a.group(id).map(|g| g.region.key().to_owned()))
-    };
-    let collapsed = move || {
-        dock.arranged
-            .with(|a| a.group(id).is_some_and(|g| g.collapsed))
-    };
 
     view! {
         column(
@@ -41,8 +28,6 @@ pub fn GroupFrame(area: Area, id: NodeId) -> impl IntoView {
             style:top = move || side(1),
             style:width = move || side(2),
             style:height = move || side(3),
-            attr:data-region = region,
-            attr:data-collapsed = move || flag(collapsed()),
             attr:data-focused = move || flag(dock.group_focused(id))
         ) {
             TabStrip(area = area, id = id)

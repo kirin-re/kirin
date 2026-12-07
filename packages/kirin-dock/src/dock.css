@@ -25,7 +25,6 @@
 
 .kd-area[data-glide="true"] .kd-frame,
 .kd-area[data-glide="true"] .kd-body,
-.kd-area[data-glide="true"] .kd-empty,
 .kd-area[data-glide="true"] .kd-splitter {
     transition-property: left, top, width, height;
     transition-duration: var(--zui-motion-duration-normal, 160ms);
@@ -40,21 +39,6 @@
     flex-direction: column;
     background-color: var(--kirin-panel, var(--zui-color-background));
     animation: kd-arrive var(--zui-motion-duration-normal, 160ms) ease-out;
-}
-
-/* A collapsed side dock slides out of sight and then hides, so the keyboard skips it. A
-   collapsed bottom dock keeps its tab bar. */
-.kd-frame[data-collapsed="true"][data-region="left"],
-.kd-frame[data-collapsed="true"][data-region="right"],
-.kd-body[data-collapsed="true"] {
-    visibility: hidden;
-}
-
-.kd-area[data-glide="true"] .kd-frame[data-collapsed="true"][data-region="left"],
-.kd-area[data-glide="true"] .kd-frame[data-collapsed="true"][data-region="right"],
-.kd-area[data-glide="true"] .kd-body[data-collapsed="true"] {
-    transition-property: left, top, width, height, visibility;
-    transition-delay: 0s, 0s, 0s, 0s, var(--zui-motion-duration-normal, 160ms);
 }
 
 @keyframes kd-arrive {
@@ -314,9 +298,11 @@
     cursor: ew-resize;
 }
 
+/* The hairline sits in the last pixel of the upper group, so that it leaves the accent along the
+   top of the lower group's shown tab visible. */
 .kd-splitter[data-axis="column"] {
     height: 7px;
-    margin-top: -3px;
+    margin-top: -4px;
     cursor: ns-resize;
 }
 

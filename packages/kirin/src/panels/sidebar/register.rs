@@ -7,7 +7,6 @@ use crate::state::commands::{CommandState, Invocation};
 use crate::state::hub::WindowKey;
 use crate::state::panels::KindSpec;
 use crate::widgets::source_menu::SourceMenuItemsProps;
-use crate::workspace::shell::Placement;
 use kirin_app::context::ProgramContext;
 use kirin_app::navigation::{Binding, PanelId};
 use kirin_core::Selection;
@@ -21,13 +20,13 @@ pub fn register(app: App) {
     for role in [Role::Inventory, Role::Context, Role::References] {
         app.panels.register_kind(role.kind(), kind(app, role));
     }
-    for (id, role, placement) in [
-        ("kirin.inventory", Role::Inventory, Placement::Left),
-        ("kirin.context", Role::Context, Placement::Right),
-        ("kirin.references-panel", Role::References, Placement::Right),
+    for (id, role) in [
+        ("kirin.inventory", Role::Inventory),
+        ("kirin.context", Role::Context),
+        ("kirin.references-panel", Role::References),
     ] {
         app.commands.register(id, move |invocation| {
-            add_panel(app, role, invocation.window, placement);
+            add_panel(app, role, invocation.window);
         });
     }
     app.commands.register_with_state(
@@ -108,11 +107,11 @@ fn availability(app: App, invocation: &Invocation) -> CommandState {
 }
 
 /// Adds a new panel of `role` to `window`, following its active program view.
-pub fn add_panel(app: App, role: Role, window: WindowKey, placement: Placement) -> PanelId {
+pub fn add_panel(app: App, role: Role, window: WindowKey) -> PanelId {
     let id = kirin_app::identity::allocate();
     let companion = Companion::insert(app, id, role, Binding::FollowActive);
     companion.bound.window.set(Some(window));
-    crate::workspace::shell::add_panel(window, id, placement);
+    crate::workspace::shell::add_panel(window, id);
     crate::workspace::shell::show_panel(id);
     id
 }

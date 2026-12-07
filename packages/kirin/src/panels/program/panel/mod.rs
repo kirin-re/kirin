@@ -15,7 +15,6 @@ use std::rc::Rc;
 use crate::state::App;
 use crate::state::hub::WindowKey;
 use crate::state::panels::KindSpec;
-use crate::workspace::shell::Placement;
 use kirin_app::identity;
 use kirin_app::navigation::PanelId;
 use kirin_app::program_view::ProgramView;
@@ -79,7 +78,7 @@ pub fn duplicate(app: App, window: WindowKey, source: PanelId) -> Option<PanelId
     let notes = model.notes.with_untracked(|n| n.list().to_vec());
     let id = identity::allocate();
     create(app, id, view, notes, model.source.get_untracked());
-    crate::workspace::shell::add_panel(window, id, Placement::Center);
+    crate::workspace::shell::add_panel(window, id);
     Some(id)
 }
 

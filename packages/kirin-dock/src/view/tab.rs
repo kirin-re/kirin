@@ -114,7 +114,7 @@ pub fn DockTab(area: Area, group: NodeId, panel: PanelId) -> impl IntoView {
                     },
                     on:key_down = move |ev| {
                         let tabs = dock.state.with_untracked(|s| {
-                            s.group_of(panel).map(|(_, g)| g.tabs.clone()).unwrap_or_default()
+                            s.group_of(panel).map(|g| g.tabs.clone()).unwrap_or_default()
                         });
                         let at = tabs.iter().position(|p| *p == panel).unwrap_or(0);
                         let next = match &ev.key {

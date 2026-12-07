@@ -1,24 +1,20 @@
-//! Draws the dividers that resize the dock, both between split children and at the edges of side
-//! docks.
+//! Draws the dividers between the children of splits, which resize them.
 
 use zgui::prelude::*;
 use zgui::{component, view};
 
 use crate::model::geometry::{Divider, DividerKey};
-use crate::model::place::Side;
 use crate::model::tree::Axis;
 use crate::view::area::Area;
 
 /// Distance in CSS pixels that one arrow key moves a boundary.
 const KEY_STEP: f32 = 16.0;
 
-/// The state a divider drag started from.
+/// The lengths of a split's children when a divider drag started, and the minimum of each.
 #[derive(Clone)]
-enum Start {
-    /// A split's child shares, the minimum size of each child, and the split's length in pixels.
-    Split(Vec<f64>, Vec<f64>, f64),
-    /// A side dock's size, and the most it may be.
-    Side(f32, f32),
+struct Start {
+    lengths: Vec<f64>,
+    mins: Vec<f64>,
 }
 
 /// Shows the boundary `key`, which trades room between its two neighbours.
@@ -31,52 +27,21 @@ pub fn Splitter(area: Area, key: DividerKey) -> impl IntoView {
     // The divider as it is now, for the handlers.
     let now = move || dock.arranged.with_untracked(|a| a.divider(key).copied());
     let row = move || divider().is_some_and(|d| d.axis == Axis::Row);
-    let size = area.size;
-    let line = Memo::new(move |_| divider().map(|d| d.line.css(size.get())));
+    let line = Memo::new(move |_| divider().map(|d| d.line.css()));
     let side = move |edge: usize| line.with(|l| l.as_ref().map(|l| l[edge].clone()));
     let start = StoredValue::new_local(None::<(f32, Start)>);
 
     // What a drag starts from, measured now.
     let begin = move || -> Option<Start> {
-        let d = now()?;
-        let field = area.field_px()?;
-        let size = (field.w, field.h);
-        Some(match key {
-            DividerKey::Split(split, _) => {
-                let (shares, mins) = dock.shares(split)?;
-                let [_, _, w, h] = d.area.resolve((f64::from(size.0), f64::from(size.1)));
-                let length = if d.axis == Axis::Row { w } else { h };
-                Start::Split(shares, mins, length)
-            }
-            DividerKey::Side(side) => Start::Side(
-                dock.state.with_untracked(|s| s.side(side).size),
-                dock.max_side(side, size),
-            ),
-        })
+        let (lengths, mins) = dock.lengths(key.split)?;
+        Some(Start { lengths, mins })
     };
     // Moves the boundary `delta` pixels from where `from` had it.
-    let apply = move |from: &Start, delta: f32| match (key, from) {
-        (DividerKey::Split(split, index), Start::Split(shares, mins, length)) => {
-            dock.resize(
-                split,
-                moved(
-                    shares,
-                    mins,
-                    index,
-                    f64::from(delta) / length.max(1.0),
-                    *length,
-                ),
-            );
-        }
-        (DividerKey::Side(side), Start::Side(size, max)) => {
-            let grow = match side {
-                Side::Left => delta,
-                Side::Right | Side::Bottom => -delta,
-            };
-            let min = crate::dock::MIN_SIDE.min(*max);
-            dock.set_side_size(side, (size + grow).clamp(min, *max));
-        }
-        _ => {}
+    let apply = move |from: &Start, delta: f32| {
+        dock.resize(
+            key.split,
+            moved(&from.lengths, &from.mins, key.index, f64::from(delta)),
+        );
     };
     let along = move |d: Option<Divider>, x: f32, y: f32| {
         if d.is_some_and(|d| d.axis == Axis::Row) {
@@ -147,17 +112,14 @@ pub fn Splitter(area: Area, key: DividerKey) -> impl IntoView {
     }
 }
 
-/// Returns the shares after moving the divider following child `index` by `delta`.
+/// Returns the lengths after moving the divider following child `index` by `delta` pixels.
 ///
 /// Neither neighbour goes below its minimum. A child that is itself split has a minimum equal to
 /// the space all of its children need.
-fn moved(sizes: &[f64], mins: &[f64], index: usize, delta: f64, length: f64) -> Vec<f64> {
+fn moved(sizes: &[f64], mins: &[f64], index: usize, delta: f64) -> Vec<f64> {
     let mut sizes = sizes.to_vec();
     let pair = sizes[index] + sizes[index + 1];
-    let (low, high) = (
-        mins[index] / length.max(1.0),
-        pair - mins[index + 1] / length.max(1.0),
-    );
+    let (low, high) = (mins[index], pair - mins[index + 1]);
     if low <= high {
         sizes[index] = (sizes[index] + delta).clamp(low, high);
         sizes[index + 1] = pair - sizes[index];
@@ -171,14 +133,11 @@ mod tests {
 
     #[test]
     fn moving_a_boundary_keeps_both_neighbours_above_their_minimum() {
-        let sizes = [0.5, 0.5];
         let mins = [100.0, 100.0];
-        assert_eq!(moved(&sizes, &mins, 0, 0.1, 1000.0), [0.6, 0.4]);
-        let far = moved(&sizes, &mins, 0, 0.9, 1000.0);
-        assert!((far[0] - 0.9).abs() < 1e-9 && (far[1] - 0.1).abs() < 1e-9);
-        let back = moved(&sizes, &mins, 0, -0.9, 1000.0);
-        assert!((back[0] - 0.1).abs() < 1e-9);
+        assert_eq!(moved(&[500.0, 500.0], &mins, 0, 100.0), [600.0, 400.0]);
+        assert_eq!(moved(&[500.0, 500.0], &mins, 0, 900.0), [900.0, 100.0]);
+        assert_eq!(moved(&[500.0, 500.0], &mins, 0, -900.0), [100.0, 900.0]);
         // Too small for both: nothing moves.
-        assert_eq!(moved(&sizes, &mins, 0, 0.1, 150.0), [0.5, 0.5]);
+        assert_eq!(moved(&[75.0, 75.0], &mins, 0, 10.0), [75.0, 75.0]);
     }
 }

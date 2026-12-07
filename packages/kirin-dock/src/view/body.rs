@@ -16,18 +16,10 @@ use crate::view::area::{Area, flag};
 pub fn PanelBody(area: Area, panel: PanelId) -> impl IntoView {
     let dock = area.dock;
     let host = dock.host().expect("a dock area has a host");
-    let size = area.size;
     let place = Memo::new(move |_| {
-        let size = size.get();
         dock.arranged.with(|a| {
-            a.group_of(panel).map(|g| {
-                (
-                    g.rect.below(STRIP).css(size),
-                    g.active == panel,
-                    g.collapsed,
-                    g.region.key(),
-                )
-            })
+            a.group_of(panel)
+                .map(|g| (g.rect.below(STRIP).css(), g.active == panel))
         })
     });
     let side = move |edge: usize| place.with(|p| p.as_ref().map(|p| p.0[edge].clone()));
@@ -47,8 +39,6 @@ pub fn PanelBody(area: Area, panel: PanelId) -> impl IntoView {
             style:width = move || side(2),
             style:height = move || side(3),
             attr:data-shown = move || flag(place.with(|p| p.as_ref().is_some_and(|p| p.1))),
-            attr:data-collapsed = move || flag(place.with(|p| p.as_ref().is_some_and(|p| p.2))),
-            attr:data-region = move || place.with(|p| p.as_ref().map(|p| p.3.to_owned())),
             on:pointer_down:capture = move |_| dock.focus(panel)
         ) {
             {content}

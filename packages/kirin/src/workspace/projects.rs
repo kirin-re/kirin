@@ -414,7 +414,7 @@ fn dispose(id: PanelId, frame: Frame) {
 
 /// Puts removed panel `id` back where it can go.
 ///
-/// That is its window, or otherwise its main window's center.
+/// That is its window, or otherwise its main window.
 fn reopen(id: PanelId, frame: Frame) {
     REMOVING.with_borrow_mut(|r| r.remove(&id));
     let workspaces = Workspaces::get();
@@ -422,7 +422,9 @@ fn reopen(id: PanelId, frame: Frame) {
         .frame(frame.own)
         .or_else(|| workspaces.workspace_untracked(frame.main).map(|w| w.frame));
     if let Some(target) = target {
-        target.dock.insert(id, kirin_dock::Place::Center);
+        target
+            .dock
+            .insert(id, crate::workspace::shell::place_for(target.dock, id));
         crate::workspace::shell::placed(id, target.main);
     }
 }

@@ -104,7 +104,7 @@ pub fn detach(frame: Frame, id: PanelId) {
         return;
     };
     frame.dock.take(id);
-    let state = DockState::new().with(id, Place::Center);
+    let state = DockState::new().with(id, Place::Focused);
     if open(main, state, DEFAULT_SIZE).is_some() {
         crate::workspace::shell::placed(id, main.key);
         activate_moved(id);
@@ -119,7 +119,13 @@ pub fn open_panel(main: WindowKey, id: PanelId) {
     let Some(main) = Workspaces::get().workspace_untracked(main) else {
         return;
     };
-    if open(main, DockState::new().with(id, Place::Center), DEFAULT_SIZE).is_some() {
+    if open(
+        main,
+        DockState::new().with(id, Place::Focused),
+        DEFAULT_SIZE,
+    )
+    .is_some()
+    {
         crate::workspace::shell::placed(id, main.key);
     }
 }
@@ -134,13 +140,14 @@ pub fn detach_focused(frame: Frame) {
 
 /// Moves panel `id` from detached window `frame` back to its main window.
 ///
-/// Program views go to the center, and other panels go to the sidebar their kind opens in.
+/// The panel goes where [`crate::workspace::shell::place_for`] says.
 pub fn reattach(frame: Frame, id: PanelId) {
     let Some(main) = Workspaces::get().workspace_untracked(frame.main) else {
         return;
     };
     frame.dock.take(id);
-    main.dock().insert(id, home(id));
+    main.dock()
+        .insert(id, crate::workspace::shell::place_for(main.dock(), id));
     crate::workspace::shell::placed(id, main.key);
     activate_moved(id);
     if let Some(handle) = main.frame.handle() {
@@ -156,14 +163,6 @@ fn activate_moved(id: PanelId) {
     let app = App::get();
     if app.panels.kind(id) == Some(crate::workspace::panel_kinds::PROGRAM) {
         app.hub.sources.update(|s| s.activate_program(id));
-    }
-}
-
-/// Returns where panel `id` goes when it comes back to its main window.
-fn home(id: PanelId) -> Place {
-    match crate::workspace::layout::role_of(id).and_then(crate::workspace::layout::Role::side) {
-        Some(side) => Place::Side(side),
-        None => Place::Center,
     }
 }
 
@@ -224,7 +223,9 @@ fn move_into(from: Frame, target: Frame, id: PanelId, x: f32, y: f32) {
     }
     from.dock.take(id);
     if !target.dock.receive(id, x, y) {
-        target.dock.insert(id, home(id));
+        target
+            .dock
+            .insert(id, crate::workspace::shell::place_for(target.dock, id));
     }
     crate::workspace::shell::placed(id, target.main);
     activate_moved(id);
@@ -241,7 +242,10 @@ pub fn gather(main: Workspace) {
     for detached in Workspaces::get().detached_of(main.key) {
         for panel in detached.frame.dock.panels() {
             detached.frame.dock.take(panel);
-            main.dock().insert(panel, home(panel));
+            main.dock().insert(
+                panel,
+                crate::workspace::shell::place_for(main.dock(), panel),
+            );
         }
         remove(detached.frame);
     }

@@ -2,9 +2,6 @@
 
 mod actions;
 mod persist;
-mod sides;
-
-pub(crate) use sides::MIN_SIDE;
 
 use std::rc::Rc;
 
@@ -12,13 +9,11 @@ use zgui::prelude::*;
 
 use crate::PanelId;
 use crate::host::DockHost;
-use crate::model::adapt::Adapt;
 use crate::model::geometry::{Arranged, arrange};
-use crate::model::place::Region;
 use crate::model::state::DockState;
-use crate::model::tree::NodeId;
+use crate::model::tree::{Node, NodeId};
 
-/// A set of tab groups in splits, with collapsible left, right and bottom docks around them.
+/// A set of tab groups in nested splits.
 ///
 /// It is a handle made of signals, so it is `Copy`. Create it under the owner that should keep it,
 /// show it with [`DockArea`](crate::DockArea), and change it through its methods. Getters are
@@ -31,9 +26,10 @@ pub struct Dock {
     focused: RwSignal<Option<PanelId>, LocalStorage>,
     /// Panels by when they were last active, most recent first.
     recent: RwSignal<Vec<PanelId>, LocalStorage>,
+    /// Size in CSS pixels of the area showing this dock, which the layout is fitted to.
+    size: RwSignal<(f64, f64), LocalStorage>,
     /// The layout as rectangles, worked out once per change for every view that reads it.
     pub(crate) arranged: Memo<Arranged>,
-    adapt: StoredValue<Adapt, LocalStorage>,
     /// Host of the area showing this dock. [`DockArea`](crate::DockArea) sets it.
     host: StoredValue<Option<Rc<DockHost>>, LocalStorage>,
     /// The area showing this dock while one is mounted, used to aim tabs dropped from another
@@ -46,13 +42,14 @@ impl Dock {
     ///
     /// A state from elsewhere should go through [`Dock::load`], which checks it.
     pub fn new(state: DockState) -> Self {
+        let size = RwSignal::new_local(state.size);
         let state = RwSignal::new_local(state);
         Self {
             state,
             focused: RwSignal::new_local(None),
             recent: RwSignal::new_local(Vec::new()),
-            arranged: Memo::new(move |_| state.with(arrange)),
-            adapt: StoredValue::new_local(Adapt::default()),
+            size,
+            arranged: Memo::new(move |_| state.with(|s| arrange(s, size.get()))),
             host: StoredValue::new_local(None),
             area: StoredValue::new_local(None),
         }
@@ -63,8 +60,7 @@ impl Dock {
         self.focused.get()
     }
 
-    /// Returns every panel in layout order: the center first, then the left, right and bottom
-    /// docks.
+    /// Returns every panel in layout order.
     pub fn panels(self) -> Vec<PanelId> {
         self.state.with(DockState::panels)
     }
@@ -74,18 +70,13 @@ impl Dock {
         self.state.with(|s| s.contains(panel))
     }
 
-    /// Returns the region that `panel` is in.
-    pub fn region_of(self, panel: PanelId) -> Option<Region> {
-        self.state.with(|s| s.group_of(panel).map(|(r, _)| r))
-    }
-
     /// Returns the tabs of the group that `panel` is in, in tab bar order.
     ///
     /// The result is empty if `panel` is not in this dock.
     pub fn group_of(self, panel: PanelId) -> Vec<PanelId> {
         self.state.with(|s| {
             s.group_of(panel)
-                .map(|(_, g)| g.tabs.clone())
+                .map(|g| g.tabs.clone())
                 .unwrap_or_default()
         })
     }
@@ -93,7 +84,7 @@ impl Dock {
     /// Returns true if `panel` is the tab its group shows.
     pub fn is_shown(self, panel: PanelId) -> bool {
         self.state
-            .with(|s| s.group_of(panel).is_some_and(|(_, g)| g.active == panel))
+            .with(|s| s.group_of(panel).is_some_and(|g| g.active == panel))
     }
 
     /// Returns the panels ordered by when they were last active, most recent first.
@@ -127,29 +118,71 @@ impl Dock {
     /// Returns the group that `panel` is in, without tracking.
     pub(crate) fn group_id(self, panel: PanelId) -> Option<NodeId> {
         self.state
-            .with_untracked(|s| s.group_of(panel).map(|(_, g)| g.id))
+            .with_untracked(|s| s.group_of(panel).map(|g| g.id))
     }
 
     /// Returns true if group `id` holds the focused panel.
     pub(crate) fn group_focused(self, id: NodeId) -> bool {
         self.focused.get().is_some_and(|panel| {
             self.state
-                .with(|s| s.group_of(panel).is_some_and(|(_, g)| g.id == id))
+                .with(|s| s.group_of(panel).is_some_and(|g| g.id == id))
         })
     }
 
-    /// Returns the center group that a panel added to the center joins.
+    /// Returns the group of the panel that was active last, which [`Place::Focused`] joins.
     ///
-    /// It is the center group that was last active.
-    fn recent_center_group(self) -> Option<NodeId> {
+    /// [`Place::Focused`]: crate::Place::Focused
+    fn recent_group(self) -> Option<NodeId> {
         self.state.with_untracked(|s| {
-            self.recent.with_untracked(|recent| {
-                recent.iter().find_map(|p| match s.group_of(*p) {
-                    Some((Region::Center, g)) => Some(g.id),
-                    _ => None,
-                })
-            })
+            self.recent
+                .with_untracked(|recent| recent.iter().find_map(|p| s.group_of(*p).map(|g| g.id)))
         })
+    }
+
+    /// Sets the size of the area showing this dock, which the layout is fitted to.
+    pub(crate) fn set_size(self, size: (f64, f64)) {
+        if self.size.get_untracked() != size {
+            self.size.set(size);
+        }
+    }
+
+    /// Changes the layout with `change`, after fitting its lengths to the size it is shown at.
+    ///
+    /// The fitted lengths are the ones on screen, so a change measures what the user sees.
+    fn edit<R>(self, change: impl FnOnce(&mut DockState) -> R) -> R {
+        let size = self.size.get_untracked();
+        let mut next = self.state.get_untracked();
+        next.fit(size);
+        let out = change(&mut next);
+        if self.state.with_untracked(|s| *s != next) {
+            self.state.set(next);
+        }
+        out
+    }
+
+    /// Returns the on-screen lengths of the children of split `id` and the smallest length each
+    /// can take, in CSS pixels along the split.
+    ///
+    /// It first fits the stored layout to the dock's size, so that the stored lengths are the
+    /// on-screen ones that a divider drag starts from.
+    pub(crate) fn lengths(self, id: NodeId) -> Option<(Vec<f64>, Vec<f64>)> {
+        self.edit(|s| match s.split(id)? {
+            Node::Split {
+                axis,
+                children,
+                sizes,
+                ..
+            } => Some((
+                sizes.clone(),
+                children.iter().map(|c| c.min_along(*axis)).collect(),
+            )),
+            Node::Group(_) => None,
+        })
+    }
+
+    /// Gives the children of split `id` new lengths.
+    pub(crate) fn resize(self, id: NodeId, lengths: Vec<f64>) {
+        self.edit(|s| s.resize(id, lengths));
     }
 
     /// Notes `panel` as the most recently active.

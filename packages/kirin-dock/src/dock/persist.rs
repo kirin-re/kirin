@@ -3,7 +3,6 @@
 use zgui::prelude::*;
 
 use crate::dock::Dock;
-use crate::model::adapt::Adapt;
 use crate::model::state::DockState;
 
 impl Dock {
@@ -30,20 +29,6 @@ impl Dock {
         }
         self.recent.update(|r| r.retain(|p| state.contains(*p)));
         self.state.set(state);
-        Ok(())
-    }
-
-    /// Shows `default` the same way [`Dock::load`] does.
-    ///
-    /// It also forgets which side docks were collapsed automatically, so the docks that are open in
-    /// `default` stay open until the window gets narrower.
-    ///
-    /// # Errors
-    ///
-    /// Returns the reason if `default` is invalid. Nothing changes in that case.
-    pub fn reset(self, default: DockState) -> Result<(), String> {
-        self.load(default)?;
-        self.adapt.set_value(Adapt::default());
         Ok(())
     }
 }

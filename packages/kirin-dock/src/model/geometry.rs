@@ -1,115 +1,40 @@
-//! Turns the layout into rectangles.
+//! Turns the layout into rectangles in CSS pixels, for a dock of a given size.
 //!
-//! Side docks have sizes in pixels, and the center takes the remaining space. Splits divide their
-//! space in fractions, so each edge is a fraction of the dock plus a number of pixels, which
-//! [`Lin`] represents. The arrangement depends only on the layout. The views resolve it against the
-//! dock's measured size, so resizing the window does not need a new arrangement.
-//!
-//! Styling the rectangles with `calc()` would avoid resolving them at all, but zgui's layout engine
-//! loses track of a `calc()` value that transitions. They are styled in pixels instead.
-
-use std::ops::{Add, Mul, Sub};
+//! The layout's split lengths are first fitted to the size, so a resized window shows the largest
+//! part of each split growing or shrinking while the others keep their lengths.
 
 use crate::PanelId;
-use crate::model::place::{Region, Side};
+use crate::model::place::Edge;
 use crate::model::state::DockState;
-use crate::model::tree::{Axis, Node, NodeId};
+use crate::model::tree::{Axis, Node, NodeId, fit};
 
 /// Height of a tab bar in CSS pixels. `dock.css` sets the same height.
 pub const STRIP: f64 = 30.0;
+/// Share of the dock's length that a panel dropped along one of its edges takes.
+pub const EDGE_SHARE: f64 = 0.25;
 
-/// A length along one axis of the dock: `frac` of its size plus `px` CSS pixels.
-#[derive(Copy, Clone, PartialEq, Debug, Default)]
-pub struct Lin {
-    pub frac: f64,
-    pub px: f64,
-}
-
-impl Lin {
-    pub const ZERO: Self = Self { frac: 0.0, px: 0.0 };
-    pub const FULL: Self = Self { frac: 1.0, px: 0.0 };
-
-    pub const fn px(px: f64) -> Self {
-        Self { frac: 0.0, px }
-    }
-
-    /// Returns the length in pixels on a dock `size` pixels along this axis.
-    pub fn resolve(self, size: f64) -> f64 {
-        self.frac * size + self.px
-    }
-}
-
-impl Add for Lin {
-    type Output = Self;
-    fn add(self, other: Self) -> Self {
-        Self {
-            frac: self.frac + other.frac,
-            px: self.px + other.px,
-        }
-    }
-}
-
-impl Sub for Lin {
-    type Output = Self;
-    fn sub(self, other: Self) -> Self {
-        Self {
-            frac: self.frac - other.frac,
-            px: self.px - other.px,
-        }
-    }
-}
-
-impl Mul<f64> for Lin {
-    type Output = Self;
-    fn mul(self, by: f64) -> Self {
-        Self {
-            frac: self.frac * by,
-            px: self.px * by,
-        }
-    }
-}
-
-/// A rectangle of the dock: `x` and `w` along its width, `y` and `h` along its height.
+/// A rectangle of the dock in CSS pixels.
 #[derive(Copy, Clone, PartialEq, Debug, Default)]
 pub struct Rect {
-    pub x: Lin,
-    pub y: Lin,
-    pub w: Lin,
-    pub h: Lin,
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
 }
 
 impl Rect {
-    pub const FULL: Self = Self {
-        x: Lin::ZERO,
-        y: Lin::ZERO,
-        w: Lin::FULL,
-        h: Lin::FULL,
-    };
-
     /// Returns the rectangle without its top `px` pixels.
     pub fn below(self, px: f64) -> Self {
         Self {
-            y: self.y + Lin::px(px),
-            h: self.h - Lin::px(px),
+            y: self.y + px,
+            h: self.h - px,
             ..self
         }
     }
 
-    /// Returns the rectangle as `left`, `top`, `width` and `height` style values on a dock `size`
-    /// large.
-    pub fn css(self, size: (f64, f64)) -> [String; 4] {
-        let [x, y, w, h] = self.resolve(size);
-        [x, y, w.max(0.0), h.max(0.0)].map(|v| format!("{v:.2}px"))
-    }
-
-    /// Returns the rectangle in pixels for a dock of size `size`, as x, y, width and height.
-    pub fn resolve(self, size: (f64, f64)) -> [f64; 4] {
-        [
-            self.x.resolve(size.0),
-            self.y.resolve(size.1),
-            self.w.resolve(size.0),
-            self.h.resolve(size.1),
-        ]
+    /// Returns the rectangle as `left`, `top`, `width` and `height` style values.
+    pub fn css(self) -> [String; 4] {
+        [self.x, self.y, self.w.max(0.0), self.h.max(0.0)].map(|v| format!("{v:.2}px"))
     }
 }
 
@@ -117,21 +42,17 @@ impl Rect {
 #[derive(Clone, PartialEq, Debug)]
 pub struct Placed {
     pub id: NodeId,
-    pub region: Region,
     pub tabs: Vec<PanelId>,
     pub active: PanelId,
     pub rect: Rect,
-    /// True when the group is in a collapsed side dock. It is then out of sight, except at the
-    /// bottom, where its tab bar still shows.
-    pub collapsed: bool,
 }
 
-/// The thing a divider resizes: two neighbouring children of a split, or a side dock.
+/// The boundary after child `index` of split `split`, which trades room between that child and
+/// the next.
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
-pub enum DividerKey {
-    /// Child `index` of split `split` and the next one.
-    Split(NodeId, usize),
-    Side(Side),
+pub struct DividerKey {
+    pub split: NodeId,
+    pub index: usize,
 }
 
 /// A boundary that can be dragged.
@@ -142,8 +63,6 @@ pub struct Divider {
     pub axis: Axis,
     /// The line itself: no width (`Row`) or no height (`Column`).
     pub line: Rect,
-    /// Rectangle of the split itself. For a side dock, this is the dock's rectangle.
-    pub area: Rect,
 }
 
 /// Everything the dock draws, in drawing order.
@@ -151,8 +70,6 @@ pub struct Divider {
 pub struct Arranged {
     pub groups: Vec<Placed>,
     pub dividers: Vec<Divider>,
-    /// The center's rectangle, which an empty center fills with its placeholder.
-    pub center: Rect,
 }
 
 impl Arranged {
@@ -170,174 +87,110 @@ impl Arranged {
     }
 }
 
-/// Returns how far a side dock reaches into the dock, as the center sees it.
-///
-/// An open dock reaches its size. A collapsed bottom dock keeps its tab bar, and a gone or
-/// collapsed side reaches nothing.
-fn reach(state: &DockState, side: Side) -> f64 {
-    let dock = state.side(side);
-    match (&dock.root, dock.open, side) {
-        (None, _, _) => 0.0,
-        (Some(_), true, _) => f64::from(dock.size),
-        (Some(_), false, Side::Bottom) => STRIP,
-        (Some(_), false, _) => 0.0,
-    }
-}
-
-/// Returns where a side dock is, open or collapsed.
-pub fn side_rect(state: &DockState, side: Side) -> Rect {
-    let size = f64::from(state.side(side).size);
-    let open = state.side(side).open;
-    let (left, right) = (reach(state, Side::Left), reach(state, Side::Right));
-    match side {
-        Side::Left => Rect {
-            x: Lin::px(if open { 0.0 } else { -size }),
-            y: Lin::ZERO,
-            w: Lin::px(size),
-            h: Lin::FULL,
+/// Returns where a group dropped along `edge` of a dock `size` large would be.
+pub fn edge_rect(size: (f64, f64), edge: Edge) -> Rect {
+    let (w, h) = (size.0 * EDGE_SHARE, size.1 * EDGE_SHARE);
+    match edge {
+        Edge::Left => Rect {
+            x: 0.0,
+            y: 0.0,
+            w,
+            h: size.1,
         },
-        Side::Right => Rect {
-            x: Lin::FULL - Lin::px(if open { size } else { 0.0 }),
-            y: Lin::ZERO,
-            w: Lin::px(size),
-            h: Lin::FULL,
+        Edge::Right => Rect {
+            x: size.0 - w,
+            y: 0.0,
+            w,
+            h: size.1,
         },
-        Side::Bottom => Rect {
-            x: Lin::px(left),
-            y: Lin::FULL - Lin::px(reach(state, Side::Bottom)),
-            w: Lin::FULL - Lin::px(left + right),
-            h: Lin::px(size),
+        Edge::Top => Rect {
+            x: 0.0,
+            y: 0.0,
+            w: size.0,
+            h,
+        },
+        Edge::Bottom => Rect {
+            x: 0.0,
+            y: size.1 - h,
+            w: size.0,
+            h,
         },
     }
 }
 
-/// Returns where a side dock would be once a drop opens it, at its size.
-pub fn side_preview(state: &DockState, side: Side) -> Rect {
-    let size = f64::from(state.side(side).size);
-    let (left, right) = (reach(state, Side::Left), reach(state, Side::Right));
-    match side {
-        Side::Left => Rect {
-            w: Lin::px(size),
-            ..Rect::FULL
-        },
-        Side::Right => Rect {
-            x: Lin::FULL - Lin::px(size),
-            w: Lin::px(size),
-            ..Rect::FULL
-        },
-        Side::Bottom => Rect {
-            x: Lin::px(left),
-            y: Lin::FULL - Lin::px(size),
-            w: Lin::FULL - Lin::px(left + right),
-            h: Lin::px(size),
-        },
-    }
-}
-
-/// Returns the center's rectangle, which is what the side docks leave.
-pub fn center_rect(state: &DockState) -> Rect {
-    let (left, right) = (reach(state, Side::Left), reach(state, Side::Right));
-    Rect {
-        x: Lin::px(left),
-        y: Lin::ZERO,
-        w: Lin::FULL - Lin::px(left + right),
-        h: Lin::FULL - Lin::px(reach(state, Side::Bottom)),
-    }
-}
-
-pub fn arrange(state: &DockState) -> Arranged {
-    let mut out = Arranged {
-        center: center_rect(state),
-        ..Arranged::default()
-    };
-    if let Some(root) = &state.center {
-        walk(root, Region::Center, out.center, false, &mut out);
-    }
-    for side in Side::ALL {
-        let dock = state.side(side);
-        let Some(root) = &dock.root else { continue };
-        let area = side_rect(state, side);
-        walk(root, Region::Side(side), area, !dock.open, &mut out);
-        if dock.open {
-            let line = match side {
-                Side::Left => Rect {
-                    x: area.x + area.w,
-                    w: Lin::ZERO,
-                    ..area
-                },
-                Side::Right => Rect {
-                    w: Lin::ZERO,
-                    ..area
-                },
-                Side::Bottom => Rect {
-                    h: Lin::ZERO,
-                    ..area
-                },
-            };
-            out.dividers.push(Divider {
-                key: DividerKey::Side(side),
-                axis: side.axis(),
-                line,
-                area,
-            });
-        }
+/// Returns the groups and dividers of `state` on a dock `size` large.
+pub fn arrange(state: &DockState, size: (f64, f64)) -> Arranged {
+    let mut out = Arranged::default();
+    if let Some(root) = &state.root {
+        let area = Rect {
+            x: 0.0,
+            y: 0.0,
+            w: size.0,
+            h: size.1,
+        };
+        walk(root, area, &mut out);
     }
     out
 }
 
-fn walk(node: &Node, region: Region, area: Rect, collapsed: bool, out: &mut Arranged) {
-    match node {
-        Node::Group(group) => out.groups.push(Placed {
-            id: group.id,
-            region,
-            tabs: group.tabs.clone(),
-            active: group.active,
-            rect: area,
-            collapsed,
-        }),
+fn walk(node: &Node, area: Rect, out: &mut Arranged) {
+    let (id, axis, children, sizes) = match node {
+        Node::Group(group) => {
+            out.groups.push(Placed {
+                id: group.id,
+                tabs: group.tabs.clone(),
+                active: group.active,
+                rect: area,
+            });
+            return;
+        }
         Node::Split {
             id,
             axis,
             children,
             sizes,
-        } => {
-            let mut at = 0.0;
-            for (index, (child, share)) in children.iter().zip(sizes).enumerate() {
-                let part = match axis {
-                    Axis::Row => Rect {
-                        x: area.x + area.w * at,
-                        w: area.w * *share,
-                        ..area
-                    },
-                    Axis::Column => Rect {
-                        y: area.y + area.h * at,
-                        h: area.h * *share,
-                        ..area
-                    },
-                };
-                walk(child, region, part, collapsed, out);
-                at += share;
-                if index + 1 < children.len() && !collapsed {
-                    let line = match axis {
-                        Axis::Row => Rect {
-                            x: area.x + area.w * at,
-                            w: Lin::ZERO,
-                            ..area
-                        },
-                        Axis::Column => Rect {
-                            y: area.y + area.h * at,
-                            h: Lin::ZERO,
-                            ..area
-                        },
-                    };
-                    out.dividers.push(Divider {
-                        key: DividerKey::Split(*id, index),
-                        axis: *axis,
-                        line,
-                        area,
-                    });
-                }
-            }
+        } => (id, axis, children, sizes),
+    };
+    let mins: Vec<f64> = children.iter().map(|c| c.min_along(*axis)).collect();
+    let total = match axis {
+        Axis::Row => area.w,
+        Axis::Column => area.h,
+    };
+    let lengths = fit(sizes, &mins, total);
+    let mut at = 0.0;
+    for (index, (child, length)) in children.iter().zip(&lengths).enumerate() {
+        let part = match axis {
+            Axis::Row => Rect {
+                x: area.x + at,
+                w: *length,
+                ..area
+            },
+            Axis::Column => Rect {
+                y: area.y + at,
+                h: *length,
+                ..area
+            },
+        };
+        walk(child, part, out);
+        at += length;
+        if index + 1 < children.len() {
+            let line = match axis {
+                Axis::Row => Rect {
+                    x: area.x + at,
+                    w: 0.0,
+                    ..area
+                },
+                Axis::Column => Rect {
+                    y: area.y + at,
+                    h: 0.0,
+                    ..area
+                },
+            };
+            out.dividers.push(Divider {
+                key: DividerKey { split: *id, index },
+                axis: *axis,
+                line,
+            });
         }
     }
 }
@@ -345,72 +198,49 @@ fn walk(node: &Node, region: Region, area: Rect, collapsed: bool, out: &mut Arra
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::place::{Edge, Place};
-
-    const SIZE: (f64, f64) = (1200.0, 800.0);
+    use crate::model::place::Place;
 
     fn layout() -> DockState {
         DockState::new()
-            .with(1, Place::Center)
-            .with(2, Place::Side(Side::Left))
-            .with(3, Place::Side(Side::Right))
-            .with(4, Place::Side(Side::Bottom))
-            .with_side_size(Side::Left, 200.0)
-            .with_side_size(Side::Right, 300.0)
-            .with_side_size(Side::Bottom, 150.0)
+            .with(1, Place::Focused)
+            .with(2, Place::Split(1, Edge::Left))
+            .with(3, Place::Split(1, Edge::Right))
+            .with(4, Place::Split(1, Edge::Bottom))
+            .with_length(2, 200.0)
+            .with_length(3, 300.0)
     }
 
     fn rect_of(arranged: &Arranged, panel: PanelId) -> [f64; 4] {
-        arranged.group_of(panel).unwrap().rect.resolve(SIZE)
+        let r = arranged.group_of(panel).unwrap().rect;
+        [r.x, r.y, r.w, r.h]
     }
 
     #[test]
-    fn side_docks_frame_the_center() {
-        let a = arrange(&layout());
+    fn splits_tile_the_dock() {
+        let a = arrange(&layout(), (1200.0, 800.0));
         assert_eq!(rect_of(&a, 2), [0.0, 0.0, 200.0, 800.0]);
+        assert_eq!(rect_of(&a, 1), [200.0, 0.0, 700.0, 400.0]);
+        assert_eq!(rect_of(&a, 4), [200.0, 400.0, 700.0, 400.0]);
         assert_eq!(rect_of(&a, 3), [900.0, 0.0, 300.0, 800.0]);
-        assert_eq!(rect_of(&a, 4), [200.0, 650.0, 700.0, 150.0]);
-        assert_eq!(rect_of(&a, 1), [200.0, 0.0, 700.0, 650.0]);
         assert_eq!(a.dividers.len(), 3);
     }
 
     #[test]
-    fn collapsed_sides_slide_out_and_the_bottom_keeps_its_tab_bar() {
-        let state = layout()
-            .with_side_open(Side::Left, false)
-            .with_side_open(Side::Bottom, false);
-        let a = arrange(&state);
-        assert_eq!(rect_of(&a, 2), [-200.0, 0.0, 200.0, 800.0]);
-        assert_eq!(rect_of(&a, 1), [0.0, 0.0, 900.0, 800.0 - STRIP]);
-        assert_eq!(rect_of(&a, 4)[1], 800.0 - STRIP);
-        assert!(a.group_of(2).unwrap().collapsed);
-        assert_eq!(a.dividers.len(), 1, "only the right dock's divider");
-    }
-
-    #[test]
-    fn splits_share_their_room() {
-        let state = layout().with(5, Place::Split(1, Edge::Right));
-        let a = arrange(&state);
-        assert_eq!(rect_of(&a, 1), [200.0, 0.0, 350.0, 650.0]);
-        assert_eq!(rect_of(&a, 5), [550.0, 0.0, 350.0, 650.0]);
-        let split = a
-            .dividers
-            .iter()
-            .find(|d| matches!(d.key, DividerKey::Split(..)))
-            .unwrap();
-        assert_eq!(split.line.resolve(SIZE)[0], 550.0);
+    fn a_small_dock_keeps_every_group_at_its_minimum() {
+        let a = arrange(&layout(), (300.0, 800.0));
+        let widths: Vec<f64> = [2, 1, 3].map(|p| rect_of(&a, p)[2]).to_vec();
+        assert_eq!(widths, [120.0, 120.0, 120.0]);
     }
 
     #[test]
     fn rectangles_style_in_pixels() {
         let rect = Rect {
-            x: Lin::FULL * 0.5 + Lin::px(2.0),
-            ..Rect::FULL
+            x: 502.0,
+            y: 0.0,
+            w: 1000.0,
+            h: 600.0,
         }
         .below(STRIP);
-        assert_eq!(
-            rect.css((1000.0, 600.0)),
-            ["502.00px", "30.00px", "1000.00px", "570.00px"]
-        );
+        assert_eq!(rect.css(), ["502.00px", "30.00px", "1000.00px", "570.00px"]);
     }
 }

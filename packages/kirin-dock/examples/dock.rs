@@ -1,10 +1,10 @@
-//! A dock with a few dummy panels in the center and every side dock, to try it by hand.
+//! A dock with a few dummy panels in nested splits, to try it by hand.
 //!
 //! `cargo run -p kirin-dock --example dock`
 
 use std::rc::Rc;
 
-use kirin_dock::{Dock, DockAreaProps, DockHost, DockState, Edge, PanelId, Place, Side};
+use kirin_dock::{Dock, DockAreaProps, DockHost, DockState, Edge, PanelId, Place};
 use zgui::prelude::*;
 use zgui::{component, css, view};
 use zgui_ui::prelude::*;
@@ -41,16 +41,17 @@ fn title(panel: PanelId) -> String {
 
 fn layout() -> DockState {
     DockState::new()
-        .with(0, Place::Center)
+        .with(0, Place::Focused)
         .with(1, Place::Group(0))
         .with(6, Place::Split(0, Edge::Right))
-        .with(2, Place::Side(Side::Left))
-        .with(3, Place::Side(Side::Right))
-        .with(4, Place::Group(3))
-        .with(5, Place::Side(Side::Bottom))
+        .with(5, Place::Split(0, Edge::Bottom))
         .with(7, Place::Group(5))
-        .with_side_size(Side::Right, 320.0)
-        .with_side_size(Side::Bottom, 180.0)
+        .with(2, Place::Split(0, Edge::Left))
+        .with(3, Place::Split(6, Edge::Right))
+        .with(4, Place::Group(3))
+        .with_length(2, 240.0)
+        .with_length(3, 320.0)
+        .with_length(5, 180.0)
 }
 
 /// A panel with a counter, to show that a moved panel keeps its view.
@@ -60,7 +61,7 @@ fn Pane(panel: PanelId) -> impl IntoView {
     view! {
         column(class = "pane") {
             text(class = "pane__name") {{title(panel)}}
-            text(class = "pane__note") {"Drag this panel's tab to another group, a side, or out of the window."}
+            text(class = "pane__note") {"Drag this panel's tab to another group, an edge, or out of the window."}
             Button(size = ButtonSize::Sm, variant = ButtonVariant::Outline, on:click = move |_| clicks.update(|n| *n += 1)) {
                 {move || format!("Clicked {} times", clicks.get())}
             }
@@ -95,18 +96,15 @@ fn Example() -> impl IntoView {
     view! {
         column(class = "shell") {
             row(class = "toolbar") {
-                Button(size = ButtonSize::Sm, variant = ButtonVariant::Ghost, on:click = move |_| dock.toggle_side(Side::Left)) {"Left"}
-                Button(size = ButtonSize::Sm, variant = ButtonVariant::Ghost, on:click = move |_| dock.toggle_side(Side::Bottom)) {"Bottom"}
-                Button(size = ButtonSize::Sm, variant = ButtonVariant::Ghost, on:click = move |_| dock.toggle_side(Side::Right)) {"Right"}
                 Button(size = ButtonSize::Sm, variant = ButtonVariant::Ghost, on:click = move |_| {
                     let panel = next.get_value();
                     next.set_value(panel + 1);
-                    dock.add(panel, Place::Center);
+                    dock.add(panel, Place::Focused);
                     dock.activate(panel);
                 }) {"New panel"}
                 Button(size = ButtonSize::Sm, variant = ButtonVariant::Ghost, on:click = move |_| dock.next_tab(true)) {"Next tab"}
                 Button(size = ButtonSize::Sm, variant = ButtonVariant::Ghost, on:click = move |_| {
-                    let _ = dock.reset(layout());
+                    let _ = dock.load(layout());
                 }) {"Reset"}
             }
             DockArea(dock = dock, host = Rc::new(host), empty = || AnyView::new(view! {

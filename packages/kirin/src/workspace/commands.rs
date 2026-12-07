@@ -144,13 +144,13 @@ pub fn register(app: App) {
 
     // Panels added here where their own module does not add them.
     fallback(app, "kirin.inventory", |w| {
-        crate::workspace::layout::open_in_sidebar(w, Role::Inventory)
+        crate::workspace::layout::open(w, Role::Inventory)
     });
     fallback(app, "kirin.context", |w| {
-        crate::workspace::layout::open_in_sidebar(w, Role::Context)
+        crate::workspace::layout::open(w, Role::Context)
     });
     fallback(app, "kirin.decompiler", |w| {
-        crate::workspace::layout::open_in_sidebar(w, Role::Decompiler)
+        crate::workspace::layout::open(w, Role::Decompiler)
     });
     fallback(app, "kirin.show-decompiler", show_decompiler);
     fallback(app, "kirin.undo-knowledge", |w| {
@@ -223,20 +223,17 @@ fn choose_project(workspace: Workspace) {
 
 /// Shows and focuses a decompiler in this window, adding one if the window has none.
 ///
-/// The decompiler follows the program view, so it shows the function at the cursor.
+/// The decompiler that was active last is shown. It follows the program view, so it shows the
+/// function at the cursor.
 fn show_decompiler(workspace: Workspace) {
     let app = App::get();
     let dock = workspace.dock();
+    let recent = dock.recent();
     let found = dock
         .panels()
         .into_iter()
         .filter(|id| app.panels.kind(*id) == Some(crate::workspace::panel_kinds::DECOMPILER))
-        .min_by_key(|id| match dock.region_of(*id) {
-            Some(kirin_dock::Region::Side(kirin_dock::Side::Right)) => 0,
-            Some(kirin_dock::Region::Center) => 1,
-            Some(kirin_dock::Region::Side(kirin_dock::Side::Left)) => 2,
-            _ => 3,
-        });
+        .min_by_key(|id| recent.iter().position(|p| p == id).unwrap_or(usize::MAX));
     match found {
         Some(id) => dock.activate(id),
         None => crate::workspace::dispatch::run(workspace.frame, "kirin.decompiler"),

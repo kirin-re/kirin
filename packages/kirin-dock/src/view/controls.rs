@@ -3,6 +3,7 @@
 use zgui::prelude::*;
 use zgui::{component, view};
 
+use crate::model::geometry::Rect;
 use crate::model::tree::NodeId;
 use crate::view::area::Area;
 use crate::view::group_menu::GroupMenuProps;
@@ -44,18 +45,16 @@ pub enum Corner {
 
 /// Returns true if group `id` is the shown group in the top `corner` of the dock.
 pub fn at_top_corner(area: Area, id: NodeId, corner: Corner) -> bool {
-    let size = area.size.get();
     area.dock.arranged.with(|a| {
-        let top: Vec<(NodeId, [f64; 4])> = a
+        let top: Vec<(NodeId, Rect)> = a
             .groups
             .iter()
-            .filter(|g| !g.collapsed)
-            .map(|g| (g.id, g.rect.resolve(size)))
-            .filter(|(_, r)| r[1] < 0.5)
+            .map(|g| (g.id, g.rect))
+            .filter(|(_, r)| r.y < 0.5)
             .collect();
-        let edge = |r: &[f64; 4]| match corner {
-            Corner::Start => -r[0],
-            Corner::End => r[0] + r[2],
+        let edge = |r: &Rect| match corner {
+            Corner::Start => -r.x,
+            Corner::End => r.x + r.w,
         };
         let outermost = top.iter().map(|(_, r)| edge(r)).fold(f64::MIN, f64::max);
         top.iter()

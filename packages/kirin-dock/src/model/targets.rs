@@ -1,14 +1,14 @@
 //! The parts of the dock that a dragged tab can aim at, measured in pixels.
 //!
 //! These are the zones of a group, the slots between tabs, and the bands along the dock's edges
-//! that open a side dock.
+//! that put a panel along that whole edge.
 
-use crate::model::place::Side;
+use crate::model::place::Edge;
 use crate::model::tree::Zone;
 
 /// The share of a group, from each edge, that splits it rather than joining its tabs.
 const EDGE_SHARE: f32 = 0.25;
-/// Distance in pixels from the dock's edge within which a drop opens the side dock.
+/// Distance in pixels from the dock's edge within which a drop goes along that edge.
 pub const EDGE_BAND: f32 = 28.0;
 
 /// A rectangle in CSS pixels.
@@ -97,17 +97,19 @@ pub fn slot_at(tabs: &[(f32, f32)], x: f32) -> usize {
         .unwrap_or(tabs.len())
 }
 
-/// Returns the side whose edge band of the dock `field` holds the point, if any.
-pub fn edge_at(field: Px, x: f32, y: f32) -> Option<Side> {
+/// Returns the edge of the dock `field` whose band holds the point, if any.
+///
+/// The top edge has no band, since the tab bars run along it.
+pub fn edge_at(field: Px, x: f32, y: f32) -> Option<Edge> {
     if !field.contains(x, y) {
         return None;
     }
     if x < field.x + EDGE_BAND {
-        Some(Side::Left)
+        Some(Edge::Left)
     } else if x >= field.x + field.w - EDGE_BAND {
-        Some(Side::Right)
+        Some(Edge::Right)
     } else if y >= field.y + field.h - EDGE_BAND {
-        Some(Side::Bottom)
+        Some(Edge::Bottom)
     } else {
         None
     }
@@ -153,9 +155,9 @@ mod tests {
             w: 1000.0,
             h: 600.0,
         };
-        assert_eq!(edge_at(field, 5.0, 300.0), Some(Side::Left));
-        assert_eq!(edge_at(field, 995.0, 300.0), Some(Side::Right));
-        assert_eq!(edge_at(field, 500.0, 590.0), Some(Side::Bottom));
+        assert_eq!(edge_at(field, 5.0, 300.0), Some(Edge::Left));
+        assert_eq!(edge_at(field, 995.0, 300.0), Some(Edge::Right));
+        assert_eq!(edge_at(field, 500.0, 590.0), Some(Edge::Bottom));
         assert_eq!(edge_at(field, 500.0, 5.0), None);
         assert_eq!(edge_at(field, -5.0, 300.0), None);
     }

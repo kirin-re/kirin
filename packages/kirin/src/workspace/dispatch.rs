@@ -11,7 +11,7 @@ use crate::workspace::workspaces::Workspaces;
 
 /// Commands a detached window hands to its main window.
 ///
-/// They arrange the main dock or open the sidebars there.
+/// They arrange the main dock or open the default panels there.
 const FORWARDED: &[&str] = &[
     "kirin.move-panel",
     "kirin.reset-layout",

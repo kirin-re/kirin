@@ -87,7 +87,7 @@ impl Group {
     }
 }
 
-/// A split of children with their shares of it, or a group.
+/// A split of children with their lengths, or a group.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Node {
@@ -95,10 +95,40 @@ pub enum Node {
         id: NodeId,
         axis: Axis,
         children: Vec<Node>,
-        /// One share per child, adding up to one.
+        /// One length in CSS pixels per child, along the split.
+        ///
+        /// The lengths add up to the split's own length once the layout is fitted to the dock's
+        /// size. A change in that size goes to the longest child (see [`fit`]), so resizing the
+        /// window resizes the largest part of each split and keeps the others as they are.
         sizes: Vec<f64>,
     },
     Group(Group),
+}
+
+/// Returns `sizes` changed to add up to `total`, with each child kept at its minimum in `mins`.
+///
+/// The longest child takes the whole difference when growing. When shrinking, the longest child
+/// gives up room down to its minimum first, then the next longest, and so on. If every child is at
+/// its minimum, the result is longer than `total`.
+pub fn fit(sizes: &[f64], mins: &[f64], total: f64) -> Vec<f64> {
+    let mut out = sizes.to_vec();
+    let delta = total - sizes.iter().sum::<f64>();
+    let mut order: Vec<usize> = (0..sizes.len()).collect();
+    // A stable sort keeps the first of equally long children ahead.
+    order.sort_by(|a, b| sizes[*b].total_cmp(&sizes[*a]));
+    if delta >= 0.0 {
+        if let Some(longest) = order.first() {
+            out[*longest] += delta;
+        }
+        return out;
+    }
+    let mut owed = -delta;
+    for index in order {
+        let given = (out[index] - mins[index]).max(0.0).min(owed);
+        out[index] -= given;
+        owed -= given;
+    }
+    out
 }
 
 /// Smallest size in CSS pixels that a group can take, both across a split and along it.
@@ -111,12 +141,6 @@ impl Node {
             Self::Group(group) => group.id,
             Self::Split { id, .. } => *id,
         }
-    }
-
-    /// Returns true if this node or one inside it is called `id`.
-    pub fn contains(&self, id: NodeId) -> bool {
-        self.id() == id
-            || matches!(self, Self::Split { children, .. } if children.iter().any(|c| c.contains(id)))
     }
 
     pub fn group_mut(&mut self, id: NodeId) -> Option<&mut Group> {
@@ -154,8 +178,8 @@ impl Node {
 
     /// Returns the smallest size in CSS pixels that this node can take along `axis`.
     ///
-    /// A split along `axis` can shrink until its children reach their minimums at their current
-    /// shares. A split across `axis` can shrink until its largest child reaches its minimum.
+    /// A split along `axis` needs the minimums of all its children together. A split across `axis`
+    /// needs the largest minimum of its children.
     pub fn min_along(&self, axis: Axis) -> f64 {
         match self {
             Self::Group(_) if axis == Axis::Row => MIN_WIDE,
@@ -163,20 +187,15 @@ impl Node {
             Self::Split {
                 axis: own,
                 children,
-                sizes,
                 ..
-            } => children
-                .iter()
-                .zip(sizes)
-                .map(|(c, share)| {
-                    let min = c.min_along(axis);
-                    if *own == axis {
-                        min / share.max(0.01)
-                    } else {
-                        min
-                    }
-                })
-                .fold(0.0, f64::max),
+            } => {
+                let mins = children.iter().map(|c| c.min_along(axis));
+                if *own == axis {
+                    mins.sum()
+                } else {
+                    mins.fold(0.0, f64::max)
+                }
+            }
         }
     }
 
@@ -189,29 +208,58 @@ impl Node {
         }
     }
 
-    /// Returns the shares of the split called `id`, for editing.
-    pub fn sizes_mut(&mut self, id: NodeId) -> Option<&mut Vec<f64>> {
+    /// Returns the split called `id`, for editing.
+    pub fn split_mut(&mut self, id: NodeId) -> Option<&mut Self> {
         match self {
             Self::Group(_) => None,
-            Self::Split {
-                id: own,
-                sizes,
-                children,
-                ..
-            } => {
-                if *own == id {
-                    Some(sizes)
-                } else {
-                    children.iter_mut().find_map(|c| c.sizes_mut(id))
-                }
-            }
+            Self::Split { id: own, .. } if *own == id => Some(self),
+            Self::Split { children, .. } => children.iter_mut().find_map(|c| c.split_mut(id)),
+        }
+    }
+
+    /// Fits the lengths of every split inside this node to a node `size` pixels large.
+    pub fn fit(&mut self, size: (f64, f64)) {
+        let Self::Split {
+            axis,
+            children,
+            sizes,
+            ..
+        } = self
+        else {
+            return;
+        };
+        let mins: Vec<f64> = children.iter().map(|c| c.min_along(*axis)).collect();
+        let total = match axis {
+            Axis::Row => size.0,
+            Axis::Column => size.1,
+        };
+        *sizes = fit(sizes, &mins, total);
+        for (child, length) in children.iter_mut().zip(sizes.iter()) {
+            child.fit(match axis {
+                Axis::Row => (*length, size.1),
+                Axis::Column => (size.0, *length),
+            });
+        }
+    }
+
+    /// Returns the split that has `id` as a direct child, with the child's index in it.
+    pub fn parent_of(&mut self, id: NodeId) -> Option<(&mut Self, usize)> {
+        let Self::Split { children, .. } = &*self else {
+            return None;
+        };
+        if let Some(index) = children.iter().position(|c| c.id() == id) {
+            return Some((self, index));
+        }
+        match self {
+            Self::Split { children, .. } => children.iter_mut().find_map(|c| c.parent_of(id)),
+            Self::Group(_) => None,
         }
     }
 
     /// Checks that a loaded tree is well formed.
     ///
     /// Groups must have tabs with one showing, and splits must have two or more children, each with
-    /// a share. No panel or id may appear twice. `panels` and `ids` collect what was seen across
+    /// a length. No panel or id may appear twice. `panels` and `ids` collect what was seen across
     /// trees.
     ///
     /// # Errors
@@ -248,7 +296,7 @@ impl Node {
                     return Err(format!("split {id} is malformed"));
                 }
                 if sizes.iter().any(|s| !s.is_finite() || *s <= 0.0) {
-                    return Err(format!("split {id} has an invalid share"));
+                    return Err(format!("split {id} has an invalid length"));
                 }
                 children.iter().try_for_each(|c| c.validate(panels, ids))
             }

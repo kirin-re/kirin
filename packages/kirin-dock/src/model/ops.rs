@@ -4,16 +4,17 @@
 //! read and tested without any view.
 
 use crate::PanelId;
-use crate::model::tree::{Group, Node, NodeId, Zone};
+use crate::model::tree::{Group, Node, NodeId, Zone, fit};
 
 /// Where a new group goes beside a node.
 ///
-/// It holds the node, the side, and the share of the room the two groups will have together that
-/// the new group takes.
+/// It holds the node, the side, the node's length in CSS pixels along the new split, and the share
+/// of that length the new group takes.
 #[derive(Copy, Clone, PartialEq, Debug)]
 pub struct Beside {
     pub node: NodeId,
     pub zone: Zone,
+    pub room: f64,
     pub share: f64,
 }
 
@@ -23,7 +24,9 @@ pub struct Beside {
 /// - A split left with one child is replaced by that child.
 /// - A child split running the same way as its parent is merged into it.
 ///
-/// The tree therefore never holds a split that does nothing.
+/// The tree therefore never holds a split that does nothing. A merged split's children are fitted
+/// to its length. The room of a child that goes is given out when the layout is next fitted to the
+/// dock's size.
 pub fn prune(node: Node, keep: &impl Fn(PanelId) -> bool) -> Option<Node> {
     match node {
         Node::Group(mut group) => {
@@ -37,8 +40,8 @@ pub fn prune(node: Node, keep: &impl Fn(PanelId) -> bool) -> Option<Node> {
             sizes,
         } => {
             let mut kept = Vec::new();
-            let mut shares = Vec::new();
-            for (child, share) in children.into_iter().zip(sizes) {
+            let mut lengths = Vec::new();
+            for (child, length) in children.into_iter().zip(sizes) {
                 match prune(child, keep) {
                     Some(Node::Split {
                         axis: inner,
@@ -46,14 +49,13 @@ pub fn prune(node: Node, keep: &impl Fn(PanelId) -> bool) -> Option<Node> {
                         sizes,
                         ..
                     }) if inner == axis => {
-                        for (child, part) in children.into_iter().zip(sizes) {
-                            kept.push(child);
-                            shares.push(part * share);
-                        }
+                        let mins: Vec<f64> = children.iter().map(|c| c.min_along(axis)).collect();
+                        lengths.extend(fit(&sizes, &mins, length));
+                        kept.extend(children);
                     }
                     Some(child) => {
                         kept.push(child);
-                        shares.push(share);
+                        lengths.push(length);
                     }
                     None => {}
                 }
@@ -65,17 +67,17 @@ pub fn prune(node: Node, keep: &impl Fn(PanelId) -> bool) -> Option<Node> {
                     id,
                     axis,
                     children: kept,
-                    sizes: normalised(&shares),
+                    sizes: lengths,
                 }),
             }
         }
     }
 }
 
-/// Puts `new` beside a node, on the side and with the share `at` names.
+/// Replaces the node that `at` names with a split of it and `new`, on the side `at` names.
 ///
-/// A split already running that way takes it as one more child, in the node's room. Otherwise the
-/// node becomes a split of two. `new` is left in place when there is no such node.
+/// `new` is left in place when there is no such node. The result may hold a split inside one
+/// running the same way, which [`prune`] merges.
 pub fn place_beside(
     node: Node,
     at: Beside,
@@ -85,20 +87,14 @@ pub fn place_beside(
     let Some(axis) = at.zone.axis() else {
         return node;
     };
-    let before = at.zone.before();
     if node.id() == at.node
         && let Some(fresh) = new.take()
     {
-        let (children, sizes) = if before {
-            (
-                vec![Node::Group(fresh), node],
-                vec![at.share, 1.0 - at.share],
-            )
+        let (theirs, ours) = (at.room * at.share, at.room * (1.0 - at.share));
+        let (children, sizes) = if at.zone.before() {
+            (vec![Node::Group(fresh), node], vec![theirs, ours])
         } else {
-            (
-                vec![node, Node::Group(fresh)],
-                vec![1.0 - at.share, at.share],
-            )
+            (vec![node, Node::Group(fresh)], vec![ours, theirs])
         };
         return Node::Split {
             id: mint(),
@@ -107,52 +103,29 @@ pub fn place_beside(
             sizes,
         };
     }
-    let Node::Split {
-        id,
-        axis: own,
-        mut children,
-        mut sizes,
-    } = node
-    else {
-        return node;
-    };
-    let direct = children.iter().position(|c| c.id() == at.node);
-    if own == axis
-        && let Some(index) = direct
-        && let Some(fresh) = new.take()
-    {
-        let room = sizes[index];
-        sizes[index] = room * (1.0 - at.share);
-        let index = if before { index } else { index + 1 };
-        children.insert(index, Node::Group(fresh));
-        sizes.insert(index, room * at.share);
-    } else {
-        children = children
-            .into_iter()
-            .map(|c| place_beside(c, at, new, mint))
-            .collect();
+    match node {
+        Node::Split {
+            id,
+            axis,
+            children,
+            sizes,
+        } => Node::Split {
+            id,
+            axis,
+            children: children
+                .into_iter()
+                .map(|c| place_beside(c, at, new, mint))
+                .collect(),
+            sizes,
+        },
+        group => group,
     }
-    Node::Split {
-        id,
-        axis: own,
-        children,
-        sizes,
-    }
-}
-
-/// Shares that add up to one, in the proportions of `shares`.
-pub fn normalised(shares: &[f64]) -> Vec<f64> {
-    let total: f64 = shares.iter().sum();
-    if total <= f64::EPSILON {
-        return vec![1.0 / shares.len() as f64; shares.len()];
-    }
-    shares.iter().map(|s| s / total).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::tree::Axis;
+    use crate::model::tree::{Axis, MIN_TALL, MIN_WIDE};
 
     fn group(id: NodeId, tabs: &[PanelId]) -> Node {
         Node::Group(Group {
@@ -168,7 +141,7 @@ mod tests {
             id,
             axis,
             children,
-            sizes: vec![1.0 / n as f64; n],
+            sizes: vec![100.0; n],
         }
     }
 
@@ -203,9 +176,7 @@ mod tests {
         };
         assert_eq!(id, 9);
         assert_eq!(children.iter().map(Node::id).collect::<Vec<_>>(), [1, 3, 4]);
-        assert!((sizes.iter().sum::<f64>() - 1.0).abs() < 1e-9);
-        assert!((sizes[0] - 0.5).abs() < 1e-9);
-        assert!((sizes[1] - 0.25).abs() < 1e-9);
+        assert_eq!(sizes, [100.0, 100.0, 100.0]);
     }
 
     #[test]
@@ -239,38 +210,45 @@ mod tests {
         let at = Beside {
             node: 1,
             zone: Zone::Left,
-            share: 0.5,
+            room: 400.0,
+            share: 0.25,
         };
         let tree = place_beside(group(1, &[10]), at, &mut fresh, &mut mint);
         assert!(fresh.is_none());
         let Node::Split {
-            id, axis, children, ..
+            id,
+            axis,
+            children,
+            sizes,
         } = tree
         else {
             panic!("a split")
         };
         assert_eq!((id, axis), (51, Axis::Row));
         assert_eq!(children.iter().map(Node::id).collect::<Vec<_>>(), [2, 1]);
+        assert_eq!(sizes, [100.0, 300.0]);
     }
 
     #[test]
-    fn placing_beside_within_a_split_the_same_way_shares_the_room() {
+    fn placing_beside_within_a_split_the_same_way_shares_the_room_once_pruned() {
         let mut mint = || 99;
         let tree = split(9, Axis::Row, vec![group(1, &[10]), group(2, &[20])]);
         let mut fresh = Some(Group::new(3, 30));
         let at = Beside {
             node: 2,
             zone: Zone::Right,
+            room: 100.0,
             share: 0.5,
         };
-        let Node::Split {
+        let placed = place_beside(tree, at, &mut fresh, &mut mint);
+        let Some(Node::Split {
             children, sizes, ..
-        } = place_beside(tree, at, &mut fresh, &mut mint)
+        }) = prune(placed, &|_| true)
         else {
             panic!("a split")
         };
         assert_eq!(children.iter().map(Node::id).collect::<Vec<_>>(), [1, 2, 3]);
-        assert_eq!(sizes, [0.5, 0.25, 0.25]);
+        assert_eq!(sizes, [100.0, 50.0, 50.0]);
     }
 
     #[test]
@@ -281,6 +259,7 @@ mod tests {
         let at = Beside {
             node: 2,
             zone: Zone::Bottom,
+            room: 600.0,
             share: 0.5,
         };
         let Node::Split { children, .. } = place_beside(tree, at, &mut fresh, &mut mint) else {
@@ -297,22 +276,59 @@ mod tests {
     }
 
     #[test]
-    fn minimum_sizes_follow_the_shares() {
-        let tree = Node::Split {
-            id: 9,
-            axis: Axis::Row,
-            children: vec![group(1, &[10]), group(2, &[20])],
-            sizes: vec![0.25, 0.75],
-        };
-        assert!((tree.min_along(Axis::Row) - MIN_WIDE_TIMES_4).abs() < 1e-9);
-        assert!((tree.min_along(Axis::Column) - crate::model::tree::MIN_TALL).abs() < 1e-9);
+    fn a_split_needs_the_minimums_of_its_children_together() {
+        let tree = split(9, Axis::Row, vec![group(1, &[10]), group(2, &[20])]);
+        assert_eq!(tree.min_along(Axis::Row), 2.0 * MIN_WIDE);
+        assert_eq!(tree.min_along(Axis::Column), MIN_TALL);
     }
 
-    const MIN_WIDE_TIMES_4: f64 = crate::model::tree::MIN_WIDE * 4.0;
+    #[test]
+    fn the_longest_child_takes_growth_and_gives_up_room_first() {
+        let mins = [100.0, 100.0, 100.0];
+        assert_eq!(
+            fit(&[200.0, 600.0, 400.0], &mins, 1400.0),
+            [200.0, 800.0, 400.0]
+        );
+        assert_eq!(
+            fit(&[200.0, 600.0, 400.0], &mins, 900.0),
+            [200.0, 300.0, 400.0]
+        );
+        // The longest stops at its minimum and the next longest gives up the rest.
+        assert_eq!(
+            fit(&[200.0, 600.0, 400.0], &mins, 500.0),
+            [200.0, 100.0, 200.0]
+        );
+        // Too small for every minimum: each child keeps its minimum.
+        assert_eq!(
+            fit(&[200.0, 600.0, 400.0], &mins, 200.0),
+            [100.0, 100.0, 100.0]
+        );
+    }
 
     #[test]
-    fn shares_normalise() {
-        assert_eq!(normalised(&[1.0, 3.0]), [0.25, 0.75]);
-        assert_eq!(normalised(&[0.0, 0.0]), [0.5, 0.5]);
+    fn fitting_reaches_into_nested_splits() {
+        let mut tree = Node::Split {
+            id: 9,
+            axis: Axis::Row,
+            children: vec![
+                group(1, &[10]),
+                Node::Split {
+                    id: 8,
+                    axis: Axis::Column,
+                    children: vec![group(2, &[20]), group(3, &[30])],
+                    sizes: vec![500.0, 300.0],
+                },
+            ],
+            sizes: vec![300.0, 900.0],
+        };
+        tree.fit((1000.0, 1000.0));
+        let Node::Split {
+            children, sizes, ..
+        } = &tree
+        else {
+            panic!("a split")
+        };
+        assert_eq!(sizes, &[300.0, 700.0]);
+        assert!(matches!(&children[1], Node::Split { sizes, .. } if sizes == &[700.0, 300.0]));
     }
 }

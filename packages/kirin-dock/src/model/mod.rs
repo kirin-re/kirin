@@ -1,8 +1,7 @@
-//! The layout as plain values: the split trees, the side docks and where everything is drawn.
+//! The layout as plain values: the split tree and where everything is drawn.
 //!
 //! None of this code uses the reactive runtime, so all of it can be tested without a window.
 
-pub mod adapt;
 pub mod geometry;
 pub mod ops;
 pub mod place;

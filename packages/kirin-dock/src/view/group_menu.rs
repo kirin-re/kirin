@@ -10,7 +10,6 @@ use zgui_ui_icons::set::ui::ELLIPSIS;
 
 use crate::PanelId;
 use crate::dock::Dock;
-use crate::model::place::{Place, Region, Side};
 use crate::model::state::Landing;
 use crate::model::tree::{NodeId, Zone};
 use crate::view::area::Area;
@@ -47,17 +46,12 @@ pub fn PanelMenu(dock: Dock, group: NodeId, panel: PanelId) -> impl IntoView {
         dock.arranged
             .with(|a| a.group(group).is_none_or(|g| g.tabs.len() < 2))
     });
-    let region = move || dock.arranged.with(|a| a.group(group).map(|g| g.region));
     // Disabled while the panel may not close.
     let closable = Signal::derive_local(move || match dock.host() {
         Some(host) => !(host.closable)(panel),
         None => false,
     });
     let host_items = dock.host().map(|host| (host.menu)(panel));
-    let side = move || match region() {
-        Some(Region::Side(side)) => Some(side),
-        _ => None,
-    };
 
     view! {
         {host_items}
@@ -73,49 +67,10 @@ pub fn PanelMenu(dock: Dock, group: NodeId, panel: PanelId) -> impl IntoView {
         MenuItem(disabled = alone, on_select = act(|dock, id, p| split(dock, id, p, Zone::Bottom))) {
             "Split down"
         }
-        for target in move || others(region()), key = |r: &Region| *r {
-            MenuItem(on_select = move_to(dock, panel, target)) {{move_label(target)}}
-        }
-        if move || side().is_some() {
-            MenuSeparator()
-            MenuItem(on_select = UnsyncCallback::new(move |()| {
-                if let Some(Region::Side(side)) = dock.state.with_untracked(|s| s.group(group).map(|(r, _)| r)) {
-                    dock.toggle_side(side);
-                }
-            })) {
-                {move || format!("Collapse {}", side().map_or("", Side::label))}
-            }
-        }
     }
 }
 
 /// Moves `panel` into a new group beside group `id`.
 fn split(dock: Dock, id: NodeId, panel: PanelId, zone: Zone) {
     dock.land(panel, Landing::Beside { group: id, zone });
-}
-
-/// Moves `panel` to `target`.
-fn move_to(dock: Dock, panel: PanelId, target: Region) -> UnsyncCallback<()> {
-    UnsyncCallback::new(move |()| {
-        let place = match target {
-            Region::Center => Place::Center,
-            Region::Side(side) => Place::Side(side),
-        };
-        dock.move_to(panel, place);
-    })
-}
-
-fn move_label(target: Region) -> String {
-    match target {
-        Region::Center => "Move to center".to_owned(),
-        Region::Side(side) => format!("Move to {}", side.label()),
-    }
-}
-
-/// Returns the regions other than `region`.
-fn others(region: Option<Region>) -> Vec<Region> {
-    Region::ALL
-        .into_iter()
-        .filter(|r| Some(*r) != region)
-        .collect()
 }

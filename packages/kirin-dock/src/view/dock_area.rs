@@ -25,22 +25,18 @@ const SHEET: &str = "kirin-dock";
 /// Shows `dock` with its group frames, panel content, dividers and drag feedback.
 ///
 /// Everything is positioned absolutely from the layout, in flat keyed lists. A layout change moves
-/// elements rather than rebuilding them, so a panel moved to another group or side dock keeps its
-/// view and slides into place.
+/// elements rather than rebuilding them, so a panel moved to another group keeps its view and
+/// slides into place.
 ///
-/// The area fills its container, which must give it a size. `empty` fills the center while it has
-/// no panels. When `responsive` is true, which is the default, the side docks collapse as the
-/// window gets narrower (see [`Dock::adapt`]). A detached window's dock may want to turn this off.
+/// The area fills its container, which must give it a size. `empty` fills the area while the dock
+/// has no panels.
 #[component]
 pub fn DockArea(
     /// The dock to show.
     dock: Dock,
     /// Supplies the names, views and actions of the dock's panels.
     host: Rc<DockHost>,
-    /// Controls whether the side docks collapse as the window narrows.
-    #[prop(default = true)]
-    responsive: bool,
-    /// Content shown in the center while it has no panels.
+    /// Content shown while the dock has no panels.
     #[prop(optional)]
     empty: Option<ChildrenFn>,
     /// Classes merged after the area's own.
@@ -61,10 +57,10 @@ pub fn DockArea(
     });
     let empty = StoredValue::new_local(empty);
 
-    if responsive && let Some(size) = area.window {
-        let adapt = RenderEffect::new(move |_| dock.adapt(size.get().0));
-        on_cleanup_local(move || drop(adapt));
-    }
+    // The layout is fitted to the area's size, so the area reports it to the dock.
+    let size = area.size;
+    let fit = RenderEffect::new(move |_| dock.set_size(size.get()));
+    on_cleanup_local(move || drop(fit));
 
     // Placed elements glide when the layout changes, and follow a resize at once.
     let glide_on = RenderEffect::new(move |seen: Option<()>| {

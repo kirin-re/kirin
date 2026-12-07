@@ -67,7 +67,6 @@ pub fn DockView(frame: Frame) -> impl IntoView {
         DockArea(
             dock = frame.dock,
             host = host,
-            responsive = !frame.is_detached(),
             class = "kirin-dock"
         )
     }

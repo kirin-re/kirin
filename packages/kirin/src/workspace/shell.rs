@@ -5,31 +5,22 @@ use crate::state::App;
 use crate::state::hub::{Reveal, ViewsClosed, WindowKey};
 use crate::state::panels::PanelKind;
 use kirin_app::navigation::PanelId;
-use kirin_dock::{Place, Side};
+use kirin_dock::{Dock, Place};
 use zgui::prelude::*;
 
+use crate::workspace::panel_kinds::{PROGRAM, WELCOME};
 use crate::workspace::workspaces::Workspaces;
-
-/// Area of a main window that a new panel is added to.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum Placement {
-    /// Among the program views.
-    Center,
-    Left,
-    Right,
-    Bottom,
-}
 
 /// Returns the panels of `kind` in main window `window`, including its detached windows.
 ///
-/// The order is the right sidebar, the center, the left sidebar, the bottom dock and then the
+/// The main window's panels come first, the most recently active first, and then those of the
 /// detached windows. Show decompiler picks the first decompiler in this order.
 pub fn panels_of(window: WindowKey, kind: PanelKind) -> Vec<PanelId> {
     let app = App::get();
     let workspaces = Workspaces::get();
     // Tracked through each dock's layout and the panel store's membership.
     let _ = app.panels.of_kind(kind);
-    let of_kind = |dock: kirin_dock::Dock| {
+    let of_kind = |dock: Dock| {
         dock.panels()
             .into_iter()
             .filter(|id| app.panels.kind(*id) == Some(kind))
@@ -39,12 +30,8 @@ pub fn panels_of(window: WindowKey, kind: PanelKind) -> Vec<PanelId> {
     if let Some(workspace) = workspaces.workspace(window) {
         let dock = workspace.dock();
         let mut main = of_kind(dock);
-        main.sort_by_key(|id| match dock.region_of(*id) {
-            Some(kirin_dock::Region::Side(Side::Right)) => 0,
-            Some(kirin_dock::Region::Center) => 1,
-            Some(kirin_dock::Region::Side(Side::Left)) => 2,
-            _ => 3,
-        });
+        let recent = dock.recent();
+        main.sort_by_key(|id| recent.iter().position(|p| p == id).unwrap_or(usize::MAX));
         found.extend(main);
     }
     for detached in workspaces.detached_of(window) {
@@ -85,25 +72,37 @@ pub fn install(app: App) {
     });
 }
 
-/// Adds panel `id`, whose model already exists, to main window `window` and shows it. The panel's
-/// kind is told where it was placed.
-pub fn add_panel(window: WindowKey, id: PanelId, placement: Placement) {
+/// Adds panel `id`, whose model already exists, to main window `window` and shows it.
+///
+/// The panel goes where [`place_for`] says. The panel's kind is told where it was placed.
+pub fn add_panel(window: WindowKey, id: PanelId) {
     let Some(workspace) = Workspaces::get().workspace_untracked(window) else {
         return;
     };
     let dock = workspace.dock();
-    let place = match placement {
-        Placement::Center => Place::Center,
-        Placement::Left => Place::Side(Side::Left),
-        Placement::Right => Place::Side(Side::Right),
-        Placement::Bottom => Place::Side(Side::Bottom),
-    };
-    dock.add(id, place);
-    if let Place::Side(side) = place {
-        dock.set_side_open(side, true);
-    }
+    dock.add(id, place_for(dock, id));
     placed(id, window);
     dock.activate(id);
+}
+
+/// Returns where panel `id` goes when it is added to `dock`.
+///
+/// It joins the tab group of the most recently active panel of its kind, or of the first one in
+/// layout order if none has been active. A new program view therefore goes among the program views.
+/// A panel whose kind has no panel there joins the focused group.
+pub fn place_for(dock: Dock, id: PanelId) -> Place {
+    let app = App::get();
+    let family = |panel: PanelId| match app.panels.kind(panel) {
+        // The welcome panel holds the place of the program views until the first one opens.
+        Some(WELCOME) => Some(PROGRAM),
+        kind => kind,
+    };
+    let own = family(id);
+    dock.recent()
+        .into_iter()
+        .chain(dock.panels())
+        .find(|p| *p != id && family(*p) == own && dock.contains(*p))
+        .map_or(Place::Focused, Place::Group)
 }
 
 /// Tells panel `id`'s kind that it is now in main window `window`.
@@ -134,7 +133,7 @@ pub fn placed(id: PanelId, window: WindowKey) {
     }
 }
 
-/// Shows panel `id` wherever it is: its tab, its side dock, its window.
+/// Shows panel `id` wherever it is: its tab and its window.
 pub fn show_panel(id: PanelId) {
     let Some(frame) = Workspaces::get().frame_of(id) else {
         return;

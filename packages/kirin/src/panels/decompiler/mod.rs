@@ -31,7 +31,6 @@ use std::rc::Rc;
 use crate::state::App;
 use crate::state::commands::Invocation;
 use crate::state::panels::KindSpec;
-use crate::workspace::shell::Placement;
 use kirin_app::navigation::{Binding, PanelId};
 use zgui::prelude::*;
 
@@ -77,9 +76,10 @@ pub fn register(app: App) {
         });
 }
 
-/// Adds a decompiler following the window's active program view, in the right sidebar.
+/// Adds a decompiler following the window's active program view.
 ///
-/// Move panel… puts it anywhere else.
+/// It joins the tab group of another decompiler, or the focused group. Move panel… puts it anywhere
+/// else.
 pub fn add(app: App, invocation: &Invocation) -> PanelId {
     let window = invocation.window;
     let binding = app
@@ -92,7 +92,7 @@ pub fn add(app: App, invocation: &Invocation) -> PanelId {
         .panels
         .insert(id, KIND, || Decompiler::new(id, binding, 1.0));
     model.place(window);
-    crate::workspace::shell::add_panel(window, id, Placement::Right);
+    crate::workspace::shell::add_panel(window, id);
     id
 }
 

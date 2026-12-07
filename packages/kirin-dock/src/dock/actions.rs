@@ -4,7 +4,7 @@ use zgui::prelude::*;
 
 use crate::PanelId;
 use crate::dock::Dock;
-use crate::model::place::{Place, Region};
+use crate::model::place::Place;
 use crate::model::state::Landing;
 
 impl Dock {
@@ -12,10 +12,8 @@ impl Dock {
     ///
     /// A panel already here moves. It does not take the focus: [`Dock::activate`] does.
     pub fn add(self, panel: PanelId, place: Place) {
-        let near = self.recent_center_group();
-        self.state.update(|s| {
-            s.add(panel, place, near);
-        });
+        let focused = self.recent_group();
+        self.edit(|s| s.add(panel, place, focused));
     }
 
     /// Moves `panel` to `place` and activates it.
@@ -26,22 +24,20 @@ impl Dock {
 
     /// Removes `panel` without asking the host, and returns true if it was in this dock.
     ///
-    /// An emptied side dock goes, and an emptied center stays as an empty placeholder. If the panel
-    /// had the focus, its group's next shown tab takes the focus.
+    /// The room of an emptied group goes to its neighbours. If the panel had the focus, its group's
+    /// next shown tab takes the focus.
     pub fn remove(self, panel: PanelId) -> bool {
         let group = self.group_id(panel);
         if !self.state.with_untracked(|s| s.contains(panel)) {
             return false;
         }
-        self.state.update(|s| {
-            s.remove(panel);
-        });
+        self.edit(|s| s.remove(panel));
         self.recent.update(|r| r.retain(|p| *p != panel));
         if self.focused.get_untracked() == Some(panel) {
             // The neighbour now shown in its group, if the group is left.
             let next = self
                 .state
-                .with_untracked(|s| group.and_then(|id| s.group(id)).map(|(_, g)| g.active));
+                .with_untracked(|s| group.and_then(|id| s.group(id)).map(|g| g.active));
             self.focused.set(None);
             if let Some(next) = next {
                 self.focus(next);
@@ -64,8 +60,7 @@ impl Dock {
         self.move_to(panel, place);
     }
 
-    /// Shows `panel`'s tab in its group, opens its side dock if it is collapsed, and gives it
-    /// the focus.
+    /// Shows `panel`'s tab in its group and gives it the focus.
     pub fn activate(self, panel: PanelId) {
         self.show(panel, true);
     }
@@ -74,9 +69,9 @@ impl Dock {
     ///
     /// Moving through the tab bar with the arrow keys passes false, so that focus stays on the bar.
     pub(crate) fn show(self, panel: PanelId, notify: bool) {
-        let Some((region, id, shown)) = self
+        let Some((id, shown)) = self
             .state
-            .with_untracked(|s| s.group_of(panel).map(|(r, g)| (r, g.id, g.active == panel)))
+            .with_untracked(|s| s.group_of(panel).map(|g| (g.id, g.active == panel)))
         else {
             return;
         };
@@ -86,11 +81,6 @@ impl Dock {
                     group.active = panel;
                 }
             });
-        }
-        if let Region::Side(side) = region
-            && !self.state.with_untracked(|s| s.side(side).open)
-        {
-            self.set_side_open(side, true);
         }
         self.focus(panel);
         if notify && let Some(host) = self.host() {
@@ -116,7 +106,7 @@ impl Dock {
 
     /// Shows the next or previous tab of the focused group, wrapping around in bar order.
     ///
-    /// Without a focused panel, it works on the first center group.
+    /// Without a focused panel, it works on the first group.
     pub fn next_tab(self, forward: bool) {
         let Some(tabs) = self.current_group() else {
             return;
@@ -146,32 +136,29 @@ impl Dock {
 
     /// Returns the tabs and the shown tab of the focused group.
     ///
-    /// Without a focused group, it returns those of the first center group.
+    /// Without a focused group, it returns those of the first group.
     fn current_group(self) -> Option<(Vec<PanelId>, PanelId)> {
         let focused = self.focused.get_untracked();
         self.state.with_untracked(|s| {
             focused
                 .and_then(|p| s.group_of(p))
-                .or_else(|| s.groups().into_iter().find(|(r, _)| *r == Region::Center))
                 .or_else(|| s.groups().into_iter().next())
-                .map(|(_, g)| (g.tabs.clone(), g.active))
+                .map(|g| (g.tabs.clone(), g.active))
         })
     }
 
     /// Takes in `panel` dropped at `(x, y)` from another dock, or returns false and adds nothing.
     ///
-    /// The drop lands in the tabs or beside the group under the pointer, on a collapsed side dock
-    /// at an edge, or in the empty center. The position is in CSS pixels of the window. When
-    /// nothing takes the panel, the host places it by default.
+    /// The drop lands in the tabs or beside the group under the pointer, along an edge of the dock,
+    /// or in an empty dock. The position is in CSS pixels of the window. When nothing takes the
+    /// panel, the host places it by default.
     pub fn receive(self, panel: PanelId, x: f32, y: f32) -> bool {
         let Some(landing) = self.area().and_then(|area| area.aim_foreign(panel, x, y)) else {
             return false;
         };
-        let mut next = self.state.get_untracked();
-        if !next.receive(panel, landing) {
+        if !self.edit(|s| s.receive(panel, landing)) {
             return false;
         }
-        self.state.set(next);
         self.activate(panel);
         true
     }
@@ -187,7 +174,7 @@ impl Dock {
     pub(crate) fn close_others(self, panel: PanelId) {
         for other in self.state.with_untracked(|s| {
             s.group_of(panel)
-                .map(|(_, g)| g.tabs.clone())
+                .map(|g| g.tabs.clone())
                 .unwrap_or_default()
         }) {
             if other != panel {
@@ -204,9 +191,7 @@ impl Dock {
 
     /// Carries out a drop of `panel`.
     pub(crate) fn land(self, panel: PanelId, landing: Landing) {
-        let mut next = self.state.get_untracked();
-        if next.land(panel, landing).is_some() {
-            self.state.set(next);
+        if self.edit(|s| s.land(panel, landing)) {
             self.activate(panel);
         }
     }
