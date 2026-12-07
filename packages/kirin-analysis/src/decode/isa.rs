@@ -96,39 +96,25 @@ pub fn call_target(program: &Program, call: &Instruction) -> Option<String> {
     })
 }
 
-/// Returns the engine arguments for a decoding run.
+/// Sets the load options of a decode server for `program` on `input`.
 ///
-/// Decoding needs none of the function discovery that Kuna runs at load. `--mode fast`
-/// skips that discovery, which leaves the lift unchanged and makes each run about a quarter
-/// quicker. 32-bit ARM is the exception, because its ARM/Thumb decoding depends on what
-/// that discovery finds.
-pub(crate) fn decode_mode(program: &Program) -> Vec<std::ffi::OsString> {
-    if program.arm32() {
-        Vec::new()
-    } else {
-        // The engine uses its windowed load for a caller-bounded window only when the window
-        // starts at a named entry. Elsewhere, including any window of a container without
-        // symbols, it falls back to loading the whole inventory with its discovery walk,
-        // which takes seconds on a large binary. The windowed load differs only by these
-        // options, so passing them makes every window take it, with the same output.
-        [
-            "--mode",
-            "fast",
-            "--option",
-            "listing",
-            "off",
-            "--option",
-            "fast_funcdisc",
-            "off",
-        ]
-        .map(Into::into)
-        .to_vec()
+/// Decoding needs none of the function discovery that the engine runs at load. The `fast`
+/// mode skips that discovery, which leaves the lift unchanged and makes the load about a
+/// quarter quicker. 32-bit ARM is the exception, because its ARM/Thumb decoding depends on
+/// what that discovery finds.
+pub(crate) fn decode_load(program: &Program, input: &mut kirin_engine_protocol::Input) {
+    if !program.arm32() {
+        // The engine loads a windowed program only when the window starts at a named entry.
+        // Elsewhere, including any window of a container without symbols, it falls back to
+        // loading the whole inventory with its discovery walk, which takes seconds on a
+        // large binary. The windowed load differs only by these options, so passing them
+        // makes every load take it, with the same output.
+        input.mode = Some("fast".into());
+        input.options.extend(
+            [("listing", "off"), ("fast_funcdisc", "off")]
+                .map(|(name, value)| (name.to_owned(), value.to_owned())),
+        );
     }
-}
-
-/// Returns the engine arguments that select `isa`.
-pub(crate) fn args(isa: Option<&str>) -> Vec<std::ffi::OsString> {
-    isa.map_or_else(Vec::new, |isa| vec!["--isa".into(), isa.into()])
 }
 
 #[cfg(test)]

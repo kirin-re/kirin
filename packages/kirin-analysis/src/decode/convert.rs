@@ -3,10 +3,11 @@
 //! This covers operands and references, the addresses that instructions form, and
 //! delay-slot branches split from their slots.
 
-use super::{computed::resolve_computed, flow};
-use crate::{Cancellation, Error, Kuna, Result, kuna::wire};
+use super::{computed::resolve_computed, flow, pcode};
+use crate::{Cancellation, Engine, Error, Result, engine::server};
 use kirin_core::program::{Instruction, MemoryReference, Program, ReferenceKind};
-use std::{ffi::OsStr, ops::Range};
+use kirin_engine_protocol::{Answer, Opcode, PlainInstruction, Request};
+use std::{ops::Range, time::Duration};
 
 /// Smallest constant treated as an address.
 ///
@@ -18,17 +19,15 @@ const MIN_CONSTANT_ADDRESS: u64 = 0x1000;
 ///
 /// # Errors
 ///
-/// Returns `Error::Protocol` if the bytes disagree with the size or the instruction lies
-/// outside `range`.
+/// Returns `Error::Protocol` if the instruction has no bytes or lies outside `range`.
 pub(crate) fn convert(
-    instruction: wire::Instruction,
+    instruction: pcode::Instruction,
     architecture: &str,
     range: Range<u64>,
 ) -> Result<(Instruction, flow::Flow)> {
-    let bytes = wire::hex_bytes(&instruction.bytes)?;
-    if bytes.is_empty() || bytes.len() as u64 != instruction.size {
+    if instruction.bytes.is_empty() {
         return Err(Error::Protocol(
-            "Instruction size disagrees with its bytes".into(),
+            "The engine lifted an instruction without bytes".into(),
         ));
     }
     let end = instruction
@@ -38,7 +37,7 @@ pub(crate) fn convert(
 
     if instruction.address < range.start || end > range.end {
         return Err(Error::Protocol(
-            "Kuna returned an instruction outside the requested range".into(),
+            "The engine lifted an instruction outside the requested range".into(),
         ));
     }
     let flow = instruction.flow();
@@ -48,13 +47,19 @@ pub(crate) fn convert(
         flow::Flow::Call(target) => (Some(target), ReferenceKind::Call),
         flow::Flow::Jump(target) => (Some(target), ReferenceKind::Branch),
         flow::Flow::Conditional(target) => (Some(target), ReferenceKind::ConditionalBranch),
-        _ if instruction.ops.iter().any(|op| op.opcode == "CALLIND") => (None, ReferenceKind::Call),
+        _ if instruction
+            .ops
+            .iter()
+            .any(|op| op.opcode == Opcode::Callind) =>
+        {
+            (None, ReferenceKind::Call)
+        }
         _ => (None, ReferenceKind::Unknown),
     };
     Ok((
         Instruction {
             address: instruction.address,
-            bytes: bytes.into(),
+            bytes: instruction.bytes.into(),
             mnemonic: instruction.mnemonic.into(),
             operands: instruction.operands.into(),
             target,
@@ -66,16 +71,16 @@ pub(crate) fn convert(
     ))
 }
 
-impl Kuna {
+impl Engine {
     /// Splits each branch that p-code bundles with its delay slot into two instructions.
     ///
-    /// The split follows what plain disassembly shows (`split_bundles`). Instruction sets
-    /// without delay slots are returned unchanged without an engine run.
+    /// The split follows what plain disassembly on `decoder` shows (`split_bundles`).
+    /// Instruction sets without delay slots are returned unchanged without an engine
+    /// request.
     pub(crate) fn unbundle(
         &self,
-        engine: &crate::kuna::input::Input,
+        decoder: &server::Key,
         program: &Program,
-        isa: Option<&str>,
         decoded: Vec<(Instruction, flow::Flow)>,
         cancel: &Cancellation,
     ) -> Result<Vec<(Instruction, flow::Flow)>> {
@@ -84,36 +89,19 @@ impl Kuna {
         }
         let start = decoded[0].0.address;
         let last = &decoded[decoded.len() - 1].0;
-        let end = last.address + last.bytes.len() as u64;
-        let range = format!("0x{start:x}-0x{end:x}");
-        let limit = (end - start).to_string();
-        let isa = crate::decode::isa::args(isa);
-        let listing: wire::PlainListing = self.query(
-            &[
-                OsStr::new("disassemble"),
-                engine.path.as_os_str(),
-                OsStr::new(&range),
-                OsStr::new("--as"),
-                OsStr::new("code"),
-                OsStr::new("--count"),
-                OsStr::new(&limit),
-                OsStr::new("--bytes"),
-                OsStr::new(&limit),
-                OsStr::new("--json"),
-            ]
-            .into_iter()
-            .chain(engine.args())
-            .chain(
-                crate::decode::isa::decode_mode(program)
-                    .iter()
-                    .map(|arg| arg.as_os_str()),
-            )
-            .chain(isa.iter().map(|arg| arg.as_os_str()))
-            .collect::<Vec<_>>(),
-            cancel,
-        )?;
+        let length = last.address + last.bytes.len() as u64 - start;
+        let window = kirin_engine_protocol::Window {
+            start,
+            count: Some(u32::try_from(length).unwrap_or(u32::MAX)),
+            bytes: Some(length),
+        };
+        let request = Request::Disassemble(window);
+        let (answer, _) = server::ask(decoder, request, cancel, Duration::from_secs(120), false)?;
+        let Answer::Disassembled(plain) = answer else {
+            return Err(crate::engine::unexpected());
+        };
 
-        Ok(split_bundles(decoded, &listing.instructions))
+        Ok(split_bundles(decoded, &plain))
     }
 }
 
@@ -124,7 +112,7 @@ impl Kuna {
 /// Returns `Error::Protocol` if the listing has gaps or its bytes disagree with the
 /// loaded image.
 pub(super) fn convert_instructions(
-    instructions: Vec<wire::Instruction>,
+    instructions: Vec<pcode::Instruction>,
     program: &Program,
     requested: Range<u64>,
 ) -> Result<Vec<(Instruction, flow::Flow)>> {
@@ -192,7 +180,7 @@ pub(super) fn convert_instructions(
 
         if instruction.address != cursor {
             return Err(Error::Protocol(
-                "Kuna returned noncontiguous instructions for linear decoding".into(),
+                "The engine lifted noncontiguous instructions for linear decoding".into(),
             ));
         }
         cursor += instruction.bytes.len() as u64;
@@ -264,9 +252,9 @@ pub(crate) fn has_delay_slots(architecture: &str) -> bool {
 /// keeps its target, text and references.
 pub(crate) fn split_bundles(
     decoded: Vec<(Instruction, flow::Flow)>,
-    plain: &[wire::PlainInstruction],
+    plain: &[PlainInstruction],
 ) -> Vec<(Instruction, flow::Flow)> {
-    let at: std::collections::HashMap<u64, &wire::PlainInstruction> =
+    let at: std::collections::HashMap<u64, &PlainInstruction> =
         plain.iter().map(|i| (i.address, i)).collect();
     let mut out = Vec::with_capacity(decoded.len());
 

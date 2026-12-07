@@ -1,7 +1,7 @@
 //! Names library functions by matching signature files against a program.
 //!
-//! The engine runs its FLIRT and function-ID matchers through the `identify` request of the
-//! decompile server (a fork patch). Kirin hands the server its own function starts instead of
+//! The engine runs its FLIRT and function-ID matchers through the `Identify` request of the
+//! decompile server. Kirin hands the server its own function starts instead of
 //! relying on the engine discovery passes, for two reasons:
 //!
 //! - The engine passes would only match the starts that engine discovery finds, so raw
@@ -13,14 +13,13 @@
 
 pub mod export;
 
-use crate::{Cancellation, Kuna, Result};
+use crate::{Cancellation, Engine, Result};
 use kirin_core::{
     analysis::{LibraryMatch, SignatureKind},
     program::Program,
     types::EngineTypes,
 };
-use serde::Deserialize;
-use serde_json::json;
+use kirin_engine_protocol::{Answer, Identify, Matcher, Request};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
@@ -31,36 +30,7 @@ use std::{
 // of seconds.
 const TIMEOUT: Duration = Duration::from_secs(900);
 
-#[derive(Deserialize)]
-struct Answer {
-    #[serde(default)]
-    names: Vec<Name>,
-    #[serde(default)]
-    signatures: Vec<Report>,
-    #[serde(default)]
-    fid_databases: Vec<Report>,
-}
-
-#[derive(Deserialize)]
-struct Name {
-    address: u64,
-    name: String,
-    by: String,
-    #[serde(default)]
-    file: Option<PathBuf>,
-    #[serde(default)]
-    library: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct Report {
-    path: String,
-    status: String,
-    #[serde(default)]
-    reason: Option<String>,
-}
-
-/// Library names found by `Kuna::identify`.
+/// Library names found by `Engine::identify`.
 #[derive(Default, Debug)]
 pub struct Identified {
     /// Matches keyed by function start.
@@ -70,7 +40,7 @@ pub struct Identified {
     pub notes: Vec<String>,
 }
 
-impl Kuna {
+impl Engine {
     /// Matches the signature files from the analysis options of `program` against its functions.
     ///
     /// Matching covers every function start of `program` and the starts in `created`.
@@ -124,13 +94,12 @@ impl Kuna {
         {
             return Ok(identified);
         }
-        self.version(cancel)?;
         crate::source::verify(input, program.source_identity(), cancel)?;
-        let named: Vec<_> = program
+        let named: Vec<(u64, Option<String>)> = program
             .functions
             .iter()
             .filter(|f| !is_placeholder(&f.name))
-            .map(|f| json!({ "address": f.start, "name": f.name }))
+            .map(|f| (f.start, Some(f.name.clone())))
             .collect();
 
         // The decompiler loads one server per instruction set, which matters for 32-bit ARM
@@ -170,29 +139,27 @@ impl Kuna {
                             .starting_at(**start)
                             .is_none_or(|f| is_placeholder(&f.name))
                     })
-                    .map(|start| json!({ "address": start })),
+                    .map(|start| (*start, None)),
             );
-            let request = json!({
-                "op": "identify",
-                "functions": functions,
-                "flirt": flirt,
-                "fid": fid,
-                "lanes": lanes.unwrap_or_else(|| crate::kuna::gate::engine_ceiling().max(1)),
+            let request = Request::Identify(Identify {
+                functions,
+                flirt: flirt.iter().map(|path| (*path).clone()).collect(),
+                fid: fid.iter().map(|path| (*path).clone()).collect(),
+                lanes: lanes.unwrap_or_else(|| crate::engine::gate::engine_ceiling().max(1)),
             });
-            let (answer, _) = crate::kuna::server::ask(&key, request, cancel, TIMEOUT, background)?;
-            let answer: Answer = serde_json::from_value(answer)?;
+            let (answer, _) =
+                crate::engine::server::ask(&key, request, cancel, TIMEOUT, background)?;
+            let Answer::Identified(answer) = answer else {
+                return Err(crate::engine::unexpected());
+            };
 
-            for report in answer.signatures.iter().chain(&answer.fid_databases) {
-                if report.status != "loaded" && reported.insert(report.path.clone()) {
+            for file in &answer.files {
+                if let Some(reason) = &file.unused
+                    && reported.insert(file.path.clone())
+                {
                     identified.notes.push(format!(
-                        "Signature file {} was not used ({}{})",
-                        report.path,
-                        report.status,
-                        report
-                            .reason
-                            .as_deref()
-                            .map(|reason| format!(": {reason}"))
-                            .unwrap_or_default()
+                        "Signature file {} was not used ({reason})",
+                        file.path.display()
                     ));
                 }
             }
@@ -202,7 +169,7 @@ impl Kuna {
             // for C++, Rust, MSVC and Swift. A function-ID database keeps the shorter names
             // it was built with.
             let mut names = answer.names;
-            names.sort_by_key(|name| name.by != "flirt");
+            names.sort_by_key(|name| name.by != Matcher::Flirt);
 
             for name in names {
                 if !starts.contains(&name.address) {
@@ -212,15 +179,14 @@ impl Kuna {
                     .entry(name.name.clone())
                     .or_default()
                     .insert(name.address);
-                let by = if name.by == "flirt" {
-                    SignatureKind::Flirt
-                } else {
-                    SignatureKind::Fid
+                let by = match name.by {
+                    Matcher::Flirt => SignatureKind::Flirt,
+                    Matcher::Fid => SignatureKind::Fid,
                 };
                 found.entry(name.address).or_insert(LibraryMatch {
                     name: name.name,
                     by,
-                    file: name.file,
+                    file: Some(name.file),
                     library: name.library,
                 });
             }

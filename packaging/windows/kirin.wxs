@@ -1,5 +1,5 @@
 <!-- WiX 5 source of Kirin's MSI. packaging/package.py passes the preprocessor variables:
-     Version, Stage (the directory with kirin.exe, kuna.exe and licenses\) and Icon. -->
+     Version, Stage (the directory with kirin.exe, kirin-engine.exe and licenses\) and Icon. -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <!-- A per-user install needs no administrator rights. Windows puts it in
        %LOCALAPPDATA%\Programs\Kirin. The upgrade code must never change, so that a new version
@@ -25,7 +25,7 @@
     <Component Id="Program" Directory="INSTALLFOLDER">
       <RegistryValue Root="HKCU" Key="Software\Kirin" Name="Program" Type="integer" Value="1" KeyPath="yes" />
       <File Id="KirinExe" Source="$(Stage)\kirin.exe" />
-      <File Source="$(Stage)\kuna.exe" />
+      <File Source="$(Stage)\kirin-engine.exe" />
       <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
     </Component>
     <Component Id="Licenses" Directory="LicensesFolder">

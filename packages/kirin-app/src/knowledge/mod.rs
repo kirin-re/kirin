@@ -136,7 +136,7 @@ impl Knowledge {
                 .unwrap_or("")
                 .into(),
             processor: program.architecture.clone(),
-            processor_version: kirin_analysis::TESTED_VERSION.into(),
+            processor_version: kirin_analysis::ENGINE.into(),
             abi: "unknown".into(),
             primary_source: None,
         };

@@ -20,11 +20,11 @@ mod data_evidence;
 mod linkage;
 mod segment_memory;
 
-use crate::{Cancellation, Error, Kuna, Result, kuna::input, source};
+use crate::{Cancellation, Engine, Error, Result, engine::input, source};
 use kirin_core::program::Program;
-use std::{ffi::OsStr, path::Path};
+use std::path::Path;
 
-impl Kuna {
+impl Engine {
     /// Returns the identity that the member `selector` of the archive at `archive` will have.
     pub fn member_identity(archive: &Path, selector: &str) -> Result<String> {
         Ok(archive::identity(&kirin_core::program::ArchiveMember {
@@ -106,19 +106,8 @@ impl Kuna {
         cancel: &Cancellation,
     ) -> Result<()> {
         let engine = input::for_program(input, program, cancel)?;
-        let discovery = self.discovery(
-            &[
-                OsStr::new("functions"),
-                engine.path.as_os_str(),
-                OsStr::new("--json"),
-                OsStr::new("--load-facts"),
-            ]
-            .into_iter()
-            .chain(engine.args())
-            .collect::<Vec<_>>(),
-            cancel,
-        )?;
-        program.load_fixups = discovery.load_facts.fixups.load_fixups()?;
+        let discovery = self.discovery(engine, None, cancel, false)?;
+        program.load_fixups = discovery.load_facts.fixups;
         fixups::apply(&mut program.memory, &program.load_fixups);
         Ok(())
     }

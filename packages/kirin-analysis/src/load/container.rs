@@ -221,7 +221,7 @@ fn relocatable(
 /// skipped.
 pub fn add_strings(
     program: &mut Program,
-    mut strings: Vec<crate::kuna::wire::StringEntry>,
+    mut strings: Vec<kirin_engine_protocol::FoundString>,
 ) -> Result<()> {
     use kirin_core::{
         data::{Encoding, StringEvidence},
@@ -234,14 +234,12 @@ pub fn add_strings(
         let Some(end) = string.address.checked_add(string.byte_length) else {
             continue;
         };
-        let encoding = match string.encoding.as_str() {
-            "ascii" | "" => Encoding::Ascii,
+        let encoding = match string.encoding {
             // Pure ASCII reads the same either way, so it keeps the plainer type.
-            "utf8" if string.text.is_ascii() => Encoding::Ascii,
-            "utf8" => Encoding::Utf8,
+            Encoding::Utf8 if string.text.is_ascii() => Encoding::Ascii,
             // Short unterminated wide runs are mostly byte tables.
-            "utf16" if string.nul_terminated => Encoding::Utf16,
-            _ => continue,
+            Encoding::Utf16 if !string.nul_terminated => continue,
+            encoding => encoding,
         };
 
         if string.byte_length == 0 || string.address < previous_end {

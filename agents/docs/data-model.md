@@ -80,7 +80,7 @@ The baseline is cached as JSON in the cache folder, in one file for each image i
 A cache is used only when all of these match the running application:
 
 - The image identity.
-- The engine version (`TESTED_VERSION`).
+- The engine version (`kirin_analysis::ENGINE`).
 - `ANALYSIS_VERSION`, which is the version of Kirin's own analysis code.
 - The analysis options the program was analyzed with.
 

@@ -4,13 +4,14 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Container loading, flow analysis and decompilation through the Kuna engine"
+description = "Container loading, flow analysis and decompilation through kirin-engine"
 
 [dependencies]
 log = "0.4"
 memmap2 = "0.9"
 sysinfo = { version = "0.31", default-features = false, features = ["system"] }
 kirin-core.workspace = true
+kirin-engine-protocol.workspace = true
 dirs.workspace = true
 serde.workspace = true
 serde_json.workspace = true

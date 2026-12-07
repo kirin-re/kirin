@@ -107,7 +107,7 @@ impl Knowledge {
                 .iter()
                 .filter(|v| evidence(v) == record.evidence)
                 .count();
-            if record.engine == kirin_analysis::TESTED_VERSION && matches == 1 {
+            if record.engine == kirin_analysis::ENGINE && matches == 1 {
                 result.names.push(record);
             } else {
                 result.unresolved.push(record);
@@ -168,7 +168,7 @@ impl Knowledge {
             let effective = records
                 .iter()
                 .find(|record| {
-                    record.engine == kirin_analysis::TESTED_VERSION
+                    record.engine == kirin_analysis::ENGINE
                         && record.evidence == original
                         && crate::decompile::labels::validate_local_label(&record.name).is_ok()
                 })
@@ -257,7 +257,7 @@ impl Knowledge {
         if let Some(before) = &before {
             let previous: LocalName = serde_json::from_str(&before.value)
                 .map_err(|_| "Invalid saved local-name annotation")?;
-            if previous.engine != kirin_analysis::TESTED_VERSION
+            if previous.engine != kirin_analysis::ENGINE
                 || self::evidence(&previous.evidence) != evidence
             {
                 return Err("Saved local name needs reconciliation before editing".into());
@@ -268,7 +268,7 @@ impl Knowledge {
         } else {
             let record = LocalName {
                 version: 1,
-                engine: kirin_analysis::TESTED_VERSION.into(),
+                engine: kirin_analysis::ENGINE.into(),
                 selector: selector.into(),
                 name: name.into(),
                 evidence,

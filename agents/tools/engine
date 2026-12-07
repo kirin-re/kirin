@@ -1,0 +1,99 @@
+#!/bin/sh
+# Builds and checks kirin-engine (engine/), optionally against a local
+# checkout of the Kuna fork instead of the tag engine/Cargo.toml pins.
+#
+#   agents/tools/engine build [--release] [--kuna PATH]
+#       builds the engine and prints the path of the executable
+#   agents/tools/engine check [--kuna PATH]
+#       fmt, clippy and the engine's own tests
+#   agents/tools/engine test [--kuna PATH] [ARGS...]
+#       the engine's own tests, then Kirin's ignored tests that need the
+#       engine (agents/tools/check live); ARGS go to `cargo test`
+#
+# --kuna PATH builds the Kuna crates from the working tree at PATH,
+# uncommitted changes included, so a rebased or edited series is tested
+# before it is tagged. engine/Cargo.lock is left as it was.
+#
+# Needs a POSIX shell, git and cargo. On Windows, run it from Git Bash.
+set -u
+
+root=$(cd "$(dirname "$0")/../.." && pwd)
+source=https://github.com/kirin-re/kuna
+usage() {
+    sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' >&2
+    exit 2
+}
+
+[ $# -gt 0 ] || usage
+command=$1
+shift
+profile=debug
+release=
+kuna=
+while [ $# -gt 0 ]; do
+    case $1 in
+    --release)
+        profile=release release=--release
+        shift
+        ;;
+    --kuna)
+        [ $# -ge 2 ] || usage
+        kuna=$(cd "$2" && pwd) || exit 2
+        shift 2
+        ;;
+    *) break ;;
+    esac
+done
+
+# Runs cargo in engine/, with the Kuna crates patched to the checkout at
+# $kuna when one is given.
+engine_cargo() {
+    if [ -z "$kuna" ]; then
+        (cd "$root/engine" && cargo "$@")
+        return
+    fi
+    # Cargo resolves the pinned source before it applies a patch. The rewrite
+    # resolves it in the checkout, which also holds a tag not yet pushed.
+    export GIT_CONFIG_COUNT=1
+    export GIT_CONFIG_KEY_0="url.$kuna.insteadOf"
+    export GIT_CONFIG_VALUE_0=$source
+    export CARGO_NET_GIT_FETCH_WITH_CLI=true
+    # `--config` follows the subcommand: an external one such as `clippy` does not
+    # see options before it. It also stays ahead of any `--` and the tool after it.
+    subcommand=$1
+    shift
+    for crate in $(sed -n "s|^\([a-z-]*\) = { git = \"$source\".*|\1|p" "$root/engine/Cargo.toml"); do
+        set -- --config "patch.'$source'.$crate.path='$kuna/decompiler/crates/$crate'" "$@"
+    done
+    set -- "$subcommand" "$@"
+    # A patch rewrites the lock file, which must keep naming the pinned tag.
+    lock=$root/engine/target/Cargo.lock.pinned
+    mkdir -p "$root/engine/target"
+    cp "$root/engine/Cargo.lock" "$lock"
+    (cd "$root/engine" && cargo "$@")
+    status=$?
+    cp "$lock" "$root/engine/Cargo.lock"
+    return $status
+}
+
+exe=$root/engine/target/$profile/kirin-engine
+
+case $command in
+build)
+    engine_cargo build $release >&2 || exit 1
+    [ -f "$exe.exe" ] && exe=$exe.exe
+    echo "$exe"
+    ;;
+check)
+    (cd "$root/engine" && cargo fmt -- --check) || exit 1
+    engine_cargo clippy --all-targets -- -D warnings || exit 1
+    engine_cargo test
+    ;;
+test)
+    engine_cargo test >&2 || exit 1
+    engine_cargo build >&2 || exit 1
+    [ -f "$exe.exe" ] && exe=$exe.exe
+    KIRIN_ENGINE=$exe exec "$root/agents/tools/check" live "$@"
+    ;;
+*) usage ;;
+esac

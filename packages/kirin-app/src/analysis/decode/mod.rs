@@ -593,7 +593,7 @@ impl DecodeRequest {
         program: &Program,
         function: u64,
     ) -> Result<(ProgramView, Vec<String>), String> {
-        let (program, mut notes) = kirin_analysis::Kuna::discover()
+        let (program, mut notes) = kirin_analysis::Engine::discover()
             .decode_function(source, program, function, &self.cancellation)
             .map_err(|e| e.to_string())?;
         if self.cancellation.is_cancelled() {

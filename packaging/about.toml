@@ -1,6 +1,7 @@
 # cargo-about configuration for THIRD-PARTY-NOTICES.html, which every package ships.
-# `packaging/package.py notices` runs it. A crate under a license missing from this list fails
-# the run, so that a new license is looked at before it ships.
+# `packaging/package.py notices` runs it once for Kirin and once for the engine (engine/). A crate
+# under a license missing from this list fails the run, so that a new license is looked at before
+# it ships.
 accepted = [
     "MPL-2.0",
     "Apache-2.0",

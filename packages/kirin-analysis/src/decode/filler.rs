@@ -4,7 +4,8 @@
 //! nothing, and traps that stop execution. The rule reads only p-code, so an instruction set
 //! needs no list of its padding instructions.
 
-use crate::kuna::wire::{Instruction, Op, Varnode};
+use super::pcode::{Instruction, Op, Varnode};
+use kirin_engine_protocol::Opcode;
 
 /// Returns `true` if `instruction` only fills space, judged from its p-code.
 ///
@@ -82,7 +83,7 @@ fn changes_nothing(ops: &[Op]) -> bool {
     };
 
     for op in ops {
-        if matches!(op.opcode.as_str(), "LOAD" | "CALLOTHER") {
+        if matches!(op.opcode, Opcode::Load | Opcode::Callother) {
             return false;
         }
         let Some(output) = &op.output else {
@@ -108,16 +109,18 @@ fn changes_nothing(ops: &[Op]) -> bool {
         let identity = |kept: Value, other: Value, neutral: u64| {
             (other == Value::Constant(neutral)).then_some(kept)
         };
-        let value = match (op.opcode.as_str(), inputs.as_slice()) {
-            ("COPY", [a]) => Some(*a),
-            ("INT_OR" | "INT_XOR" | "INT_ADD", [a, b]) => {
+        let value = match (op.opcode, inputs.as_slice()) {
+            (Opcode::Copy, [a]) => Some(*a),
+            (Opcode::IntOr | Opcode::IntXor | Opcode::IntAdd, [a, b]) => {
                 identity(*a, *b, 0).or_else(|| identity(*b, *a, 0))
             }
-            ("INT_SUB" | "INT_LEFT" | "INT_RIGHT" | "INT_SRIGHT", [a, b]) => identity(*a, *b, 0),
-            ("INT_AND", [a, b]) => {
+            (Opcode::IntSub | Opcode::IntLeft | Opcode::IntRight | Opcode::IntSright, [a, b]) => {
+                identity(*a, *b, 0)
+            }
+            (Opcode::IntAnd, [a, b]) => {
                 identity(*a, *b, all_ones).or_else(|| identity(*b, *a, all_ones))
             }
-            ("INT_MULT", [a, b]) => identity(*a, *b, 1).or_else(|| identity(*b, *a, 1)),
+            (Opcode::IntMult, [a, b]) => identity(*a, *b, 1).or_else(|| identity(*b, *a, 1)),
             _ => None,
         };
         written.push((key, value.unwrap_or(Value::Unknown)));
@@ -138,7 +141,7 @@ fn changes_nothing(ops: &[Op]) -> bool {
 fn traps(ops: &[Op]) -> bool {
     if !ops
         .last()
-        .is_some_and(|op| matches!(op.opcode.as_str(), "BRANCHIND" | "RETURN"))
+        .is_some_and(|op| matches!(op.opcode, Opcode::Branchind | Opcode::Return))
     {
         return false;
     }
@@ -146,12 +149,12 @@ fn traps(ops: &[Op]) -> bool {
     let mut entered = false;
 
     for op in ops {
-        match op.opcode.as_str() {
-            "CALLOTHER" => match op.output.as_ref().and_then(Key::of) {
+        match op.opcode {
+            Opcode::Callother => match op.output.as_ref().and_then(Key::of) {
                 Some(key) => handlers.push(key),
                 None => return false,
             },
-            "BRANCHIND" | "CALLIND" => {
+            Opcode::Branchind | Opcode::Callind => {
                 let Some(target) = op.inputs.first().and_then(Key::of) else {
                     return false;
                 };
@@ -160,7 +163,7 @@ fn traps(ops: &[Op]) -> bool {
                 }
                 entered = true;
             }
-            "RETURN" if entered => {}
+            Opcode::Return if entered => {}
             _ => return false,
         }
     }
@@ -175,7 +178,7 @@ mod tests {
         Instruction {
             address: 0,
             size: 4,
-            bytes: String::new(),
+            bytes: vec![0; 4],
             mnemonic: String::new(),
             operands: String::new(),
             ops,
@@ -202,7 +205,7 @@ mod tests {
                 let (output, call) = op.split_once('=').unwrap();
                 let (opcode, inputs) = call.trim_end_matches(')').split_once('(').unwrap();
                 Op {
-                    opcode: opcode.trim().into(),
+                    opcode: Opcode::from_name(opcode.trim()).expect("a p-code opcode"),
                     output: (output.trim() != "None").then(|| varnode(output)),
                     inputs: inputs
                         .split(',')

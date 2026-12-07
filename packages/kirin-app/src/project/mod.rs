@@ -120,7 +120,7 @@ fn image_identity(program: &Program, source: Option<&Path>) -> ImageIdentity {
             .unwrap_or_default(),
         sha256: primary.strip_prefix("sha256:").unwrap_or("").into(),
         processor: program.architecture.clone(),
-        processor_version: kirin_analysis::TESTED_VERSION.into(),
+        processor_version: kirin_analysis::ENGINE.into(),
         abi: "unknown".into(),
         primary_source: primary.starts_with("sha256:").then(|| primary.to_owned()),
     }

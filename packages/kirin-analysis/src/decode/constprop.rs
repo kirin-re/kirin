@@ -22,7 +22,8 @@
 //! listing, an unconditional transfer or a call starts over. A conditional
 //! branch keeps them, since its fall-through continues the run.
 
-use crate::kuna::wire::{Instruction, Varnode};
+use super::pcode::{Instruction, Varnode};
+use kirin_engine_protocol::Opcode;
 use std::{collections::HashMap, ops::Range, rc::Rc};
 
 /// A computed transfer the propagated values resolve.
@@ -125,36 +126,36 @@ enum Code {
 }
 
 impl Code {
-    fn of(opcode: &str) -> Option<Code> {
+    fn of(opcode: Opcode) -> Option<Code> {
         Some(match opcode {
-            "INT_ADD" | "PTRADD" => Code::Add,
-            "INT_SUB" | "PTRSUB" => Code::Sub,
-            "INT_MULT" => Code::Mult,
-            "INT_AND" => Code::And,
-            "INT_OR" => Code::Or,
-            "INT_XOR" => Code::Xor,
-            "INT_LEFT" => Code::Left,
-            "INT_RIGHT" => Code::Right,
-            "INT_SRIGHT" => Code::SRight,
-            "INT_NEGATE" => Code::Negate,
-            "INT_2COMP" => Code::TwosComp,
-            "INT_ZEXT" => Code::ZExt,
-            "INT_SEXT" => Code::SExt,
-            "SUBPIECE" => Code::SubPiece,
-            "PIECE" => Code::Piece,
-            "INT_LESS" => Code::Less,
-            "INT_LESSEQUAL" => Code::LessEqual,
-            "INT_SLESS" => Code::SLess,
-            "INT_SLESSEQUAL" => Code::SLessEqual,
-            "INT_EQUAL" => Code::Equal,
-            "INT_NOTEQUAL" => Code::NotEqual,
-            "INT_CARRY" => Code::Carry,
-            "INT_SCARRY" => Code::SCarry,
-            "INT_SBORROW" => Code::SBorrow,
-            "BOOL_NEGATE" => Code::BoolNegate,
-            "BOOL_AND" => Code::BoolAnd,
-            "BOOL_OR" => Code::BoolOr,
-            "BOOL_XOR" => Code::BoolXor,
+            Opcode::IntAdd | Opcode::Ptradd => Code::Add,
+            Opcode::IntSub | Opcode::Ptrsub => Code::Sub,
+            Opcode::IntMult => Code::Mult,
+            Opcode::IntAnd => Code::And,
+            Opcode::IntOr => Code::Or,
+            Opcode::IntXor => Code::Xor,
+            Opcode::IntLeft => Code::Left,
+            Opcode::IntRight => Code::Right,
+            Opcode::IntSright => Code::SRight,
+            Opcode::IntNegate => Code::Negate,
+            Opcode::Int2comp => Code::TwosComp,
+            Opcode::IntZext => Code::ZExt,
+            Opcode::IntSext => Code::SExt,
+            Opcode::Subpiece => Code::SubPiece,
+            Opcode::Piece => Code::Piece,
+            Opcode::IntLess => Code::Less,
+            Opcode::IntLessequal => Code::LessEqual,
+            Opcode::IntSless => Code::SLess,
+            Opcode::IntSlessequal => Code::SLessEqual,
+            Opcode::IntEqual => Code::Equal,
+            Opcode::IntNotequal => Code::NotEqual,
+            Opcode::IntCarry => Code::Carry,
+            Opcode::IntScarry => Code::SCarry,
+            Opcode::IntSborrow => Code::SBorrow,
+            Opcode::BoolNegate => Code::BoolNegate,
+            Opcode::BoolAnd => Code::BoolAnd,
+            Opcode::BoolOr => Code::BoolOr,
+            Opcode::BoolXor => Code::BoolXor,
             _ => return None,
         })
     }
@@ -646,22 +647,22 @@ impl Propagator {
 
         for op in &instruction.ops {
             let output_size = op.output.as_ref().map_or(1, |o| o.size);
-            let value = match (op.opcode.as_str(), op.inputs.as_slice()) {
-                ("COPY", [input]) => Some(self.read(input, &unique)),
-                ("LOAD", [_, address]) => {
+            let value = match (op.opcode, op.inputs.as_slice()) {
+                (Opcode::Copy, [input]) => Some(self.read(input, &unique)),
+                (Opcode::Load, [_, address]) => {
                     let address = self.read(address, &unique);
                     if let Some(at) = address.constant() {
                         self.formed.push(Formed::Read(at, output_size));
                     }
                     Some(self.op(Code::Load, output_size, vec![address]))
                 }
-                ("STORE", [_, address, value]) => {
+                (Opcode::Store, [_, address, value]) => {
                     if let Some(at) = self.read(address, &unique).constant() {
                         self.formed.push(Formed::Write(at, value.size));
                     }
                     None
                 }
-                ("CBRANCH", [target, condition]) => {
+                (Opcode::Cbranch, [target, condition]) => {
                     if target.space != "ram" || target.offset == next {
                         predicated = true;
                     } else {
@@ -674,10 +675,10 @@ impl Propagator {
 
                     None
                 }
-                ("CALLIND" | "BRANCHIND", [target, ..]) => {
+                (Opcode::Callind | Opcode::Branchind, [target, ..]) => {
                     transfers = true;
                     let target = self.read(target, &unique);
-                    let call = op.opcode == "CALLIND";
+                    let call = op.opcode == Opcode::Callind;
                     resolved = match (target.constant(), call) {
                         (Some(address), true) => Some(Resolved::Call(address)),
                         (Some(address), false) => Some(Resolved::Jump(address)),
@@ -689,7 +690,7 @@ impl Propagator {
 
                     None
                 }
-                ("BRANCH", [target]) if target.space == "ram" => {
+                (Opcode::Branch, [target]) if target.space == "ram" => {
                     transfers = true;
 
                     // A register holding the address after this branch is
@@ -704,7 +705,7 @@ impl Propagator {
 
                     None
                 }
-                ("CALL" | "BRANCH" | "RETURN", _) => {
+                (Opcode::Call | Opcode::Branch | Opcode::Return, _) => {
                     transfers = true;
                     None
                 }
@@ -763,35 +764,7 @@ impl Propagator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::kuna::wire::Op;
-
-    fn v(space: &str, offset: u64, size: u64) -> Varnode {
-        Varnode {
-            space: space.into(),
-            offset,
-            size,
-        }
-    }
-
-    fn op(opcode: &str, output: Option<Varnode>, inputs: Vec<Varnode>) -> Op {
-        Op {
-            opcode: opcode.into(),
-            output,
-            inputs,
-        }
-    }
-
-    fn insn(address: u64, size: u64, ops: Vec<Op>) -> Instruction {
-        Instruction {
-            address,
-            size,
-            bytes: String::new(),
-            mnemonic: String::new(),
-            operands: String::new(),
-            ops,
-            context_commits: 0,
-        }
-    }
+    use crate::decode::pcode::build::{insn, op, v};
 
     fn no_memory(_: u64, _: u64) -> Option<u64> {
         None

@@ -3,7 +3,7 @@
 //! named, and undo restores the merged variable.
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use kirin_analysis::{Cancellation, Kuna};
+use kirin_analysis::{Cancellation, Engine};
 use kirin_app::{
     decompile::{DecompileRequest, LocalRename, LocalSplit, fields},
     knowledge::Knowledge,
@@ -47,7 +47,7 @@ fn stale(output: &DecompilerOutput) -> Vec<&String> {
 }
 
 #[test]
-#[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
+#[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn a_split_variable_keeps_its_name_and_the_new_one_takes_another() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
         "kirin-local-splits-{}",
@@ -78,7 +78,7 @@ fn a_split_variable_keeps_its_name_and_the_new_one_takes_another() {
             .success()
     );
 
-    let program = Kuna::discover()
+    let program = Engine::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap()
         .program;

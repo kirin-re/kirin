@@ -1,4 +1,4 @@
-//! Live worker checks. Requires the pinned Kuna executable and a system ELF.
+//! Live worker checks. Requires kirin-engine and a system ELF.
 
 use kirin_app::{
     analysis::decode::{background::BackgroundAnalysis, undecoded_function},
@@ -9,7 +9,7 @@ use kirin_app::{
 fn automatic_queue_finishes_without_navigation_preserves_override_and_detects_mutation() {
     let path = std::env::temp_dir().join(format!("kirin-background-live-{}", std::process::id()));
     std::fs::copy("/usr/bin/ls", &path).unwrap();
-    let opened = kirin_analysis::Kuna::discover()
+    let opened = kirin_analysis::Engine::discover()
         .analyze_initial(&path, &Default::default())
         .unwrap();
     let excluded = opened.program.functions.last().unwrap().clone();

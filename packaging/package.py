@@ -1,27 +1,33 @@
 #!/usr/bin/env python3
-"""Builds Kirin's release packages from a release build, or the source, and the Kuna engine.
+"""Builds Kirin's release packages from release builds of Kirin and its engine, or the source.
 
     python3 packaging/package.py notices  --out DIR
-    python3 packaging/package.py appimage --kirin BIN --kuna DIR --notices FILE --out DIR
-    python3 packaging/package.py flatpak  --kuna DIR --notices FILE --out DIR
-    python3 packaging/package.py dmg      --kirin BIN... --kuna DIR... --notices FILE --out DIR
-    python3 packaging/package.py msi      --kirin BIN --kuna DIR --notices FILE --out DIR
-    python3 packaging/package.py zip      --kirin BIN --kuna DIR --notices FILE --out DIR
+    python3 packaging/package.py appimage --kirin BIN --engine BIN --notices FILE --out DIR
+    python3 packaging/package.py flatpak  --notices FILE --out DIR
+    python3 packaging/package.py dmg      --kirin BIN... --engine BIN... --notices FILE --out DIR
+    python3 packaging/package.py msi      --kirin BIN --engine BIN --notices FILE --out DIR
+    python3 packaging/package.py zip      --kirin BIN --engine BIN --notices FILE --out DIR
 
-`notices` writes THIRD-PARTY-NOTICES.html with cargo-about. Each package then holds Kirin, the
-Kuna engine beside it, and the licenses: Kirin's, Kuna's license and notice, the JetBrains Mono
+The engine is `kirin-engine`, built from engine/ with
+`cargo build --release --locked --manifest-path engine/Cargo.toml`.
+
+`notices` writes THIRD-PARTY-NOTICES.html with cargo-about, for the crates of Kirin and of the
+engine. Each package then holds Kirin, the engine beside it, and the licenses: Kirin's, the
+license and notice of Kuna (from the source of the Kuna fork the engine pins), the JetBrains Mono
 font license and the third-party notices.
 
-`flatpak` builds Kirin from this source tree inside the Flatpak SDK, so that Kirin links against
-the glibc of the runtime it runs on. The crates are vendored first, since the build runs offline.
+`flatpak` builds Kirin and the engine from this source tree inside the Flatpak SDK, so that both
+link against the glibc of the runtime they run on. The crates of both workspaces are vendored
+first, since the build runs offline.
 
-`dmg` takes one Kirin executable and one engine directory per architecture, and joins them into
+`dmg` takes one Kirin executable and one engine executable per architecture, and joins them into
 universal binaries. Every other format takes one of each, for the architecture this runs on or
 the one `--arch` names.
 
 The tools each format needs:
 
 - appimage: appimagetool on the search path, or in the APPIMAGETOOL environment variable.
+- every format: cargo, which reads where the pinned Kuna source and its license are.
 - flatpak: flatpak, flatpak-builder, git and cargo. The Freedesktop runtime, SDK and Rust SDK
   extension are installed from Flathub.
 - dmg: lipo, codesign, sips, iconutil and hdiutil, which come with macOS.
@@ -29,6 +35,8 @@ The tools each format needs:
 """
 import argparse
 import datetime
+import html
+import json
 import os
 import pathlib
 import platform
@@ -40,6 +48,7 @@ import tomllib
 import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+ENGINE_MANIFEST = ROOT / "engine" / "Cargo.toml"
 PACKAGING = ROOT / "packaging"
 APP_ID = "re.kirin.Kirin"
 REPOSITORY = ("kirin-re", "kirin")
@@ -70,17 +79,30 @@ def tool(name, variable=None):
     return found
 
 
-def engine(directory, windows=False):
-    executable = pathlib.Path(directory) / ("kuna.exe" if windows else "kuna")
-    if not executable.is_file():
-        sys.exit(f"{executable} does not exist; fetch it with agents/tools/fetch_kuna.py")
-    return executable
+def executable(path):
+    path = pathlib.Path(path)
+    if not path.is_file():
+        sys.exit(f"{path} does not exist")
+    return path
 
 
-def licenses(destination, kuna, notices):
+def kuna_source():
+    """Returns the directory of the pinned Kuna fork source that holds its LICENSE and NOTICE."""
+    metadata = subprocess.run(
+        [tool("cargo"), "metadata", "--format-version", "1", "--locked", "--manifest-path", ENGINE_MANIFEST],
+        check=True, stdout=subprocess.PIPE, text=True,
+    ).stdout
+    manifest = next(p["manifest_path"] for p in json.loads(metadata)["packages"] if p["name"] == "kuna-cli")
+    for directory in pathlib.Path(manifest).parents:
+        if (directory / "LICENSE").is_file() and (directory / "NOTICE").is_file():
+            return directory
+    sys.exit(f"no LICENSE and NOTICE above {manifest}")
+
+
+def licenses(destination, notices):
     """Copies every license a package ships into `destination`."""
     destination.mkdir(parents=True, exist_ok=True)
-    kuna = pathlib.Path(kuna)
+    kuna = kuna_source()
     for source, name in [
         (ROOT / "LICENSE", "LICENSE"),
         (kuna / "LICENSE", "LICENSE-kuna"),
@@ -108,16 +130,35 @@ def metainfo(destination):
 #
 
 def notices(args):
+    """Writes THIRD-PARTY-NOTICES.html, with one section for Kirin's crates and one for the engine's.
+
+    cargo-about reads one workspace per run, and the engine is a workspace of its own. Each run
+    renders the section template, and its anchors take a prefix so the two sections do not
+    collide.
+    """
     out = pathlib.Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    target = out / "THIRD-PARTY-NOTICES.html"
-    run(
-        tool("cargo-about", "CARGO_ABOUT"), "generate", "--locked",
-        "--config", PACKAGING / "about.toml",
-        "--output-file", target,
-        PACKAGING / "about.hbs",
-        cwd=ROOT,
-    )
+    sections = []
+    with tempfile.TemporaryDirectory() as work:
+        for prefix, title, manifest in [
+            ("kirin-", "Kirin", ROOT / "Cargo.toml"),
+            ("engine-", "kirin-engine", ENGINE_MANIFEST),
+        ]:
+            fragment = pathlib.Path(work) / f"{prefix}html"
+            run(
+                tool("cargo-about", "CARGO_ABOUT"), "generate", "--locked",
+                "--manifest-path", manifest,
+                "--config", PACKAGING / "about.toml",
+                "--output-file", fragment,
+                PACKAGING / "about.hbs",
+                cwd=ROOT,
+            )
+            body = fragment.read_text(encoding="utf-8")
+            body = body.replace('id="', f'id="{prefix}').replace('href="#', f'href="#{prefix}')
+            sections.append(f"<h2>{html.escape(title)}</h2>\n{body}")
+    page = (PACKAGING / "about.html").read_text(encoding="utf-8")
+    (out / "THIRD-PARTY-NOTICES.html").write_text(page.replace("@SECTIONS@", "\n".join(sections)),
+                                                  encoding="utf-8")
 
 
 #
@@ -127,11 +168,10 @@ def notices(args):
 def linux_stage(args, directory):
     """Fills `directory` with what both Linux formats install beside Kirin, flat."""
     directory.mkdir(parents=True)
-    shutil.copy2(engine(args.kuna[0]), directory / "kuna")
     shutil.copyfile(PACKAGING / "linux" / f"{APP_ID}.desktop", directory / f"{APP_ID}.desktop")
     shutil.copyfile(PACKAGING / "icons" / f"{APP_ID}.png", directory / f"{APP_ID}.png")
     metainfo(directory / f"{APP_ID}.metainfo.xml")
-    licenses(directory / "licenses", args.kuna[0], args.notices)
+    licenses(directory / "licenses", args.notices)
 
 
 def appimage(args):
@@ -142,11 +182,12 @@ def appimage(args):
     with tempfile.TemporaryDirectory() as work:
         stage = pathlib.Path(work) / "stage"
         linux_stage(args, stage)
-        shutil.copy2(args.kirin[0], stage / "kirin")
+        shutil.copy2(executable(args.kirin[0]), stage / "kirin")
+        shutil.copy2(executable(args.engine[0]), stage / "kirin-engine")
         app = pathlib.Path(work) / "Kirin.AppDir"
         for source, target, mode in [
             ("kirin", "usr/bin/kirin", 0o755),
-            ("kuna", "usr/bin/kuna", 0o755),
+            ("kirin-engine", "usr/bin/kirin-engine", 0o755),
             (f"{APP_ID}.desktop", f"usr/share/applications/{APP_ID}.desktop", 0o644),
             (f"{APP_ID}.metainfo.xml", f"usr/share/metainfo/{APP_ID}.appdata.xml", 0o644),
             (f"{APP_ID}.png", f"usr/share/icons/hicolor/256x256/apps/{APP_ID}.png", 0o644),
@@ -182,9 +223,11 @@ def source_tree(directory):
             target = directory / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, target)
+    # One vendor directory serves both workspaces. The configuration cargo prints also replaces the
+    # engine's git sources with their vendored copies.
     print("+ cargo vendor", flush=True)
-    config = subprocess.run([tool("cargo"), "vendor", "--locked", "vendor"], cwd=directory, check=True,
-                            stdout=subprocess.PIPE, text=True).stdout
+    config = subprocess.run([tool("cargo"), "vendor", "--locked", "--sync", "engine/Cargo.toml", "vendor"],
+                            cwd=directory, check=True, stdout=subprocess.PIPE, text=True).stdout
     (directory / ".cargo").mkdir()
     (directory / ".cargo" / "config.toml").write_text(config, encoding="utf-8")
 
@@ -217,8 +260,8 @@ def flatpak(args):
 #
 
 def dmg(args):
-    if len(args.kirin) != len(args.kuna):
-        sys.exit("pass one --kuna for each --kirin")
+    if len(args.kirin) != len(args.engine):
+        sys.exit("pass one --engine for each --kirin")
     universal = len(args.kirin) > 1
     label = "universal" if universal else (args.arch or host_arch())
     name = f"Kirin-{version()}-macos-{label}.dmg"
@@ -232,8 +275,9 @@ def dmg(args):
         (contents / "Resources").mkdir()
 
         # Several architectures join into universal binaries.
-        engines = [engine(directory) for directory in args.kuna]
-        for binaries, target in [(args.kirin, "kirin"), (engines, "kuna")]:
+        kirins = [executable(path) for path in args.kirin]
+        engines = [executable(path) for path in args.engine]
+        for binaries, target in [(kirins, "kirin"), (engines, "kirin-engine")]:
             if universal:
                 run(tool("lipo"), "-create", "-output", contents / "MacOS" / target, *binaries)
             else:
@@ -251,12 +295,12 @@ def dmg(args):
                 run(tool("sips"), "-z", size * scale, size * scale, master,
                     "--out", iconset / f"icon_{size}x{size}{suffix}.png", stdout=subprocess.DEVNULL)
         run(tool("iconutil"), "-c", "icns", iconset, "-o", contents / "Resources" / "kirin.icns")
-        licenses(contents / "Resources" / "licenses", args.kuna[0], args.notices)
+        licenses(contents / "Resources" / "licenses", args.notices)
 
         # Without a Developer ID, the app is signed ad hoc: Apple silicon runs only signed code,
         # and joining binaries with lipo leaves them unsigned. The engine is signed before the app
         # that seals it.
-        run(tool("codesign"), "--force", "--sign", "-", contents / "MacOS" / "kuna")
+        run(tool("codesign"), "--force", "--sign", "-", contents / "MacOS" / "kirin-engine")
         run(tool("codesign"), "--force", "--sign", "-", volume / "Kirin.app")
         (volume / "Applications").symlink_to("/Applications")
         run(tool("hdiutil"), "create", "-volname", "Kirin", "-srcfolder", volume, "-format", "UDZO",
@@ -270,9 +314,9 @@ def dmg(args):
 
 def windows_stage(args, directory):
     directory.mkdir(parents=True)
-    shutil.copy2(args.kirin[0], directory / "kirin.exe")
-    shutil.copy2(engine(args.kuna[0], windows=True), directory / "kuna.exe")
-    licenses(directory / "licenses", args.kuna[0], args.notices)
+    shutil.copy2(executable(args.kirin[0]), directory / "kirin.exe")
+    shutil.copy2(executable(args.engine[0]), directory / "kirin-engine.exe")
+    licenses(directory / "licenses", args.notices)
 
 
 def msi(args):
@@ -313,20 +357,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("format", choices=["notices", "appimage", "flatpak", "dmg", "msi", "zip"])
     parser.add_argument("--kirin", action="append", default=[], help="the release build of Kirin")
-    parser.add_argument("--kuna", action="append", default=[], help="a directory with the Kuna engine, its LICENSE and NOTICE")
+    parser.add_argument("--engine", action="append", default=[], help="the release build of kirin-engine")
     parser.add_argument("--notices", help="THIRD-PARTY-NOTICES.html, written by the notices format")
     parser.add_argument("--arch", choices=["x86_64", "arm64"], help="the architecture of the build (default: this machine's)")
     parser.add_argument("--out", required=True, help="the directory the package is written to")
     args = parser.parse_args()
 
     if args.format == "flatpak":
-        if args.kirin or not args.kuna or not args.notices:
-            parser.error("flatpak builds Kirin itself, and needs --kuna and --notices")
+        if args.kirin or args.engine or not args.notices:
+            parser.error("flatpak builds Kirin and the engine itself, and needs --notices")
     elif args.format != "notices":
-        if not args.kirin or not args.kuna or not args.notices:
-            parser.error(f"{args.format} needs --kirin, --kuna and --notices")
-        if args.format != "dmg" and (len(args.kirin) > 1 or len(args.kuna) > 1):
-            parser.error(f"{args.format} takes one --kirin and one --kuna")
+        if not args.kirin or not args.engine or not args.notices:
+            parser.error(f"{args.format} needs --kirin, --engine and --notices")
+        if args.format != "dmg" and (len(args.kirin) > 1 or len(args.engine) > 1):
+            parser.error(f"{args.format} takes one --kirin and one --engine")
     {
         "notices": notices,
         "appimage": appimage,

@@ -4,9 +4,12 @@
 #
 #   agents/tools/check                 fmt, clippy, test and doc
 #   agents/tools/check fmt clippy      only the named checks
-#   agents/tools/check live [ARGS...]  the ignored tests that need the Kuna
-#                                      engine; ARGS go to `cargo test`, such
-#                                      as `-p kirin-app --test raw_import`
+#   agents/tools/check live [ARGS...]  the ignored tests that need the engine;
+#                                      ARGS go to `cargo test`, such as
+#                                      `-p kirin-app --test raw_import`
+#
+# `live` uses the engine KIRIN_ENGINE names, and otherwise builds engine/
+# with agents/tools/engine.
 #
 # Complete logs are kept in target/check/.
 #
@@ -58,16 +61,15 @@ run() {
 }
 
 live() {
-    if [ -z "${KIRIN_KUNA:-}" ]; then
-        KIRIN_KUNA=$root/runtime/kuna/kuna
-        [ -f "$KIRIN_KUNA.exe" ] && KIRIN_KUNA=$KIRIN_KUNA.exe
+    if [ -z "${KIRIN_ENGINE:-}" ]; then
+        KIRIN_ENGINE=$("$root/agents/tools/engine" build 2>"$logs/engine.log") || {
+            failed=1
+            echo "FAIL  live  the engine did not build  (log: $logs/engine.log)"
+            tail -n 20 "$logs/engine.log"
+            return
+        }
     fi
-    if [ ! -f "$KIRIN_KUNA" ]; then
-        failed=1
-        echo "FAIL  live  no engine at $KIRIN_KUNA; set KIRIN_KUNA to the Kuna executable"
-        return
-    fi
-    export KIRIN_KUNA
+    export KIRIN_ENGINE
     [ $# -gt 0 ] || set -- --workspace
     run live cargo test "$@" -- --ignored
 }

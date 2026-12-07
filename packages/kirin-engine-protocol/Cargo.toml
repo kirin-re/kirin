@@ -1,0 +1,12 @@
+[package]
+name = "kirin-engine-protocol"
+description = "Messages and framing between Kirin and its engine process"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+kirin-core.workspace = true
+postcard = { version = "1", features = ["use-std"] }
+serde.workspace = true

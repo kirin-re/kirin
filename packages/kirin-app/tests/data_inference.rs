@@ -4,12 +4,12 @@
 use kirin_core::data::{DataType, Scalar};
 
 #[test]
-#[ignore = "requires the pinned Kuna executable and installed binaries"]
+#[ignore = "requires kirin-engine and installed binaries"]
 fn installed_binaries_gain_typed_data_without_breaking_the_listing() {
     let inputs = std::env::var("KIRIN_DATA_INPUTS").unwrap_or("/usr/bin/bash /usr/bin/ls".into());
 
     for input in inputs.split_whitespace() {
-        let analysis = kirin_analysis::Kuna::discover()
+        let analysis = kirin_analysis::Engine::discover()
             .analyze(input.as_ref(), &Default::default())
             .unwrap();
         let mut program = analysis.program;
@@ -69,7 +69,7 @@ fn installed_binaries_gain_typed_data_without_breaking_the_listing() {
 /// A flat image has no symbols, relocations or string inventory, and Kuna maps
 /// it as one executable block. Instruction references alone must type its data.
 #[test]
-#[ignore = "requires the pinned Kuna executable"]
+#[ignore = "requires kirin-engine"]
 fn raw_images_type_data_from_instruction_references() {
     let input = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/raw-data/x86_64-flat.bin");
@@ -105,13 +105,13 @@ fn raw_images_type_data_from_instruction_references() {
             },
         ],
     };
-    let kuna = kirin_analysis::Kuna::discover();
+    let engine = kirin_analysis::Engine::discover();
     let cancel = Default::default();
     let options = kirin_core::analysis::AnalysisOptions {
         entry: Some(0x8053),
         ..Default::default()
     };
-    let program = kuna
+    let program = engine
         .analyze_raw(&input, &raw, &options, &cancel)
         .unwrap()
         .program;
@@ -165,7 +165,7 @@ fn raw_images_type_data_from_instruction_references() {
 /// cover only import slots. GNU ld without separate code puts `.rodata` in the executable
 /// load segment.
 #[test]
-#[ignore = "requires the pinned Kuna executable and an x86-64 C toolchain"]
+#[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn fixed_address_executables_type_strings_and_pointer_tables() {
     use object::{Object, ObjectSymbol};
     let dir = std::env::temp_dir().join(format!("kirin-fixed-address-{}", std::process::id()));
@@ -220,15 +220,15 @@ int main(int argc, char **argv) {
             .address()
     };
 
-    let kuna = kirin_analysis::Kuna::discover();
+    let engine = kirin_analysis::Engine::discover();
     let cancel = Default::default();
-    let program = kuna.analyze(&binary, &cancel).unwrap().program;
+    let program = engine.analyze(&binary, &cancel).unwrap().program;
 
     // As background decoding does, which reads the references of each instruction.
-    let (program, _) = kuna
+    let (program, _) = engine
         .decode_function(&binary, &program, address("main"), &cancel)
         .unwrap();
-    let (mut program, _) = kuna
+    let (mut program, _) = engine
         .decode_function(&binary, &program, address("pick"), &cancel)
         .unwrap();
     kirin_app::analysis::data::infer(&mut program);

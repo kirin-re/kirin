@@ -70,7 +70,7 @@ impl Knowledge {
             .map(|field| {
                 let record = Record {
                     version: 1,
-                    engine: kirin_analysis::TESTED_VERSION.into(),
+                    engine: kirin_analysis::ENGINE.into(),
                     field,
                 };
                 serde_json::to_string(&record).map(|value| Assertion {

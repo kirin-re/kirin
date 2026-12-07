@@ -3,7 +3,7 @@
 //! Default to let the decompiler choose again.
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use kirin_analysis::{Cancellation, Kuna};
+use kirin_analysis::{Cancellation, Engine};
 use kirin_app::{
     decompile::{ConstantDisplayEdit, Decompilation, DecompileRequest},
     knowledge::Knowledge,
@@ -19,7 +19,7 @@ impl Drop for Fixture {
 }
 
 #[test]
-#[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
+#[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn constants_display_as_formats_and_enumerations() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
         "kirin-constant-display-{}",
@@ -51,7 +51,7 @@ fn constants_display_as_formats_and_enumerations() {
             .success()
     );
 
-    let program = Kuna::discover()
+    let program = Engine::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap()
         .program;

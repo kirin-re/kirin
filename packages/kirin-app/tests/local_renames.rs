@@ -1,7 +1,7 @@
 //! Engine alias collisions and variable identity after naming.
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use kirin_analysis::{Cancellation, Kuna};
+use kirin_analysis::{Cancellation, Engine};
 use kirin_app::{
     decompile::{DecompileRequest, LocalRename, fields},
     knowledge::Knowledge,
@@ -17,7 +17,7 @@ impl Drop for Fixture {
 }
 
 #[test]
-#[ignore = "requires pinned Kuna and an x86-64 C toolchain"]
+#[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn argument_collisions_are_rejected_and_duplicate_arguments_can_be_repaired() {
     let fixture = Fixture(std::env::temp_dir().join(format!(
         "kirin-local-renames-{}",
@@ -39,7 +39,7 @@ fn argument_collisions_are_rejected_and_duplicate_arguments_can_be_repaired() {
             .success()
     );
 
-    let program = Kuna::discover()
+    let program = Engine::discover()
         .analyze(&binary, &Cancellation::default())
         .unwrap()
         .program;
@@ -126,7 +126,7 @@ fn argument_collisions_are_rejected_and_duplicate_arguments_can_be_repaired() {
     evidence.line_numbers.clear();
     evidence.addresses.sort_unstable();
     evidence.addresses.dedup();
-    Store::open(&duplicate_path).unwrap().commit(0, Transaction { label: "Duplicate argument".into(), changes: vec![Change { key: AssertionKey { location: baseline.function.clone(), property: "annotation.local-name.a0".into() }, before: None, after: Some(Assertion { origin: Origin::User, value: serde_json::json!({"version": 1, "engine": kirin_analysis::TESTED_VERSION, "selector": "a0", "name": "a1", "evidence": evidence}).to_string() }) }] }).unwrap();
+    Store::open(&duplicate_path).unwrap().commit(0, Transaction { label: "Duplicate argument".into(), changes: vec![Change { key: AssertionKey { location: baseline.function.clone(), property: "annotation.local-name.a0".into() }, before: None, after: Some(Assertion { origin: Origin::User, value: serde_json::json!({"version": 1, "engine": kirin_analysis::ENGINE, "selector": "a0", "name": "a1", "evidence": evidence}).to_string() }) }] }).unwrap();
     let duplicate = Knowledge::load_at(&program, Some(&binary), duplicate_path.clone()).unwrap();
     let output = request
         .run_with_knowledge(&binary, &program, function.start, Some(&duplicate))
