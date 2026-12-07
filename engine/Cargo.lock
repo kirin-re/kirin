@@ -306,14 +306,14 @@ dependencies = [
 
 [[package]]
 name = "kirin-core"
-version = "0.0.1-alpha.1"
+version = "0.0.1-alpha.2"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "kirin-engine"
-version = "0.0.1-alpha.1"
+version = "0.0.1-alpha.2"
 dependencies = [
  "flirt-sig",
  "kirin-core",
@@ -335,7 +335,7 @@ dependencies = [
 
 [[package]]
 name = "kirin-engine-protocol"
-version = "0.0.1-alpha.1"
+version = "0.0.1-alpha.2"
 dependencies = [
  "kirin-core",
  "postcard",
