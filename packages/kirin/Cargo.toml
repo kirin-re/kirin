@@ -35,9 +35,9 @@ zgui-editor.workspace = true
 kirin-core.workspace = true
 kirin-app.workspace = true
 kirin-dock.workspace = true
-zgui-platform-headless = { git = "https://github.com/zortax/zgui", optional = true }
-zgui-render-wgpu = { git = "https://github.com/zortax/zgui", optional = true }
-zgui-render-vector-vello = { git = "https://github.com/zortax/zgui", optional = true }
+zgui-platform-headless = { git = "https://github.com/kirin-re/zgui", optional = true }
+zgui-render-wgpu = { git = "https://github.com/kirin-re/zgui", optional = true }
+zgui-render-vector-vello = { git = "https://github.com/kirin-re/zgui", optional = true }
 png = { version = "0.18", optional = true }
 
 # Checking the desktop portal before showing a file picker (`widgets::dialogs::pick`). rfd answers
