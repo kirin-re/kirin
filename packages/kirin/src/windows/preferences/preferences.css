@@ -71,9 +71,8 @@
 .kirin-prefs__preview {
     gap: var(--zui-space-sm);
     padding: 10px 12px;
-    border: 1px solid var(--zui-color-border);
     border-radius: var(--zui-radius-md);
-    background-color: var(--kirin-panel);
+    background-color: var(--kirin-chrome);
 }
 
 .kirin-prefs__code {
