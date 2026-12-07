@@ -98,7 +98,7 @@ impl Columns {
     /// its own before the address otherwise.
     pub fn fold_x(&self) -> f32 {
         if self.gutter {
-            self.pad() + self.gutter_width() - self.fold_width()
+            self.pad() + self.gutter_width() - self.gap() - self.fold_width()
         } else {
             self.pad()
         }
