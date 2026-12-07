@@ -47,6 +47,7 @@ pub(crate) fn inspect(
     };
     Ok(Program {
         relocatable: false,
+        position_independent: false,
         labels: Default::default(),
         // A raw image is only loaded, like any other import. Analysis follows when the user
         // chooses it (`Kuna::analyze_raw`).
@@ -96,6 +97,7 @@ pub(crate) fn inspect(
             })
             .collect(),
         memory: memory(raw, regions, bytes, &others)?,
+        load_fixups: vec![],
         functions: vec![].into(),
         instructions: Default::default(),
         data: vec![],

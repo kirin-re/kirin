@@ -33,7 +33,7 @@ use std::fmt;
 /// Kuna version that Kirin is built and tested against.
 ///
 /// `Kuna::version` rejects any other engine version with `Error::Unsupported`.
-pub const TESTED_VERSION: &str = "1.1015-kirin.16";
+pub const TESTED_VERSION: &str = "1.1015-kirin.17";
 
 /// Error returned by engine runs, loaders and decoders in this crate.
 #[derive(Debug)]

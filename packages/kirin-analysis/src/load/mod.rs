@@ -5,11 +5,13 @@
 //! - `relocatable`: the layout of a relocatable object.
 //! - `archive`: the members of a static library.
 //! - `raw_image`: the regions of a raw image.
-//! - `unwind`: the unwind table of a linked ELF file.
+//! - `unwind`: joins function fragments that unwind extents describe.
+//! - `fixups`: the bytes the loader writes over a program's file, relocations included.
 
 pub mod archive;
 
 pub(crate) mod container;
+pub(crate) mod fixups;
 pub(crate) mod raw_image;
 pub(crate) mod relocatable;
 pub(crate) mod unwind;
@@ -18,11 +20,7 @@ mod data_evidence;
 mod linkage;
 mod segment_memory;
 
-use crate::{
-    Cancellation, Error, Kuna, Result,
-    kuna::{input, wire},
-    source,
-};
+use crate::{Cancellation, Error, Kuna, Result, kuna::input, source};
 use kirin_core::program::Program;
 use std::{ffi::OsStr, path::Path};
 
@@ -69,8 +67,8 @@ impl Kuna {
 
     /// Loads the mapped bytes of `program` again from `input`.
     ///
-    /// `program` is an object or an archive member. The engine relocates relocatable
-    /// objects.
+    /// `program` is an object or an archive member. Its load fixups, which hold the
+    /// relocations of a relocatable object, are applied again.
     ///
     /// # Errors
     ///
@@ -81,7 +79,7 @@ impl Kuna {
     ) -> Result<Vec<kirin_core::program::MemoryBlock>> {
         let cancel = Cancellation::default();
         let source = source::open(input, &cancel)?;
-        let (mut loaded, _, layout) = load_object(
+        let (mut loaded, _, _) = load_object(
             input,
             &source,
             program.member.as_ref().map(|m| m.selector.as_str()),
@@ -91,44 +89,38 @@ impl Kuna {
             return Err(Error::Engine("Source image changed".into()));
         }
 
-        if let Some(layout) = layout {
-            Kuna::discover().relocate(input, &mut loaded, &layout, &cancel)?;
-        }
+        fixups::apply(&mut loaded.memory, &program.load_fixups);
 
         Ok(loaded.memory)
     }
 
-    /// Replaces the file bytes of a relocatable object or member with the engine-relocated bytes.
+    /// Applies the relocations of a relocatable object or member, as the engine applies them.
+    ///
+    /// Analysis gets them with function discovery. A program that is only loaded runs
+    /// discovery for them alone. On a 35 MB object that takes half the time of reading the
+    /// relocated bytes (`kuna read`).
     pub(crate) fn relocate(
         &self,
         input: &Path,
         program: &mut Program,
-        layout: &relocatable::Layout,
         cancel: &Cancellation,
     ) -> Result<()> {
         let engine = input::for_program(input, program, cancel)?;
-        let span = format!("0x{:x}-0x{:x}", relocatable::BASE, layout.end);
-        let read: wire::Read = self.query(
+        let discovery = self.discovery(
             &[
-                OsStr::new("read"),
+                OsStr::new("functions"),
                 engine.path.as_os_str(),
-                OsStr::new(&span),
-                OsStr::new("--addr"),
                 OsStr::new("--json"),
+                OsStr::new("--load-facts"),
             ]
             .into_iter()
             .chain(engine.args())
             .collect::<Vec<_>>(),
             cancel,
         )?;
-
-        if read.truncated {
-            return Err(Error::Protocol(
-                "The engine returned only part of the object's bytes".into(),
-            ));
-        }
-
-        relocatable::relocated(&mut program.memory, layout, read.start, &read.hex)
+        program.load_fixups = discovery.load_facts.fixups.load_fixups()?;
+        fixups::apply(&mut program.memory, &program.load_fixups);
+        Ok(())
     }
 
     /// Returns `true` if `input` starts with the header of a known container format.

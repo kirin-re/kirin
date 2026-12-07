@@ -91,10 +91,12 @@ pub fn inspect_at(path: &Path, bytes: &Bytes, offset: u64) -> Result<(Program, u
     regions.sort_by_key(|r| r.start);
 
     let pointer_bytes = if object.is_64() { 8 } else { 4 };
-    let evidence = crate::load::data_evidence::collect(&object, bytes, pointer_bytes);
+    let evidence = crate::load::data_evidence::collect(&object);
     let linkage = crate::load::linkage::collect(&object);
     let program = Program {
         relocatable: false,
+        position_independent: object.format() == object::BinaryFormat::Elf
+            && object.kind() == object::ObjectKind::Dynamic,
         labels: Default::default(),
         analysis: None,
         library_functions: Default::default(),
@@ -125,6 +127,7 @@ pub fn inspect_at(path: &Path, bytes: &Bytes, offset: u64) -> Result<(Program, u
         regions,
         overlays,
         memory,
+        load_fixups: vec![],
         evidence,
         linkage,
         functions: vec![].into(),
@@ -141,7 +144,12 @@ pub fn inspect_at(path: &Path, bytes: &Bytes, offset: u64) -> Result<(Program, u
         .listing()
         .map_err(|e| Error::Unsupported(e.into()))?;
 
-    Ok((program, object.entry()))
+    // The entry of a Thumb program carries the mode in bit 0, as its function symbols do.
+    let entry = match object.architecture() {
+        object::Architecture::Arm => object.entry() & !1,
+        _ => object.entry(),
+    };
+    Ok((program, entry))
 }
 
 // Reads a relocatable object in the engine layout. Its bytes are the file bytes until the
@@ -162,6 +170,7 @@ fn relocatable(
         .map_or(crate::load::relocatable::BASE, |region| region.start);
     let program = Program {
         relocatable: false,
+        position_independent: false,
         labels: Default::default(),
         analysis: None,
         library_functions: Default::default(),
@@ -192,6 +201,7 @@ fn relocatable(
         regions,
         overlays: vec![],
         memory,
+        load_fixups: vec![],
         evidence,
         linkage,
         functions: vec![].into(),

@@ -13,7 +13,6 @@ dirs.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 object = { version = "0.39", default-features = false, features = ["read", "std", "elf"] }
-gimli = { version = "0.34", default-features = false, features = ["read", "std"] }
 sha2 = "0.10"
 tempfile = "3"
 

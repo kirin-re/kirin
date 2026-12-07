@@ -520,13 +520,14 @@ pub(crate) struct Decoded {
 // Resume budget for a single job.
 //
 // A job may resume decoding past bytes that a linear pass stopped at or misread. Functions
-// it does not reach within the budget are left as they were for a later job. The call count
-// is the real bound. The time limit allows 16 windows of half a second each on a busy
-// machine with lowered priority, so it only stops runs that are all slow. A job stopped by
-// the time limit fails for good.
+// it does not reach within the budget are left as they were for a later job. On 32-bit ARM
+// every literal pool ends a run, so a large function such as `vfprintf` takes dozens of
+// resumes. The call count is the usual bound. The time limit stops a job whose runs are all
+// slow, such as on a busy machine with lowered priority. A job stopped by the time limit
+// fails for good.
 
 /// Most engine calls a job may spend resuming decoding.
-const MAX_RESUMES: usize = 16;
+const MAX_RESUMES: usize = 64;
 
 /// Most time a job may spend resuming decoding.
 const RESUME_TIME: Duration = Duration::from_secs(8);

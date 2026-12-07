@@ -9,7 +9,8 @@ use std::{collections::BTreeMap, ops::Range};
 /// Gives a call or jump through a register its target when `constprop` resolved one.
 ///
 /// The target must be an executable address. Constants loaded just before the instruction
-/// name it.
+/// name it. A jump through a pointer at a fixed address, such as a PLT entry's jump through
+/// its import slot, ends the flow as a return does.
 pub(crate) fn resolve_computed(
     program: &Program,
     instruction: &mut Instruction,
@@ -51,6 +52,8 @@ pub(crate) fn resolve_computed(
             instruction.target = Some(address(target));
             instruction.reference_kind = ReferenceKind::Branch;
         }
+
+        (Resolved::Exit, flow::Flow::Indirect) => *flow = flow::Flow::Stop,
 
         // A table is trusted only when every entry names executable code.
         (Resolved::Table { targets, bytes }, flow::Flow::Indirect)

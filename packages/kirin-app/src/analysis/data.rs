@@ -299,32 +299,28 @@ impl<'a> Inference<'a> {
     /// Returns the scalar type of a `width`-byte access at `address`.
     ///
     /// A pointer-sized word is a pointer when it is relocated, or when it holds a mapped
-    /// address above the null page in an image without relocation metadata.
+    /// address above the null page in an image whose relocations do not list every pointer.
     fn scalar(&self, address: u64, width: u64) -> Scalar {
-        if width != self.pointer {
-            return Scalar::Unsigned(width as u8);
+        if width == self.pointer
+            && (self.is_pointer(address)
+                || (!self.program.evidence.relocated && self.holds_address(address)))
+        {
+            Scalar::Pointer
+        } else {
+            Scalar::Unsigned(width as u8)
         }
+    }
 
-        if self.is_pointer(address) {
-            return Scalar::Pointer;
-        }
-
-        let relocated = !self.program.evidence.pointers.is_empty();
-        let value = address
-            .checked_add(width)
+    // Returns `true` if the pointer-sized word at `address` holds a mapped address above
+    // the null page.
+    fn holds_address(&self, address: u64) -> bool {
+        address
+            .checked_add(self.pointer)
             .and_then(|end| self.program.bytes(address..end))
-            .and_then(|bytes| Scalar::Pointer.read(&bytes, self.program.layout));
-
-        match value {
-            Some(value)
-                if !relocated
-                    && value >= NULL_PAGE
-                    && self.program.regions.iter().any(|r| r.contains(value)) =>
-            {
-                Scalar::Pointer
-            }
-            _ => Scalar::Unsigned(width as u8),
-        }
+            .and_then(|bytes| Scalar::Pointer.read(&bytes, self.program.layout))
+            .is_some_and(|value| {
+                value >= NULL_PAGE && self.program.regions.iter().any(|r| r.contains(value))
+            })
     }
 
     /// Returns `true` if every word in `extent` is relocated or null.
@@ -348,10 +344,26 @@ impl<'a> Inference<'a> {
             })
     }
 
-    fn pointers_in(&self, range: &Range<u64>) -> &'a [u64] {
+    // Returns the pointer words in `range`, sorted.
+    //
+    // Where relocations do not list every pointer, an aligned word that holds a mapped
+    // address is one too.
+    fn pointers_in(&self, range: &Range<u64>) -> std::borrow::Cow<'a, [u64]> {
         let pointers = &self.program.evidence.pointers;
-        &pointers[pointers.partition_point(|p| *p < range.start)
-            ..pointers.partition_point(|p| *p < range.end)]
+        let relocated = &pointers[pointers.partition_point(|p| *p < range.start)
+            ..pointers.partition_point(|p| *p < range.end)];
+        if self.program.evidence.relocated {
+            return relocated.into();
+        }
+        let first = range.start.next_multiple_of(self.pointer);
+        let mut words: Vec<u64> = (first..range.end.saturating_sub(self.pointer - 1))
+            .step_by(self.pointer as usize)
+            .filter(|&address| self.holds_address(address))
+            .chain(relocated.iter().copied())
+            .collect();
+        words.sort_unstable();
+        words.dedup();
+        words.into()
     }
 
     /// Places the pointer slot that the loader fills for each import.
@@ -413,7 +425,7 @@ impl<'a> Inference<'a> {
                 && inner_widths
                     .iter()
                     .all(|(_, width)| **width == self.pointer)
-                && self.pointer_table(&extent, pointers)
+                && self.pointer_table(&extent, &pointers)
             {
                 Some(array(Scalar::Pointer, size / self.pointer))
             } else if let Some(string) = string
@@ -638,17 +650,64 @@ impl<'a> Inference<'a> {
     }
 
     /// Places a scalar at each aligned address that code accesses directly.
+    ///
+    /// A pointer that names an instruction start continues as a table while the next words
+    /// do too, as the absolute jump table of a switch does. Where relocations list every
+    /// pointer, `pointers` has already placed such runs.
     fn accesses(&mut self) {
         let widths: Vec<_> = self.widths.iter().map(|(a, w)| (*a, *w)).collect();
 
         for (address, width) in widths {
-            if address % width == 0
-                && let Some(end) = address.checked_add(width)
-            {
-                let kind = DataType::Scalar(self.scalar(address, width));
-                self.place(address..end, kind);
+            if address % width != 0 {
+                continue;
             }
+            let Some(end) = address.checked_add(width) else {
+                continue;
+            };
+            let scalar = self.scalar(address, width);
+            if scalar != Scalar::Pointer || !self.holds_code(address) {
+                self.place(address..end, DataType::Scalar(scalar));
+                continue;
+            }
+            let mut end = end;
+            while end
+                .checked_add(width)
+                .is_some_and(|next| self.free(&(end..next)))
+                && !self.referenced.contains(&end)
+                && !self.boundaries.contains(&end)
+                && self.holds_code(end)
+            {
+                end += width;
+            }
+            let count = (end - address) / width;
+            let kind = if count == 1 {
+                DataType::Scalar(Scalar::Pointer)
+            } else {
+                array(Scalar::Pointer, count)
+            };
+            self.place(address..end, kind);
         }
+    }
+
+    // Returns `true` if the pointer-sized word at `address` holds the start of a decoded
+    // instruction. ARM code pointers may carry the Thumb bit.
+    fn holds_code(&self, address: u64) -> bool {
+        let Some(value) = address
+            .checked_add(self.pointer)
+            .and_then(|end| self.program.bytes(address..end))
+            .and_then(|bytes| Scalar::Pointer.read(&bytes, self.program.layout))
+        else {
+            return false;
+        };
+        let value = if self.program.arm32() {
+            value & !1
+        } else {
+            value
+        };
+        self.program
+            .instructions
+            .binary_search_by_key(&value, |i| i.address)
+            .is_ok()
     }
 }
 
@@ -1035,6 +1094,7 @@ mod tests {
         program.evidence.pointers = vec![
             0x2000, 0x2008, 0x2010, 0x2028, 0x2030, 0x2038, 0x2040, 0x2060,
         ];
+        program.evidence.relocated = true;
 
         program.evidence.strings = vec![StringEvidence {
             address: 0x2048,
@@ -1163,6 +1223,7 @@ mod tests {
     fn images_without_relocations_infer_pointers_from_mapped_values() {
         let mut program = fixture();
         program.evidence.pointers.clear();
+        program.evidence.relocated = false;
         program.evidence.symbols.clear();
         infer(&mut program);
         let at = |address| {
@@ -1177,6 +1238,25 @@ mod tests {
 
         // Unreferenced words without relocation evidence remain undefined.
         assert_eq!(at(0x2000), None);
+    }
+
+    #[test]
+    fn fixed_address_executables_type_symbol_pointers_by_value() {
+        // A fixed-address executable relocates only its import slots.
+        let mut program = fixture();
+        program.evidence.pointers = vec![0x2060];
+        program.evidence.relocated = false;
+        infer(&mut program);
+        let at = |address| {
+            program
+                .data
+                .iter()
+                .find(|d| d.address == address)
+                .map(|d| d.kind.to_string())
+        };
+        assert_eq!(at(0x2000).as_deref(), Some("ptr[3]"));
+        assert_eq!(at(0x2058).as_deref(), Some("ptr"));
+        assert_eq!(at(0x2018).as_deref(), Some("u32"));
     }
 
     #[test]

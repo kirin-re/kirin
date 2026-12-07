@@ -29,8 +29,8 @@ struct Mapping {
 
     /// If true, the section permissions narrow the permissions of its segment.
     ///
-    /// This holds for Mach-O, where `__cstring` is not executable inside an executable
-    /// `__TEXT`. ELF sections take the permissions of their segment.
+    /// This holds for sections, so Mach-O `__cstring` in an executable `__TEXT`, and ELF
+    /// `.rodata` in an executable `PT_LOAD`, are data.
     narrows: bool,
 }
 
@@ -130,7 +130,7 @@ pub(crate) fn elf(
                 execute: sh_flags & u64::from(object::elf::SHF_EXECINSTR) != 0,
             },
             segment: false,
-            narrows: false,
+            narrows: true,
         });
     }
 

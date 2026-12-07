@@ -156,6 +156,26 @@ impl Kuna {
         )?)?)
     }
 
+    /// Runs function discovery (`functions --json --load-facts`) with `args`.
+    ///
+    /// When discovery finds no function, the engine exits with an error but still prints
+    /// the inventory, with the reason in `error`. The load facts in it hold all the same,
+    /// so that inventory is returned.
+    pub(crate) fn discovery(
+        &self,
+        args: &[&OsStr],
+        cancel: &Cancellation,
+    ) -> Result<wire::Discovery> {
+        let output = process::run_output(&self.executable, args, cancel, Duration::from_secs(120))?;
+        if !output.status.success()
+            && let Ok(discovery) = serde_json::from_slice::<wire::Discovery>(&output.stdout)
+            && discovery.inventory.error.is_some()
+        {
+            return Ok(discovery);
+        }
+        Ok(serde_json::from_slice(&process::checked_output(output)?)?)
+    }
+
     // Gives loader names in `program` the spelling the engine uses for function names.
     //
     // Container names are linker names, so `kuna demangle` turns `__ZNSt3__14coutE` into

@@ -66,6 +66,13 @@ pub struct MemoryBlock {
     pub bytes: crate::bytes::Bytes,
 }
 
+/// Bytes the loader writes over the file's at load time, such as a relocated pointer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoadFixup {
+    pub address: u64,
+    pub bytes: Vec<u8>,
+}
+
 /// Kind of access an instruction or data item makes to an address.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -142,9 +149,10 @@ pub struct Function {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub isa: Option<String>,
 
-    /// If true, decoded flow never returns, so a call to the function does not fall through.
+    /// If true, the function never returns, so a call to it does not fall through.
     ///
-    /// Every path ends in a loop, a trap or a call that does not return.
+    /// The engine names known functions such as the import stub of `exit`. Decoding adds
+    /// those whose every path ends in a loop, a trap or a call that does not return.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub noreturn: bool,
 
@@ -283,6 +291,13 @@ pub struct Program {
     pub overlays: Vec<MemoryOverlay>,
     #[serde(default)]
     pub memory: Vec<MemoryBlock>,
+
+    /// Load-time fixups whose bytes differ from the file's, sorted by address.
+    ///
+    /// `memory` already holds them. They are kept here because memory is rebuilt from the
+    /// source file when a cached analysis is restored.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub load_fixups: Vec<LoadFixup>,
     #[serde(default)]
     pub evidence: crate::data::DataEvidence,
 
@@ -329,10 +344,16 @@ pub struct Program {
     pub labels: std::collections::BTreeMap<u64, String>,
 
     /// If true, this is a relocatable object that Kirin laid out and the engine relocated.
-    ///
-    /// Its code then holds absolute addresses, like the code of a raw image.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub relocatable: bool,
+
+    /// If true, code reaches its data only through PC-relative addresses.
+    ///
+    /// This holds for an ELF shared object or PIE. Elsewhere an immediate inside the mapped
+    /// image is an address, as in the code of a raw image, a laid-out object, a fixed-address
+    /// ELF executable or a PE image.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub position_independent: bool,
 
     /// Options automatic analysis ran with.
     ///
@@ -1930,6 +1951,7 @@ impl Program {
             regions: self.regions.clone(),
             overlays: Vec::new(),
             memory: self.memory.clone(),
+            load_fixups: self.load_fixups.clone(),
             evidence: Default::default(),
             linkage: Default::default(),
             functions: Default::default(),
@@ -1941,6 +1963,7 @@ impl Program {
             inner_entries: Default::default(),
             labels: Default::default(),
             relocatable: self.relocatable,
+            position_independent: self.position_independent,
             analysis: None,
             library_functions: Default::default(),
             identified: Default::default(),
@@ -2355,6 +2378,7 @@ pub fn sample() -> Program {
     };
     Program {
         relocatable: false,
+        position_independent: false,
         labels: Default::default(),
         analysis: None,
         library_functions: Default::default(),
@@ -2376,6 +2400,7 @@ pub fn sample() -> Program {
         revision: 1,
         analysis_exclusions: vec![],
         memory: vec![],
+        load_fixups: vec![],
         evidence: Default::default(),
         linkage: Default::default(),
         overlays: vec![],

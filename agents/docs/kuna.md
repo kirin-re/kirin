@@ -6,12 +6,12 @@ Kuna is a separate executable. Kirin starts it as a child process and reads JSON
 
 ## Version
 
-Kirin works with exactly one engine version. `kirin_analysis::TESTED_VERSION` names it, currently `1.1015-kirin.16`. `Kuna::version` asks the executable for its version and fails with `Error::Unsupported` when the answer differs.
+Kirin works with exactly one engine version. `kirin_analysis::TESTED_VERSION` names it, currently `1.1015-kirin.17`. `Kuna::version` asks the executable for its version and fails with `Error::Unsupported` when the answer differs.
 
 The version has two parts:
 
 - `1.1015` is the upstream release (`github.com/Noelo-Lab/kuna`).
-- `kirin.16` is the patch level of the Kirin fork (`github.com/kirin-re/kuna`).
+- `kirin.17` is the patch level of the Kirin fork (`github.com/kirin-re/kuna`).
 
 The analysis cache also records the engine version, so a cache written by another engine version is rebuilt.
 
@@ -46,7 +46,7 @@ Tests that need the engine are marked `#[ignore]` and read `KIRIN_KUNA`. `agents
 
 There are three ways a request reaches the engine:
 
-- **One-off commands.** A process starts, answers and exits. Function discovery (`functions`), the string inventory (`strings`), reading relocated bytes (`read`) and name demangling (`demangle`) run this way.
+- **One-off commands.** A process starts, answers and exits. Function discovery (`functions`), the string inventory (`strings`) and name demangling (`demangle`) run this way.
 - **The decompile server.** `kuna serve` keeps one program loaded and answers decompile and library-identification requests. Loading is most of the cost of a decompile, so the server pays it once. Each request runs in a forked copy of the loaded program, so a crash or a cancellation ends only that request. Servers are pooled by engine, input file, load flags and type table, so a type edit starts a new server. The SVD file of the analysis options is one of the load flags (`--svd`): the engine declares each peripheral register as a volatile global, and a `data` directive at the same address overrides it.
 - **The decode server.** `kuna serve --decode` runs the decoding commands (`raw-pcode`, `disassemble`) against a program it loaded once. If the server cannot answer, the same command runs as a one-off process. `KIRIN_DECODE_SERVER=0` turns the server off.
 
@@ -65,6 +65,13 @@ The engine reads most programs from their own file. In three cases Kirin gives i
 - **Raw images.** The engine reads a memory-map document that `kuna/memory_map.rs` writes from the user's memory map. It names the target language and each region with its permissions and its backing: bytes from a file, or zero-filled memory. Zero-filled memory marked volatile holds MMIO registers (`Backing::Mmio` in the region editor), and the decompiler keeps every access to it. For 32-bit ARM, which decodes the same bytes as either ARM or Thumb code and has no mapping symbols in a raw image, the document also names the mode the image decodes in by default. Each engine call still passes the mode of its own function (`decode::isa`). The engine loads it with upstream's memory-map loader and reads the region bytes from the files themselves. The document holds no entries: the engine discovers functions only from the functions a command declares (`--define-function`), and every other run reads the image as a view.
 - **Decoding of linked programs.** Decoding runs read a memory-map document of the executable regions of the program, in the language that `functions --json` reported at discovery (`Program::language`). On a 150 MB library this loads in a tenth of the time of the original file. A short window reads a 1 MiB slice of that map, which halves the time again. Discovery, strings and decompilation still read the original file, and so does decoding of a program for 32-bit ARM, a relocatable object, or a program whose discovery found no functions.
 - **Archive members.** The engine reads the archive and is told which member to load.
+
+Discovery also asks for what the engine learned while loading the program (`functions --load-facts`), so Kirin reads no relocation format itself:
+
+- **Fixups.** Kirin shows a program's own file bytes, except where the loader writes over them: relocated pointers that the linker left zero in the file, Mach-O chained fixups, the zero the engine reads for an import slot, and every relocation the engine applies to a relocatable object. `Program::load_fixups` keeps them, so memory restored from the file for a cached analysis matches what the decompiler reads, without an engine run. A relocatable object that is only loaded runs discovery for its relocations alone.
+- **Unwind extents.** The single-function extents of `.eh_frame`, `.pdata` and the Go function table join cold fragments to their functions (`load::unwind`).
+- **Data pointers.** The words the relocations list become `DataEvidence::pointers`. `DataEvidence::relocated` is set when the list is complete, which a fixed-address executable never is.
+- **Functions that never return.** The import stubs of `exit` and the like start out `noreturn`, which decoding alone cannot tell from a stub's jump.
 
 Documents are cached under the cache folder (`engine-inputs-v2`), named by the hash of their content.
 

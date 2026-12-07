@@ -1,9 +1,9 @@
 //! Lays out relocatable objects (ELF `.o`, COFF `.obj`), standalone or in a static library.
 //!
 //! The sections of a relocatable object have no addresses. The engine loads them into a
-//! layout of its own and applies their relocations. Kirin mirrors that layout, checks it
-//! against where the engine reports each function on every load, and reads the relocated
-//! bytes from the engine.
+//! layout of its own and applies their relocations. Kirin mirrors that layout and checks it
+//! against where the engine reports each function on every load. The applied relocations
+//! come with function discovery as load fixups (`load::fixups`).
 //!
 //! The engine layout is the same on every architecture it loads:
 //!
@@ -271,10 +271,6 @@ pub(crate) fn inspect(
         }
     }
     evidence.symbols.sort_by_key(|symbol| symbol.address);
-    evidence.notes.push(
-        "Relocations of object files are not read; stored pointers are not typed automatically"
-            .into(),
-    );
     linkage
         .exports
         .sort_by(|a, b| a.address.cmp(&b.address).then_with(|| a.name.cmp(&b.name)));
@@ -388,54 +384,3 @@ pub(crate) fn add_externals(program: &mut kirin_core::program::Program) {
 
 /// Distance in bytes between consecutive external symbols placed by the engine.
 const EXTERNAL_STRIDE: u64 = 0x10;
-
-/// Replaces the placeholder bytes in `memory` with the bytes the engine relocated.
-///
-/// `hex` is a single span read from `BASE` to the end of the layout, starting at `start`.
-///
-/// # Errors
-///
-/// Returns `Error::Protocol` if the span does not start at `BASE` or does not cover the
-/// layout exactly.
-pub(crate) fn relocated(
-    memory: &mut [MemoryBlock],
-    layout: &Layout,
-    start: u64,
-    hex: &str,
-) -> Result<()> {
-    if start != BASE {
-        return Err(Error::Protocol(format!(
-            "The engine read the object from 0x{start:x}, not 0x{BASE:x}"
-        )));
-    }
-    let bytes = (0..hex.len())
-        .step_by(2)
-        .map(|i| {
-            hex.get(i..i + 2)
-                .and_then(|pair| u8::from_str_radix(pair, 16).ok())
-                .ok_or_else(|| Error::Protocol("Invalid relocated bytes".into()))
-        })
-        .collect::<Result<Vec<u8>>>()?;
-
-    if bytes.len() as u64 != layout.end - BASE {
-        return Err(Error::Protocol(format!(
-            "The engine returned 0x{:x} relocated bytes for a 0x{:x}-byte layout",
-            bytes.len(),
-            layout.end - BASE
-        )));
-    }
-    let shared = Bytes::new(std::sync::Arc::new(bytes));
-
-    for block in memory {
-        if block.bytes.is_empty() {
-            continue;
-        }
-        let from = usize::try_from(block.start - BASE)
-            .map_err(|_| Error::Protocol("Layout too large".into()))?;
-        block.bytes = shared
-            .slice(from..from + block.bytes.len())
-            .ok_or_else(|| Error::Protocol("Relocated bytes are shorter than the layout".into()))?;
-    }
-
-    Ok(())
-}

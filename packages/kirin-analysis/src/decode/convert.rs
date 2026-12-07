@@ -129,15 +129,13 @@ pub(super) fn convert_instructions(
     let mut decoded = Vec::with_capacity(instructions.len());
     let mut cursor = requested.start;
 
-    // Code at absolute addresses: a raw image, or an object that Kirin laid out.
-    let raw = program.raw_image.is_some() || program.relocatable;
     let mut propagator = crate::decode::constprop::Propagator::new(program.layout.big_endian);
     let memory = memory_reader(program);
 
     for instruction in instructions {
         let resolved = propagator.step(&instruction, &memory);
         let formed = propagator.formed().to_vec();
-        let (indexed, constants) = if raw {
+        let (indexed, constants) = if !program.position_independent {
             (
                 instruction.indexed_accesses(),
                 instruction.constant_addresses(),
@@ -150,10 +148,9 @@ pub(super) fn convert_instructions(
         resolve_computed(program, &mut instruction, &mut flow, resolved);
         add_formed(program, &mut instruction, &formed);
 
-        // Without object metadata or position-independent code, or after the relocations
-        // of an object are applied, an immediate inside the mapped image is how code names
-        // its data. An indexed access at such an immediate gives the element width of the
-        // table.
+        // Outside position-independent code, an immediate inside the mapped image is how
+        // code names its data. An indexed access at such an immediate gives the element
+        // width of the table.
         let mapped = |address: u64| {
             address >= MIN_CONSTANT_ADDRESS
                 && address

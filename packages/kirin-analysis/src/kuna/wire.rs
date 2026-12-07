@@ -14,6 +14,83 @@ pub struct Inventory {
     pub functions: Vec<Function>,
 }
 
+/// Output of `kuna functions --json --load-facts`, which analysis runs once per program.
+#[derive(Clone, Deserialize)]
+pub struct Discovery {
+    #[serde(flatten)]
+    pub inventory: Inventory,
+    pub load_facts: LoadFacts,
+}
+
+/// What the engine learned about a program while loading it.
+#[derive(Clone, Default, Deserialize)]
+pub struct LoadFacts {
+    pub fixups: Fixups,
+    pub data_pointers: DataPointers,
+
+    /// Sorted starts of the functions that never return, such as the import stub of `exit`.
+    pub noreturn: Vec<u64>,
+
+    /// Sorted `[start, end)` extents of single functions or fragments from the unwind tables.
+    pub function_bodies: Vec<(u64, u64)>,
+}
+
+/// Load-time fixup slots whose bytes in the engine's load image differ from the file's.
+#[derive(Clone, Default, Deserialize)]
+pub struct Fixups {
+    /// Metadata that could not be read, whose slots then hold the file's bytes.
+    pub reason: Option<String>,
+    pub slots: Vec<FixupSlot>,
+}
+
+/// Words of the image that hold its own addresses, as its relocation metadata lists them.
+#[derive(Clone, Default, Deserialize)]
+pub struct DataPointers {
+    /// Metadata source, or `none`, `partial` or `unsupported` when the list is not complete.
+    pub coverage: String,
+
+    /// Why the list is not complete.
+    pub reason: Option<String>,
+
+    /// Each pointer as `[slot, target, width]`, sorted by slot.
+    pub pointers: Vec<(u64, u64, u8)>,
+}
+
+impl DataPointers {
+    /// Returns `true` if the list holds every pointer the image stores.
+    pub fn complete(&self) -> bool {
+        !matches!(
+            self.coverage.as_str(),
+            "" | "none" | "partial" | "unsupported"
+        )
+    }
+}
+
+/// Bytes that the loader writes over the file at one slot.
+#[derive(Clone, Deserialize)]
+pub struct FixupSlot {
+    pub address: u64,
+    pub image_bytes: String,
+}
+
+impl Fixups {
+    /// Returns the slots as fixups sorted by address.
+    pub fn load_fixups(&self) -> Result<Vec<kirin_core::program::LoadFixup>> {
+        let mut fixups = self
+            .slots
+            .iter()
+            .map(|slot| {
+                Ok(kirin_core::program::LoadFixup {
+                    address: slot.address,
+                    bytes: hex_bytes(&slot.image_bytes)?,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        fixups.sort_by_key(|f| f.address);
+        Ok(fixups)
+    }
+}
+
 /// A function in the engine's inventory.
 #[derive(Clone, Deserialize)]
 pub struct Function {
@@ -24,15 +101,6 @@ pub struct Function {
     /// Section and offset in a relocatable object, or `None` for an external.
     #[serde(default)]
     pub object_location: Option<crate::load::relocatable::ObjectLocation>,
-}
-
-/// Output of `kuna read --json`, a contiguous span of bytes.
-#[derive(Clone, Deserialize)]
-pub struct Read {
-    pub start: u64,
-    pub hex: String,
-    #[serde(default)]
-    pub truncated: bool,
 }
 
 /// Output of `kuna raw-pcode --json`.

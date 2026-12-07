@@ -952,6 +952,398 @@ fn alignment_padding_after_a_function_belongs_to_no_function() {
     assert_eq!(table.end, start(&program, "last"));
 }
 
+#[test]
+#[ignore = "requires the pinned Kuna executable and an x86-64 C toolchain"]
+fn an_import_thunk_ends_at_its_jump_through_the_slot() {
+    let fixture = fixture();
+    let source = fixture.0.join("thunk.c");
+    std::fs::write(
+        &source,
+        "#include <stdlib.h>\nint main(void) { return getenv(\"KIRIN\") != 0; }\n",
+    )
+    .unwrap();
+    let binary = fixture.0.join("thunk");
+
+    // `-z ibtplt` lays the thunks out as `endbr64; jmp [slot]` and alignment filler.
+    assert!(
+        Command::new("cc")
+            .args(["-O1", "-fPIE", "-pie", "-fcf-protection=full"])
+            .arg("-Wl,-z,now,-z,ibtplt")
+            .arg(&source)
+            .arg("-o")
+            .arg(&binary)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let kuna = Kuna::discover();
+    let program = kuna
+        .analyze_initial(&binary, &Cancellation::default())
+        .unwrap()
+        .program;
+    let thunk = program
+        .functions
+        .iter()
+        .find(|f| f.name == "getenv")
+        .unwrap()
+        .start;
+    let (program, _) = kuna
+        .decode_function(&binary, &program, thunk, &Cancellation::default())
+        .unwrap();
+    let function = program.function_at(thunk).unwrap();
+    let jump = program
+        .instructions
+        .iter()
+        .find(|i| i.address >= thunk && i.mnemonic.eq_ignore_ascii_case("jmp"))
+        .unwrap();
+    assert_eq!(function.end, jump.address + jump.bytes.len() as u64);
+    assert!(!function.blocks.is_empty());
+    let filler = program
+        .instructions
+        .iter()
+        .find(|i| i.address == function.end)
+        .unwrap();
+    assert!(kirin_core::program::is_filler(&filler.mnemonic));
+    assert!(program.function_at(filler.address).is_none());
+}
+
+#[test]
+#[ignore = "requires the pinned Kuna executable and arm-none-eabi-gcc"]
+fn thumb_firmware_enters_at_an_even_address_and_decodes_past_many_literal_pools() {
+    let fixture = fixture();
+    let source = fixture.0.join("pools.S");
+
+    // Each pool is a word that does not decode, so it ends a linear run, as literal pools
+    // do throughout a large function such as `vfprintf`.
+    let mut assembly = String::from(
+        ".syntax unified\n.thumb\n.text\n.global pools\n.type pools, %function\n.thumb_func\npools:\n",
+    );
+    for pool in 0..24 {
+        assembly += &format!(
+            "    b.w .Lpast{pool}\n    .p2align 2\n    .word 0xffffffff\n.Lpast{pool}:\n    adds r0, r0, #1\n"
+        );
+    }
+    assembly += "    bx lr\n.size pools, .-pools\n.global entry\n.type entry, %function\n.thumb_func\nentry:\n    bl pools\n1:  b 1b\n.size entry, .-entry\n";
+    std::fs::write(&source, assembly).unwrap();
+    let binary = fixture.0.join("pools.elf");
+    assert!(
+        Command::new("arm-none-eabi-gcc")
+            .args(["-mthumb", "-mcpu=cortex-m4", "-nostdlib", "-Wl,-e,entry"])
+            .arg(&source)
+            .arg("-o")
+            .arg(&binary)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let kuna = Kuna::discover();
+    let analysis = kuna
+        .analyze_initial(&binary, &Cancellation::default())
+        .unwrap();
+    let start = |name: &str| {
+        analysis
+            .program
+            .functions
+            .iter()
+            .find(|f| f.name == name)
+            .unwrap()
+            .start
+    };
+
+    // The ELF entry carries the Thumb bit, as a Thumb function symbol does.
+    assert_eq!(analysis.entry, start("entry"));
+
+    let pools = start("pools");
+    let (program, _) = kuna
+        .decode_function(&binary, &analysis.program, pools, &Cancellation::default())
+        .unwrap();
+    let function = program.function_at(pools).unwrap();
+    let ret = program
+        .instructions
+        .iter()
+        .find(|i| i.address >= pools && &*i.mnemonic == "bx")
+        .unwrap();
+    assert!(
+        function
+            .blocks
+            .iter()
+            .any(|b| b.start <= ret.address && ret.address < b.end),
+        "flow did not reach the return past the pools"
+    );
+}
+
+#[test]
+#[ignore = "requires the pinned Kuna executable and an x86-64 C toolchain"]
+fn a_wrapper_around_an_import_that_never_returns_never_returns() {
+    let fixture = fixture();
+    let source = fixture.0.join("die.c");
+    std::fs::write(
+        &source,
+        r#"#include <stdio.h>
+#include <stdlib.h>
+__attribute__((noinline)) void die(const char *message) {
+    fputs(message, stderr);
+    exit(2);
+}
+int main(int argc, char **argv) {
+    if (argc > 3) die("too many");
+    return argc;
+}
+"#,
+    )
+    .unwrap();
+    let binary = fixture.0.join("die");
+
+    // Without the attribute in the declaration, the compiler emits a `ret` after nothing:
+    // `die` ends at its call to `exit`, and only the import says it does not return.
+    assert!(
+        Command::new("cc")
+            .args(["-O1", "-fPIE", "-pie", "-fno-builtin"])
+            .arg(&source)
+            .arg("-o")
+            .arg(&binary)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let kuna = Kuna::discover();
+    let program = kuna
+        .analyze_initial(&binary, &Cancellation::default())
+        .unwrap()
+        .program;
+    let function = |program: &kirin_core::program::Program, name: &str| {
+        program
+            .functions
+            .iter()
+            .find(|f| f.name == name)
+            .unwrap()
+            .clone()
+    };
+    assert!(function(&program, "exit").noreturn);
+
+    let die = function(&program, "die").start;
+    let (program, _) = kuna
+        .decode_function(&binary, &program, die, &Cancellation::default())
+        .unwrap();
+    assert!(function(&program, "die").noreturn);
+}
+
+#[test]
+#[ignore = "requires the pinned Kuna executable and an x86-64 C toolchain"]
+fn a_cold_fragment_entered_at_several_points_is_one_function() {
+    use object::{Object, ObjectSymbol};
+    let fixture = fixture();
+    let source = fixture.0.join("cold.c");
+    std::fs::write(
+        &source,
+        r#"#include <stdio.h>
+__attribute__((cold, noinline)) void warn(const char *w, int v) { fprintf(stderr, "%s %d\n", w, v); }
+__attribute__((noinline)) int work(int a, int b, int c) {
+    int x = a;
+    if (a < 0) { warn("a", a); printf("a fixed %d %d\n", a, b); x = -a; }
+    x *= 3;
+    if (b < 0) { warn("b", b); printf("b fixed %d %d\n", b, c); x += -b; }
+    x += 5;
+    if (c < 0) { warn("c", c); printf("c fixed %d %d\n", c, a); x += -c; }
+    return x;
+}
+int main(int argc, char **argv) { return work(argc, argc - 1, argc - 2); }
+"#,
+    )
+    .unwrap();
+    let binary = fixture.0.join("cold");
+    assert!(
+        Command::new("cc")
+            .args(["-O2", "-no-pie"])
+            .arg(&source)
+            .arg("-o")
+            .arg(&binary)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let bytes = std::fs::read(&binary).unwrap();
+    let cold = object::File::parse(&*bytes)
+        .unwrap()
+        .symbols()
+        .find(|s| s.name() == Ok("work.cold"))
+        .expect("GCC places the error paths in work.cold")
+        .address();
+
+    // Stripped, the engine starts a function at each jump into the fragment.
+    assert!(
+        Command::new("strip")
+            .arg(&binary)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let program = Kuna::discover()
+        .analyze_initial(&binary, &Cancellation::default())
+        .unwrap()
+        .program;
+    let fragment = program.function_at(cold).unwrap();
+    assert_eq!(fragment.start, cold);
+    let inside: Vec<u64> = program
+        .functions
+        .iter()
+        .map(|f| f.start)
+        .filter(|start| (fragment.start + 1..fragment.end).contains(start))
+        .collect();
+    assert!(inside.is_empty(), "{inside:x?}");
+    assert!(
+        program
+            .inner_entries
+            .iter()
+            .any(|entry| (fragment.start + 1..fragment.end).contains(entry))
+    );
+}
+
+#[test]
+#[ignore = "requires the pinned Kuna executable and an x86-64 C toolchain"]
+fn an_object_without_functions_still_has_its_relocations_applied() {
+    let fixture = fixture();
+    let source = fixture.0.join("bare.S");
+    std::fs::write(
+        &source,
+        ".text\nspin: nop\n jmp spin\n.data\npointer: .quad spin\n",
+    )
+    .unwrap();
+    let object = fixture.0.join("bare.o");
+    assert!(
+        Command::new("cc")
+            .arg("-c")
+            .arg(&source)
+            .arg("-o")
+            .arg(&object)
+            .status()
+            .unwrap()
+            .success()
+    );
+
+    // Discovery finds no function in untyped labels, yet the pointer is relocated.
+    let program = Kuna::discover()
+        .analyze_initial(&object, &Cancellation::default())
+        .unwrap()
+        .program;
+    assert!(program.relocatable);
+    let label = |name: &str| {
+        program
+            .labels
+            .iter()
+            .find(|(_, label)| label.as_str() == name)
+            .map(|(address, _)| *address)
+            .unwrap()
+    };
+    let (spin, pointer) = (label("spin"), label("pointer"));
+    let word = |memory: &[kirin_core::program::MemoryBlock]| {
+        let block = memory
+            .iter()
+            .find(|b| b.start <= pointer && pointer + 8 <= b.start + b.bytes.len() as u64)
+            .unwrap();
+        let at = (pointer - block.start) as usize;
+        u64::from_le_bytes(block.bytes[at..at + 8].try_into().unwrap())
+    };
+    assert_eq!(word(&program.memory), spin);
+
+    // Memory rebuilt from the file, as a restored analysis does, needs no engine run.
+    assert_eq!(word(&Kuna::loaded_memory(&object, &program).unwrap()), spin);
+}
+
+#[test]
+#[ignore = "requires the pinned Kuna executable"]
+fn mach_o_chained_fixups_load_as_pointers() {
+    let binary = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/macho-chained-fixups-arm64");
+    let program = Kuna::discover()
+        .analyze_initial(&binary, &Cancellation::default())
+        .unwrap()
+        .program;
+    let word = |address: u64| {
+        let bytes = program.bytes(address..address + 8).unwrap();
+        u64::from_le_bytes(bytes[..].try_into().unwrap())
+    };
+
+    // The file holds chain entries. Memory holds the pointers they load as.
+    assert_eq!(word(0x1_0000_4000), 0x1_0000_0440);
+    assert_eq!(word(0x1_0000_4008), 0x1_0000_03c8);
+    assert!(program.evidence.relocated);
+    assert_eq!(program.evidence.pointers, [0x1_0000_4000, 0x1_0000_4008]);
+}
+
+#[test]
+#[ignore = "requires the pinned Kuna executable and an x86-64 C toolchain"]
+fn memory_holds_relocated_pointers_that_the_file_leaves_zero() {
+    use object::{Object, ObjectSegment, ObjectSymbol};
+    let fixture = fixture();
+    let source = fixture.0.join("pointer.c");
+    std::fs::write(
+        &source,
+        "static int target(void) { return 1; }\nint (*volatile ptr)(void) = target;\nint main(void) { return ptr(); }\n",
+    )
+    .unwrap();
+    let binary = fixture.0.join("pointer");
+    assert!(
+        Command::new("cc")
+            .args(["-O1", "-fPIE", "-pie"])
+            .arg("-Wl,-z,nopack-relative-relocs")
+            .arg(&source)
+            .arg("-o")
+            .arg(&binary)
+            .status()
+            .unwrap()
+            .success()
+    );
+
+    // GNU ld on x86-64 writes a `RELATIVE` target into the file as well. lld and GNU ld on
+    // AArch64 leave the slot zero and keep the target only in the relocation, as here.
+    let mut bytes = std::fs::read(&binary).unwrap();
+    let (pointer, target, offset) = {
+        let file = object::File::parse(&*bytes).unwrap();
+        let address = |name: &str| {
+            file.symbols()
+                .find(|s| s.name() == Ok(name))
+                .unwrap()
+                .address()
+        };
+        let pointer = address("ptr");
+        let offset = file
+            .segments()
+            .find_map(|segment| {
+                let (start, size) = segment.file_range();
+                let address = segment.address();
+                (address <= pointer && pointer + 8 <= address + size)
+                    .then(|| start + (pointer - address))
+            })
+            .unwrap();
+        (pointer, address("target"), offset as usize)
+    };
+    assert_eq!(bytes[offset..offset + 8], target.to_le_bytes());
+    bytes[offset..offset + 8].fill(0);
+    std::fs::write(&binary, &bytes).unwrap();
+
+    let kuna = Kuna::discover();
+    let program = kuna
+        .analyze_initial(&binary, &Cancellation::default())
+        .unwrap()
+        .program;
+    let read = |memory: &[kirin_core::program::MemoryBlock]| {
+        let block = memory
+            .iter()
+            .find(|b| b.start <= pointer && pointer + 8 <= b.start + b.bytes.len() as u64)
+            .unwrap();
+        let at = (pointer - block.start) as usize;
+        u64::from_le_bytes(block.bytes[at..at + 8].try_into().unwrap())
+    };
+    assert_eq!(read(&program.memory), target);
+
+    // Memory rebuilt from the file, as a restored analysis does, holds it too.
+    assert_eq!(
+        read(&Kuna::loaded_memory(&binary, &program).unwrap()),
+        target
+    );
+}
+
 /// Hand-written assembly has only untyped labels, so the engine discovers no
 /// functions. The object still opens: the first label of its code starts a
 /// function (later labels may name data), and its external is placed.

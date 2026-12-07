@@ -203,13 +203,14 @@ impl Kuna {
         };
         let jobs = lanes.as_deref().unwrap_or("auto");
         let inventory = |jobs: &str| {
-            self.query::<wire::Inventory>(
+            self.discovery(
                 &[
                     OsStr::new("functions"),
                     engine.path.as_os_str(),
                     OsStr::new("--json"),
                     OsStr::new("--jobs"),
                     OsStr::new(jobs),
+                    OsStr::new("--load-facts"),
                 ]
                 .into_iter()
                 .chain(engine.args())
@@ -228,10 +229,12 @@ impl Kuna {
         // labels and no functions. Only the first label of each code section is decoded,
         // because a later label may name data instead of code.
         let mut unknown = false;
-        let inventory = match inventory {
-            Ok(inventory) => inventory,
-            Err(Error::Cancelled) => return Err(Error::Cancelled),
-            Err(error) if error.to_string().contains("no functions discovered") => {
+        let discovery = inventory?;
+        let facts = discovery.load_facts;
+        let inventory = match discovery.inventory {
+            wire::Inventory {
+                error: Some(error), ..
+            } if error.contains("no functions discovered") => {
                 unknown = true;
 
                 // The engine lists the externals of an ELF object as functions. Without that
@@ -245,7 +248,7 @@ impl Kuna {
                     functions: vec![],
                 }
             }
-            Err(error) => return Err(error),
+            inventory => inventory,
         };
 
         if let Some(layout) = &layout {
@@ -260,7 +263,6 @@ impl Kuna {
                 &functions,
                 &mut program.linkage,
             )?;
-            self.relocate(&input, &mut program, layout, cancel)?;
             relocatable::add_externals(&mut program);
             program.relocatable = true;
         }
@@ -268,6 +270,7 @@ impl Kuna {
         if raw.is_none() {
             program.language = inventory.target;
         }
+        apply_load_facts(&mut program, &facts, &mut notes)?;
 
         if let Some(error) = inventory.error {
             if raw.is_some() {
@@ -311,7 +314,7 @@ impl Kuna {
                         end,
                         blocks: vec![],
                         isa: None,
-                        noreturn: false,
+                        noreturn: facts.noreturn.binary_search(&function.address).is_ok(),
                         name_source,
                     });
                 }
@@ -319,7 +322,7 @@ impl Kuna {
         }
 
         if layout.is_none() {
-            unwind::join_fragments(&mut program, &unwind::extents(&source.bytes));
+            unwind::join_fragments(&mut program, &facts.function_bodies);
         }
         self.set_analysis_options(&mut program, options, cancel)?;
 
@@ -548,8 +551,8 @@ impl Kuna {
         cancel: &Cancellation,
     ) -> Result<Analysis> {
         let mut notes = Vec::new();
-        if let Some(layout) = &layout {
-            self.relocate(&input, &mut program, layout, cancel)?;
+        if layout.is_some() {
+            self.relocate(&input, &mut program, cancel)?;
             program.relocatable = true;
         }
         if !program.overlays.is_empty() {
@@ -576,4 +579,42 @@ impl Kuna {
             notes,
         })
     }
+}
+
+// Applies the load facts of discovery to `program`.
+//
+// - Memory takes the bytes the loader writes over the file.
+// - Pointer evidence takes the data pointers. Only an aligned word of pointer width can be
+//   typed as a single pointer.
+fn apply_load_facts(
+    program: &mut Program,
+    facts: &wire::LoadFacts,
+    notes: &mut Vec<String>,
+) -> Result<()> {
+    program.load_fixups = facts.fixups.load_fixups()?;
+    crate::load::fixups::apply(&mut program.memory, &program.load_fixups);
+    if let Some(reason) = &facts.fixups.reason {
+        notes.push(format!(
+            "Some load-time fixups could not be read, so their slots show the file's bytes: {reason}"
+        ));
+    }
+
+    let listed = &facts.data_pointers;
+    let width = program.layout.pointer_bytes;
+    let evidence = &mut program.evidence;
+    evidence.pointers = listed
+        .pointers
+        .iter()
+        .filter(|(slot, _, size)| *size == width && slot % u64::from(width) == 0)
+        .map(|(slot, _, _)| *slot)
+        .collect();
+    evidence.relocated = listed.complete();
+    if matches!(listed.coverage.as_str(), "partial" | "unsupported")
+        && let Some(reason) = &listed.reason
+    {
+        evidence.notes.push(format!(
+            "Stored pointers are not all typed automatically: {reason}"
+        ));
+    }
+    Ok(())
 }

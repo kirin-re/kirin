@@ -111,21 +111,29 @@ fn raw_images_type_data_from_instruction_references() {
         entry: Some(0x8053),
         ..Default::default()
     };
-    let mut program = kuna
+    let program = kuna
         .analyze_raw(&input, &raw, &options, &cancel)
         .unwrap()
         .program;
     assert_eq!(program.regions.len(), 2);
 
-    // The end state of background decoding: every known function decoded.
-    let starts: Vec<_> = program.functions.iter().map(|f| f.start).collect();
-
-    for start in starts {
-        program = kuna
-            .decode_function(&input, &program, start, &cancel)
+    // The end state of background decoding, which grows a raw image from its entry.
+    let background = kirin_app::analysis::decode::background::BackgroundAnalysis::default();
+    let mut shared = std::sync::Arc::new(program);
+    while !background.idle() {
+        shared = background
+            .run_batch(
+                &input,
+                &shared,
+                &[],
+                &Default::default(),
+                &Default::default(),
+            )
             .unwrap()
-            .0;
+            .view
+            .program;
     }
+    let mut program = std::sync::Arc::unwrap_or_clone(shared);
 
     // As raw open does: Kuna has no string inventory without object metadata.
     program.evidence.strings = kirin_app::analysis::data::scan_strings(&program);
@@ -151,4 +159,110 @@ fn raw_images_type_data_from_instruction_references() {
         kind(0x8120).is_some_and(|k| k.starts_with("ptr")),
         "messages"
     );
+}
+
+/// A fixed-address executable names its data by absolute immediates, and its relocations
+/// cover only import slots. GNU ld without separate code puts `.rodata` in the executable
+/// load segment.
+#[test]
+#[ignore = "requires the pinned Kuna executable and an x86-64 C toolchain"]
+fn fixed_address_executables_type_strings_and_pointer_tables() {
+    use object::{Object, ObjectSymbol};
+    let dir = std::env::temp_dir().join(format!("kirin-fixed-address-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("fixed.c");
+    std::fs::write(
+        &source,
+        r#"#include <stdio.h>
+struct ops { int (*a)(int); int (*b)(int); const char *name; };
+__attribute__((noinline)) static int one(int x) { return x * 3 + 1; }
+__attribute__((noinline)) static int two(int x) { return x ^ 0x55; }
+static const struct ops table = { one, two, "table name" };
+const struct ops *volatile current = &table;
+static const char greeting[] = "greeting text";
+__attribute__((noinline)) int pick(int k) {
+    switch (k) {
+    case 0: return one(k);
+    case 1: return two(k) + 9;
+    case 2: return puts("two");
+    case 3: return k * k * 7;
+    case 4: return puts("four");
+    case 5: return 99;
+    case 6: return -4;
+    case 7: return two(1) * one(2);
+    default: return 0;
+    }
+}
+int main(int argc, char **argv) {
+    puts(greeting);
+    return current->a(argc) + current->b(argc) + pick(argc);
+}
+"#,
+    )
+    .unwrap();
+    let binary = dir.join("fixed");
+    assert!(
+        std::process::Command::new("cc")
+            .args(["-O1", "-fno-pie", "-no-pie", "-Wl,-z,noseparate-code"])
+            .arg(&source)
+            .arg("-o")
+            .arg(&binary)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let bytes = std::fs::read(&binary).unwrap();
+    let file = object::File::parse(&*bytes).unwrap();
+    let address = |name: &str| {
+        file.symbols()
+            .find(|s| s.name() == Ok(name))
+            .unwrap()
+            .address()
+    };
+
+    let kuna = kirin_analysis::Kuna::discover();
+    let cancel = Default::default();
+    let program = kuna.analyze(&binary, &cancel).unwrap().program;
+
+    // As background decoding does, which reads the references of each instruction.
+    let (program, _) = kuna
+        .decode_function(&binary, &program, address("main"), &cancel)
+        .unwrap();
+    let (mut program, _) = kuna
+        .decode_function(&binary, &program, address("pick"), &cancel)
+        .unwrap();
+    kirin_app::analysis::data::infer(&mut program);
+    let kind = |address| {
+        program
+            .data
+            .iter()
+            .find(|d| d.address == address)
+            .map(|d| d.kind.to_string())
+    };
+
+    let greeting = address("greeting");
+    assert_eq!(kind(greeting).as_deref(), Some("string"));
+    assert!(
+        program
+            .instructions
+            .iter()
+            .any(|i| i.memory_references.iter().any(|r| r.address == greeting)),
+        "no instruction references the string"
+    );
+    assert_eq!(kind(address("table")).as_deref(), Some("ptr[3]"));
+    assert_eq!(kind(address("current")).as_deref(), Some("ptr"));
+
+    // The switch reads its absolute jump table through the case index.
+    let jump = program
+        .instructions
+        .iter()
+        .find(|i| {
+            i.address >= address("pick")
+                && i.mnemonic.eq_ignore_ascii_case("jmp")
+                && !i.memory_references.is_empty()
+        })
+        .expect("an indexed jump");
+    let table = jump.memory_references[0].address;
+    assert_eq!(kind(table).as_deref(), Some("ptr[8]"));
+    std::fs::remove_dir_all(&dir).unwrap();
 }

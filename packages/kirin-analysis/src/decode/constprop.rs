@@ -43,6 +43,12 @@ pub enum Resolved {
         targets: Vec<u64>,
         bytes: Vec<Range<u64>>,
     },
+
+    /// A jump through a pointer read from a fixed address, such as an import slot.
+    ///
+    /// It leaves the function as a tail call does. A switch reads its target through an
+    /// index instead, so it never resolves this way.
+    Exit,
 }
 
 /// An address an instruction formed from propagated values.
@@ -200,6 +206,15 @@ impl Expr {
             Expr::Const(value, _) => Some(*value),
             _ => None,
         }
+    }
+
+    // Returns `true` for a value read from a constant address.
+    fn loaded_from_constant(&self) -> bool {
+        matches!(
+            self,
+            Expr::Op { code: Code::Load, args, .. }
+                if args.first().is_some_and(|address| address.constant().is_some())
+        )
     }
 
     fn contains(self: &Rc<Self>, needle: &Rc<Expr>) -> bool {
@@ -548,6 +563,13 @@ impl Propagator {
                 self.registers.insert(key, symbol.clone());
                 symbol
             }
+
+            // Memory at a fixed address, as x86 `jmp qword ptr [0x2fc8]` reads its slot.
+            "ram" => self.op(
+                Code::Load,
+                varnode.size,
+                vec![Rc::new(Expr::Const(varnode.offset, 8))],
+            ),
             _ => self.symbol(varnode.size),
         }
     }
@@ -659,7 +681,9 @@ impl Propagator {
                     resolved = match (target.constant(), call) {
                         (Some(address), true) => Some(Resolved::Call(address)),
                         (Some(address), false) => Some(Resolved::Jump(address)),
-                        (None, false) => self.table(&target, memory),
+                        (None, false) => self
+                            .table(&target, memory)
+                            .or_else(|| target.loaded_from_constant().then_some(Resolved::Exit)),
                         (None, true) => None,
                     };
 
@@ -902,6 +926,81 @@ mod tests {
         );
         p.step(&ldr, &no_memory);
         assert_eq!(p.formed(), [Formed::Read(0x4080, 8)]);
+    }
+
+    #[test]
+    fn a_jump_through_a_fixed_slot_exits_and_an_indexed_one_does_not() {
+        let target = v("unique", 0x100, 8);
+
+        // x86-64 PLT entry: jmp qword ptr [0x24c28] reads the slot as a `ram` input.
+        let jmp = insn(
+            0x1000,
+            6,
+            vec![op("BRANCHIND", None, vec![v("ram", 0x24c28, 8)])],
+        );
+        assert_eq!(
+            Propagator::new(false).step(&jmp, &no_memory),
+            Some(Resolved::Exit)
+        );
+
+        // AArch64 PLT entry: adrp x16, page; ldr x17, [x16, #0x18]; br x17.
+        let (x16, x17) = (v("register", 0x4080, 8), v("register", 0x4088, 8));
+        let mut p = Propagator::new(false);
+        p.step(
+            &insn(
+                0x2000,
+                4,
+                vec![op("COPY", Some(x16.clone()), vec![v("const", 0x30000, 8)])],
+            ),
+            &no_memory,
+        );
+        p.step(
+            &insn(
+                0x2004,
+                4,
+                vec![
+                    op(
+                        "INT_ADD",
+                        Some(v("unique", 0x200, 8)),
+                        vec![x16, v("const", 0x18, 8)],
+                    ),
+                    op(
+                        "LOAD",
+                        Some(x17.clone()),
+                        vec![v("const", 0, 8), v("unique", 0x200, 8)],
+                    ),
+                ],
+            ),
+            &no_memory,
+        );
+        let br = insn(0x2008, 4, vec![op("BRANCHIND", None, vec![x17])]);
+        assert_eq!(p.step(&br, &no_memory), Some(Resolved::Exit));
+
+        // An unbounded switch dispatch: jmp qword ptr [0x3000 + rax*8].
+        let rax = v("register", 0, 8);
+        let dispatch = insn(
+            0x3000,
+            7,
+            vec![
+                op(
+                    "INT_MULT",
+                    Some(v("unique", 0x300, 8)),
+                    vec![rax, v("const", 8, 8)],
+                ),
+                op(
+                    "INT_ADD",
+                    Some(v("unique", 0x308, 8)),
+                    vec![v("unique", 0x300, 8), v("const", 0x3000, 8)],
+                ),
+                op(
+                    "LOAD",
+                    Some(target.clone()),
+                    vec![v("const", 0, 8), v("unique", 0x308, 8)],
+                ),
+                op("BRANCHIND", None, vec![target]),
+            ],
+        );
+        assert_eq!(Propagator::new(false).step(&dispatch, &no_memory), None);
     }
 
     #[test]

@@ -2071,7 +2071,6 @@ name = "kirin-analysis"
 version = "0.1.0"
 dependencies = [
  "dirs",
- "gimli",
  "kirin-core",
  "libc",
  "log",

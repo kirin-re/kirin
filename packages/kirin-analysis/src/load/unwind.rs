@@ -1,72 +1,12 @@
-//! Reads function extents from the unwind table (`.eh_frame`) of a linked ELF file.
+//! Joins engine functions that belong to the same source function.
 //!
-//! The extents join engine functions that belong to the same source function.
+//! The extents come from the unwind tables of the program (`.eh_frame` on ELF, `.pdata` on
+//! PE) or the Go function table, as the engine reads them while loading
+//! (`functions --load-facts`). Each describes a single function or a separately placed
+//! fragment.
 
 use kirin_core::program::Program;
 use std::collections::{BTreeMap, BTreeSet};
-use std::ops::Range;
-
-/// Returns the address ranges that `.eh_frame` describes, sorted by start.
-///
-/// There is one range per function or per separately placed function fragment. The result
-/// is empty for anything but a linked ELF file with such a table. Object files are skipped
-/// because their addresses still need relocation.
-pub(crate) fn extents(bytes: &[u8]) -> Vec<Range<u64>> {
-    use gimli::UnwindSection;
-    use object::{Object, ObjectSection};
-    let Ok(file) = object::File::parse(bytes) else {
-        return vec![];
-    };
-    if file.format() != object::BinaryFormat::Elf || file.kind() == object::ObjectKind::Relocatable
-    {
-        return vec![];
-    }
-
-    let Some(section) = file.section_by_name(".eh_frame") else {
-        return vec![];
-    };
-
-    let Ok(data) = section.data() else {
-        return vec![];
-    };
-    let endian = if file.is_little_endian() {
-        gimli::RunTimeEndian::Little
-    } else {
-        gimli::RunTimeEndian::Big
-    };
-    let mut table = gimli::EhFrame::new(data, endian);
-    table.set_address_size(if file.is_64() { 8 } else { 4 });
-    let mut bases = gimli::BaseAddresses::default().set_eh_frame(section.address());
-
-    if let Some(text) = file.section_by_name(".text") {
-        bases = bases.set_text(text.address());
-    }
-
-    if let Some(got) = file.section_by_name(".got") {
-        bases = bases.set_got(got.address());
-    }
-    let mut found = Vec::new();
-    let mut entries = table.entries(&bases);
-
-    while let Ok(Some(entry)) = entries.next() {
-        let gimli::CieOrFde::Fde(partial) = entry else {
-            continue;
-        };
-        let Ok(fde) = partial.parse(|table, bases, offset| table.cie_from_offset(bases, offset))
-        else {
-            continue;
-        };
-        let start = fde.initial_address();
-        let end = start.saturating_add(fde.len());
-
-        if end > start {
-            found.push(start..end);
-        }
-    }
-    found.sort_unstable_by_key(|range| (range.start, range.end));
-
-    found
-}
 
 /// Joins unnamed engine functions inside an unwind extent to the function at its start.
 ///
@@ -78,7 +18,7 @@ pub(crate) fn extents(bytes: &[u8]) -> Vec<Range<u64>> {
 /// - The joined starts stay flow roots (`Program::inner_entries`), since nothing in the
 ///   fragment reaches them.
 /// - Named functions inside an extent are kept, and they bound the extended function.
-pub(crate) fn join_fragments(program: &mut Program, extents: &[Range<u64>]) {
+pub(crate) fn join_fragments(program: &mut Program, extents: &[(u64, u64)]) {
     if extents.is_empty() {
         return;
     }
@@ -91,13 +31,13 @@ pub(crate) fn join_fragments(program: &mut Program, extents: &[Range<u64>]) {
     let mut inner = BTreeSet::new();
     let mut ends = BTreeMap::new();
 
-    for extent in extents {
-        if !starts.contains_key(&extent.start) {
+    for &(extent_start, extent_end) in extents {
+        if !starts.contains_key(&extent_start) {
             continue;
         }
-        let mut end = extent.end;
+        let mut end = extent_end;
 
-        for (&start, &unnamed) in starts.range(extent.start + 1..extent.end) {
+        for (&start, &unnamed) in starts.range(extent_start + 1..extent_end) {
             if unnamed {
                 inner.insert(start);
             } else {
@@ -105,7 +45,7 @@ pub(crate) fn join_fragments(program: &mut Program, extents: &[Range<u64>]) {
                 break;
             }
         }
-        let entry = ends.entry(extent.start).or_insert(end);
+        let entry = ends.entry(extent_start).or_insert(end);
         *entry = (*entry).max(end);
     }
 
@@ -185,7 +125,7 @@ mod tests {
         .into();
         join_fragments(
             &mut program,
-            &[0x1000..0x1020, 0x1020..0x1040, 0x1048..0x1060],
+            &[(0x1000, 0x1020), (0x1020, 0x1040), (0x1048, 0x1060)],
         );
         let functions: Vec<_> = program
             .functions

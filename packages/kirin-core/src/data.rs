@@ -27,8 +27,18 @@ pub struct DataEvidence {
     /// Named objects from the image's symbol tables, sorted by address.
     pub symbols: Vec<DataSymbol>,
 
-    /// Pointer-sized words the loader relocates, sorted and unique.
+    /// Pointer-sized words that hold an address of the image, as its relocations list them.
+    ///
+    /// Sorted and unique. Import slots, which hold addresses of other images, are not here.
     pub pointers: Vec<u64>,
+
+    /// If true, `pointers` lists every stored address of the image.
+    ///
+    /// This holds where the image loads at any address, as a PIE, a shared object or a PE
+    /// image with base relocations does. A fixed-address executable stores its pointers as
+    /// plain words.
+    #[serde(default)]
+    pub relocated: bool,
 
     /// Engine-reported strings, sorted and non-overlapping.
     pub strings: Vec<StringEvidence>,
