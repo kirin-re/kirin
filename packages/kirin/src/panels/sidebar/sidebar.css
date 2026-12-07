@@ -17,8 +17,9 @@
    sit flush against the panel's edge. Everything else insets itself by `--kirin-sidebar-inset`:
    what does not scroll on both sides, a scrolled area inside its scrollbar. */
 .kirin-companion[data-role="inventory"] { --kirin-sidebar-inset: 4px; padding: 4px 0; }
-.kirin-companion[data-role="context"],
-.kirin-companion[data-role="references"] { --kirin-sidebar-inset: 8px; padding: 8px 0; }
+.kirin-companion[data-role="context"] { --kirin-sidebar-inset: 8px; padding: 8px 0; }
+/* The references table pads its own toolbar and ends in a footer bar that sits on the bottom edge. */
+.kirin-companion[data-role="references"] { --kirin-sidebar-inset: 8px; padding: 0; }
 
 .kirin-companion__bar {
     display: flex;
