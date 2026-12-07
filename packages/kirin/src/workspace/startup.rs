@@ -6,7 +6,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 use crate::state::App;
-use kirin_dock::{Dock, DockState};
+use zdock::{Dock, DockState};
 use zgui::prelude::*;
 use zgui::reactive::RenderEffect;
 

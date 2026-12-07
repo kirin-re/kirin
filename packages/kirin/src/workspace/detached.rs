@@ -13,7 +13,7 @@ use crate::state::hub::WindowKey;
 use crate::theme::ThemeRootProps;
 use crate::widgets::alerts::Tone;
 use kirin_app::navigation::PanelId;
-use kirin_dock::{Dock, DockState, Place};
+use zdock::{Dock, DockState, Place};
 use zgui::prelude::*;
 use zgui::reactive::RenderEffect;
 use zgui_ui::prelude::*;
@@ -58,8 +58,8 @@ fn open(main: Workspace, state: DockState, size: (f32, f32)) -> Option<Detached>
     });
     workspaces.detached.update(|d| d.push(detached));
     let windows = App::get().dialogs.registry()?;
-    // The tab bars are the top bar of a detached window. Their height is `.kd-strip` in
-    // kirin-dock's dock.css.
+    // The tab bars are the top bar of a detached window. Their height is `.zd-strip` in
+    // zdock's dock.css.
     let options = crate::widgets::window::options("Kirin")
         .with_title_buttons(crate::widgets::window::title_buttons(30.0))
         .with_size(size.0.max(240.0), size.1.max(160.0))

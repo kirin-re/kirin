@@ -5,7 +5,7 @@ use crate::state::App;
 use crate::state::hub::{Reveal, ViewsClosed, WindowKey};
 use crate::state::panels::PanelKind;
 use kirin_app::navigation::PanelId;
-use kirin_dock::{Dock, Place};
+use zdock::{Dock, Place};
 use zgui::prelude::*;
 
 use crate::workspace::panel_kinds::{PROGRAM, WELCOME};

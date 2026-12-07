@@ -13,8 +13,8 @@ use std::sync::Arc;
 
 use crate::state::App;
 use kirin_app::session::Writer;
-use kirin_dock::{Dock, DockState};
 use serde::{Deserialize, Serialize};
+use zdock::{Dock, DockState};
 use zgui::prelude::*;
 
 /// Time a session change waits before it is saved, so that a burst of changes saves once.

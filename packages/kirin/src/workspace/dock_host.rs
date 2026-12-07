@@ -1,4 +1,4 @@
-//! Connects a window's [`kirin_dock`] dock to Kirin's panels.
+//! Connects a window's [`zdock`] dock to Kirin's panels.
 //!
 //! The dock only knows panels by id. This host supplies each tab's title, tooltip and menu items,
 //! mounts each panel's view, and decides what closing, focusing or dragging a panel out of the
@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::state::App;
-use kirin_dock::{DockAreaProps, DockHost, PanelId};
+use zdock::{DockAreaProps, DockHost, PanelId};
 use zgui::prelude::*;
 
 use crate::Boxed;

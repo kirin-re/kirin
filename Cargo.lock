@@ -1627,7 +1627,7 @@ dependencies = [
  "log",
  "presser",
  "thiserror 2.0.21",
- "windows 0.62.2",
+ "windows 0.57.0",
 ]
 
 [[package]]
@@ -1755,7 +1755,7 @@ dependencies = [
  "js-sys",
  "log",
  "wasm-bindgen",
- "windows-core 0.62.2",
+ "windows-core 0.57.0",
 ]
 
 [[package]]
@@ -2099,7 +2099,6 @@ dependencies = [
  "futures-channel",
  "kirin-app",
  "kirin-core",
- "kirin-dock",
  "log",
  "mimalloc",
  "png",
@@ -2114,6 +2113,7 @@ dependencies = [
  "tree-sitter-rust",
  "winresource",
  "zbus",
+ "zdock",
  "zgui",
  "zgui-css",
  "zgui-editor",
@@ -2174,18 +2174,6 @@ version = "0.0.1-alpha.2"
 dependencies = [
  "serde",
  "serde_json",
-]
-
-[[package]]
-name = "kirin-dock"
-version = "0.0.1-alpha.2"
-dependencies = [
- "serde",
- "serde_json",
- "zgui",
- "zgui-ui",
- "zgui-ui-icons",
- "zgui-ui-tokens",
 ]
 
 [[package]]
@@ -5806,6 +5794,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2da34e7164b75d803c3197b86e6cf61b874106fbd472c5082575a8bc5fbd0907"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "zdock"
+version = "0.1.0"
+source = "git+https://github.com/kirin-re/zdock#17cc120c31c7ba09b365e47289497d211271534f"
+dependencies = [
+ "serde",
+ "zgui",
+ "zgui-ui",
+ "zgui-ui-icons",
+ "zgui-ui-tokens",
 ]
 
 [[package]]

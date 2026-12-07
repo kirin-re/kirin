@@ -9,7 +9,7 @@ use std::future::Future;
 use std::rc::Rc;
 
 use crate::state::hub::WindowKey;
-use kirin_dock::PanelId;
+use zdock::PanelId;
 use zgui::prelude::*;
 use zgui::reactive::{Mounted, Scope};
 

@@ -19,7 +19,7 @@ use kirin_app::analysis::open::OpenRequest;
 use kirin_app::context::ProgramContext;
 use kirin_app::navigation::PanelId;
 use kirin_core::raw_image::RawImage;
-use kirin_dock::Dock;
+use zdock::Dock;
 use zgui::prelude::*;
 
 use crate::workspace::palette::Request;

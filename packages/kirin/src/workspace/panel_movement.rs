@@ -3,7 +3,7 @@
 
 use crate::state::App;
 use kirin_app::navigation::PanelId;
-use kirin_dock::{Edge, Place};
+use zdock::{Edge, Place};
 use zgui::prelude::*;
 use zgui_ui::prelude::*;
 

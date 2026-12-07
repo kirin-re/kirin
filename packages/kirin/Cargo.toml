@@ -36,7 +36,7 @@ zgui-css.workspace = true
 zgui-editor.workspace = true
 kirin-core.workspace = true
 kirin-app.workspace = true
-kirin-dock.workspace = true
+zdock.workspace = true
 zgui-platform-headless = { git = "https://github.com/kirin-re/zgui", optional = true }
 zgui-render-wgpu = { git = "https://github.com/kirin-re/zgui", optional = true }
 zgui-render-vector-vello = { git = "https://github.com/kirin-re/zgui", optional = true }

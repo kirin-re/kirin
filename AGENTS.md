@@ -10,9 +10,8 @@ Kirin is a Rust workspace of five core crates and a desktop frontend built on [z
 - `packages/kirin-engine-protocol`: The postcard messages between Kirin and the engine. The engine's workspace builds it too.
 - `packages/kirin-app`: Headless application state (navigation, listing/graph view models, knowledge layering, decompile coordination).
 
-The desktop is two crates:
+The desktop is `packages/kirin`, which docks its panels with [zdock](https://github.com/kirin-re/zdock):
 
-- `packages/kirin-dock`: Docking layout (tab groups in splits, side docks, drag and drop). It knows panels only by id and depends on no other Kirin crate.
 - `packages/kirin`: The application. Its modules under `src/`:
   - `state`: Shared reactive state: `App` (every shared handle), `Hub` (signals that windows and panels share), commands, keymap, preferences, panel models and background tasks.
   - `project` and `analysis`: Services that tie the core crates to that state: open projects and their knowledge edits, analysis runs, background decoding and classification.
@@ -32,7 +31,7 @@ Write code for the engineer who has to change it next. The compiler and the test
 
 - **Search for existing code first:** Before adding a helper, type, or constant, search the workspace for one that already does the job. Extend or reuse it. If two existing functions nearly match, merge them instead of adding a third.
 - **Read the whole module you are changing:** Read its `//!` docs, its public items, and its callers. A change should match the naming, error handling, and layering already used there.
-- **Respect the crate layers:** Dependencies point one way: `kirin-core` ← `kirin-engine-protocol` ← `kirin-analysis`, and `kirin-core` ← `kirin-project` and `kirin-analysis` ← `kirin-app` ← `kirin`. Only `engine/` depends on Kuna. `kirin-dock` depends on no Kirin crate. Put code in the lowest crate that can own it: anything that does not need zgui belongs in the core crates, usually `kirin-app`. Inside `kirin`, modules call each other directly; do not add seams or single-implementation traits between them. Never move UI concerns into `kirin-app`, or I/O into `kirin-core`.
+- **Respect the crate layers:** Dependencies point one way: `kirin-core` ← `kirin-engine-protocol` ← `kirin-analysis`, and `kirin-core` ← `kirin-project` and `kirin-analysis` ← `kirin-app` ← `kirin`. Only `engine/` depends on Kuna. Put code in the lowest crate that can own it: anything that does not need zgui belongs in the core crates, usually `kirin-app`. Inside `kirin`, modules call each other directly; do not add seams or single-implementation traits between them. Never move UI concerns into `kirin-app`, or I/O into `kirin-core`.
 
 ### 2. Change the Design Instead of Patching Around It
 

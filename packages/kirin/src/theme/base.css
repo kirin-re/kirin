@@ -7,6 +7,13 @@
     line-height: 1.35;
     /* Modal scrims dim without blurring what is behind them. */
     --zui-scrim-blur: 0px;
+    /* zdock's surfaces follow the theme. */
+    --zdock-panel: var(--kirin-panel);
+    --zdock-tab-bar: var(--kirin-tab-bar);
+    --zdock-tab-active: var(--kirin-tab-active);
+    --zdock-hover: var(--kirin-hover);
+    --zdock-chrome-border: var(--kirin-chrome-border);
+    --zdock-drop-target: var(--kirin-drop-target);
 }
 .kirin-mono {
     font-family: var(--kirin-font-mono);

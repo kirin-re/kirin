@@ -9,8 +9,8 @@ use crate::state::App;
 use crate::widgets::alerts::Tone;
 use kirin_app::identity;
 use kirin_app::navigation::PanelId;
-use kirin_dock::{DockState, Edge, Place};
 use std::collections::BTreeMap;
+use zdock::{DockState, Edge, Place};
 use zgui::prelude::*;
 
 use crate::workspace::frame::Workspace;
