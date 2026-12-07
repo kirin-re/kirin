@@ -59,9 +59,14 @@ fn part(listing: Listing, data: &RowData, x: f32) -> Part {
     } else {
         columns.part(x)
     };
-    // Only a row that folds shows a chevron. Elsewhere the fold column selects like the address.
+    // Only a row that folds shows a chevron. Elsewhere its place belongs to the gutter, or to the
+    // address when the gutter is hidden.
     if part == Part::Fold && data.fold.is_none() {
-        Part::Address
+        if columns.gutter {
+            Part::Gutter
+        } else {
+            Part::Address
+        }
     } else {
         part
     }

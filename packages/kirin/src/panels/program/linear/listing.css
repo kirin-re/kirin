@@ -302,6 +302,10 @@
     border-radius: var(--zui-radius-sm);
     color: var(--zui-color-muted-foreground);
 }
+/* With the gutter shown, the chevron sits at its right edge instead of taking a column. */
+.kl-gutter-space:not(.kl-hidden) + .kl-fold {
+    margin-left: calc(-1 * (var(--kl-fold) + var(--kl-gap)));
+}
 .kl-fold-toggle { cursor: pointer; }
 .kl-fold-toggle:hover { background-color: var(--kirin-hover); color: var(--zui-color-foreground); }
 .kl-fold-toggle:active { background-color: color-mix(in oklab, var(--zui-color-foreground) 18%, transparent); }

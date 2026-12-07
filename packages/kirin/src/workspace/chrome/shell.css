@@ -528,7 +528,9 @@
     min-width: 0;
 }
 
-.kirin-status-analysis__progress {
+/* The class is doubled to win over the bar's own full width, whose sheet installs when the first
+   bar appears. */
+.kirin-status-analysis__progress.kirin-status-analysis__progress {
     flex-shrink: 0;
     width: 48px;
 }

@@ -31,7 +31,7 @@ pub struct Columns {
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub enum Part {
     Gutter,
-    /// The column between the gutter and the address that holds a chevron on rows that fold.
+    /// The chevron of a row that folds, at the right of the gutter or before the address.
     Fold,
     Address,
     /// A raw row's hex cells, `x` from their left edge.
@@ -80,17 +80,25 @@ impl Columns {
 
     /// Returns the address column's left edge, in content pixels.
     pub fn address_x(&self) -> f32 {
-        self.fold_x() + self.fold_width() + self.gap()
+        let leading = if self.gutter {
+            self.gutter_width()
+        } else {
+            self.fold_width()
+        };
+        self.pad() + leading + self.gap()
     }
 
     pub fn fold_width(&self) -> f32 {
         16.0 * self.zoom
     }
 
-    /// Returns the left edge of the fold column, between the gutter and the address.
+    /// Returns the left edge of the chevron.
+    ///
+    /// The chevron sits at the right of the gutter when the gutter shows, and takes a column of
+    /// its own before the address otherwise.
     pub fn fold_x(&self) -> f32 {
         if self.gutter {
-            self.pad() + self.gutter_width() + self.gap()
+            self.pad() + self.gutter_width() - self.fold_width()
         } else {
             self.pad()
         }
@@ -98,7 +106,12 @@ impl Columns {
 
     // The part left of the address column at content `x`, if `x` is there.
     fn leading_part(&self, x: f32) -> Option<Part> {
-        if x >= self.fold_x() - self.gap() / 2.0 && x < self.address_x() - self.gap() / 2.0 {
+        let fold_start = if self.gutter {
+            self.fold_x()
+        } else {
+            self.fold_x() - self.gap() / 2.0
+        };
+        if x >= fold_start && x < self.address_x() - self.gap() / 2.0 {
             Some(Part::Fold)
         } else if self.gutter && x < self.fold_x() {
             Some(Part::Gutter)
