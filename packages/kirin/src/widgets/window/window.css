@@ -13,7 +13,7 @@
     min-width: 0;
     min-height: 0;
     overflow: hidden;
-    border-radius: var(--zui-radius-xl);
+    border-radius: var(--zui-radius-base);
     border: 1px solid var(--zui-color-border);
     background-color: var(--zui-color-background);
     color: var(--zui-color-foreground);

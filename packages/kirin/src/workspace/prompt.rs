@@ -9,13 +9,16 @@ use std::rc::Rc;
 use zgui::prelude::*;
 use zgui_ui::prelude::*;
 
+use crate::forms::frame::autofocus;
 use crate::workspace::frame::Frame;
 
 /// The look of a choice's button.
 #[derive(Copy, Clone, PartialEq, Eq)]
 pub enum Emphasis {
+    /// The filled button, last in the footer.
     Primary,
-    Quiet,
+    /// An outlined button.
+    Secondary,
 }
 
 #[derive(Clone)]
@@ -65,9 +68,9 @@ impl Prompt {
             title,
             description,
             choices: vec![
+                choice("Don't save", Emphasis::Secondary, Decision::Discard),
+                choice("Cancel", Emphasis::Secondary, Decision::Cancel),
                 choice(save, Emphasis::Primary, Decision::Save),
-                choice("Don't save", Emphasis::Quiet, Decision::Discard),
-                choice("Cancel", Emphasis::Quiet, Decision::Cancel),
             ],
             dismiss: Some(Rc::new(move || cancel(Decision::Cancel))),
         }
@@ -90,7 +93,7 @@ pub fn PromptDialog(frame: Frame) -> impl IntoView {
     );
     view! {
         AlertDialog(open = open) {
-            AlertDialogContent(class = "kirin-prompt") {
+            AlertDialogContent {
                 {move || frame.prompt.get().map(|prompt| view! { PromptBody(frame = frame, prompt = prompt) }.into_view())}
             }
         }
@@ -99,29 +102,31 @@ pub fn PromptDialog(frame: Frame) -> impl IntoView {
 
 #[component]
 fn PromptBody(frame: Frame, prompt: Prompt) -> impl IntoView {
-    let buttons = prompt
-        .choices
-        .into_iter()
-        .map(|choice| {
-            let variant = match choice.emphasis {
-                Emphasis::Primary => ButtonVariant::Default,
-                Emphasis::Quiet => ButtonVariant::Ghost,
-            };
-            let run = choice.run;
-            view! {
-                Button(
-                    variant = variant,
-                    size = ButtonSize::Sm,
-                    on:click = move |_| {
-                        // Answered: the dialog closes without counting as a dismissal.
-                        frame.prompt.set(None);
-                        run();
-                    }
-                ) {{choice.label}}
-            }
-            .into_view()
-        })
-        .collect::<Vec<_>>();
+    let button = move |choice: Choice| {
+        let variant = match choice.emphasis {
+            Emphasis::Primary => ButtonVariant::Default,
+            Emphasis::Secondary => ButtonVariant::Outline,
+        };
+        let run = choice.run;
+        // The primary choice takes focus, so Enter answers it.
+        let node = NodeRef::new();
+        if choice.emphasis == Emphasis::Primary {
+            autofocus(node);
+        }
+        view! {
+            Button(
+                variant = variant,
+                node_ref = node,
+                on:click = move |_| {
+                    // Answered: the dialog closes without counting as a dismissal.
+                    frame.prompt.set(None);
+                    run();
+                }
+            ) {{choice.label}}
+        }
+        .into_view()
+    };
+    let buttons = prompt.choices.into_iter().map(button).collect::<Vec<_>>();
     view! {
         AlertDialogHeader {
             AlertDialogTitle {{prompt.title}}

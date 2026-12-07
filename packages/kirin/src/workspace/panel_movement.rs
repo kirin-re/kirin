@@ -178,7 +178,7 @@ pub fn MovePanelDialog(workspace: Workspace) -> impl IntoView {
     );
     view! {
         Dialog(open = open) {
-            DialogContent(class = "kirin-move-panel", dismiss_on_outside_press = false) {
+            DialogContent(class = "ki-dialog-narrow", dismiss_on_outside_press = false) {
                 {move || workspace.moving.get().then(|| view! { MoveForm(workspace = workspace) }.into_view())}
             }
         }
@@ -198,12 +198,23 @@ fn MoveForm(workspace: Workspace) -> impl IntoView {
     let placement = RwSignal::new_local("0".to_owned());
     let error = RwSignal::new_local(None::<String>);
     let choices = StoredValue::new_local(choices);
-    let options = |labels: Vec<String>| {
-        labels
-            .into_iter()
-            .enumerate()
-            .map(|(index, label)| view! { NativeSelectOption(value = index.to_string(), text = label.clone()) {{label.clone()}} }.into_view())
-            .collect::<Vec<_>>()
+    let select = |value: RwSignal<String, LocalStorage>, name: &'static str, labels: Vec<String>| {
+        let items = move || {
+            labels
+                .iter()
+                .enumerate()
+                .map(|(index, label)| {
+                    let label = label.clone();
+                    view! { SelectItem(value = index.to_string()) {{label.clone()}} }.into_view()
+                })
+                .collect::<Vec<_>>()
+        };
+        view! {
+            Select(value = value) {
+                SelectTrigger(label = name) {SelectValue()}
+                SelectContent {{items()}}
+            }
+        }
     };
     let panel_labels: Vec<String> =
         choices.with_value(|c| c.panels.iter().map(|(_, l)| l.clone()).collect());
@@ -229,24 +240,24 @@ fn MoveForm(workspace: Workspace) -> impl IntoView {
     };
     view! {
         DialogHeader { DialogTitle {"Move panel"} }
-        FieldGroup {
+        column(class = "ki-dialog-body") {
             Field {
                 FieldLabel {"Panel to move"}
-                NativeSelect(value = source) {{options(panel_labels.clone())}}
+                {select(source, "Panel to move", panel_labels)}
             }
             Field {
                 FieldLabel {"Destination"}
-                NativeSelect(value = destination) {{options(target_labels.clone())}}
+                {select(destination, "Destination", target_labels)}
             }
             Field(invalid = Signal::derive_local(move || error.with(Option::is_some))) {
                 FieldLabel {"Placement"}
-                NativeSelect(value = placement) {{options(placements.clone())}}
+                {select(placement, "Placement", placements)}
                 {move || error.get().map(|e| view! { FieldError {{e}} }.into_view())}
             }
         }
         DialogFooter {
-            Button(variant = ButtonVariant::Ghost, size = ButtonSize::Sm, on:click = move |_| workspace.moving.set(false)) {"Cancel"}
-            Button(size = ButtonSize::Sm, on:click = move |_| submit()) {"Move"}
+            Button(variant = ButtonVariant::Outline, on:click = move |_| workspace.moving.set(false)) {"Cancel"}
+            Button(on:click = move |_| submit()) {"Move"}
         }
     }
 }

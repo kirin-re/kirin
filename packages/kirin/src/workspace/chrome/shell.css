@@ -300,12 +300,6 @@
 
 /* Resize edges */
 
-/* Prompts and forms */
-
-.kirin-prompt {
-    max-width: 440px;
-}
-
 
 /* Welcome screen */
 
@@ -480,9 +474,5 @@
 .kirin-status-analysis__progress {
     flex-shrink: 0;
     width: 48px;
-}
-
-.kirin-move-panel {
-    width: 440px;
 }
 

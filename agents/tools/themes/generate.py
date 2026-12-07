@@ -290,7 +290,9 @@ def tokens(c, style):
 
 SHAPE = """/* Shape, shared by every bundled theme. */
 
---zui-radius-base: 6px;
+--zui-radius-base: 8px;
+--zui-radius-sm: 3px;
+--zui-radius-md: 6px;
 --zui-space-base: 3px;
 --zui-type-family-sans: system-ui, sans-serif;
 --zui-type-family-mono: "JetBrains Mono", monospace;

@@ -133,6 +133,22 @@
 
 /* Dialog sizes */
 
+/* Confirmations and short forms. Their header, body and footer sit further apart than the
+   fields inside the body. */
+.zui-dialog.zui-alert-dialog,
+.zui-dialog.ki-dialog-narrow {
+  max-width: 400px;
+  gap: var(--zui-space-xl);
+}
+
+/* A dialog title and the sentence under it read as one block, apart from what follows. */
+.zui-dialog .zui-dialog__header.zui-dialog__header {
+  gap: var(--zui-space-sm);
+}
+.zui-dialog .zui-dialog__title.zui-dialog__title {
+  line-height: var(--zui-type-leading-lg);
+}
+
 .zui-dialog.ki-dialog-wide {
   width: 860px;
   max-width: calc(100vw - 32px);
