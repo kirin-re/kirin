@@ -210,8 +210,9 @@ fn form_anchor(listing: Listing) -> Option<Anchor> {
         .y_of(row)
         .filter(|y| *y >= 0.0 && *y + height <= area.height)
         .map(|y| {
-            let x = (listing.columns.get_untracked().address_x() - model.left.get_untracked())
-                .clamp(0.0, area.width);
+            let x = (listing.columns.get_untracked().address_x() * listing.scale.get_untracked()
+                - model.left.get_untracked())
+            .clamp(0.0, area.width);
             Rect {
                 x: area.x + x,
                 y: area.y + y,
@@ -480,6 +481,12 @@ pub fn LinearListing(model: ProgramModel) -> impl IntoView {
     };
     let minimap = move || app.prefs.values.with(|p| p.linear_minimap);
     let viewport = listing.viewport;
+    let laid_out_width = move || {
+        Some(format!(
+            "max(100%, {}px)",
+            listing.content_width.get() / listing.scale.get()
+        ))
+    };
     view! {
         ContextMenu {
             ContextMenuTrigger(class = "kl-menu-area") {
@@ -496,23 +503,25 @@ pub fn LinearListing(model: ProgramModel) -> impl IntoView {
                 ) {
                     box(
                         class = "kl-content",
+                        // The rows are laid out at the layout zoom and scaled to the zoom shown. The
+                        // box covers the listing once scaled, and the horizontal scroll is in
+                        // on-screen pixels.
                         style:transform = move || {
-                            let left = -model.left.get();
-                            Some(match model.zoom_preview.get() {
-                                // A zoom on its way: what is laid out, scaled about the anchor.
-                                Some((ratio, x, y)) => format!(
-                                    "translate({x}px, {y}px) scale({ratio}) translate({}px, {}px) translateX({left}px)",
-                                    -x, -y
-                                ),
-                                None => format!("translateX({left}px)"),
-                            })
+                            let scale = listing.scale.get();
+                            // A horizontal shift off the device pixel grid makes zgui restyle the
+                            // rows and raster their text again, every frame it changes.
+                            let device = model.geometry.with(|g| g.scale).max(0.1);
+                            let left = (model.left.get() * device).round() / device;
+                            Some(format!("scale({scale}) translateX({}px)", -left / scale))
                         },
-                        style:min-width = move || Some(format!("max(100%, {}px)", listing.content_width.get()))
+                        style:width = move || Some(format!("{}%", 100.0 / listing.scale.get())),
+                        style:height = move || Some(format!("{}%", 100.0 / listing.scale.get())),
+                        style:min-width = laid_out_width
                     ) {
                         column(
                             class = "kl-rows",
-                            style:transform = move || Some(format!("translateY({}px)", -viewport.with(|v| v.offset()))),
-                            style:min-width = move || Some(format!("max(100%, {}px)", listing.content_width.get()))
+                            style:transform = move || Some(format!("translateY({}px)", -listing.laid_out.with(|v| v.offset()))),
+                            style:min-width = laid_out_width
                         ) {
                             for item in move || keyed(), key = |item: &(u64, Arc<RowData>)| (item.0, item.1.index) {
                                 ListingRow(listing = listing, data = Arc::clone(&item.1))

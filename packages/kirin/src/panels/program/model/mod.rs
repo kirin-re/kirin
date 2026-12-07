@@ -30,7 +30,7 @@ pub use self::navigation::Motion;
 use self::notes::Notes;
 pub use self::width::Width;
 use crate::panels::program::linear::scroll::Scroll;
-use crate::panels::program::linear::viewport::{Position, Viewport, row_height};
+use crate::panels::program::linear::viewport::{Position, Viewport, shown_row_height};
 
 /// Size of the listing and the scale of the window, as last measured by the view.
 #[derive(Copy, Clone, Debug, PartialEq)]
@@ -110,8 +110,12 @@ pub struct ProgramModel {
     pub references: Memo<Shared<References>>,
     pub selection: Memo<Selection>,
     pub presentation: Memo<Presentation>,
-    /// The listing's zoom, 0.6 to 3.
+    /// The listing's zoom as shown, 0.6 to 3.
     pub zoom: Memo<f32>,
+    /// The zoom the listing's rows are laid out at, which the shown zoom scales.
+    ///
+    /// It holds while a zoom is in progress, as [`zoom`](mod@zoom) describes.
+    pub layout_zoom: Memo<f32>,
     /// The cursor: the free end of the selection.
     pub cursor: Memo<u64>,
     /// Text selection in the listing, and the highlight of the clicked token.
@@ -125,8 +129,10 @@ pub struct ProgramModel {
     pub scroll_target: StoredValue<Option<Position>, LocalStorage>,
     pub zoom_motion: crate::panels::program::graph::motion::Tween,
     pub zoom_target: StoredValue<Option<f32>, LocalStorage>,
-    /// While a zoom eases: the scale shown over the laid-out one, about a listing point.
-    pub zoom_preview: RwSignal<Option<(f32, f32, f32)>, LocalStorage>,
+    /// The point a zoom in progress keeps still, from the listing's top left corner.
+    pub zoom_gesture: RwSignal<Option<(f32, f32)>, LocalStorage>,
+    /// Settles the zoom in progress once zoom input pauses.
+    pub zoom_settle: crate::panels::program::graph::motion::Debounce,
     /// The mounted view's frame clock, which motions run on.
     pub timers: StoredValue<Option<Timers>, LocalStorage>,
     /// Saved prototypes for function headings, by start.
@@ -154,6 +160,8 @@ impl ProgramModel {
         let zoom = Memo::new(move |_| {
             view.with(|v| v.navigation.current.viewport.linear_scale.clamp(0.6, 3.0))
         });
+        let zoom_gesture = RwSignal::new_local(None);
+        let layout_zoom = zoom::layout_zoom(zoom, zoom_gesture);
         let anchor = RwSignal::new_local(None::<(u64, u64)>);
         let cursor = Memo::new(move |_| {
             anchor.get().map_or_else(
@@ -186,13 +194,15 @@ impl ProgramModel {
             selection,
             presentation,
             zoom,
+            layout_zoom,
             cursor,
             saved_signatures: RwSignal::new_local(Arc::default()),
             scroll_motion: crate::panels::program::graph::motion::Tween::new(),
             scroll_target: StoredValue::new_local(None),
             zoom_motion: crate::panels::program::graph::motion::Tween::new(),
             zoom_target: StoredValue::new_local(None),
-            zoom_preview: RwSignal::new_local(None),
+            zoom_gesture,
+            zoom_settle: crate::panels::program::graph::motion::Debounce::new(),
             timers: StoredValue::new_local(None),
             text: crate::panels::program::graph::TextSelection::new(),
             graph: crate::panels::program::graph::GraphState::new(),
@@ -224,10 +234,11 @@ impl ProgramModel {
         self.view.with_untracked(|v| v.program.image.clone())
     }
 
-    /// Returns the height of a listing row at the current zoom and scale, without tracking.
+    /// Returns the height of a listing row as shown at the current zoom and scale, without tracking.
     pub fn row_height_now(self) -> f32 {
-        row_height(
+        shown_row_height(
             self.zoom.get_untracked(),
+            self.layout_zoom.get_untracked(),
             self.geometry.get_untracked().scale,
         )
     }
@@ -250,7 +261,7 @@ impl ProgramModel {
             top: self.scroll.with(|s| s.top),
             rows: self.listing.with(|l| l.len()),
             height: geometry.height,
-            row_height: row_height(self.zoom.get(), geometry.scale),
+            row_height: shown_row_height(self.zoom.get(), self.layout_zoom.get(), geometry.scale),
         }
     }
 

@@ -9,7 +9,7 @@ use super::arrows::{self, Frame, Tone};
 use super::state::Listing;
 
 fn frame(listing: Listing) -> Frame {
-    let viewport = listing.viewport.get();
+    let viewport = listing.laid_out.get();
     let columns = listing.columns.get();
     Frame {
         zoom: columns.zoom,

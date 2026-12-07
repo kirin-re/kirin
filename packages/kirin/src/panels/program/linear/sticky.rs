@@ -41,7 +41,7 @@ pub fn Sticky(listing: Listing) -> impl IntoView {
         let Some((_, end)) = pinned.get() else {
             return Some("0px".to_owned());
         };
-        let viewport = listing.viewport.get();
+        let viewport = listing.laid_out.get();
         let below = Position::at(end).distance_from(viewport.top) * f64::from(viewport.row_height)
             - f64::from(viewport.row_height);
         Some(format!("{}px", below.min(0.0)))

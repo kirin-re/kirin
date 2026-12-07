@@ -29,8 +29,10 @@ pub struct Viewport {
     pub rows: u64,
     /// Height of the visible area in CSS pixels.
     pub height: f32,
-    /// Height of one row in CSS pixels. It is always a whole number of device pixels, as explained
-    /// in [`row_height`].
+    /// Height of one row in CSS pixels.
+    ///
+    /// It is a whole number of device pixels, as explained in [`row_height`], while the listing is
+    /// shown at the zoom it is laid out at.
     pub row_height: f32,
 }
 
@@ -73,6 +75,18 @@ impl Viewport {
         let first = self.top.row().min(self.rows);
         let count = (self.fit() + self.top.fraction()).ceil() as u64 + 1;
         first..first.saturating_add(count).min(self.rows)
+    }
+
+    /// Returns this viewport measured in pixels `factor` times as large.
+    ///
+    /// Rows laid out at one zoom and shown at another are positioned in the viewport scaled by the
+    /// ratio of the two.
+    pub fn scaled(&self, factor: f32) -> Self {
+        Self {
+            height: self.height * factor,
+            row_height: self.row_height * factor,
+            ..*self
+        }
     }
 
     /// Returns how far the built rows are shifted up in CSS pixels. This is the part of the top row
@@ -140,6 +154,13 @@ pub fn row_height(zoom: f32, scale: f32) -> f32 {
         1.0
     };
     (ROW_HEIGHT * zoom * scale).round().max(1.0) / scale
+}
+
+/// Returns the height of a row shown at `zoom` when the rows are laid out at `layout`.
+///
+/// Rows are laid out on whole device pixels at `layout` and then scaled by `zoom / layout`.
+pub fn shown_row_height(zoom: f32, layout: f32, scale: f32) -> f32 {
+    row_height(layout, scale) * zoom / layout
 }
 
 /// Returns, while a selection is dragged past an edge, the rows a drag scroll uses.

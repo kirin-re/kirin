@@ -24,8 +24,8 @@
     position: absolute;
     top: 0;
     left: 0;
-    right: 0;
-    bottom: 0;
+    /* The zoom scales the laid-out rows from the top left corner, where the viewport starts. */
+    transform-origin: 0 0;
 }
 .kl-rows {
     position: absolute;

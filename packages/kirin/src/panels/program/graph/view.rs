@@ -92,6 +92,7 @@ pub fn GraphView(
     state.timers.set_value(Timers::current());
     on_cleanup_local(move || {
         state.settle();
+        state.end_zoom();
         let _ = state.timers.try_set_value(None);
     });
     let device: Signal<f32, LocalStorage> = match try_use_window() {
@@ -258,15 +259,18 @@ pub fn GraphView(
         })
     });
 
-    let scale = Memo::new(move |_| state.camera.with(Camera::zoom));
+    // Blocks, labels and painted marks are laid out at `scale`, in pixels that the camera's zoom
+    // scales by `ratio`.
+    let scale = state.laid_out_zoom;
+    let ratio = Memo::new(move |_| state.camera.with(Camera::zoom) / scale.get());
     let corner = Memo::new(move |_| {
         state
             .camera
             .with(|c| c.corner(state.size.get(), device.get()))
     });
     let visible = move || {
-        let (c, s) = (corner.get(), state.size.get());
-        [c[0], c[1], c[0] + s[0], c[1] + s[1]]
+        let (c, s, r) = (corner.get(), state.size.get(), ratio.get());
+        [c[0] / r, c[1] / r, (c[0] + s[0]) / r, (c[1] + s[1]) / r]
     };
     let detailed = Memo::new(move |_| scale.get() >= DETAIL_SCALE);
     // Painted marks cover a screen around the view; elements half a screen.
@@ -516,9 +520,7 @@ pub fn GraphView(
             if stepped {
                 state.zoom_smoothly(factor, Some(at));
             } else {
-                state.settle();
-                let size = state.size.get_untracked();
-                state.camera.update(|c| *c = c.zoomed_at(factor, at, size));
+                state.zoom_now(factor, at);
             }
         } else if stepped {
             state.pan_smoothly([dx, dy]);
@@ -582,14 +584,7 @@ pub fn GraphView(
                             class = "kirin-graph-world",
                             style:transform = move || {
                                 let c = corner.get();
-                                Some(match state.preview.get() {
-                                    // A zoom on its way: what is laid out, scaled about the anchor.
-                                    Some((ratio, [x, y])) => format!(
-                                        "translate({x}px, {y}px) scale({ratio}) translate({}px, {}px) translate({}px, {}px)",
-                                        -x, -y, -c[0], -c[1]
-                                    ),
-                                    None => format!("translate({}px, {}px)", -c[0], -c[1]),
-                                })
+                                Some(format!("translate({}px, {}px) scale({})", -c[0], -c[1], ratio.get()))
                             },
                             style:font-size = move || px(14. * scale.get())
                         ) {

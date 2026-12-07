@@ -14,7 +14,7 @@ use zgui::prelude::*;
 use super::arrows::{self, Piece};
 use super::columns::Columns;
 use super::content::{self, RowData, Source};
-use super::viewport::Viewport;
+use super::viewport::{Viewport, row_height};
 use crate::panels::program::model::ProgramModel;
 
 /// The rows on screen, built from one source.
@@ -38,7 +38,12 @@ impl Rows {
 pub struct Listing {
     pub model: ProgramModel,
     pub source: Memo<Shared<Source>>,
+    /// The viewport as shown, in on-screen CSS pixels.
     pub viewport: Memo<Viewport>,
+    /// The viewport in the CSS pixels of the laid-out rows, which the zoom scales by `scale`.
+    pub laid_out: Memo<Viewport>,
+    /// The factor that the shown zoom scales the laid-out rows by.
+    pub scale: Memo<f32>,
     pub window: Memo<Range<u64>>,
     pub rows: Memo<Shared<Rows>>,
     pub columns: Memo<Columns>,
@@ -51,9 +56,9 @@ pub struct Listing {
     pub menu_field: RwSignal<Option<String>, LocalStorage>,
     /// The pinned heading. It handles its own presses.
     pub sticky: NodeRef,
-    /// Width of the content. It is also the largest horizontal offset.
+    /// Width of the content as shown. It is also the largest horizontal offset.
     pub content_width: Memo<f32>,
-    /// Measured width of one character in the byte column and in the body at the current zoom.
+    /// Measured width of one character in the byte column and in the body at the layout zoom.
     pub chars: RwSignal<(f32, f32), LocalStorage>,
 }
 
@@ -75,6 +80,8 @@ impl Listing {
             }))
         });
         let viewport = Memo::new(move |_| model.viewport());
+        let scale = Memo::new(move |_| model.zoom.get() / model.layout_zoom.get());
+        let laid_out = Memo::new(move |_| viewport.get().scaled(1.0 / scale.get()));
         let window = Memo::new(move |_| viewport.with(Viewport::window));
         let rows = Memo::new(move |previous: Option<&Shared<Rows>>| {
             let source = source.get();
@@ -105,10 +112,10 @@ impl Listing {
             let (small_char, body_char) = chars.get();
             let (bytes, arrows) = app.prefs.values.with(|p| (p.linear_bytes, p.linear_arrows));
             let listing_width = width.get();
-            let zoom = model.zoom.get();
+            let zoom = model.layout_zoom.get();
             Columns {
                 zoom,
-                row_height: viewport.with(|v| v.row_height),
+                row_height: row_height(zoom, model.geometry.with(|g| g.scale)),
                 gutter: arrows
                     && (listing_width == 0.0 || listing_width >= arrows::MIN_LISTING_WIDTH),
                 bytes,
@@ -128,14 +135,17 @@ impl Listing {
         });
         let content_width = Memo::new(move |_| {
             let columns = columns.get();
+            let zoom = model.zoom.get();
             model
                 .width
-                .with(|w| w.pixels(columns.zoom, columns.bytes, columns.gutter))
+                .with(|w| w.pixels(zoom, columns.bytes, columns.gutter))
         });
         Self {
             model,
             source,
             viewport,
+            laid_out,
+            scale,
             window,
             rows,
             columns,
@@ -151,11 +161,13 @@ impl Listing {
 
     /// Returns the row at window CSS position `(x, y)`, with its index.
     ///
-    /// It also returns the content x the press is at, with horizontal scroll included.
+    /// It also returns the content x the press is at, with horizontal scroll included, in the
+    /// pixels of the laid-out rows that [`Columns`] measures in.
     pub fn hit(self, x: f32, y: f32) -> Option<(u64, f32)> {
         let bounds = self.node.window_bounds()?;
         let scale = self.node.scale().max(0.1);
-        let local_x = x - bounds.origin.x.0 / scale + self.model.left.get_untracked();
+        let local_x = (x - bounds.origin.x.0 / scale + self.model.left.get_untracked())
+            / self.scale.get_untracked();
         let local_y = y - bounds.origin.y.0 / scale;
         let row = self.viewport.get_untracked().row_at(local_y)?;
         Some((row, local_x))

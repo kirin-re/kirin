@@ -10,8 +10,10 @@ use kirin_app::program_view::graph::Graph;
 use kirin_core::program::Program;
 use zgui::prelude::*;
 
-use crate::panels::program::graph::camera::{Camera, MAX_SCALE, MIN_SCALE};
-use crate::panels::program::graph::motion::{DURATION, Tween};
+use crate::panels::program::graph::camera::{
+    Camera, DETAIL_SCALE, LABEL_SCALE, MAX_SCALE, MIN_SCALE,
+};
+use crate::panels::program::graph::motion::{DURATION, Debounce, Tween, keeps_layout};
 use crate::panels::program::graph::text_selection::{TextSelection, TooLarge};
 
 /// Identifies the function and snapshot a graph was laid out for.
@@ -89,7 +91,18 @@ pub struct Overview {
 /// `GraphView`: crate::panels::program::graph::GraphView
 #[derive(Clone, Copy)]
 pub struct GraphState {
+    /// The camera as shown.
     pub(crate) camera: RwSignal<Camera, LocalStorage>,
+    /// The zoom the graph is laid out and painted at, which the camera's zoom scales.
+    ///
+    /// It holds while a zoom is in progress. Once the zoom settles, it follows the camera when
+    /// [`keeps_layout`] says the two are too far apart, or when they show a different level of
+    /// detail.
+    pub(crate) laid_out_zoom: Memo<f32>,
+    /// Controls whether a zoom is in progress.
+    zooming: RwSignal<bool, LocalStorage>,
+    /// Ends the zoom in progress once zoom input pauses.
+    zoom_settle: Debounce,
     pub(crate) laid: RwSignal<Option<Laid>, LocalStorage>,
     /// Controls whether a layout runs on the worker, one at a time.
     pub(crate) busy: RwSignal<bool, LocalStorage>,
@@ -105,10 +118,6 @@ pub struct GraphState {
     pub(crate) target: StoredValue<Option<Camera>, LocalStorage>,
     /// The mounted view's frame clock, which motions run on.
     pub(crate) timers: StoredValue<Option<Timers>, LocalStorage>,
-    /// The zoom shown while a zoom eases: the scale over the camera's, about a surface point.
-    ///
-    /// Frames scale what is laid out, and the camera takes the new zoom once, at the end.
-    pub(crate) preview: RwSignal<Option<(f32, [f32; 2])>, LocalStorage>,
     /// The mounted view's surface.
     pub(crate) surface: StoredValue<Option<NodeRef>, LocalStorage>,
 }
@@ -121,8 +130,27 @@ impl Default for GraphState {
 
 impl GraphState {
     pub fn new() -> Self {
+        let camera = RwSignal::new_local(Camera::default());
+        let zooming = RwSignal::new_local(false);
+        let laid_out_zoom = Memo::new(move |laid_out: Option<&f32>| {
+            let zoom = camera.with(Camera::zoom);
+            let zooming = zooming.get();
+            let detail = |zoom: f32| (zoom >= DETAIL_SCALE, zoom >= LABEL_SCALE);
+            match laid_out {
+                Some(&laid_out)
+                    if zooming
+                        || (keeps_layout(zoom, laid_out) && detail(zoom) == detail(laid_out)) =>
+                {
+                    laid_out
+                }
+                _ => zoom,
+            }
+        });
         Self {
-            camera: RwSignal::new_local(Camera::default()),
+            camera,
+            laid_out_zoom,
+            zooming,
+            zoom_settle: Debounce::new(),
             laid: RwSignal::new_local(None),
             busy: RwSignal::new_local(false),
             pending: RwSignal::new_local(None),
@@ -136,19 +164,43 @@ impl GraphState {
             motion: Tween::new(),
             target: StoredValue::new_local(None),
             timers: StoredValue::new_local(None),
-            preview: RwSignal::new_local(None),
             surface: StoredValue::new_local(None),
         }
     }
 
-    /// Stops any motion, giving the camera a zoom that was only shown scaled.
+    /// Stops any motion where it is.
     pub(crate) fn settle(self) {
         self.motion.stop();
-        if let Some(Some((ratio, at))) = self.preview.try_get_untracked() {
-            self.preview.set(None);
-            let size = self.size.get_untracked();
-            self.camera.update(|c| *c = c.zoomed_at(ratio, at, size));
+    }
+
+    /// Ends the zoom in progress, so that the graph may be laid out at the camera's zoom.
+    ///
+    /// This runs when zoom input pauses and when the view goes away.
+    pub(crate) fn end_zoom(self) {
+        self.zoom_settle.cancel();
+        if self.zooming.try_get_untracked() == Some(true) {
+            self.zooming.set(false);
         }
+    }
+
+    // Holds the layout zoom until zoom input pauses.
+    fn zoom_in_progress(self, timers: &Timers) {
+        if !self.zooming.get_untracked() {
+            self.zooming.set(true);
+        }
+        self.zoom_settle
+            .after_pause(timers, move || self.end_zoom());
+    }
+
+    /// Zooms by `factor` at once, keeping the surface point `at` still, for a touchpad's
+    /// continuous zoom.
+    pub(crate) fn zoom_now(self, factor: f32, at: [f32; 2]) {
+        self.settle();
+        if let Some(timers) = self.timers.get_value() {
+            self.zoom_in_progress(&timers);
+        }
+        let size = self.size.get_untracked();
+        self.camera.update(|c| *c = c.zoomed_at(factor, at, size));
     }
 
     /// Returns the camera a new step starts from: the running motion's target, or the camera.
@@ -203,43 +255,26 @@ impl GraphState {
     /// stays still.
     pub(crate) fn zoom_smoothly(self, factor: f32, at: Option<[f32; 2]>) {
         let size = self.size.get_untracked();
+        let at = at.unwrap_or([size[0] / 2., size[1] / 2.]);
         let Some(timers) = self.timers.get_value() else {
-            let at = at.unwrap_or([size[0] / 2., size[1] / 2.]);
             self.camera.update(|c| *c = c.zoomed_at(factor, at, size));
             return;
         };
-        let committed = self.camera.get_untracked();
-        // A zoom on its way keeps its anchor; more steps go on from where it was going.
-        let (shown, at) = match self.preview.get_untracked() {
-            Some((ratio, anchor)) => (committed.zoom() * ratio, anchor),
-            None => {
-                if self.motion.running() {
-                    self.settle();
-                }
-                (
-                    self.camera.get_untracked().zoom(),
-                    at.unwrap_or([size[0] / 2., size[1] / 2.]),
-                )
-            }
-        };
-        let committed = self.camera.get_untracked();
-        let base = self
-            .target
-            .get_value()
-            .filter(|_| self.motion.running() && self.preview.get_untracked().is_some())
-            .map_or(shown, |t| t.zoom());
-        let target_scale = (base * factor).clamp(MIN_SCALE, MAX_SCALE);
-        let target = committed.zoomed_at(target_scale / committed.zoom(), at, size);
+        // More steps on the way go on from where the running motion was going.
+        let target_scale = (self.base().zoom() * factor).clamp(MIN_SCALE, MAX_SCALE);
+        let from = self.camera.get_untracked();
+        let target = from.zoomed_at(target_scale / from.zoom(), at, size);
+        // The zoom also ends when a pan replaces this motion before it arrives.
+        self.zoom_in_progress(&timers);
         self.target.set_value(Some(target));
-        let preview = self.preview;
         let camera = self.camera;
-        self.motion.run(&timers, DURATION, move |p| {
+        self.motion.run(&timers.clone(), DURATION, move |p| {
             if p >= 1.0 {
-                preview.set(None);
                 camera.set(target);
+                self.zoom_in_progress(&timers);
             } else {
-                let scale = shown + (target.zoom() - shown) * p as f32;
-                preview.set(Some((scale / committed.zoom(), at)));
+                let ratio = target.zoom() / from.zoom();
+                camera.set(from.zoomed_at(ratio.powf(p as f32), at, size));
             }
         });
     }
@@ -247,7 +282,6 @@ impl GraphState {
     /// Restores a camera (history, session) and drops camera moves still waiting for a layout.
     pub fn set_camera(self, camera: Camera) {
         self.motion.stop();
-        self.preview.set(None);
         self.pending.set(None);
         self.fit_pending.set(false);
         if self.camera.get_untracked() != camera {

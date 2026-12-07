@@ -83,14 +83,14 @@ fn main() -> Result<(), zgui::Error> {
 ///
 /// The workspace registers last, adding fallbacks for shared commands that no module handles.
 fn register(app: App) {
-    crate::analysis::register(app);
-    crate::panels::unavailable::register(app);
-    crate::panels::program::register(app);
-    crate::panels::decompiler::register(app);
-    crate::panels::sidebar::register(app);
-    crate::windows::types::register(app);
-    crate::forms::register(app);
-    crate::forms::import::register(app);
+    analysis::register(app);
+    panels::unavailable::register(app);
+    panels::program::register(app);
+    panels::decompiler::register(app);
+    panels::sidebar::register(app);
+    windows::types::register(app);
+    forms::register(app);
+    forms::import::register(app);
     workspace::workspaces::Workspaces::provide();
     workspace::shell::install(app);
     workspace::panel_kinds::register(app);

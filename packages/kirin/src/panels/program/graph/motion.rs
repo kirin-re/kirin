@@ -8,11 +8,23 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use zgui::prelude::*;
-use zgui::view::FrameHandle;
+use zgui::view::{FrameHandle, TimeoutHandle};
 use zgui::vocab::{ScrollDelta, ScrollPhase, Timestamp};
 
 /// Duration of a wheel step or a zoom step.
 pub const DURATION: Duration = Duration::from_millis(140);
+
+/// Pause in zoom input after which a zoom settles.
+pub const SETTLE: Duration = Duration::from_millis(150);
+
+/// Returns true if content laid out at zoom `laid_out` may still be shown scaled to `zoom` once a
+/// zoom settles.
+///
+/// A zoom in progress only scales what is laid out, which costs no restyle or layout. Past this
+/// ratio between the two zooms, scaled text grows too soft, so a settled zoom is laid out again.
+pub fn keeps_layout(zoom: f32, laid_out: f32) -> bool {
+    (zoom / laid_out).max(laid_out / zoom) <= 1.5
+}
 
 /// Returns the ease-out cubic of `t`: quick to start, gentle to arrive.
 pub fn ease_out(t: f64) -> f64 {
@@ -25,6 +37,37 @@ pub fn ease_out(t: f64) -> f64 {
 /// A touchpad's continuous scrolling follows the fingers directly, so it does not animate.
 pub fn stepped(delta: &ScrollDelta, phase: ScrollPhase) -> bool {
     matches!(delta, ScrollDelta::Lines { .. }) || phase == ScrollPhase::Discrete
+}
+
+/// Runs a callback once input pauses for [`SETTLE`]. More input puts it off again.
+#[derive(Copy, Clone)]
+pub struct Debounce {
+    pending: StoredValue<Option<TimeoutHandle>, LocalStorage>,
+}
+
+impl Default for Debounce {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Debounce {
+    pub fn new() -> Self {
+        Self {
+            pending: StoredValue::new_local(None),
+        }
+    }
+
+    /// Runs `callback` after [`SETTLE`], replacing the callback waiting.
+    pub fn after_pause(self, timers: &Timers, callback: impl FnOnce() + 'static) {
+        self.pending
+            .set_value(Some(timers.set_timeout(SETTLE, callback)));
+    }
+
+    /// Drops the callback waiting.
+    pub fn cancel(self) {
+        let _ = self.pending.try_set_value(None);
+    }
 }
 
 /// One motion at a time: starting another replaces it.
