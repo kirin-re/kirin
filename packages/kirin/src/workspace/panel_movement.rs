@@ -198,7 +198,9 @@ fn MoveForm(workspace: Workspace) -> impl IntoView {
     let placement = RwSignal::new_local("0".to_owned());
     let error = RwSignal::new_local(None::<String>);
     let choices = StoredValue::new_local(choices);
-    let select = |value: RwSignal<String, LocalStorage>, name: &'static str, labels: Vec<String>| {
+    let select = |value: RwSignal<String, LocalStorage>,
+                  name: &'static str,
+                  labels: Vec<String>| {
         let items = move || {
             labels
                 .iter()

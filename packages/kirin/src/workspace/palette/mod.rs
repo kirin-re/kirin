@@ -83,7 +83,10 @@ pub fn Palette(frame: Frame) -> impl IntoView {
     let state = OverlayState::new(open, false, None).provide();
     let labels = SurfaceLabels::provide();
     let named = Attrs::new().a11y_from(A11yBinding::unspecified().labelled_by(labels.title()));
-    let surface = format!("{} zui-dialog zui-command__dialog kirin-palette", DialogStyle::CLASS);
+    let surface = format!(
+        "{} zui-dialog zui-command__dialog kirin-palette",
+        DialogStyle::CLASS
+    );
     view! {
         ModalSurface(state = state, role = {Role::Dialog}, scrim = false, class = surface, {..named}) {
             DialogTitle(a11y:hidden = true) {"Command palette"}
