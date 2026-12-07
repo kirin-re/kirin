@@ -1,5 +1,5 @@
-/* The frame every window draws for itself. The window is transparent outside the rounded
-   corners. */
+/* The frame a window draws for itself where the desktop draws none. The window is transparent
+   outside the rounded corners. */
 :root {
     background-color: transparent;
 }
@@ -19,7 +19,7 @@
     color: var(--zui-color-foreground);
 }
 
-.kirin-window.maximized {
+.kirin-window.unframed {
     border-radius: 0;
     border-width: 0;
 }
@@ -87,6 +87,12 @@
 
 .kirin-window-controls[data-side="end"] {
     margin-right: calc(-1 * var(--kirin-bar-end, 0px));
+}
+
+/* Room for the macOS window buttons, which the desktop draws over the start of the bar. The
+   buttons start 12px in and take about 52px. */
+.kirin-window-controls--native {
+    width: 76px;
 }
 
 /* The size attribute outranks zgui-ui's own size rule, which installs after this sheet. */

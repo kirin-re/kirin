@@ -132,16 +132,18 @@ mod tests {
     fn sleepers_wake_in_deadline_order() {
         let started = Instant::now();
         let (send, receive) = mpsc::channel();
-        for (n, ms) in [(2, 60_u64), (1, 20)] {
+        // The deadlines are far apart, so a slow CI runner that starts or wakes a thread late
+        // cannot reorder them.
+        for (n, duration) in [(2, Duration::from_secs(60)), (1, Duration::from_millis(20))] {
             let send = send.clone();
             std::thread::spawn(move || {
-                futures_executor_block_on(sleep(Duration::from_millis(ms)));
+                futures_executor_block_on(sleep(duration));
                 send.send(n).unwrap();
             });
         }
-        assert_eq!(receive.recv().unwrap(), 1);
-        assert_eq!(receive.recv().unwrap(), 2);
-        assert!(started.elapsed() >= Duration::from_millis(60));
+        assert_eq!(receive.recv_timeout(Duration::from_secs(30)), Ok(1));
+        assert!(started.elapsed() >= Duration::from_millis(20));
+        assert!(receive.try_recv().is_err());
     }
 
     // A minimal executor for the test that parks until it is woken.

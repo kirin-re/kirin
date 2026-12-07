@@ -10,6 +10,7 @@ use zgui_ui::prelude::*;
 
 use super::parts::*;
 use crate::widgets::controls::ErrorLineProps;
+use crate::widgets::settings::SettingsCardProps;
 
 fn gib(bytes: u64) -> String {
     format!("{:.1} GiB", bytes as f64 / (1u64 << 30) as f64)
@@ -41,8 +42,7 @@ fn SignaturesGroup() -> impl IntoView {
         });
     };
     view! {
-        SettingsGroup {
-            SettingsGroupLabel {"Library signatures"}
+        SettingsCard(title = "Library signatures") {
             SettingsItem(
                 label = "Signature folder",
                 description = "FLIRT (.sig) and Function ID (.fid) files in this folder and its subfolders name library functions when analyzing."
@@ -124,8 +124,7 @@ fn EnginesGroup() -> impl IntoView {
         })
     });
     view! {
-        SettingsGroup {
-            SettingsGroupLabel {"Engine processes"}
+        SettingsCard(title = "Engine processes") {
             SettingsItem(
                 label = "Engine path",
                 description = "Path of the Kuna executable. Leave empty to use KIRIN_KUNA, a kuna beside Kirin, or kuna on the search path."
@@ -233,8 +232,7 @@ fn AnalysisMemoryGroup() -> impl IntoView {
         })
     });
     view! {
-        SettingsGroup {
-            SettingsGroupLabel {"Background analysis"}
+        SettingsCard(title = "Background analysis") {
             SettingsItem(
                 label = "Analysis memory",
                 description = "Memory Kirin may hold for decoded code before background analysis pauses. It also pauses while less than a tenth of the machine's memory is free. Resuming from the status bar goes on past it."

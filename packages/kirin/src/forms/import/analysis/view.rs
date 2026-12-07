@@ -14,6 +14,7 @@ use zgui_ui::prelude::*;
 
 use super::form::{Form, Separate, folder_summary};
 use crate::widgets::controls::{ErrorLineProps, TipProps};
+use crate::widgets::settings::SettingsCardProps;
 use crate::widgets::{IconProps, icons};
 
 const AUTOMATIC: &str = "Automatic";
@@ -36,27 +37,6 @@ fn Setting(
                 FieldDescription {{move || description.get()}}
             }
             box(class = "zui-settings__item-control") {{children.into_view_once()}}
-        }
-    }
-}
-
-/// Shows a titled group of settings with an optional note under them.
-#[component]
-fn Group(
-    #[prop(into)] title: String,
-    #[prop(into, default = Signal::stored_local(None))] footer: Signal<
-        Option<String>,
-        LocalStorage,
-    >,
-    children: Children,
-) -> impl IntoView {
-    view! {
-        SettingsGroup {
-            SettingsGroupLabel {{title}}
-            {children.into_view_once()}
-            if move || footer.with(Option::is_some) {
-                FieldDescription {{move || footer.get().unwrap_or_default()}}
-            } else {}
         }
     }
 }
@@ -125,7 +105,7 @@ fn EntryGroup(form: Form, entry: RwSignal<String, LocalStorage>) -> impl IntoVie
     });
     let changed = UnsyncCallback::new(move |_: String| form.error.set(None));
     view! {
-        Group(title = "Code", footer = footer) {
+        SettingsCard(title = "Code", footer = footer) {
             Setting(
                 title = "Entry point",
                 description = "Where analysis starts, in hexadecimal. Without one, it starts where you disassemble."
@@ -162,7 +142,7 @@ fn DebugGroup(form: Form) -> impl IntoView {
         "No debug information available for these programs."
     };
     view! {
-        Group(title = "Debug information", footer = footer) {
+        SettingsCard(title = "Debug information", footer = footer) {
             {move || match rows() {
                 None => AnyView::new(view! { text(class = "kirin-hint") {"Reading debug information…"} }),
                 Some(rows) if rows.is_empty() => AnyView::new(view! { text(class = "kirin-hint") {{empty}} }),
@@ -258,7 +238,7 @@ fn SignatureGroup(form: Form) -> impl IntoView {
             .with(|o| o.signatures.iter().cloned().enumerate().collect::<Vec<_>>())
     };
     view! {
-        Group(title = "Library signatures") {
+        SettingsCard(title = "Library signatures") {
             Setting(title = "Signature folder", description = summary) {
                 Tip(text = "Show the folder to add signature files to it") {
                     Button(
@@ -342,7 +322,7 @@ fn PeripheralGroup(form: Form) -> impl IntoView {
     }
     });
     view! {
-        Group(title = "Peripherals") {
+        SettingsCard(title = "Peripherals") {
             Setting(title = "SVD file", description = description) {
                 if move || chosen().is_some() {
                     Tip(text = "Remove the SVD file") {
@@ -383,7 +363,7 @@ fn DiscoveryGroup(form: Form) -> impl IntoView {
         },
     );
     view! {
-        Group(title = "Function discovery") {
+        SettingsCard(title = "Function discovery") {
             Setting(
                 title = "Lanes",
                 description = "Function discovery analyzes code in parallel. Fewer lanes use less memory, but will be slower."

@@ -256,8 +256,7 @@ pub fn ShortcutsPane() -> impl IntoView {
             tabindex = Focus::Programmatic,
             on:key_down:capture = record
         ) {
-            row(class = "kirin-shortcuts__head") {
-                PaneHeading(title = "Keyboard shortcuts", description = saved_to)
+            PaneHeading(title = "Keyboard shortcuts", description = saved_to) {
                 Button(
                     variant = ButtonVariant::Outline,
                     size = ButtonSize::Sm,

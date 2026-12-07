@@ -22,10 +22,11 @@ Each screen module registers its panel kinds, commands and windows in a `registe
 | `kirin/src/widgets/dialogs/modal.rs` | Modal dialogs over a window (`show_modal`). | Confirmations, import wizards, Analysis options, recovery. |
 | `kirin/src/widgets/icon.rs` | `Icon` and the bundled icons (`icons::*`). | Everything with an icon. |
 | `kirin/src/widgets/panel_state.rs` | `Loading`, `EmptyState` and `Notice` states for a panel. | Every panel that waits for content or has none. |
-| `kirin/src/widgets/window/` | The frame of every Kirin window. `options` opens a window with no desktop decorations. `WindowFrame` draws the rounded border and resize edges, and its child column takes `kirin-window__body`. `WindowBar` is the title bar of a window without a menubar. `WindowControls` shows the window buttons on the side the desktop's `button-layout` puts them. | Every window. The main title bar and the corners of a detached dock use `WindowControls` directly. |
+| `kirin/src/widgets/window/` | The frame of every Kirin window. Every window draws its own title bar. On macOS, `options` keeps the desktop frame, shadow and window buttons. Elsewhere it opens a window with no desktop decorations, and `WindowFrame` draws the rounded border and resize edges. `WindowFrame`'s child column takes `kirin-window__body`. `WindowBar` is the title bar of a window without a menubar. `WindowControls` shows the window buttons on the side the desktop's `button-layout` puts them, or on macOS the room the desktop buttons take. | Every window. The main title bar and the corners of a detached dock use `WindowControls` directly. |
 | `kirin/src/widgets/filter.rs` | The compact search field (`Filter`), an input group with a search icon. | Inventory, Strings, References, the Keyboard shortcuts page of Preferences and the import pickers. |
 | `kirin/src/widgets/warnings.rs` | A warning-colored button with a popover that lists notes or warnings and copies them (`WarningsButton`). | The program view's analysis notes and the decompiler's warnings. |
 | `kirin/src/widgets/search_popover.rs` | A search field over a list of rows in a popover. | The status bar file picker. |
+| `kirin/src/widgets/settings.rs` | `SettingsCard`: a titled settings group drawn as a bordered card. | Preferences pages, Analysis options. |
 | `kirin/src/widgets/location_menu.rs` | The context menu for an address or symbol. | Inventory, Context, Strings and References rows. |
 | `kirin/src/widgets/sidebar_row.rs` | The layout of a sidebar list row: icon, kind, name, value. | The Inventory and the Types window list. |
 | `kirin/src/widgets/source_menu.rs` | Follow and Unfollow program view. | The Inventory, Context and Decompiler toolbars. |
@@ -81,7 +82,7 @@ All alerts share four tones with fixed icons and colors: Progress (spinner), Inf
   - `kirin-item-list` puts hairlines between the items of an `ItemGroup`, and `kirin-item-text` keeps the lines of an `ItemContent` to one line each.
   - `kirin-view-switch` makes a `TabsList` that switches a view compact, as in the program view and the Types window.
   - `kirin-syntax-*` colors code tokens from the theme.
-- **Settings** use zgui-ui's `SettingsGroup` and `SettingsItem`, both in Preferences and in dialogs such as Analysis options.
+- **Settings** are `SettingsItem` rows inside a `SettingsCard`, both in Preferences and in dialogs such as Analysis options. Do not use zgui-ui's `SettingsGroup` directly. The card replaces its divided rows.
 - **A component of zgui-ui comes first.** Before writing markup and CSS for a control, check `zgui_ui::prelude` (for example `Field`, `Separator`, `Kbd`, `Empty`, `Item`, `InputGroup` and the popover header parts). Override its look only where Kirin's density needs it, and double the class when the component's own sheet installs later.
 - **Colors** come from theme tokens only: `--zui-*` for zgui-ui's roles and `--kirin-*` for Kirin's own (syntax, listing, graph, minimap). Screens never write literal colors. Colored text uses a class whose rule reads a token, so a theme switch recolors it without a rebuild.
 - **Type** uses the theme's size and weight tokens (`--zui-type-size-*`, `--zui-type-weight-*`), 12 to 13 px for content. Addresses, bytes, assembly and code use the code font (`kirin-mono`).

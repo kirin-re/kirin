@@ -23,18 +23,30 @@
 
 /* Each page scrolls on its own, keeping its gutter so moving between pages never rewraps. */
 .kirin-prefs .zui-settings__pane.zui-settings__pane {
-    gap: var(--zui-space-xl);
-    padding: 16px 20px;
+    gap: 28px;
+    padding: 0 20px 24px;
     overflow-y: scroll;
 }
 
+/* The heading's divider runs the full width of the pane, through the pane's side padding. */
 .kirin-prefs__heading {
-    gap: 2px;
+    flex: none;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--zui-space-lg);
+    margin: 0 -20px;
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--zui-color-border);
+}
+
+.kirin-prefs__heading-text {
+    min-width: 0;
+    gap: 10px;
 }
 
 .kirin-prefs__title {
     font-size: var(--zui-type-size-lg);
-    font-weight: var(--zui-type-weight-semibold);
+    font-weight: var(--zui-type-weight-medium);
 }
 
 .kirin-prefs__control.kirin-prefs__control {

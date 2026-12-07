@@ -5,10 +5,9 @@
     outline: none;
 }
 
-.kirin-shortcuts__head {
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: var(--zui-space-lg);
+/* The page's own gap is the one between its rows. The heading's divider wants more room. */
+.kirin-shortcuts > .kirin-prefs__heading {
+    margin-bottom: var(--zui-space-md);
 }
 
 .kirin-shortcuts__section {

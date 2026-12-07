@@ -6,6 +6,7 @@ use zgui::prelude::*;
 use zgui_ui::prelude::*;
 
 use super::parts::*;
+use crate::widgets::settings::SettingsCardProps;
 
 /// One listing switch: its title, what it shows, and the preference it reads and writes.
 struct Toggle {
@@ -63,8 +64,7 @@ pub fn ListingPane() -> impl IntoView {
         .collect();
     view! {
         PaneHeading(title = "Program view", description = "Changes apply immediately to all program views.")
-        SettingsGroup {
-            SettingsGroupLabel {"Linear listing"}
+        SettingsCard(title = "Linear listing") {
             {items}
         }
     }

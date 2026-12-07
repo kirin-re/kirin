@@ -1,0 +1,41 @@
+/* A settings group as a bordered card: a muted title above, rows inside with space between them
+   instead of dividers. zgui-ui's settings sheet installs after this one, so each rule that
+   overrides it is more specific than the rule it replaces. */
+
+.kirin-settings-card.kirin-settings-card {
+    gap: 12px;
+}
+
+.kirin-settings-card > .zui-settings__group-label {
+    font-size: var(--zui-type-size-md);
+    font-weight: var(--zui-type-weight-normal);
+    color: var(--zui-color-muted-foreground);
+}
+
+.kirin-settings-card__body {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 16px;
+    border: 1px solid var(--zui-color-border);
+    border-radius: var(--zui-radius-lg);
+}
+
+.kirin-settings-card__body > .zui-settings__item {
+    padding-block: 0;
+}
+
+.kirin-settings-card__body > .zui-settings__item + .zui-settings__item {
+    border-top-width: 0;
+}
+
+/* The note sits 8px under the card, closer than the title sits above it. */
+.kirin-settings-card__footer.kirin-settings-card__footer {
+    margin-top: -4px;
+}
+
+/* Row titles are regular weight. In a card, the border separates groups instead of bold text. */
+.kirin-settings-card__body .zui-field__label,
+.kirin-settings-card__body .zui-label {
+    font-weight: var(--zui-type-weight-normal);
+}

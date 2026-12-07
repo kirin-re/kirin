@@ -1,5 +1,7 @@
 //! Minimize, maximize and close buttons, laid out as the desktop asks. Maximize turns into restore
 //! while the window is maximized.
+//!
+//! On macOS the desktop draws its own buttons, and the title bar only leaves room for them.
 
 use crate::state::App;
 use crate::state::button_layout::TitleButton;
@@ -8,7 +10,8 @@ use zgui::prelude::*;
 use zgui::reactive::UnsyncCallback;
 use zgui_ui::prelude::*;
 
-use super::Resizable;
+use super::{NATIVE_FRAME, Resizable};
+use crate::Boxed;
 
 /// One end of a title bar.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -21,6 +24,9 @@ pub enum Side {
 ///
 /// Shows nothing where the platform offers no window buttons, or where the layout puts none at
 /// `side`. Closing goes through `on_close`, which may ask about unsaved changes first.
+///
+/// On macOS it shows only the room the desktop buttons take at the start of the bar. In full
+/// screen they move to the menu bar, and the room goes.
 #[component]
 pub fn WindowControls(
     side: Side,
@@ -28,6 +34,15 @@ pub fn WindowControls(
     #[prop(into, default = Signal::stored_local(false))] close_disabled: Signal<bool, LocalStorage>,
 ) -> impl IntoView {
     let window = use_window();
+    if NATIVE_FRAME {
+        let room = move || side == Side::Start && window.fullscreen().get().is_none();
+        return view! {
+            if move || room() {
+                box(class = "kirin-window-controls kirin-window-controls--native", attr:data-side = "start") {}
+            }
+        }
+        .boxed();
+    }
     let offered = window.capabilities().window_controls;
     let layout = App::get().button_layout;
     let resizable = use_context::<Resizable>().is_none_or(|r| r.0);
@@ -60,6 +75,7 @@ pub fn WindowControls(
             }
         } else {}
     }
+    .boxed()
 }
 
 #[component]

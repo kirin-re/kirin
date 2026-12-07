@@ -12,6 +12,7 @@ use zgui_ui::prelude::*;
 use super::fonts;
 use super::parts::*;
 use crate::widgets::controls::ErrorLineProps;
+use crate::widgets::settings::SettingsCardProps;
 
 /// Returns the theme choices: Follow system, every theme, and a chosen theme that is missing.
 fn theme_choices(app: App) -> Vec<(String, String)> {
@@ -67,8 +68,7 @@ pub fn AppearancePane() -> impl IntoView {
     let folder = theme::directory().display().to_string();
     view! {
         PaneHeading(title = "Appearance", description = "Choose colors and fonts for all windows.")
-        SettingsGroup {
-            SettingsGroupLabel {"Theme"}
+        SettingsCard(title = "Theme") {
             SettingsItem(label = "Color theme", description = "Colors for the interface and syntax highlighting.") {
                 Choice(
                     choices = Signal::derive_local(move || theme_choices(app)),
@@ -107,8 +107,7 @@ pub fn AppearancePane() -> impl IntoView {
                 text(class = "kirin-warning") {{problem.clone()}}
             }
         }
-        SettingsGroup {
-            SettingsGroupLabel {"Fonts"}
+        SettingsCard(title = "Fonts") {
             FontItem(monospace = false)
             FontItem(monospace = true)
             column(class = "kirin-prefs__preview") {

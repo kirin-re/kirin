@@ -5,16 +5,22 @@ use zgui::prelude::*;
 use zgui::reactive::UnsyncCallback;
 use zgui_ui::prelude::*;
 
-/// Shows a pane's title and what its settings apply to.
+/// Shows a pane's title and what its settings apply to, above a divider.
+///
+/// `children` are actions for the whole pane, shown at the end of the title.
 #[component]
 pub fn PaneHeading(
     #[prop(into)] title: String,
     #[prop(into)] description: String,
+    #[prop(optional)] children: Option<Children>,
 ) -> impl IntoView {
     view! {
-        column(class = "kirin-prefs__heading") {
-            text(class = "kirin-prefs__title") {{title}}
-            text(class = "kirin-hint") {{description}}
+        row(class = "kirin-prefs__heading") {
+            column(class = "kirin-prefs__heading-text") {
+                text(class = "kirin-prefs__title") {{title}}
+                text(class = "kirin-hint") {{description}}
+            }
+            {children.map(|children| children.into_view_once())}
         }
     }
 }
