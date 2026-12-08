@@ -10,7 +10,7 @@ use zgui_ui::prelude::*;
 use super::Workspace;
 use crate::widgets::dialogs::FormHostProps;
 use crate::widgets::dialogs::ModalHostProps;
-use crate::widgets::window::WindowFrameProps;
+use crate::widgets::window::{NATIVE_FRAME, WindowFrameProps};
 use crate::workspace::chrome::{BannersProps, RegisterToastsProps, StatusBarProps, TitleBarProps};
 use crate::workspace::dock_host::DockViewProps;
 use crate::workspace::file_drop::DropOverlayProps;
@@ -56,6 +56,9 @@ pub fn WorkspaceRoot(workspace: Workspace) -> impl IntoView {
     let focus_kept = crate::workspace::keys::keep_focus(root);
     on_cleanup_local(move || drop(focus_kept));
     let showing_dock = move || workspace.has_views();
+    // In full screen on macOS, the menus are in the system menubar and the window buttons are gone,
+    // so the title bar would hold only the wordmark.
+    let should_show_titlebar = move || !(NATIVE_FRAME && window.fullscreen().get().is_some());
 
     view! {
         Toaster(corner = ToastCorner::BottomRight) {
@@ -77,7 +80,9 @@ pub fn WorkspaceRoot(workspace: Workspace) -> impl IntoView {
                         crate::workspace::file_drop::dropped(workspace, event.paths.clone());
                     }
                 ) {
-                    TitleBar(workspace = workspace)
+                    if move || should_show_titlebar() {
+                        TitleBar(workspace = workspace)
+                    }
                     Banners(workspace = workspace)
                     box(class = "kirin-content") {
                         if move || showing_dock() {
