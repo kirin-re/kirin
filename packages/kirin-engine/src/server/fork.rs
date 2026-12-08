@@ -174,7 +174,11 @@ fn spawn(
     if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
         return Err("could not create a pipe".into());
     }
+    #[cfg(target_os = "linux")]
     let limit = memory.and_then(|extra| data_bytes().map(|now| now + extra));
+    // macOS does not enforce `RLIMIT_DATA`, so a request runs without a memory limit there.
+    #[cfg(not(target_os = "linux"))]
+    let _ = memory;
     // SAFETY: the server is single-threaded, so the child holds no lock another thread took.
     match unsafe { libc::fork() } {
         -1 => {
@@ -234,6 +238,7 @@ fn spawn(
 
 // Returns the size of the data segment this process holds now (`VmData`, Linux), which a
 // child inherits and its limit must leave room for.
+#[cfg(target_os = "linux")]
 fn data_bytes() -> Option<u64> {
     let status = std::fs::read_to_string("/proc/self/status").ok()?;
     let line = status.lines().find(|line| line.starts_with("VmData:"))?;
