@@ -2175,7 +2175,7 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
 name = "kirin"
-version = "0.0.1-alpha.2"
+version = "0.0.1-alpha.3"
 dependencies = [
  "dirs",
  "fontique",
@@ -2211,7 +2211,7 @@ dependencies = [
 
 [[package]]
 name = "kirin-analysis"
-version = "0.0.1-alpha.2"
+version = "0.0.1-alpha.3"
 dependencies = [
  "dirs",
  "kirin-core",
@@ -2229,7 +2229,7 @@ dependencies = [
 
 [[package]]
 name = "kirin-app"
-version = "0.0.1-alpha.2"
+version = "0.0.1-alpha.3"
 dependencies = [
  "chrono",
  "crc32fast",
@@ -2253,7 +2253,7 @@ dependencies = [
 
 [[package]]
 name = "kirin-core"
-version = "0.0.1-alpha.2"
+version = "0.0.1-alpha.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -2261,7 +2261,7 @@ dependencies = [
 
 [[package]]
 name = "kirin-engine"
-version = "0.0.1-alpha.2"
+version = "0.0.1-alpha.3"
 dependencies = [
  "flirt-sig",
  "kirin-core",
@@ -2283,7 +2283,7 @@ dependencies = [
 
 [[package]]
 name = "kirin-engine-protocol"
-version = "0.0.1-alpha.2"
+version = "0.0.1-alpha.3"
 dependencies = [
  "kirin-core",
  "postcard",
@@ -2292,7 +2292,7 @@ dependencies = [
 
 [[package]]
 name = "kirin-project"
-version = "0.0.1-alpha.2"
+version = "0.0.1-alpha.3"
 dependencies = [
  "kirin-core",
  "rusqlite",
