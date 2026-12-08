@@ -40,7 +40,7 @@ Kirin uses [zgui](https://zgui.zortax.de/), a highly optimized native retained-m
   <tr><th>Windows</th><th>macOS</th><th>Linux</th></tr>
   <tr>
     <td rowspan="2"><a href="https://github.com/kirin-re/kirin/releases/latest/download/kirin-windows-x86_64.msi">Installer (x86-64)</a></td>
-    <td rowspan="4"><a href="https://github.com/kirin-re/kirin/releases/latest/download/kirin-macos-arm64.dmg">Apple silicon (.dmg)</a></td>
+    <td rowspan="4"><a href="https://github.com/kirin-re/kirin/releases/latest/download/kirin-macos-arm64.dmg">.dmg Image (arm64)</a></td>
     <td><a href="https://github.com/kirin-re/kirin/releases/latest/download/kirin-linux-x86_64.AppImage">AppImage (x86-64)</a></td>
   </tr>
   <tr><td><a href="https://github.com/kirin-re/kirin/releases/latest/download/kirin-linux-arm64.AppImage">AppImage (arm64)</a></td></tr>
