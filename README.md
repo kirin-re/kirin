@@ -18,12 +18,13 @@ Kirin uses [zgui](https://zgui.zortax.de/), a highly optimized native retained-m
 
 ## Cool Features of Kirin
 
-- Rename, retype, and comment things by directly typing into the decompiler and editing identifiers.
-- Rust, C, or Go decompiler output with symbol demangling.
-- Import types from C and edit types as C.
-- FLIRT, FunctionID, and CMSIS-SVD import and export.
-- Support for common object file and executable formats (ELF, Mach-O, PE, etc...) as well as raw firmware images.
-- Supports every architecture Ghidra does (and more!), with planned support for custom SLEIGH ISA extensions.
+- Rename, retype, and comment by directly typing into the decompiler like a regular code editor.
+- View decompiler output as Rust, C, or Go.
+- Supports common object and executable formats (ELF, Mach-O, PE, etc...) as well as raw firmware binaries and bulk-importing static library archives.
+- Supports every architecture Ghidra does, with planned support for custom SLEIGH ISA extensions.
+- Import board peripherals from CMSIS-SVD specifications.
+- Import and export FLIRT and FunctionID libraries.
+- Imports types from C and edit types as C.
 - Guesses and suggests the base address of raw firmware images using various heuristic techniques.
 - Maintains responsive scrolling/zooming framerates on *extremely large binaries* with the main program listing being tested on 1TB+ address spaces.
 - The UI doesn't suck.
