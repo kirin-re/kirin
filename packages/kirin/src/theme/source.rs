@@ -1,19 +1,25 @@
 //! Parses theme files.
 //!
-//! A theme file starts with a comment that names the theme and says whether it is light or dark,
-//! followed by custom property declarations:
+//! A theme file is a stylesheet. Its `:root` rules set zgui-ui's `--zui-*` tokens and Kirin's
+//! `--kirin-*` colours for syntax, the listing, the graph and the minimap, and `color-scheme` says
+//! whether the theme is light or dark:
 //!
 //! ```css
-//! /* Kirin theme
-//! name: Nord
-//! mode: dark */
-//! --zui-color-background: #2e3440;
-//! --kirin-syntax-keyword: #81a1c1;
+//! /* name: Nord */
+//! :root {
+//!     color-scheme: dark;
+//!     --zui-color-background: #2e3440;
+//!     --kirin-syntax-keyword: #81a1c1;
+//! }
+//! .kl-address { color: #616e88; }
 //! ```
 //!
-//! Properties starting with `--zui-` are zgui-ui's tokens, and those starting with `--kirin-` are
-//! Kirin's colours for syntax, the listing, the graph and the minimap. The declarations may also be
-//! wrapped in `:root { … }`.
+//! Every part is optional:
+//!
+//! - A `name:` line in a comment names the theme. Without it, the theme is named after its file.
+//! - A theme without `color-scheme: light` is dark.
+//! - Rules for other selectors are applied as they are written, after Kirin's own styles.
+//! - Declarations outside any rule count as `:root` declarations.
 
 use std::path::PathBuf;
 
@@ -39,55 +45,78 @@ pub struct ThemeSource {
     pub name: String,
     pub mode: Mode,
     pub origin: Origin,
-    /// The declarations, without the header comment or a wrapping rule.
-    pub css: String,
+    /// The custom property declarations of its `:root` rules, one per line.
+    pub root: String,
+    /// Its rules for other selectors and its at-rules, as written.
+    pub rules: String,
 }
 
 impl ThemeSource {
     /// Reads a theme file's text. `id` is its file stem.
-    pub fn parse(id: &str, text: &str, origin: Origin) -> Result<Self, String> {
-        let header = text
-            .trim_start()
-            .strip_prefix("/*")
-            .and_then(|rest| rest.split_once("*/"))
-            .map(|(header, _)| header)
-            .ok_or("A theme starts with a comment that names it (name:, mode:)")?;
-        let field = |key: &str| {
-            header.lines().find_map(|line| {
-                let (k, v) = line.trim().split_once(':')?;
-                (k.trim().eq_ignore_ascii_case(key)).then(|| v.trim().to_owned())
+    pub fn parse(id: &str, text: &str, origin: Origin) -> Self {
+        let name = comments(text)
+            .flat_map(str::lines)
+            .find_map(|line| {
+                let (key, value) = line.trim().split_once(':')?;
+                key.trim()
+                    .eq_ignore_ascii_case("name")
+                    .then(|| value.trim())
             })
-        };
-        let name = field("name")
-            .filter(|n| !n.is_empty())
-            .ok_or("The theme has no name:")?;
-        let mode = match field("mode").as_deref() {
-            Some("light") => Mode::Light,
-            Some("dark") => Mode::Dark,
-            _ => return Err("The theme's mode: must be light or dark".into()),
-        };
-        Ok(Self {
+            .filter(|name| !name.is_empty())
+            .unwrap_or(id)
+            .to_owned();
+        let mut root = String::new();
+        let mut rules = String::new();
+        let mut mode = Mode::Dark;
+        for (selector, body) in blocks(text) {
+            match selector {
+                Some(selector) if selector.trim() != ":root" => {
+                    rules.push_str(&format!("{} {{{body}}}\n", selector.trim()));
+                }
+                _ => {
+                    for (property, value) in declarations(&body) {
+                        if property == "color-scheme" {
+                            if value.split_whitespace().next() == Some("light") {
+                                mode = Mode::Light;
+                            }
+                        } else if property.starts_with("--") {
+                            root.push_str(&format!("{property}: {value};\n"));
+                        }
+                    }
+                }
+            }
+        }
+        Self {
             id: id.to_owned(),
             name,
             mode,
             origin,
-            css: declarations(text),
-        })
+            root,
+            rules,
+        }
     }
 
     /// Returns only the `--kirin-*` declarations, for the Kirin stylesheet.
     pub fn kirin_declarations(&self) -> String {
-        split(&self.css)
-            .filter(|d| d.starts_with("--kirin-"))
-            .map(|d| format!("{d};\n"))
+        self.root
+            .lines()
+            .filter(|line| line.starts_with("--kirin-"))
+            .map(|line| format!("{line}\n"))
             .collect()
     }
 }
 
-/// Returns every declaration in `text`, without comments or any wrapping rule.
-fn declarations(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
+/// Returns the text of every comment in `css`.
+fn comments(css: &str) -> impl Iterator<Item = &str> {
+    css.split("/*")
+        .skip(1)
+        .filter_map(|rest| rest.split_once("*/").map(|(comment, _)| comment))
+}
+
+/// Returns `css` without its comments.
+fn uncommented(css: &str) -> String {
+    let mut out = String::with_capacity(css.len());
+    let mut rest = css;
     while let Some(start) = rest.find("/*") {
         out.push_str(&rest[..start]);
         rest = rest[start + 2..]
@@ -95,17 +124,56 @@ fn declarations(text: &str) -> String {
             .map_or("", |(_, after)| after);
     }
     out.push_str(rest);
-    let body = match (out.find('{'), out.rfind('}')) {
-        (Some(open), Some(close)) if open < close => out[open + 1..close].to_owned(),
-        _ => out,
-    };
-    split(&body).map(|d| format!("{d};\n")).collect()
+    out
 }
 
-fn split(css: &str) -> impl Iterator<Item = &str> {
-    css.split(';')
-        .map(str::trim)
-        .filter(|d| d.starts_with("--"))
+/// Splits a stylesheet into its top-level blocks.
+///
+/// Each block is a rule or at-rule with its prelude and the text between its braces, nested
+/// blocks included. Text outside any rule comes back without a prelude.
+fn blocks(css: &str) -> Vec<(Option<String>, String)> {
+    let css = uncommented(css);
+    let mut blocks = Vec::new();
+    let mut depth = 0usize;
+    // Start of the current prelude, or of the current body once its brace opened.
+    let mut start = 0;
+    let mut prelude = None;
+    for (index, character) in css.char_indices() {
+        match character {
+            '{' => {
+                if depth == 0 {
+                    // A prelude may follow loose declarations, as in `--a: 1; .x`.
+                    let text = &css[start..index];
+                    let (loose, selector) = text.rsplit_once(';').unwrap_or(("", text));
+                    blocks.push((None, loose.to_owned()));
+                    prelude = Some(selector.to_owned());
+                    start = index + 1;
+                }
+                depth += 1;
+            }
+            '}' if depth > 0 => {
+                depth -= 1;
+                if depth == 0 {
+                    blocks.push((prelude.take(), css[start..index].to_owned()));
+                    start = index + 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    if depth == 0 {
+        blocks.push((None, css[start..].to_owned()));
+    }
+    blocks
+}
+
+/// Returns the `property: value` pairs of a declaration block.
+fn declarations(body: &str) -> impl Iterator<Item = (&str, &str)> {
+    body.split(';').filter_map(|declaration| {
+        let (property, value) = declaration.split_once(':')?;
+        let (property, value) = (property.trim(), value.trim());
+        (!property.is_empty() && !value.is_empty()).then_some((property, value))
+    })
 }
 
 #[cfg(test)]
@@ -113,27 +181,34 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reads_the_header_and_declarations() {
+    fn reads_a_stylesheet() {
         let theme = ThemeSource::parse(
             "nord",
-            "/* Kirin theme\n   name: Nord\n   mode: dark */\n:root { --zui-color-background: #2e3440; /* x */ --kirin-syntax-keyword: #81a1c1 }",
+            "/* Nord\n   name: Nord */\n:root {\n  color-scheme: light;\n  --zui-color-background: #2e3440; /* x */\n  --kirin-syntax-keyword: #81a1c1\n}\n.kl-address { color: red; }\n@media (min-width: 10px) { .a { color: blue } }",
             Origin::Bundled,
-        )
-        .unwrap();
+        );
         assert_eq!(theme.name, "Nord");
-        assert_eq!(theme.mode, Mode::Dark);
+        assert_eq!(theme.mode, Mode::Light);
         assert_eq!(
-            theme.css,
+            theme.root,
             "--zui-color-background: #2e3440;\n--kirin-syntax-keyword: #81a1c1;\n"
         );
         assert_eq!(
             theme.kirin_declarations(),
             "--kirin-syntax-keyword: #81a1c1;\n"
         );
+        assert_eq!(
+            theme.rules,
+            ".kl-address { color: red; }\n@media (min-width: 10px) { .a { color: blue } }\n"
+        );
     }
 
     #[test]
-    fn refuses_a_file_without_a_header() {
-        assert!(ThemeSource::parse("x", "--zui-color-background: red;", Origin::Bundled).is_err());
+    fn a_bare_file_is_a_dark_theme_named_after_its_file() {
+        let theme = ThemeSource::parse("mine", "--zui-color-background: red;", Origin::Bundled);
+        assert_eq!(theme.name, "mine");
+        assert_eq!(theme.mode, Mode::Dark);
+        assert_eq!(theme.root, "--zui-color-background: red;\n");
+        assert_eq!(theme.rules, "");
     }
 }

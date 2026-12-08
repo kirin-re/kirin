@@ -66,26 +66,33 @@ impl Applied {
     /// The fonts have to travel inside the theme: the provider declares the theme's tokens on
     /// `:root` in a sheet installed after Kirin's, so a family declared anywhere else would lose.
     fn tokens(&self, base: Theme, theme: &ThemeSource) -> Theme {
-        base.with_css(&theme.css).with_css(&format!(
+        base.with_css(&theme.root).with_css(&format!(
             "--zui-type-family-sans: {};\n--zui-type-family-mono: {};",
             self.sans, self.mono
         ))
     }
 }
 
-/// Builds the stylesheet of Kirin's own tokens for both color schemes.
+/// Builds the stylesheet of Kirin's own tokens and the theme's other rules.
 ///
-/// The dark set sits behind the same media query that the token provider uses, so both follow the
-/// desktop together.
+/// Following the desktop, each theme sits behind the media query that the token provider uses, so
+/// both follow the desktop together.
 fn sheet(applied: &Applied) -> String {
-    let fonts = format!("--kirin-font-mono: {};\n", applied.mono);
-    let light = applied.light.kirin_declarations();
-    let dark = applied.dark.kirin_declarations();
+    let fonts = format!(":root {{\n--kirin-font-mono: {};\n}}\n", applied.mono);
+    let own = |theme: &ThemeSource| {
+        format!(
+            ":root {{\n{}}}\n{}",
+            theme.kirin_declarations(),
+            theme.rules
+        )
+    };
     match applied.scheme {
         ColorScheme::System => format!(
-            ":root {{\n{light}{fonts}}}\n@media (prefers-color-scheme: dark) {{\n:root {{\n{dark}}}\n}}\n"
+            "{fonts}@media (prefers-color-scheme: light) {{\n{}}}\n@media (prefers-color-scheme: dark) {{\n{}}}\n",
+            own(&applied.light),
+            own(&applied.dark)
         ),
-        _ => format!(":root {{\n{light}{fonts}}}\n"),
+        _ => format!("{fonts}{}", own(&applied.light)),
     }
 }
 

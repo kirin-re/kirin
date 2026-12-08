@@ -30,10 +30,9 @@ impl Catalog {
     pub fn load() -> Self {
         let mut catalog = Self::default();
         for (id, text) in bundled::BUNDLED {
-            match ThemeSource::parse(id, text, Origin::Bundled) {
-                Ok(theme) => catalog.themes.push(theme),
-                Err(error) => catalog.errors.push(format!("Bundled theme {id}: {error}")),
-            }
+            catalog
+                .themes
+                .push(ThemeSource::parse(id, text, Origin::Bundled));
         }
         catalog.load_folder(&directory());
         catalog
@@ -68,7 +67,7 @@ impl Catalog {
                         std::fs::read_to_string(&path).map_err(|e| e.to_string())
                     }
                 })
-                .and_then(|text| ThemeSource::parse(&id, &text, Origin::File(path.clone())));
+                .map(|text| ThemeSource::parse(&id, &text, Origin::File(path.clone())));
             match result {
                 Ok(theme) if self.get(&theme.id).is_some() => self.errors.push(format!(
                     "{}: a theme named {id} exists already",
@@ -98,16 +97,6 @@ impl Catalog {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn every_bundled_theme_reads() {
-        let catalog = Catalog::load();
-        assert!(
-            catalog.errors.iter().all(|e| !e.starts_with("Bundled")),
-            "{:?}",
-            catalog.errors
-        );
-    }
 
     /// Tokens that every bundled theme declares: all Kirin tokens and the core zgui-ui colours.
     const REQUIRED: &[&str] = &[
@@ -169,10 +158,11 @@ mod tests {
     #[test]
     fn every_bundled_theme_declares_every_token() {
         for (id, text) in bundled::BUNDLED {
-            let theme = ThemeSource::parse(id, text, Origin::Bundled).unwrap();
+            let theme = ThemeSource::parse(id, text, Origin::Bundled);
+            assert!(theme.rules.is_empty(), "Bundled theme {id} has other rules");
             // Whole names: `--kirin-arrow` must not be found in `--kirin-arrow-active`.
             let declared: Vec<&str> = theme
-                .css
+                .root
                 .lines()
                 .filter_map(|line| line.split_once(':'))
                 .map(|(name, _)| name.trim())
@@ -200,14 +190,13 @@ mod tests {
         let folder =
             std::env::temp_dir().join(format!("kirin-themes-{}", kirin_app::scratch::unique()));
         std::fs::create_dir(&folder).unwrap();
-        let theme = "/* name: Custom\n mode: dark */ --zui-color-background: #102030;";
+        let theme = "/* name: Custom */ :root { --zui-color-background: #102030; }";
         std::fs::write(folder.join("custom.css"), theme).unwrap();
-        std::fs::write(folder.join("broken.css"), "--zui-color-background: red;").unwrap();
         let mut catalog = Catalog::default();
         catalog.load_folder(&folder);
         catalog.load_folder(&folder);
         assert_eq!(catalog.themes.len(), 1);
-        assert_eq!(catalog.errors.len(), 3);
+        assert_eq!(catalog.errors.len(), 1);
         std::fs::remove_dir_all(folder).unwrap();
     }
 }

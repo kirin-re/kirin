@@ -90,7 +90,7 @@ All alerts share four tones with fixed icons and colors: Progress (spinner), Inf
 - **Control sizes** come from Kirin's control scale in `theme/base.css`, which overrides zgui-ui's heights. Controls are 28 px at the default size and 24 px at `Sm` and `Xs`. Use `Sm` or `Xs` in toolbars, rows and settings, and the default for a dialog's main actions. Do not set a control's height in a stylesheet.
 - **Icons** are Lucide SVG files in `kirin/icons`, which `kirin/build.rs` turns into `icons::*` constants. Add a file there for a new icon. Sidebar rows carry an icon colored by kind: function, data, string or label.
 - **Selection** uses the same color in the listing, the decompiler and the sidebars. The program view and the decompiler share one address selection.
-- **Themes** are CSS files of custom properties in `kirin/themes`, embedded by `kirin/build.rs`, plus any in the user's themes folder. `ThemeRoot` applies the chosen theme and fonts to every window.
+- **Themes** are stylesheets in `kirin/themes`, embedded by `kirin/build.rs`, plus any in the user's themes folder. Their `:root` rules set the tokens and `color-scheme`, and `theme/source.rs` describes the format. `ThemeRoot` applies the chosen theme and fonts to every window.
 
 ## Sizing and scrolling
 
