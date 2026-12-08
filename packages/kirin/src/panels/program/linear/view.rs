@@ -104,8 +104,9 @@ fn drag_to(listing: Listing, x: f32, y: f32) {
     }
 }
 
-/// Scrolls the listing a row every 50 ms while a drag is held near an edge, and the selection
-/// follows.
+/// Scrolls the listing a row every 50 ms while a drag is held near or past its top or bottom edge.
+///
+/// The selection follows the scroll.
 fn autoscroll(listing: Listing, pointer: (f32, f32)) {
     let model = listing.model;
     let Some((top_edge, height)) = listing.vertical_bounds() else {
@@ -392,6 +393,9 @@ pub fn LinearListing(model: ProgramModel) -> impl IntoView {
                 Some(PointerButton::Primary)
                     if press(listing, &data, content_x, ev.modifiers.shift()) =>
                 {
+                    // Captured so that the drag keeps selecting and scrolling with the pointer
+                    // past the listing's edges, until the release.
+                    ev.capture_pointer();
                     begin_drag((x, y));
                 }
                 _ => {}
@@ -406,15 +410,19 @@ pub fn LinearListing(model: ProgramModel) -> impl IntoView {
         pointer.set_value(position);
         drag_to(listing, position.0, position.1);
     };
-    // Pointer moves carry no button state: a release anywhere in the listing, or the pointer
-    // leaving it, ends both drags.
+    // Pointer moves carry no button state. The selection drag holds the pointer capture, so its
+    // release comes here even outside the listing. The text drag does not, so the pointer leaving
+    // the listing ends it.
     let on_pointer_up = move |_: &mut EventCx<'_, events::PointerUp>| {
+        model.text.end_drag();
+        end_drag();
+    };
+    let on_pointer_cancel = move |_: &mut EventCx<'_, events::PointerCancel>| {
         model.text.end_drag();
         end_drag();
     };
     let on_pointer_leave = move |_: &mut EventCx<'_, events::PointerLeave>| {
         model.text.end_drag();
-        end_drag();
     };
     let on_double_click = move |ev: &mut EventCx<'_, events::DoubleClick>| {
         let Some((row, x)) = listing.hit(ev.position.x.0, ev.position.y.0) else {
@@ -513,6 +521,7 @@ pub fn LinearListing(model: ProgramModel) -> impl IntoView {
                     on:pointer_down = on_pointer_down,
                     on:pointer_move = on_pointer_move,
                     on:pointer_up = on_pointer_up,
+                    on:pointer_cancel = on_pointer_cancel,
                     on:pointer_leave = on_pointer_leave,
                     on:double_click = on_double_click,
                     on:wheel = on_wheel
