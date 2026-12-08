@@ -67,7 +67,7 @@
 .kl-address {
     flex-shrink: 0;
     width: var(--kl-address);
-    color: var(--kirin-syntax-address, var(--zui-color-muted-foreground));
+    color: color-mix(in oklab, var(--zui-color-muted-foreground) 65%, transparent);
 }
 .kl-row.kl-selected .kl-address { color: var(--zui-color-primary); }
 .kl-bytes {
