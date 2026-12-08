@@ -2,7 +2,7 @@
 
 Kirin is a shiny new application for static analysis and software reverse-engineering that aims to be extremely fast, modern, and intuitive. Kirin acts as a frontend for Noelo Lab's state-of-the-art [Kuna decompiler](https://github.com/noelo-Lab/kuna), which offers [superior performance and quality](https://decbench.com/) compared to widely used tools like IDA/Ghidra/Binja.
 
-Kirin uses [zgui](https://zgui.zortax.de/), a highly optimized native retained-mode Rust UI toolkit that sustains perfect framerates and interactivity on even huge binaries and projects.
+Kirin uses [zgui](https://zgui.zortax.de/), a highly optimized native retained-mode Rust UI toolkit that sustains perfect framerates and interactivity on even huge binaries and projects. It does this without compromising accessibility or visual fidelity.
 
 > [!IMPORTANT]
 > Kirin is in early development and is not yet ready/tested for general use. Things are going to break at this stage of development.
