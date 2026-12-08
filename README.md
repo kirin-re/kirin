@@ -32,7 +32,7 @@ Kirin uses [zgui](https://zgui.zortax.de/), a highly optimized native retained-m
 > [!IMPORTANT]
 > Kirin is in early development and is not yet ready/tested for general use. Things are going to break at this stage of development.
 >
-> Additionally, this codebase heavily leans on AI assistance at the moment, although I don't intend this project to be a slopfest in the long-term and *do* micromanage things. If that isn't your cup of tea, I totally understand.
+> Additionally, this codebase heavily leans on AI assistance at the moment. I don't intend this project to be a slopfest long-term and *do* micromanage things. If that isn't your cup of tea, I totally understand.
 
 <table>
   <tr><th>Windows</th><th>macOS</th><th>Linux</th></tr>
