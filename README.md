@@ -16,6 +16,20 @@ Kirin uses [zgui](https://zgui.zortax.de/), a highly optimized native retained-m
   <img alt="kirin decompiling a program" src="./assets/program3.png" width="49.5%">
 </p>
 
+## Cool Features of Kirin
+
+- Rename, retype, and comment things by directly typing into the decompiler and editing identifiers.
+- Rust, C, or Go decompiler output with symbol demangling.
+- Import types from C and edit types as C.
+- FLIRT, FunctionID, and CMSIS-SVD import and export.
+- Support for common object file and executable formats (ELF, Mach-O, PE, etc...) as well as raw firmware images.
+- Supports every architecture Ghidra does (and more!), with planned support for custom SLEIGH ISA extensions.
+- Guesses and suggests the base address of raw firmware images using various heuristic techniques.
+- Maintains responsive scrolling/zooming framerates on *extremely large binaries* with the main program listing being tested on 1TB+ address spaces.
+- The UI doesn't suck.
+
+... and plenty of other nice things not worth mentioning.
+
 ## License
 
 Kirin is licensed under the [Mozilla Public License 2.0](./LICENSE). Release packages also include `kirin-engine`, built on [Kuna](https://github.com/kirin-re/kuna), which is licensed under the Apache License 2.0, and the fonts and Rust crates listed in each package's third-party notices.
