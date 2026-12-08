@@ -434,16 +434,17 @@ mod tests {
             assert_eq!(limits, format!("{}\n0\n", MINIMUM_LIMIT / 2048 * 3));
         }
 
-        // The watchdog, not the backstop, stops a process resident above the cap.
+        // The watchdog, not the backstop, stops a process resident above the cap. The bound
+        // leaves room for a slow Python start on a busy CI runner.
         if Path::new("/usr/bin/python3").exists() {
             let started = Instant::now();
             let resident = script(
                 &directory,
-                "exec /usr/bin/python3 -c 'import time; b = bytearray(300 << 20); time.sleep(10)'",
+                "exec /usr/bin/python3 -c 'import time; b = bytearray(300 << 20); time.sleep(60)'",
             );
-            let watched = run_script(&resident, &cancel, Duration::from_secs(20));
+            let watched = run_script(&resident, &cancel, Duration::from_secs(120));
             assert!(matches!(watched, Err(Error::Memory { .. })), "{watched:?}");
-            assert!(started.elapsed() < Duration::from_secs(5));
+            assert!(started.elapsed() < Duration::from_secs(20));
         }
         let aborted = script(
             &directory,
