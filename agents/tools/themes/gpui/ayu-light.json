@@ -30,7 +30,7 @@
         "popover.background": "#ececed",
         "secondary.background": "#ececed",
         "secondary.hover.background": "#dfe0e1",
-        "sidebar.accent.background": "#ececed",
+        "sidebar.accent.background": "#dfe0e1",
         "list.head.background": "#ececed",
         "list.hover.background": "#dfe0e1",
         "list.even.background": "#ececed",
