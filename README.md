@@ -4,17 +4,13 @@ Kirin is a shiny new application for static analysis and software reverse-engine
 
 Kirin uses [zgui](https://zgui.zortax.de/), a highly optimized native retained-mode Rust UI toolkit that sustains perfect framerates and interactivity on even huge binaries and projects without compromising accessibility or visual fidelity.
 
-> [!IMPORTANT]
-> Kirin is in early development and is not yet ready/tested for general use. Things are going to break at this stage of development.
->
-> Additionally, this codebase heavily leans on AI assistance at the moment, although I don't intend this project to be a slopfest in the long-term and *do* micromanage things. If that isn't your cup of tea, I totally understand.
-
 <p align="center">
   <img alt="kirin's welcome page" src="./assets/welcome.png" width="49.5%">
   <img alt="kirin decompiling a program" src="./assets/program.png" width="49.5%">
   <img alt="kirin decompiling a program" src="./assets/program2.png" width="49.5%">
   <img alt="kirin decompiling a program" src="./assets/program3.png" width="49.5%">
 </p>
+
 
 ## Cool Features of Kirin
 
@@ -30,6 +26,28 @@ Kirin uses [zgui](https://zgui.zortax.de/), a highly optimized native retained-m
 - The UI doesn't suck.
 
 ... and plenty of other nice things not worth mentioning.
+
+## Download
+
+> [!IMPORTANT]
+> Kirin is in early development and is not yet ready/tested for general use. Things are going to break at this stage of development.
+>
+> Additionally, this codebase heavily leans on AI assistance at the moment, although I don't intend this project to be a slopfest in the long-term and *do* micromanage things. If that isn't your cup of tea, I totally understand.
+
+<table>
+  <tr><th>Windows</th><th>macOS</th><th>Linux</th></tr>
+  <tr>
+    <td rowspan="2"><a href="https://github.com/kirin-re/kirin/releases/latest/download/kirin-windows-x86_64.msi">Installer (x86-64)</a></td>
+    <td rowspan="4"><a href="https://github.com/kirin-re/kirin/releases/latest/download/kirin-macos-arm64.dmg">Apple silicon (.dmg)</a></td>
+    <td><a href="https://github.com/kirin-re/kirin/releases/latest/download/kirin-linux-x86_64.AppImage">AppImage (x86-64)</a></td>
+  </tr>
+  <tr><td><a href="https://github.com/kirin-re/kirin/releases/latest/download/kirin-linux-arm64.AppImage">AppImage (arm64)</a></td></tr>
+  <tr>
+    <td rowspan="2"><a href="https://github.com/kirin-re/kirin/releases/latest/download/kirin-windows-x86_64.zip">Portable (x86-64)</a></td>
+    <td><a href="https://github.com/kirin-re/kirin/releases/latest/download/kirin-linux-x86_64.flatpak">Flatpak (x86-64)</a></td>
+  </tr>
+  <tr><td><a href="https://github.com/kirin-re/kirin/releases/latest/download/kirin-linux-arm64.flatpak">Flatpak (arm64)</a></td></tr>
+</table>
 
 ## License
 

@@ -156,7 +156,7 @@ def linux_stage(args, directory):
 
 def appimage(args):
     arch = args.arch or host_arch()
-    name = f"Kirin-{version()}-linux-{arch}.AppImage"
+    name = f"kirin-linux-{arch}.AppImage"
     out = pathlib.Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as work:
@@ -181,7 +181,7 @@ def appimage(args):
         shutil.copyfile(stage / f"{APP_ID}.png", app / ".DirIcon")
         (app / "AppRun").symlink_to("usr/bin/kirin")
         owner, repository = REPOSITORY
-        update = f"gh-releases-zsync|{owner}|{repository}|latest|Kirin-*-linux-{arch}.AppImage.zsync"
+        update = f"gh-releases-zsync|{owner}|{repository}|latest|kirin-linux-{arch}.AppImage.zsync"
         environment = dict(os.environ, ARCH={"x86_64": "x86_64", "arm64": "aarch64"}[arch])
         # appimagetool is itself an AppImage, and CI runners have no FUSE to mount it.
         environment.setdefault("APPIMAGE_EXTRACT_AND_RUN", "1")
@@ -193,7 +193,7 @@ def appimage(args):
 def flatpak(args):
     arch = args.arch or host_arch()
     flatpak_arch = {"x86_64": "x86_64", "arm64": "aarch64"}[arch]
-    name = f"Kirin-{version()}-linux-{arch}.flatpak"
+    name = f"kirin-linux-{arch}.flatpak"
     out = pathlib.Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     builder = tool("flatpak-builder")
@@ -217,7 +217,7 @@ def flatpak(args):
 #
 
 def dmg(args):
-    name = f"Kirin-{version()}-macos-{args.arch or host_arch()}.dmg"
+    name = f"kirin-macos-{args.arch or host_arch()}.dmg"
     out = pathlib.Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as work:
@@ -267,7 +267,7 @@ def windows_stage(args, directory):
 
 def msi(args):
     arch = args.arch or host_arch()
-    name = f"Kirin-{version()}-windows-{arch}.msi"
+    name = f"kirin-windows-{arch}.msi"
     out = pathlib.Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     # An MSI version is numbers only, so a pre-release suffix such as -beta.1 is dropped.
@@ -286,7 +286,7 @@ def msi(args):
 
 def portable_zip(args):
     arch = args.arch or host_arch()
-    name = f"Kirin-{version()}-windows-{arch}.zip"
+    name = f"kirin-windows-{arch}.zip"
     out = pathlib.Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as work:
