@@ -4,6 +4,7 @@
 use std::process::Command;
 use std::sync::Arc;
 
+use fontique::{Collection, CollectionOptions, GenericFamily};
 use kirin_app::preferences::FontChoice;
 
 /// The bundled code face: JetBrains Mono 2.304, embedded unmodified (see `fonts/README.md`).
@@ -41,32 +42,52 @@ impl Fonts {
         }
     }
 
-    /// Lists the installed families with fontconfig and asks the desktop which fonts it uses.
-    /// Restart after installing a font or changing the desktop's fonts.
+    /// Lists the installed families and asks the desktop which fonts it uses.
+    ///
+    /// The families come from fontique, which zgui draws text with, so every family listed is one
+    /// zgui can find. Restart after installing a font or changing the desktop's fonts.
     pub fn installed() -> Self {
-        let mut families: Vec<String> = run("fc-list", &[":", "family"])
-            .map(|output| {
-                output
-                    .lines()
-                    .filter_map(|line| line.split(',').next())
-                    .map(|family| family.trim().replace('\\', ""))
-                    .filter(|family| !family.is_empty())
-                    .collect()
+        let mut collection = Collection::new(CollectionOptions {
+            shared: false,
+            system_fonts: true,
+        });
+        // A family is listed under every name its fonts give it, such as "Montserrat Light" beside
+        // "Montserrat", so each name is replaced by the name of its family.
+        let names: Vec<String> = collection.family_names().map(str::to_owned).collect();
+        let mut families: Vec<String> = names
+            .iter()
+            .filter_map(|name| {
+                let id = collection.family_id(name)?;
+                collection.family_name(id).map(str::to_owned)
             })
-            .unwrap_or_default();
+            // macOS names its hidden system families with a leading dot and keeps them out of
+            // font menus.
+            .filter(|name| !name.starts_with('.'))
+            .collect();
         families.sort_unstable();
         families.dedup();
+        // fontconfig's `system-ui` does not follow the desktop (see `desktop_fonts`), so Linux
+        // falls back to its sans-serif. Elsewhere sans-serif is Helvetica or Arial, and the
+        // interface font is the system one.
+        let interface = if cfg!(target_os = "linux") {
+            GenericFamily::SansSerif
+        } else {
+            GenericFamily::SystemUi
+        };
         let (sans, mono) = desktop_fonts();
-        // A desktop setting that names a font fontconfig does not have would render as some other
-        // font, so fontconfig's own choice for the generic family is used instead.
-        let pick = |named: Option<String>, generic: &str| {
+        // A desktop setting that names a font that is not installed would render as some other
+        // font, so the platform's choice for the generic family is used instead.
+        let mut pick = |named: Option<String>, generic: GenericFamily, css: &str| {
             named
                 .filter(|name| families.contains(name))
-                .or_else(|| run("fc-match", &["-f", "%{family[0]}", generic]))
-                .unwrap_or_else(|| generic.to_owned())
+                .or_else(|| {
+                    let id = collection.generic_families(generic).next()?;
+                    collection.family_name(id).map(str::to_owned)
+                })
+                .unwrap_or_else(|| css.to_owned())
         };
-        let sans = pick(sans, "sans-serif");
-        let mono = pick(mono, "monospace");
+        let sans = pick(sans, interface, "sans-serif");
+        let mono = pick(mono, GenericFamily::Monospace, "monospace");
         Self {
             families,
             sans,

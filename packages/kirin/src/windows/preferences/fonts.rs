@@ -40,12 +40,14 @@ pub fn options(
     families: &[String],
     system: &str,
 ) -> Vec<(String, String)> {
-    let fallback = if monospace { MONO_FAMILY } else { system };
+    // macOS hides its interface family behind a leading dot, as in `.SF NS`.
+    let shown = system.trim_start_matches('.');
+    let fallback = if monospace { MONO_FAMILY } else { shown };
     let mut options = Vec::new();
     if monospace {
         options.push(("bundled".to_owned(), format!("{MONO_FAMILY} (bundled)")));
     }
-    options.push(("system".to_owned(), format!("System default ({system})")));
+    options.push(("system".to_owned(), format!("System default ({shown})")));
     options.extend(
         families
             .iter()

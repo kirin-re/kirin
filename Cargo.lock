@@ -2178,6 +2178,7 @@ name = "kirin"
 version = "0.0.1-alpha.2"
 dependencies = [
  "dirs",
+ "fontique",
  "futures-channel",
  "kirin-app",
  "kirin-core",
