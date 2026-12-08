@@ -1,15 +1,16 @@
 # Kirin
 
-Kirin is an experimental application for static analysis and software reverse-engineering that aims to be extremely fast, modern, and intuitive. Kirin acts as a frontend for Noelo Lab's state-of-the-art [Kuna decompiler](https://github.com/noelo-Lab/kuna), which offers [superior performance and quality](https://decbench.com/) compared to widely used tools like IDA/Ghidra/Binja.
+Kirin is a shiny new application for static analysis and software reverse-engineering that aims to be extremely fast, modern, and intuitive. Kirin acts as a frontend for Noelo Lab's state-of-the-art [Kuna decompiler](https://github.com/noelo-Lab/kuna), which offers [superior performance and quality](https://decbench.com/) compared to widely used tools like IDA/Ghidra/Binja.
 
-Kirin uses the [zgui](https://github.com/zortax/zgui) toolkit, themed with CSS, and maintains responsive frame times on extremely large (100mb+) binaries.
+Kirin uses [zgui](https://zgui.zortax.de/), an extremely fast native Rust UI toolkit that sustains perfect framerates and interactivity on huge binaries and projects.
 
 > [!IMPORTANT]
-> Kirin is in early development and is not yet ready/tested for general use.
+> Kirin is in early development and is not yet ready/tested for general use. Things are going to break at this stage of development.
 >
-> Additionally, this codebase heavily leans on AI assistance at the moment, although I don't intend this project to be a slopfest in the long-term. If that isn't your cup of tea, I totally understand.
+> Additionally, this codebase heavily leans on AI assistance at the moment, although I don't intend this project to be a slopfest in the long-term and *do* micromanage things. If that isn't your cup of tea, I totally understand.
 
-![screenshot](./assets/screenshot.png)
+![kirin's welcome page](./assets/welcome.png)
+![kirin decompiling a program](./assets/program.png)
 
 ## License
 
