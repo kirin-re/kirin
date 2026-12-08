@@ -4,6 +4,8 @@ Kirin is a shiny new application for static analysis and software reverse-engine
 
 Kirin uses [zgui](https://zgui.zortax.de/), a highly optimized native retained-mode Rust UI toolkit that sustains perfect framerates and interactivity on even huge binaries and projects without compromising accessibility or visual fidelity.
 
+---
+
 <p align="center">
   <img alt="kirin's welcome page" src="./assets/welcome.png" width="49.5%">
   <img alt="kirin decompiling a program" src="./assets/program.png" width="49.5%">
