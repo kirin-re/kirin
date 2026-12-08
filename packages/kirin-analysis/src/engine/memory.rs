@@ -57,7 +57,7 @@ pub fn automatic_limit() -> Option<u64> {
 }
 
 fn available_memory() -> Option<u64> {
-    let mut system = sysinfo::System::new();
+    let mut system = sysinfo::System::new().ok()?;
     system.refresh_memory();
     Some(system.available_memory()).filter(|&bytes| bytes > 0)
 }
@@ -98,20 +98,25 @@ pub struct Memory {
 
 /// Returns the current [`Memory`] figures.
 pub fn memory_now() -> Memory {
-    let mut system = sysinfo::System::new();
-    system.refresh_memory();
+    let mut system = sysinfo::System::new().ok();
+    if let Some(system) = &mut system {
+        system.refresh_memory();
+    }
+    let reported =
+        |read: fn(&sysinfo::System) -> u64| system.as_ref().map(read).filter(|&bytes| bytes > 0);
     let mut watch = MemoryWatch::new(std::process::id());
     watch.sampled = Instant::now() - MemoryWatch::INTERVAL;
     Memory {
         resident: watch.resident(),
-        available: Some(system.available_memory()).filter(|&bytes| bytes > 0),
-        total: Some(system.total_memory()).filter(|&bytes| bytes > 0),
+        available: reported(sysinfo::System::available_memory),
+        total: reported(sysinfo::System::total_memory),
     }
 }
 
 /// Watchdog sampler for the resident memory of a single process.
 pub(crate) struct MemoryWatch {
-    system: sysinfo::System,
+    /// `None` where `sysinfo` cannot read processes on this platform.
+    system: Option<sysinfo::System>,
     pid: sysinfo::Pid,
     sampled: Instant,
 }
@@ -120,7 +125,7 @@ impl MemoryWatch {
     const INTERVAL: Duration = Duration::from_millis(50);
     pub(crate) fn new(pid: u32) -> Self {
         Self {
-            system: sysinfo::System::new(),
+            system: sysinfo::System::new().ok(),
             pid: sysinfo::Pid::from_u32(pid),
             sampled: Instant::now(),
         }
@@ -154,12 +159,13 @@ impl MemoryWatch {
         {
             return Some(resident * 1024);
         }
-        self.system.refresh_processes_specifics(
+        let system = self.system.as_mut()?;
+        system.refresh_processes_specifics(
             sysinfo::ProcessesToUpdate::Some(&[self.pid]),
-            sysinfo::ProcessRefreshKind::new().with_memory(),
+            true,
+            sysinfo::ProcessRefreshKind::nothing().with_memory(),
         );
-
-        self.system.process(self.pid).map(sysinfo::Process::memory)
+        system.process(self.pid).map(sysinfo::Process::memory)
     }
 }
 
