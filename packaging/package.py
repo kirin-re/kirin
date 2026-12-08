@@ -3,8 +3,8 @@
 
     python3 packaging/package.py notices  --out DIR
     python3 packaging/package.py appimage --kirin BIN --engine BIN --notices FILE --out DIR
-    python3 packaging/package.py flatpak  --notices FILE --out DIR
-    python3 packaging/package.py dmg      --kirin BIN... --engine BIN... --notices FILE --out DIR
+    python3 packaging/package.py flatpak  --kirin BIN --engine BIN --notices FILE --out DIR
+    python3 packaging/package.py dmg      --kirin BIN --engine BIN --notices FILE --out DIR
     python3 packaging/package.py msi      --kirin BIN --engine BIN --notices FILE --out DIR
     python3 packaging/package.py zip      --kirin BIN --engine BIN --notices FILE --out DIR
 
@@ -15,21 +15,16 @@ engine. Each package then holds Kirin, the engine beside it, and the licenses: K
 license and notice of Kuna (from the source of the Kuna fork the engine pins), the JetBrains Mono
 font license and the third-party notices.
 
-`flatpak` builds Kirin and the engine from this source tree inside the Flatpak SDK, so that both
-link against the glibc of the runtime they run on. The crates are vendored
-first, since the build runs offline.
-
-`dmg` takes one Kirin executable and one engine executable per architecture, and joins them into
-universal binaries. Every other format takes one of each, for the architecture this runs on or
-the one `--arch` names.
+Every format takes one Kirin executable and one engine executable, for the architecture this
+runs on or the one `--arch` names. The macOS package is for Apple silicon only.
 
 The tools each format needs:
 
 - appimage: appimagetool on the search path, or in the APPIMAGETOOL environment variable.
 - every format: cargo, which reads where the pinned Kuna source and its license are.
-- flatpak: flatpak, flatpak-builder, git and cargo. The Freedesktop runtime, SDK and Rust SDK
-  extension are installed from Flathub.
-- dmg: lipo, codesign, sips, iconutil and hdiutil, which come with macOS.
+- flatpak: flatpak and flatpak-builder. The Freedesktop runtime and SDK are installed from
+  Flathub.
+- dmg: codesign, sips, iconutil and hdiutil, which come with macOS.
 - msi: the WiX 5 command-line tool (`dotnet tool install --global wix --version 5.0.2`).
 """
 import argparse
@@ -87,7 +82,7 @@ def kuna_source():
     """Returns the directory of the pinned Kuna fork source that holds its LICENSE and NOTICE."""
     metadata = subprocess.run(
         [tool("cargo"), "metadata", "--format-version", "1", "--locked"],
-        cwd=ROOT, check=True, stdout=subprocess.PIPE, text=True,
+        cwd=ROOT, check=True, stdout=subprocess.PIPE, encoding="utf-8",
     ).stdout
     manifest = next(p["manifest_path"] for p in json.loads(metadata)["packages"] if p["name"] == "kuna-cli")
     for directory in pathlib.Path(manifest).parents:
@@ -149,8 +144,10 @@ def notices(args):
 #
 
 def linux_stage(args, directory):
-    """Fills `directory` with what both Linux formats install beside Kirin, flat."""
+    """Fills `directory` with Kirin, the engine and what both Linux formats install beside them."""
     directory.mkdir(parents=True)
+    shutil.copy2(executable(args.kirin), directory / "kirin")
+    shutil.copy2(executable(args.engine), directory / "kirin-engine")
     shutil.copyfile(PACKAGING / "linux" / f"{APP_ID}.desktop", directory / f"{APP_ID}.desktop")
     shutil.copyfile(PACKAGING / "icons" / f"{APP_ID}.png", directory / f"{APP_ID}.png")
     metainfo(directory / f"{APP_ID}.metainfo.xml")
@@ -165,8 +162,6 @@ def appimage(args):
     with tempfile.TemporaryDirectory() as work:
         stage = pathlib.Path(work) / "stage"
         linux_stage(args, stage)
-        shutil.copy2(executable(args.kirin[0]), stage / "kirin")
-        shutil.copy2(executable(args.engine[0]), stage / "kirin-engine")
         app = pathlib.Path(work) / "Kirin.AppDir"
         for source, target, mode in [
             ("kirin", "usr/bin/kirin", 0o755),
@@ -195,62 +190,6 @@ def appimage(args):
     print(out / name)
 
 
-def source_tree(directory):
-    """Copies the source tree into `directory` with its crates vendored, for an offline build."""
-    listed = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-                            cwd=ROOT, check=True, capture_output=True).stdout
-    for name in listed.decode().split("\0"):
-        path = ROOT / name
-        # The index still lists a tracked file that was deleted but not yet committed.
-        if name and path.is_file():
-            target = directory / name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(path, target)
-    print("+ cargo vendor", flush=True)
-    config = subprocess.run([tool("cargo"), "vendor", "--locked", "vendor"],
-                            cwd=directory, check=True, stdout=subprocess.PIPE, text=True).stdout
-    # Git dependencies are built from whole checkouts instead: their build scripts read files
-    # elsewhere in their repository, which a vendored crate leaves behind. Cargo vendors them, and
-    # its configuration replaces their sources, so both are undone here.
-    for crate in (directory / "vendor").iterdir():
-        checksum = json.loads((crate / ".cargo-checksum.json").read_text(encoding="utf-8"))
-        if checksum["package"] is None:
-            shutil.rmtree(crate)
-    sections = config.split("\n[")
-    config = "\n[".join(part for part in sections if not part.startswith('source."git+'))
-    (directory / ".cargo").mkdir()
-    (directory / ".cargo" / "config.toml").write_text(config, encoding="utf-8")
-    git_mirrors(directory)
-
-
-def git_mirrors(directory):
-    """Stages a repository for each git dependency, and a git configuration that redirects to it.
-
-    Each repository holds only the locked commit, under the ref its dependency names. The Flatpak
-    build points `GIT_CONFIG_GLOBAL` at `gitconfig`, and cargo fetches with git from these copies.
-    """
-    mirrors = directory.parent / "git"
-    redirects = []
-    sources = set()
-    for package in tomllib.loads((directory / "Cargo.lock").read_text(encoding="utf-8"))["package"]:
-        if package.get("source", "").startswith("git+"):
-            sources.add(package["source"].removeprefix("git+"))
-    for index, source in enumerate(sorted(sources)):
-        location, commit = source.split("#")
-        url, _, reference = location.partition("?")
-        mirror = mirrors / str(index)
-        run("git", "init", "-q", "--bare", mirror)
-        run("git", "-C", mirror, "fetch", "-q", "--depth", "1", url, commit)
-        # Cargo fetches the ref the dependency names: its tag or branch, or else HEAD.
-        run("git", "-C", mirror, "update-ref", "refs/heads/main", commit)
-        run("git", "-C", mirror, "symbolic-ref", "HEAD", "refs/heads/main")
-        kind, _, name = reference.partition("=")
-        if kind in ("tag", "branch"):
-            run("git", "-C", mirror, "update-ref", f"refs/{kind}s/{name}", commit)
-        redirects.append(f'[url "file:///run/build/kirin/git/{index}"]\n\tinsteadOf = {url}\n')
-    (directory.parent / "gitconfig").write_text("".join(redirects), encoding="utf-8")
-
-
 def flatpak(args):
     arch = args.arch or host_arch()
     flatpak_arch = {"x86_64": "x86_64", "arm64": "aarch64"}[arch]
@@ -261,7 +200,6 @@ def flatpak(args):
     with tempfile.TemporaryDirectory() as work:
         work = pathlib.Path(work)
         linux_stage(args, work / "stage")
-        source_tree(work / "stage" / "source")
         manifest = work / f"{APP_ID}.yml"
         shutil.copyfile(PACKAGING / "linux" / f"{APP_ID}.yml", manifest)
         run(tool("flatpak"), "remote-add", "--user", "--if-not-exists", "flathub",
@@ -279,11 +217,7 @@ def flatpak(args):
 #
 
 def dmg(args):
-    if len(args.kirin) != len(args.engine):
-        sys.exit("pass one --engine for each --kirin")
-    universal = len(args.kirin) > 1
-    label = "universal" if universal else (args.arch or host_arch())
-    name = f"Kirin-{version()}-macos-{label}.dmg"
+    name = f"Kirin-{version()}-macos-{args.arch or host_arch()}.dmg"
     out = pathlib.Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as work:
@@ -293,14 +227,8 @@ def dmg(args):
         (contents / "MacOS").mkdir(parents=True)
         (contents / "Resources").mkdir()
 
-        # Several architectures join into universal binaries.
-        kirins = [executable(path) for path in args.kirin]
-        engines = [executable(path) for path in args.engine]
-        for binaries, target in [(kirins, "kirin"), (engines, "kirin-engine")]:
-            if universal:
-                run(tool("lipo"), "-create", "-output", contents / "MacOS" / target, *binaries)
-            else:
-                shutil.copy2(binaries[0], contents / "MacOS" / target)
+        for binary, target in [(args.kirin, "kirin"), (args.engine, "kirin-engine")]:
+            shutil.copy2(executable(binary), contents / "MacOS" / target)
             (contents / "MacOS" / target).chmod(0o755)
 
         plist = (PACKAGING / "macos" / "Info.plist").read_text(encoding="utf-8")
@@ -316,9 +244,8 @@ def dmg(args):
         run(tool("iconutil"), "-c", "icns", iconset, "-o", contents / "Resources" / "kirin.icns")
         licenses(contents / "Resources" / "licenses", args.notices)
 
-        # Without a Developer ID, the app is signed ad hoc: Apple silicon runs only signed code,
-        # and joining binaries with lipo leaves them unsigned. The engine is signed before the app
-        # that seals it.
+        # Without a Developer ID, the app is signed ad hoc, because Apple silicon runs only signed
+        # code. The engine is signed before the app that seals it.
         run(tool("codesign"), "--force", "--sign", "-", contents / "MacOS" / "kirin-engine")
         run(tool("codesign"), "--force", "--sign", "-", volume / "Kirin.app")
         (volume / "Applications").symlink_to("/Applications")
@@ -333,8 +260,8 @@ def dmg(args):
 
 def windows_stage(args, directory):
     directory.mkdir(parents=True)
-    shutil.copy2(executable(args.kirin[0]), directory / "kirin.exe")
-    shutil.copy2(executable(args.engine[0]), directory / "kirin-engine.exe")
+    shutil.copy2(executable(args.kirin), directory / "kirin.exe")
+    shutil.copy2(executable(args.engine), directory / "kirin-engine.exe")
     licenses(directory / "licenses", args.notices)
 
 
@@ -375,21 +302,16 @@ def portable_zip(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("format", choices=["notices", "appimage", "flatpak", "dmg", "msi", "zip"])
-    parser.add_argument("--kirin", action="append", default=[], help="the release build of Kirin")
-    parser.add_argument("--engine", action="append", default=[], help="the release build of kirin-engine")
+    parser.add_argument("--kirin", help="the release build of Kirin")
+    parser.add_argument("--engine", help="the release build of kirin-engine")
     parser.add_argument("--notices", help="THIRD-PARTY-NOTICES.html, written by the notices format")
     parser.add_argument("--arch", choices=["x86_64", "arm64"], help="the architecture of the build (default: this machine's)")
     parser.add_argument("--out", required=True, help="the directory the package is written to")
     args = parser.parse_args()
 
-    if args.format == "flatpak":
-        if args.kirin or args.engine or not args.notices:
-            parser.error("flatpak builds Kirin and the engine itself, and needs --notices")
-    elif args.format != "notices":
+    if args.format != "notices":
         if not args.kirin or not args.engine or not args.notices:
             parser.error(f"{args.format} needs --kirin, --engine and --notices")
-        if args.format != "dmg" and (len(args.kirin) > 1 or len(args.engine) > 1):
-            parser.error(f"{args.format} takes one --kirin and one --engine")
     {
         "notices": notices,
         "appimage": appimage,

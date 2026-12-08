@@ -1,15 +1,10 @@
-# Flatpak manifest. packaging/package.py builds it from a directory that holds Kirin's source with
-# the crates.io crates of Kirin and of its engine vendored (source/), a repository for each git
-# dependency (git/), the desktop files and the licenses.
-# Kirin and the engine are compiled here so that they link against the runtime's glibc.
+# Flatpak manifest for the release bundle. packaging/package.py builds it from a directory that
+# holds the release builds of Kirin and the engine, the desktop files and the licenses. The
+# binaries are the ones the AppImage ships, built against an older glibc than the runtime's.
 id: re.kirin.Kirin
 runtime: org.freedesktop.Platform
 runtime-version: '25.08'
 sdk: org.freedesktop.Sdk
-sdk-extensions:
-  - org.freedesktop.Sdk.Extension.rust-stable
-build-options:
-  append-path: /usr/lib/sdk/rust-stable/bin
 command: kirin
 finish-args:
   - --share=ipc
@@ -31,17 +26,9 @@ modules:
     sources:
       - type: dir
         path: stage
-    build-options:
-      env:
-        CARGO_HOME: /run/build/kirin/cargo-home
-        # Git dependencies come from the staged repositories in git/, which gitconfig names.
-        GIT_CONFIG_GLOBAL: /run/build/kirin/gitconfig
-        CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
     build-commands:
-      # Cargo reads the vendoring configuration in source/.cargo from the directory it runs in.
-      - cd source && cargo build --release --locked -p kirin -p kirin-engine
-      - install -Dm755 source/target/release/kirin /app/bin/kirin
-      - install -Dm755 source/target/release/kirin-engine /app/bin/kirin-engine
+      - install -Dm755 kirin /app/bin/kirin
+      - install -Dm755 kirin-engine /app/bin/kirin-engine
       - install -Dm644 re.kirin.Kirin.desktop /app/share/applications/re.kirin.Kirin.desktop
       - install -Dm644 re.kirin.Kirin.metainfo.xml /app/share/metainfo/re.kirin.Kirin.metainfo.xml
       - install -Dm644 re.kirin.Kirin.png /app/share/icons/hicolor/256x256/apps/re.kirin.Kirin.png

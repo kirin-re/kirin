@@ -37,13 +37,10 @@ jobs:
         include:
           - name: Linux x86-64
             os: ubuntu-latest
-            binary: kirin
           - name: Windows x86-64
             os: windows-latest
-            binary: kirin.exe
           - name: macOS arm64
             os: macos-latest
-            binary: kirin
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -62,25 +59,18 @@ jobs:
         with:
           components: clippy
 
+      # Pull requests restore the cache that main saves, without saving their own.
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # Per platform: cfg(unix)/cfg(windows) code differs between runners.
       - name: Clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked --profile ci -- -D warnings
 
       # Live engine tests are #[ignore]d: they need a built engine
       # (agents/tools/check live). The engine's own tests include the checks
       # that the pinned Kuna still provides what the engine relies on.
       - name: Test
         # Every failing crate at once, not only the first.
-        run: cargo test --workspace --locked --no-fail-fast
-
-      - name: Build release binary
-        run: cargo build --release -p kirin --locked
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: kirin-${{ runner.os }}-${{ runner.arch }}
-          path: target/release/${{ matrix.binary }}
-          if-no-files-found: error
-          retention-days: 14
+        run: cargo test --workspace --locked --profile ci --no-fail-fast

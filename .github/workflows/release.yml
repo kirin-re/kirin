@@ -101,10 +101,20 @@ jobs:
           name: kirin-linux-appimage-${{ matrix.arch }}
           path: dist/*
           if-no-files-found: error
+      # The Flatpak bundle ships the same binaries. Its name stays outside the kirin-* pattern the
+      # release collects.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binaries-linux-${{ matrix.arch }}
+          path: |
+            target/release/kirin
+            target/release/kirin-engine
+          if-no-files-found: error
+          retention-days: 1
 
   flatpak:
     name: Linux Flatpak ${{ matrix.arch }}
-    needs: notices
+    needs: linux
     strategy:
       fail-fast: false
       matrix:
@@ -122,13 +132,16 @@ jobs:
       - run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends flatpak flatpak-builder
-      # Only vendors the crates: Kirin and the engine are compiled inside the Flatpak SDK.
-      - uses: dtolnay/rust-toolchain@stable
       - uses: actions/download-artifact@v4
         with:
           name: notices
+      - uses: actions/download-artifact@v4
+        with:
+          name: binaries-linux-${{ matrix.arch }}
+          path: binaries
       - run: >
           python packaging/package.py flatpak --arch ${{ matrix.arch }}
+          --kirin binaries/kirin --engine binaries/kirin-engine
           --notices THIRD-PARTY-NOTICES.html --out dist
       - uses: actions/upload-artifact@v4
         with:
@@ -137,7 +150,7 @@ jobs:
           if-no-files-found: error
 
   macos:
-    name: macOS universal
+    name: macOS arm64
     needs: notices
     runs-on: macos-latest
     steps:
@@ -146,25 +159,18 @@ jobs:
         with:
           python-version: "3.12"
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
-      - run: >
-          cargo build --release --locked -p kirin -p kirin-engine
-          --target aarch64-apple-darwin --target x86_64-apple-darwin
+      - run: cargo build --release --locked -p kirin -p kirin-engine
       - uses: actions/download-artifact@v4
         with:
           name: notices
       - run: >
           python packaging/package.py dmg
-          --kirin target/aarch64-apple-darwin/release/kirin
-          --engine target/aarch64-apple-darwin/release/kirin-engine
-          --kirin target/x86_64-apple-darwin/release/kirin
-          --engine target/x86_64-apple-darwin/release/kirin-engine
+          --kirin target/release/kirin --engine target/release/kirin-engine
           --notices THIRD-PARTY-NOTICES.html --out dist
       - uses: actions/upload-artifact@v4
         with:
-          name: kirin-macos-universal
+          name: kirin-macos-arm64
           path: dist/*
           if-no-files-found: error
 

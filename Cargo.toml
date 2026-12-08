@@ -68,6 +68,19 @@ opt-level = 3
 [profile.dev.package.wgpu-types]
 debug-assertions = false
 
+# CI checks and tests the workspace without optimizing anything, which builds fastest.
+[profile.ci]
+inherits = "dev"
+
+[profile.ci.package."*"]
+opt-level = 0
+
+[profile.ci.package.kirin-engine]
+opt-level = 0
+
+[profile.ci.build-override]
+opt-level = 0
+
 # zgui-editor depends on upstream zgui. Its zgui crates come from Kirin's fork too, so there is
 # only one copy of zgui in the build.
 [patch."https://github.com/zortax/zgui"]
