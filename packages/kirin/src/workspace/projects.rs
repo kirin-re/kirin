@@ -352,6 +352,13 @@ pub fn remove_panel(id: PanelId) {
     let frame = workspaces.frame_of(id);
     let unsettled = last_view_of_modified(id);
     if let Some(frame) = frame {
+        if let Some(workspace) = workspaces.workspace_untracked(frame.main)
+            && last_view_in_main(workspace, id)
+        {
+            // Added before the view goes, so that it takes the view's tab group. It holds the
+            // middle column for the next program view, in this session and after a restart.
+            crate::workspace::layout::add(workspace, crate::workspace::layout::Role::Welcome);
+        }
         frame.dock.remove(id);
     }
     REMOVING.with_borrow_mut(|r| r.insert(id));
@@ -392,6 +399,16 @@ pub fn remove_panel(id: PanelId) {
     }
 }
 
+/// Returns true if panel `id` is the only program view left in `workspace` and sits in its main dock.
+fn last_view_in_main(workspace: Workspace, id: PanelId) -> bool {
+    App::get().panels.kind(id) == Some(crate::workspace::panel_kinds::PROGRAM)
+        && workspace.dock().contains(id)
+        && workspace
+            .views()
+            .into_iter()
+            .all(|view| view == id || removing(view))
+}
+
 /// Disposes of removed panel `id` once its view has unmounted.
 ///
 /// A project left without views closes, and so does a detached window left without panels.
@@ -426,6 +443,12 @@ fn reopen(id: PanelId, frame: Frame) {
             .dock
             .insert(id, crate::workspace::shell::place_for(target.dock, id));
         crate::workspace::shell::placed(id, target.main);
+        // The view takes back its place from the welcome panel that held it.
+        if let Some(workspace) = workspaces.workspace_untracked(target.main)
+            && workspace.has_views()
+        {
+            crate::workspace::layout::remove_welcome(workspace);
+        }
     }
 }
 
