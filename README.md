@@ -12,6 +12,8 @@ Kirin uses [zgui](https://zgui.zortax.de/), a highly optimized native retained-m
 <p align="center">
   <img alt="kirin's welcome page" src="./assets/welcome.png" width="49.5%">
   <img alt="kirin decompiling a program" src="./assets/program.png" width="49.5%">
+  <img alt="kirin decompiling a program" src="./assets/program2.png" width="49.5%">
+  <img alt="kirin decompiling a program" src="./assets/program3.png" width="49.5%">
 </p>
 
 ## License
