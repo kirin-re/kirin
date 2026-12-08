@@ -9,8 +9,10 @@ Kirin uses [zgui](https://zgui.zortax.de/), a highly optimized native retained-m
 >
 > Additionally, this codebase heavily leans on AI assistance at the moment, although I don't intend this project to be a slopfest in the long-term and *do* micromanage things. If that isn't your cup of tea, I totally understand.
 
-![kirin's welcome page](./assets/welcome.png)
-![kirin decompiling a program](./assets/program.png)
+<p align="center">
+  <img alt="kirin's welcome page" src="./assets/welcome.png" width="49.5%">
+  <img alt="kirin decompiling a program" src="./assets/program.png" width="49.5%">
+</p>
 
 ## License
 
