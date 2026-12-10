@@ -14,6 +14,11 @@ pub struct Linkage {
     /// Exported symbols sorted by address, then name.
     pub exports: Vec<Export>,
 
+    /// Starts of the functions that the engine knows never return, such as the import stub
+    /// of `exit`, sorted.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub noreturn: Vec<u64>,
+
     /// Diagnostics recorded when linkage metadata could not be read completely.
     #[serde(default)]
     pub notes: Vec<String>,

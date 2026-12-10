@@ -444,7 +444,7 @@ fn raw_images_decode_decompile_and_keep_interpretations_separate() {
             entry: Some(entry),
             ..Default::default()
         };
-        let mut analysis = engine
+        let analysis = engine
             .analyze_raw(&input, &raw, &at(0x4000), &cancel)
             .unwrap();
         assert_eq!(analysis.program.memory[0].bytes.as_ref(), bytes.as_slice());
@@ -459,13 +459,10 @@ fn raw_images_decode_decompile_and_keep_interpretations_separate() {
             "{}",
             code.code
         );
-        analysis.program.instructions.clear();
-        let session =
-            kirin_analysis::DecodeSession::new(&input, &analysis.program, &cancel).unwrap();
-        session
-            .decode_function(&mut analysis.program, 0x4000, &cancel)
+        let (decoded, _) = engine
+            .decode_function(&input, &analysis.program, 0x4000, &cancel)
             .unwrap();
-        assert_eq!(analysis.program.instructions[0].address, 0x4000);
+        assert_eq!(decoded.instructions[0].address, 0x4000);
         let mut moved = raw.clone();
         moved.regions[0].address = 0x8000;
         let other = engine

@@ -12,6 +12,8 @@
 //! - Cancelling a request kills only its copy.
 //!
 //! Elsewhere the server answers one request at a time, and cancelling one stops the server.
+//! A reference server answers one request at a time on every platform, because its walk
+//! runs on a thread that a fork would not copy.
 //!
 //! Servers are pooled by everything their load depends on (`Key`): engine, input and
 //! purpose. A type edit therefore starts a new server and evicts the old one. Requests take
@@ -63,8 +65,14 @@ pub(crate) struct Key {
 }
 
 impl Key {
-    fn decodes(&self) -> bool {
-        matches!(self.purpose, Purpose::Decode)
+    // Returns the pool a server belongs to, so that servers of one purpose evict each other.
+    fn pool(&self) -> std::mem::Discriminant<Purpose> {
+        std::mem::discriminant(&self.purpose)
+    }
+
+    // Returns true if the server runs each request in a forked child that `Cancel` stops.
+    fn forks(&self) -> bool {
+        cfg!(unix) && !matches!(self.purpose, Purpose::References)
     }
 }
 
@@ -106,6 +114,11 @@ pub fn stop_images(images: &[String]) {
         .lock()
         .unwrap()
         .retain(|(key, ..)| !images.contains(&key.image));
+}
+
+/// Stops the server for `key`, so that the next request for it starts a new server.
+pub(crate) fn stop(key: &Key) {
+    SERVERS.lock().unwrap().retain(|server| server.key != *key);
 }
 
 /// Decompile answer with the types the server refused at load, as `(name, reason)` pairs.
@@ -186,12 +199,21 @@ pub(crate) fn ask(
     timeout: Duration,
     background: bool,
 ) -> Result<(Answer, Vec<(String, String)>)> {
-    // A server that died or was stopped since the last request is replaced once.
-    for attempt in 0..2 {
+    // A server that died or was stopped since the last request is replaced once. A
+    // reference walk is not: its replacement would walk again from the start and repeat
+    // references the earlier walk already answered with.
+    let attempts = if matches!(key.purpose, Purpose::References) {
+        1
+    } else {
+        2
+    };
+    for attempt in 0..attempts {
         let server = server(key, cancel, background)?;
 
         match server.ask(&request, cancel, timeout, background) {
-            Err(Error::Engine(_)) if attempt == 0 && server.dead.load(Ordering::Relaxed) => {
+            Err(Error::Engine(_))
+                if attempt + 1 < attempts && server.dead.load(Ordering::Relaxed) =>
+            {
                 log::warn!(target: "kirin::engine", "Engine server stopped; starting another");
                 retire(&server);
             }
@@ -230,12 +252,12 @@ fn server(key: &Key, cancel: &Cancellation, background: bool) -> Result<Arc<Serv
     servers.push(server.clone());
 
     // The least recently used server of the same purpose is evicted first.
-    let kind = key.decodes();
-    while servers.iter().filter(|s| s.key.decodes() == kind).count() > POOL {
+    let pool = key.pool();
+    while servers.iter().filter(|s| s.key.pool() == pool).count() > POOL {
         let oldest = servers
             .iter()
             .enumerate()
-            .filter(|(_, server)| server.key.decodes() == kind)
+            .filter(|(_, server)| server.key.pool() == pool)
             .min_by_key(|(_, server)| *server.used.lock().unwrap())
             .map(|(index, _)| index)
             .expect("the pool holds a server of this purpose");
@@ -280,7 +302,7 @@ fn start(key: &Key, cancel: &Cancellation, background: bool) -> Result<Server> {
             let serving = matches!(greeting, Ok(Some(Ok(_))));
             let _ = opened_send.send(greeting);
             while serving
-                && let Ok(Some(Envelope { id, body })) =
+                && let Ok(Some(Envelope { id, body, .. })) =
                     frame::read::<Envelope<Answer>>(&mut stdout)
             {
                 if let Some(waiter) = waiting.lock().unwrap().remove(&id) {
@@ -314,7 +336,18 @@ fn start(key: &Key, cancel: &Cancellation, background: bool) -> Result<Server> {
         return Err(server.failure("the engine server stopped"));
     }
     match server.wait(&opened, cancel, LOAD, || server.stop())? {
-        Ok(Some(Ok(opened))) => server.refused = opened.refused,
+        Ok(Some(Ok(opened))) => {
+            server.refused = opened.refused;
+
+            // Each request of a forking server runs in a copy of the loaded server, so the
+            // loaded size is what a background engine counts for in memory.
+            if background && key.forks() {
+                let pid = server.child.lock().unwrap().id();
+                if let Some(resident) = memory::MemoryWatch::new(pid).sample() {
+                    memory::record_peak(resident);
+                }
+            }
+        }
         Ok(Some(Err(failure))) => return Err(super::failure(failure, limit)),
         Ok(None) => return Err(server.failure("the engine server stopped")),
         Err(error) => return Err(error),
@@ -352,7 +385,11 @@ impl Server {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (send, answers) = mpsc::channel();
         self.waiting.lock().unwrap().insert(id, send);
-        let envelope = Envelope { id, body: request };
+        let envelope = Envelope {
+            id,
+            body: request,
+            background,
+        };
         if frame::write(&mut *self.stdin.lock().unwrap(), &envelope).is_err() {
             self.waiting.lock().unwrap().remove(&id);
             self.dead.store(true, Ordering::Relaxed);
@@ -360,10 +397,11 @@ impl Server {
         }
         let stop = || {
             self.waiting.lock().unwrap().remove(&id);
-            if cfg!(unix) {
+            if self.key.forks() {
                 let cancel = Envelope {
                     id,
                     body: Request::Cancel,
+                    background: false,
                 };
                 let _ = frame::write(&mut *self.stdin.lock().unwrap(), &cancel);
             } else {

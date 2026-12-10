@@ -13,7 +13,8 @@ use kirin_core::raw_image::{RawImage, RawRegion};
 use kirin_engine_protocol::{Backing, MemoryMap, Region};
 use std::path::{Path, PathBuf};
 
-/// Returns the memory map for `raw`, whose imported file is at `primary`.
+/// Returns the memory map for `raw`, whose imported file is at `primary`, and its ARM/Thumb
+/// mode.
 ///
 /// A region that reads fewer bytes than it holds becomes a file-backed region followed by a
 /// zero-filled one.
@@ -26,7 +27,7 @@ pub(super) fn raw_image(
     raw: &RawImage,
     primary: &Path,
     cancel: &Cancellation,
-) -> Result<MemoryMap> {
+) -> Result<(MemoryMap, Option<String>)> {
     let (target, isa) = raw
         .target_settings()
         .map_err(|e| Error::Unsupported(e.into()))?;
@@ -47,11 +48,13 @@ pub(super) fn raw_image(
         };
         regions.extend(parts(region, file.as_deref()));
     }
-    Ok(MemoryMap {
-        target: target.to_owned(),
-        isa: isa.map(str::to_owned),
-        regions,
-    })
+    Ok((
+        MemoryMap {
+            target: target.to_owned(),
+            regions,
+        },
+        isa.map(str::to_owned),
+    ))
 }
 
 /// Returns the memory map of code `regions` read from `file`, decoded in `target`.
@@ -60,7 +63,6 @@ pub(super) fn raw_image(
 pub(super) fn code(target: &str, regions: &[RawRegion], file: &Path) -> MemoryMap {
     MemoryMap {
         target: target.to_owned(),
-        isa: None,
         regions: regions
             .iter()
             .flat_map(|region| parts(region, Some(file)))
@@ -153,7 +155,8 @@ mod tests {
             ..RawRegion::file("uart", 0, 0x10, 0x4000_0000)
         });
 
-        let map = raw_image(&raw, &primary, &cancel).unwrap();
+        let (map, isa) = raw_image(&raw, &primary, &cancel).unwrap();
+        assert_eq!(isa.as_deref(), Some("thumb"));
         let file = |path: &Path, offset, length| Backing::File {
             path: path.to_owned(),
             offset,
@@ -169,7 +172,6 @@ mod tests {
             map,
             MemoryMap {
                 target: "ARM:LE:32:Cortex:default".into(),
-                isa: Some("thumb".into()),
                 regions: vec![
                     region(0x8000, file(&primary, 0, 0x20), false),
                     region(0x2_0000, file(&primary, 0x20, 8), true),

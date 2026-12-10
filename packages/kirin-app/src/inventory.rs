@@ -523,6 +523,7 @@ mod tests {
         let exported = program.functions[1].start;
 
         program.linkage = Linkage {
+            noreturn: Vec::new(),
             imports: vec![Import {
                 name: "__ZNSt3__14coutE".into(),
                 library: Some("/usr/lib/libc++.1.dylib".into()),
@@ -569,6 +570,7 @@ mod tests {
         let exported = program.functions[1].start;
 
         program.linkage = Linkage {
+            noreturn: Vec::new(),
             imports: vec![Import {
                 name: stub.name.clone(),
                 library: Some("libc.so.6".into()),

@@ -445,6 +445,7 @@ mod tests {
         };
 
         program.linkage = Linkage {
+            noreturn: Vec::new(),
             imports: vec![
                 import(
                     &program

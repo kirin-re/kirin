@@ -104,10 +104,8 @@ pub fn memory_now() -> Memory {
     }
     let reported =
         |read: fn(&sysinfo::System) -> u64| system.as_ref().map(read).filter(|&bytes| bytes > 0);
-    let mut watch = MemoryWatch::new(std::process::id());
-    watch.sampled = Instant::now() - MemoryWatch::INTERVAL;
     Memory {
-        resident: watch.resident(),
+        resident: MemoryWatch::new(std::process::id()).sample(),
         available: reported(sysinfo::System::available_memory),
         total: reported(sysinfo::System::total_memory),
     }
@@ -137,7 +135,11 @@ impl MemoryWatch {
             return None;
         }
         self.sampled = Instant::now();
+        self.sample()
+    }
 
+    /// Returns the resident memory in bytes now.
+    pub(crate) fn sample(&mut self) -> Option<u64> {
         // On Linux, read the status file of the process directly. `sysinfo` lists every
         // process in /proc to refresh a single process, and each sample would pay that cost.
         #[cfg(target_os = "linux")]

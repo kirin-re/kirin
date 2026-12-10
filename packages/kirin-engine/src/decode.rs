@@ -81,6 +81,8 @@ impl Decoder {
 fn lift(prog: &ConsoleProgram, window: &kuna_cli::kirin::Window, request: &Lift) -> Lifted {
     let mut spaces = Spaces::default();
     let mut instructions = Vec::new();
+    let mut ops = Vec::new();
+    let mut inputs = Vec::new();
     let mut skipped = Vec::new();
     let walked = window.walk(
         prog,
@@ -95,21 +97,22 @@ fn lift(prog: &ConsoleProgram, window: &kuna_cli::kirin::Window, request: &Lift)
         },
         |instruction| {
             let context_commits = prog.arch().translate().last_context_commits().len() as u32;
-            let ops = instruction
-                .ops
-                .iter()
-                .map(|op| Op {
+            for op in &instruction.ops {
+                ops.push(Op {
                     opcode: opcode(op.opcode),
                     output: op.output.as_ref().map(|v| spaces.varnode(v)),
-                    inputs: op.inputs.iter().map(|v| spaces.varnode(v)).collect(),
-                })
-                .collect();
+                    inputs: u16::try_from(op.inputs.len())
+                        .expect("a p-code operation has fewer than 65536 inputs"),
+                });
+                inputs.extend(op.inputs.iter().map(|v| spaces.varnode(v)));
+            }
             instructions.push(Instruction {
                 address: window.address(instruction.offset),
                 bytes: instruction.bytes,
                 mnemonic: instruction.mnemonic,
                 operands: instruction.operands,
-                ops,
+                ops: u32::try_from(instruction.ops.len())
+                    .expect("an instruction has fewer than 2^32 p-code operations"),
                 context_commits,
             });
         },
@@ -117,6 +120,8 @@ fn lift(prog: &ConsoleProgram, window: &kuna_cli::kirin::Window, request: &Lift)
     Lifted {
         spaces: spaces.names,
         instructions,
+        ops,
+        inputs,
         skipped,
         error: walked.error.map(|message| DecodeError {
             address: window.address(walked.end),

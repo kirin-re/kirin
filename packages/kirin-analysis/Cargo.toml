@@ -17,6 +17,7 @@ serde.workspace = true
 serde_json.workspace = true
 object = { version = "0.39", default-features = false, features = ["read", "std", "elf"] }
 sha2 = "0.10"
+smallvec = "1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

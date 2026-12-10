@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 
 use crate::state::hub::{Baseline, Hub};
 use kirin_app::analysis::decode::automatic_target;
-use kirin_app::analysis::decode::background::{BackgroundAnalysis, Progress};
+use kirin_app::analysis::decode::background::{BackgroundAnalysis, Batch, Progress};
 use kirin_app::program_view::ProgramView;
 use kirin_core::program::Program;
 use zgui::prelude::*;
@@ -603,7 +603,7 @@ fn accept(
     image: &str,
     analysis: &BackgroundAnalysis,
     prepared: &Arc<kirin_app::analysis::decode::inputs::Prepared>,
-    result: Result<kirin_app::analysis::decode::background::Batch, String>,
+    result: Result<Batch, String>,
 ) -> bool {
     let hub = decode.hub;
     let same = decode
@@ -611,16 +611,15 @@ fn accept(
         .unwrap_or(false);
     // A batch's snapshot is as large as the program's, so every one not kept is freed off the UI
     // thread: dropped here, they stalled scrolling for up to a quarter of a second on dockerd.
-    if !same {
-        if let Ok(batch) = result {
-            crate::state::retire::retire(crate::state::retire::parts(batch.view));
-        }
-        return false;
+    if same {
+        set_decoding(hub, image, false);
     }
-    set_decoding(hub, image, false);
-    if analysis.is_cancelled() {
-        if let Ok(batch) = result {
-            crate::state::retire::retire(crate::state::retire::parts(batch.view));
+    if !same || analysis.is_cancelled() {
+        if let Ok(Batch {
+            view: Some(view), ..
+        }) = result
+        {
+            crate::state::retire::retire(crate::state::retire::parts(view));
         }
         return false;
     }
@@ -632,14 +631,16 @@ fn accept(
                 .is_none_or(|current| !Arc::ptr_eq(current, prepared))
             {
                 analysis.reject(&batch);
-                crate::state::retire::retire(crate::state::retire::parts(batch.view));
+                if let Some(view) = batch.view {
+                    crate::state::retire::retire(crate::state::retire::parts(view));
+                }
                 return false;
             }
-            let changed = batch.changed;
+            let changed = batch.view.is_some();
             let mut unused = None;
             hub.baselines.update(|b| {
                 let Some(entry) = b.get_mut(image) else {
-                    unused = Some(batch.view);
+                    unused = batch.view;
                     return;
                 };
                 for note in batch.notes {
@@ -647,13 +648,10 @@ fn accept(
                         Arc::make_mut(&mut entry.notes).push(note);
                     }
                 }
-                // The snapshot replaced, or the batch's own when nothing changed, is freed off
-                // the UI thread.
-                unused = Some(if changed {
-                    std::mem::replace(&mut entry.view, batch.view)
-                } else {
-                    batch.view
-                });
+                // The snapshot replaced is freed off the UI thread.
+                unused = batch
+                    .view
+                    .map(|view| std::mem::replace(&mut entry.view, view));
             });
             if let Some(view) = unused {
                 crate::state::retire::retire(crate::state::retire::parts(view));

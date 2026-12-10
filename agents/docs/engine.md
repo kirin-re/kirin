@@ -34,8 +34,9 @@ A load is most of the cost of a decompile or a decode, so a server loads the pro
 
 - **Decompile servers** (`Purpose::Decompile`) load with Kirin's types installed before the load-time passes, so debug info adopts them. The SVD file of the analysis options declares each peripheral register as a volatile global, and a `data` directive at the same address overrides it. Decompile requests, library identification and signature export run here.
 - **Decode servers** (`Purpose::Decode`) load the program as `kuna raw-pcode` does for a bounded window, without the discovery walk, and answer `Lift` and `Disassemble` requests.
+- **Reference servers** (`Purpose::References`) load the program as `kuna xrefs` does and walk it once with Kuna's reference walk (`packages/kirin-engine/src/references.rs`). Each `References` request answers with the references of the functions walked since the previous one, and the last answer holds the complete index. A request can name a function for the walk to take up next, which background decoding does for the function it waits on. Background analysis runs one beside decoding (`kirin-app/src/analysis/decode/walk.rs`) and keeps its answers in `Program::references`, which is where incoming references come from. Outgoing references stay what decoding found in each instruction, so navigation follows what the listing shows.
 
-On Unix each request runs in a forked child on a copy of the loaded program (`packages/kirin-engine/src/server/fork.rs`). A request can leave state behind in the program, such as a callee prototype or interned types, and the fork discards it. A crash or an allocation failure ends only that request, `Cancel` kills only its child, and requests run in parallel. The child gets a data limit of the memory Kirin allows, beyond what the server already holds, and an aborted child is reported as `Failure::OutOfMemory`. Elsewhere the server answers one request at a time (`server/serial.rs`), and Kirin stops the server to cancel a request.
+On Unix each request runs in a forked child on a copy of the loaded program (`packages/kirin-engine/src/server/fork.rs`), except on a reference server, whose walk runs on a thread of its own that a fork would not copy. A request can leave state behind in the program, such as a callee prototype or interned types, and the fork discards it. A crash or an allocation failure ends only that request, `Cancel` kills only its child, and requests run in parallel. The child gets a data limit of the memory Kirin allows, beyond what the server already holds, and an aborted child is reported as `Failure::OutOfMemory`. Elsewhere the server answers one request at a time (`server/serial.rs`), and Kirin stops the server to cancel a request.
 
 Kirin pools servers by everything their load depends on: executable, input and purpose (`server::Key`). A type edit therefore starts a new decompile server. Recent decompile answers are kept by key and request, so an edit that changes only Kirin's rendering asks nothing of the engine.
 
@@ -86,7 +87,8 @@ Discovery also returns what the engine learned while loading the program (`LoadF
 | --- | --- |
 | `main.rs` | Dispatch on the arguments, and the compiled SLEIGH specs. |
 | `query/` | One-off queries: discovery and load facts, strings, demangling, SVD registers, archive members. |
-| `server/` | The server loop: forked on Unix, serial elsewhere. |
+| `server/` | The server loop: forked on Unix, serial elsewhere and for reference servers. |
+| `references.rs` | The reference walk of a reference server, on a thread of its own. |
 | `decode.rs` | Lifting windows to raw p-code and plain disassembly. |
 | `decompile/` | The decompile session: type installation (`types`), Kirin's marks on a decompile (`marks`), and the result as protocol types (`function`). |
 | `signatures/` | FLIRT and function-ID matching and signature export. |
@@ -117,7 +119,7 @@ The series is kept as small as possible. A feature that Kuna's public API can ex
 
 - A library interface for the engine (`kuna_cli::kirin`): loading programs as the Kuna commands load them, memory maps as inputs, code windows, archive members and unpacking embedded specs.
 - The observer of program loads and decompiles (`kuna_console::kirin_observer`).
-- Engine features Kirin depends on: names of field owners in the token map, split variables that keep their symbols across restarts, forced union fields and their edge hashes, formats on indexes, equate names in format directives, call sites in the token map, and Rust v0 names in Mach-O demangling.
+- Engine features Kirin depends on: names of field owners in the token map, split variables that keep their symbols across restarts, forced union fields and their edge hashes, formats on indexes, equate names in format directives, call sites in the token map, the references of each function as the reference walk finishes it, and walking a requested function next.
 - `kirin-specs`, which compiles and embeds the spec tree.
 
 A rebase must fail loudly when upstream changes something Kirin relies on, so the engine reuses upstream code instead of copying it:

@@ -1,15 +1,7 @@
 //! Provides the decoding session that background jobs use over a single verified source.
-//!
-//! The module also runs the threads that fetch the windows of upcoming jobs ahead of them.
 
-use super::{
-    Decoding, LARGEST_FUNCTION, free_seeds,
-    window::{cache, lifts_past, run_window},
-};
-use crate::{
-    Cancellation, Engine, Error, Result,
-    engine::{gate, process, server},
-};
+use super::{Decoded, Decoding, LARGEST_FUNCTION, free_seeds};
+use crate::{Cancellation, Engine, Error, Result, engine::process, references::WalkedCode};
 use kirin_core::program::Program;
 use kirin_engine_protocol::{Query, Reply};
 use std::{ops::Range, path::Path, time::Duration};
@@ -25,70 +17,6 @@ pub struct DecodeSession {
     /// Stamp under which the content was hashed.
     stamp: crate::source::Stamp,
     image: String,
-
-    /// Windows to fetch ahead in order, and the number of threads fetching them.
-    ahead: std::sync::Arc<Ahead>,
-}
-
-// Starts threads that fetch the queue in `ahead` until as many run as background engines
-// may. Each thread calls this again after every window, so a count that grows, for example
-// once the memory of a first engine is measured, takes effect at once. Workers stop under
-// the queue lock, so a worker that found the queue empty has counted itself out before a
-// new queue is set.
-fn fetch_ahead(ahead: &std::sync::Arc<Ahead>, cancel: &Cancellation) {
-    use std::sync::atomic::Ordering;
-    let spawn = {
-        let queue = ahead.queue.lock().unwrap();
-        let running = ahead.threads.load(Ordering::SeqCst);
-        let spawn = gate::background_parallelism()
-            .saturating_sub(running)
-            .min(queue.len());
-        ahead.threads.fetch_add(spawn, Ordering::SeqCst);
-        spawn
-    };
-
-    for _ in 0..spawn {
-        let ahead = ahead.clone();
-        let cancel = cancel.clone();
-        std::thread::spawn(move || {
-            process::yield_thread_to_foreground();
-            gate::fetch_ahead_here();
-
-            loop {
-                let next = {
-                    let mut queue = ahead.queue.lock().unwrap();
-                    let next = if cancel.is_cancelled() {
-                        None
-                    } else {
-                        queue.pop_front()
-                    };
-                    if next.is_none() {
-                        ahead.threads.fetch_sub(1, Ordering::SeqCst);
-                    }
-                    next
-                };
-
-                let Some((key, decoder, window, facts)) = next else {
-                    break;
-                };
-                let past = lifts_past(&facts);
-                cache::prefetch(key, &cancel, || {
-                    run_window(&decoder, &cancel, true, &facts, &window, past)
-                });
-                fetch_ahead(&ahead, &cancel);
-            }
-        });
-    }
-}
-
-/// Window to fetch ahead, as its cache key, decode server, range and the facts its
-/// conversion reads.
-type Prefetch = (cache::Key, server::Key, Range<u64>, std::sync::Arc<Program>);
-
-#[derive(Default)]
-struct Ahead {
-    queue: std::sync::Mutex<std::collections::VecDeque<Prefetch>>,
-    threads: std::sync::atomic::AtomicUsize,
 }
 
 impl DecodeSession {
@@ -104,7 +32,6 @@ impl DecodeSession {
             source: source.into(),
             stamp,
             image: program.image.clone(),
-            ahead: Default::default(),
         })
     }
 
@@ -134,6 +61,22 @@ impl DecodeSession {
         program.revision += 1;
 
         Ok(())
+    }
+
+    /// Returns the reference walk of `program` from `roots`, which starts with the first
+    /// call to [`crate::references::ReferenceWalk::next`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the memory map of a raw image cannot be built.
+    pub fn reference_walk(
+        &self,
+        program: &Program,
+        roots: &[u64],
+        cancel: &Cancellation,
+    ) -> Result<crate::references::ReferenceWalk> {
+        self.engine
+            .reference_walk(&self.source, program, roots, cancel)
     }
 
     /// Runs discovery again with `seeds` as declared entries and adds the functions it finds.
@@ -242,34 +185,6 @@ impl DecodeSession {
         self.unchanged()
     }
 
-    /// Decodes the known function starting at `address` as a single job.
-    ///
-    /// # Errors
-    ///
-    /// Returns `Error::Unsupported` if the function is larger than `LARGEST_FUNCTION`.
-    pub fn decode_function(
-        &self,
-        program: &mut Program,
-        address: u64,
-        cancel: &Cancellation,
-    ) -> Result<Vec<String>> {
-        if program.image != self.image {
-            return Err(Error::Protocol("Different analysis image".into()));
-        }
-        let function = program
-            .functions
-            .iter()
-            .find(|f| f.start == address)
-            .ok_or_else(|| Error::Protocol("Unknown function".into()))?;
-
-        if function.end - function.start > LARGEST_FUNCTION {
-            return Err(Error::Unsupported("Function exceeds the automatic 1 MiB job budget; use manual disassembly for a bounded range".into()));
-        }
-        let range = function.start..function.end;
-        self.decode_functions(program, range, cancel)
-            .map(|(notes, _)| notes)
-    }
-
     /// Decodes `range` linearly, without inferring function boundaries.
     ///
     /// # Errors
@@ -287,41 +202,39 @@ impl DecodeSession {
         if range.end.saturating_sub(range.start) > 64 * 1024 {
             return Err(Error::Unsupported("Function exceeds the automatic 64 KiB job budget; disassemble a smaller range manually".into()));
         }
-        let notes = self
-            .engine
-            .decode_range_mut(&self.source, program, range, cancel, true, Decoding::Linear)?
-            .notes;
+        let notes = self.engine.decode_range_mut(
+            &self.source,
+            program,
+            range,
+            cancel,
+            true,
+            Decoding::Linear,
+        )?;
         self.unchanged()?;
 
         Ok(notes)
     }
 
-    /// Moves the background engine count based on what fetching saw since the last call.
+    /// Decodes the adjacent known functions in `range`, or the code of a seed, as a single
+    /// job from the code the reference walk decoded there.
     ///
-    /// Runs once per batch.
-    pub fn adjust_engines(&self) {
-        let (analysis_waited, windows_waited) = cache::signals();
-        gate::adjust_background(analysis_waited, windows_waited);
-    }
-
-    /// Decodes the adjacent known functions in `range` as a single job.
+    /// Leaves `program` unchanged. [`DecodeSession::apply`] adds the result to it, together
+    /// with the other jobs decoded from the same program.
     ///
-    /// Unlike `decode_range`, this follows control flow, so the function extents of a raw
-    /// image may shrink to their reachable code.
-    ///
-    /// Returns the notes and the address at which the gap crawl of a raw image ran out of
-    /// budget. The rest of that gap is left for another job.
+    /// On a raw image, the caller first adds the walk's entries as functions, and flow
+    /// decides where each function ends. Every function and seed in `range` must be [`WalkedCode::ready`].
     ///
     /// # Errors
     ///
     /// Returns `Error::Unsupported` if `range` is larger than `LARGEST_FUNCTION`, or larger
     /// than 64 KiB while holding several functions.
-    pub fn decode_functions(
+    pub fn decode_walked(
         &self,
-        program: &mut Program,
+        program: &Program,
         range: Range<u64>,
+        code: &WalkedCode,
         cancel: &Cancellation,
-    ) -> Result<(Vec<String>, Option<u64>)> {
+    ) -> Result<Decoded> {
         if program.image != self.image {
             return Err(Error::Protocol("Different analysis image".into()));
         }
@@ -339,104 +252,27 @@ impl DecodeSession {
         if size > LARGEST_FUNCTION || (size > 64 * 1024 && !alone) {
             return Err(Error::Unsupported("Function exceeds the automatic 1 MiB job budget; disassemble a smaller range manually".into()));
         }
-        let decoded = self.engine.decode_range_mut(
+        self.engine.decode(
             &self.source,
             program,
             range,
             cancel,
             true,
-            Decoding::Functions,
-        )?;
-        self.unchanged()?;
-
-        Ok((decoded.notes, decoded.crawl_stop))
+            Decoding::Walked(code),
+        )
     }
 
-    /// Starts fetching the first engine window of each job in `jobs` and returns at once.
+    /// Adds the code of `decoded` to `program`, which it was all decoded from.
     ///
-    /// Each window is the one that `decode_functions` or `decode_seed` would read. Windows
-    /// are fetched in order, on as many threads as background engines may run at once. The
-    /// list replaces the list from the previous call.
-    ///
-    /// Jobs read the windows from the window cache, or wait for a window still being
-    /// fetched. A wrong prediction costs an engine run, never a different result.
-    pub fn prefetch(&self, program: &Program, jobs: &[Range<u64>], cancel: &Cancellation) {
-        if program.image != self.image || jobs.is_empty() {
-            return;
-        }
-        let Ok(engine) = crate::engine::input::decode_input(&self.source, program, cancel) else {
-            return;
-        };
-
-        // Prefetch threads convert what they fetch and read these facts to do so.
-        let facts = std::sync::Arc::new(program.facts());
-        let windows: std::collections::VecDeque<_> = jobs
-            .iter()
-            .filter(|job| {
-                job.end.saturating_sub(job.start) <= LARGEST_FUNCTION
-                    && program.contains_range(job)
-                    && !program
-                        .analysis_exclusions
-                        .iter()
-                        .any(|range| range.start < job.end && job.start < range.end)
-            })
-            .filter_map(|job| {
-                // Matches how `decode_range_mut` chooses the first window of a flow job.
-                let window = if program.raw_image.is_some() {
-                    job.start..job.end.min(job.start.saturating_add(16 * 1024))
-                } else {
-                    job.clone()
-                };
-                let isa = crate::decode::isa::at(program, job.start);
-                let decoder = self.engine.decoder(program, &engine, isa.as_deref());
-                let key = cache::key(&decoder, &window, lifts_past(program))?;
-                Some((key, decoder, window, facts.clone()))
-            })
-            .collect();
-        cache::keep_predicted(
-            &windows
-                .iter()
-                .map(|(key, ..)| key.clone())
-                .collect::<Vec<_>>(),
-        );
-        {
-            *self.ahead.queue.lock().unwrap() = windows;
-        }
-        fetch_ahead(&self.ahead, cancel);
-    }
-
-    /// Decodes by control flow from `range.start`, a seed outside every function.
-    ///
-    /// Decoding stops at `range.end`. The code of the seed belongs to no function, but its
-    /// calls still name functions, and the gap crawl of a raw image continues after it.
-    ///
-    /// Returns the notes and the address at which the gap crawl ran out of budget.
+    /// Returns the notes of the decoded code.
     ///
     /// # Errors
     ///
-    /// Returns `Error::Unsupported` if `range` is larger than 64 KiB.
-    pub fn decode_seed(
-        &self,
-        program: &mut Program,
-        range: Range<u64>,
-        cancel: &Cancellation,
-    ) -> Result<(Vec<String>, Option<u64>)> {
-        if program.image != self.image {
-            return Err(Error::Protocol("Different analysis image".into()));
-        }
-        if range.end.saturating_sub(range.start) > 64 * 1024 {
-            return Err(Error::Unsupported("Function exceeds the automatic 64 KiB job budget; disassemble a smaller range manually".into()));
-        }
-        let decoded = self.engine.decode_range_mut(
-            &self.source,
-            program,
-            range,
-            cancel,
-            true,
-            Decoding::Seed,
-        )?;
-        self.unchanged()?;
-
-        Ok((decoded.notes, decoded.crawl_stop))
+    /// Returns an `OutOfMemory` I/O error if the instructions do not fit in memory, and an
+    /// error if the source file changed since the code was decoded. `program` is unchanged
+    /// after an error.
+    pub fn apply(&self, program: &mut Program, decoded: Vec<Decoded>) -> Result<Vec<String>> {
+        self.verify(program)?;
+        crate::decode::apply(program, decoded)
     }
 }

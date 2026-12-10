@@ -184,7 +184,11 @@ impl Opcode {
 pub struct Op {
     pub opcode: Opcode,
     pub output: Option<Varnode>,
-    pub inputs: Vec<Varnode>,
+
+    /// Number of inputs of the operation in [`crate::Lifted::inputs`].
+    ///
+    /// The inputs of each operation follow those of the operation before it.
+    pub inputs: u16,
 }
 
 /// Location in an address space: a register, memory, a temporary or a constant.

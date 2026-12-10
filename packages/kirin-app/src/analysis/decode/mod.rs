@@ -1,15 +1,14 @@
 //! Decoding of known functions and seeds, run off the UI thread.
 //!
 //! This module holds the coverage checks and whole-program passes shared by the
-//! background worker (`background`) and its prepared inputs (`inputs`), and the
-//! one-off `DecodeRequest`.
+//! background worker (`background`), its prepared inputs (`inputs`) and the reference walk
+//! that decoding follows (`walk`).
 
 pub mod background;
 pub mod inputs;
+mod walk;
 
-use crate::program_view::ProgramView;
 use kirin_core::program::Program;
-use std::path::Path;
 
 /// Returns the start of the function containing `address` if that function is not fully decoded.
 pub fn undecoded_function(program: &Program, address: u64) -> Option<u64> {
@@ -49,17 +48,6 @@ fn decoded_at(program: &Program, address: u64) -> bool {
     program.instructions[..next]
         .last()
         .is_some_and(|i| address < i.address.saturating_add(i.bytes.len() as u64))
-}
-
-/// Returns `true` if a data item overlaps `range`.
-///
-/// Items are sorted and do not overlap, so only the last item starting before
-/// `range.end` can reach into the range.
-pub(crate) fn data_overlaps(program: &Program, range: std::ops::Range<u64>) -> bool {
-    let index = program.data.partition_point(|d| d.address < range.end);
-    program.data[..index]
-        .last()
-        .is_some_and(|d| d.address.saturating_add(d.bytes.len() as u64) > range.start)
 }
 
 /// Returns `true` if instructions cover `range` without a gap.
@@ -146,10 +134,12 @@ pub(crate) fn pointer_seeds(program: &Program) -> Vec<u64> {
     seeds.into_iter().collect()
 }
 
-/// Functions found or changed by `call_targets`.
-pub(crate) struct CallTargets {
-    pub added: Vec<u64>,
-    pub changed: Vec<u64>,
+/// Functions added or changed by `call_targets` and `walk_entries`.
+struct NewFunctions {
+    added: Vec<u64>,
+
+    /// Functions whose code changed and must be decoded again.
+    changed: Vec<u64>,
 }
 
 /// Adds functions at the targets of decoded direct calls that discovery may not have followed.
@@ -157,13 +147,14 @@ pub(crate) struct CallTargets {
 /// On most architectures Kuna follows calls only in its raw loader. Its object discovery
 /// fills gaps with extents that can span several functions.
 ///
-/// - A call target splits a function the engine named (`sub_<address>`, or any function
-///   of a raw image) when the decoded flow of that function does not already reach it.
+/// - A call target splits a function the engine named (`sub_<address>`) when the decoded
+///   flow of that function does not already reach it. In a raw image it splits any
+///   function.
 /// - On architectures with several instruction sets, the call decides the callee mode.
 ///   A function decoded in another mode is cleared and returned in `changed` so that it
 ///   is decoded again.
-pub(crate) fn call_targets(program: &mut Program) -> CallTargets {
-    use kirin_core::program::{Function, ReferenceKind};
+fn call_targets(program: &mut Program) -> NewFunctions {
+    use kirin_core::program::ReferenceKind;
     let mut targets = std::collections::BTreeMap::new();
 
     for instruction in &program.instructions {
@@ -176,14 +167,90 @@ pub(crate) fn call_targets(program: &mut Program) -> CallTargets {
         let isa = kirin_analysis::isa::call_target(program, instruction);
         targets.entry(target).or_insert(isa);
     }
+    add_functions(program, targets)
+}
 
-    let mut result = CallTargets {
+/// Adds a function at every entry that the reference walk of a raw image found.
+///
+/// A raw image holds no functions of its own, so its functions are the entries of the walk.
+/// They do not depend on which code was decoded first. Entries at seeds stay seeds, whose
+/// code belongs to no function.
+fn walk_entries(
+    program: &mut Program,
+    code: &kirin_analysis::references::WalkedCode,
+) -> NewFunctions {
+    let entries = code
+        .entries()
+        .filter(|entry| {
+            !program.seeds.contains_key(entry)
+                && program
+                    .functions
+                    .binary_search_by_key(entry, |f| f.start)
+                    .is_err()
+        })
+        .map(|entry| (entry, None))
+        .collect();
+    add_functions(program, entries)
+}
+
+/// Returns the addresses among `addresses` where `code` holds a jump table, or an
+/// instruction that the listing of `program` lacks or decodes with another length.
+fn unlisted(
+    program: &Program,
+    code: &kirin_analysis::references::WalkedCode,
+    addresses: Vec<u64>,
+) -> Vec<u64> {
+    addresses
+        .into_iter()
+        .filter(|address| {
+            if code.table(*address).is_some() {
+                return true;
+            }
+            let walked = code
+                .instructions(*address..address + 1)
+                .next()
+                .map(|(_, length)| length as usize);
+            let listed = program
+                .instructions
+                .binary_search_by_key(address, |i| i.address)
+                .ok()
+                .map(|index| program.instructions[index].bytes.len());
+            walked != listed
+        })
+        .collect()
+}
+
+/// Returns the functions that hold code at `addresses`.
+///
+/// In a raw image a function holds the code up to the next function, where flow may take
+/// it past its decoded extent.
+fn owners(program: &Program, addresses: &[u64]) -> std::collections::BTreeSet<u64> {
+    let raw = program.raw_image.is_some();
+    addresses
+        .iter()
+        .filter_map(|address| {
+            let index = program.functions.partition_point(|f| f.start <= *address);
+            let function = &program.functions[index.checked_sub(1)?];
+            (raw || *address < function.end).then_some(function.start)
+        })
+        .collect()
+}
+
+// Adds a function at each start in `starts`, in the mode given for it.
+//
+// A start inside a function splits it, and the split function is returned as changed.
+fn add_functions(
+    program: &mut Program,
+    starts: std::collections::BTreeMap<u64, Option<String>>,
+) -> NewFunctions {
+    use kirin_core::program::Function;
+    let mut result = NewFunctions {
         added: vec![],
         changed: vec![],
     };
     let raw = program.raw_image.is_some();
 
-    for (target, isa) in targets {
+    for (target, isa) in starts {
         // Code in a raw image may sit in its first page, such as firmware based at zero.
         // In other programs a call there targets an unresolved null.
         if (target < 0x1000 && !raw)
@@ -228,7 +295,9 @@ pub(crate) fn call_targets(program: &mut Program) -> CallTargets {
                 let reached = program.instructions[..next]
                     .last()
                     .is_some_and(|i| i.address == target);
-                if !(raw || named) || reached {
+                // In a raw image a split does not depend on whether the function was
+                // decoded before its callee was known.
+                if !raw && (!named || reached) {
                     continue;
                 }
                 function.end
@@ -249,6 +318,7 @@ pub(crate) fn call_targets(program: &mut Program) -> CallTargets {
             let function = &mut program.functions[index - 1];
             function.end = target;
             function.blocks.clear();
+            result.changed.push(function.start);
         }
         program.functions.insert(
             index,
@@ -330,11 +400,12 @@ fn next_free_seed(program: &Program, address: u64) -> u64 {
         .unwrap_or(u64::MAX)
 }
 
-/// Returns the end of the code a seed at `start` may decode.
+/// Returns the end of the code that a seed or a function of a raw image at `start` holds.
 ///
-/// The code stops at the next function start or free seed, at the end of its executable
-/// memory, or 64 KiB after `start`, whichever comes first.
-pub(crate) fn seed_end(program: &Program, start: u64) -> u64 {
+/// The code stops at the next function start or free seed, or at the end of its executable
+/// memory, whichever comes first. A raw image has no extents of its own, so its functions
+/// hold the code up to the next one, which flow may reach past their decoded end.
+fn code_end(program: &Program, start: u64) -> u64 {
     program
         .functions
         .iter()
@@ -344,7 +415,6 @@ pub(crate) fn seed_end(program: &Program, start: u64) -> u64 {
         .min()
         .unwrap_or(u64::MAX)
         .min(program.mapped_end(start, true).unwrap_or(start))
-        .min(start.saturating_add(64 * 1024))
 }
 
 /// Returns `true` if `address` is a seed outside every function and is not decoded yet.
@@ -352,101 +422,6 @@ pub(crate) fn undecoded_seed(program: &Program, address: u64) -> bool {
     program.seeds.contains_key(&address)
         && program.function_at(address).is_none()
         && !decoded_at(program, address)
-}
-
-/// Merges raw-image functions that belong to the function before them.
-///
-/// Discovery starts a function after each return it walks past, so a block laid out after
-/// the return of its function, such as a cold path or switch cases, reads as a separate
-/// function. Such a function is absorbed when the function before it branches
-/// conditionally to its start and nothing else marks it as an entry:
-///
-/// - no call targets it;
-///
-/// - no pointer in data or address loaded in code refers to it;
-///
-/// - it is neither the image entry nor a seed.
-///
-/// Returns the starts of the functions that grew, which must be decoded again.
-pub(crate) fn absorb_branch_targets(program: &mut Program) -> Vec<u64> {
-    use kirin_core::data::{DataType, Scalar};
-    use kirin_core::program::ReferenceKind;
-    if program.raw_image.is_none() {
-        return vec![];
-    }
-
-    let mut entries: std::collections::BTreeSet<u64> = program
-        .raw_entry()
-        .into_iter()
-        .chain(program.seeds.keys().copied())
-        .collect();
-
-    for instruction in &program.instructions {
-        if instruction.reference_kind == ReferenceKind::Call
-            && let Some(target) = instruction.target
-        {
-            entries.insert(target);
-        }
-        for reference in &instruction.memory_references {
-            if reference.kind == ReferenceKind::Address {
-                entries.insert(reference.address);
-            }
-        }
-    }
-
-    let arm = program.arm32();
-
-    for item in &program.data {
-        if item.kind == DataType::Scalar(Scalar::Pointer)
-            && let Some(value) = Scalar::Pointer.read(&item.bytes, program.layout)
-        {
-            entries.insert(if arm { value & !1 } else { value });
-        }
-    }
-
-    let mut grown = Vec::new();
-    let mut index = 1;
-
-    while index < program.functions.len() {
-        let (before, after) = program.functions.split_at(index);
-        let (previous, function) = (&before[index - 1], &after[0]);
-        let absorbed = !entries.contains(&function.start)
-            && function.name == format!("sub_{:x}", function.start)
-            && previous.isa == function.isa
-            && {
-                let first = program
-                    .instructions
-                    .partition_point(|i| i.address < previous.start);
-                let last = program
-                    .instructions
-                    .partition_point(|i| i.address < previous.end);
-                program.instructions[first..last].iter().any(|i| {
-                    i.reference_kind == ReferenceKind::ConditionalBranch
-                        && i.target == Some(function.start)
-                })
-            };
-        if absorbed {
-            let end = function.end;
-            program.functions.remove(index);
-            let previous = &mut program.functions[index - 1];
-            previous.end = previous.end.max(end);
-            previous.blocks.clear();
-            previous.noreturn = false;
-            if grown.last() != Some(&previous.start) {
-                grown.push(previous.start);
-            }
-
-            // The grown function may reach the next one too.
-            continue;
-        }
-        index += 1;
-    }
-
-    if !grown.is_empty() {
-        program.revision += 1;
-    }
-
-    grown
 }
 
 /// Records `isa` as the instruction set of the function at `start`.
@@ -562,66 +537,6 @@ pub(crate) fn start_excluded(start: u64, ranges: &[crate::knowledge::ClassifiedR
         entry.classification != crate::knowledge::Classification::Code
             && entry.range.contains(&start)
     })
-}
-
-//
-// MARK: Requests
-//
-/// Cancellable request that decodes a single function in a one-off engine run.
-#[derive(Clone, Default)]
-pub struct DecodeRequest {
-    cancellation: kirin_analysis::Cancellation,
-}
-
-impl DecodeRequest {
-    /// Cancels the request, including engine work in progress.
-    pub fn cancel(&self) {
-        self.cancellation.cancel();
-    }
-
-    /// Decodes `function` in `program` and returns the new view with its notes.
-    ///
-    /// The decoded program also replaces the analysis cache of the image. A failure to
-    /// update the cache is reported as a note. Must run on a worker.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if decoding fails or is cancelled, or if the view cannot be built.
-    pub fn run(
-        &self,
-        source: &Path,
-        program: &Program,
-        function: u64,
-    ) -> Result<(ProgramView, Vec<String>), String> {
-        let (program, mut notes) = kirin_analysis::Engine::discover()
-            .decode_function(source, program, function, &self.cancellation)
-            .map_err(|e| e.to_string())?;
-        if self.cancellation.is_cancelled() {
-            return Err("Decoding cancelled".into());
-        }
-        match crate::analysis::open::restore(&program.image) {
-            Ok(mut opened) => {
-                opened.program = program.clone();
-
-                for note in &notes {
-                    if !opened.notes.contains(note) {
-                        opened.notes.push(note.clone());
-                    }
-                }
-                if let Err(error) = crate::analysis::open::save_cache(&opened) {
-                    notes.push(format!(
-                        "Updated analysis cache could not be saved: {error}"
-                    ));
-                }
-            }
-            Err(error) => {
-                notes.push(format!(
-                    "Decoded instructions are available for this session, but could not be cached: {error}"
-                ));
-            }
-        }
-        Ok((ProgramView::new(program).map_err(str::to_owned)?, notes))
-    }
 }
 
 #[cfg(test)]
@@ -757,7 +672,8 @@ mod tests {
 
         let found = call_targets(&mut program);
         assert_eq!(found.added, [0x1060]);
-        assert!(found.changed.is_empty());
+        // The split function lost its tail, so it is decoded again.
+        assert_eq!(found.changed, [0x1040]);
         let extents: Vec<_> = program
             .functions
             .iter()

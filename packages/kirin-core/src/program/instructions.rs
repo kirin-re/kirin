@@ -63,29 +63,48 @@ impl Instructions {
         breaks.get(next).is_none_or(|index| *index >= after)
     }
 
-    /// Reserves capacity for exactly `additional` more instructions before a mutation.
+    /// Replaces the instructions in each range of `replacements` with the instructions given
+    /// for it, in a single pass over the list.
     ///
-    /// Copies shared storage only after the allocation succeeds, so a failed reservation
-    /// leaves every snapshot unchanged.
+    /// The ranges must be sorted and disjoint, and the instructions of each must be sorted
+    /// and lie inside its range. Shared storage is copied only once, into the new list.
     ///
     /// # Errors
     ///
-    /// Returns the allocation error if the capacity cannot be reserved.
-    pub fn try_reserve_exact(&mut self, additional: usize) -> Result<(), TryReserveError> {
-        if let Some(instructions) = Arc::get_mut(&mut self.0) {
-            return instructions.try_reserve_exact(additional);
-        }
-        let mut instructions = Vec::new();
-        let required = self.len().saturating_add(additional);
-        instructions.try_reserve_exact(required)?;
-        instructions.extend(self.iter().cloned());
-        self.0 = Arc::new(instructions);
-        Ok(())
-    }
+    /// Returns the allocation error if the new list cannot be reserved. The list is then
+    /// unchanged.
+    pub fn replace_ranges(
+        &mut self,
+        replacements: Vec<(Range<u64>, Vec<Instruction>)>,
+    ) -> Result<(), TryReserveError> {
+        let removed: usize = replacements
+            .iter()
+            .map(|(range, _)| {
+                self.partition_point(|i| i.address < range.end)
+                    - self.partition_point(|i| i.address < range.start)
+            })
+            .sum();
+        let added: usize = replacements.iter().map(|(_, new)| new.len()).sum();
+        let mut merged = Vec::new();
+        merged.try_reserve_exact(self.len() - removed + added)?;
 
-    /// Returns `true` if this list can be mutated without copying its shared backing.
-    pub fn is_unique(&self) -> bool {
-        Arc::strong_count(&self.0) == 1 && Arc::weak_count(&self.0) == 0
+        // A list no snapshot shares gives up its instructions; a shared one is copied.
+        let old: Box<dyn Iterator<Item = Instruction>> =
+            match Arc::try_unwrap(std::mem::take(&mut self.0)) {
+                Ok(owned) => Box::new(owned.into_iter()),
+                Err(shared) => Box::new((0..shared.len()).map(move |index| shared[index].clone())),
+            };
+        let mut old = old.peekable();
+        for (range, new) in replacements {
+            while let Some(instruction) = old.next_if(|i| i.address < range.start) {
+                merged.push(instruction);
+            }
+            while old.next_if(|i| i.address < range.end).is_some() {}
+            merged.extend(new);
+        }
+        merged.extend(old);
+        *self = merged.into();
+        Ok(())
     }
 }
 
@@ -225,21 +244,28 @@ mod tests {
     }
 
     #[test]
-    fn fallible_reservation_is_transactional_and_detaches_before_mutation() {
-        let original = super::super::sample().instructions;
+    fn replacing_ranges_splices_each_and_leaves_shared_snapshots_alone() {
+        let prototype = super::super::sample().instructions[0].clone();
+        let at = |address: u64, length: usize| {
+            let mut instruction = prototype.clone();
+            instruction.address = address;
+            instruction.bytes = vec![0; length].into();
+            instruction
+        };
+        let original: Instructions = [(0, 2), (2, 2), (4, 4), (8, 4), (12, 4)]
+            .into_iter()
+            .map(|(address, length)| at(address, length))
+            .collect();
         let mut edited = original.clone();
-        let pointer = original.as_ptr();
-        assert!(edited.try_reserve_exact(usize::MAX).is_err());
-        assert_eq!(edited.as_ptr(), pointer);
-        assert_eq!(edited.len(), original.len());
-        edited.try_reserve_exact(10).unwrap();
-        assert_ne!(edited.as_ptr(), pointer);
-        assert!(edited.capacity() >= edited.len() + 10);
-        assert!(edited.is_unique());
-        let before = original.len();
-        edited.push(original[0].clone());
-        assert_eq!(original.len(), before);
-        assert_eq!(edited.len(), before + 1);
-        assert_eq!(original.as_ptr(), pointer);
+        edited
+            .replace_ranges(vec![
+                (2..8, vec![at(2, 1), at(3, 1)]),
+                (12..20, vec![at(12, 2), at(16, 4)]),
+            ])
+            .unwrap();
+        let addresses = |list: &Instructions| list.iter().map(|i| i.address).collect::<Vec<_>>();
+        assert_eq!(addresses(&edited), [0, 2, 3, 8, 12, 16]);
+        assert_eq!(addresses(&original), [0, 2, 4, 8, 12]);
+        assert!(edited.covers(0..4));
     }
 }

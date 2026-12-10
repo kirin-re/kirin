@@ -183,7 +183,11 @@ fn yield_to_foreground(command: &mut Command) {
 
         // Only async-signal-safe calls between fork and exec.
         command.pre_exec(|| {
-            libc::setpriority(libc::PRIO_PROCESS, 0, BACKGROUND_NICENESS);
+            libc::setpriority(
+                libc::PRIO_PROCESS,
+                0,
+                kirin_engine_protocol::BACKGROUND_NICENESS,
+            );
             Ok(())
         });
     }
@@ -201,13 +205,10 @@ pub fn yield_thread_to_foreground() {
         libc::setpriority(
             libc::PRIO_PROCESS,
             libc::gettid() as libc::id_t,
-            BACKGROUND_NICENESS,
+            kirin_engine_protocol::BACKGROUND_NICENESS,
         );
     }
 }
-
-#[cfg(unix)]
-const BACKGROUND_NICENESS: libc::c_int = 10;
 
 // Logs engine runs that went wrong in a way worth knowing later.
 //

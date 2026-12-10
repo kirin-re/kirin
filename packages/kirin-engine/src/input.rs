@@ -29,7 +29,9 @@ pub fn load(input: &Input) -> Result<Load, String> {
 pub fn parse(input: &Input, argv: Vec<String>) -> Result<Load, String> {
     let load = Load::parse(&argv)?;
     match &input.memory_map {
-        Some(map) => Ok(load.with_memory_map(memory_map(map, &input.functions)?)),
+        Some(map) => {
+            Ok(load.with_memory_map(memory_map(map, input.isa.as_deref(), &input.functions)?))
+        }
         None => Ok(load),
     }
 }
@@ -55,8 +57,13 @@ pub fn arguments(input: &Input) -> Vec<String> {
     argv
 }
 
-fn memory_map(map: &MemoryMap, functions: &[u64]) -> Result<kuna_cli::kirin::MemoryMap, String> {
-    let isa = map.isa.as_deref().map(ArmIsa::parse).transpose()?.flatten();
+// Kuna reads the ARM/Thumb mode of a memory-map load from the map, not from `--isa`.
+fn memory_map(
+    map: &MemoryMap,
+    isa: Option<&str>,
+    functions: &[u64],
+) -> Result<kuna_cli::kirin::MemoryMap, String> {
+    let isa = isa.map(ArmIsa::parse).transpose()?.flatten();
     let mut load = LoadMap::new();
     for region in &map.regions {
         let loaded = match &region.backing {

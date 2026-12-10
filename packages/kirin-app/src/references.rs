@@ -1,8 +1,9 @@
-//! Indexes cross-references from decoded instructions and typed pointer data.
+//! Indexes cross-references from decoded instructions, the engine's reference walk and typed
+//! pointer data.
 
 use kirin_core::{
     data::{DataType, Scalar},
-    program::Program,
+    program::{Program, ReferenceKind},
 };
 
 /// Reference from an instruction or a pointer in data to a target address.
@@ -15,13 +16,14 @@ pub struct Reference {
 
     /// Size in bytes of the referring object that starts at `source`.
     pub length: u64,
-    pub kind: kirin_core::program::ReferenceKind,
+    pub kind: ReferenceKind,
 }
 
 /// Referring object, as an index into `Program::instructions` or `Program::data`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Origin {
-    Instruction(usize),
+    /// Instruction that refers, or `None` while background decoding has not reached it.
+    Instruction(Option<usize>),
     Data(usize),
 }
 
@@ -30,8 +32,6 @@ impl Reference {
     ///
     /// A reference of unknown kind from an instruction is labeled with its mnemonic.
     pub fn label(&self, program: &Program) -> String {
-        use kirin_core::program::ReferenceKind;
-
         match self.kind {
             ReferenceKind::Read => "Read".into(),
             ReferenceKind::Write => "Write".into(),
@@ -41,23 +41,25 @@ impl Reference {
             ReferenceKind::Branch => "Branch".into(),
             ReferenceKind::ConditionalBranch => "Conditional branch".into(),
             ReferenceKind::Unknown => match self.origin {
-                Origin::Instruction(index) => {
+                Origin::Instruction(Some(index)) => {
                     format!("Direct target ({})", program.instructions[index].mnemonic)
                 }
-                Origin::Data(_) => "Direct target".into(),
+                Origin::Instruction(None) | Origin::Data(_) => "Direct target".into(),
             },
         }
     }
 
     /// Returns the text of the referring object without symbol substitution.
     ///
-    /// The text is the assembly of an instruction or the label and type of a data item.
+    /// The text is the assembly of an instruction or the label and type of a data item. An
+    /// instruction that is not decoded yet has no text.
     pub fn source_text(&self, program: &Program) -> String {
         match self.origin {
-            Origin::Instruction(index) => {
+            Origin::Instruction(Some(index)) => {
                 let instruction = &program.instructions[index];
                 format!("{} {}", instruction.mnemonic, instruction.operands)
             }
+            Origin::Instruction(None) => String::new(),
             Origin::Data(index) => {
                 let data = &program.data[index];
                 format!("{}: {}", data.label, data.kind)
@@ -68,11 +70,16 @@ impl Reference {
 
 /// Index of every reference in a program, searchable by source and by target.
 ///
-/// Every reference is stored twice:
+/// The two directions come from different analyses:
 ///
-/// - sorted by source, keeping references from one source in the order they were found;
+/// - Outgoing references are those that decoding found in each instruction, which the
+///   listing shows and navigation follows. They are sorted by source, keeping references
+///   from one source in the order they were found.
 ///
-/// - sorted by target, then by source.
+/// - Incoming references are those that the engine's reference walk found in the whole
+///   program (`Program::references`). They are sorted by target, then by source.
+///
+/// Pointers stored in typed data are references in both directions.
 ///
 /// The lists are sorted vectors instead of maps because a large program has about a
 /// million references and each program snapshot rebuilds the index.
@@ -84,7 +91,8 @@ pub struct Index {
 }
 
 impl Index {
-    /// Builds the index from the instructions and the pointer data of `program`.
+    /// Builds the index from the instructions, the reference walk and the pointer data of
+    /// `program`.
     pub fn new(program: &Program) -> Self {
         let mut index = Self {
             branches: crate::program_view::branch_arrows::Index::new(program),
@@ -100,15 +108,48 @@ impl Index {
                     .iter()
                     .map(|reference| (reference.address, reference.kind)),
             ) {
-                index.insert(Reference {
+                index.outgoing.push(Reference {
                     source: item.address,
                     target,
-                    origin: Origin::Instruction(instruction),
+                    origin: Origin::Instruction(Some(instruction)),
                     length: item.bytes.len() as u64,
                     kind,
                 });
             }
         }
+
+        // Provisional answers of the reference walk can repeat a reference.
+        let walked: std::collections::BTreeSet<_> = program.references.iter().collect();
+        index.incoming = walked
+            .into_iter()
+            .map(|reference| {
+                let instruction = program
+                    .instructions
+                    .binary_search_by_key(&reference.source, |i| i.address)
+                    .ok();
+                let decoded = instruction.map(|index| &program.instructions[index]);
+                // The walk reports conditional and plain branches alike, and decoding tells
+                // them apart.
+                let kind = match decoded {
+                    Some(decoded)
+                        if reference.kind == ReferenceKind::Branch
+                            && decoded.target == Some(reference.target) =>
+                    {
+                        decoded.reference_kind
+                    }
+                    _ => reference.kind,
+                };
+                Reference {
+                    source: reference.source,
+                    target: reference.target,
+                    origin: Origin::Instruction(instruction),
+                    // Only outgoing references are looked up by the bytes they span, so the
+                    // length of an incoming reference from undecoded code is never read.
+                    length: decoded.map_or(1, |decoded| decoded.bytes.len() as u64),
+                    kind,
+                }
+            })
+            .collect();
 
         // Stored pointers become references only when they point into mapped
         // memory; null and sentinel words are ordinary values.
@@ -136,28 +177,25 @@ impl Index {
                 else {
                     continue;
                 };
-                index.insert(Reference {
+                let pointer = Reference {
                     source: data.address + element * size,
                     target,
                     origin: Origin::Data(position),
                     length: size,
-                    kind: kirin_core::program::ReferenceKind::Pointer,
-                });
+                    kind: ReferenceKind::Pointer,
+                };
+                index.outgoing.push(pointer);
+                index.incoming.push(pointer);
             }
         }
 
         // Stable sorts keep each source's references in the order found.
         index.outgoing.sort_by_key(|reference| reference.source);
-        index.incoming = index.outgoing.clone();
         index
             .incoming
             .sort_by_key(|reference| (reference.target, reference.source));
 
         index
-    }
-
-    fn insert(&mut self, reference: Reference) {
-        self.outgoing.push(reference);
     }
 
     // Returns the references of `list`, sorted by `key`, whose key lies in `range`.
@@ -242,9 +280,20 @@ impl Index {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kirin_core::program::{
+        InstructionReference, InstructionReferences, MemoryReference, ReferenceKind,
+    };
+
+    fn walked(source: u64, target: u64, kind: ReferenceKind) -> InstructionReference {
+        InstructionReference {
+            source,
+            target,
+            kind,
+        }
+    }
+
     #[test]
-    fn memory_reads_and_writes_are_indexed_in_both_directions() {
-        use kirin_core::program::{MemoryReference, ReferenceKind};
+    fn decoded_references_are_outgoing_and_walked_references_are_incoming() {
         let mut program = kirin_core::program::sample();
         program.instructions[0].memory_references = vec![
             MemoryReference {
@@ -259,17 +308,31 @@ mod tests {
             },
         ]
         .into();
+        program.references = InstructionReferences::complete(
+            vec![
+                walked(0x1000, 0x2000, ReferenceKind::Write),
+                walked(0x1000, 0x2000, ReferenceKind::Read),
+            ],
+            vec![],
+        );
 
         let index = Index::new(&program);
-        assert_eq!(index.incoming(0x2000).len(), 2);
         assert_eq!(index.outgoing(0x1000).len(), 2);
-        assert_eq!(index.incoming(0x2000)[0].label(&program), "Read");
-        assert_eq!(index.incoming(0x2000)[1].label(&program), "Write");
-        assert_eq!(index.incoming(0x2000)[0].source, 0x1000);
+        assert_eq!(index.outgoing(0x1000)[0].label(&program), "Read");
         assert_eq!(index.targets(&program, 0x1000).len(), 1);
         assert!(index.targets(&program, 0x1001).is_empty());
         assert_eq!(index.targets(&program, 0x100a)[0].target, 0x1040);
         assert!(index.targets(&program, 0x100e).is_empty());
+
+        let incoming = index.incoming(0x2000);
+        assert_eq!(incoming.len(), 2);
+        assert_eq!(incoming[0].source, 0x1000);
+        assert_eq!(incoming[0].origin, Origin::Instruction(Some(0)));
+        assert_eq!(incoming[0].label(&program), "Read");
+        assert_eq!(incoming[1].label(&program), "Write");
+
+        // The walk replaced the references of the sample, which include this call.
+        assert!(index.incoming(0x1040).is_empty());
     }
 
     #[test]
@@ -295,40 +358,33 @@ mod tests {
     }
 
     #[test]
-    fn direct_references_keep_direction_order_and_unmapped_destinations() {
+    fn walked_references_count_once_and_may_come_from_undecoded_code() {
         let mut program = kirin_core::program::sample();
-        let mut extra = program
-            .instructions
-            .iter()
-            .find(|i| i.address == 0x1009)
-            .unwrap()
-            .clone();
-        extra.address = 0x1040;
-        program.instructions.insert(0, extra);
+        program.references = InstructionReferences::default();
+        let undecoded = walked(0x5000, 0x1040, ReferenceKind::Call);
+        program
+            .references
+            .extend(vec![walked(0x1009, 0x1040, ReferenceKind::Call), undecoded]);
+        program.references.extend(vec![undecoded]);
+
         let index = Index::new(&program);
+        let incoming = index.incoming(0x1040);
         assert_eq!(
-            index
-                .incoming(0x1040)
-                .iter()
-                .map(|r| r.source)
-                .collect::<Vec<_>>(),
-            vec![0x1009, 0x1040]
+            incoming.iter().map(|r| r.source).collect::<Vec<_>>(),
+            vec![0x1009, 0x5000]
         );
-        assert_eq!(index.outgoing(0x1009)[0].target, 0x1040);
-        assert_eq!(index.outgoing(0x1009)[0].label(&program), "Call");
+        assert_eq!(incoming[1].origin, Origin::Instruction(None));
+        assert_eq!(incoming[1].source_text(&program), "");
+        assert_eq!(incoming[1].label(&program), "Call");
+    }
+
+    #[test]
+    fn walked_branches_keep_the_condition_decoding_found() {
+        let program = kirin_core::program::sample();
+        let index = Index::new(&program);
         assert_eq!(
             index.incoming(0x1012)[0].label(&program),
             "Conditional branch"
-        );
-        assert_eq!(index.incoming(0x1012)[0].source, 0x1007);
-        assert!(index.incoming(0x2000).is_empty());
-        program.instructions[0].target = Some(0xdeadbeef);
-        program.instructions[0].reference_kind = kirin_core::program::ReferenceKind::Unknown;
-        let index = Index::new(&program);
-        assert_eq!(index.incoming(0xdeadbeef)[0].source, 0x1040);
-        assert_eq!(
-            index.incoming(0xdeadbeef)[0].label(&program),
-            "Direct target (call)"
         );
     }
 }

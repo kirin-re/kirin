@@ -31,7 +31,9 @@ pub(crate) fn for_program(
     let length = std::fs::metadata(source)?.len();
     raw.validate_with(length, &crate::source::registered_length)
         .map_err(|e| Error::Unsupported(e.into()))?;
-    input.memory_map = Some(memory_map::raw_image(raw, source, cancel)?);
+    let (map, isa) = memory_map::raw_image(raw, source, cancel)?;
+    input.memory_map = Some(map);
+    input.isa = isa;
     Ok(input)
 }
 

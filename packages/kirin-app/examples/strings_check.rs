@@ -26,7 +26,9 @@ fn main() {
                 &Default::default(),
             )
             .unwrap();
-        program = batch.view.program;
+        if let Some(view) = batch.view {
+            program = view.program;
+        }
     }
 
     let p = &program;

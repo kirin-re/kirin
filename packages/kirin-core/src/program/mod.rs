@@ -2,8 +2,10 @@
 
 mod instructions;
 mod peripherals;
+mod references;
 
 pub use instructions::Instructions;
+pub use references::{InstructionReference, InstructionReferences, WalkedInstruction, WalkedTable};
 
 use crate::{
     Location,
@@ -74,7 +76,7 @@ pub struct LoadFixup {
 }
 
 /// Kind of access an instruction or data item makes to an address.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ReferenceKind {
     #[default]
@@ -159,8 +161,8 @@ pub struct Function {
 
     /// If true, the function never returns, so a call to it does not fall through.
     ///
-    /// The engine names known functions such as the import stub of `exit`. Decoding adds
-    /// those whose every path ends in a loop, a trap or a call that does not return.
+    /// The engine names known functions such as the import stub of `exit`. Analysis adds
+    /// those whose every path ends in a loop or a call that does not return.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub noreturn: bool,
 
@@ -314,6 +316,10 @@ pub struct Program {
     pub linkage: crate::linkage::Linkage,
     pub functions: Functions,
     pub instructions: Instructions,
+
+    /// References of the instructions, as the engine's reference walk finds them.
+    #[serde(default)]
+    pub references: InstructionReferences,
     pub data: Vec<DefinedData>,
 
     /// User types from project knowledge.
@@ -619,34 +625,36 @@ impl Row {
     }
 }
 
-/// Instruction display metadata stays compact; full `Row` values exist only
-/// for visible rows. Chunks bound allocations and share storage across views.
+/// Consecutive instruction rows, read from the instruction list of the program.
+///
+/// The listing shares that list instead of copying it, so building a listing allocates
+/// nothing per instruction. Full `Row` values exist only for visible rows.
 #[derive(Clone, Debug)]
-struct InstructionRow {
-    address: u64,
-    length: u64,
-    mnemonic: std::sync::Arc<str>,
-    operands: std::sync::Arc<str>,
-    target: Option<u64>,
+struct InstructionRun {
+    code: Instructions,
+    range: Range<usize>,
 }
 
-impl InstructionRow {
-    fn row(&self) -> Row {
-        Row::Instruction {
-            address: self.address,
-            length: self.length,
-            mnemonic: self.mnemonic.clone(),
-            operands: self.operands.clone(),
-            target: self.target,
-        }
+impl InstructionRun {
+    fn instructions(&self) -> &[Instruction] {
+        &self.code[self.range.clone()]
     }
 }
 
-const INSTRUCTION_CHUNK: usize = 4096;
+/// Returns the listing row of `instruction`.
+fn instruction_row(instruction: &Instruction) -> Row {
+    Row::Instruction {
+        address: instruction.address,
+        length: instruction.bytes.len() as u64,
+        mnemonic: instruction.mnemonic.clone(),
+        operands: instruction.operands.clone(),
+        target: instruction.target,
+    }
+}
 
 #[derive(Clone, Debug)]
 enum Span {
-    Instructions(std::sync::Arc<Vec<InstructionRow>>),
+    Instructions(InstructionRun),
     Single(Row),
     Undefined {
         start: u64,
@@ -863,116 +871,29 @@ fn summary(
 
 /// Sort lightweight references; allocate display rows only when publishing spans.
 enum ListingObject<'a> {
-    Instruction(&'a Instruction),
+    /// Instruction at an index of the instruction list of the program.
+    Instruction(usize, &'a Instruction),
     Data(&'a DefinedData),
 }
 
 impl ListingObject<'_> {
     fn address(&self) -> u64 {
         match self {
-            Self::Instruction(value) => value.address,
+            Self::Instruction(_, value) => value.address,
             Self::Data(value) => value.address,
         }
     }
 
     fn length(&self) -> u64 {
         match self {
-            Self::Instruction(value) => value.bytes.len() as u64,
+            Self::Instruction(_, value) => value.bytes.len() as u64,
             Self::Data(value) => value.bytes.len() as u64,
-        }
-    }
-
-    fn span(self, layout: DataLayout, types: &std::sync::Arc<crate::types::TypeTable>) -> Span {
-        if let Self::Data(DefinedData {
-            address,
-            bytes,
-            label,
-            kind: kind @ DataType::Typed { id, count },
-            ..
-        }) = self
-            && let Ok(element) = types.def_size(*id, layout)
-            && element > 0
-            && element * u64::from(*count) == bytes.len() as u64
-        {
-            let lines = types.lines(*id, layout);
-            let element_title = types.reference(*id);
-            let several = *count > 1;
-            let indent = |depth: u8| 2 * (usize::from(depth) + usize::from(several));
-            let name = lines
-                .iter()
-                .map(|line| indent(line.depth) + line.name().chars().count())
-                .chain(several.then(|| format!("[{}]", count - 1).len()))
-                .max()
-                .unwrap_or(0);
-            let type_text = lines
-                .iter()
-                .map(|line| line.type_text.chars().count())
-                .chain(several.then(|| element_title.chars().count()))
-                .max()
-                .unwrap_or(0);
-            let union = matches!(
-                types.resolve(&crate::types::TypeExpr::Named(*id)),
-                crate::types::TypeExpr::Named(resolved)
-                    if matches!(
-                        types.get(*resolved).map(|def| &def.kind),
-                        Some(crate::types::TypeKind::Union { .. })
-                    )
-            );
-            return Span::Composite {
-                collapsed: false,
-                address: *address,
-                label: label.clone(),
-                kind: match (several, union) {
-                    (true, _) => ItemKind::Array,
-                    (false, true) => ItemKind::Union,
-                    (false, false) => ItemKind::Structure,
-                },
-                title: kind.spelled(types),
-                element_title,
-                count: (*count).into(),
-                element,
-                lines: lines.into(),
-                layout,
-                bytes: bytes.as_slice().into(),
-                types: types.clone(),
-                columns: (
-                    u16::try_from(name).unwrap_or(u16::MAX),
-                    u16::try_from(type_text).unwrap_or(u16::MAX),
-                ),
-            };
-        }
-
-        match self {
-            Self::Data(DefinedData {
-                address,
-                bytes,
-                label,
-                kind: DataType::Array { element, count },
-                ..
-            }) => Span::Array {
-                collapsed: false,
-                address: *address,
-                label: label.clone(),
-                element: *element,
-                count: (*count).into(),
-                layout,
-                bytes: bytes.as_slice().into(),
-                rows: ElementRows::new(bytes, element.size(layout), element.per_row(layout)),
-                width: element.column_width(bytes, layout),
-            },
-            object => Span::Single(object.row(layout)),
         }
     }
 
     fn row(self, layout: DataLayout) -> Row {
         match self {
-            Self::Instruction(value) => Row::Instruction {
-                address: value.address,
-                length: value.bytes.len() as u64,
-                mnemonic: value.mnemonic.clone(),
-                operands: value.operands.clone(),
-                target: value.target,
-            },
+            Self::Instruction(_, value) => instruction_row(value),
             Self::Data(value) => Row::Data {
                 address: value.address,
                 length: value.bytes.len() as u64,
@@ -984,6 +905,93 @@ impl ListingObject<'_> {
                 },
             },
         }
+    }
+}
+
+// Returns the span that shows `data` in the listing.
+fn data_span(
+    data: &DefinedData,
+    layout: DataLayout,
+    types: &std::sync::Arc<crate::types::TypeTable>,
+) -> Span {
+    if let DefinedData {
+        address,
+        bytes,
+        label,
+        kind: kind @ DataType::Typed { id, count },
+        ..
+    } = data
+        && let Ok(element) = types.def_size(*id, layout)
+        && element > 0
+        && element * u64::from(*count) == bytes.len() as u64
+    {
+        let lines = types.lines(*id, layout);
+        let element_title = types.reference(*id);
+        let several = *count > 1;
+        let indent = |depth: u8| 2 * (usize::from(depth) + usize::from(several));
+        let name = lines
+            .iter()
+            .map(|line| indent(line.depth) + line.name().chars().count())
+            .chain(several.then(|| format!("[{}]", count - 1).len()))
+            .max()
+            .unwrap_or(0);
+        let type_text = lines
+            .iter()
+            .map(|line| line.type_text.chars().count())
+            .chain(several.then(|| element_title.chars().count()))
+            .max()
+            .unwrap_or(0);
+        let union = matches!(
+            types.resolve(&crate::types::TypeExpr::Named(*id)),
+            crate::types::TypeExpr::Named(resolved)
+                if matches!(
+                    types.get(*resolved).map(|def| &def.kind),
+                    Some(crate::types::TypeKind::Union { .. })
+                )
+        );
+        return Span::Composite {
+            collapsed: false,
+            address: *address,
+            label: label.clone(),
+            kind: match (several, union) {
+                (true, _) => ItemKind::Array,
+                (false, true) => ItemKind::Union,
+                (false, false) => ItemKind::Structure,
+            },
+            title: kind.spelled(types),
+            element_title,
+            count: (*count).into(),
+            element,
+            lines: lines.into(),
+            layout,
+            bytes: bytes.as_slice().into(),
+            types: types.clone(),
+            columns: (
+                u16::try_from(name).unwrap_or(u16::MAX),
+                u16::try_from(type_text).unwrap_or(u16::MAX),
+            ),
+        };
+    }
+
+    match data {
+        DefinedData {
+            address,
+            bytes,
+            label,
+            kind: DataType::Array { element, count },
+            ..
+        } => Span::Array {
+            collapsed: false,
+            address: *address,
+            label: label.clone(),
+            element: *element,
+            count: (*count).into(),
+            layout,
+            bytes: bytes.as_slice().into(),
+            rows: ElementRows::new(bytes, element.size(layout), element.per_row(layout)),
+            width: element.column_width(bytes, layout),
+        },
+        data => Span::Single(ListingObject::Data(data).row(layout)),
     }
 }
 
@@ -999,7 +1007,7 @@ impl Span {
     fn address(&self) -> u64 {
         match self {
             Self::Single(row) => row.address(),
-            Self::Instructions(code) => code[0].address,
+            Self::Instructions(run) => run.instructions()[0].address,
             Self::Undefined { start, .. } | Self::Padding { start, .. } => *start,
             Self::Array { address, .. } | Self::Composite { address, .. } => *address,
         }
@@ -1013,7 +1021,7 @@ impl Span {
     fn rows(&self) -> u64 {
         match self {
             Self::Single(_) => 1,
-            Self::Instructions(code) => code.len() as u64,
+            Self::Instructions(run) => run.range.len() as u64,
             Self::Padding {
                 start,
                 end,
@@ -1042,7 +1050,7 @@ impl Span {
     fn row(&self, offset: u64) -> Row {
         match self {
             Self::Single(row) => row.clone(),
-            Self::Instructions(code) => code[offset as usize].row(),
+            Self::Instructions(run) => instruction_row(&run.instructions()[offset as usize]),
             Self::Padding {
                 start,
                 end,
@@ -1333,16 +1341,21 @@ impl Listing {
     // `address` starts a run, and returns the index of that run.
     fn split_instructions(&mut self, index: usize, address: u64) -> Option<usize> {
         let before = index.checked_sub(1)?;
-        let (start, Span::Instructions(code)) = &mut self.spans[before] else {
+        let (start, Span::Instructions(run)) = &mut self.spans[before] else {
             return None;
         };
-        let offset = code
-            .binary_search_by_key(&address, |row| row.address)
+        let offset = run
+            .instructions()
+            .binary_search_by_key(&address, |i| i.address)
             .ok()?;
         let row = *start + offset as u64;
-        let rest = std::sync::Arc::make_mut(code).split_off(offset);
-        self.spans
-            .insert(index, (row, Span::Instructions(rest.into())));
+        let split = run.range.start + offset;
+        let rest = InstructionRun {
+            code: run.code.clone(),
+            range: split..run.range.end,
+        };
+        run.range.end = split;
+        self.spans.insert(index, (row, Span::Instructions(rest)));
         Some(index)
     }
 
@@ -1439,12 +1452,14 @@ impl Listing {
         let (index, span) = self.spans.get(candidate)?;
 
         match span {
-            Span::Instructions(code) => {
+            Span::Instructions(run) => {
+                let code = run.instructions();
                 let offset = code
-                    .partition_point(|row| row.address <= address)
+                    .partition_point(|i| i.address <= address)
                     .checked_sub(1)?;
-                let row = &code[offset];
-                (address - row.address < row.length).then_some(index + offset as u64)
+                let instruction = &code[offset];
+                (address - instruction.address < instruction.bytes.len() as u64)
+                    .then_some(index + offset as u64)
             }
             Span::Undefined { start, length } if address - start < *length => {
                 Some(index + address / 16 - start / 16)
@@ -1688,37 +1703,41 @@ impl Listing {
     }
 
     fn push(&mut self, span: Span) {
-        if let Span::Single(Row::Instruction {
-            address,
-            length,
-            mnemonic,
-            operands,
-            target,
-        }) = span
-        {
-            let row = InstructionRow {
-                address,
-                length,
-                mnemonic,
-                operands,
-                target,
-            };
-            if let Some((_, Span::Instructions(code))) = self.spans.last_mut()
-                && code.len() < INSTRUCTION_CHUNK
-            {
-                std::sync::Arc::make_mut(code).push(row);
-            } else {
-                self.spans.push((
-                    self.rows,
-                    Span::Instructions(std::sync::Arc::new(vec![row])),
-                ));
-            }
-            self.rows += 1;
-            return;
-        }
         let count = span.rows();
         self.spans.push((self.rows, span));
         self.rows += count;
+    }
+
+    // Appends instruction `index` of `code`, extending the run before it when it continues
+    // that run. A listing reads all its instructions from a single list.
+    fn push_instruction(&mut self, code: &Instructions, index: usize) {
+        if let Some((_, Span::Instructions(run))) = self.spans.last_mut()
+            && run.range.end == index
+        {
+            run.range.end += 1;
+        } else {
+            self.spans.push((
+                self.rows,
+                Span::Instructions(InstructionRun {
+                    code: code.clone(),
+                    range: index..index + 1,
+                }),
+            ));
+        }
+        self.rows += 1;
+    }
+
+    fn push_object(
+        &mut self,
+        object: ListingObject,
+        code: &Instructions,
+        layout: DataLayout,
+        types: &std::sync::Arc<crate::types::TypeTable>,
+    ) {
+        match object {
+            ListingObject::Instruction(index, _) => self.push_instruction(code, index),
+            ListingObject::Data(data) => self.push(data_span(data, layout, types)),
+        }
     }
 }
 
@@ -1923,44 +1942,6 @@ impl Program {
         self.data.get(index).filter(|d| d.address == address)
     }
 
-    /// Clones loader facts (identity, architecture, layout, regions, and shared memory)
-    /// without functions, instructions, data, or analysis evidence.
-    pub fn facts(&self) -> Program {
-        Program {
-            raw_image: self.raw_image.clone(),
-            member: self.member.clone(),
-            image: self.image.clone(),
-            name: self.name.clone(),
-            address_space: self.address_space.clone(),
-            architecture: self.architecture.clone(),
-            language: self.language.clone(),
-            layout: self.layout,
-            revision: self.revision,
-            analysis_exclusions: self.analysis_exclusions.clone(),
-            regions: self.regions.clone(),
-            overlays: Vec::new(),
-            memory: self.memory.clone(),
-            load_fixups: self.load_fixups.clone(),
-            evidence: Default::default(),
-            linkage: Default::default(),
-            functions: Default::default(),
-            instructions: Instructions::default(),
-            data: Vec::new(),
-            types: Default::default(),
-            debug: Default::default(),
-            seeds: Default::default(),
-            inner_entries: Default::default(),
-            labels: Default::default(),
-            relocatable: self.relocatable,
-            position_independent: self.position_independent,
-            analysis: None,
-            library_functions: Default::default(),
-            identified: Default::default(),
-            user_labels: Default::default(),
-            peripheral_registers: Default::default(),
-        }
-    }
-
     /// Returns the bytes in `range`, borrowing directly when contained in a single memory block.
     pub fn bytes(&self, range: Range<u64>) -> Option<std::borrow::Cow<'_, [u8]>> {
         let index = self
@@ -2044,6 +2025,16 @@ impl Program {
             end = region.end()?;
         }
         Some(end)
+    }
+
+    /// Returns `true` if a data item overlaps `range`.
+    pub fn data_overlaps(&self, range: &Range<u64>) -> bool {
+        // Items are sorted and do not overlap, so only the last item starting before
+        // `range.end` can reach into the range.
+        let index = self.data.partition_point(|d| d.address < range.end);
+        self.data[..index]
+            .last()
+            .is_some_and(|d| d.address.saturating_add(d.bytes.len() as u64) > range.start)
     }
 
     /// Returns `true` if `range` lies entirely in one contiguous mapped run.
@@ -2160,13 +2151,21 @@ impl Program {
         // Branch targets, loader labels and user names inside code get a label row, unless a
         // function heading already names the address. This is the rule of `has_label_row`,
         // gathered once for the whole program.
-        let mut labeled: std::collections::HashSet<u64> = self
+        // Objects arrive in address order, so a cursor over the sorted labels answers each
+        // instruction without a lookup.
+        let mut labeled: Vec<u64> = self
             .branch_targets()
             .chain(self.labels.keys().copied())
             .chain(self.user_labels.iter().copied())
+            .filter(|address| !starts_function(*address))
             .collect();
-        labeled.retain(|address| !starts_function(*address));
-        let mut objects = Vec::with_capacity(self.instructions.len() + self.data.len());
+        labeled.sort_unstable();
+        labeled.dedup();
+        let mut labels = labeled.into_iter().peekable();
+        let mut has_label = |address: u64| {
+            while labels.next_if(|label| *label < address).is_some() {}
+            labels.next_if_eq(&address).is_some()
+        };
 
         if self.instructions.iter().any(|i| i.bytes.is_empty()) {
             return Err("Empty instruction");
@@ -2183,31 +2182,42 @@ impl Program {
             }
         }
 
-        // Instructions and data are each kept in address order, so merging
-        // them takes one pass; anything else is sorted.
-        if self.instructions.is_sorted_by_key(|i| i.address)
-            && self.data.is_sorted_by_key(|d| d.address)
-        {
-            let mut data = self.data.iter().peekable();
-
-            for instruction in &self.instructions {
-                while let Some(item) = data.next_if(|d| d.address < instruction.address) {
-                    objects.push(ListingObject::Data(item));
-                }
-                objects.push(ListingObject::Instruction(instruction));
-            }
-            objects.extend(data.map(ListingObject::Data));
-        } else {
-            objects.extend(self.instructions.iter().map(ListingObject::Instruction));
-            objects.extend(self.data.iter().map(ListingObject::Data));
-            objects.sort_unstable_by_key(ListingObject::address);
-        }
+        // Instructions and data are each kept in address order, so they are merged as the
+        // listing is built. Anything else is sorted first.
+        let instructions = self
+            .instructions
+            .iter()
+            .enumerate()
+            .map(|(index, instruction)| ListingObject::Instruction(index, instruction));
+        let objects: Box<dyn Iterator<Item = ListingObject>> =
+            if self.instructions.is_sorted_by_key(|i| i.address)
+                && self.data.is_sorted_by_key(|d| d.address)
+            {
+                let mut instructions = instructions.peekable();
+                let mut data = self.data.iter().peekable();
+                Box::new(std::iter::from_fn(move || {
+                    match (instructions.peek(), data.peek()) {
+                        (Some(instruction), Some(item)) if item.address < instruction.address() => {
+                            data.next().map(ListingObject::Data)
+                        }
+                        (Some(_), _) => instructions.next(),
+                        (None, _) => data.next().map(ListingObject::Data),
+                    }
+                }))
+            } else {
+                let mut objects: Vec<_> = instructions
+                    .chain(self.data.iter().map(ListingObject::Data))
+                    .collect();
+                objects.sort_unstable_by_key(ListingObject::address);
+                Box::new(objects.into_iter())
+            };
         let mut listing = Listing {
             // Instructions share compact runs; headings and data split them.
             spans: Vec::new(),
             rows: 0,
         };
-        let mut objects = objects.into_iter().peekable();
+        let code = &self.instructions;
+        let mut objects = objects.peekable();
         let mut previous_end = None;
         let mut object_end = 0;
 
@@ -2280,7 +2290,7 @@ impl Program {
                 let outside = |address: u64| {
                     !starts_function(address) && self.functions.at(address).is_none()
                 };
-                let filler = |object: &ListingObject| matches!(object, ListingObject::Instruction(i) if i.filler);
+                let filler = |object: &ListingObject| matches!(object, ListingObject::Instruction(_, i) if i.filler);
                 if filler(&object) && outside(address) {
                     let mut run = vec![object];
                     let mut run_end = next;
@@ -2305,7 +2315,7 @@ impl Program {
                         let mut mnemonics: Vec<String> = Vec::new();
 
                         for object in &run {
-                            if let ListingObject::Instruction(i) = object {
+                            if let ListingObject::Instruction(_, i) = object {
                                 let mnemonic = i.mnemonic.trim().to_ascii_lowercase();
                                 if !mnemonics.contains(&mnemonic) {
                                     mnemonics.push(mnemonic);
@@ -2324,17 +2334,17 @@ impl Program {
                         });
                     } else {
                         for object in run {
-                            listing.push(object.span(self.layout, &self.types));
+                            listing.push_object(object, code, self.layout, &self.types);
                         }
                     }
                     cursor = run_end;
                     object_end = run_end;
                     continue;
                 }
-                if matches!(object, ListingObject::Instruction(_)) && labeled.contains(&address) {
+                if matches!(object, ListingObject::Instruction(..)) && has_label(address) {
                     listing.push(Span::Single(Row::Label { address }));
                 }
-                listing.push(object.span(self.layout, &self.types));
+                listing.push_object(object, code, self.layout, &self.types);
                 cursor = next;
                 object_end = next;
             }
@@ -2366,7 +2376,20 @@ pub fn sample() -> Program {
         },
         filler: mnemonic == "nop",
     };
+    // The engine reports conditional and plain branches alike.
+    let walked = |source, target, kind| InstructionReference {
+        source,
+        target,
+        kind,
+    };
     Program {
+        references: InstructionReferences::complete(
+            vec![
+                walked(0x1007, 0x1012, ReferenceKind::Branch),
+                walked(0x1009, 0x1040, ReferenceKind::Call),
+            ],
+            vec![],
+        ),
         relocatable: false,
         position_independent: false,
         labels: Default::default(),
@@ -3259,45 +3282,52 @@ mod tests {
     }
 
     #[test]
-    fn compact_instruction_runs_preserve_navigation_and_share_clones() {
+    fn instruction_runs_preserve_navigation_and_share_the_instruction_list() {
+        let mut instructions = Vec::new();
+        let mut address = 0x1000;
+        for index in 0..20_000 {
+            let length = 1 + index % 15;
+            instructions.push(Instruction {
+                address,
+                bytes: vec![0x90; length as usize].as_slice().into(),
+                mnemonic: "mov".into(),
+                operands: "rax, rbx".into(),
+                target: (index % 31 == 0).then_some(0x1000),
+                reference_kind: ReferenceKind::Unknown,
+                memory_references: Default::default(),
+                filler: false,
+            });
+            address += length;
+        }
+        let code = Instructions::from(instructions);
         let mut listing = Listing {
             spans: Vec::new(),
             rows: 0,
         };
         let mut expected = Vec::new();
-        let mut address = 0x1000;
         let mut entries = Vec::new();
 
-        for index in 0..20_000 {
+        for (index, instruction) in code.iter().enumerate() {
             if index % 7001 == 0 {
                 let heading = Row::Function {
-                    address,
+                    address: instruction.address,
                     name: format!("function_{index}"),
                 };
-                entries.push((address, expected.len() as u64));
+                entries.push((instruction.address, expected.len() as u64));
                 listing.push(Span::Single(heading.clone()));
                 expected.push(heading);
             }
-            let length = 1 + index % 15;
-            let row = Row::Instruction {
-                address,
-                length,
-                mnemonic: "mov".into(),
-                operands: "rax, rbx".into(),
-                target: (index % 31 == 0).then_some(0x1000),
-            };
             let row_index = expected.len() as u64;
-            listing.push(Span::Single(row.clone()));
-            expected.push(row);
+            listing.push_instruction(&code, index);
+            expected.push(instruction_row(instruction));
 
-            for byte in address..address + length {
+            for byte in instruction.address..instruction.address + instruction.bytes.len() as u64 {
                 let wanted = entries
                     .iter()
                     .find(|(entry, _)| *entry == byte)
                     .map_or(row_index, |(_, row)| *row);
                 assert_eq!(listing.row_for_address(byte), Some(wanted));
             }
-            address += length;
         }
         assert_eq!(listing.len(), expected.len() as u64);
 
@@ -3308,19 +3338,10 @@ mod tests {
             );
         }
         assert_eq!(listing.row_for_address(address), None);
-        let cloned = listing.clone();
-        let mut bytes = listing.spans.capacity() * std::mem::size_of::<(u64, Span)>();
-
-        for ((_, span), (_, copy)) in listing.spans.iter().zip(&cloned.spans) {
-            if let (Span::Instructions(code), Span::Instructions(copy)) = (span, copy) {
-                assert!(std::sync::Arc::ptr_eq(code, copy));
-                assert!(code.len() <= INSTRUCTION_CHUNK);
-                bytes += code.capacity() * std::mem::size_of::<InstructionRow>();
-            }
-        }
-        let previous = expected.len() * std::mem::size_of::<(u64, Span)>();
-        eprintln!("instruction metadata: {bytes} bytes; individual spans: {previous} bytes");
-        assert!(bytes < previous / 2);
+        assert!(listing.spans.iter().all(|(_, span)| match span {
+            Span::Instructions(run) => run.code.as_ptr() == code.as_ptr(),
+            _ => true,
+        }));
         assert!(listing.spans.len() < 20);
     }
 

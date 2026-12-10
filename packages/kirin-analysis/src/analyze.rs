@@ -1,8 +1,8 @@
 //! Opens a program and produces its first listing.
 //!
 //! The file is first read as its loader sees it (`load`). When analysis is requested, the
-//! engine function inventory follows, and then a first listing decoded along the flow of
-//! the entry function. Background decoding continues from there (`decode`).
+//! engine function inventory follows, and then a first listing lifted linearly from the
+//! entry function. Background decoding continues from there (`decode`).
 
 use crate::{
     Cancellation, Engine, Error, Result,
@@ -248,6 +248,7 @@ impl Engine {
             program.language = Some(inventory.target);
         }
         apply_load_facts(&mut program, &facts, &mut notes)?;
+        program.linkage.noreturn = facts.noreturn.clone();
 
         if let Some(error) = inventory.error {
             if raw.is_some() {
@@ -303,38 +304,9 @@ impl Engine {
         }
         self.set_analysis_options(&mut program, options, cancel)?;
 
-        // The first listing follows the flow of the entry function, the same way background
-        // decoding handles the other known functions.
-        let entry_function = program
-            .functions
-            .iter()
-            .find(|f| f.start == entry)
-            .map(|f| f.start..f.end.min(f.start.saturating_add(4096)));
-        let followed = match entry_function.filter(|_| initial) {
-            Some(range) => {
-                program.functions.sort_by_key(|f| f.start);
-
-                match self.decode_range_mut(
-                    &input,
-                    &mut program,
-                    range,
-                    cancel,
-                    false,
-                    decode::Decoding::Functions,
-                ) {
-                    Ok(more) => notes.extend(more.notes),
-                    Err(Error::Cancelled) => return Err(Error::Cancelled),
-                    Err(error) => notes.push(format!("Entry decoding unavailable: {error}")),
-                }
-
-                true
-            }
-            None => false,
-        };
-
-        // A code section starts with code, so decoding follows the flow from its first label
-        // as a seed, outside any function. Calls name functions in the background. Later
-        // labels decode only if the flow reaches them.
+        // A code section starts with code, so the walk starts from its first label, which
+        // stays outside any function. Calls name functions in the background. Later labels
+        // decode only if the walk reaches them.
         if unknown {
             let starts: Vec<_> = program
                 .regions
@@ -346,21 +318,37 @@ impl Engine {
                     Some(*start..end.min(start.saturating_add(64 * 1024)))
                 })
                 .collect();
-
-            for range in starts {
-                match self.decode_range_mut(
-                    &input,
-                    &mut program,
-                    range,
-                    cancel,
-                    false,
-                    decode::Decoding::Seed,
-                ) {
-                    Ok(more) => notes.extend(more.notes),
-                    Err(Error::Cancelled) => return Err(Error::Cancelled),
-                    Err(error) => notes.push(format!("Label decoding unavailable: {error}")),
-                }
-            }
+            let roots: Vec<u64> = starts.iter().map(|range| range.start).collect();
+            let decoded = self
+                .walked_code(&input, &program, &roots, cancel)
+                .and_then(|code| {
+                    let mut failures = Vec::new();
+                    for range in starts {
+                        match self.decode_range_mut(
+                            &input,
+                            &mut program,
+                            range,
+                            cancel,
+                            false,
+                            decode::Decoding::Walked(&code),
+                        ) {
+                            Ok(more) => notes.extend(more),
+                            Err(Error::Cancelled) => return Err(Error::Cancelled),
+                            Err(error) => failures.push(error),
+                        }
+                    }
+                    Ok(failures)
+                });
+            let failures = match decoded {
+                Ok(failures) => failures,
+                Err(Error::Cancelled) => return Err(Error::Cancelled),
+                Err(error) => vec![error],
+            };
+            notes.extend(
+                failures
+                    .into_iter()
+                    .map(|error| format!("Label decoding unavailable: {error}")),
+            );
         }
 
         // The decode server background decoding uses, so it loads once.
@@ -369,11 +357,7 @@ impl Engine {
             &input::decode_input(&input, &program, cancel)?,
             None,
         );
-        for region in program
-            .regions
-            .iter()
-            .filter(|r| r.executable && !followed && !unknown)
-        {
+        for region in program.regions.iter().filter(|r| r.executable && !unknown) {
             // Startup decoding has a fixed budget. Remaining bytes stay mapped and undecoded.
             let start = if initial {
                 if region.contains(entry) {
@@ -449,11 +433,16 @@ impl Engine {
             }
         }
 
-        if !followed {
-            flow::blocks(&mut program, &flows, &Default::default());
-        }
         program.instructions.sort_by_key(|i| i.address);
         program.functions.sort_by_key(|f| f.start);
+        let blocks: Vec<_> = program
+            .functions
+            .iter()
+            .map(|function| flow::blocks(&program, function, &flows))
+            .collect();
+        for (function, blocks) in program.functions.iter_mut().zip(blocks) {
+            function.blocks = blocks;
+        }
 
         // Labels name only addresses in mapped memory that no function starts at.
         let functions = &program.functions;

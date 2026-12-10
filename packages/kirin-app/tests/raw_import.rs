@@ -279,11 +279,13 @@ fn raw_import_without_entry_grows_from_seeds() {
             if analysis.idle() {
                 break;
             }
-            program = analysis
+            if let Some(view) = analysis
                 .run_batch(&input, &program, &[], seeds, &Default::default())
                 .unwrap()
                 .view
-                .program;
+            {
+                program = view.program;
+            }
             assert!(started.elapsed() < std::time::Duration::from_secs(60));
         }
         program
@@ -333,6 +335,165 @@ fn raw_import_without_entry_grows_from_seeds() {
     assert_eq!(opened.program.functions[0].start, 0x4000);
     let grown = grow(opened.program, &Default::default());
     assert!(grown.instructions.iter().any(|i| i.address == 0x400c));
+}
+
+/// A function that only a pointer in data reaches is decoded. The engine walk follows no
+/// pointers in data, so analysis gives it the function that the pointer reveals.
+#[test]
+#[ignore = "requires kirin-engine"]
+fn raw_functions_reached_only_through_data_pointers_are_decoded() {
+    use kirin_app::analysis::decode::background::BackgroundAnalysis;
+    use kirin_core::raw_image::RawRegion;
+    let root = std::env::temp_dir().join(format!(
+        "kirin-raw-pointer-{}",
+        kirin_app::scratch::unique()
+    ));
+    std::fs::create_dir(&root).unwrap();
+    let input = root.join("firmware.bin");
+
+    // 0x4000: mov rax, [0x8000]; call rax; call 0x4020; ret. 0x4010: mov eax, 42; ret.
+    // 0x4020: xor eax, eax; ret. 0x8000, in a data region: the pointer 0x4010.
+    let mut bytes = vec![0x48, 0x8b, 0x05, 0xf9, 0x3f, 0, 0, 0xff, 0xd0];
+    bytes.extend([0xe8, 0x12, 0, 0, 0, 0xc3]);
+    bytes.resize(0x10, 0xcc);
+    bytes.extend([0xb8, 42, 0, 0, 0, 0xc3]);
+    bytes.resize(0x20, 0xcc);
+    bytes.extend([0x31, 0xc0, 0xc3]);
+    bytes.resize(0x30, 0xcc);
+    bytes.extend(0x4010u64.to_le_bytes());
+    std::fs::write(&input, &bytes).unwrap();
+    let mut raw = RawImage::whole_file(
+        "x86:LE:64:default:gcc",
+        &open::source_identity(&input).unwrap(),
+        0x4000,
+        0x30,
+    );
+    raw.regions.push(RawRegion {
+        executable: false,
+        ..RawRegion::file("data", 0x30, 8, 0x8000)
+    });
+    let options = kirin_core::analysis::AnalysisOptions {
+        entry: Some(0x4000),
+        ..Default::default()
+    };
+    let opened = OpenRequest::default()
+        .run_raw(&input, &raw, Some(&options))
+        .unwrap();
+
+    let analysis = BackgroundAnalysis::default();
+    let mut program = std::sync::Arc::new(opened.program);
+    let started = std::time::Instant::now();
+    while !analysis.idle() {
+        if let Some(view) = analysis
+            .run_batch(
+                &input,
+                &program,
+                &[],
+                &Default::default(),
+                &Default::default(),
+            )
+            .unwrap()
+            .view
+        {
+            program = view.program;
+        }
+        assert!(started.elapsed() < std::time::Duration::from_secs(60));
+    }
+    std::fs::remove_dir_all(root).unwrap();
+
+    assert!(program.functions.iter().any(|f| f.start == 0x4010));
+    for address in [0x4010, 0x4015] {
+        assert!(
+            program.instructions.iter().any(|i| i.address == address),
+            "0x{address:x} is decoded"
+        );
+    }
+}
+
+/// A Thumb function that ARM code reaches through `blx` decodes as Thumb in a raw ARM image.
+#[test]
+#[ignore = "requires kirin-engine"]
+fn raw_arm_code_calls_into_thumb_functions() {
+    use kirin_app::analysis::decode::background::BackgroundAnalysis;
+    let root = std::env::temp_dir().join(format!(
+        "kirin-raw-interwork-{}",
+        kirin_app::scratch::unique()
+    ));
+    std::fs::create_dir(&root).unwrap();
+    let input = root.join("firmware.bin");
+
+    std::fs::write(
+        &input,
+        [
+            0x02, 0x00, 0x00, 0xfa, // 0x8000: blx 0x8010
+            0x05, 0x10, 0xa0, 0xe3, // mov r1, #5
+            0x01, 0x00, 0x80, 0xe0, // add r0, r0, r1
+            0x1e, 0xff, 0x2f, 0xe1, // bx lr
+            0x01, 0x20, // 0x8010, Thumb: movs r0, #1
+            0x02, 0x30, // adds r0, #2
+            0x03, 0x21, // movs r1, #3
+            0x40, 0x18, // adds r0, r0, r1
+            0x40, 0x00, // lsls r0, r0, #1
+            0x04, 0x38, // subs r0, #4
+            0x70, 0x47, // bx lr
+        ],
+    )
+    .unwrap();
+    let mut raw = RawImage::whole_file(
+        "ARM:LE:32:v8:default",
+        &open::source_identity(&input).unwrap(),
+        0x8000,
+        30,
+    );
+    raw.isa = Some("arm".into());
+    let options = kirin_core::analysis::AnalysisOptions {
+        entry: Some(0x8000),
+        ..Default::default()
+    };
+    let opened = OpenRequest::default()
+        .run_raw(&input, &raw, Some(&options))
+        .unwrap();
+
+    let analysis = BackgroundAnalysis::default();
+    let mut program = std::sync::Arc::new(opened.program);
+    let mut notes = Vec::new();
+    let started = std::time::Instant::now();
+    while !analysis.idle() {
+        let batch = analysis
+            .run_batch(
+                &input,
+                &program,
+                &[],
+                &Default::default(),
+                &Default::default(),
+            )
+            .unwrap();
+        notes.extend(batch.notes);
+        if let Some(view) = batch.view {
+            program = view.program;
+        }
+        assert!(started.elapsed() < std::time::Duration::from_secs(60));
+    }
+    std::fs::remove_dir_all(root).unwrap();
+
+    let listing: Vec<_> = program
+        .instructions
+        .iter()
+        .map(|i| format!("0x{:x} {} {}", i.address, i.mnemonic, i.operands))
+        .collect();
+    assert!(
+        program.functions.iter().any(|f| f.start == 0x8010),
+        "0x8010 is a function: {listing:#?}"
+    );
+    for address in (0x8010..0x801e).step_by(2) {
+        assert!(
+            program
+                .instructions
+                .iter()
+                .any(|i| i.address == address && i.bytes.len() == 2),
+            "0x{address:x} decodes as a Thumb instruction: {listing:#?}\nnotes: {notes:#?}"
+        );
+    }
 }
 
 /// MMIO registers keep every access: two reads of one register stay two reads, where
@@ -453,7 +614,7 @@ fn svd_files_name_registers_and_travel_with_the_project() {
         let analysis = BackgroundAnalysis::default();
         let mut program = std::sync::Arc::new(program);
         while !analysis.idle() {
-            program = analysis
+            if let Some(view) = analysis
                 .run_batch(
                     &input,
                     &program,
@@ -463,7 +624,9 @@ fn svd_files_name_registers_and_travel_with_the_project() {
                 )
                 .unwrap()
                 .view
-                .program;
+            {
+                program = view.program;
+            }
         }
         (*program).clone()
     };

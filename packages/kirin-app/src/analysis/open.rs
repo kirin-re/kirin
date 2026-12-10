@@ -25,11 +25,11 @@ pub const SUPPORTED_ENGINE_VERSION: &str = kirin_analysis::ENGINE;
 
 /// Version of the output of Kirin's own analysis, stored with every analysis cache.
 ///
-/// Kirin's own analysis covers function discovery, decoding, crawling, and data inference.
+/// Kirin's own analysis covers function discovery, decoding, and data inference.
 /// Raise this version whenever a change would make a fresh analysis differ.
 /// A cache is reloaded and saved again repeatedly, so raising this version ensures that
 /// results from an earlier analysis cannot outlive the change that invalidates them.
-pub const ANALYSIS_VERSION: u32 = 32;
+pub const ANALYSIS_VERSION: u32 = 34;
 
 /// Opened program with the metadata stored alongside it in the analysis cache.
 #[derive(Serialize, Deserialize)]

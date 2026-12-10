@@ -61,6 +61,7 @@ fn main() {
     let mut batches = Vec::new();
     let mut notes = Vec::new();
     let mut snapshots = Vec::new();
+    let mut references_seconds = None;
 
     while background.elapsed() < Duration::from_secs(seconds)
         && !analysis.idle()
@@ -79,7 +80,12 @@ fn main() {
         batches.push(start.elapsed().as_secs_f64());
         snapshots.push(batch.snapshot_seconds);
         notes.extend(batch.notes);
-        program = batch.view.program;
+        if let Some(view) = batch.view {
+            program = view.program;
+        }
+        if references_seconds.is_none() && program.references.is_complete() {
+            references_seconds = Some(background.elapsed().as_secs_f64());
+        }
     }
 
     // Sample across the inventory, including late entries. This measures the
@@ -166,6 +172,6 @@ fn main() {
         "function_lookup_p50_ns":lookup_p50_ns,"function_lookup_p95_ns":lookup_p95_ns,
         "functions":count,"initial_instructions":instructions,"background_seconds":background.elapsed().as_secs_f64(),
         "attempted":progress.completed,"total":progress.total,"failed":progress.failed,"idle":analysis.idle(),"paused":progress.paused,
-        "instructions":program.instructions.len(),"batches_seconds":batches,"snapshot_seconds":snapshots,"notes":notes.into_iter().take(8).collect::<Vec<_>>() })
+        "instructions":program.instructions.len(),"references":program.references.len(),"references_seconds":references_seconds,"batches_seconds":batches,"snapshot_seconds":snapshots,"notes":notes.into_iter().take(8).collect::<Vec<_>>() })
     );
 }

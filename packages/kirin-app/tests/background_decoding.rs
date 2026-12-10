@@ -31,7 +31,9 @@ fn automatic_queue_finishes_without_navigation_preserves_override_and_detects_mu
                 &Default::default(),
             )
             .unwrap();
-        program = batch.view.program;
+        if let Some(view) = batch.view {
+            program = view.program;
+        }
         assert!(started.elapsed() < std::time::Duration::from_secs(30));
     }
 
@@ -54,7 +56,9 @@ fn automatic_queue_finishes_without_navigation_preserves_override_and_detects_mu
             &Default::default(),
         )
         .unwrap();
-    program = batch.view.program;
+    if let Some(view) = batch.view {
+        program = view.program;
+    }
     assert!(undecoded_function(&program, excluded.start).is_none());
     let mut bytes = std::fs::read(&path).unwrap();
     bytes[0] ^= 1;
