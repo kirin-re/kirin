@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use kirin_app::recent::RecentFiles;
 use kirin_app::session::Writer;
-use kirin_core::raw_image::{RawImage, TARGETS, target_index};
+use kirin_core::raw_image::RawImage;
 use zgui::prelude::*;
 
 use crate::workspace::workspaces::Workspaces;
@@ -105,14 +105,11 @@ impl Recent {
 
 /// Returns a raw import's interpretation, shown before its path.
 ///
-/// The interpretation comes first so that a long path truncates first, as in "Generic
-/// ARM/Thumb v7 little endian · Thumb at 0x8000000, /path".
+/// The interpretation comes first so that a long path truncates first, as in
+/// "ARM:LE:32:v7:default · Thumb at 0x8000000, /path". The processor is named by its language
+/// id, which needs no engine run.
 pub fn raw_label(raw: &RawImage, source: &Path) -> String {
-    let processor = target_index(&raw.target)
-        .map(|i| TARGETS[i].0)
-        .map_or(raw.target.as_str(), |label| {
-            label.split_once(" — ").map_or(label, |(name, _)| name)
-        });
+    let processor = &raw.target;
     // ARM and Thumb share a processor entry; keep them apart.
     let mode = match raw.isa.as_deref() {
         Some("thumb") => " · Thumb",

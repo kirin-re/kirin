@@ -86,7 +86,7 @@ Discovery also returns what the engine learned while loading the program (`LoadF
 | Module | Role |
 | --- | --- |
 | `main.rs` | Dispatch on the arguments, and the compiled SLEIGH specs. |
-| `query/` | One-off queries: discovery and load facts, strings, demangling, SVD registers, archive members. |
+| `query/` | One-off queries: discovery and load facts, strings, demangling, SVD registers, archive members, raw-image targets. |
 | `server/` | The server loop: forked on Unix, serial elsewhere and for reference servers. |
 | `references.rs` | The reference walk of a reference server, on a thread of its own. |
 | `decode.rs` | Lifting windows to raw p-code and plain disassembly. |
@@ -145,5 +145,4 @@ Then, in Kirin:
 
 1. Change the tag of every Kuna crate in `packages/kirin-engine/Cargo.toml` and run `cargo update -p kuna-cli`.
 2. Fix the engine where the Kuna API changed, and run `agents/tools/engine check`.
-3. Run `python3 agents/tools/raw_targets.py` to regenerate the raw-image target list.
-4. Run `agents/tools/check live`.
+3. Run `agents/tools/check live`.

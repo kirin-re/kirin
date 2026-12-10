@@ -15,6 +15,5 @@ pub mod raw_image;
 pub mod types;
 
 mod location;
-mod raw_targets;
 
 pub use location::{Location, Selection};

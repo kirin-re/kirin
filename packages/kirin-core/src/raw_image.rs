@@ -5,10 +5,11 @@ use serde::{Deserialize, Serialize};
 /// Loader configuration and memory map for a headerless (raw) binary.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RawImage {
-    /// Target id from [`TARGETS`], `processor:endian:size:variant:compiler`.
+    /// Target id, `processor:endian:size:variant:compiler`, as [`Target::id`] spells it.
     pub target: String,
 
-    /// Instruction set chosen from [`instruction_sets`], required where the target has any.
+    /// Instruction set chosen from [`Target::instruction_sets`], required where the target
+    /// has any.
     pub isa: Option<String>,
 
     /// Content identity of the imported file.
@@ -105,47 +106,160 @@ impl RawImage {
     }
 }
 
-/// Byte-addressed languages the pinned engine loads as raw images, once each.
+/// Language that a raw image can be imported for, as the engine reports it.
 ///
-/// ARM and Thumb share a language. See [`instruction_sets`].
-pub use crate::raw_targets::TARGETS;
+/// ARM and Thumb share a language. The instruction set is chosen separately.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Target {
+    /// Language id with its compiler, `processor:endian:size:variant:compiler`.
+    pub id: String,
+
+    /// Name of the processor, such as `ARM Cortex 32 little endian`.
+    pub description: String,
+
+    /// If true, the language is kept only for older programs and another one replaces it.
+    pub deprecated: bool,
+
+    /// Instruction sets the target switches between, such as `arm` and `thumb`.
+    ///
+    /// A raw import of such a target must name one of them.
+    pub instruction_sets: Vec<String>,
+}
+
+impl Target {
+    /// Returns the language id without the compiler, `processor:endian:size:variant`.
+    pub fn language(&self) -> &str {
+        language(&self.id)
+    }
+}
 
 // Returns `processor:endian:size:variant`, without the compiler specification.
-
-//
-// MARK: Target lookup
-//
-
 fn language(target: &str) -> &str {
     target
         .rsplit_once(':')
         .map_or(target, |(language, _)| language)
 }
 
-/// Returns the index in [`TARGETS`] of a stored `target`.
-///
-/// A stored target may name a compiler specification that the catalog does not list. It
-/// then matches the catalog entry for the same language.
-pub fn target_index(target: &str) -> Option<usize> {
-    TARGETS
-        .iter()
-        .position(|(_, id)| *id == target)
-        .or_else(|| {
-            TARGETS
-                .iter()
-                .position(|(_, id)| language(id) == language(target))
-        })
-}
+/// Targets the engine offers for raw images, sorted by description.
+#[derive(Clone, Debug, Default)]
+pub struct Targets(Vec<Target>);
 
-/// Returns the instruction sets `target` switches between.
-///
-/// A raw import of such a target must name one of them. Returns `["arm", "thumb"]` on
-/// 32-bit ARM, and an empty slice otherwise.
-pub fn instruction_sets(target: &str) -> &'static [&'static str] {
-    if target.starts_with("ARM:") {
-        &["arm", "thumb"]
-    } else {
-        &[]
+impl Targets {
+    /// Creates the catalog of `targets`, sorted by description.
+    pub fn new(mut targets: Vec<Target>) -> Self {
+        targets.sort_by_cached_key(|target| (target.description.to_lowercase(), target.id.clone()));
+        Self(targets)
+    }
+
+    /// Returns the targets in catalog order.
+    pub fn all(&self) -> &[Target] {
+        &self.0
+    }
+
+    /// Returns the index of the target with language id `id`, compiler included.
+    pub fn index(&self, id: &str) -> Option<usize> {
+        self.0.iter().position(|target| target.id == id)
+    }
+
+    /// Returns indices of the targets matching `query`, best match first.
+    ///
+    /// Every word of the query must match the start of a word in the description or
+    /// language id of an entry, such as `v7` or `LE` in `ARM:LE:32:v7`. Word order does not
+    /// matter. Endianness may be abbreviated or spelled out, and common names such as
+    /// `x86-64` or `arm64` stand for their processors.
+    ///
+    /// Matches are ranked by:
+    ///
+    /// - More whole-word matches first.
+    /// - Current languages before deprecated ones.
+    /// - Plainer entries with fewer words first, so `x86-64` lists the default variant
+    ///   before compatibility modes.
+    pub fn search(&self, query: &str) -> Vec<usize> {
+        fn words(text: &str) -> Vec<String> {
+            text.split(|c: char| !(c.is_alphanumeric() || c == '.' || c == '_'))
+                .filter(|word| !word.is_empty())
+                .map(str::to_lowercase)
+                .collect()
+        }
+
+        // Returns each query word with the spellings that may stand for it, typed spelling first.
+        fn alternatives(word: &str) -> Vec<Vec<String>> {
+            let list = |items: &[&str]| vec![items.iter().map(|s| s.to_string()).collect()];
+
+            match word {
+                "le" => list(&["le", "little"]),
+                "little" => list(&["little", "le"]),
+                "be" => list(&["be", "big"]),
+                "big" => list(&["big", "be"]),
+                "arm64" => list(&["arm64", "aarch64"]),
+                "amd64" | "x64" | "x86_64" | "x86-64" => {
+                    vec![vec!["x86".into()], vec!["64".into()]]
+                }
+                "i386" | "i686" | "ia32" => vec![vec!["x86".into()], vec!["32".into()]],
+                "ppc" => list(&["powerpc", "ppc"]),
+                "risc-v" => list(&["riscv"]),
+                _ => vec![vec![word.to_owned()]],
+            }
+        }
+        let query: Vec<Vec<String>> = query
+            .split_whitespace()
+            .flat_map(|word| {
+                let word = word.to_lowercase();
+
+                match alternatives(&word).as_slice() {
+                    [only] if only.len() == 1 && only[0] == word => {
+                        // `ARM:LE:32:v7` is four words, as in the entries.
+                        words(&word).iter().flat_map(|w| alternatives(w)).collect()
+                    }
+                    _ => alternatives(&word),
+                }
+            })
+            .collect();
+
+        if query.is_empty() {
+            return (0..self.0.len()).collect();
+        }
+        let mut found: Vec<(usize, usize, bool, usize)> = self
+            .0
+            .iter()
+            .enumerate()
+            .filter_map(|(index, target)| {
+                let haystack: Vec<String> = words(&target.description)
+                    .into_iter()
+                    .chain(words(target.language()))
+                    .collect();
+                let mut score = 0;
+
+                for spellings in &query {
+                    // The spelling typed (listed first) outranks its synonyms.
+                    let best = spellings
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(alternative, spelling)| {
+                            haystack
+                                .iter()
+                                .filter_map(|word| {
+                                    if word == spelling {
+                                        Some(if alternative == 0 { 3 } else { 2 })
+                                    } else if word.starts_with(spelling.as_str()) {
+                                        Some(1)
+                                    } else {
+                                        None
+                                    }
+                                })
+                                .max()
+                        })
+                        .max()?;
+                    score += best;
+                }
+                Some((index, score, target.deprecated, haystack.len()))
+            })
+            .collect();
+        found.sort_by_key(|&(index, score, deprecated, words)| {
+            (std::cmp::Reverse(score), deprecated, words, index)
+        });
+
+        found.into_iter().map(|(index, ..)| index).collect()
     }
 }
 
@@ -194,135 +308,12 @@ pub fn default_arm_mode(target: &str) -> &'static str {
     }
 }
 
-/// Returns indices into [`TARGETS`] matching `query`, best match first.
-///
-/// Every word of the query must match the start of a word in the description or
-/// language id of an entry, such as `v7` or `LE` in `ARM:LE:32:v7`. Word order does not
-/// matter. Endianness may be abbreviated or spelled out, and common names such as
-/// `x86-64` or `arm64` stand for their processors.
-///
-/// Matches are ranked by:
-///
-/// - More whole-word matches first.
-/// - Current languages before deprecated ones.
-/// - Plainer entries with fewer words first, so `x86-64` lists the default variant
-///   before compatibility modes.
-pub fn search(query: &str) -> Vec<usize> {
-    fn words(text: &str) -> Vec<String> {
-        text.split(|c: char| !(c.is_alphanumeric() || c == '.' || c == '_'))
-            .filter(|word| !word.is_empty())
-            .map(str::to_lowercase)
-            .collect()
-    }
-
-    // Returns each query word with the spellings that may stand for it, typed spelling first.
-    fn alternatives(word: &str) -> Vec<Vec<String>> {
-        let list = |items: &[&str]| vec![items.iter().map(|s| s.to_string()).collect()];
-
-        match word {
-            "le" => list(&["le", "little"]),
-            "little" => list(&["little", "le"]),
-            "be" => list(&["be", "big"]),
-            "big" => list(&["big", "be"]),
-            "arm64" => list(&["arm64", "aarch64"]),
-            "amd64" | "x64" | "x86_64" | "x86-64" => {
-                vec![vec!["x86".into()], vec!["64".into()]]
-            }
-            "i386" | "i686" | "ia32" => vec![vec!["x86".into()], vec!["32".into()]],
-            "ppc" => list(&["powerpc", "ppc"]),
-            "risc-v" => list(&["riscv"]),
-            _ => vec![vec![word.to_owned()]],
-        }
-    }
-    let query: Vec<Vec<String>> = query
-        .split_whitespace()
-        .flat_map(|word| {
-            let word = word.to_lowercase();
-
-            match alternatives(&word).as_slice() {
-                [only] if only.len() == 1 && only[0] == word => {
-                    // `ARM:LE:32:v7` is four words, as in the entries.
-                    words(&word).iter().flat_map(|w| alternatives(w)).collect()
-                }
-                _ => alternatives(&word),
-            }
-        })
-        .collect();
-
-    if query.is_empty() {
-        return (0..TARGETS.len()).collect();
-    }
-    let mut found: Vec<(usize, usize, bool, usize)> = TARGETS
-        .iter()
-        .enumerate()
-        .filter_map(|(index, (label, id))| {
-            let haystack: Vec<String> = words(label).into_iter().chain(words(id)).collect();
-            let mut score = 0;
-
-            for spellings in &query {
-                // The spelling typed (listed first) outranks its synonyms.
-                let best = spellings
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(alternative, spelling)| {
-                        haystack
-                            .iter()
-                            .filter_map(|word| {
-                                if word == spelling {
-                                    Some(if alternative == 0 { 3 } else { 2 })
-                                } else if word.starts_with(spelling.as_str()) {
-                                    Some(1)
-                                } else {
-                                    None
-                                }
-                            })
-                            .max()
-                    })
-                    .max()?;
-                score += best;
-            }
-            Some((
-                index,
-                score,
-                label.ends_with("(deprecated)"),
-                haystack.len(),
-            ))
-        })
-        .collect();
-    found.sort_by_key(|&(index, score, deprecated, words)| {
-        (std::cmp::Reverse(score), deprecated, words, index)
-    });
-
-    found.into_iter().map(|(index, ..)| index).collect()
-}
-
 impl RawImage {
-    /// Returns the catalog target id and the chosen instruction set.
+    /// Returns the address width in bits from the language id of the target.
     ///
-    /// # Errors
-    ///
-    /// Returns a message for the user if the target is not in the catalog, or if the
-    /// instruction set is missing or invalid for it.
-    pub fn target_settings(&self) -> Result<(&'static str, Option<&'static str>), &'static str> {
-        let index = target_index(&self.target).ok_or("Unsupported raw-image architecture")?;
-        let target = TARGETS[index].1;
-        let sets = instruction_sets(target);
-
-        match self.isa.as_deref() {
-            None if sets.is_empty() => Ok((target, None)),
-            Some(isa) => sets
-                .iter()
-                .find(|set| **set == isa)
-                .map(|set| (target, Some(*set)))
-                .ok_or("Unsupported instruction set for this processor"),
-            None => Err("Choose ARM or Thumb instructions"),
-        }
-    }
-
-    /// Returns the address width in bits from the language id of a valid target.
+    /// Returns `None` if the target is not spelled `processor:endian:size:variant:compiler`.
     pub fn address_bits(&self) -> Option<u32> {
-        let (target, _) = self.target_settings().ok()?;
-        target.split(':').nth(2)?.parse().ok()
+        self.target.split(':').nth(2)?.parse().ok()
     }
 
     /// Returns the sorted, unique identities of the other files that regions read.
@@ -355,7 +346,7 @@ impl RawImage {
     ///
     /// Returns a message for the user if:
     ///
-    /// - The target is invalid or the file is empty.
+    /// - The target id names no address width, or the file is empty.
     /// - No region is executable.
     /// - A region is unnamed or empty, or reads a file that is unavailable.
     /// - A volatile region reads file bytes.
@@ -366,7 +357,9 @@ impl RawImage {
         length: u64,
         lengths: &dyn Fn(&str) -> Option<u64>,
     ) -> Result<(), &'static str> {
-        self.target_settings()?;
+        let bits = self
+            .address_bits()
+            .ok_or("Unsupported raw-image architecture")?;
 
         if length == 0 {
             return Err("The file is empty");
@@ -378,10 +371,7 @@ impl RawImage {
         if !self.regions.iter().any(|region| region.executable) {
             return Err("Mark at least one memory region as executable");
         }
-        let limit = self
-            .address_bits()
-            .filter(|bits| *bits < 64)
-            .map(|bits| 1u64 << bits);
+        let limit = (bits < 64).then(|| 1u64 << bits);
         let mut spans = Vec::new();
 
         for region in &self.regions {
@@ -436,7 +426,7 @@ impl RawImage {
     /// Returns a message for the user unless `entry` lies in the file-backed part of an
     /// executable region and is aligned for the instruction set.
     pub fn validate_entry(&self, entry: u64) -> Result<(), &'static str> {
-        let (language, _) = self.target_settings()?;
+        let language = self.target.as_str();
 
         let alignment = if language.starts_with("ARM:") && self.isa.as_deref() == Some("thumb") {
             2
@@ -591,31 +581,96 @@ mod tests {
         assert!(raw.validate(1).is_err());
     }
 
-    #[test]
-    fn catalog_resolves_legacy_compilers_and_bounds_small_address_spaces() {
-        assert!(TARGETS.len() > 100);
-        let legacy = target_index("RISCV:LE:64:RV64GC:default").unwrap();
-        assert_eq!(TARGETS[legacy].1, "RISCV:LE:64:RV64GC:gcc");
+    // Returns a catalog of real engine targets, out of catalog order.
+    fn catalog() -> Targets {
+        let target = |description: &str, id: &str, deprecated| Target {
+            id: id.into(),
+            description: description.into(),
+            deprecated,
+            instruction_sets: if id.starts_with("ARM:") {
+                vec!["arm".into(), "thumb".into()]
+            } else {
+                Vec::new()
+            },
+        };
+        Targets::new(vec![
+            target("Intel/AMD 64-bit x86", "x86:LE:64:default:gcc", false),
+            target(
+                "Intel/AMD 64-bit x86 in 32-bit compatibility mode (long mode off)",
+                "x86:LE:64:compat32:gcc",
+                false,
+            ),
+            target("Intel/AMD 32-bit x86", "x86:LE:32:default:gcc", false),
+            target(
+                "Generic ARM/Thumb v7 little endian",
+                "ARM:LE:32:v7:default",
+                false,
+            ),
+            target(
+                "Generic ARM/Thumb v7 big endian",
+                "ARM:BE:32:v7:default",
+                false,
+            ),
+            target(
+                "Generic ARM/Thumb v8 little endian",
+                "ARM:LE:32:v8:default",
+                false,
+            ),
+            target(
+                "ARM Cortex / Thumb little endian",
+                "ARM:LE:32:Cortex:default",
+                false,
+            ),
+            target(
+                "Generic ARM64 v8.5-A LE instructions, LE data, missing some 8.5 vector",
+                "AARCH64:LE:64:v8A:default",
+                false,
+            ),
+            target(
+                "MIPS32 32-bit addresses, big endian, with mips16e",
+                "MIPS:BE:32:default:default",
+                false,
+            ),
+            target(
+                "MIPS32 32-bit addresses, little endian, with mips16e",
+                "MIPS:LE:32:default:default",
+                false,
+            ),
+            target(
+                "RISC-V 64 little general purpose compressed",
+                "RISCV:LE:64:RV64GC:gcc",
+                true,
+            ),
+            target(
+                "6502 Microcontroller Family",
+                "6502:LE:16:default:default",
+                false,
+            ),
+        ])
+    }
 
-        // One entry per language; the instruction set is part of the settings.
-        let mut ids: Vec<_> = TARGETS.iter().map(|(_, id)| language(id)).collect();
-        ids.sort_unstable();
-        ids.dedup();
-        assert_eq!(ids.len(), TARGETS.len());
-        let mut arm = RawImage::whole_file("ARM:LE:32:v8:default", "", 0, 0x10);
-        arm.isa = Some("thumb".into());
-        assert_eq!(
-            arm.target_settings(),
-            Ok(("ARM:LE:32:v8:default", Some("thumb")))
-        );
-        arm.isa = None;
-        assert!(arm.target_settings().is_err());
-        arm.isa = Some("mips16".into());
-        assert!(arm.target_settings().is_err());
+    #[test]
+    fn catalog_lists_by_description_and_finds_targets_by_id() {
+        let targets = catalog();
+        let descriptions: Vec<_> = targets.all().iter().map(|t| &t.description).collect();
+        assert!(descriptions.is_sorted_by_key(|d| d.to_lowercase()));
+        let riscv = targets.index("RISCV:LE:64:RV64GC:gcc").unwrap();
+        assert_eq!(targets.all()[riscv].language(), "RISCV:LE:64:RV64GC");
+        assert!(targets.index("RISCV:LE:64:RV64GC:default").is_none());
+    }
+
+    #[test]
+    fn small_address_spaces_bound_the_regions() {
         let mut raw = RawImage::whole_file("6502:LE:16:default:default", "", 0xff00, 0x100);
         assert!(raw.validate(0x100).is_ok());
         raw.regions[0].length = 0x101;
         assert!(raw.validate(0x101).is_err());
+        raw.target = "6502".into();
+        raw.regions[0].length = 0x100;
+        assert_eq!(
+            raw.validate(0x100),
+            Err("Unsupported raw-image architecture")
+        );
     }
 
     #[test]
@@ -634,8 +689,13 @@ mod tests {
 
     #[test]
     fn search_matches_words_in_any_order_with_endianness_synonyms() {
+        let targets = catalog();
         let ids = |query: &str| -> Vec<&str> {
-            search(query).into_iter().map(|i| TARGETS[i].1).collect()
+            targets
+                .search(query)
+                .into_iter()
+                .map(|i| targets.all()[i].id.as_str())
+                .collect()
         };
 
         for query in ["v7 le", "arm little v7", "le v7 arm", "ARM:LE:32:v7"] {
@@ -652,7 +712,10 @@ mod tests {
         assert_eq!(ids("x86-64").first(), Some(&"x86:LE:64:default:gcc"));
         assert!(ids("arm64").iter().all(|id| id.starts_with("AARCH64:")));
         assert!(ids("mips big").iter().all(|id| id.starts_with("MIPS:BE")));
-        assert_eq!(search(" "), (0..TARGETS.len()).collect::<Vec<_>>());
-        assert!(search("no such processor").is_empty());
+        assert_eq!(
+            targets.search(" "),
+            (0..targets.all().len()).collect::<Vec<_>>()
+        );
+        assert!(targets.search("no such processor").is_empty());
     }
 }

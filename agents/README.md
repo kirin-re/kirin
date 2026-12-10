@@ -2,7 +2,7 @@
 
 Scripts for agents working on Kirin. Run them from anywhere in the repository.
 
-The shell scripts need a POSIX shell and `cargo`, and the Python scripts need Python 3.9 or later. `check`, `engine` and `raw_targets.py` run on Linux, macOS and Windows (the shell script from Git Bash). `ui` runs on Linux only.
+The shell scripts need a POSIX shell and `cargo`, and the Python scripts need Python 3.9 or later. `check` and `engine` run on Linux, macOS and Windows (the shell script from Git Bash). `ui` runs on Linux only.
 
 A fresh clone needs two things before everything here works:
 
@@ -14,7 +14,6 @@ A fresh clone needs two things before everything here works:
 | `agents/tools/check` | Runs the workspace checks with short output. |
 | `agents/tools/ui` | Runs Kirin headless under a script, for screenshots and checks. |
 | `agents/tools/engine` | Builds and checks the engine, optionally against a local checkout of the Kuna fork. |
-| `agents/tools/raw_targets.py` | Regenerates the raw-image target list from the engine. |
 
 ## `check`
 
@@ -96,17 +95,6 @@ builds the Kuna crates from a checkout of the fork, uncommitted changes
 included, instead of the tag `packages/kirin-engine/Cargo.toml` pins, and leaves
 `Cargo.lock` as it was. `agents/docs/engine.md` describes the
 engine and how to move it to a new Kuna release.
-
-## `raw_targets.py`
-
-```sh
-python3 agents/tools/raw_targets.py [ENGINE]
-```
-
-Rewrites `packages/kirin-core/src/raw_targets.rs` with every byte-addressed
-language that the engine loads as a raw image. Run it after changing the
-engine version. The engine is `ENGINE` if given, otherwise `KIRIN_ENGINE`,
-otherwise `target/release/kirin-engine`. It needs `rustfmt`.
 
 ## `themes/generate.py`
 

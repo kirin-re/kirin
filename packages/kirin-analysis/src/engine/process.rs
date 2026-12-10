@@ -221,6 +221,7 @@ fn log_outcome(query: &Query, result: &Result<std::process::Output>) {
         Query::Demangle { .. } => "demangling",
         Query::SvdRegisters { .. } => "SVD registers",
         Query::ArchiveMembers { .. } => "archive members",
+        Query::Targets => "raw-image targets",
     };
     match result {
         Err(Error::Memory { limit }) => log::warn!(

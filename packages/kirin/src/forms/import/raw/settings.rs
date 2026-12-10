@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use kirin_app::memory::layout::{Backing, Block, Layout};
-use kirin_core::raw_image::{RawImage, RawRegion, TARGETS, instruction_sets};
+use kirin_core::raw_image::{RawImage, RawRegion, Target};
 
 /// Returns the memory map a raw import starts with.
 ///
@@ -67,27 +67,25 @@ pub fn regions(layout: &Layout) -> Vec<RawRegion> {
 
 /// Returns the raw image the choices describe, validated.
 ///
-/// `target` indexes the catalog. `mode` is 0 for Automatic, or 1 plus an index into the
-/// processor's instruction sets. `others` gives the length of each other file a region reads, by
-/// identity.
+/// `mode` is 0 for Automatic, or 1 plus an index into the instruction sets of `target`.
+/// `others` gives the length of each other file a region reads, by identity.
 pub fn settings(
     path: &Path,
     length: u64,
-    target: usize,
+    target: &Target,
     mode: usize,
     layout: Option<&Layout>,
     others: &dyn Fn(&str) -> Option<u64>,
 ) -> Result<RawImage, String> {
-    let target = TARGETS[target].1;
-    let mut raw = RawImage::whole_file(target, "", 0, length);
+    let mut raw = RawImage::whole_file(&target.id, "", 0, length);
     if let Some(layout) = layout {
         raw.regions = regions(layout);
     }
-    let sets = instruction_sets(target);
+    let sets = &target.instruction_sets;
     raw.isa = match mode {
         _ if sets.is_empty() => None,
         0 => Some(automatic_mode(path, &raw).into()),
-        mode => sets.get(mode - 1).map(|set| (*set).into()),
+        mode => sets.get(mode - 1).cloned(),
     };
     raw.validate_with(length, others)?;
     Ok(raw)
@@ -176,7 +174,15 @@ pub fn placed(layout: &Layout, address: u64) -> Layout {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kirin_core::raw_image::target_index;
+
+    fn target(id: &str, instruction_sets: &[&str]) -> Target {
+        Target {
+            id: id.into(),
+            description: String::new(),
+            deprecated: false,
+            instruction_sets: instruction_sets.iter().map(|set| (*set).into()).collect(),
+        }
+    }
 
     fn no_others(_: &str) -> Option<u64> {
         None
@@ -184,12 +190,12 @@ mod tests {
 
     #[test]
     fn the_map_becomes_the_regions() {
-        let x86 = target_index("x86:LE:64:default:gcc").unwrap();
+        let x86 = target("x86:LE:64:default:gcc", &[]);
         let layout = placed(&initial_layout(0x100), 0x2800);
         let raw = settings(
             Path::new("/nonexistent"),
             0x100,
-            x86,
+            &x86,
             0,
             Some(&layout),
             &no_others,
@@ -211,14 +217,11 @@ mod tests {
 
     #[test]
     fn arm_stores_a_resolved_mode() {
-        let Some(arm) = (0..TARGETS.len()).find(|&i| !instruction_sets(TARGETS[i].1).is_empty())
-        else {
-            return;
-        };
+        let arm = target("ARM:LE:32:v7:default", &["arm", "thumb"]);
         let raw = settings(
             Path::new("/nonexistent"),
             0x100,
-            arm,
+            &arm,
             0,
             Some(&initial_layout(0x100)),
             &no_others,

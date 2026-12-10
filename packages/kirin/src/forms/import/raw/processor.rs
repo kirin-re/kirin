@@ -1,7 +1,6 @@
 //! The first step of the raw-import wizard, which chooses the processor the file is for and, on
 //! ARM, its instruction set.
 
-use kirin_core::raw_image::TARGETS;
 use zgui::prelude::*;
 use zgui::reactive::UnsyncCallback;
 use zgui_ui::prelude::*;
@@ -18,7 +17,7 @@ pub fn ProcessorStep(wizard: Wizard, search_ref: NodeRef) -> impl IntoView {
     let port = NodeRef::new();
     let count = Signal::derive_local(move || wizard.matches.with(Vec::len));
     follow_row(port, ROW, wizard.reveal, move || {
-        let target = wizard.target.get_untracked();
+        let target = wizard.target.get_untracked()?;
         wizard
             .matches
             .with_untracked(|m| m.iter().position(|&i| i == target))
@@ -28,6 +27,15 @@ pub fn ProcessorStep(wizard: Wizard, search_ref: NodeRef) -> impl IntoView {
         wizard.mode.set(mode);
         wizard.error.set(None);
     });
+    let empty = move || {
+        if wizard.loading.get() {
+            "Listing processors…"
+        } else if wizard.targets.with(|targets| targets.all().is_empty()) {
+            "The engine offers no processors."
+        } else {
+            "No processor matches this search."
+        }
+    };
     view! {
         column(class = "ki-wizard__step") {
             Filter(
@@ -38,7 +46,7 @@ pub fn ProcessorStep(wizard: Wizard, search_ref: NodeRef) -> impl IntoView {
             )
             box(class = "ki-panel") {
                 if move || count.get() == 0 {
-                    text(class = "kirin-hint ki-list-empty") {"No processor matches this search."}
+                    text(class = "kirin-hint ki-list-empty") {{empty}}
                 } else {
                     VirtualList(
                         count = count,
@@ -74,12 +82,22 @@ fn TargetRow(wizard: Wizard, row: usize) -> impl IntoView {
     let parts = move || {
         index()
             .map(|i| {
-                let (name, id) = TARGETS[i].0.split_once(" — ").unwrap_or((TARGETS[i].0, ""));
-                (name.to_owned(), id.to_owned())
+                wizard.targets.with(|targets| {
+                    let target = &targets.all()[i];
+                    let deprecated = if target.deprecated {
+                        " (deprecated)"
+                    } else {
+                        ""
+                    };
+                    (
+                        target.description.clone(),
+                        format!("{}{deprecated}", target.language()),
+                    )
+                })
             })
             .unwrap_or_default()
     };
-    let selected = move || index() == Some(wizard.target.get());
+    let selected = move || index().is_some_and(|i| wizard.target.get() == Some(i));
     let index_now = move || wizard.matches.with_untracked(|m| m.get(row).copied());
     view! {
         control(

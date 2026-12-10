@@ -334,8 +334,8 @@ async fn write_now(
 /// Returns the title and detail line for a saved project in the recent files list.
 ///
 /// The title is the file name without its extension. For a raw image, the detail line puts the
-/// interpretation before the path, as in "Generic ARM/Thumb v7 little endian · Thumb at 0x8000000,
-/// /path", so that a long path is truncated before the interpretation is.
+/// interpretation before the path, as in "ARM:LE:32:v7:default · Thumb at 0x8000000, /path", so
+/// that a long path is truncated before the interpretation is.
 pub fn recent_label(image: &str, file: &Path, source: Option<&Path>) -> (String, String) {
     let program = App::get().hub.contexts.with_untracked(|c| {
         c.values()
@@ -346,28 +346,10 @@ pub fn recent_label(image: &str, file: &Path, source: Option<&Path>) -> (String,
         .file_stem()
         .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
     let detail = match program.as_ref().and_then(|p| p.raw_image.as_ref()) {
-        Some(raw) => raw_label(raw, source.unwrap_or(file)),
+        Some(raw) => crate::workspace::recent::raw_label(raw, source.unwrap_or(file)),
         None => file.display().to_string(),
     };
     (title, detail)
-}
-
-/// Returns the interpretation and path of a raw image, for recent entries.
-pub fn raw_label(raw: &kirin_core::raw_image::RawImage, source: &Path) -> String {
-    let processor = kirin_core::raw_image::target_index(&raw.target)
-        .map(|i| kirin_core::raw_image::TARGETS[i].0)
-        .map_or(raw.target.as_str(), |label| {
-            label.split_once(" — ").map_or(label, |(name, _)| name)
-        });
-    // ARM and Thumb share a processor entry; keep them apart.
-    let mode = match raw.isa.as_deref() {
-        Some("thumb") => " · Thumb",
-        Some("arm") => " · ARM",
-        _ => "",
-    };
-    // Where its lowest region is loaded, which is usually the image's base.
-    let at = raw.regions.iter().map(|r| r.address).min().unwrap_or(0);
-    format!("{processor}{mode} at 0x{at:x}, {}", source.display())
 }
 
 /// Returns the title of the project holding `image` and whether it has unsaved changes.

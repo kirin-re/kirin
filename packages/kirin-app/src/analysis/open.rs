@@ -110,6 +110,19 @@ pub fn needs_raw_import(path: &Path) -> Result<bool, String> {
         .map_err(|e| e.to_string())
 }
 
+/// Returns the processors the engine offers for raw images.
+///
+/// Must run on a worker.
+///
+/// # Errors
+///
+/// Returns a message if the engine does not run or cannot read its language definitions.
+pub fn raw_targets() -> Result<kirin_core::raw_image::Targets, String> {
+    kirin_analysis::Engine::discover()
+        .raw_targets(&Default::default())
+        .map_err(|e| e.to_string())
+}
+
 impl OpenRequest {
     /// Cancels the request, including engine work in progress.
     pub fn cancel(&self) {
