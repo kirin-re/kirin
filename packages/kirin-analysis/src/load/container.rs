@@ -147,9 +147,7 @@ pub fn inspect_at(path: &Path, bytes: &Bytes, offset: u64) -> Result<Program> {
             "This container has no supported mapped segments".into(),
         ));
     }
-    program
-        .listing()
-        .map_err(|e| Error::Unsupported(e.into()))?;
+    program.check().map_err(|e| Error::Unsupported(e.into()))?;
     Ok(program)
 }
 
@@ -206,9 +204,7 @@ fn relocatable(path: &Path, bytes: &Bytes, offset: u64, object: &object::File) -
         references: Default::default(),
         data: vec![],
     };
-    program
-        .listing()
-        .map_err(|e| Error::Unsupported(e.into()))?;
+    program.check().map_err(|e| Error::Unsupported(e.into()))?;
 
     Ok(program)
 }

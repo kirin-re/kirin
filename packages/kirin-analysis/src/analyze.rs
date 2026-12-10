@@ -137,7 +137,7 @@ impl Engine {
                 // user disassembles.
                 let program = raw_image::inspect(&input, &source.bytes, &source.identity, raw)?;
                 program
-                    .listing()
+                    .check()
                     .map_err(|error| Error::Protocol(error.into()))?;
                 return Ok(Analysis {
                     program,
@@ -440,7 +440,7 @@ impl Engine {
                 && regions.iter().any(|r| r.contains(*address))
         });
         program
-            .listing()
+            .check()
             .map_err(|error| Error::Protocol(error.into()))?;
 
         if source::Stamp::read(&input)? != source.stamp {
@@ -478,7 +478,7 @@ impl Engine {
             .labels
             .retain(|address, _| regions.iter().any(|r| r.contains(*address)));
         program
-            .listing()
+            .check()
             .map_err(|error| Error::Protocol(error.into()))?;
 
         if source::Stamp::read(&input)? != source.stamp {

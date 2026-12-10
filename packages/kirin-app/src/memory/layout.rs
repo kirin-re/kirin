@@ -470,7 +470,7 @@ impl Layout {
             .functions
             .retain(|f| retained(f.start, f.end.saturating_sub(f.start)));
 
-        result.listing().map_err(str::to_owned)?;
+        result.check().map_err(str::to_owned)?;
 
         Ok(result)
     }

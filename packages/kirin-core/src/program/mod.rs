@@ -2090,12 +2090,19 @@ impl Program {
             .filter_map(|instruction| instruction.target)
     }
 
-    /// Returns the semantic listing of the program's rows.
+    /// Checks the invariants that listings and views of the program rely on.
+    ///
+    /// Objects outside every mapped region are not listed, so they are not checked.
     ///
     /// # Errors
     ///
-    /// Returns a message if a region overflows its address space or is empty.
-    pub fn listing(&self) -> Result<Listing, &'static str> {
+    /// Returns a message if any of these hold:
+    ///
+    /// - A region or memory block is empty, overflows its address space, or overlaps another.
+    /// - A memory block or an analysis object crosses an unmapped boundary.
+    /// - Analysis objects overlap.
+    /// - An instruction or data item is empty, or array data does not match its type.
+    pub fn check(&self) -> Result<(), &'static str> {
         let mut regions: Vec<_> = self.regions.iter().collect();
         regions.sort_by_key(|r| r.start);
         let mut previous_end = None;
@@ -2113,13 +2120,16 @@ impl Program {
 
         // Coverage lookup allows an object/backing block to cross adjacent named
         // regions, but never a hole. It also avoids memory-block × region scans.
+        let containing = |address: u64| {
+            regions
+                .partition_point(|r| r.start <= address)
+                .checked_sub(1)
+                .filter(|&index| regions[index].contains(address))
+        };
         let covered = |start: u64, end: u64| {
-            let Some(index) = regions.partition_point(|r| r.start <= start).checked_sub(1) else {
+            let Some(index) = containing(start) else {
                 return false;
             };
-            if !regions[index].contains(start) {
-                return false;
-            }
             let mut limit = regions[index].end().unwrap();
 
             for region in &regions[index + 1..] {
@@ -2154,6 +2164,79 @@ impl Program {
             memory_end = Some(end);
         }
 
+        if self.instructions.iter().any(|i| i.bytes.is_empty()) {
+            return Err("Empty instruction");
+        }
+        for data in &self.data {
+            if data.bytes.is_empty() {
+                return Err("Empty data object");
+            }
+            if let DataType::Array { .. } = data.kind
+                && data.kind.unit(self.layout, &self.types) != Some(data.bytes.len() as u64)
+            {
+                return Err("Array data does not match its type");
+            }
+        }
+
+        let mut object_end = 0;
+        for object in self.objects() {
+            let address = object.address();
+            if containing(address).is_none() {
+                continue;
+            }
+            let end = address
+                .checked_add(object.length())
+                .ok_or("Object address overflow")?;
+            if address < object_end || !covered(address, end) {
+                return Err("Analysis objects overlap or cross an unmapped boundary");
+            }
+            object_end = end;
+        }
+        Ok(())
+    }
+
+    // Returns the instructions and data of the program in address order.
+    fn objects(&self) -> Box<dyn Iterator<Item = ListingObject<'_>> + '_> {
+        // Instructions and data are each kept in address order, so they are merged.
+        // Anything else is sorted first.
+        let instructions = self
+            .instructions
+            .iter()
+            .enumerate()
+            .map(|(index, instruction)| ListingObject::Instruction(index, instruction));
+        if self.instructions.is_sorted_by_key(|i| i.address)
+            && self.data.is_sorted_by_key(|d| d.address)
+        {
+            let mut instructions = instructions.peekable();
+            let mut data = self.data.iter().peekable();
+            Box::new(std::iter::from_fn(move || {
+                match (instructions.peek(), data.peek()) {
+                    (Some(instruction), Some(item)) if item.address < instruction.address() => {
+                        data.next().map(ListingObject::Data)
+                    }
+                    (Some(_), _) => instructions.next(),
+                    (None, _) => data.next().map(ListingObject::Data),
+                }
+            }))
+        } else {
+            let mut objects: Vec<_> = instructions
+                .chain(self.data.iter().map(ListingObject::Data))
+                .collect();
+            objects.sort_unstable_by_key(ListingObject::address);
+            Box::new(objects.into_iter())
+        }
+    }
+
+    /// Returns the semantic listing of the program's rows.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::check`].
+    pub fn listing(&self) -> Result<Listing, &'static str> {
+        self.check()?;
+        let mut regions: Vec<_> = self.regions.iter().collect();
+        regions.sort_by_key(|r| r.start);
+
         // Function starts in address order, the first function in the list
         // for each; objects arrive in address order, so a cursor finds the
         // heading for each.
@@ -2187,57 +2270,13 @@ impl Program {
             labels.next_if_eq(&address).is_some()
         };
 
-        if self.instructions.iter().any(|i| i.bytes.is_empty()) {
-            return Err("Empty instruction");
-        }
-
-        for data in &self.data {
-            if data.bytes.is_empty() {
-                return Err("Empty data object");
-            }
-            if let DataType::Array { .. } = data.kind
-                && data.kind.unit(self.layout, &self.types) != Some(data.bytes.len() as u64)
-            {
-                return Err("Array data does not match its type");
-            }
-        }
-
-        // Instructions and data are each kept in address order, so they are merged as the
-        // listing is built. Anything else is sorted first.
-        let instructions = self
-            .instructions
-            .iter()
-            .enumerate()
-            .map(|(index, instruction)| ListingObject::Instruction(index, instruction));
-        let objects: Box<dyn Iterator<Item = ListingObject>> =
-            if self.instructions.is_sorted_by_key(|i| i.address)
-                && self.data.is_sorted_by_key(|d| d.address)
-            {
-                let mut instructions = instructions.peekable();
-                let mut data = self.data.iter().peekable();
-                Box::new(std::iter::from_fn(move || {
-                    match (instructions.peek(), data.peek()) {
-                        (Some(instruction), Some(item)) if item.address < instruction.address() => {
-                            data.next().map(ListingObject::Data)
-                        }
-                        (Some(_), _) => instructions.next(),
-                        (None, _) => data.next().map(ListingObject::Data),
-                    }
-                }))
-            } else {
-                let mut objects: Vec<_> = instructions
-                    .chain(self.data.iter().map(ListingObject::Data))
-                    .collect();
-                objects.sort_unstable_by_key(ListingObject::address);
-                Box::new(objects.into_iter())
-            };
         let mut listing = Listing {
             // Instructions share compact runs; headings and data split them.
             spans: Vec::new(),
             rows: 0,
         };
         let code = &self.instructions;
-        let mut objects = objects.peekable();
+        let mut objects = self.objects().peekable();
         let mut previous_end = None;
         let mut object_end = 0;
 
@@ -2280,13 +2319,7 @@ impl Program {
             while objects.peek().is_some_and(|object| object.address() < end) {
                 let object = objects.next().unwrap();
                 let address = object.address();
-                let length = object.length();
-                let next = address
-                    .checked_add(length)
-                    .ok_or("Object address overflow")?;
-                if address < cursor || !covered(address, next) {
-                    return Err("Analysis objects overlap or cross an unmapped boundary");
-                }
+                let next = address + object.length();
                 if address > cursor {
                     self.push_unclassified(&mut listing, cursor, address);
                 }
@@ -2322,14 +2355,8 @@ impl Program {
                         && outside(following.address())
                     {
                         let following = objects.next().unwrap();
-                        run_end = following
-                            .address()
-                            .checked_add(following.length())
-                            .ok_or("Object address overflow")?;
+                        run_end = following.address() + following.length();
                         run.push(following);
-                    }
-                    if !covered(address, run_end) {
-                        return Err("Analysis objects overlap or cross an unmapped boundary");
                     }
                     if run.len() >= 2 {
                         let mut mnemonics: Vec<String> = Vec::new();
@@ -3609,6 +3636,34 @@ mod tests {
         assert!(program.listing().is_err());
         program.regions[0].start = u64::MAX;
         assert!(program.listing().is_err());
+    }
+
+    #[test]
+    fn check_skips_unmapped_objects_and_rejects_overlapping_ones() {
+        let mut program = sample();
+        let unmapped = program
+            .regions
+            .iter()
+            .map(|region| region.end().unwrap())
+            .max()
+            .unwrap()
+            + 0x100;
+        let mut stray = program.instructions[0].clone();
+        stray.address = unmapped;
+        program.instructions.push(stray);
+        assert_eq!(program.check(), Ok(()));
+        let listing = program.listing().unwrap();
+        assert!(
+            (0..listing.len())
+                .all(|row| listing.row(row).map(|row| row.address()) != Some(unmapped))
+        );
+
+        let mut overlapping = sample();
+        overlapping.data[0].address = overlapping.instructions[0].address;
+        assert_eq!(
+            overlapping.check(),
+            Err("Analysis objects overlap or cross an unmapped boundary")
+        );
     }
 }
 

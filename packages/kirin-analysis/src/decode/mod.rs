@@ -151,7 +151,7 @@ impl Engine {
     /// Decodes `requested` into `program` in place, using the strategy in `mode`.
     ///
     /// If `verified` is true, the caller has already checked the source hash, decoding runs
-    /// as background work, and the final listing check is skipped.
+    /// as background work, and the final program check is skipped.
     ///
     /// # Errors
     ///
@@ -175,7 +175,7 @@ impl Engine {
         let notes = apply(program, vec![decoded])?;
         if !verified {
             program
-                .listing()
+                .check()
                 .map_err(|error| Error::Protocol(error.into()))?;
         }
         Ok(notes)

@@ -229,7 +229,7 @@ fn compose(
     if cancelled() {
         return Err("Classification cancelled".into());
     }
-    program.listing().map_err(str::to_owned)?;
+    program.check().map_err(str::to_owned)?;
     Ok((program, notes))
 }
 
