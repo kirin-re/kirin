@@ -1,13 +1,85 @@
 //! Turns the interpretation of a raw image into a program with regions, backing and identity.
 
-use crate::{Error, Result};
+use crate::{Cancellation, Engine, Error, Result};
 use kirin_core::{
     bytes::Bytes,
     program::{MemoryBlock, Program, Region},
-    raw_image::{RawImage, RawRegion},
+    raw_image::{RawImage, RawRegion, Target, Targets},
 };
+use kirin_engine_protocol::{PROTOCOL, Query, Reply};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::Path};
+
+// Raw-image targets of one engine build, kept in the cache folder.
+//
+// Listing the targets loads every language of the engine, which takes seconds, and the list
+// changes only with the engine.
+#[derive(Serialize, Deserialize)]
+struct CachedTargets {
+    build: String,
+    targets: Vec<Target>,
+}
+
+impl Engine {
+    /// Returns the targets this engine offers for raw images.
+    ///
+    /// The list is cached on disk for each engine build.
+    ///
+    /// # Errors
+    ///
+    /// Returns the failure of the engine run, or `Error::Cancelled`.
+    pub fn raw_targets(&self, cancel: &Cancellation) -> Result<Targets> {
+        let path = crate::paths::cache().join("raw-targets.json");
+        let build = self.build();
+        if let Some(build) = &build
+            && let Ok(bytes) = std::fs::read(&path)
+            && let Ok(cached) = serde_json::from_slice::<CachedTargets>(&bytes)
+            && cached.build == *build
+        {
+            return Ok(Targets::new(cached.targets));
+        }
+        let Reply::Targets(targets) = self.query(&Query::Targets, cancel, false)? else {
+            return Err(crate::engine::unexpected());
+        };
+        // An engine found on the search path has no build to key the cache, so it lists its
+        // targets each time.
+        if let Some(build) = build {
+            let cached = CachedTargets { build, targets };
+            if let Err(error) = write_cache(&path, &cached) {
+                log::warn!(target: "kirin::engine", "Could not cache the raw-image targets: {error}");
+            }
+            return Ok(Targets::new(cached.targets));
+        }
+        Ok(Targets::new(targets))
+    }
+
+    // Returns what identifies the engine build: the protocol, and the size and modification
+    // time of the executable, which change when the engine is rebuilt.
+    fn build(&self) -> Option<String> {
+        let metadata = std::fs::metadata(&self.executable).ok()?;
+        let modified = metadata
+            .modified()
+            .ok()?
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?;
+        Some(format!(
+            "{PROTOCOL} {} {}",
+            metadata.len(),
+            modified.as_nanos()
+        ))
+    }
+}
+
+// Replaces the cache at `path` through a temporary file, so a reader never sees half of it.
+fn write_cache(path: &Path, cached: &CachedTargets) -> std::io::Result<()> {
+    std::fs::create_dir_all(path.parent().expect("the cache file is in a folder"))?;
+    let partial = path.with_extension(format!("json.{}", std::process::id()));
+    std::fs::write(&partial, serde_json::to_vec(cached)?)?;
+    std::fs::rename(&partial, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&partial);
+    })
+}
 
 /// Builds the program for the raw image `raw` over the file bytes `bytes`.
 ///
@@ -34,9 +106,7 @@ pub(crate) fn inspect(
             "Raw image source changed; import the file again".into(),
         ));
     }
-    let (target, _) = raw
-        .target_settings()
-        .map_err(|e| Error::Unsupported(e.into()))?;
+    let target = raw.target.as_str();
     let regions = &raw.regions;
     let architecture = if target.starts_with("x86:LE:64:") {
         "X86_64"

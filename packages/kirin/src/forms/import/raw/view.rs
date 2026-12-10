@@ -1,7 +1,6 @@
 //! Draws the wizard dialog, with the file's description, the list of steps, the current step and
 //! the buttons.
 
-use kirin_core::raw_image::TARGETS;
 use zgui::prelude::*;
 use zgui_ui::prelude::*;
 
@@ -25,9 +24,10 @@ pub fn RawWizard(wizard: Wizard) -> impl IntoView {
         ),
         Step::Processor => format!("{} bytes", wizard.length),
         Step::Memory => {
-            let processor = TARGETS[wizard.target.get()].0;
-            let name = processor.split_once(" — ").map_or(processor, |(n, _)| n);
-            format!("{} bytes, {name}", wizard.length)
+            let target = wizard
+                .chosen()
+                .expect("the memory step follows a chosen processor");
+            format!("{} bytes, {}", wizard.length, target.description)
         }
     };
     let editing = move || wizard.step.get() == Step::Memory && wizard.regions.editing();

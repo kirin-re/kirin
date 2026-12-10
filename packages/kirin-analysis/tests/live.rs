@@ -393,10 +393,52 @@ fn incremental_decode_reaches_beyond_startup_budget_and_preserves_existing_analy
     );
 }
 
+/// The engine offers the byte-addressed languages of its specs for raw images, and only those.
+#[test]
+#[ignore = "requires kirin-engine"]
+fn raw_targets_are_the_byte_addressed_languages_of_the_engine() {
+    let targets = Engine::discover()
+        .raw_targets(&Cancellation::default())
+        .unwrap();
+    let offered = |id: &str| targets.all().iter().find(|target| target.id == id);
+
+    let x86 = offered("x86:LE:64:default:gcc").expect("x86-64 is offered");
+    assert_eq!(x86.description, "Intel/AMD 64-bit x86");
+    assert!(x86.instruction_sets.is_empty());
+    let arm = offered("ARM:LE:32:v8:default").expect("32-bit ARM is offered");
+    assert_eq!(arm.instruction_sets, ["arm", "thumb"]);
+    assert!(offered("6502:LE:16:default:default").is_some());
+    assert!(offered("RISCV:LE:64:RV64GC:gcc").is_some_and(|riscv| riscv.deprecated));
+
+    // Word-addressed processors, test processors and x86 real mode are left out.
+    for language in [
+        "PIC-16:LE:16:PIC-16",
+        "CP1600:BE:16:default",
+        "x86:LE:16:Real Mode",
+    ] {
+        assert!(
+            targets
+                .all()
+                .iter()
+                .all(|target| target.language() != language),
+            "{language} is offered"
+        );
+    }
+    assert!(
+        targets
+            .all()
+            .iter()
+            .all(|target| !target.id.starts_with("Toy:"))
+    );
+}
+
 #[test]
 #[ignore = "requires kirin-engine"]
 fn raw_images_decode_decompile_and_keep_interpretations_separate() {
-    use kirin_core::raw_image::{RawImage, TARGETS, target_index};
+    use kirin_core::raw_image::RawImage;
+    let engine = Engine::discover();
+    let cancel = Cancellation::default();
+    let targets = engine.raw_targets(&cancel).unwrap();
     // The former presets, by catalog lookup rather than position.
     let presets = [
         ("x86:LE:64:default:gcc", None),
@@ -409,10 +451,13 @@ fn raw_images_decode_decompile_and_keep_interpretations_separate() {
         ("PowerPC:BE:32:default:default", None),
         ("RISCV:LE:64:RV64GC:gcc", None),
     ]
-    .map(|(target, isa)| (TARGETS[target_index(target).unwrap()].1, isa));
+    .map(|(target, isa)| {
+        (
+            targets.all()[targets.index(target).unwrap()].id.as_str(),
+            isa,
+        )
+    });
     let dir = tempfile::tempdir().unwrap();
-    let engine = Engine::discover();
-    let cancel = Cancellation::default();
 
     for (target, bytes) in [
         (0, vec![0xb8, 42, 0, 0, 0, 0xc3]),

@@ -21,16 +21,13 @@ use std::path::{Path, PathBuf};
 ///
 /// # Errors
 ///
-/// Returns an error if the target is not in the catalog, or if a file that a region reads is
-/// unavailable or no longer has its content hash.
+/// Returns an error if a file that a region reads is unavailable or no longer has its content
+/// hash.
 pub(super) fn raw_image(
     raw: &RawImage,
     primary: &Path,
     cancel: &Cancellation,
 ) -> Result<(MemoryMap, Option<String>)> {
-    let (target, isa) = raw
-        .target_settings()
-        .map_err(|e| Error::Unsupported(e.into()))?;
     let mut regions = Vec::new();
 
     for region in &raw.regions {
@@ -50,10 +47,10 @@ pub(super) fn raw_image(
     }
     Ok((
         MemoryMap {
-            target: target.to_owned(),
+            target: raw.target.clone(),
             regions,
         },
-        isa.map(str::to_owned),
+        raw.isa.clone(),
     ))
 }
 

@@ -3,6 +3,7 @@
 mod discover;
 mod facts;
 mod strings;
+mod targets;
 
 use kirin_engine_protocol::{ArchiveMember, Failure, Hello, Query, Reply, frame};
 use std::process::ExitCode;
@@ -36,6 +37,7 @@ fn answer(query: Query) -> Result<Reply, String> {
                 .collect(),
         )),
         Query::SvdRegisters { path } => svd_registers(&path).map(Reply::SvdRegisters),
+        Query::Targets => targets::run().map(Reply::Targets),
         Query::ArchiveMembers { path } => {
             let members = kuna_cli::kirin::archive_members(&path.to_string_lossy())?;
             Ok(Reply::ArchiveMembers(

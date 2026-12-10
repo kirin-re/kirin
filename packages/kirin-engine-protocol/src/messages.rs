@@ -52,6 +52,9 @@ pub enum Query {
 
     /// Lists the members of an archive.
     ArchiveMembers { path: PathBuf },
+
+    /// Lists the targets a raw image can be imported for.
+    Targets,
 }
 
 /// Answer of a one-off run, in the variant of its [`Query`].
@@ -66,6 +69,9 @@ pub enum Reply {
     /// Registers sorted by address.
     SvdRegisters(Vec<DataSymbol>),
     ArchiveMembers(Vec<ArchiveMember>),
+
+    /// Targets in the order of the language definitions.
+    Targets(Vec<kirin_core::raw_image::Target>),
 }
 
 /// Functions of a program and the facts its load established.
