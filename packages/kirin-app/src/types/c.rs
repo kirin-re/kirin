@@ -15,7 +15,10 @@ use kirin_core::{
     data::{DataLayout, Scalar},
     types::*,
 };
-use std::collections::{BTreeMap, HashMap};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, HashMap},
+};
 
 /// Error in C text, with the 1-based line and column of the offending token.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -67,7 +70,8 @@ pub fn parse(
     layout: DataLayout,
     provenance: Provenance,
 ) -> Result<Parsed, ParseError> {
-    let mut parser = Parser::new(text, table, layout, provenance)?;
+    let scope = Scope::new(table, layout);
+    let mut parser = Parser::new(text, &scope, provenance)?;
     parser.unit()?;
     Ok(parser.finish())
 }
@@ -84,7 +88,8 @@ pub fn parse_numbered(
     provenance: Provenance,
     first: TypeId,
 ) -> Result<Parsed, ParseError> {
-    let mut parser = Parser::new(text, table, layout, provenance)?;
+    let scope = Scope::new(table, layout);
+    let mut parser = Parser::new(text, &scope, provenance)?;
     parser.next = first.0;
     parser.unit()?;
     Ok(parser.finish())
@@ -99,7 +104,8 @@ pub fn parse_numbered(
 /// Returns a message if the text is not a type, names a declarator, or uses an
 /// unknown type.
 pub fn parse_type(text: &str, table: &TypeTable, layout: DataLayout) -> Result<TypeExpr, String> {
-    let mut parser = Parser::new(text, table, layout, Provenance::User).map_err(|e| e.message)?;
+    let scope = Scope::new(table, layout);
+    let mut parser = Parser::new(text, &scope, Provenance::User).map_err(|e| e.message)?;
     let base = parser.specifiers(None).map_err(|e| e.message)?;
     let (name, ty) = parser.declarator(base).map_err(|e| e.message)?;
     if !name.is_empty() {
@@ -116,7 +122,8 @@ pub fn parse_type(text: &str, table: &TypeTable, layout: DataLayout) -> Result<T
 
 /// Parses a single declaration such as `struct Node *list` or `long walk(u32 n)`.
 ///
-/// Returns the declared name and type. A trailing `;` is allowed.
+/// Returns the declared name and type. A trailing `;` is allowed. To parse many
+/// declarations against one table, use a [`Scope`].
 ///
 /// # Errors
 ///
@@ -126,17 +133,64 @@ pub fn parse_declaration(
     table: &TypeTable,
     layout: DataLayout,
 ) -> Result<(String, TypeExpr), String> {
-    let text = text.trim().trim_end_matches(';');
-    let mut parser = Parser::new(text, table, layout, Provenance::User).map_err(|e| e.message)?;
-    let base = parser.specifiers(None).map_err(|e| e.message)?;
-    let (name, ty) = parser.declarator(base).map_err(|e| e.message)?;
-    if parser.pos < parser.tokens.len() {
-        return Err(format!("Unexpected “{}”", parser.tokens[parser.pos].text()));
+    Scope::new(table, layout).declaration(text)
+}
+
+/// Type names and enum constants of a table, gathered once to parse many declarations.
+///
+/// Gathering them walks the whole table, which dominates the cost of parsing a single
+/// declaration against a large table. The scope also holds the next free type identity.
+#[derive(Clone)]
+pub struct Scope<'a> {
+    table: &'a TypeTable,
+    layout: DataLayout,
+    names: HashMap<String, TypeId>,
+    constants: HashMap<String, i64>,
+    next: TypeId,
+}
+
+impl<'a> Scope<'a> {
+    /// Gathers the names and constants of `table`.
+    pub fn new(table: &'a TypeTable, layout: DataLayout) -> Self {
+        let mut constants = HashMap::new();
+
+        for (_, def) in table.iter() {
+            if let TypeKind::Enum { members, .. } = &def.kind {
+                for member in members {
+                    constants.insert(member.name.clone(), member.value);
+                }
+            }
+        }
+        Self {
+            table,
+            layout,
+            names: table
+                .iter()
+                .map(|(id, def)| (def.name.clone(), id))
+                .collect(),
+            constants,
+            next: table.next_id(),
+        }
     }
-    if let Some((tag, _)) = parser.created.iter().next() {
-        return Err(format!("Unknown type {tag}"));
+
+    /// Parses a single declaration like [`parse_declaration`].
+    ///
+    /// # Errors
+    ///
+    /// Returns a message if the text is not a declaration or uses an unknown type.
+    pub fn declaration(&self, text: &str) -> Result<(String, TypeExpr), String> {
+        let text = text.trim().trim_end_matches(';');
+        let mut parser = Parser::new(text, self, Provenance::User).map_err(|e| e.message)?;
+        let base = parser.specifiers(None).map_err(|e| e.message)?;
+        let (name, ty) = parser.declarator(base).map_err(|e| e.message)?;
+        if parser.pos < parser.tokens.len() {
+            return Err(format!("Unexpected “{}”", parser.tokens[parser.pos].text()));
+        }
+        if let Some((tag, _)) = parser.created.iter().next() {
+            return Err(format!("Unknown type {tag}"));
+        }
+        Ok((name, ty))
     }
-    Ok((name, ty))
 }
 
 /// Returns the byte range of the function name `name` in the prototype `text`.
@@ -223,7 +277,7 @@ const PUNCTS: &[&str] = &[
 
 fn lex(
     text: &str,
-    constants: &mut HashMap<String, i64>,
+    constants: &mut Cow<'_, HashMap<String, i64>>,
     warnings: &mut Vec<String>,
 ) -> Result<(Vec<Token>, Vec<Comment>), ParseError> {
     let mut tokens = Vec::new();
@@ -283,7 +337,7 @@ fn lex(
                     if name.contains('(') {
                         warnings.push(format!("line {line}: function-like macro {name} skipped"));
                     } else if let Some(number) = simple_number(&value, constants) {
-                        constants.insert(name.to_owned(), number);
+                        constants.to_mut().insert(name.to_owned(), number);
                     } else if !value.is_empty() {
                         warnings.push(format!("line {line}: macro {name} skipped"));
                     }
@@ -463,13 +517,14 @@ struct Parser<'a> {
     table: &'a TypeTable,
     layout: DataLayout,
     provenance: Provenance,
-    // Every visible type name: existing types, then those this text defines.
-    names: HashMap<String, TypeId>,
+    // Every visible type name: existing types, then those this text defines. Borrowed
+    // from the scope until the text defines a name.
+    names: Cow<'a, HashMap<String, TypeId>>,
     defs: BTreeMap<TypeId, TypeDef>,
     // Tags referenced before or without their definition, opaque until defined.
     created: BTreeMap<String, TypeId>,
     next: u32,
-    constants: HashMap<String, i64>,
+    constants: Cow<'a, HashMap<String, i64>>,
     pack: Vec<Option<u64>>,
     warnings: Vec<String>,
     anonymous: usize,
@@ -480,37 +535,21 @@ struct Parser<'a> {
 type PResult<T> = std::result::Result<T, ParseError>;
 
 impl<'a> Parser<'a> {
-    fn new(
-        text: &str,
-        table: &'a TypeTable,
-        layout: DataLayout,
-        provenance: Provenance,
-    ) -> PResult<Self> {
-        let mut constants = HashMap::new();
+    fn new(text: &str, scope: &'a Scope<'a>, provenance: Provenance) -> PResult<Self> {
+        let mut constants = Cow::Borrowed(&scope.constants);
         let mut warnings = Vec::new();
-
-        for (_, def) in table.iter() {
-            if let TypeKind::Enum { members, .. } = &def.kind {
-                for member in members {
-                    constants.insert(member.name.clone(), member.value);
-                }
-            }
-        }
         let (tokens, comments) = lex(text, &mut constants, &mut warnings)?;
         Ok(Self {
             tokens,
             comments,
             pos: 0,
-            table,
-            layout,
+            table: scope.table,
+            layout: scope.layout,
             provenance,
-            names: table
-                .iter()
-                .map(|(id, def)| (def.name.clone(), id))
-                .collect(),
+            names: Cow::Borrowed(&scope.names),
             defs: BTreeMap::new(),
             created: BTreeMap::new(),
-            next: table.next_id().0,
+            next: scope.next.0,
             constants,
             pack: Vec::new(),
             warnings,
@@ -784,9 +823,9 @@ impl<'a> Parser<'a> {
             && def.name.starts_with("__anon_")
         {
             let mut def = self.defs.remove(id).unwrap();
-            self.names.remove(&def.name);
+            self.names.to_mut().remove(&def.name);
             def.name = name.clone();
-            self.names.insert(name, *id);
+            self.names.to_mut().insert(name, *id);
             self.defs.insert(*id, def);
             self.last = Some(*id);
             return Ok(());
@@ -819,7 +858,7 @@ impl<'a> Parser<'a> {
         }
         let id = TypeId(self.next);
         self.next += 1;
-        self.names.insert(name.to_owned(), id);
+        self.names.to_mut().insert(name.to_owned(), id);
         id
     }
 
@@ -1225,7 +1264,7 @@ impl<'a> Parser<'a> {
             if self.eat("=") {
                 value = self.constant()?;
             }
-            self.constants.insert(name.clone(), value);
+            self.constants.to_mut().insert(name.clone(), value);
             members.push(EnumMember {
                 name,
                 value,
@@ -1664,6 +1703,27 @@ mod tests {
     fn parse_ok(text: &str) -> (TypeTable, Parsed) {
         let parsed = parse(text, &TypeTable::default(), LP64, Provenance::User).unwrap();
         (parsed.merged(&TypeTable::default()), parsed)
+    }
+
+    #[test]
+    fn a_scope_parses_declarations_independently() {
+        let (table, _) = parse_ok("struct node { int x; }; enum mode { FAST = 3 };");
+        let scope = Scope::new(&table, LP64);
+        let node = table.by_name("node").unwrap();
+
+        assert_eq!(
+            scope.declaration("struct node *list;").unwrap(),
+            (
+                "list".into(),
+                TypeExpr::Pointer(Box::new(TypeExpr::Named(node)))
+            )
+        );
+        assert!(scope.declaration("struct { int y; } inline_record").is_ok());
+        assert!(scope.declaration("int values[FAST]").is_ok());
+        // A tag the previous declaration referred to stays unknown to the next one.
+        assert!(scope.declaration("struct missing *p").is_err());
+        assert!(scope.declaration("struct missing *p").is_err());
+        assert!(scope.declaration("struct node *again").is_ok());
     }
 
     #[test]

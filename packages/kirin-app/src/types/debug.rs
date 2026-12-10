@@ -107,6 +107,8 @@ pub fn layer(program: &Program, source: &Path) -> Result<DebugInfo, String> {
         }
     };
 
+    let scope = c::Scope::new(&info.types, program.layout);
+
     for entity in &declarations.functions {
         let Some(address) = place(entity, &functions) else {
             continue;
@@ -116,9 +118,7 @@ pub fn layer(program: &Program, source: &Path) -> Result<DebugInfo, String> {
                 .entry(address)
                 .or_insert_with(|| entity.name.clone());
         }
-        if let Ok((_, TypeExpr::Function(signature))) =
-            c::parse_declaration(&entity.declaration, &info.types, program.layout)
-        {
+        if let Ok((_, TypeExpr::Function(signature))) = scope.declaration(&entity.declaration) {
             info.functions.entry(address).or_insert(*signature);
         }
         if let Some(cfa) = declarations.cfa
@@ -129,8 +129,7 @@ pub fn layer(program: &Program, source: &Path) -> Result<DebugInfo, String> {
                     .locals
                     .iter()
                     .filter_map(|(name, offset, declaration)| {
-                        let (_, ty) =
-                            c::parse_declaration(declaration, &info.types, program.layout).ok()?;
+                        let (_, ty) = scope.declaration(declaration).ok()?;
                         Some(kirin_core::types::DebugLocal {
                             name: name.clone(),
                             offset: cfa + offset,
@@ -146,9 +145,7 @@ pub fn layer(program: &Program, source: &Path) -> Result<DebugInfo, String> {
         let Some(address) = place(entity, &symbols) else {
             continue;
         };
-        if let Ok((name, ty)) =
-            c::parse_declaration(&entity.declaration, &info.types, program.layout)
-        {
+        if let Ok((name, ty)) = scope.declaration(&entity.declaration) {
             info.globals.entry(address).or_insert((name, ty));
         }
     }
