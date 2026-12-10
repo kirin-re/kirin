@@ -1,13 +1,14 @@
 //! Keeps the code of a range that the engine's reference walk decoded.
 //!
 //! The walk follows control flow and reads jump tables over the whole program, so a job
-//! only lifts the instructions the walk found, for their text and fields. Linear lifting
-//! of the job supplies most of them. Where it fell out of step, such as after a jump table,
-//! the job lifts again from the instruction the walk decoded there.
+//! lifts the instructions the walk found for their text and fields. Each run of
+//! contiguous walked code is lifted as a window of its own, so a lift never falls out of
+//! step with the walk where code and data mix. The gaps between runs are lifted too, for
+//! the padding and unreached code that the listing shows.
 
 use super::flow;
-use crate::{Result, references::WalkedCode};
-use kirin_core::program::{Instruction, Program};
+use crate::references::WalkedCode;
+use kirin_core::program::{Instruction, Program, ReferenceKind};
 use std::{
     collections::{BTreeMap, BTreeSet},
     ops::Range,
@@ -43,6 +44,21 @@ struct Walk {
     taken: BTreeSet<u64>,
     // If true, the segment has a computed jump that Kirin's table reader cannot resolve.
     unresolved: bool,
+    // Data that the walked code of the segment reads, such as a literal pool, as the end of
+    // the longest read at each start. An address the code only forms may be code, such as
+    // the base of a computed jump.
+    data: BTreeMap<u64, u64>,
+}
+
+impl Walk {
+    // Returns `true` if `start..end` overlaps data that the walked code refers to.
+    fn is_data(&self, start: u64, end: u64) -> bool {
+        // A reference covers at most `u8::MAX` bytes, so only one that starts that close
+        // can reach into the range.
+        self.data
+            .range(start.saturating_sub(u64::from(u8::MAX))..end)
+            .any(|(_, data_end)| *data_end > start)
+    }
 }
 
 // Returns `true` for alignment filler, which the walk never reaches but the listing shows.
@@ -60,8 +76,35 @@ fn overlaps(kept: &Lifted, start: u64, end: u64) -> bool {
         .is_some_and(|(_, (i, _))| i.address + i.bytes.len() as u64 > start)
 }
 
-/// Keeps the instructions of `range` that `code` holds, lifting from `linear` or, where
-/// `linear` has no instruction at an address the walk decoded, from `resume`.
+/// Returns the windows a job lifts for `range`.
+///
+/// A window starts at each run of contiguous instructions that `code` holds and reaches up
+/// to the next run, so a lift starts in step with every run. A lift that runs on past its
+/// run reads the padding and unreached code up to the next one. A window also starts where
+/// the instruction set mode changes, at the start of a function in another mode.
+pub(super) fn windows(program: &Program, range: Range<u64>, code: &WalkedCode) -> Vec<Range<u64>> {
+    let mut starts = BTreeSet::from([range.start]);
+    starts.extend(program.functions.iter().map(|f| f.start).filter(|start| {
+        *start > range.start
+            && *start < range.end
+            && super::isa::at(program, *start) != super::isa::at(program, start - 1)
+    }));
+    let mut run_end = None;
+    for (address, length) in code.instructions(range.clone()) {
+        if run_end != Some(address) {
+            starts.insert(address);
+        }
+        run_end = Some(address + u64::from(length));
+    }
+    starts
+        .iter()
+        .zip(starts.iter().skip(1).chain([&range.end]))
+        .map(|(start, end)| *start..*end)
+        .collect()
+}
+
+/// Keeps the instructions of `range` that `code` holds, from `linear`, the lifted windows
+/// of the range.
 ///
 /// In an object, a function the walk did not reach keeps the linear decode of its extent,
 /// as does code outside every function extent. A raw image keeps only the code the walk
@@ -71,21 +114,15 @@ pub(super) fn select(
     range: Range<u64>,
     linear: &[(Instruction, flow::Flow)],
     code: &WalkedCode,
-    resume: impl FnMut(u64, Option<&str>) -> Result<Option<Vec<(Instruction, flow::Flow)>>>,
-) -> Result<Reach> {
+) -> Reach {
     let raw = program.raw_image.is_some();
     let mut selection = Selection {
-        program,
         linear,
         code,
-        resume,
-        lifted: BTreeMap::from([(
-            super::isa::at(program, range.start),
-            linear
-                .iter()
-                .map(|(i, f)| (i.address, (i.clone(), f.clone())))
-                .collect(),
-        )]),
+        lifted: linear
+            .iter()
+            .map(|(i, f)| (i.address, (i.clone(), f.clone())))
+            .collect(),
         kept: BTreeMap::new(),
         notes: Vec::new(),
         mismatched: 0,
@@ -108,7 +145,7 @@ pub(super) fn select(
             }
             continue;
         }
-        let mut walk = selection.keep_walked(&segment)?;
+        let mut walk = selection.keep_walked(&segment);
 
         // Kirin's reader resolves fewer tables than the walk, but the walk can read only part
         // of a table. A function with a computed jump that Kirin's reader cannot resolve
@@ -118,7 +155,7 @@ pub(super) fn select(
             .range(segment.start..segment.end)
             .any(|(_, (_, flow))| matches!(flow, flow::Flow::Indirect));
         if segment.function && walk.unresolved && !raw {
-            selection.keep_linear_around(&segment, &mut walk.taken);
+            selection.keep_linear_around(&segment, &mut walk);
         }
 
         let trailing_padding = selection.keep_padding(&segment, &walk);
@@ -147,12 +184,12 @@ pub(super) fn select(
             (instruction, (address, flow))
         })
         .unzip();
-    Ok(Reach {
+    Reach {
         instructions,
         flows,
         extents,
         notes,
-    })
+    }
 }
 
 // Splits `range` into function extents and the stretches between them.
@@ -218,22 +255,16 @@ fn segments(program: &Program, range: &Range<u64>) -> Vec<Segment> {
 }
 
 // State of a single `select` call, shared by its segments.
-struct Selection<'a, R> {
-    program: &'a Program,
+struct Selection<'a> {
     linear: &'a [(Instruction, flow::Flow)],
     code: &'a WalkedCode,
-    resume: R,
-    // Instructions lifted so far, by ISA mode.
-    lifted: BTreeMap<Option<String>, Lifted>,
+    lifted: Lifted,
     kept: Lifted,
     notes: Vec<String>,
     mismatched: usize,
 }
 
-impl<'a, R> Selection<'a, R>
-where
-    R: FnMut(u64, Option<&str>) -> Result<Option<Vec<(Instruction, flow::Flow)>>>,
-{
+impl<'a> Selection<'a> {
     // Returns the linear instructions that lie wholly in `segment`.
     fn linear_in(&self, segment: &Segment) -> impl Iterator<Item = &'a (Instruction, flow::Flow)> {
         let linear = self.linear;
@@ -244,43 +275,17 @@ where
             .take_while(move |(i, _)| i.address + i.bytes.len() as u64 <= end)
     }
 
-    // Keeps the instructions the walk decoded in `segment`, lifting again where needed.
-    fn keep_walked(&mut self, segment: &Segment) -> Result<Walk> {
-        let isa = super::isa::at(self.program, segment.start);
+    // Keeps the instructions the walk decoded in `segment`.
+    fn keep_walked(&mut self, segment: &Segment) -> Walk {
         let mut walk = Walk {
             reach_end: segment.start,
             taken: BTreeSet::new(),
             unresolved: false,
+            data: BTreeMap::new(),
         };
-        // Past the resume budget, the function keeps only what is already lifted.
-        let mut exhausted = false;
         let walked: Vec<(u64, u32)> = self.code.instructions(segment.start..segment.end).collect();
         for (address, length) in walked {
-            let present = self
-                .lifted
-                .get(&isa)
-                .is_some_and(|decoded| decoded.contains_key(&address));
-            if !present && !exhausted {
-                match (self.resume)(address, isa.as_deref())? {
-                    Some(resumed) => self
-                        .lifted
-                        .entry(isa.clone())
-                        .or_default()
-                        .extend(resumed.into_iter().map(|(i, f)| (i.address, (i, f)))),
-                    None => {
-                        self.notes.push(format!(
-                            "Decoding at 0x{address:x} ran out of budget; parts of the \
-                             function after it stay undecoded"
-                        ));
-                        exhausted = true;
-                    }
-                }
-            }
-            if !present && exhausted {
-                continue;
-            }
-            let Some((instruction, flow)) = self.lifted.get(&isa).and_then(|d| d.get(&address))
-            else {
+            let Some((instruction, flow)) = self.lifted.get(&address) else {
                 self.mismatched += 1;
                 continue;
             };
@@ -308,16 +313,30 @@ where
             walk.taken.insert(address);
             self.kept.insert(address, (instruction.clone(), flow));
         }
-        Ok(walk)
+        for reference in self
+            .kept
+            .range(segment.start..segment.end)
+            .flat_map(|(_, (instruction, _))| instruction.memory_references.iter())
+            .filter(|r| r.kind == ReferenceKind::Read)
+            .filter(|r| (segment.start..segment.end).contains(&r.address))
+        {
+            let end = reference.address + u64::from(reference.size.max(1));
+            let longest = walk.data.entry(reference.address).or_default();
+            *longest = (*longest).max(end);
+        }
+        walk
     }
 
-    // Keeps the linear decode of `segment` wherever it does not overlap kept code.
-    fn keep_linear_around(&mut self, segment: &Segment, taken: &mut BTreeSet<u64>) {
+    // Keeps the linear decode of `segment` wherever it overlaps neither kept code nor data
+    // that the walked code refers to.
+    fn keep_linear_around(&mut self, segment: &Segment, walk: &mut Walk) {
         let linear: Vec<_> = self.linear_in(segment).collect();
         for (instruction, flow) in linear {
             let end = instruction.address + instruction.bytes.len() as u64;
-            if !overlaps(&self.kept, instruction.address, end) {
-                taken.insert(instruction.address);
+            if !overlaps(&self.kept, instruction.address, end)
+                && !walk.is_data(instruction.address, end)
+            {
+                walk.taken.insert(instruction.address);
                 self.kept
                     .insert(instruction.address, (instruction.clone(), flow.clone()));
             }
@@ -341,7 +360,10 @@ where
                 continue;
             }
             // Zero words show as padding but may be data, which keeps the function's extent.
-            if !instruction.filler && instruction.address >= walk.reach_end {
+            if !instruction.filler
+                && instruction.address >= walk.reach_end
+                && !walk.is_data(instruction.address, next)
+            {
                 trailing_padding = false;
             }
             if padding(instruction) && (next >= segment.end || self.kept.contains_key(&next)) {
@@ -350,5 +372,42 @@ where
             }
         }
         trailing_padding
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kirin_core::program::WalkedInstruction;
+
+    #[test]
+    fn windows_start_at_each_walked_run() {
+        let program = kirin_core::program::sample();
+        let start = program.functions[0].start;
+        let second = program.functions[1].start;
+        let mut code = WalkedCode::default();
+        let walked = |address, length| WalkedInstruction { address, length };
+        code.add(&mut crate::references::Walked {
+            references: vec![],
+            complete: false,
+            entries: vec![],
+            // A run across the second function start, which is in the same mode, then a run
+            // after a gap of two bytes.
+            instructions: vec![
+                walked(second - 2, 2),
+                walked(second, 1),
+                walked(second + 3, 2),
+            ],
+            tables: vec![],
+        });
+
+        assert_eq!(
+            windows(&program, start..second + 8, &code),
+            vec![
+                start..second - 2,
+                second - 2..second + 3,
+                second + 3..second + 8
+            ]
+        );
     }
 }

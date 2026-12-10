@@ -4,8 +4,7 @@
 //! window is lifted from it by the walk of `raw-pcode` itself (`kuna_cli::kirin::Window::walk`).
 
 use kirin_engine_protocol::{
-    DecodeError, Input, Instruction, Lift, Lifted, Op, Opcode, PlainInstruction, Stop, Varnode,
-    Window,
+    DecodeError, Input, Instruction, Lifted, Op, Opcode, PlainInstruction, Stop, Varnode, Window,
 };
 use kuna_cli::kirin::CodeImage;
 use kuna_console::engine::{ConsoleProgram, RawPcodeVarnode};
@@ -28,23 +27,25 @@ impl Decoder {
         })
     }
 
-    /// Lifts the instructions of a window.
+    /// Lifts the instructions of each window.
     ///
     /// # Errors
     ///
-    /// Returns an error if the window does not start in mapped memory.
-    pub fn lift(&self, request: &Lift) -> Result<Lifted, String> {
-        let Window {
-            start,
-            count,
-            bytes,
-        } = request.window;
-        self.image.window(
-            start,
-            count.map(|count| count as usize),
-            bytes,
-            |prog, window| lift(prog, window, request),
-        )
+    /// Returns an error if a window does not start in mapped memory.
+    pub fn lift(&self, windows: &[Window]) -> Result<Vec<Lifted>, String> {
+        windows
+            .iter()
+            .map(
+                |&Window {
+                     start,
+                     count,
+                     bytes,
+                 }| {
+                    self.image
+                        .window(start, count.map(|count| count as usize), bytes, lift)
+                },
+            )
+            .collect()
     }
 
     /// Lists the instructions of a window as plain disassembly shows them.
@@ -78,23 +79,15 @@ impl Decoder {
     }
 }
 
-fn lift(prog: &ConsoleProgram, window: &kuna_cli::kirin::Window, request: &Lift) -> Lifted {
+fn lift(prog: &ConsoleProgram, window: &kuna_cli::kirin::Window) -> Lifted {
     let mut spaces = Spaces::default();
     let mut instructions = Vec::new();
     let mut ops = Vec::new();
     let mut inputs = Vec::new();
-    let mut skipped = Vec::new();
     let walked = window.walk(
         prog,
-        |offset, message| {
-            if request.past_undecodable {
-                skipped.push(DecodeError {
-                    address: window.address(offset),
-                    message: message.to_owned(),
-                });
-            }
-            request.past_undecodable
-        },
+        // A window ends at the first code unit that does not decode.
+        |_, _| false,
         |instruction| {
             let context_commits = prog.arch().translate().last_context_commits().len() as u32;
             for op in &instruction.ops {
@@ -122,7 +115,6 @@ fn lift(prog: &ConsoleProgram, window: &kuna_cli::kirin::Window, request: &Lift)
         instructions,
         ops,
         inputs,
-        skipped,
         error: walked.error.map(|message| DecodeError {
             address: window.address(walked.end),
             message,

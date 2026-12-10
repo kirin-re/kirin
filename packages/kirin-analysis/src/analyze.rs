@@ -369,7 +369,10 @@ impl Engine {
                     region.name
                 ));
             }
-            let listing = decode::lift(&decoder, start..start + count, false, cancel, false)?;
+            let window = start..start + count;
+            let listing = decode::lift(&decoder, std::slice::from_ref(&window), cancel, false)?
+                .pop()
+                .expect("a lift answers each window it was asked for");
 
             if let Some((address, message)) = &listing.error {
                 notes.push(format!(

@@ -30,15 +30,12 @@ pub(crate) use convert::{add_formed, convert, memory_reader};
 pub(crate) use window::lift;
 
 use crate::{Cancellation, Engine, Error, Result};
-use convert::convert_instructions;
 use kirin_core::program::Program;
 use std::{
     collections::{BTreeMap, BTreeSet},
     ops::Range,
     path::Path,
-    time::Duration,
 };
-use window::lifts_past;
 
 impl Engine {
     /// Decodes the function starting at `address` from the code the reference walk reaches.
@@ -208,7 +205,6 @@ impl Engine {
         // ranges are decoded linearly.
         mode: Decoding<'_>,
     ) -> Result<Decoded> {
-        let walked = matches!(mode, Decoding::Walked(_));
         if program
             .analysis_exclusions
             .iter()
@@ -257,7 +253,6 @@ impl Engine {
         }
         let engine = crate::engine::input::decode_input(input, program, cancel)?;
         let mut notes = Vec::new();
-        let pass_isa = crate::decode::isa::at(program, requested.start);
 
         // A raw image keeps only the code the walk decoded and the padding that follows it,
         // so its window ends at the alignment gap after that code instead of running over
@@ -274,70 +269,33 @@ impl Engine {
             }
             _ => requested.clone(),
         };
-        let decoder = self.decoder(program, &engine, pass_isa.as_deref());
-        let (linear, first) = self.linear_window(
-            &decoder,
-            program,
-            window.clone(),
-            cancel,
-            verified,
-            &mut notes,
-            walked && lifts_past(program),
-        )?;
-        let (decoded, flows, extents, replaced) = if let Decoding::Walked(code) = mode {
-            let mut calls = 0;
-            let started = std::time::Instant::now();
-
-            // If the first pass of the job stopped short at bytes that do not decode, such
-            // as a marker among the code, the resume reads the rest of the job in a single
-            // run. An engine run costs about the same for 4 KiB as for 64 KiB. 32-bit ARM is
-            // excluded, because a longer run can carry a mode switch into later bytes.
-            let linear_end = linear
-                .last()
-                .map_or(window.start, |(i, _)| i.address + i.bytes.len() as u64);
-            let resume = |address: u64, isa: Option<&str>| {
-                calls += 1;
-                if calls > MAX_RESUMES || started.elapsed() > RESUME_TIME {
-                    return Ok(None);
-                }
-                let mut ignored = Vec::new();
-                let length = if address >= linear_end && linear_end < window.end && !program.arm32()
-                {
-                    64 * 1024
-                } else {
-                    RESUME_WINDOW
-                };
-
-                // Flow that crosses the end of this window triggers another pass.
-                let range = address..requested.end.min(address.saturating_add(length));
-
-                // Most often the first window of the job already lifted this range.
-                if isa == pass_isa.as_deref()
-                    && let Some(listing) = first.serve(&range)
-                {
-                    let decoded = convert_instructions(listing, program, range)?;
-                    return self.unbundle(&decoder, program, decoded, cancel).map(Some);
-                }
-                let decoder = self.decoder(program, &engine, isa);
-                self.linear(&decoder, program, range, cancel, verified, &mut ignored)
-                    .map(Some)
-            };
-            let reach = walked::select(program, requested.clone(), &linear, code, resume)?;
-            notes.extend(reach.notes);
-            (
-                reach.instructions,
-                reach.flows,
-                reach.extents,
-                requested.clone(),
-            )
-        } else {
-            let flows = linear.iter().map(|(i, f)| (i.address, f.clone())).collect();
-            let decoded: Vec<_> = linear.into_iter().map(|(i, _)| i).collect();
-            let span = decoded.first().map_or(requested.start, |i| i.address)
-                ..decoded
-                    .last()
-                    .map_or(requested.start, |i| i.address + i.bytes.len() as u64);
-            (decoded, flows, vec![], span)
+        let (decoded, flows, extents, replaced) = match mode {
+            Decoding::Walked(code) => {
+                let (linear, lifted) =
+                    self.lift_walked(program, &engine, window, code, cancel, verified)?;
+                notes.extend(lifted);
+                let reach = walked::select(program, requested.clone(), &linear, code);
+                notes.extend(reach.notes);
+                (
+                    reach.instructions,
+                    reach.flows,
+                    reach.extents,
+                    requested.clone(),
+                )
+            }
+            Decoding::Linear => {
+                let isa = isa::at(program, requested.start);
+                let decoder = self.decoder(program, &engine, isa.as_deref());
+                let linear =
+                    self.linear(&decoder, program, window, cancel, verified, &mut notes)?;
+                let flows = linear.iter().map(|(i, f)| (i.address, f.clone())).collect();
+                let decoded: Vec<_> = linear.into_iter().map(|(i, _)| i).collect();
+                let span = decoded.first().map_or(requested.start, |i| i.address)
+                    ..decoded
+                        .last()
+                        .map_or(requested.start, |i| i.address + i.bytes.len() as u64);
+                (decoded, flows, vec![], span)
+            }
         };
 
         if !verified {
@@ -369,6 +327,40 @@ impl Engine {
         })
     }
 }
+
+impl Engine {
+    // Lifts the windows that `walked::windows` splits `range` into, each on the decode server
+    // for the mode of its code. Returns their instructions in address order, and the notes
+    // of the engine.
+    fn lift_walked(
+        &self,
+        program: &Program,
+        engine: &kirin_engine_protocol::Input,
+        range: Range<u64>,
+        code: &crate::references::WalkedCode,
+        cancel: &Cancellation,
+        verified: bool,
+    ) -> Result<(Linear, Vec<String>)> {
+        let mut by_isa: BTreeMap<Option<String>, Vec<Range<u64>>> = BTreeMap::new();
+        for window in walked::windows(program, range, code) {
+            by_isa
+                .entry(isa::at(program, window.start))
+                .or_default()
+                .push(window);
+        }
+        let mut linear = Vec::new();
+        let mut notes = Vec::new();
+        for (isa, windows) in by_isa {
+            let decoder = self.decoder(program, engine, isa.as_deref());
+            linear.extend(self.windows(&decoder, program, &windows, cancel, verified, &mut notes)?);
+        }
+        linear.sort_by_key(|(instruction, _)| instruction.address);
+        Ok((linear, notes))
+    }
+}
+
+/// Instructions and their flow, in address order, as decoding lifts them.
+type Linear = Vec<(kirin_core::program::Instruction, flow::Flow)>;
 
 /// Code decoded from a range of a program, which [`apply`] adds to that program.
 pub struct Decoded {
@@ -544,24 +536,6 @@ pub fn free_seeds(program: &Program) -> Vec<u64> {
 /// The gap holds padding only when filler fills it up to the next function. Code is aligned
 /// to at most a 64-byte cache line, so a longer gap holds data or code the walk never reached.
 const ALIGNMENT_GAP: u64 = 64;
-
-// Resume budget for a single job.
-//
-// A job may resume decoding past bytes that a linear pass stopped at or misread. Functions
-// it does not reach within the budget are left as they were for a later job. On 32-bit ARM
-// every literal pool ends a run, so a large function such as `vfprintf` takes dozens of
-// resumes. The call count is the usual bound. The time limit stops a job whose runs are all
-// slow, such as on a busy machine with lowered priority. A job stopped by the time limit
-// fails for good.
-
-/// Most engine calls a job may spend resuming decoding.
-const MAX_RESUMES: usize = 64;
-
-/// Most time a job may spend resuming decoding.
-const RESUME_TIME: Duration = Duration::from_secs(8);
-
-/// Bytes read by a resume that does not continue the first pass of the job.
-const RESUME_WINDOW: u64 = 4096;
 
 #[cfg(test)]
 mod tests {

@@ -3,8 +3,7 @@
 //!
 //! The engine sends the space of a varnode as an index into the space names of its window,
 //! and the operations of a window in a single list. An instruction here carries its own
-//! operations with the kind of each space, so it keeps its meaning outside its window, such
-//! as in a window kept for later resumes (`window::Window::serve`).
+//! operations with the kind of each space, so it keeps its meaning outside its window.
 
 use kirin_engine_protocol::{Lifted, Opcode};
 use smallvec::SmallVec;
@@ -78,9 +77,6 @@ pub(crate) struct Listing {
     pub error: Option<(u64, String)>,
     pub truncated: bool,
     pub notes: Vec<String>,
-
-    /// Code units that did not lift, with why, which a run past undecodable units skipped.
-    pub skipped: Vec<(u64, String)>,
 }
 
 impl Listing {
@@ -149,11 +145,6 @@ impl Listing {
             error: lifted.error.map(|error| (error.address, error.message)),
             truncated: lifted.truncated,
             notes: lifted.notes,
-            skipped: lifted
-                .skipped
-                .into_iter()
-                .map(|skip| (skip.address, skip.message))
-                .collect(),
         })
     }
 }
@@ -568,7 +559,6 @@ mod tests {
             instructions: vec![instruction(0x1000, 1), instruction(0x1002, 2)],
             ops: vec![op(1), op(0), op(2)],
             inputs: vec![varnode(space, 0x2000), varnode(1, 0), varnode(0, 0x3000)],
-            skipped: vec![],
             error: None,
             stop: protocol::Stop::RangeEnd,
             truncated: false,

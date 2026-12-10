@@ -108,9 +108,9 @@ fn open_program(open: &Open) -> Result<(Loaded, Opened), String> {
 /// Answers `request` on `loaded`.
 pub fn answer(loaded: &mut Loaded, request: Request) -> Answer {
     let answered = guarded(|| match (loaded, request) {
-        (Loaded::Decompile(session), Request::Decompile(request)) => {
-            session.decompile(&request).map(Answer::Decompiled)
-        }
+        (Loaded::Decompile(session), Request::Decompile(request)) => session
+            .decompile(&request)
+            .map(|decompiled| Answer::Decompiled(Box::new(decompiled))),
         (Loaded::Decompile(session), Request::Identify(request)) => {
             crate::signatures::identify(session, &request).map(Answer::Identified)
         }
@@ -120,8 +120,8 @@ pub fn answer(loaded: &mut Loaded, request: Request) -> Answer {
         (Loaded::Decompile(session), Request::WriteSignatures(request)) => {
             crate::signatures::write(session, &request).map(Answer::SignaturesWritten)
         }
-        (Loaded::Decode(decoder), Request::Lift(request)) => {
-            decoder.lift(&request).map(Answer::Lifted)
+        (Loaded::Decode(decoder), Request::Lift(windows)) => {
+            decoder.lift(&windows).map(Answer::Lifted)
         }
         (Loaded::Decode(decoder), Request::Disassemble(window)) => {
             decoder.disassemble(&window).map(Answer::Disassembled)

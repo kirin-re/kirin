@@ -168,7 +168,7 @@ pub(crate) fn decompile(
     let Answer::Decompiled(decompiled) = answer else {
         return Err(super::unexpected());
     };
-    let reply = (decompiled, refused);
+    let reply = (*decompiled, refused);
 
     // An engine error may be transient, such as memory or time, so it is not cached.
     if reply.0.function.is_ok() {

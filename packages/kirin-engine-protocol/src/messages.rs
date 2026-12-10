@@ -233,7 +233,11 @@ pub enum Request {
     Identify(Identify),
     SignatureRecords(SignatureRecords),
     WriteSignatures(WriteSignatures),
-    Lift(Lift),
+
+    /// Lifts the instructions of each window to raw p-code, in a single answer.
+    ///
+    /// A window ends at the first code unit that does not decode.
+    Lift(Vec<Window>),
 
     /// Lists instructions as plain disassembly shows them.
     Disassemble(Window),
@@ -253,11 +257,12 @@ pub enum Request {
 /// Answer of a server, in the variant of its [`Request`].
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Answer {
-    Decompiled(Decompiled),
+    Decompiled(Box<Decompiled>),
     Identified(Identified),
     SignatureRecords(Vec<SignatureRecord>),
     SignaturesWritten(SignaturesWritten),
-    Lifted(Lifted),
+    /// The lifted windows of a [`Request::Lift`], in the order it listed them.
+    Lifted(Vec<Lifted>),
     Disassembled(Vec<PlainInstruction>),
     References(WalkedReferences),
     Failed(Failure),
@@ -532,17 +537,7 @@ pub struct Window {
     pub bytes: Option<u64>,
 }
 
-/// Lifts the instructions of a window to raw p-code.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-pub struct Lift {
-    pub window: Window,
-
-    /// If true, a code unit that does not decode is noted and skipped, and lifting goes
-    /// on to the end of the window.
-    pub past_undecodable: bool,
-}
-
-/// Answer to [`Lift`].
+/// Lifted window of a [`Request::Lift`].
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Lifted {
     /// Address space names that [`crate::Varnode::space`] indexes.
@@ -557,9 +552,6 @@ pub struct Lifted {
 
     /// Inputs of all operations in `ops`, in order.
     pub inputs: Vec<crate::Varnode>,
-
-    /// Code units skipped by [`Lift::past_undecodable`].
-    pub skipped: Vec<DecodeError>,
 
     /// Decode failure that ended the window, if one did.
     pub error: Option<DecodeError>,
