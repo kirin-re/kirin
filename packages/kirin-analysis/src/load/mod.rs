@@ -48,11 +48,7 @@ impl Engine {
         raw: &kirin_core::raw_image::RawImage,
     ) -> Result<Vec<kirin_core::program::MemoryBlock>> {
         let source = source::verified(input, &raw.source_identity, &Cancellation::default())?;
-        Ok(
-            raw_image::inspect(input, &source.bytes, &source.identity, raw)?
-                .0
-                .memory,
-        )
+        Ok(raw_image::inspect(input, &source.bytes, &source.identity, raw)?.memory)
     }
 
     /// Returns the bytes of the whole source file after checking its hash.
@@ -79,7 +75,7 @@ impl Engine {
     ) -> Result<Vec<kirin_core::program::MemoryBlock>> {
         let cancel = Cancellation::default();
         let source = source::open(input, &cancel)?;
-        let (mut loaded, _, _) = load_object(
+        let (mut loaded, _) = load_object(
             input,
             &source,
             program.member.as_ref().map(|m| m.selector.as_str()),
@@ -138,7 +134,7 @@ pub(crate) fn load_object(
     input: &Path,
     source: &source::Source,
     member: Option<&str>,
-) -> Result<(Program, u64, Option<relocatable::Layout>)> {
+) -> Result<(Program, Option<relocatable::Layout>)> {
     let (bytes, offset) = match member {
         Some(selector) => archive::member_bytes(&source.bytes, selector)?,
         None if archive::is_archive(&source.bytes) => {
@@ -148,7 +144,7 @@ pub(crate) fn load_object(
         }
         None => (source.bytes.clone(), 0),
     };
-    let (mut program, entry) = container::inspect_at(input, &bytes, offset)?;
+    let mut program = container::inspect_at(input, &bytes, offset)?;
     let object = object::File::parse(&*bytes)
         .map_err(|e| Error::Unsupported(format!("Unsupported binary container: {e}")))?;
     let layout = relocatable::is_relocatable(&object)
@@ -166,7 +162,7 @@ pub(crate) fn load_object(
     }
     program.labels = labels(&object, layout.as_ref());
 
-    Ok((program, entry, layout))
+    Ok((program, layout))
 }
 
 // Returns every named symbol of the object at its address.

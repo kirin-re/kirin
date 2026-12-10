@@ -56,7 +56,7 @@ fn main() {
     let instructions = opened.program.instructions.len();
     let mut program = std::sync::Arc::new(opened.program);
     let analysis = BackgroundAnalysis::default();
-    analysis.prioritize(Some(opened.entry));
+    analysis.prioritize(Some(program.entry));
     let background = Instant::now();
     let mut batches = Vec::new();
     let mut notes = Vec::new();

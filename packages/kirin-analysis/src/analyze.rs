@@ -22,12 +22,6 @@ pub struct Analysis {
     /// Canonical path of the input file.
     pub input: PathBuf,
 
-    /// Entry address of the program.
-    pub entry: u64,
-
-    /// Version string reported by the engine that produced the analysis.
-    pub engine_version: String,
-
     /// Messages for the user about parts of the analysis that were limited or unavailable.
     pub notes: Vec<String>,
 }
@@ -108,7 +102,7 @@ impl Engine {
         let mut analysis = self.load_raw(input, raw, cancel)?;
         raw_image::add_entry(&mut analysis.program, raw, options.entry);
         if let Some(entry) = options.entry {
-            analysis.entry = entry;
+            analysis.program.entry = entry;
         }
         self.set_analysis_options(&mut analysis.program, options, cancel)?;
 
@@ -135,23 +129,19 @@ impl Engine {
         options: Option<&kirin_core::analysis::AnalysisOptions>,
     ) -> Result<Analysis> {
         let input = input.canonicalize()?;
-        let engine_version = crate::ENGINE.to_owned();
         let source = source::open(&input, cancel)?;
-        let (mut program, entry, mut layout) = match raw {
+        let (mut program, mut layout) = match raw {
             Some(raw) => {
                 // A raw image runs no engine discovery or decoding when it opens. Analysis
                 // grows in the background from its entry, if it has one, and from where the
                 // user disassembles.
-                let (program, entry) =
-                    raw_image::inspect(&input, &source.bytes, &source.identity, raw)?;
+                let program = raw_image::inspect(&input, &source.bytes, &source.identity, raw)?;
                 program
                     .listing()
                     .map_err(|error| Error::Protocol(error.into()))?;
                 return Ok(Analysis {
                     program,
                     input,
-                    entry,
-                    engine_version,
                     notes: vec![],
                 });
             }
@@ -177,15 +167,7 @@ impl Engine {
         };
 
         let Some(options) = options else {
-            return self.loaded(
-                input,
-                source,
-                program,
-                entry,
-                layout,
-                engine_version,
-                cancel,
-            );
+            return self.loaded(input, source, program, layout, cancel);
         };
         let engine = input::for_program(&input, &program, cancel)?;
 
@@ -357,6 +339,7 @@ impl Engine {
             &input::decode_input(&input, &program, cancel)?,
             None,
         );
+        let entry = program.entry;
         for region in program.regions.iter().filter(|r| r.executable && !unknown) {
             // Startup decoding has a fixed budget. Remaining bytes stay mapped and undecoded.
             let start = if initial {
@@ -465,23 +448,18 @@ impl Engine {
         Ok(Analysis {
             program,
             input,
-            entry,
-            engine_version,
             notes,
         })
     }
 
     // Finishes a program loaded without analysis. A relocatable object gets the bytes the
     // engine relocated, and labels keep every loader symbol in mapped memory.
-    #[allow(clippy::too_many_arguments)]
     fn loaded(
         &self,
         input: PathBuf,
         source: source::Source,
         mut program: Program,
-        entry: u64,
         layout: Option<relocatable::Layout>,
-        engine_version: String,
         cancel: &Cancellation,
     ) -> Result<Analysis> {
         let mut notes = Vec::new();
@@ -508,8 +486,6 @@ impl Engine {
         Ok(Analysis {
             program,
             input,
-            entry,
-            engine_version,
             notes,
         })
     }

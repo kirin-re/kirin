@@ -668,34 +668,6 @@ impl BackgroundAnalysis {
     }
 }
 
-/// Saves `program` and `notes` to the analysis cache for `source`.
-///
-/// The caller runs this after publishing a batch, serialized with later decode batches.
-///
-/// # Errors
-///
-/// Returns an error if the cache cannot be written.
-pub fn checkpoint(
-    program: &Program,
-    source: std::path::PathBuf,
-    notes: Vec<String>,
-) -> Result<(), String> {
-    let entry = crate::analysis::open::cached_entry(&program.image)
-        .unwrap_or_else(|| program.functions.first().map_or(0, |f| f.start));
-    // The cache never stores mapped bytes. Clearing them on this copy lets the cache
-    // writer serialize it directly instead of cloning the program again to strip them.
-    let mut program = program.clone();
-    program.memory.clear();
-    crate::analysis::open::save_cache(&crate::analysis::open::OpenedProgram {
-        program,
-        source,
-        entry,
-        engine_version: kirin_analysis::ENGINE.into(),
-        analysis_version: crate::analysis::open::ANALYSIS_VERSION,
-        notes,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

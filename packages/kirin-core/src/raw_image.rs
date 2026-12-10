@@ -42,13 +42,13 @@ pub struct RawRegion {
     /// Number of bytes read from `offset`, with the rest of the region zero-filled.
     ///
     /// If `None`, the whole region reads from the file.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub initialized: Option<u64>,
 
     /// Content identity (`sha256:<hex>`) of the file that `offset` refers to.
     ///
     /// `None` means the imported file.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub source: Option<String>,
 
     /// If true, the region is device memory whose reads and writes all take effect.
@@ -56,7 +56,7 @@ pub struct RawRegion {
     /// The decompiler keeps every access to a volatile region instead of folding repeated
     /// reads or dropping writes that are never read back. Only a zero-filled region, which
     /// reads no file bytes, can be volatile.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default)]
     pub volatile: bool,
 }
 

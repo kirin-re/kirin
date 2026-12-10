@@ -355,10 +355,10 @@ pub fn cancel_unused(image: &str) {
         zgui::reactive::blocking(move || {
             drop(classification);
             if let (Some(baseline), Some(source)) = (&baseline, source) {
-                let _ = kirin_app::analysis::decode::background::checkpoint(
+                let _ = kirin_app::analysis::open::save_cache(
                     &baseline.view.program,
-                    source,
-                    baseline.notes.as_ref().clone(),
+                    &source,
+                    &baseline.notes,
                 );
             }
             drop(baseline);
@@ -397,11 +397,7 @@ pub fn shutdown() -> impl Future<Output = ()> {
     async move {
         zgui::reactive::blocking(move || {
             for (program, source, notes) in snapshots {
-                if let Err(error) = kirin_app::analysis::decode::background::checkpoint(
-                    &program,
-                    source,
-                    notes.as_ref().clone(),
-                ) {
+                if let Err(error) = kirin_app::analysis::open::save_cache(&program, &source, &notes) {
                     log::warn!(target: "kirin::ui", "Could not checkpoint analysis on exit: {error}");
                 }
             }
@@ -560,10 +556,10 @@ fn start(app: App, image: String, source: PathBuf) {
                 if let Some(baseline) = snapshot {
                     let path = source.clone();
                     let saved = zgui::reactive::blocking(move || {
-                        kirin_app::analysis::decode::background::checkpoint(
+                        kirin_app::analysis::open::save_cache(
                             &baseline.view.program,
-                            path,
-                            baseline.notes.as_ref().clone(),
+                            &path,
+                            &baseline.notes,
                         )
                     })
                     .await;

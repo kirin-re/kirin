@@ -2,7 +2,6 @@
 //! on-disk cache of automatic analysis results.
 
 use kirin_core::program::Program;
-use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
@@ -29,27 +28,17 @@ pub const SUPPORTED_ENGINE_VERSION: &str = kirin_analysis::ENGINE;
 /// Raise this version whenever a change would make a fresh analysis differ.
 /// A cache is reloaded and saved again repeatedly, so raising this version ensures that
 /// results from an earlier analysis cannot outlive the change that invalidates them.
+///
+/// The cache is postcard, which is not self-describing. Raise this version also when a
+/// type that `Program` holds changes, or an older cache can read back as wrong values.
 pub const ANALYSIS_VERSION: u32 = 34;
 
 /// Opened program with the metadata stored alongside it in the analysis cache.
-#[derive(Serialize, Deserialize)]
 pub struct OpenedProgram {
     pub program: Program,
 
     /// Canonical path of the file the program was read from.
     pub source: PathBuf,
-
-    /// Address selected when the program first opens.
-    pub entry: u64,
-
-    /// Version of the engine that produced `program`.
-    pub engine_version: String,
-
-    /// `ANALYSIS_VERSION` of the analysis that produced `program`.
-    ///
-    /// A cache without this field reads as 0 and is rebuilt.
-    #[serde(default)]
-    pub analysis_version: u32,
 
     /// Diagnostics from loading and analysis.
     pub notes: Vec<String>,
@@ -59,7 +48,6 @@ pub struct OpenedProgram {
 pub struct PreparedProgram {
     pub view: crate::program_view::ProgramView,
     pub source: PathBuf,
-    pub engine_version: String,
     pub notes: Vec<String>,
 }
 
@@ -70,15 +58,15 @@ impl OpenedProgram {
     ///
     /// Returns an error if the view cannot be built from the program.
     pub fn prepare(self) -> Result<PreparedProgram, String> {
+        let entry = self.program.entry;
         let mut view =
             crate::program_view::ProgramView::new(self.program).map_err(str::to_owned)?;
-        let _ = view.select(self.entry);
+        let _ = view.select(entry);
         view.navigation.current.location = view.program.location(view.selected_address());
         view.navigation.current.viewport.linear_top = view.selected_address();
         Ok(PreparedProgram {
             view,
             source: self.source,
-            engine_version: self.engine_version,
             notes: self.notes,
         })
     }
@@ -196,9 +184,6 @@ impl OpenRequest {
         Ok(OpenedProgram {
             program: result.program,
             source: result.input,
-            entry: result.entry,
-            engine_version: result.engine_version,
-            analysis_version: ANALYSIS_VERSION,
             notes: result.notes,
         })
     }
@@ -524,22 +509,32 @@ pub fn is_archive(path: &Path) -> bool {
 // MARK: Cache
 //
 
+/// Total size of the analysis cache beyond which the least recently used analyses are removed.
+const CACHE_BUDGET: u64 = 4 << 30;
+
+/// Extension of a finished cache file, which tells it apart from a write in progress.
+const CACHE_EXTENSION: &str = "postcard";
+
+// The folder name holds everything a cache must match besides its image and analysis
+// options. A cache in any other `analysis-*` folder can never be used again.
 fn cache_path(image: &str) -> Result<PathBuf, String> {
     let hash = image
         .strip_prefix("sha256:")
         .filter(|hash| hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
         .ok_or("Invalid image identity")?;
     Ok(kirin_analysis::paths::cache()
-        .join("analysis-v5")
-        .join(format!("{hash}.json")))
+        .join(format!(
+            "analysis-{ANALYSIS_VERSION}-{}",
+            kirin_analysis::ENGINE
+        ))
+        .join(format!("{hash}.{CACHE_EXTENSION}")))
 }
 
 /// Restores the cached analysis of `image`, reading mapped bytes from its original input.
 ///
 /// # Errors
 ///
-/// Returns an error if the cache is missing or was written by a different engine or
-/// analysis version.
+/// Returns an error if no cache for `image` exists for this analysis and engine version.
 pub fn restore(image: &str) -> Result<OpenedProgram, String> {
     restore_at(image, None)
 }
@@ -555,107 +550,100 @@ pub fn restore_from(image: &str, source: &Path) -> Result<OpenedProgram, String>
 }
 
 fn restore_at(image: &str, source: Option<&Path>) -> Result<OpenedProgram, String> {
-    let data = std::fs::read(cache_path(image)?).map_err(|e| {
-        format!("Cached analysis unavailable: {e}. Reopen the binary to rebuild it.")
-    })?;
-    let mut opened: OpenedProgram =
-        serde_json::from_slice(&data).map_err(|e| format!("Invalid analysis cache: {e}"))?;
-    if opened.program.image != image
-        || opened.engine_version != kirin_analysis::ENGINE
-        || opened.analysis_version != ANALYSIS_VERSION
-    {
-        return Err("Cached analysis is incompatible; reopen the binary to rebuild it".into());
-    }
-
+    let mut opened = read_cache(&cache_path(image)?, image)?;
     if let Some(source) = source {
         opened.source = source.canonicalize().map_err(|e| e.to_string())?;
     }
 
-    if opened.program.memory.is_empty() {
-        let memory = match &opened.program.raw_image {
-            Some(raw) => kirin_analysis::Engine::raw_memory(&opened.source, raw),
-            None => kirin_analysis::Engine::loaded_memory(&opened.source, &opened.program),
-        };
-        if let Ok(memory) = memory {
-            opened.program.memory = memory;
-        } else if source.is_some() {
-            return Err("Input changed while restoring analysis".into());
-        } else {
-            opened.notes.push(
-                "Original input unavailable or changed; mapped byte backing could not be restored"
-                    .into(),
-            );
-        }
+    let memory = match &opened.program.raw_image {
+        Some(raw) => kirin_analysis::Engine::raw_memory(&opened.source, raw),
+        None => kirin_analysis::Engine::loaded_memory(&opened.source, &opened.program),
+    };
+    match memory {
+        Ok(memory) => opened.program.memory = memory,
+        Err(_) if source.is_some() => return Err("Input changed while restoring analysis".into()),
+        Err(_) => opened.notes.push(
+            "Original input unavailable or changed; mapped byte backing could not be restored"
+                .into(),
+        ),
     }
-
     Ok(opened)
 }
 
-pub(crate) fn cached_entry(image: &str) -> Option<u64> {
-    #[derive(Deserialize)]
-    struct Entry {
-        entry: u64,
+// Reads the cache at `path` and marks it as recently used.
+fn read_cache(path: &Path, image: &str) -> Result<OpenedProgram, String> {
+    let data = std::fs::read(path).map_err(|e| {
+        format!("Cached analysis unavailable: {e}. Reopen the binary to rebuild it.")
+    })?;
+    let (program, source, notes): (Program, PathBuf, Vec<String>) =
+        postcard::from_bytes(&data).map_err(|e| format!("Invalid analysis cache: {e}"))?;
+    if program.image != image {
+        return Err("Cached analysis is for another image; reopen the binary to rebuild it".into());
     }
-    serde_json::from_slice::<Entry>(&std::fs::read(cache_path(image).ok()?).ok()?)
-        .ok()
-        .map(|e| e.entry)
+
+    // Eviction removes the least recently modified caches first. If the time cannot be
+    // updated, this cache is only evicted earlier than its use warrants.
+    if let Err(error) = std::fs::File::options()
+        .write(true)
+        .open(path)
+        .and_then(|file| file.set_modified(std::time::SystemTime::now()))
+    {
+        log::debug!(target: "kirin::analysis", "Could not mark {} as used: {error}", path.display());
+    }
+    Ok(OpenedProgram {
+        program,
+        source,
+        notes,
+    })
 }
 
 /// Saves `opened` to the analysis cache and returns it.
 ///
-/// A failed save is recorded as a note on `opened`.
+/// A failed save is recorded as a note on `opened`. A fresh analysis is when the cache grows,
+/// so stale and excess caches are removed afterwards.
 fn saved(mut opened: OpenedProgram) -> OpenedProgram {
-    if let Err(error) = save_cache(&opened) {
-        opened
+    match cache_path(&opened.program.image) {
+        Ok(path) => {
+            if let Err(error) = save_cache_at(&path, &opened.program, &opened.source, &opened.notes)
+            {
+                opened
+                    .notes
+                    .push(format!("Analysis cache could not be saved: {error}"));
+            }
+            prune_cache(&kirin_analysis::paths::cache(), &path, CACHE_BUDGET);
+        }
+        Err(error) => opened
             .notes
-            .push(format!("Analysis cache could not be saved: {error}"));
+            .push(format!("Analysis cache could not be saved: {error}")),
     }
     opened
 }
 
-/// Writes `opened` to the analysis cache for its image.
+/// Writes the analysis of `program` to the cache for its image.
 ///
-/// The write is skipped if the cache already holds a later revision.
+/// Mapped bytes are not written, because a restore reads them from `source` again. The
+/// write is skipped if the cache already holds a later revision.
 ///
 /// # Errors
 ///
 /// Returns an error if the image identity is invalid or the file cannot be written.
-pub fn save_cache(opened: &OpenedProgram) -> Result<(), String> {
-    save_cache_at(&cache_path(&opened.program.image)?, opened)
+pub fn save_cache(program: &Program, source: &Path, notes: &[String]) -> Result<(), String> {
+    save_cache_at(&cache_path(&program.image)?, program, source, notes)
 }
 
-fn save_cache_at(path: &Path, opened: &OpenedProgram) -> Result<(), String> {
+fn save_cache_at(
+    path: &Path,
+    program: &Program,
+    source: &Path,
+    notes: &[String],
+) -> Result<(), String> {
     static WRITES: std::sync::Mutex<Option<std::collections::BTreeMap<PathBuf, u64>>> =
         std::sync::Mutex::new(None);
     let mut guard = WRITES.lock().unwrap();
     let revisions = guard.get_or_insert_with(Default::default);
-    if revisions
-        .get(path)
-        .is_some_and(|r| *r > opened.program.revision)
-    {
+    if revisions.get(path).is_some_and(|r| *r > program.revision) {
         return Ok(());
     }
-
-    // Mapped bytes are verified and loaded from the original image on restore.
-    // Serializing every byte as JSON would dominate open and checkpoint time on large inputs.
-    let stripped;
-    let cached = if opened.program.memory.is_empty() && opened.analysis_version == ANALYSIS_VERSION
-    {
-        opened
-    } else {
-        stripped = OpenedProgram {
-            program: Program {
-                memory: Vec::new(),
-                ..opened.program.clone()
-            },
-            source: opened.source.clone(),
-            entry: opened.entry,
-            engine_version: opened.engine_version.clone(),
-            analysis_version: ANALYSIS_VERSION,
-            notes: opened.notes.clone(),
-        };
-        &stripped
-    };
 
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -664,16 +652,71 @@ fn save_cache_at(path: &Path, opened: &OpenedProgram) -> Result<(), String> {
     crate::session::atomic_write_with(path, |file| {
         use std::io::Write;
 
-        // Checkpoints can exceed a gigabyte; never hold their JSON in memory.
+        // Caches of large programs reach hundreds of megabytes; never hold one in memory.
         let mut writer = std::io::BufWriter::with_capacity(64 * 1024, file);
-        serde_json::to_writer(&mut writer, cached).map_err(std::io::Error::other)?;
+        postcard::to_io(&(program, source, notes), &mut writer).map_err(std::io::Error::other)?;
         writer.flush()
     })
     .map_err(|e| e.to_string())?;
 
-    revisions.insert(path.to_path_buf(), opened.program.revision);
+    revisions.insert(path.to_path_buf(), program.revision);
 
     Ok(())
+}
+
+// Removes every `analysis-*` folder in `root` other than the one holding `keep`. Then removes
+// the least recently used caches beside `keep` until they fit in `budget`. `keep` itself is
+// never removed.
+fn prune_cache(root: &Path, keep: &Path, budget: u64) {
+    let current = keep.parent().expect("a cache file is inside its folder");
+    let remove = |path: &Path, result: std::io::Result<()>| {
+        if let Err(error) = result {
+            log::warn!(target: "kirin::analysis", "Could not remove analysis cache {}: {error}", path.display());
+        }
+    };
+
+    for entry in std::fs::read_dir(root).into_iter().flatten().flatten() {
+        let path = entry.path();
+        let stale = path != current
+            && entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| name.starts_with("analysis-"));
+        if stale {
+            remove(&path, std::fs::remove_dir_all(&path));
+        }
+    }
+
+    // Only finished caches count. Temporary files belong to writes in progress.
+    let mut caches: Vec<(std::time::SystemTime, u64, PathBuf)> = std::fs::read_dir(current)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| {
+            entry
+                .path()
+                .extension()
+                .is_some_and(|extension| extension == CACHE_EXTENSION)
+        })
+        .filter_map(|entry| {
+            let metadata = entry.metadata().ok()?;
+            Some((metadata.modified().ok()?, metadata.len(), entry.path()))
+        })
+        .collect();
+    caches.sort();
+    let mut total: u64 = caches.iter().map(|(_, size, _)| size).sum();
+    for (_, size, path) in caches {
+        if total <= budget {
+            break;
+        }
+        if path != keep {
+            let result = std::fs::remove_file(&path);
+            if result.is_ok() {
+                total -= size;
+            }
+            remove(&path, result);
+        }
+    }
 }
 
 /// Names placeholder functions of `program` from the signature files in its analysis options.
@@ -750,52 +793,80 @@ pub fn identification_owed(program: &Program, created: &BTreeSet<u64>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn caches_from_other_analysis_versions_are_not_reused() {
-        // A cache without an analysis version must not pass as the current version.
-        let mut value = serde_json::to_value(OpenedProgram {
-            program: kirin_core::program::sample(),
-            source: PathBuf::from("unused"),
-            entry: 0x1000,
-            engine_version: kirin_analysis::ENGINE.into(),
-            analysis_version: ANALYSIS_VERSION,
-            notes: vec![],
-        })
-        .unwrap();
-        value.as_object_mut().unwrap().remove("analysis_version");
-        let old: OpenedProgram = serde_json::from_value(value).unwrap();
-        assert_ne!(old.analysis_version, ANALYSIS_VERSION);
+
+    fn folder(name: &str) -> PathBuf {
+        let path = std::env::temp_dir().join(format!("kirin-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        path
     }
 
     #[test]
-    fn older_checkpoints_cannot_replace_newer_published_snapshots() {
-        let path = std::env::temp_dir().join(format!(
-            "kirin-analysis-checkpoint-{}.json",
-            std::process::id()
-        ));
-        let mut opened = OpenedProgram {
-            program: kirin_core::program::sample(),
-            source: PathBuf::from("unused"),
-            entry: 0x1000,
-            engine_version: kirin_analysis::ENGINE.into(),
-            analysis_version: ANALYSIS_VERSION,
-            notes: vec![],
-        };
-        opened.program.revision = 10;
-        save_cache_at(&path, &opened).unwrap();
-        opened.program.revision = 9;
-        save_cache_at(&path, &opened).unwrap();
-        let saved: OpenedProgram = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        assert_eq!(saved.program.revision, 10);
-        assert!(saved.program.memory.is_empty());
-        opened.program.memory.clear();
-        opened.program.revision = 11;
-        save_cache_at(&path, &opened).unwrap();
-        assert_eq!(
-            std::fs::read(&path).unwrap(),
-            serde_json::to_vec(&opened).unwrap()
-        );
+    fn caches_round_trip_without_mapped_bytes_and_keep_newer_revisions() {
+        let directory = folder("analysis-cache");
+        let path = directory.join("image.postcard");
+        let mut program = kirin_core::program::sample();
+        program.entry = 0x1040;
+        program.revision = 10;
+        program.analysis = Some(kirin_core::analysis::AnalysisOptions {
+            lanes: kirin_core::analysis::Lanes::Fixed(2),
+            ..Default::default()
+        });
+        let notes = vec!["note".to_owned()];
+        save_cache_at(&path, &program, Path::new("unused"), &notes).unwrap();
+        program.revision = 9;
+        save_cache_at(&path, &program, Path::new("unused"), &notes).unwrap();
 
-        std::fs::remove_file(path).unwrap();
+        let restored = read_cache(&path, &program.image).unwrap();
+        assert_eq!(restored.program.revision, 10);
+        assert_eq!(restored.program.entry, 0x1040);
+        assert_eq!(restored.program.analysis, program.analysis);
+        assert_eq!(restored.program.functions.len(), program.functions.len());
+        assert_eq!(
+            restored.program.instructions.len(),
+            program.instructions.len()
+        );
+        assert!(restored.program.memory.is_empty());
+        assert_eq!(restored.source, Path::new("unused"));
+        assert_eq!(restored.notes, notes);
+        assert!(read_cache(&path, "sha256:another").is_err());
+
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn pruning_removes_other_versions_and_least_recently_used_caches() {
+        let root = folder("analysis-prune");
+        let current = root.join("analysis-2-engine");
+        let stale = root.join("analysis-1-engine");
+        let sources = root.join("sources");
+        for directory in [&current, &stale, &sources] {
+            std::fs::create_dir_all(directory).unwrap();
+        }
+        let write = |name: &str, age: u64| {
+            let path = current.join(name);
+            std::fs::write(&path, [0u8; 100]).unwrap();
+            let time = std::time::SystemTime::now() - std::time::Duration::from_secs(age);
+            std::fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(time)
+                .unwrap();
+            path
+        };
+        let oldest = write("oldest.postcard", 300);
+        let kept = write("kept.postcard", 400);
+        let recent = write("recent.postcard", 100);
+        let temporary = write("writing.tmp-1-0", 500);
+
+        prune_cache(&root, &kept, 250);
+
+        assert!(!stale.exists());
+        assert!(sources.exists());
+        assert!(kept.exists() && recent.exists() && temporary.exists());
+        assert!(!oldest.exists());
+
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

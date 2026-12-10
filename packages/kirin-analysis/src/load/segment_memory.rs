@@ -708,7 +708,7 @@ mod tests {
     fn installed_elfs_have_section_names_and_segment_mapping_bytes() {
         for path in ["/usr/bin/ls", "/usr/bin/bash", "/usr/local/bin/keyd"] {
             let bytes = Bytes::from(std::fs::read(path).unwrap());
-            let (program, _) =
+            let program =
                 crate::load::container::inspect_at(std::path::Path::new(path), &bytes, 0).unwrap();
             assert!(program.regions.iter().any(|r| r.name == ".text"), "{path}");
             assert!(program.regions.iter().any(|r| r.name == ".bss"), "{path}");

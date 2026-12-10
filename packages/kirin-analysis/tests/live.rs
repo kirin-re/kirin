@@ -1166,7 +1166,7 @@ fn thumb_firmware_enters_at_an_even_address_and_decodes_past_many_literal_pools(
     };
 
     // The ELF entry carries the Thumb bit, as a Thumb function symbol does.
-    assert_eq!(analysis.entry, start("entry"));
+    assert_eq!(analysis.program.entry, start("entry"));
 
     let pools = start("pools");
     let (program, _) = engine

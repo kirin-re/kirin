@@ -311,11 +311,7 @@ pub fn apply(targets: Vec<Target>, choice: Choice) {
                 kirin_app::analysis::peripherals::set_options(&mut program, &options)?;
                 program.revision += 1;
                 // A reopened project finds the cache with the options it records.
-                let _ = kirin_app::analysis::decode::background::checkpoint(
-                    &program,
-                    source,
-                    notes.as_ref().clone(),
-                );
+                let _ = kirin_app::analysis::open::save_cache(&program, &source, &notes);
                 kirin_app::program_view::ProgramView::new(program)
                     .map(|view| (view, notes.as_ref().clone()))
                     .map_err(str::to_owned)

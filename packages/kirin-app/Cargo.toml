@@ -19,6 +19,7 @@ serde.workspace = true
 serde_json.workspace = true
 gimli = { version = "0.34", default-features = false, features = ["read", "std"] }
 pdb = "0.8"
+postcard = { version = "1", features = ["use-std"] }
 object = { version = "0.39", default-features = false, features = ["read", "std", "compression"] }
 # Control-flow graph layout (region-based, after "Towards Better CFG Layouts").
 triskel = { git = "https://github.com/kirin-re/triskel" }

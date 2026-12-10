@@ -75,11 +75,11 @@ pub struct Field {
     pub offset: u64,
     pub name: String,
     pub ty: TypeExpr,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[serde(default)]
     pub comment: String,
 
     /// Bit range within the storage unit at `offset`, for a bit-field.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub bits: Option<Bits>,
 }
 
@@ -135,7 +135,7 @@ pub struct EngineBits {
 pub struct EnumMember {
     pub name: String,
     pub value: i64,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[serde(default)]
     pub comment: String,
 }
 
@@ -195,7 +195,7 @@ pub enum Provenance {
 pub struct TypeDef {
     pub name: String,
     pub kind: TypeKind,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[serde(default)]
     pub comment: String,
     #[serde(default)]
     pub provenance: Provenance,
@@ -305,7 +305,7 @@ pub struct DebugInfo {
     ///
     /// These name program functions still called `sub_…`. That happens with a PDB the
     /// engine did not find, or with DWARF in a file stripped of its symbol table.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(default)]
     pub names: BTreeMap<u64, String>,
 
     /// Name and type of each variable at a fixed address, keyed by that address.
@@ -318,7 +318,7 @@ pub struct DebugInfo {
     /// Content identities of separate files the debug info was read from, such as a PDB.
     ///
     /// A project embeds these files beside the program.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
     pub files: Vec<String>,
 
     /// Language whose debug info only the engine can model, such as C++, Rust or Go.

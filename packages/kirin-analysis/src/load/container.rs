@@ -7,11 +7,11 @@ use object::{Object, ObjectSegment, SegmentFlags};
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
-/// Reads the container in `bytes` into a program without analysis and returns its entry.
+/// Reads the container in `bytes` into a program without analysis.
 ///
 /// `bytes` start at `offset` in the source file, which is nonzero for an archive member.
 /// Memory blocks are windows into `bytes`, not copies.
-pub fn inspect_at(path: &Path, bytes: &Bytes, offset: u64) -> Result<(Program, u64)> {
+pub fn inspect_at(path: &Path, bytes: &Bytes, offset: u64) -> Result<Program> {
     let object = object::File::parse(&**bytes)
         .map_err(|e| Error::Unsupported(format!("Unsupported binary container: {e}")))?;
     if crate::load::relocatable::is_relocatable(&object) {
@@ -93,6 +93,11 @@ pub fn inspect_at(path: &Path, bytes: &Bytes, offset: u64) -> Result<(Program, u
     let pointer_bytes = if object.is_64() { 8 } else { 4 };
     let evidence = crate::load::data_evidence::collect(&object);
     let linkage = crate::load::linkage::collect(&object);
+    // The entry of a Thumb program carries the mode in bit 0, as its function symbols do.
+    let entry = match object.architecture() {
+        object::Architecture::Arm => object.entry() & !1,
+        _ => object.entry(),
+    };
     let program = Program {
         relocatable: false,
         position_independent: object.format() == object::BinaryFormat::Elf
@@ -117,6 +122,7 @@ pub fn inspect_at(path: &Path, bytes: &Bytes, offset: u64) -> Result<(Program, u
             .into_owned(),
         address_space: "ram".into(),
         architecture: format!("{:?}", object.architecture()),
+        entry,
         language: None,
         layout: kirin_core::data::DataLayout {
             pointer_bytes: pointer_bytes as u8,
@@ -144,23 +150,12 @@ pub fn inspect_at(path: &Path, bytes: &Bytes, offset: u64) -> Result<(Program, u
     program
         .listing()
         .map_err(|e| Error::Unsupported(e.into()))?;
-
-    // The entry of a Thumb program carries the mode in bit 0, as its function symbols do.
-    let entry = match object.architecture() {
-        object::Architecture::Arm => object.entry() & !1,
-        _ => object.entry(),
-    };
-    Ok((program, entry))
+    Ok(program)
 }
 
 // Reads a relocatable object in the engine layout. Its bytes are the file bytes until the
 // engine-relocated bytes replace them.
-fn relocatable(
-    path: &Path,
-    bytes: &Bytes,
-    offset: u64,
-    object: &object::File,
-) -> Result<(Program, u64)> {
+fn relocatable(path: &Path, bytes: &Bytes, offset: u64, object: &object::File) -> Result<Program> {
     let layout = crate::load::relocatable::layout(object)?;
     let (regions, memory, evidence, linkage) =
         crate::load::relocatable::inspect(object, bytes, offset, &layout)?;
@@ -192,6 +187,7 @@ fn relocatable(
             .into_owned(),
         address_space: "ram".into(),
         architecture: format!("{:?}", object.architecture()),
+        entry,
         language: None,
         layout: kirin_core::data::DataLayout {
             pointer_bytes: pointer_bytes as u8,
@@ -214,7 +210,7 @@ fn relocatable(
         .listing()
         .map_err(|e| Error::Unsupported(e.into()))?;
 
-    Ok((program, entry))
+    Ok(program)
 }
 
 /// Adds the engine string inventory to `program` as defined string data.

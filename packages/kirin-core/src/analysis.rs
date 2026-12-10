@@ -32,7 +32,6 @@ pub struct AnalysisOptions {
     ///
     /// When set, analysis creates a function named `entry` at this address.
     /// If unset, analysis only starts from addresses the user explicitly disassembles.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub entry: Option<u64>,
 
     /// Content identity of a CMSIS-SVD file that names and types peripheral registers.
@@ -40,7 +39,6 @@ pub struct AnalysisOptions {
     /// The registers become `Program::peripheral_registers`, and the decompiler reads the
     /// file itself. Neither needs discovery, so changing the file takes effect without
     /// analyzing again. The project embeds the file.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub svd: Option<String>,
 }
 
@@ -69,7 +67,7 @@ impl AnalysisOptions {
 
 /// Function discovery concurrency inside the engine.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case", tag = "mode", content = "count")]
+#[serde(rename_all = "kebab-case")]
 pub enum Lanes {
     /// Uses as many discovery lanes as the engine selects.
     #[default]
@@ -117,11 +115,11 @@ pub struct LibraryMatch {
     pub by: SignatureKind,
 
     /// Signature file or database that matched, if the engine reported it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub file: Option<PathBuf>,
 
     /// Library named in the header of a matching FLIRT file.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub library: Option<String>,
 }
 

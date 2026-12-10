@@ -83,8 +83,7 @@ fn write_cache(path: &Path, cached: &CachedTargets) -> std::io::Result<()> {
 
 /// Builds the program for the raw image `raw` over the file bytes `bytes`.
 ///
-/// Returns the program and the address the view opens at, which is the start of the first
-/// executable region.
+/// The program opens at the start of its first executable region.
 ///
 /// # Errors
 ///
@@ -95,7 +94,7 @@ pub(crate) fn inspect(
     bytes: &kirin_core::bytes::Bytes,
     source_identity: &str,
     raw: &RawImage,
-) -> Result<(Program, u64)> {
+) -> Result<Program> {
     let others = other_files(raw)?;
     raw.validate_with(bytes.len() as u64, &|id| {
         others.get(id).map(|bytes| bytes.len() as u64)
@@ -115,6 +114,11 @@ pub(crate) fn inspect(
     } else {
         target
     };
+    let entry = regions
+        .iter()
+        .find(|region| region.executable)
+        .expect("a validated raw image has an executable region")
+        .address;
     Ok(Program {
         relocatable: false,
         position_independent: false,
@@ -140,6 +144,7 @@ pub(crate) fn inspect(
             .into_owned(),
         address_space: "ram".into(),
         architecture: architecture.into(),
+        entry,
         language: None,
         // Language identifiers are `processor:endian:bits:variant:compiler`.
         layout: kirin_core::data::DataLayout {
@@ -172,15 +177,6 @@ pub(crate) fn inspect(
         instructions: Default::default(),
         references: Default::default(),
         data: vec![],
-    })
-    .map(|program| {
-        let opens_at = program
-            .regions
-            .iter()
-            .find(|r| r.executable)
-            .expect("a validated raw image has an executable region")
-            .start;
-        (program, opens_at)
     })
 }
 
@@ -300,7 +296,7 @@ mod tests {
                 },
             ],
         };
-        let (program, _) = inspect(
+        let program = inspect(
             Path::new("fw.bin"),
             &bytes.to_vec().into(),
             &raw.source_identity,
@@ -358,7 +354,7 @@ mod tests {
         };
         assert!(inspect(Path::new("fw"), &bytes, &raw.source_identity, &unknown).is_err());
         crate::source::register(&second, &second_path);
-        let (program, _) = inspect(Path::new("fw"), &bytes, &raw.source_identity, &raw).unwrap();
+        let program = inspect(Path::new("fw"), &bytes, &raw.source_identity, &raw).unwrap();
         let rom = program.memory.iter().find(|m| m.start == 0x9000).unwrap();
         assert_eq!(rom.bytes.as_ref(), [0x22, 0x33]);
         assert_eq!(rom.source.as_deref(), Some(second.as_str()));

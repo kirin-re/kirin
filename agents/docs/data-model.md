@@ -75,16 +75,18 @@ A **seed** is an address where the user asked for disassembly. It is stored as a
 
 ## Analysis cache
 
-The baseline is cached as JSON in the cache folder, in one file for each image identity. `kirin_app::analysis::open` reads and writes it.
+The baseline is cached in the cache folder, in one postcard file for each image identity. `kirin_app::analysis::open` reads and writes it. Mapped bytes are not cached: a restore reads them from the source file again.
 
-A cache is used only when all of these match the running application:
+The cache folder is named `analysis-<ANALYSIS_VERSION>-<engine version>`, so a cache is used only when all of these match the running application:
 
-- The image identity.
+- The image identity, which names the file.
 - The engine version (`kirin_analysis::ENGINE`).
-- `ANALYSIS_VERSION`, which is the version of Kirin's own analysis code.
+- `ANALYSIS_VERSION`, which is the version of Kirin's own analysis code and of the cached types.
 - The analysis options the program was analyzed with.
 
-`ANALYSIS_VERSION` exists because a cache is reloaded and saved again in every session. Without it, results from older analysis code would stay in the cache after the code changed.
+`ANALYSIS_VERSION` exists because a cache is reloaded and saved again in every session. Without it, results from older analysis code would stay in the cache after the code changed. Postcard is not self-describing, so a change to any type that `Program` holds must also raise it.
+
+After each fresh analysis, Kirin removes every other `analysis-*` folder. It then removes the least recently used caches until the folder fits in 4 GiB, keeping the one it just wrote.
 
 ## Folders
 
@@ -92,7 +94,7 @@ A cache is used only when all of these match the running application:
 
 | Folder | Contents |
 | --- | --- |
-| Cache | The analysis cache, unpacked sources and generated engine inputs. Everything here can be rebuilt. |
+| Cache | The analysis cache and unpacked sources. Everything here can be rebuilt. |
 | Config | `preferences.json` and `keybindings.json`. |
 | Data | Files the user keeps, such as library signature files. |
 | State | Working copies, logs, `workspace.json` and `recent-files.json`. |

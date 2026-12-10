@@ -2243,6 +2243,7 @@ dependencies = [
  "log",
  "object",
  "pdb",
+ "postcard",
  "serde",
  "serde_json",
  "tree-sitter",

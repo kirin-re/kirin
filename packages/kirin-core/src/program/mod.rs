@@ -61,7 +61,7 @@ pub struct MemoryBlock {
     /// Content identity (`sha256:<hex>`) of the file `file_offset` refers to.
     ///
     /// `None` means the primary binary.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub source: Option<String>,
 
     /// Usually a zero-copy window into the mapped source file.
@@ -156,20 +156,20 @@ pub struct Function {
     ///
     /// An example is a Thumb function in an ARM raw image (`"arm"` or `"thumb"`).
     /// `None` follows the image.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub isa: Option<String>,
 
     /// If true, the function never returns, so a call to it does not fall through.
     ///
     /// The engine names known functions such as the import stub of `exit`. Analysis adds
     /// those whose every path ends in a loop or a call that does not return.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default)]
     pub noreturn: bool,
 
     /// Origin of `name`.
     ///
     /// User renames live in project knowledge and override this name.
-    #[serde(default, skip_serializing_if = "NameSource::is_generated")]
+    #[serde(default)]
     pub name_source: NameSource,
 }
 
@@ -268,7 +268,7 @@ pub struct Program {
     pub raw_image: Option<crate::raw_image::RawImage>,
 
     /// Set for a member of a static library.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub member: Option<ArchiveMember>,
 
     /// Content identity of the program, such as `sha256:<hex>`.
@@ -277,11 +277,17 @@ pub struct Program {
     pub address_space: String,
     pub architecture: String,
 
+    /// Address the program view selects when the program first opens.
+    ///
+    /// It is the container entry point, the first executable region of a relocatable object
+    /// or a raw image, or the entry the analysis options name for a raw image.
+    pub entry: u64,
+
     /// Engine language that decodes the program, as `processor:endian:size:variant:compiler`.
     ///
     /// Engine discovery reports it. It is `None` before analysis, for a raw image, whose
     /// memory map names its own target, and when discovery found no functions.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub language: Option<String>,
 
     /// Pointer width and byte order used to interpret data.
@@ -299,14 +305,17 @@ pub struct Program {
     pub regions: Vec<Region>,
     #[serde(default)]
     pub overlays: Vec<MemoryOverlay>,
-    #[serde(default)]
+    /// Mapped bytes, rebuilt from the source file when a cached analysis is restored.
+    ///
+    /// Blocks are windows into the source file mapping, so the analysis cache leaves them out.
+    #[serde(skip)]
     pub memory: Vec<MemoryBlock>,
 
     /// Load-time fixups whose bytes differ from the file's, sorted by address.
     ///
     /// `memory` already holds them. They are kept here because memory is rebuilt from the
     /// source file when a cached analysis is restored.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
     pub load_fixups: Vec<LoadFixup>,
     #[serde(default)]
     pub evidence: crate::data::DataEvidence,
@@ -338,7 +347,7 @@ pub struct Program {
     ///
     /// Each seed is an address and an optional instruction set. This is derived state: an
     /// analysis whose seeds the project no longer has is rebuilt.
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    #[serde(default)]
     pub seeds: std::collections::BTreeMap<u64, Option<String>>,
 
     /// Flow roots inside functions besides their starts.
@@ -347,18 +356,18 @@ pub struct Program {
     /// hot function does into its compiler-split cold fragment (`name.cold`). The engine
     /// makes each such target a function. Kirin joins it to the function of the unwind
     /// entry and also decodes from it. Loader-derived and rebuilt with analysis.
-    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    #[serde(default)]
     pub inner_entries: std::collections::BTreeSet<u64>,
 
     /// Loader symbol names keyed by address.
     ///
     /// Includes plain labels, such as the untyped labels of an assembly file, besides the
     /// names that functions and data carry.
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    #[serde(default)]
     pub labels: std::collections::BTreeMap<u64, String>,
 
     /// If true, this is a relocatable object that Kirin laid out and the engine relocated.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default)]
     pub relocatable: bool,
 
     /// If true, code reaches its data only through PC-relative addresses.
@@ -366,24 +375,24 @@ pub struct Program {
     /// This holds for an ELF shared object or PIE. Elsewhere an immediate inside the mapped
     /// image is an address, as in the code of a raw image, a laid-out object, a fixed-address
     /// ELF executable or a PE image.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default)]
     pub position_independent: bool,
 
     /// Options automatic analysis ran with.
     ///
     /// `None` while the program is only loaded, with bytes, regions and loader symbols
     /// but no discovery yet.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub analysis: Option<crate::analysis::AnalysisOptions>,
 
     /// Functions named by a signature match rather than the loader, keyed by start.
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    #[serde(default)]
     pub library_functions: std::collections::BTreeMap<u64, crate::analysis::LibraryMatch>,
 
     /// Function starts already matched against the signature files of the analysis.
     ///
     /// Background decoding matches again only once it finds other starts.
-    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    #[serde(default)]
     pub identified: std::collections::BTreeSet<u64>,
 
     /// Addresses that the user named, which head their instruction with a label row.
@@ -396,7 +405,7 @@ pub struct Program {
     ///
     /// Each one is a data symbol whose size is the register width. The decompiler reads the
     /// same file and gives the registers the same names.
-    #[serde(default, skip_serializing_if = "<[crate::data::DataSymbol]>::is_empty")]
+    #[serde(default)]
     pub peripheral_registers: std::sync::Arc<Vec<crate::data::DataSymbol>>,
 }
 
@@ -2408,6 +2417,7 @@ pub fn sample() -> Program {
         name: "Sample program".into(),
         address_space: "ram".into(),
         architecture: "x86-64 (fixture)".into(),
+        entry: 0x1000,
         language: None,
         layout: DataLayout::default(),
         revision: 1,

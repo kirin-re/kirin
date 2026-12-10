@@ -16,7 +16,7 @@ pub struct Linkage {
 
     /// Starts of the functions that the engine knows never return, such as the import stub
     /// of `exit`, sorted.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
     pub noreturn: Vec<u64>,
 
     /// Diagnostics recorded when linkage metadata could not be read completely.
@@ -44,19 +44,19 @@ pub struct Import {
     ///
     /// Only some formats record it, such as Mach-O `__stubs`. When `None`, callers find
     /// the stub as the function named after the import.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub stub: Option<u64>,
 
     /// Synthetic address assigned by the engine when an external symbol has no bytes
     /// in the image, such as an import of a relocatable object.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub address: Option<u64>,
 
     /// Function name as the engine spells it, if that differs from `name`.
     ///
     /// The engine name is demangled with `kuna demangle` and drops the leading `_` of
     /// Mach-O symbols.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub demangled: Option<String>,
 }
 
@@ -76,7 +76,7 @@ pub struct Export {
     pub kind: SymbolKind,
 
     /// Function name as the engine spells it, if that differs from `name`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub demangled: Option<String>,
 }
 
