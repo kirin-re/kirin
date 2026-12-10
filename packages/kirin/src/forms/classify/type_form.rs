@@ -60,10 +60,11 @@ fn title(context: &ProgramContext) -> String {
 }
 
 /// Returns the project's types as they stand, including ones added since the program was composed.
-fn current_types(context: &ProgramContext) -> TypeTable {
-    crate::project::knowledge::snapshot(&context.program.image)
-        .map(|d| d.types(&context.program))
-        .unwrap_or_else(|| (*context.program.types).clone())
+fn current_types(context: &ProgramContext) -> Arc<TypeTable> {
+    crate::project::knowledge::snapshot(&context.program.image).map_or_else(
+        || context.program.types.clone(),
+        |d| d.types(&context.program),
+    )
 }
 
 /// Returns what applying `text` would define, or its error while it does not parse.
@@ -228,7 +229,7 @@ fn TypeForm(
     };
     let types: crate::widgets::type_input::TypeSource = {
         let context = context.clone();
-        Rc::new(move || Arc::new(current_types(&context)))
+        Rc::new(move || current_types(&context))
     };
     let on_submit = {
         let submit = Rc::clone(&submit);

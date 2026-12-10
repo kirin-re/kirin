@@ -3,7 +3,6 @@
 //! The whole layout is stored as a single assertion, so each edit is atomic and undoable.
 
 use super::*;
-use crate::memory::layout::Layout;
 const PROPERTY: &str = "analysis.memory-layout";
 impl Knowledge {
     fn memory_key(program: &Program) -> AssertionKey {
@@ -18,16 +17,23 @@ impl Knowledge {
     /// # Errors
     ///
     /// Returns a message if the saved layout cannot be parsed or fails validation.
-    pub fn memory_layout(&self, program: &Program) -> Result<Option<Layout>, String> {
-        self.project
-            .assertion(&Self::memory_key(program))
-            .map(|assertion| {
-                let layout: Layout = serde_json::from_str(&assertion.value)
-                    .map_err(|e| format!("Invalid saved memory layout: {e}"))?;
-                layout.validate(&program.address_space)?;
-                Ok(layout)
-            })
-            .transpose()
+    pub fn memory_layout(&self, program: &Program) -> Result<Option<&Layout>, String> {
+        let layouts = self.index.layouts.get_or_init(|| {
+            self.grouped(|property| property == PROPERTY)
+                .into_iter()
+                .filter_map(|((image, space), entries)| {
+                    // The layout of an image is saved at address 0 of its address space.
+                    let (_, assertion) = entries
+                        .into_iter()
+                        .find(|(key, _)| key.location.virtual_address == 0)?;
+                    let layout = serde_json::from_str::<Layout>(&assertion.value)
+                        .map_err(|e| format!("Invalid saved memory layout: {e}"))
+                        .and_then(|layout| layout.validate(&space).map(|()| layout));
+                    Some(((image, space), layout))
+                })
+                .collect()
+        });
+        scoped(layouts, program)
     }
 
     /// Saves `layout` as the memory layout of `baseline`, or restores the loader layout
@@ -135,12 +141,9 @@ mod tests {
         let saved = initial
             .edit_memory_layout(0, &program, None, Some(layout.clone()))
             .unwrap();
-        assert_eq!(saved.memory_layout(&program).unwrap(), Some(layout.clone()));
+        assert_eq!(saved.memory_layout(&program).unwrap(), Some(&layout));
         let reopened = Knowledge::load_at(&program, None, path.clone()).unwrap();
-        assert_eq!(
-            reopened.memory_layout(&program).unwrap(),
-            Some(layout.clone())
-        );
+        assert_eq!(reopened.memory_layout(&program).unwrap(), Some(&layout));
         assert!(
             reopened
                 .edit_memory_layout(0, &program, None, None)
@@ -150,7 +153,7 @@ mod tests {
         let undone = reopened.undo(1).unwrap();
         assert!(undone.memory_layout(&program).unwrap().is_none());
         let redone = undone.redo(2).unwrap();
-        assert_eq!(redone.memory_layout(&program).unwrap(), Some(layout));
+        assert_eq!(redone.memory_layout(&program).unwrap(), Some(&layout));
         let reset = redone.edit_memory_layout(3, &program, None, None).unwrap();
         assert!(reset.memory_layout(&program).unwrap().is_none());
         assert!(

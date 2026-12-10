@@ -23,21 +23,25 @@ impl Knowledge {
     /// # Errors
     ///
     /// Returns a message if a stored seed cannot be parsed.
-    pub fn seeds(&self, program: &Program) -> Result<BTreeMap<u64, Option<String>>, String> {
-        let mut seeds = BTreeMap::new();
-
-        for (key, assertion) in self.project.assertions() {
-            if key.property != KIND
-                || key.location.image != program.image
-                || key.location.address_space != program.address_space
-            {
-                continue;
-            }
-            let seed: Seed =
-                serde_json::from_str(&assertion.value).map_err(|_| "Invalid project seed")?;
-            seeds.insert(key.location.virtual_address, seed.isa);
-        }
-        Ok(seeds)
+    pub fn seeds(&self, program: &Program) -> Result<&BTreeMap<u64, Option<String>>, String> {
+        static NONE: BTreeMap<u64, Option<String>> = BTreeMap::new();
+        let seeds = self.index.seeds.get_or_init(|| {
+            self.grouped(|property| property == KIND)
+                .into_iter()
+                .map(|(scope, entries)| {
+                    let seeds = entries
+                        .into_iter()
+                        .map(|(key, assertion)| {
+                            let seed: Seed = serde_json::from_str(&assertion.value)
+                                .map_err(|_| "Invalid project seed")?;
+                            Ok((key.location.virtual_address, seed.isa))
+                        })
+                        .collect();
+                    (scope, seeds)
+                })
+                .collect()
+        });
+        Ok(scoped(seeds, program)?.unwrap_or(&NONE))
     }
 
     /// Adds a seed at `address` so that automatic analysis starts there, as one undo step.
@@ -113,7 +117,7 @@ mod tests {
 
         assert_eq!(
             seeded.seeds(&program).unwrap(),
-            [(0x1000, Some("thumb".to_owned()))].into()
+            &BTreeMap::from([(0x1000, Some("thumb".to_owned()))])
         );
         assert_eq!(seeded.undo_label(), Some("Disassemble"));
         assert!(

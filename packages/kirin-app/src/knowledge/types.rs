@@ -11,7 +11,7 @@ use kirin_core::{
     data::DataType,
     types::{TypeDef, TypeId, TypeTable},
 };
-use std::{collections::BTreeMap, ops::Range};
+use std::ops::Range;
 
 /// Address space of type assertions, which is never the address space of a program.
 pub const SPACE: &str = "kirin.types";
@@ -50,50 +50,63 @@ impl Knowledge {
     /// Returns the type table of `program`, with user types layered over debug-info types.
     ///
     /// The debug-info types come from `Program::debug`. User types replace or delete them
-    /// by ID.
-    pub fn types(&self, program: &Program) -> TypeTable {
+    /// by ID. The table is composed once per snapshot and debug layer.
+    pub fn types(&self, program: &Program) -> Arc<TypeTable> {
+        let mut composed = self
+            .index
+            .composed
+            .lock()
+            .expect("composing a type table does not panic");
+        if let Some((debug, table)) = &*composed
+            && Arc::ptr_eq(debug, &program.debug)
+        {
+            return table.clone();
+        }
+
         let mut types: BTreeMap<_, _> = program
             .debug
             .types
             .iter()
             .map(|(id, def)| (id, def.clone()))
             .collect();
-
         for (id, def) in self.user_types(program) {
             match def {
-                Some(def) => types.insert(id, def),
-                None => types.remove(&id),
+                Some(def) => types.insert(*id, def.clone()),
+                None => types.remove(id),
             };
         }
-
-        TypeTable::new(types)
+        let table = Arc::new(TypeTable::new(types));
+        *composed = Some((program.debug.clone(), table.clone()));
+        table
     }
 
     /// Returns the types the user defined for `program`, by ID.
     ///
     /// `None` deletes a debug-info type. A record that no longer parses is skipped instead
     /// of making the whole project unreadable.
-    pub fn user_types(&self, program: &Program) -> BTreeMap<TypeId, Option<TypeDef>> {
-        let mut types = BTreeMap::new();
-
-        for (key, assertion) in self.project.assertions() {
-            if key.property != PROPERTY
-                || key.location.image != program.image
-                || key.location.address_space != SPACE
-            {
-                continue;
+    pub fn user_types(&self, program: &Program) -> &BTreeMap<TypeId, Option<TypeDef>> {
+        static NONE: BTreeMap<TypeId, Option<TypeDef>> = BTreeMap::new();
+        let types = self.index.types.get_or_init(|| {
+            let mut types: HashMap<String, BTreeMap<_, _>> = HashMap::new();
+            for ((image, space), entries) in self.grouped(|property| property == PROPERTY) {
+                if space != SPACE {
+                    continue;
+                }
+                let types = types.entry(image).or_default();
+                for (key, assertion) in entries {
+                    let Ok(id) = u32::try_from(key.location.virtual_address) else {
+                        continue;
+                    };
+                    if assertion.value == DELETED {
+                        types.insert(TypeId(id), None);
+                    } else if let Ok(def) = serde_json::from_str::<TypeDef>(&assertion.value) {
+                        types.insert(TypeId(id), Some(def));
+                    }
+                }
             }
-            let Ok(id) = u32::try_from(key.location.virtual_address) else {
-                continue;
-            };
-            if assertion.value == DELETED {
-                types.insert(TypeId(id), None);
-            } else if let Ok(def) = serde_json::from_str::<TypeDef>(&assertion.value) {
-                types.insert(TypeId(id), Some(def));
-            }
-        }
-
-        types
+            types
+        });
+        types.get(&program.image).unwrap_or(&NONE)
     }
 
     /// Returns the other types that name `id` and the data ranges typed with `id`.
@@ -107,12 +120,12 @@ impl Knowledge {
             types: table.users(id),
             data: self
                 .classifications(program)?
-                .into_iter()
+                .iter()
                 .filter(|entry| {
                     matches!(entry.classification,
                         Classification::Data(DataType::Typed { id: used, .. }) if used == id)
                 })
-                .map(|entry| entry.range)
+                .map(|entry| entry.range.clone())
                 .collect(),
         })
     }
@@ -173,7 +186,7 @@ impl Knowledge {
                 ));
             }
         }
-        let mut after = before.clone();
+        let mut after = (*before).clone();
         let mut removed = Vec::new();
 
         for edit in edits {
@@ -266,7 +279,7 @@ impl Knowledge {
         let previous = self.classifications(program)?;
         let mut next = Vec::new();
 
-        for entry in &previous {
+        for entry in previous {
             let Classification::Data(kind @ DataType::Typed { id, .. }) = entry.classification
             else {
                 next.push(entry.clone());
@@ -327,7 +340,7 @@ impl Knowledge {
                 ));
             }
         }
-        changes.extend(diff(program, &previous, &next));
+        changes.extend(diff(program, previous, &next));
         Ok(changes)
     }
 }

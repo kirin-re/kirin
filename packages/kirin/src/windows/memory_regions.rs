@@ -112,7 +112,7 @@ impl Manager {
         let document = crate::project::knowledge::snapshot(&image);
         let layout = document
             .as_ref()
-            .and_then(|d| d.memory_layout(&context.program).ok().flatten())
+            .and_then(|d| d.memory_layout(&context.program).ok().flatten().cloned())
             .unwrap_or_else(|| Layout::from_program(&context.program));
         let primary = context.program.address_space.clone();
         let address = context.address();
@@ -231,9 +231,11 @@ impl Manager {
         };
         self.revision.set_value(document.revision());
         match document.memory_layout(&baseline) {
-            Ok(layout) => self
-                .editor
-                .set_layout(layout.unwrap_or_else(|| Layout::from_program(&baseline))),
+            Ok(layout) => self.editor.set_layout(
+                layout
+                    .cloned()
+                    .unwrap_or_else(|| Layout::from_program(&baseline)),
+            ),
             Err(error) => self.editor.show_error(Some(error)),
         }
     }

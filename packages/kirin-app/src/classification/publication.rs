@@ -39,10 +39,10 @@ impl Inputs {
     fn read(program: &Program, knowledge: &Knowledge) -> Result<Self, String> {
         Ok(Self {
             composition: Composition {
-                ranges: knowledge.classifications(program)?,
-                functions: knowledge.function_edits(program)?,
-                layout: knowledge.memory_layout(program)?,
-                types: knowledge.user_types(program),
+                ranges: knowledge.classifications(program)?.to_vec(),
+                functions: knowledge.function_edits(program)?.clone(),
+                layout: knowledge.memory_layout(program)?.cloned(),
+                types: knowledge.user_types(program).clone(),
             },
             labels: knowledge.named_addresses(program),
         })

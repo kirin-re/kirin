@@ -268,7 +268,7 @@ fn SignatureForm(context: ProgramContext, document: Arc<Knowledge>, form: Form) 
     };
     // The project's types as they were when the form opened, which the text is parsed against.
     let types: crate::widgets::type_input::TypeSource = {
-        let table = Arc::new(document.types(&context.program));
+        let table = document.types(&context.program);
         Rc::new(move || Arc::clone(&table))
     };
     let on_submit = {

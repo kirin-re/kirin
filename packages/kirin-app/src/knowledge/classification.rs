@@ -106,55 +106,21 @@ impl Knowledge {
     ///
     /// Returns a message if a saved classification is invalid, ranges overlap, or the
     /// saved memory layout is invalid.
-    pub fn classifications(&self, program: &Program) -> Result<Vec<ClassifiedRange>, String> {
-        let mut fields: BTreeMap<u64, (Option<&str>, Option<&str>)> = BTreeMap::new();
+    pub fn classifications(&self, program: &Program) -> Result<&[ClassifiedRange], String> {
+        let parsed = self.index.classifications.get_or_init(|| {
+            self.grouped(|property| matches!(property, KIND | END))
+                .into_iter()
+                .map(|(scope, entries)| (scope, parse_ranges(entries)))
+                .collect()
+        });
+        let ranges = scoped(parsed, program)?.map_or(&[][..], Vec::as_slice);
 
-        for (key, assertion) in self.project.assertions() {
-            if key.location.image != program.image
-                || key.location.address_space != program.address_space
-                || !matches!(key.property.as_str(), KIND | END)
-            {
-                continue;
-            }
-            let fields = fields.entry(key.location.virtual_address).or_default();
-            if key.property == KIND {
-                fields.0 = Some(&assertion.value);
-            } else {
-                fields.1 = Some(&assertion.value);
+        // A saved memory layout may map ranges that the loaded program does not.
+        if !ranges.is_empty() && self.memory_layout(program)?.is_none() {
+            for entry in ranges {
+                validate_range(program, &entry.range)?;
             }
         }
-
-        let mut ranges: Vec<ClassifiedRange> = Vec::new();
-
-        // The memory layout is the same for every range. Parsing and validating it per
-        // range makes large annotation sets expensive even to inspect.
-        let has_layout = !fields.is_empty() && self.memory_layout(program)?.is_some();
-
-        for (start, (kind, end)) in fields {
-            let classification = kind
-                .and_then(Classification::parse)
-                .ok_or("Invalid project classification")?;
-            let end = end
-                .and_then(|s| s.parse().ok())
-                .ok_or("Invalid classification end")?;
-            let range = start..end;
-            if !has_layout {
-                validate_range(program, &range)?;
-            } else if range.is_empty() {
-                return Err("Invalid classification range".into());
-            }
-            if ranges
-                .last()
-                .is_some_and(|previous| previous.range.end > start)
-            {
-                return Err("Project classifications overlap".into());
-            }
-            ranges.push(ClassifiedRange {
-                range,
-                classification,
-            });
-        }
-
         Ok(ranges)
     }
 
@@ -214,7 +180,7 @@ impl Knowledge {
             }
         }
         let previous = self.classifications(program)?;
-        let mut next = previous.clone();
+        let mut next = previous.to_vec();
 
         for range in ranges {
             let mut updated = Vec::new();
@@ -264,7 +230,7 @@ impl Knowledge {
                 normalized.push(current);
             }
         }
-        Ok(diff(program, &previous, &normalized))
+        Ok(diff(program, previous, &normalized))
     }
 }
 
@@ -288,6 +254,44 @@ pub(super) fn diff(
             })
         })
         .collect()
+}
+
+// Parses the saved classifications of a single program, sorted by start address.
+fn parse_ranges(entries: Vec<(&AssertionKey, &Assertion)>) -> Result<Vec<ClassifiedRange>, String> {
+    let mut fields: BTreeMap<u64, (Option<&str>, Option<&str>)> = BTreeMap::new();
+    for (key, assertion) in entries {
+        let fields = fields.entry(key.location.virtual_address).or_default();
+        if key.property == KIND {
+            fields.0 = Some(&assertion.value);
+        } else {
+            fields.1 = Some(&assertion.value);
+        }
+    }
+
+    let mut ranges: Vec<ClassifiedRange> = Vec::new();
+    for (start, (kind, end)) in fields {
+        let classification = kind
+            .and_then(Classification::parse)
+            .ok_or("Invalid project classification")?;
+        let end = end
+            .and_then(|s| s.parse().ok())
+            .ok_or("Invalid classification end")?;
+        let range = start..end;
+        if range.is_empty() {
+            return Err("Invalid classification range".into());
+        }
+        if ranges
+            .last()
+            .is_some_and(|previous| previous.range.end > start)
+        {
+            return Err("Project classifications overlap".into());
+        }
+        ranges.push(ClassifiedRange {
+            range,
+            classification,
+        });
+    }
+    Ok(ranges)
 }
 
 fn validate_range(program: &Program, range: &Range<u64>) -> Result<(), String> {
@@ -381,8 +385,8 @@ mod tests {
         document
             .classifications(program)
             .unwrap()
-            .into_iter()
-            .map(|r| (r.range, r.classification))
+            .iter()
+            .map(|r| (r.range.clone(), r.classification))
             .collect()
     }
 

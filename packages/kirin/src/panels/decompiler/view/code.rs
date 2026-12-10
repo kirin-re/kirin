@@ -165,9 +165,10 @@ impl Decompiler {
         let completion = self.type_scope.try_update_value(|scope| {
             scope.draft(fixed, may_start);
             let program = scope.program()?.clone();
-            let table = crate::project::knowledge::snapshot(&program.image)
-                .map(|document| document.types(&program))
-                .unwrap_or_else(|| (*program.types).clone());
+            let table = crate::project::knowledge::snapshot(&program.image).map_or_else(
+                || program.types.clone(),
+                |document| document.types(&program),
+            );
             scope.complete(&text, cursor, &table)
         });
         self.completion.set(completion.flatten());

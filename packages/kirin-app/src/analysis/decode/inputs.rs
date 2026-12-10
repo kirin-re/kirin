@@ -55,10 +55,10 @@ impl Prepared {
                     .seeds
                     .iter()
                     .any(|(address, isa)| seeds.get(address) != Some(isa)),
-                unseeded: baseline.seeds != seeds,
+                unseeded: baseline.seeds != *seeds,
                 unmatched: crate::analysis::open::identification_owed(&baseline, &created),
-                ranges,
-                seeds,
+                ranges: ranges.to_vec(),
+                seeds: seeds.clone(),
                 created,
             })
         })();

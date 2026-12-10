@@ -48,15 +48,17 @@ pub fn target_ranges(
 ///
 /// Restoring the automatic interpretation would change something there.
 pub fn has_override(context: &ProgramContext, ranges: &[Range<u64>]) -> bool {
-    crate::project::knowledge::snapshot(&context.program.image)
-        .and_then(|document| document.classifications(&context.program).ok())
-        .is_some_and(|classified| {
-            classified.iter().any(|item| {
-                ranges
-                    .iter()
-                    .any(|range| item.range.start < range.end && range.start < item.range.end)
+    crate::project::knowledge::snapshot(&context.program.image).is_some_and(|document| {
+        document
+            .classifications(&context.program)
+            .is_ok_and(|classified| {
+                classified.iter().any(|item| {
+                    ranges
+                        .iter()
+                        .any(|range| item.range.start < range.end && range.start < item.range.end)
+                })
             })
-        })
+    })
 }
 
 /// Returns how many decoded instructions `ranges` cover, which defining data there would remove.

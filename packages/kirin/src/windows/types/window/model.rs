@@ -131,9 +131,9 @@ impl Model {
                 let program = project::program(app, &opened);
                 let table = match project::snapshot(app, &image) {
                     Some(document) => document.types(&program),
-                    None => (*opened.types).clone(),
+                    None => opened.types.clone(),
                 };
-                Shared::new(Arc::new(table))
+                Shared::new(table)
             })
         };
         let sorted = Memo::new(move |_| {

@@ -78,7 +78,7 @@ pub fn edit(
         name,
         signature,
         saved: saved.is_some(),
-        table: Arc::new(table),
+        table,
     };
     let title = format!("Edit function: {}", start.name);
     frame::popover(at, 560.0, move || {

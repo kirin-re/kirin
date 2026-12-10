@@ -49,21 +49,28 @@ impl Knowledge {
     /// # Errors
     ///
     /// Returns a message if a saved edit cannot be parsed.
-    pub fn function_edits(&self, program: &Program) -> Result<BTreeMap<u64, FunctionEdit>, String> {
-        let mut edits = BTreeMap::new();
-
-        for (key, assertion) in self.project.assertions() {
-            if key.property != KIND
-                || key.location.image != program.image
-                || key.location.address_space != program.address_space
-            {
-                continue;
-            }
-            let edit: FunctionEdit = serde_json::from_str(&assertion.value)
-                .map_err(|_| "Invalid project function edit")?;
-            edits.insert(key.location.virtual_address, edit);
-        }
-        Ok(edits)
+    pub fn function_edits(
+        &self,
+        program: &Program,
+    ) -> Result<&BTreeMap<u64, FunctionEdit>, String> {
+        static NONE: BTreeMap<u64, FunctionEdit> = BTreeMap::new();
+        let edits = self.index.functions.get_or_init(|| {
+            self.grouped(|property| property == KIND)
+                .into_iter()
+                .map(|(scope, entries)| {
+                    let edits = entries
+                        .into_iter()
+                        .map(|(key, assertion)| {
+                            let edit: FunctionEdit = serde_json::from_str(&assertion.value)
+                                .map_err(|_| "Invalid project function edit")?;
+                            Ok((key.location.virtual_address, edit))
+                        })
+                        .collect();
+                    (scope, edits)
+                })
+                .collect()
+        });
+        Ok(scoped(edits, program)?.unwrap_or(&NONE))
     }
 
     /// Returns the start addresses of user-created functions that `baseline` lacks.
@@ -79,11 +86,11 @@ impl Knowledge {
     ) -> Result<std::collections::BTreeSet<u64>, String> {
         Ok(self
             .function_edits(baseline)?
-            .into_iter()
+            .iter()
             .filter(|(start, edit)| {
-                !edit.deleted && baseline.functions.starting_at(*start).is_none()
+                !edit.deleted && baseline.functions.starting_at(**start).is_none()
             })
-            .map(|(start, _)| start)
+            .map(|(start, _)| *start)
             .collect())
     }
 

@@ -163,12 +163,12 @@ fn compose(
 ) -> Result<(Program, Vec<String>), String> {
     let ranges = knowledge.classifications(baseline)?;
     let mut program = mapped.unwrap_or(baseline).clone();
-    program.types = std::sync::Arc::new(knowledge.types(baseline));
+    program.types = knowledge.types(baseline);
     let mut notes = Vec::new();
 
     // Clear all overridden objects before decoding so the result does not depend
     // on whether an adjacent undefined range happens to sort before a code range.
-    for entry in &ranges {
+    for entry in ranges {
         if cancelled() {
             return Err("Classification cancelled".into());
         }
@@ -183,9 +183,9 @@ fn compose(
     }
 
     // Before decoding, so saved code inside a user's function gets its blocks.
-    crate::knowledge::apply_function_edits(&mut program, &knowledge.function_edits(baseline)?);
+    crate::knowledge::apply_function_edits(&mut program, knowledge.function_edits(baseline)?);
 
-    for entry in &ranges {
+    for entry in ranges {
         if cancelled() {
             return Err("Classification cancelled".into());
         }
@@ -207,7 +207,7 @@ fn compose(
     }
     let mut defined = false;
 
-    for entry in &ranges {
+    for entry in ranges {
         if cancelled() {
             return Err("Classification cancelled".into());
         }

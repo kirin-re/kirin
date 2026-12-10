@@ -22,11 +22,20 @@ mod seeds;
 pub use classification::{Classification, ClassifiedRange};
 pub use functions::{FunctionEdit, Prototype, apply as apply_function_edits};
 
-use kirin_core::{Location, program::Program};
+use crate::memory::layout::Layout;
+use kirin_core::{
+    Location,
+    program::Program,
+    types::{DebugInfo, TypeDef, TypeId, TypeTable},
+};
 use kirin_project::{
     Assertion, AssertionKey, Change, ImageIdentity, Origin, Project, Store, Transaction,
 };
-use std::path::{Path, PathBuf};
+use std::{
+    collections::{BTreeMap, HashMap},
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, OnceLock},
+};
 
 /// Kind of free-text annotation stored at an address.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -75,6 +84,49 @@ pub fn annotation_preview(value: &str) -> String {
 pub struct Knowledge {
     project: Project,
     path: PathBuf,
+
+    /// Facts parsed from `project`, shared by every clone of this snapshot.
+    index: Arc<Index>,
+}
+
+// Image and address space of a program, which scope most knowledge.
+type Scope = (String, String);
+
+// Facts of one kind for every program of a project, or the error that reading them gave.
+type Facts<T> = HashMap<Scope, Result<T, String>>;
+
+/// Typed knowledge parsed from a single snapshot.
+///
+/// Each kind is parsed for every program of the project in one scan, on its first query.
+/// A snapshot never changes, so the parsed facts stay valid as long as it lives.
+#[derive(Default)]
+struct Index {
+    classifications: OnceLock<Facts<Vec<ClassifiedRange>>>,
+    functions: OnceLock<Facts<BTreeMap<u64, FunctionEdit>>>,
+    seeds: OnceLock<Facts<BTreeMap<u64, Option<String>>>>,
+    layouts: OnceLock<Facts<Layout>>,
+
+    /// Named addresses, before they are filtered to the regions of a program.
+    names: OnceLock<HashMap<Scope, Vec<u64>>>,
+
+    /// User type overrides by image. `None` deletes a debug-info type.
+    types: OnceLock<HashMap<String, BTreeMap<TypeId, Option<TypeDef>>>>,
+
+    /// Type table last composed over a debug layer, which stays alive as the cache key.
+    composed: Mutex<Option<(Arc<DebugInfo>, Arc<TypeTable>)>>,
+}
+
+fn scope(program: &Program) -> Scope {
+    (program.image.clone(), program.address_space.clone())
+}
+
+// Returns the facts of `program`, or `None` if the project holds none for it.
+fn scoped<'a, T>(facts: &'a Facts<T>, program: &Program) -> Result<Option<&'a T>, String> {
+    match facts.get(&scope(program)) {
+        None => Ok(None),
+        Some(Ok(facts)) => Ok(Some(facts)),
+        Some(Err(error)) => Err(error.clone()),
+    }
 }
 
 impl Knowledge {
@@ -98,6 +150,7 @@ impl Knowledge {
         Ok(Self {
             project,
             path: path.to_owned(),
+            index: Arc::default(),
         })
     }
 
@@ -157,7 +210,11 @@ impl Knowledge {
         if !project.images.iter().any(|i| i.id == program.image) {
             return Err("Project knowledge belongs to a different image".into());
         }
-        Ok(Self { project, path })
+        Ok(Self {
+            project,
+            path,
+            index: Arc::default(),
+        })
     }
 
     /// Returns the annotations of `program` that lie in its mapped regions.
@@ -190,10 +247,44 @@ impl Knowledge {
 
     /// Returns the addresses of `program` that the user named.
     pub fn named_addresses(&self, program: &Program) -> std::collections::BTreeSet<u64> {
-        self.annotations(program)
-            .filter(|(_, property, name)| *property == Property::Name && !name.is_empty())
-            .map(|(location, _, _)| location.virtual_address)
+        let names = self.index.names.get_or_init(|| {
+            self.grouped(|property| property == Property::Name.key())
+                .into_iter()
+                .map(|(scope, entries)| {
+                    let named = entries
+                        .into_iter()
+                        .filter(|(_, assertion)| !assertion.value.is_empty())
+                        .map(|(key, _)| key.location.virtual_address)
+                        .collect();
+                    (scope, named)
+                })
+                .collect()
+        });
+        names
+            .get(&scope(program))
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|&address| program.regions.iter().any(|r| r.contains(address)))
             .collect()
+    }
+
+    // Returns the assertions whose property passes `wanted`, grouped by program.
+    fn grouped(
+        &self,
+        wanted: impl Fn(&str) -> bool,
+    ) -> HashMap<Scope, Vec<(&AssertionKey, &Assertion)>> {
+        let mut groups: HashMap<Scope, Vec<_>> = HashMap::new();
+        for (key, assertion) in self.project.assertions() {
+            if wanted(&key.property) {
+                let location = &key.location;
+                groups
+                    .entry((location.image.clone(), location.address_space.clone()))
+                    .or_default()
+                    .push((key, assertion));
+            }
+        }
+        groups
     }
 
     /// Returns the project revision, which increases with every committed edit.
@@ -325,6 +416,7 @@ impl Knowledge {
         Ok(Self {
             project: store.snapshot().map_err(|e| e.to_string())?,
             path: self.path.clone(),
+            index: Arc::default(),
         })
     }
 
@@ -340,6 +432,7 @@ impl Knowledge {
         Ok(Self {
             project: store.snapshot().map_err(|e| e.to_string())?,
             path: self.path.clone(),
+            index: Arc::default(),
         })
     }
 
@@ -355,6 +448,7 @@ impl Knowledge {
         Ok(Self {
             project: store.snapshot().map_err(|e| e.to_string())?,
             path: self.path.clone(),
+            index: Arc::default(),
         })
     }
 }

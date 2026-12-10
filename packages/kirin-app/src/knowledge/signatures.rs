@@ -401,7 +401,7 @@ impl Knowledge {
         let reused = self.types(program).get(id) == Some(&def);
 
         // The locals name a type that exists only after this edit commits.
-        let mut table = self.types(program);
+        let mut table = (*self.types(program)).clone();
         table.insert(id, def.clone());
         let mut changes = self.type_changes(program, &[super::types::TypeEdit::Set(id, def)])?;
 
