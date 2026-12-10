@@ -473,7 +473,7 @@ mod tests {
     };
 
     fn result(code: &str, variables: Vec<(&str, &str, Option<u64>)>) -> DecompilerOutput {
-        DecompilerOutput {
+        crate::decompile::c_tokens(DecompilerOutput {
             tokens: Vec::new(),
             function: Location {
                 image: "test".into(),
@@ -505,7 +505,7 @@ mod tests {
             types: vec![],
             rejected: vec![],
             identifiers: Default::default(),
-        }
+        })
     }
 
     fn shape(accesses: &[Access]) -> Vec<(u64, u64, bool)> {

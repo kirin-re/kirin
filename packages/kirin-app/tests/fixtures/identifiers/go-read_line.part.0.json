@@ -1,58 +1,143 @@
 {
-  "binary": "target/ui/identifier-languages/fixture",
-  "language": "go-language",
-  "count": 1,
-  "error": null,
-  "functions": [
+  "function": {
+    "image": "sha256:b4516e2338437e28ff26f63715ed0d9260f673e06ed9cdb74035e2f2472084ee",
+    "address_space": "ram",
+    "virtual_address": 4198406
+  },
+  "revision": 1,
+  "name": "read_line.part.0",
+  "code": "// read_line.part.0\nfunc _kuna_ident_30(a0 uint32) uint32 {\n  return a0\n}",
+  "language": "go",
+  "mappings": [
     {
-      "name": "read_line.part.0",
-      "address": 4198406,
-      "address_hex": "0x401006",
-      "aliases": [
-        "sub_401006"
-      ],
-      "object_location": null,
-      "size": 3,
-      "code": "// read_line.part.0\nfunc _kuna_ident_30() uint32 {\n  var v1 uint32 // eax | edi\n  \n  return v1\n}",
-      "error": null,
-      "unstructured_gotos": 0,
-      "warnings": [],
-      "ranges": [
-        {
-          "start": 4198406,
-          "start_hex": "0x401006",
-          "end": 4198409,
-          "end_hex": "0x401009"
-        }
-      ],
-      "line_mappings": [
-        {
-          "line_number": 5,
-          "addresses": [
-            4198406,
-            4198408
-          ]
-        }
-      ],
-      "variables": [
-        {
-          "name": "v1",
-          "type": "uint32",
-          "kind": "register",
-          "arg_index": null,
-          "stack_offset": null,
-          "size": 4,
-          "line_numbers": [
-            5
-          ],
-          "addresses": [
-            4198406,
-            4198408
-          ]
-        }
-      ],
-      "types": []
+      "line": 3,
+      "addresses": [
+        4198406,
+        4198408
+      ]
     }
   ],
-  "assertions": []
+  "body": [
+    {
+      "start": 4198406,
+      "end": 4198409
+    }
+  ],
+  "variables": [
+    {
+      "name": "param_1",
+      "kind": "arg",
+      "arg_index": 0,
+      "stack_offset": null,
+      "size": 4,
+      "line_numbers": [
+        3
+      ],
+      "addresses": [
+        4198406,
+        4198408
+      ],
+      "type": "uint32"
+    }
+  ],
+  "comments": [],
+  "warnings": [],
+  "types": [],
+  "rejected": [],
+  "tokens": [
+    {
+      "range": {
+        "start": 0,
+        "end": 19
+      },
+      "kind": "syntax"
+    },
+    {
+      "range": {
+        "start": 20,
+        "end": 24
+      },
+      "kind": "syntax"
+    },
+    {
+      "range": {
+        "start": 25,
+        "end": 39
+      },
+      "kind": "funcname",
+      "declaration": "function"
+    },
+    {
+      "range": {
+        "start": 39,
+        "end": 40
+      },
+      "kind": "syntax"
+    },
+    {
+      "range": {
+        "start": 40,
+        "end": 42
+      },
+      "kind": "variable",
+      "variable": 0,
+      "declaration": "param"
+    },
+    {
+      "range": {
+        "start": 43,
+        "end": 49
+      },
+      "kind": "type",
+      "declaration": "param",
+      "ty": "uint32"
+    },
+    {
+      "range": {
+        "start": 49,
+        "end": 50
+      },
+      "kind": "syntax"
+    },
+    {
+      "range": {
+        "start": 51,
+        "end": 57
+      },
+      "kind": "type",
+      "declaration": "return",
+      "ty": "uint32"
+    },
+    {
+      "range": {
+        "start": 58,
+        "end": 59
+      },
+      "kind": "syntax"
+    },
+    {
+      "range": {
+        "start": 62,
+        "end": 68
+      },
+      "kind": "op",
+      "address": 4198408
+    },
+    {
+      "range": {
+        "start": 69,
+        "end": 71
+      },
+      "kind": "variable",
+      "address": 4198406,
+      "variable": 0
+    },
+    {
+      "range": {
+        "start": 72,
+        "end": 73
+      },
+      "kind": "syntax"
+    }
+  ]
 }

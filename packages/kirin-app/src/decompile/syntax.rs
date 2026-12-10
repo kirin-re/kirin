@@ -3,32 +3,6 @@
 use kirin_core::decompiler::DecompilerOutput;
 use std::ops::Range;
 
-/// Returns the root binding of a static reference path.
-///
-/// Calls, indexing and dereferences are excluded as receivers. Resolving the root keeps a
-/// local receiver from becoming an external link.
-pub(super) fn reference_root<'a>(
-    language: &str,
-    node: tree_sitter::Node<'a>,
-) -> Option<tree_sitter::Node<'a>> {
-    match (language, node.kind()) {
-        (_, "identifier") => Some(node),
-        ("rust", "scoped_identifier") => {
-            if node.child_by_field_name("name")?.kind() != "identifier" {
-                return None;
-            }
-            reference_root(language, node.child_by_field_name("path")?)
-        }
-        ("go", "selector_expression") => {
-            if node.child_by_field_name("field")?.kind() != "field_identifier" {
-                return None;
-            }
-            reference_root(language, node.child_by_field_name("operand")?)
-        }
-        _ => None,
-    }
-}
-
 pub(super) fn parse<'a>(
     result: &DecompilerOutput,
     names: impl IntoIterator<Item = &'a str>,
@@ -223,166 +197,40 @@ pub(super) fn c_identifier(mut node: tree_sitter::Node<'_>) -> Option<tree_sitte
     }
 }
 
-fn binding_names<'a>(language: &str, node: tree_sitter::Node<'a>) -> Vec<tree_sitter::Node<'a>> {
-    match (language, node.kind()) {
-        ("c", "declaration" | "parameter_declaration") => {
-            let mut cursor = node.walk();
-            node.children_by_field_name("declarator", &mut cursor)
-                .filter_map(c_identifier)
-                .collect()
-        }
-        ("rust", "parameter" | "let_declaration") => node
-            .child_by_field_name("pattern")
-            .filter(|node| node.kind() == "identifier")
-            .into_iter()
-            .collect(),
-        ("go", "parameter_declaration" | "var_spec") => {
-            let mut cursor = node.walk();
-            node.children_by_field_name("name", &mut cursor).collect()
-        }
-        ("go", "short_var_declaration") => node
-            .child_by_field_name("left")
-            .map(|left| {
-                let mut cursor = left.walk();
-                left.named_children(&mut cursor)
-                    .filter(|node| node.kind() == "identifier")
-                    .collect()
-            })
-            .unwrap_or_default(),
-        _ => Vec::new(),
-    }
-}
-
-pub(super) fn parameters<'a>(
-    result: &DecompilerOutput,
-    function: tree_sitter::Node<'a>,
-) -> Result<Vec<Option<tree_sitter::Node<'a>>>, &'static str> {
-    let mut declarator = function;
-    if result.language == "c" {
-        declarator = function
-            .child_by_field_name("declarator")
-            .ok_or("Function declaration unavailable")?;
-        while declarator.kind() != "function_declarator" {
-            declarator = declarator
-                .child_by_field_name("declarator")
-                .ok_or("Function parameters unavailable")?;
-        }
-    }
-    let mut arguments = Vec::new();
-    if let Some(parameters) = declarator.child_by_field_name("parameters") {
-        let mut cursor = parameters.walk();
-
-        for parameter in parameters.named_children(&mut cursor) {
-            if !matches!(
-                parameter.kind(),
-                "parameter_declaration"
-                    | "parameter"
-                    | "self_parameter"
-                    | "variadic_parameter"
-                    | "variadic_parameter_declaration"
-            ) {
-                continue;
-            }
-            let names = binding_names(&result.language, parameter);
-            if names.is_empty() {
-                arguments.push(None);
-            } else {
-                arguments.extend(names.into_iter().map(Some));
-            }
-        }
-    }
-    Ok(arguments)
-}
-
-pub(super) fn locals<'a>(
-    result: &DecompilerOutput,
-    node: tree_sitter::Node<'a>,
-) -> Vec<tree_sitter::Node<'a>> {
-    if matches!(node.kind(), "parameter" | "parameter_declaration") {
-        return Vec::new();
-    }
-    binding_names(&result.language, node)
-}
-
-pub(super) fn bindings(
-    result: &DecompilerOutput,
-    tree: &tree_sitter::Tree,
-) -> std::collections::BTreeSet<String> {
-    let mut bindings = std::collections::BTreeSet::new();
-    let mut nodes = vec![tree.root_node()];
-
-    while let Some(node) = nodes.pop() {
-        bindings.extend(
-            binding_names(&result.language, node)
-                .into_iter()
-                .map(|name| result.code[name.byte_range()].to_owned()),
-        );
-        let mut cursor = node.walk();
-        nodes.extend(node.named_children(&mut cursor));
-    }
-    bindings
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
     fn kuna_c_rust_and_go_declarations_and_locals_use_native_identity() {
-        for (json, expected, local) in [
+        let local = "a0";
+        for (json, expected) in [
             (
                 include_str!("../../tests/fixtures/identifiers/c-read_line.part.0.json"),
                 "read_line.part.0",
-                "v1",
             ),
             (
                 include_str!("../../tests/fixtures/identifiers/rust-read_line.part.0.json"),
                 "read_line_part_0",
-                "v1",
             ),
             (
                 include_str!("../../tests/fixtures/identifiers/go-read_line.part.0.json"),
                 "_kuna_ident_30",
-                "v1",
             ),
             (
                 include_str!("../../tests/fixtures/identifiers/c-helper.json"),
                 "helper",
-                "a0",
             ),
             (
                 include_str!("../../tests/fixtures/identifiers/rust-helper.json"),
                 "helper",
-                "a0",
             ),
             (
                 include_str!("../../tests/fixtures/identifiers/go-helper.json"),
                 "helper",
-                "a0",
             ),
         ] {
-            let response: serde_json::Value = serde_json::from_str(json).unwrap();
-            let function = &response["functions"][0];
             let program = kirin_core::program::sample();
-            let mut result = DecompilerOutput {
-                tokens: Vec::new(),
-                rejected: Vec::new(),
-                types: Vec::new(),
-                function: program.location(function["address"].as_u64().unwrap()),
-                revision: program.revision,
-                name: function["name"].as_str().unwrap().into(),
-                language: response["language"]
-                    .as_str()
-                    .unwrap()
-                    .trim_end_matches("-language")
-                    .into(),
-                code: function["code"].as_str().unwrap().into(),
-                variables: serde_json::from_value(function["variables"].clone()).unwrap(),
-                mappings: Vec::new(),
-                comments: Vec::new(),
-                warnings: Vec::new(),
-                body: Vec::new(),
-                identifiers: Default::default(),
-            };
+            let mut result = super::super::fixture(json, &program);
             let tree = parse(&result, []).unwrap();
             assert_eq!(&result.code[declaration(&result, &tree).unwrap()], expected);
             assert!(super::super::labels::matches_declaration_name(
@@ -395,16 +243,11 @@ mod tests {
                     .iter()
                     .all(|field| &result.code[field.range.clone()] == local && field.variable == 0)
             );
-            let references = super::super::references::resolve(&result, &program, None);
+            let references = super::super::references::resolve(&result, &program);
             assert_eq!(references.len(), 1);
             assert_eq!(
                 references[0].target,
                 super::super::references::Target::Declaration(fields[0].range.clone())
-            );
-            assert!(
-                super::super::calls::resolve(&result, &program, |_| None)
-                    .bindings
-                    .contains(local)
             );
             super::super::labels::rename_declaration(&mut result, "pkg::読み込み.cold").unwrap();
             let renamed = super::super::fields::local_fields(&result).unwrap();

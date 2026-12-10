@@ -119,7 +119,7 @@ The series is kept as small as possible. A feature that Kuna's public API can ex
 
 - A library interface for the engine (`kuna_cli::kirin`): loading programs as the Kuna commands load them, memory maps as inputs, code windows, archive members and unpacking embedded specs.
 - The observer of program loads and decompiles (`kuna_console::kirin_observer`).
-- Engine features Kirin depends on: names of field owners in the token map, split variables that keep their symbols across restarts, forced union fields and their edge hashes, formats on indexes, equate names in format directives, call sites in the token map, the references of each function as the reference walk finishes it, and walking a requested function next.
+- Engine features Kirin depends on: names of field owners in the token map, the variable of every parameter token, split variables that keep their symbols across restarts, forced union fields and their edge hashes, formats on indexes, equate names in format directives, call sites in the token map, the references of each function as the reference walk finishes it, and walking a requested function next.
 - `kirin-specs`, which compiles and embeds the spec tree.
 
 A rebase must fail loudly when upstream changes something Kirin relies on, so the engine reuses upstream code instead of copying it:

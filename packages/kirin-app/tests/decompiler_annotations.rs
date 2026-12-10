@@ -576,7 +576,7 @@ fn call_and_global_edits_keep_caller_context_and_reapply_labels() {
     let baseline = request.run(&binary, program, caller).unwrap();
     let path = fixture.0.join("project.kirin");
     let knowledge = Knowledge::load_at(program, Some(&binary), path.clone()).unwrap();
-    let fields = kirin_app::decompile::symbols::fields(&baseline, program, &knowledge);
+    let fields = kirin_app::decompile::symbols::fields(&baseline, program);
     let global = fields
         .iter()
         .find(|field| baseline.code[field.range.clone()].starts_with("dat_"))
@@ -610,7 +610,7 @@ fn call_and_global_edits_keep_caller_context_and_reapply_labels() {
     let (knowledge, output) = rename(&knowledge, string, "message_text").unwrap();
     assert!(output.display.code.contains("message_text[0]"));
     assert!(
-        kirin_app::decompile::symbols::fields(&output.display, program, &knowledge)
+        kirin_app::decompile::symbols::fields(&output.display, program)
             .iter()
             .any(|field| field.address == string
                 && &output.display.code[field.range.clone()] == "message_text")
@@ -699,7 +699,7 @@ fn compiler_suffixes_resolve_in_original_output_and_remain_editable() {
     let locals = kirin_app::decompile::fields::local_fields(&baseline).unwrap();
     assert_eq!(locals.len(), 2);
     let caller_baseline = request.run(&binary, &program, caller).unwrap();
-    let fields = kirin_app::decompile::symbols::fields(&caller_baseline, &program, &knowledge);
+    let fields = kirin_app::decompile::symbols::fields(&caller_baseline, &program);
     assert_eq!(fields.len(), 1);
     assert_eq!(fields[0].address, callee);
     assert_eq!(
@@ -721,7 +721,7 @@ fn compiler_suffixes_resolve_in_original_output_and_remain_editable() {
         .unwrap();
 
     assert_eq!(output.display.function.virtual_address, caller);
-    let fields = kirin_app::decompile::symbols::fields(&output.display, &program, &knowledge);
+    let fields = kirin_app::decompile::symbols::fields(&output.display, &program);
     assert_eq!(
         &output.display.code[fields[0].range.clone()],
         "module::読み込み.cold"

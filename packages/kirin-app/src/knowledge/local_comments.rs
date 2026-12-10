@@ -190,7 +190,7 @@ mod tests {
             line_numbers: vec![2],
             addresses: vec![0x1001],
         };
-        let baseline = DecompilerOutput {
+        let baseline = crate::decompile::c_tokens(DecompilerOutput {
             tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),
@@ -205,7 +205,7 @@ mod tests {
             warnings: vec![],
             comments: vec![],
             variables: vec![variable.clone()],
-        };
+        });
         let saved = empty
             .edit_local_comment(0, &program, &baseline, &variable, "v1", "Total\nλ")
             .unwrap();

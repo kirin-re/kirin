@@ -288,7 +288,7 @@ impl Decompiler {
             None
         };
         let symbol_fields = if comment.is_none() && local.is_none() && function.is_none() {
-            decompile::symbols::fields(result, &context.program, &knowledge)
+            decompile::symbols::fields(result, &context.program)
         } else {
             Vec::new()
         };
@@ -297,7 +297,7 @@ impl Decompiler {
         let types = knowledge.types(&context.program);
         let members =
             if comment.is_none() && local.is_none() && function.is_none() && symbol.is_none() {
-                decompile::members::members(result, &types, context.program.layout)
+                decompile::members::members(result, &types)
             } else {
                 Vec::new()
             };

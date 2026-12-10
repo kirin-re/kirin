@@ -55,7 +55,7 @@ impl Decompiler {
             return Some(cached);
         }
         let knowledge = crate::project::knowledge::snapshot(&context.program.image);
-        let mut followable = references::resolve(&result, &context.program, knowledge.as_deref());
+        let mut followable = references::resolve(&result, &context.program);
         // Names the program knows that this result's native evidence did not link (a function
         // found after it was decompiled), and addresses written as numbers.
         let (found, unfollowable): (Vec<_>, Vec<_>) =

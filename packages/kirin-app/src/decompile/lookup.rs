@@ -4,7 +4,10 @@
 //! why a token can't be followed (unmapped, ambiguous, or missing).
 
 use crate::knowledge::{Knowledge, Property};
-use kirin_core::{decompiler::DecompilerOutput, program::Program};
+use kirin_core::{
+    decompiler::{DecompilerOutput, TokenKind},
+    program::Program,
+};
 use std::{
     collections::{BTreeMap, BTreeSet},
     ops::Range,
@@ -80,16 +83,6 @@ pub fn tokens(
         return Vec::new();
     }
     let names = Names::new(program, knowledge);
-    let Ok(tree) = super::syntax::parse(
-        result,
-        program
-            .functions
-            .iter()
-            .map(|function| function.name.as_str())
-            .chain(names.user.iter().map(String::as_str)),
-    ) else {
-        return Vec::new();
-    };
     let mut excluded: Vec<Range<usize>> = resolved.iter().map(|r| r.range.clone()).collect();
     if let Ok(locals) = super::fields::local_fields(result) {
         excluded.extend(locals.into_iter().map(|field| field.range));
@@ -121,27 +114,31 @@ pub fn tokens(
         });
     }
     excluded.extend(super::labels::declaration_name(result).ok());
-    let bindings = result
-        .identifiers
-        .bindings
-        .clone()
-        .unwrap_or_else(|| super::syntax::bindings(result, &tree));
+    let bindings = super::fields::bindings(result);
     let covered = |range: &Range<usize>| {
         excluded
             .iter()
             .any(|e| e.start <= range.start && range.end <= e.end)
     };
     let mut tokens = linked;
-    let mut nodes = vec![tree.root_node()];
 
-    while let Some(node) = nodes.pop() {
-        let mut cursor = node.walk();
-        nodes.extend(node.named_children(&mut cursor));
-        let range = node.byte_range();
+    for token in &result.tokens {
+        let range = token.range.clone();
         let text = &result.code[range.clone()];
-        let outcome = match node.kind() {
-            "identifier" | "statement_identifier" => {
-                if bindings.contains(text) || covered(&range) || declared(node) {
+        let outcome = match token.kind {
+            // A goto target is a syntax token of the engine's label name.
+            TokenKind::Variable | TokenKind::Function | TokenKind::Label | TokenKind::Syntax => {
+                if token.kind == TokenKind::Syntax && !text.starts_with("label_") {
+                    continue;
+                }
+                // A name in a declaration is declared there, not used. The engine prints
+                // some expressions as one token, and a null pointer as a variable token.
+                if token.declaration.is_some()
+                    || !kirin_core::types::identifier(text)
+                    || matches!(text, "NULL" | "nil")
+                    || bindings.contains(text)
+                    || covered(&range)
+                {
                     continue;
                 }
                 match names.lookup(&result.language, &result.name, text) {
@@ -151,7 +148,9 @@ pub fn tokens(
                     outcome => outcome,
                 }
             }
-            "number_literal" | "integer_literal" | "int_literal" => {
+            // A character literal is a value, never an address.
+            TokenKind::Value if text.starts_with('\'') => continue,
+            TokenKind::Value => {
                 let Some(value) = integer(text) else {
                     continue;
                 };
@@ -180,21 +179,6 @@ fn mapped(program: &Program, address: u64) -> bool {
         .any(|region| region.contains(address))
 }
 
-// Returns `true` for a declarator's own name, which is a declaration rather than a use.
-fn declared(node: tree_sitter::Node<'_>) -> bool {
-    node.parent().is_some_and(|parent| {
-        matches!(
-            parent.kind(),
-            "declaration"
-                | "init_declarator"
-                | "parameter_declaration"
-                | "pointer_declarator"
-                | "array_declarator"
-                | "function_declarator"
-        ) && parent.child_by_field_name("declarator") == Some(node)
-    })
-}
-
 // Parses an integer literal such as `0x401000`, `4096`, `0x10U` or `0x10ULL`.
 fn integer(text: &str) -> Option<u64> {
     let text = text.replace(['_', '\''], "");
@@ -216,7 +200,6 @@ fn integer(text: &str) -> Option<u64> {
 // Names of every place in the program, as the Inventory lists them.
 struct Names {
     by_name: BTreeMap<String, BTreeSet<u64>>,
-    user: Vec<String>,
 }
 
 impl Names {
@@ -285,7 +268,7 @@ impl Names {
             }
         }
 
-        Self { by_name, user }
+        Self { by_name }
     }
 
     fn lookup(&self, language: &str, current: &str, printed: &str) -> Outcome {
@@ -332,7 +315,7 @@ fn generated(name: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kirin_core::program::sample;
+    use kirin_core::{decompiler::Declaration, program::sample};
 
     fn result(program: &Program, code: &str) -> DecompilerOutput {
         DecompilerOutput {
@@ -351,6 +334,21 @@ mod tests {
             comments: vec![],
             variables: vec![],
         }
+    }
+
+    // Returns `result` with engine tokens over each listed word, where the first
+    // occurrence of a word declares it.
+    fn tokenized(
+        mut result: DecompilerOutput,
+        words: &[(&str, TokenKind, Option<Declaration>)],
+    ) -> DecompilerOutput {
+        for (word, kind, declaration) in words {
+            let mut tokens = super::super::word_tokens(&result.code, word, *kind);
+            tokens[0].declaration = *declaration;
+            result.tokens.extend(tokens);
+        }
+        result.tokens.sort_by_key(|token| token.range.start);
+        result
     }
 
     #[test]
@@ -379,7 +377,25 @@ mod tests {
         let code = format!(
             "void {own}(void)\n{{\n  long v1;\n\n{call}  v1 = 0x{inside:x};\n  v1 = 0x{outside:x} + dat_{outside:x};\n  v1 = strlen(v1);\n  return;\n}}\n"
         );
-        let result = result(&program, &code);
+        let inside_text = format!("0x{inside:x}");
+        let outside_text = format!("0x{outside:x}");
+        let generated_text = format!("dat_{outside:x}");
+        let mut words = vec![
+            (
+                own.as_str(),
+                TokenKind::Function,
+                Some(Declaration::Function),
+            ),
+            ("v1", TokenKind::Variable, Some(Declaration::Local)),
+            (inside_text.as_str(), TokenKind::Value, None),
+            (outside_text.as_str(), TokenKind::Value, None),
+            (generated_text.as_str(), TokenKind::Variable, None),
+            ("strlen", TokenKind::Function, None),
+        ];
+        if let Some((name, _)) = &other {
+            words.push((name.as_str(), TokenKind::Function, None));
+        }
+        let result = tokenized(result(&program, &code), &words);
         let tokens = tokens(&result, &program, None, &[]);
         let find = |text: &str| {
             tokens
@@ -472,7 +488,20 @@ mod tests {
         let code = format!(
             "void {own}(void)\n{{\n  long v1;\n\n  {called}();\n  v1 = environ + visible;\n  return;\n}}\n"
         );
-        let result = result(&program, &code);
+        let result = tokenized(
+            result(&program, &code),
+            &[
+                (
+                    own.as_str(),
+                    TokenKind::Function,
+                    Some(Declaration::Function),
+                ),
+                ("v1", TokenKind::Variable, Some(Declaration::Local)),
+                (called.as_str(), TokenKind::Function, None),
+                ("environ", TokenKind::Variable, None),
+                ("visible", TokenKind::Variable, None),
+            ],
+        );
         let tokens = tokens(&result, &program, None, &[]);
         let find = |text: &str| {
             tokens

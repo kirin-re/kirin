@@ -1,58 +1,178 @@
 {
-  "binary": "target/ui/identifier-languages/fixture",
-  "language": "rust-language",
-  "count": 1,
-  "error": null,
-  "functions": [
+  "function": {
+    "image": "sha256:b4516e2338437e28ff26f63715ed0d9260f673e06ed9cdb74035e2f2472084ee",
+    "address_space": "ram",
+    "virtual_address": 4198406
+  },
+  "revision": 1,
+  "name": "read_line.part.0",
+  "code": "// read_line.part.0\n#[allow(non_snake_case, unused_mut, unused_variables, unused_parens, dead_code)]\nunsafe fn read_line_part_0(mut a0: u32) -> u32\n{\n  return a0;\n}",
+  "language": "rust",
+  "mappings": [
     {
-      "name": "read_line.part.0",
-      "address": 4198406,
-      "address_hex": "0x401006",
-      "aliases": [
-        "sub_401006"
-      ],
-      "object_location": null,
-      "size": 3,
-      "code": "// read_line.part.0\n#[allow(non_snake_case, unused_mut, unused_variables, unused_parens, dead_code)]\nunsafe fn read_line_part_0() -> u32\n{\n  let mut v1: u32; // eax | edi\n  \n  return v1;\n}",
-      "error": null,
-      "unstructured_gotos": 0,
-      "warnings": [],
-      "ranges": [
-        {
-          "start": 4198406,
-          "start_hex": "0x401006",
-          "end": 4198409,
-          "end_hex": "0x401009"
-        }
-      ],
-      "line_mappings": [
-        {
-          "line_number": 7,
-          "addresses": [
-            4198406,
-            4198408
-          ]
-        }
-      ],
-      "variables": [
-        {
-          "name": "v1",
-          "type": "u32",
-          "kind": "register",
-          "arg_index": null,
-          "stack_offset": null,
-          "size": 4,
-          "line_numbers": [
-            7
-          ],
-          "addresses": [
-            4198406,
-            4198408
-          ]
-        }
-      ],
-      "types": []
+      "line": 5,
+      "addresses": [
+        4198406,
+        4198408
+      ]
     }
   ],
-  "assertions": []
+  "body": [
+    {
+      "start": 4198406,
+      "end": 4198409
+    }
+  ],
+  "variables": [
+    {
+      "name": "param_1",
+      "kind": "arg",
+      "arg_index": 0,
+      "stack_offset": null,
+      "size": 4,
+      "line_numbers": [
+        5
+      ],
+      "addresses": [
+        4198406,
+        4198408
+      ],
+      "type": "u32"
+    }
+  ],
+  "comments": [],
+  "warnings": [],
+  "types": [],
+  "rejected": [],
+  "tokens": [
+    {
+      "range": {
+        "start": 0,
+        "end": 19
+      },
+      "kind": "syntax"
+    },
+    {
+      "range": {
+        "start": 20,
+        "end": 100
+      },
+      "kind": "syntax"
+    },
+    {
+      "range": {
+        "start": 101,
+        "end": 110
+      },
+      "kind": "syntax"
+    },
+    {
+      "range": {
+        "start": 111,
+        "end": 127
+      },
+      "kind": "funcname",
+      "declaration": "function"
+    },
+    {
+      "range": {
+        "start": 127,
+        "end": 128
+      },
+      "kind": "syntax"
+    },
+    {
+      "range": {
+        "start": 128,
+        "end": 131
+      },
+      "kind": "syntax"
+    },
+    {
+      "range": {
+        "start": 132,
+        "end": 134
+      },
+      "kind": "variable",
+      "variable": 0,
+      "declaration": "param"
+    },
+    {
+      "range": {
+        "start": 134,
+        "end": 135
+      },
+      "kind": "syntax"
+    },
+    {
+      "range": {
+        "start": 136,
+        "end": 139
+      },
+      "kind": "type",
+      "declaration": "param",
+      "ty": "u32"
+    },
+    {
+      "range": {
+        "start": 139,
+        "end": 140
+      },
+      "kind": "syntax"
+    },
+    {
+      "range": {
+        "start": 141,
+        "end": 143
+      },
+      "kind": "syntax"
+    },
+    {
+      "range": {
+        "start": 144,
+        "end": 147
+      },
+      "kind": "type",
+      "declaration": "return",
+      "ty": "u32"
+    },
+    {
+      "range": {
+        "start": 148,
+        "end": 149
+      },
+      "kind": "syntax"
+    },
+    {
+      "range": {
+        "start": 152,
+        "end": 158
+      },
+      "kind": "op",
+      "address": 4198408
+    },
+    {
+      "range": {
+        "start": 159,
+        "end": 161
+      },
+      "kind": "variable",
+      "address": 4198406,
+      "variable": 0
+    },
+    {
+      "range": {
+        "start": 161,
+        "end": 162
+      },
+      "kind": "syntax"
+    },
+    {
+      "range": {
+        "start": 163,
+        "end": 164
+      },
+      "kind": "syntax"
+    }
+  ]
 }

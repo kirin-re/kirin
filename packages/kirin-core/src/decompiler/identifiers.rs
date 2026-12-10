@@ -42,9 +42,6 @@ pub struct Identifiers {
     pub declaration: Option<Range<usize>>,
     pub locals: Option<Vec<LocalField>>,
     pub references: Option<Vec<Reference>>,
-
-    /// Names bound by declarations inside the output, such as parameters and locals.
-    pub bindings: Option<std::collections::BTreeSet<String>>,
 }
 
 impl Identifiers {

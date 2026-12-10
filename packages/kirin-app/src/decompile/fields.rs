@@ -1,9 +1,11 @@
-//! Computes editable local-variable spans from syntax and engine variable evidence,
+//! Computes editable local-variable spans from the engine token map,
 //! leaving strings, comments, struct fields, and globals non-editable.
 
-use kirin_core::decompiler::DecompilerOutput;
-use std::{collections::BTreeMap, ops::Range};
-use tree_sitter::Node;
+use kirin_core::decompiler::{self, DecompilerOutput, TokenKind};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ops::Range,
+};
 
 pub use kirin_core::decompiler::identifiers::LocalField;
 
@@ -362,201 +364,111 @@ pub fn new_comment_text(value: &str) -> &str {
 //
 // MARK: Local fields
 //
-struct Declaration {
-    statement: Option<Range<usize>>,
-    range: Range<usize>,
-    scope: Range<usize>,
-    variable: Option<usize>,
-}
-
-fn scope(mut node: Node<'_>, function: Range<usize>) -> Range<usize> {
-    while let Some(parent) = node.parent() {
-        if matches!(
-            parent.kind(),
-            "compound_statement" | "for_statement" | "block" | "for_expression"
-        ) {
-            return parent.byte_range();
-        }
-        node = parent;
-    }
-    function
-}
-
 fn unique(mut indices: impl Iterator<Item = usize>) -> Option<usize> {
     let first = indices.next()?;
     indices.next().is_none().then_some(first)
 }
 
-/// Returns the editable local fields of a result.
-pub fn local_fields(result: &DecompilerOutput) -> Result<Vec<LocalField>, &'static str> {
-    local_fields_with_names(result, [])
+/// Returns the names that the output declares, such as parameters and locals.
+///
+/// A declared name shadows a function or global of the same spelling.
+pub(super) fn bindings(result: &DecompilerOutput) -> BTreeSet<String> {
+    result
+        .tokens
+        .iter()
+        .filter(|token| {
+            token.kind == TokenKind::Variable
+                && matches!(
+                    token.declaration,
+                    Some(decompiler::Declaration::Local | decompiler::Declaration::Param)
+                )
+        })
+        .filter_map(|token| result.code.get(token.range.clone()))
+        .map(str::to_owned)
+        .collect()
 }
 
-pub(super) fn local_fields_with_names<'a>(
-    result: &DecompilerOutput,
-    names: impl IntoIterator<Item = &'a str>,
-) -> Result<Vec<LocalField>, &'static str> {
+/// Returns the editable local fields of a result.
+///
+/// Every variable token the engine ties to a parameter or local is a field. A spelling
+/// that two variables share stays protected, because a rename names its variable by
+/// spelling. Only the parameter declarations of such a spelling remain, since their
+/// argument positions tell them apart.
+///
+/// # Errors
+///
+/// Returns an error if the output has no token map.
+pub fn local_fields(result: &DecompilerOutput) -> Result<Vec<LocalField>, &'static str> {
     if let Some(fields) = &result.identifiers.locals {
         return Ok(fields.clone());
     }
-    let tree = super::syntax::parse(result, names)?;
-    let function = super::syntax::function(result, &tree)?;
-    let body = function
-        .child_by_field_name("body")
-        .ok_or("Function body unavailable")?;
-    let mut declarations: BTreeMap<String, Vec<Declaration>> = BTreeMap::new();
+    if result.tokens.is_empty() {
+        return Err("The engine gave no token map for this output");
+    }
+    let mut spellings: BTreeMap<&str, BTreeSet<usize>> = BTreeMap::new();
 
-    for (index, name) in super::syntax::parameters(result, function)?
-        .into_iter()
-        .enumerate()
-    {
-        let Some(name) = name else {
+    for token in &result.tokens {
+        if let Some(variable) = token.variable {
+            spellings
+                .entry(&result.code[token.range.clone()])
+                .or_default()
+                .insert(variable);
+        }
+    }
+    let mut fields = Vec::new();
+
+    for (index, token) in result.tokens.iter().enumerate() {
+        let Some(variable) = token.variable else {
             continue;
         };
-        let spelling = &result.code[name.byte_range()];
-        let variable = unique(
-            result
-                .variables
-                .iter()
-                .enumerate()
-                .filter(|(_, v)| v.kind == "arg" && v.arg_index == Some(index as u64))
-                .map(|(i, _)| i),
-        );
-        declarations
-            .entry(spelling.into())
-            .or_default()
-            .push(Declaration {
-                statement: None,
-                range: name.byte_range(),
-                scope: function.byte_range(),
-                variable,
-            });
-    }
-    let mut nodes = vec![];
-    let mut pending = vec![body];
-
-    while let Some(node) = pending.pop() {
-        nodes.push(node);
-        let declarators = super::syntax::locals(result, node);
-        if !declarators.is_empty() {
-            let single = declarators.len() == 1;
-
-            for name in declarators {
-                let spelling = &result.code[name.byte_range()];
-                let variable = unique(
-                    result
-                        .variables
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, v)| v.kind != "arg" && v.name == spelling)
-                        .map(|(i, _)| i),
-                );
-                declarations
-                    .entry(spelling.into())
-                    .or_default()
-                    .push(Declaration {
-                        statement: single.then(|| node.byte_range()),
-                        range: name.byte_range(),
-                        scope: scope(node, function.byte_range()),
-                        variable,
-                    });
-            }
-        }
-        let mut cursor = node.walk();
-        pending.extend(node.named_children(&mut cursor));
-    }
-
-    // The wire inventory does not distinguish same-spelling lexical locals.
-    // Keep those declarations protected instead of choosing one by spelling.
-    let bindings: BTreeMap<_, _> = declarations
-        .iter()
-        .filter_map(|(spelling, declarations)| {
-            if declarations.len() != 1 {
-                return None;
-            }
-            let declaration = &declarations[0];
-            declaration
-                .variable
-                .map(|variable| (spelling.as_str(), (declaration, variable)))
-        })
-        .collect();
-    let mut fields: Vec<_> = bindings
-        .iter()
-        .map(|(spelling, (declaration, variable))| LocalField {
-            declaration: declaration.statement.clone(),
-            range: declaration.range.clone(),
-            variable: *variable,
-            selector: (*spelling).into(),
-        })
-        .collect();
-    // Saved annotations can name two arguments the same. Their declaration
-    // positions still identify distinct argument indices, so they can be repaired
-    // without guessing which argument an ambiguous use refers to.
-    for (spelling, declarations) in &declarations {
-        if declarations.len() < 2 {
-            continue;
-        }
-        for declaration in declarations {
-            let Some(variable) = declaration.variable else {
-                continue;
-            };
-            if declaration.statement.is_none()
-                && result.variables[variable].kind == "arg"
-                && declarations
-                    .iter()
-                    .filter(|other| other.variable == Some(variable))
-                    .count()
-                    == 1
-            {
-                fields.push(LocalField {
-                    declaration: None,
-                    range: declaration.range.clone(),
-                    variable,
-                    selector: spelling.clone(),
-                });
-            }
-        }
-    }
-    for node in nodes {
-        if node.kind() != "identifier" {
-            continue;
-        }
-        let spelling = &result.code[node.byte_range()];
-        let Some((declaration, variable)) = bindings.get(spelling) else {
-            continue;
+        let spelling = &result.code[token.range.clone()];
+        let shared = spellings[spelling].len() > 1;
+        let declaration = match token.declaration {
+            Some(decompiler::Declaration::Local) if !shared => declaration(result, index),
+            Some(decompiler::Declaration::Param) => None,
+            _ if shared => continue,
+            _ => None,
         };
-        if node.byte_range() == declaration.range
-            || node.start_byte() < declaration.range.end
-            || !declaration.scope.contains(&node.start_byte())
-        {
-            continue;
-        }
-
-        // Named parameters inside a function-pointer prototype are declarations
-        // in a separate scope, not uses of this function's variables.
-        let mut parent = node.parent();
-        let mut prototype_parameter = false;
-
-        while let Some(ancestor) = parent {
-            if ancestor.kind() == "parameter_declaration" {
-                prototype_parameter = true;
-                break;
-            }
-            parent = ancestor.parent();
-        }
-        if prototype_parameter {
-            continue;
-        }
         fields.push(LocalField {
-            declaration: None,
-            range: node.byte_range(),
-            variable: *variable,
+            declaration,
+            range: token.range.clone(),
+            variable,
             selector: spelling.into(),
         });
     }
-    fields.sort_by_key(|field| field.range.start);
-    fields.dedup_by(|a, b| a.range == b.range);
     Ok(fields)
+}
+
+// Returns the statement that declares the local at token `index`, through its `;`, when it
+// declares that local alone.
+fn declaration(result: &DecompilerOutput, index: usize) -> Option<Range<usize>> {
+    let tokens = &result.tokens;
+    let local =
+        |token: &decompiler::Token| token.declaration == Some(decompiler::Declaration::Local);
+    let joined = |a: &decompiler::Token, b: &decompiler::Token| {
+        !result.code[a.range.end..b.range.start].contains('\n')
+    };
+    let mut first = index;
+    while first > 0 && local(&tokens[first - 1]) && joined(&tokens[first - 1], &tokens[first]) {
+        first -= 1;
+    }
+    let mut last = index;
+    while last + 1 < tokens.len()
+        && local(&tokens[last + 1])
+        && joined(&tokens[last], &tokens[last + 1])
+    {
+        last += 1;
+    }
+    let declared = tokens[first..=last]
+        .iter()
+        .filter(|token| token.kind == TokenKind::Variable)
+        .count();
+    // The mark covers the type and the name, not an array suffix (`v1 [24]`).
+    let end = tokens[last + 1..]
+        .iter()
+        .take_while(|token| !result.code[tokens[last].range.end..token.range.start].contains('\n'))
+        .find(|token| result.code[token.range.clone()] == *";")?;
+    (declared == 1).then(|| tokens[first].range.start..end.range.end)
 }
 
 #[cfg(test)]
@@ -699,7 +611,7 @@ mod tests {
     }
 
     fn code(text: &str) -> DecompilerOutput {
-        DecompilerOutput {
+        super::super::c_tokens(DecompilerOutput {
             tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),
@@ -735,7 +647,7 @@ mod tests {
                     addresses: vec![0x1001],
                 },
             ],
-        }
+        })
     }
 
     #[test]
@@ -759,24 +671,25 @@ mod tests {
     }
 
     #[test]
-    fn shadowed_or_ambiguous_locals_are_not_resolved_by_spelling() {
-        let result =
+    fn spellings_that_name_two_variables_are_not_editable() {
+        // The engine ties the inner `v1` to a variable of its own.
+        let mut result =
             code("long test(long a0) { long v1 = 0; { long v1 = a0; use(v1); } return v1; }");
-        assert!(
-            local_fields(&result)
-                .unwrap()
-                .iter()
-                .all(|f| f.selector == "a0")
-        );
-        let mut result = code("long test(long a0) { long v1 = a0; return v1; }");
         result.variables.push(result.variables[1].clone());
+        let inner = result.code.find("{ long v1").unwrap()..result.code.find("} return").unwrap();
+        for token in &mut result.tokens {
+            if token.variable == Some(1) && inner.contains(&token.range.start) {
+                token.variable = Some(2);
+            }
+        }
         assert!(
             local_fields(&result)
                 .unwrap()
                 .iter()
                 .all(|f| f.selector == "a0")
         );
-        result.code = "long test( {".into();
+
+        result.tokens.clear();
         assert!(local_fields(&result).is_err());
     }
 
@@ -831,9 +744,11 @@ mod tests {
         baseline.variables[1].kind = "arg".into();
         baseline.variables[1].arg_index = Some(1);
         baseline.variables[1].name = "param_2".into();
+        let baseline = super::super::c_tokens(baseline);
         let mut display = baseline.clone();
         display.code = "long test(long a1, long a1) { return a1 + a1; }".into();
         display.variables[0].name = "a1".into();
+        let display = super::super::c_tokens(display);
         let fields = local_fields(&display).unwrap();
         assert_eq!(fields.len(), 2);
         assert_eq!(
@@ -858,11 +773,13 @@ mod tests {
         second.name = "v2".into();
         second.addresses = vec![0x1002];
         baseline.variables.push(second);
+        let baseline = super::super::c_tokens(baseline);
         let mut display = baseline.clone();
         display.code = "long test(long a0) { long v2; long v3; return v2 + v3; }".into();
         display.variables[1].name = "v2".into();
         display.variables[2].name = "v3".into();
         display.variables[2].line_numbers = vec![20];
+        let mut display = super::super::c_tokens(display);
         let fields = local_fields(&display).unwrap();
         let renamed = fields.iter().find(|field| field.selector == "v2").unwrap();
         let renumbered = fields.iter().find(|field| field.selector == "v3").unwrap();
@@ -878,29 +795,6 @@ mod tests {
 
         display.variables.push(display.variables[2].clone());
         assert!(original_local(&baseline, &display, renumbered).is_err());
-    }
-
-    #[test]
-    fn declarations_respect_scopes_and_function_pointer_uses() {
-        let mut result = code("long test(long a0) { { long v1 = a0; use(v1); } return v1; }");
-        assert_eq!(
-            local_fields(&result)
-                .unwrap()
-                .iter()
-                .filter(|f| f.selector == "v1")
-                .count(),
-            2
-        );
-        result.code =
-            "long test(long a0) { long (*v1)(long a0) = callback; return v1(a0); }".into();
-        assert_eq!(
-            local_fields(&result)
-                .unwrap()
-                .iter()
-                .filter(|f| f.selector == "v1")
-                .count(),
-            2
-        );
     }
 }
 

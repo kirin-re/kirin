@@ -176,22 +176,17 @@ impl Decompiler {
                     .filter(|range| range.contains(&offset))
             })
             .or_else(|| {
-                let knowledge = crate::project::knowledge::snapshot(&context.program.image)?;
-                decompile::symbols::fields(&result, &context.program, &knowledge)
+                decompile::symbols::fields(&result, &context.program)
                     .into_iter()
                     .find(|field| field.range.contains(&offset))
                     .map(|field| field.range)
             })
             .or_else(|| {
                 let knowledge = crate::project::knowledge::snapshot(&context.program.image)?;
-                decompile::members::members(
-                    &result,
-                    &knowledge.types(&context.program),
-                    context.program.layout,
-                )
-                .into_iter()
-                .find(|member| member.range.contains(&offset))
-                .map(|member| member.range)
+                decompile::members::members(&result, &knowledge.types(&context.program))
+                    .into_iter()
+                    .find(|member| member.range.contains(&offset))
+                    .map(|member| member.range)
             })
     }
 

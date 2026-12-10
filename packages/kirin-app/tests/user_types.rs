@@ -764,7 +764,7 @@ fn prototype_drafts_save_and_undo_as_one_change() {
     let saved = {
         use kirin_app::decompile::{MemberRename, members};
         let table = saved.types(&program);
-        let found = members::members(&output.display, &table, program.layout);
+        let found = members::members(&output.display, &table);
         let val = found
             .iter()
             .find(|m| &code[m.range.clone()] == "val")
@@ -808,7 +808,7 @@ fn prototype_drafts_save_and_undo_as_one_change() {
         );
         assert_eq!(renamed.undo_label(), Some("Rename field val to value"));
         assert!(
-            members::members(&after.display, &renamed.types(&program), program.layout)
+            members::members(&after.display, &renamed.types(&program))
                 .iter()
                 .any(|m| &renamed_code[m.range.clone()] == "value")
         );
@@ -895,7 +895,7 @@ fn debug_info_types_are_edited_where_the_debug_info_uses_them() {
     assert!(code.contains("->val") && code.contains("->next"), "{code}");
 
     // The engine's token map names the debug type's fields.
-    let members = kirin_app::decompile::members::members(&before.display, &table, baseline.layout);
+    let members = kirin_app::decompile::members::members(&before.display, &table);
     assert!(
         members
             .iter()
@@ -956,7 +956,7 @@ fn debug_info_types_are_edited_where_the_debug_info_uses_them() {
     );
 
     let table = renamed.types(baseline);
-    let members = kirin_app::decompile::members::members(&after.display, &table, baseline.layout);
+    let members = kirin_app::decompile::members::members(&after.display, &table);
 
     assert!(
         members
@@ -1016,11 +1016,10 @@ fn debug_info_bit_fields_resolve_without_an_engine_owner() {
         .unwrap();
     let code = &output.display.code;
     let table = knowledge.types(baseline);
-    let found: Vec<_> =
-        kirin_app::decompile::members::members(&output.display, &table, baseline.layout)
-            .into_iter()
-            .map(|m| (code[m.range].to_owned(), m.index))
-            .collect();
+    let found: Vec<_> = kirin_app::decompile::members::members(&output.display, &table)
+        .into_iter()
+        .map(|m| (code[m.range].to_owned(), m.index))
+        .collect();
 
     // `weight` from its token; the bit-fields from the text.
     for (name, index) in [("kind", 1), ("mark", 2), ("weight", 3)] {
@@ -1155,7 +1154,7 @@ fn debug_info_globals_are_renamed_in_the_decompiler() {
     assert!(code.contains("settings.mode"), "{code}");
 
     // Every use of the global is editable, though the code reads its fields.
-    let fields = kirin_app::decompile::symbols::fields(&before.display, program, &knowledge);
+    let fields = kirin_app::decompile::symbols::fields(&before.display, program);
     let uses: Vec<_> = fields
         .iter()
         .filter(|f| &code[f.range.clone()] == "settings")

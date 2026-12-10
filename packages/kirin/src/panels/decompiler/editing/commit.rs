@@ -246,22 +246,18 @@ impl Decompiler {
                     .map(|field| field.range)
             });
             let symbol_range = symbol_address.and_then(|address| {
-                decompile::symbols::fields(&output.display, &program, &knowledge)
+                decompile::symbols::fields(&output.display, &program)
                     .into_iter()
                     .filter(|field| field.address == address)
                     .min_by_key(|field| field.range.start.abs_diff(position))
                     .map(|field| field.range)
             });
             let member_range = member_field.and_then(|(owner, index)| {
-                decompile::members::members(
-                    &output.display,
-                    &knowledge.types(&program),
-                    program.layout,
-                )
-                .into_iter()
-                .filter(|member| member.owner == owner && member.index == index)
-                .min_by_key(|member| member.range.start.abs_diff(position))
-                .map(|member| member.range)
+                decompile::members::members(&output.display, &knowledge.types(&program))
+                    .into_iter()
+                    .filter(|member| member.owner == owner && member.index == index)
+                    .min_by_key(|member| member.range.start.abs_diff(position))
+                    .map(|member| member.range)
             });
             // The draft stays open until the panel records the revision its output is for, so
             // the installed knowledge does not decompile again.

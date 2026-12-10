@@ -77,15 +77,10 @@ pub(super) fn apply(
     let fields = fields::local_fields(result)?;
     result.identifiers.locals = Some(fields.clone());
     if result.identifiers.references.is_none() {
-        result.identifiers.references =
-            Some(super::references::resolve(result, program, Some(knowledge)));
+        result.identifiers.references = Some(super::references::resolve(result, program));
     }
     if result.identifiers.declaration.is_none() {
         result.identifiers.declaration = labels::declaration_name(result).ok();
-    }
-    if result.identifiers.bindings.is_none() {
-        result.identifiers.bindings =
-            Some(super::calls::resolve(result, program, |_| None).bindings);
     }
     let mut identities = std::collections::BTreeMap::new();
     let mut replacements = Vec::new();
@@ -145,14 +140,6 @@ pub(super) fn apply(
             }
         }
     }
-    let mut bindings = result.identifiers.bindings.clone().unwrap_or_default();
-
-    for (range, _) in &replacements {
-        bindings.remove(&result.code[range.clone()]);
-    }
-    for (_, name) in &replacements {
-        bindings.insert(name.clone());
-    }
     replacements.sort_by_key(|(range, _)| range.start);
 
     for (range, name) in replacements.into_iter().rev() {
@@ -174,7 +161,6 @@ pub(super) fn apply(
             }
         }
     }
-    result.identifiers.bindings = Some(bindings);
     Ok(())
 }
 
@@ -184,7 +170,7 @@ mod tests {
     #[test]
     fn language_specific_selector_changes_keep_the_same_durable_variable_record() {
         let program = kirin_core::program::sample();
-        let baseline = DecompilerOutput {
+        let baseline = crate::decompile::c_tokens(DecompilerOutput {
             tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),
@@ -208,7 +194,7 @@ mod tests {
             warnings: Vec::new(),
             body: Vec::new(),
             identifiers: Default::default(),
-        };
+        });
         let path = std::env::temp_dir().join(format!(
             "kirin-selector-language-{}.kirin",
             crate::scratch::unique()
@@ -227,6 +213,15 @@ mod tests {
         let mut rust = baseline.clone();
         rust.language = "rust".into();
         rust.code = "fn main(argument: i64) -> i64 { argument }".into();
+        rust.tokens = super::super::word_tokens(
+            &rust.code,
+            "argument",
+            kirin_core::decompiler::TokenKind::Variable,
+        );
+        for token in &mut rust.tokens {
+            token.variable = Some(0);
+        }
+        rust.tokens[0].declaration = Some(kirin_core::decompiler::Declaration::Param);
         let mut display = rust.clone();
         apply(&mut display, &rust, &program, &knowledge, None).unwrap();
         assert!(
@@ -280,29 +275,8 @@ mod tests {
             include_str!("../../tests/fixtures/identifiers/rust-read_line.part.0.json"),
             include_str!("../../tests/fixtures/identifiers/go-read_line.part.0.json"),
         ] {
-            let response: serde_json::Value = serde_json::from_str(json).unwrap();
-            let function = &response["functions"][0];
             let program = kirin_core::program::sample();
-            let baseline = DecompilerOutput {
-                tokens: Vec::new(),
-                rejected: Vec::new(),
-                types: Vec::new(),
-                function: program.location(0x1000),
-                revision: program.revision,
-                name: function["name"].as_str().unwrap().into(),
-                language: response["language"]
-                    .as_str()
-                    .unwrap()
-                    .trim_end_matches("-language")
-                    .into(),
-                code: function["code"].as_str().unwrap().into(),
-                variables: serde_json::from_value(function["variables"].clone()).unwrap(),
-                mappings: Vec::new(),
-                comments: Vec::new(),
-                warnings: Vec::new(),
-                body: Vec::new(),
-                identifiers: Default::default(),
-            };
+            let baseline = super::super::fixture(json, &program);
             let path = std::env::temp_dir().join(format!(
                 "kirin-local-labels-{}-{}.kirin",
                 baseline.language,
@@ -318,7 +292,7 @@ mod tests {
                         &program,
                         &baseline,
                         variable,
-                        "v1",
+                        "a0",
                         name,
                     )
                     .unwrap();
@@ -328,21 +302,12 @@ mod tests {
                 let fields = fields::local_fields(&display).unwrap();
                 assert_eq!(fields.len(), 2);
                 assert!(fields.iter().all(|field| field.variable == 0
-                    && field.selector == "v1"
+                    && field.selector == "a0"
                     && &display.code[field.range.clone()] == name));
                 assert_eq!(display.variables, baseline.variables);
                 assert_eq!(
-                    super::super::references::resolve(&display, &program, Some(&knowledge))[0]
-                        .target,
+                    super::super::references::resolve(&display, &program)[0].target,
                     super::super::references::Target::Declaration(fields[0].range.clone())
-                );
-                assert!(
-                    display
-                        .identifiers
-                        .bindings
-                        .as_ref()
-                        .unwrap()
-                        .contains(name)
                 );
                 assert!(display.warnings.is_empty(), "{:?}", display.warnings);
                 apply(
@@ -350,7 +315,7 @@ mod tests {
                     &baseline,
                     &program,
                     &knowledge,
-                    Some(("v1", "restored.part.0")),
+                    Some(("a0", "restored.part.0")),
                 )
                 .unwrap();
                 assert!(
@@ -366,7 +331,7 @@ mod tests {
                     &program,
                     &baseline,
                     variable,
-                    "v1",
+                    "a0",
                     "",
                 )
                 .unwrap();

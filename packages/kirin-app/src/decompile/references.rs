@@ -1,8 +1,7 @@
-//! Maps decompiler tokens to clickable native addresses using syntax and analysis evidence.
+//! Maps decompiler tokens to the native addresses and declarations they stand for.
 
-use crate::{knowledge::Knowledge, symbols};
 use kirin_core::{
-    decompiler::DecompilerOutput,
+    decompiler::{DecompilerOutput, TokenKind},
     program::{Program, ReferenceKind},
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -10,11 +9,11 @@ use std::collections::{BTreeMap, BTreeSet};
 pub use kirin_core::decompiler::identifiers::{Reference, Target};
 
 /// Returns the native references in `result`.
-pub fn resolve(
-    result: &DecompilerOutput,
-    program: &Program,
-    knowledge: Option<&Knowledge>,
-) -> Vec<Reference> {
+///
+/// The engine token map names what each token stands for: a callee, a global, a goto
+/// label or a generated data name. A local use links to the declaration of its variable.
+/// A result from another program revision has no references.
+pub fn resolve(result: &DecompilerOutput, program: &Program) -> Vec<Reference> {
     if result.function.image != program.image
         || result.function.address_space != program.address_space
         || result.revision != program.revision
@@ -24,77 +23,50 @@ pub fn resolve(
     if let Some(references) = &result.identifiers.references {
         return references.clone();
     }
-    let calls = super::calls::resolve(result, program, |address| {
-        symbols::user_name(program, knowledge, address).map(str::to_owned)
-    });
-    let mut references: Vec<_> = calls
-        .calls
-        .into_iter()
-        .map(|(range, address)| Reference {
-            range,
-            target: Target::Address(address),
-        })
-        .collect();
-    // The engine names the global behind each variable token it prints
-    // (checked against the text): the surest link, whatever the global is
-    // called and wherever inside it the code reads.
-    for token in &result.tokens {
-        let Some(address) = token.global else {
-            continue;
-        };
-        let Some(printed) = result.code.get(token.range.clone()) else {
-            continue;
-        };
-        if kirin_core::types::identifier(printed)
-            && program
-                .regions
-                .iter()
-                .any(|region| region.contains(address))
-            && !calls.bindings.contains(printed)
-        {
-            references.push(Reference {
-                range: token.range.clone(),
-                target: Target::Address(address),
-            });
-        }
-    }
-
-    // Every other callee links by the token's callee: a tail call is a jump,
-    // which the native call targets above do not cover. So does a callee the
-    // engine named only by its address (an object's external, which is no
-    // function in the listing), and an import's slot the engine calls
-    // through (a Mach-O stub's jump), which it names after the import as if
-    // it were the function.
+    let mapped = |address: u64| {
+        program
+            .regions
+            .iter()
+            .any(|region| region.contains(address))
+    };
     let slots: BTreeSet<u64> = program
         .linkage
         .imports
         .iter()
         .filter_map(|import| import.slot)
         .collect();
-    for token in &result.tokens {
-        let Some(address) = token.callee else {
-            continue;
-        };
-        let Some(printed) = result.code.get(token.range.clone()) else {
-            continue;
-        };
-        if (super::symbols::placeholder(printed)
-            || slots.contains(&address)
-            || program
-                .regions
-                .iter()
-                .any(|region| region.contains(address)))
-            && !calls.bindings.contains(printed)
-            && !references
-                .iter()
-                .any(|reference| reference.range == token.range)
-        {
-            references.push(Reference {
+    let referenced = referenced(result, program);
+    let mut references: Vec<_> = result
+        .tokens
+        .iter()
+        .filter_map(|token| {
+            let printed = result.code.get(token.range.clone())?;
+            // A callee outside every region links only when it is an import slot the engine
+            // calls through, or the engine named it by its address.
+            let callee = token.callee.filter(|address| {
+                mapped(*address) || slots.contains(address) || super::symbols::placeholder(printed)
+            });
+            let global = token.global.filter(|address| mapped(*address));
+            // The engine gives no global for a name it generated from an address. The name
+            // is trusted only when the function references that address.
+            let generated = (token.kind == TokenKind::Variable && token.variable.is_none())
+                .then(|| generated_address(printed))
+                .flatten()
+                .filter(|address| mapped(*address) && referenced.contains(address));
+            let label = label_address(printed).filter(|address| {
+                program
+                    .instructions
+                    .binary_search_by_key(address, |instruction| instruction.address)
+                    .is_ok()
+                    && in_function(result, program, *address)
+            });
+            let address = callee.or(global).or(generated).or(label)?;
+            Some(Reference {
                 range: token.range.clone(),
                 target: Target::Address(address),
-            });
-        }
-    }
+            })
+        })
+        .collect();
     if let Ok(fields) = super::fields::local_fields(result) {
         let mut declarations = BTreeMap::new();
 
@@ -112,160 +84,47 @@ pub fn resolve(
             }
         }
     }
-    let Ok(tree) = super::syntax::parse(
-        result,
-        program
-            .functions
-            .iter()
-            .map(|function| function.name.as_str()),
-    ) else {
-        return references;
-    };
-    let instructions: BTreeMap<_, _> = program
-        .instructions
-        .iter()
-        .map(|instruction| (instruction.address, instruction))
-        .collect();
-    let mut targets: BTreeMap<usize, BTreeSet<u64>> = BTreeMap::new();
+    references.sort_by_key(|reference| reference.range.start);
+    references
+}
 
-    for mapping in &result.mappings {
-        for address in &mapping.addresses {
-            let Some(instruction) = instructions.get(address) else {
-                continue;
-            };
-            let line = targets.entry(mapping.line).or_default();
-            line.extend(
-                instruction
-                    .memory_references
-                    .iter()
-                    .filter(|reference| {
-                        matches!(
-                            reference.kind,
-                            ReferenceKind::Read | ReferenceKind::Write | ReferenceKind::Address
-                        )
-                    })
-                    .map(|reference| reference.address),
-            );
-            if matches!(
-                instruction.reference_kind,
-                ReferenceKind::Read | ReferenceKind::Write | ReferenceKind::Address
-            ) {
-                line.extend(instruction.target);
-            }
-        }
-    }
-    let function_targets: BTreeSet<_> = program
-        .functions
-        .starting_at(result.function.virtual_address)
-        .into_iter()
-        .flat_map(|function| {
-            program.instructions.iter().filter(move |instruction| {
-                if result.body.is_empty() {
-                    instruction.address >= function.start && instruction.address < function.end
-                } else {
-                    result.contains_address(instruction.address)
-                }
-            })
+// Returns the addresses that the instructions of the decompiled function read, write or take.
+fn referenced(result: &DecompilerOutput, program: &Program) -> BTreeSet<u64> {
+    let accesses = |kind: ReferenceKind| {
+        matches!(
+            kind,
+            ReferenceKind::Read | ReferenceKind::Write | ReferenceKind::Address
+        )
+    };
+    let body = if result.body.is_empty() {
+        program
+            .function_at(result.function.virtual_address)
+            .map(|function| function.start..function.end)
+            .into_iter()
+            .collect()
+    } else {
+        result.body.clone()
+    };
+    body.into_iter()
+        .flat_map(|range| {
+            let instructions = &program.instructions;
+            let first = instructions.partition_point(|i| i.address < range.start);
+            let last = instructions.partition_point(|i| i.address < range.end);
+            &instructions[first..last]
         })
         .flat_map(|instruction| {
             instruction
                 .memory_references
                 .iter()
-                .filter(|reference| {
-                    matches!(
-                        reference.kind,
-                        ReferenceKind::Read | ReferenceKind::Write | ReferenceKind::Address
-                    )
-                })
+                .filter(|reference| accesses(reference.kind))
                 .map(|reference| reference.address)
-                .chain(instruction.target.filter(|_| {
-                    matches!(
-                        instruction.reference_kind,
-                        ReferenceKind::Read | ReferenceKind::Write | ReferenceKind::Address
-                    )
-                }))
+                .chain(
+                    instruction
+                        .target
+                        .filter(|_| accesses(instruction.reference_kind)),
+                )
         })
-        .collect();
-    let mut nodes = vec![tree.root_node()];
-
-    while let Some(node) = nodes.pop() {
-        // Goto targets and label definitions name a code address inside this
-        // function. The engine spells them `label_<hex>`; the address must be a
-        // decoded instruction in the decompiled body before it is trusted.
-        if matches!(node.kind(), "statement_identifier" | "label_name") {
-            if let Some(address) = label_address(&result.code[node.byte_range()])
-                && program
-                    .instructions
-                    .binary_search_by_key(&address, |instruction| instruction.address)
-                    .is_ok()
-                && in_function(result, program, address)
-            {
-                references.push(Reference {
-                    range: node.byte_range(),
-                    target: Target::Address(address),
-                });
-            }
-            continue;
-        }
-        if let Some(root) = super::syntax::reference_root(&result.language, node)
-            && !node.parent().is_some_and(|parent| {
-                matches!(parent.kind(), "scoped_identifier" | "selector_expression")
-            })
-        {
-            let printed = &result.code[node.byte_range()];
-            if !calls.bindings.contains(printed)
-                && !calls.bindings.contains(&result.code[root.byte_range()])
-                && !references.iter().any(|reference| {
-                    reference.range.start <= node.start_byte()
-                        && node.end_byte() <= reference.range.end
-                })
-            {
-                let names = |address: u64| {
-                    symbols::name(program, None, address).is_some_and(|name| {
-                        kirin_analysis::identifier::reference_matches(
-                            &result.language,
-                            name,
-                            &result.name,
-                            printed,
-                        )
-                    }) || symbols::user_name(program, knowledge, address) == Some(printed)
-                        || generated_address(printed) == Some(address)
-                };
-                let mut candidates_on_line = targets
-                    .get(&(node.start_position().row + 1))
-                    .cloned()
-                    .unwrap_or_default();
-                // Some names are trusted from anywhere in the function, because the engine may
-                // fold the instruction that references them into another statement's mapping:
-                // generated data names, user names, and the start of a function, such as one
-                // whose address is passed as a call argument.
-                candidates_on_line.extend(function_targets.iter().copied().filter(|address| {
-                    generated_address(printed) == Some(*address)
-                        || symbols::user_name(program, knowledge, *address) == Some(printed)
-                        || program.functions.starting_at(*address).is_some()
-                }));
-                let mut candidates = candidates_on_line.iter().copied().filter(|address| {
-                    program
-                        .regions
-                        .iter()
-                        .any(|region| region.contains(*address))
-                        && names(*address)
-                });
-                if let Some(address) = candidates.next()
-                    && candidates.next().is_none()
-                {
-                    references.push(Reference {
-                        range: node.byte_range(),
-                        target: Target::Address(address),
-                    });
-                }
-            }
-        }
-        let mut cursor = node.walk();
-        nodes.extend(node.named_children(&mut cursor));
-    }
-    references.sort_by_key(|reference| reference.range.start);
-    references
+        .collect()
 }
 
 fn label_address(name: &str) -> Option<u64> {
@@ -286,14 +145,12 @@ fn in_function(result: &DecompilerOutput, program: &Program, address: u64) -> bo
     }
 }
 
-// Kuna emits these identifiers for unnamed data/string storage. Require a full
-// hexadecimal suffix and an independent native reference inside the owning
-// function. Kuna may omit a folded load from the enclosing statement mapping.
-// The apparent address in an arbitrary identifier is never sufficient.
-pub(super) fn generated_address(name: &str) -> Option<u64> {
-    let suffix = name
-        .strip_prefix("dat_")
-        .or_else(|| name.strip_prefix("s_"))?;
+// Returns the address that a name the engine generated spells, such as `dat_<hex>` for unnamed
+// data, `s_<hex>` for a string or `sub_<hex>` for a function used as a value.
+fn generated_address(name: &str) -> Option<u64> {
+    let suffix = ["dat_", "s_", "sub_"]
+        .iter()
+        .find_map(|prefix| name.strip_prefix(prefix))?;
     if suffix.is_empty() || !suffix.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return None;
     }
@@ -303,8 +160,9 @@ pub(super) fn generated_address(name: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::knowledge::Knowledge;
     use kirin_core::{
-        decompiler::{LineMapping, Variable},
+        decompiler::{Declaration, Variable},
         program::MemoryReference,
     };
 
@@ -320,18 +178,17 @@ mod tests {
             name: "main".into(),
             language: "c".into(),
             code: code.into(),
-            mappings: vec![LineMapping {
-                line: 2,
-                addresses: vec![0x1009],
-            }],
+            mappings: vec![],
             warnings: vec![],
             comments: vec![],
             variables: vec![],
         }
     }
 
-    #[test]
-    fn native_references_require_matching_syntax_names_and_unambiguous_evidence() {
+    use super::super::word_tokens as tokens;
+
+    // Returns the program with instruction 0x1009 reading `address`.
+    fn reading(address: u64) -> Program {
         let mut program = kirin_core::program::sample();
         program
             .instructions
@@ -340,121 +197,55 @@ mod tests {
             .unwrap()
             .memory_references
             .push(MemoryReference {
-                address: 0x2000,
+                address,
                 kind: ReferenceKind::Read,
                 size: 0,
             });
+        program
+    }
 
-        let result = output(
-            &program,
-            "long main() {\n return helper() + greeting + unknown; /* helper greeting */\n}",
-        );
-        let references = resolve(&result, &program, None);
+    fn linked<'a>(result: &'a DecompilerOutput, program: &Program) -> Vec<(&'a str, Target)> {
+        resolve(result, program)
+            .into_iter()
+            .map(|reference| (&result.code[reference.range], reference.target))
+            .collect()
+    }
 
+    #[test]
+    fn engine_tokens_link_callees_globals_and_generated_names() {
+        let program = reading(0x2000);
+        let code = "long main() {\n return helper() + greeting + dat_2000 + dat_2001 + other;\n}";
+        let mut result = output(&program, code);
+        let mut helper = tokens(code, "helper", TokenKind::Function);
+        helper[0].callee = Some(0x1040);
+        let mut greeting = tokens(code, "greeting", TokenKind::Variable);
+        greeting[0].global = Some(0x2000);
+        result.tokens = [
+            helper,
+            greeting,
+            tokens(code, "dat_2000", TokenKind::Variable),
+            tokens(code, "dat_2001", TokenKind::Variable),
+            tokens(code, "other", TokenKind::Variable),
+        ]
+        .concat();
+        result.tokens.sort_by_key(|token| token.range.start);
+
+        // dat_2001 spells an address that the function never references.
         assert_eq!(
-            references
-                .iter()
-                .map(|reference| (&result.code[reference.range.clone()], &reference.target))
-                .collect::<Vec<_>>(),
+            linked(&result, &program),
             [
-                ("helper", &Target::Address(0x1040)),
-                ("greeting", &Target::Address(0x2000)),
+                ("helper", Target::Address(0x1040)),
+                ("greeting", Target::Address(0x2000)),
+                ("dat_2000", Target::Address(0x2000)),
             ]
         );
 
-        let generated = output(
-            &program,
-            "long main() {\n return dat_2000 + s_2000 + dat_2001 + dat_2000_tail;\n}",
-        );
-        let links = resolve(&generated, &program, None);
-
-        assert_eq!(
-            links
-                .iter()
-                .map(|link| &generated.code[link.range.clone()])
-                .collect::<Vec<_>>(),
-            ["dat_2000", "s_2000"]
-        );
-        assert!(
-            links
-                .iter()
-                .all(|link| link.target == Target::Address(0x2000))
-        );
-
-        let mut folded = generated.clone();
-        folded.mappings.clear();
-        assert_eq!(resolve(&folded, &program, None).len(), 2);
-        let mut outside = program.clone();
-        outside
-            .functions
-            .iter_mut()
-            .find(|function| function.start == 0x1000)
-            .unwrap()
-            .end = 0x1009;
-
-        assert!(resolve(&folded, &outside, None).is_empty());
-        let shadowed_generated = output(&program, "long main(long s_2000) {\n return s_2000;\n}");
-        assert!(resolve(&shadowed_generated, &program, None).is_empty());
-        let mut result = result.clone();
-        result.mappings.clear();
-        assert!(resolve(&result, &program, None).is_empty());
-        let shadowed = output(&program, "long main(long greeting) {\n return greeting;\n}");
-        assert!(resolve(&shadowed, &program, None).is_empty());
-        let member = output(
-            &program,
-            "long main() {\n return obj.greeting + obj->greeting;\n}",
-        );
-        assert!(resolve(&member, &program, None).is_empty());
-        let mut duplicate = program.data[0].clone();
-        duplicate.address = 0x2001;
-        program.data.push(duplicate);
-        program
-            .instructions
-            .iter_mut()
-            .find(|instruction| instruction.address == 0x1009)
-            .unwrap()
-            .memory_references
-            .push(MemoryReference {
-                address: 0x2001,
-                kind: ReferenceKind::Read,
-                size: 0,
-            });
-
-        let ambiguous = output(&program, "long main() {\n return greeting;\n}");
-        assert!(resolve(&ambiguous, &program, None).is_empty());
+        result.revision += 1;
+        assert!(resolve(&result, &program).is_empty());
     }
 
     #[test]
-    fn function_addresses_link_without_evidence_on_their_line() {
-        let mut program = kirin_core::program::sample();
-        program
-            .instructions
-            .iter_mut()
-            .find(|instruction| instruction.address == 0x1009)
-            .unwrap()
-            .memory_references
-            .push(MemoryReference {
-                address: 0x1040,
-                kind: ReferenceKind::Address,
-                size: 0,
-            });
-        // The engine folded the load of the address into the call, so no line maps it.
-        let mut result = output(&program, "long main() {\n start(helper);\n}");
-        result.mappings.clear();
-        let start = result.code.find("helper").unwrap();
-        assert_eq!(
-            resolve(&result, &program, None),
-            [Reference {
-                range: start..start + 6,
-                target: Target::Address(0x1040),
-            }]
-        );
-        let shadowed = output(&program, "long main(long helper) {\n start(helper);\n}");
-        assert!(resolve(&shadowed, &program, None).is_empty());
-    }
-
-    #[test]
-    fn rust_and_go_globals_use_native_memory_evidence_and_ignore_members() {
+    fn functions_used_as_values_link_by_their_generated_name() {
         let mut program = kirin_core::program::sample();
         program
             .instructions
@@ -463,82 +254,45 @@ mod tests {
             .unwrap()
             .memory_references
             .push(MemoryReference {
-                address: 0x2000,
-                kind: ReferenceKind::Read,
+                address: 0x1040,
+                kind: ReferenceKind::Address,
                 size: 0,
             });
+        let code = "long main() {\n start(sub_1040);\n}";
+        let mut result = output(&program, code);
+        result.tokens = tokens(code, "sub_1040", TokenKind::Variable);
+        assert_eq!(
+            linked(&result, &program),
+            [("sub_1040", Target::Address(0x1040))]
+        );
 
-        for (language, code, shadowed, member) in [
-            (
-                "rust",
-                "fn main() -> i64 {\n greeting + dat_2000\n}",
-                "fn main(greeting: i64) -> i64 {\n greeting\n}",
-                "fn main() -> i64 {\n obj.greeting\n}",
-            ),
-            (
-                "go",
-                "func main() int64 {\n return greeting + dat_2000\n}",
-                "func main(greeting int64) int64 {\n return greeting\n}",
-                "func main() int64 {\n return obj.greeting\n}",
-            ),
-        ] {
-            let mut result = output(&program, code);
-            result.language = language.into();
-            let references = resolve(&result, &program, None);
-            assert_eq!(references.len(), 2, "{language}");
-            assert!(
-                references
-                    .iter()
-                    .all(|r| r.target == Target::Address(0x2000))
-            );
-            result.code = shadowed.into();
-            assert!(resolve(&result, &program, None).is_empty(), "{language}");
-            result.code = member.into();
-            assert!(resolve(&result, &program, None).is_empty(), "{language}");
-        }
+        // A local that the engine indexes is never a generated name.
+        result.tokens[0].variable = Some(0);
+        assert!(resolve(&result, &program).is_empty());
     }
 
     #[test]
     fn tail_calls_link_by_the_engine_callee() {
-        use kirin_core::decompiler::{Token, TokenKind};
         let mut program = kirin_core::program::sample();
         program.functions[0].name = "memset".into();
 
         // A jump, not a call: no native call target on this line.
-        let mut result = output(&program, "void f(void) {\n  memset(0,0,8);\n}");
-        result.mappings.clear();
-        let start = result.code.find("memset").unwrap();
-        let callee = |address| Token {
-            range: start..start + 6,
-            kind: TokenKind::Function,
-            address: None,
-            callee: Some(address),
-            variable: None,
-            declaration: None,
-            ty: None,
-            field: None,
-            global: None,
-            split: None,
-            union_edge: None,
-            constant: None,
-            call: None,
-        };
-        result.tokens = vec![callee(0x1000)];
+        let code = "void f(void) {\n  memset(0,0,8);\n}";
+        let mut result = output(&program, code);
+        result.tokens = tokens(code, "memset", TokenKind::Function);
+        result.tokens[0].callee = Some(0x1000);
         assert_eq!(
-            resolve(&result, &program, None),
-            vec![Reference {
-                range: start..start + 6,
-                target: Target::Address(0x1000),
-            }]
+            linked(&result, &program),
+            [("memset", Target::Address(0x1000))]
         );
 
         // Not a named callee outside mapped memory: Ctrl+click explains it.
-        result.tokens = vec![callee(0x9000_0000)];
-        assert!(resolve(&result, &program, None).is_empty());
+        result.tokens[0].callee = Some(0x9000_0000);
+        assert!(resolve(&result, &program).is_empty());
     }
 
     #[test]
-    fn local_uses_go_to_the_resolved_declaration_and_stale_results_do_not_navigate() {
+    fn local_uses_go_to_the_resolved_declaration() {
         let program = kirin_core::program::sample();
         let mut result = output(
             &program,
@@ -566,8 +320,9 @@ mod tests {
                 addresses: vec![0x1009],
             },
         ];
+        let mut result = super::super::c_tokens(result);
 
-        let references = resolve(&result, &program, None);
+        let references = resolve(&result, &program);
         assert_eq!(references.len(), 2);
 
         for reference in references {
@@ -578,30 +333,39 @@ mod tests {
             assert_eq!(result.code[declaration], result.code[reference.range]);
         }
 
-        result.revision += 1;
-        assert!(resolve(&result, &program, None).is_empty());
-        result.revision = program.revision;
+        // Two variables of the same name stay unlinked.
         result.variables.push(result.variables[1].clone());
-        let references = resolve(&result, &program, None);
-        assert_eq!(references.len(), 1);
-        assert_eq!(&result.code[references[0].range.clone()], "a0");
+        let result = super::super::c_tokens(result);
+        assert_eq!(linked(&result, &program).len(), 1);
     }
 
     #[test]
     fn goto_labels_resolve_to_instructions_in_this_function_and_rename_together() {
         let program = kirin_core::program::sample();
         let code = "long main(long a0) {\n  if (a0) goto label_1004;\n  goto label_1003;\nlabel_1004:\n  goto label_1040;\n  return a0;\n}";
-        let result = output(&program, code);
-        let labels: Vec<_> = resolve(&result, &program, None)
-            .into_iter()
-            .filter_map(|reference| match reference.target {
-                Target::Address(address) => Some((&code[reference.range], address)),
-                _ => None,
-            })
-            .collect();
+        let mut result = output(&program, code);
+        let mut parameter = tokens(code, "a0", TokenKind::Variable);
+        parameter[0].declaration = Some(Declaration::Param);
+        result.tokens = [
+            parameter,
+            tokens(code, "label_1004", TokenKind::Syntax),
+            tokens(code, "label_1003", TokenKind::Syntax),
+            tokens(code, "label_1040", TokenKind::Syntax),
+        ]
+        .concat();
+        result.tokens.sort_by_key(|token| token.range.start);
 
         // label_1003 is not an instruction start; label_1040 is another function.
-        assert_eq!(labels, [("label_1004", 0x1004), ("label_1004", 0x1004)]);
+        assert_eq!(
+            linked(&result, &program)
+                .into_iter()
+                .filter(|(_, target)| matches!(target, Target::Address(_)))
+                .collect::<Vec<_>>(),
+            [
+                ("label_1004", Target::Address(0x1004)),
+                ("label_1004", Target::Address(0x1004))
+            ]
+        );
 
         let path = std::env::temp_dir().join(format!(
             "kirin-goto-labels-{}.kirin",

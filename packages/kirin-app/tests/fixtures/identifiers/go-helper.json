@@ -1,68 +1,244 @@
 {
-  "binary": "target/ui/annotation-fixture",
-  "language": "go-language",
-  "count": 1,
-  "error": null,
-  "functions": [
+  "function": {
+    "image": "sha256:b4516e2338437e28ff26f63715ed0d9260f673e06ed9cdb74035e2f2472084ee",
+    "address_space": "ram",
+    "virtual_address": 4198409
+  },
+  "revision": 1,
+  "name": "helper",
+  "code": "func helper(a0 int32) uint64 { // early-return\n  if uint32(a0) == 0x0 {\n    return 0x0\n  }\n  return 0x2a\n}",
+  "language": "go",
+  "mappings": [
     {
-      "name": "helper",
-      "address": 4198438,
-      "address_hex": "0x401026",
-      "aliases": [
-        "sub_401026"
-      ],
-      "object_location": null,
-      "size": 13,
-      "code": "func helper(a0 int32) uint64 {\n  if uint32(a0) != 0x0 {\n    return 0x2a\n  }\n  return 0x0\n}",
-      "error": null,
-      "unstructured_gotos": 0,
-      "warnings": [],
-      "ranges": [
-        {
-          "start": 4198438,
-          "start_hex": "0x401026",
-          "end": 4198451,
-          "end_hex": "0x401033"
-        }
-      ],
-      "line_mappings": [
-        {
-          "line_number": 2,
-          "addresses": [
-            4198438
-          ]
-        },
-        {
-          "line_number": 3,
-          "addresses": [
-            4198447
-          ]
-        },
-        {
-          "line_number": 5,
-          "addresses": [
-            4198450
-          ]
-        }
-      ],
-      "variables": [
-        {
-          "name": "param_1",
-          "type": "int32",
-          "kind": "arg",
-          "arg_index": 0,
-          "stack_offset": null,
-          "size": 4,
-          "line_numbers": [
-            2
-          ],
-          "addresses": [
-            4198438
-          ]
-        }
-      ],
-      "types": []
+      "line": 2,
+      "addresses": [
+        4198411
+      ]
+    },
+    {
+      "line": 3,
+      "addresses": [
+        4198420
+      ]
+    },
+    {
+      "line": 5,
+      "addresses": [
+        4198420
+      ]
     }
   ],
-  "assertions": []
+  "body": [
+    {
+      "start": 4198409,
+      "end": 4198421
+    }
+  ],
+  "variables": [
+    {
+      "name": "param_1",
+      "kind": "arg",
+      "arg_index": 0,
+      "stack_offset": null,
+      "size": 4,
+      "line_numbers": [
+        2
+      ],
+      "addresses": [
+        4198411
+      ],
+      "type": "int32"
+    }
+  ],
+  "comments": [],
+  "warnings": [
+    "early-return: earlyreturn: hoisted 1 const-guard early-return(s) in helper · line 1 · 0x401009"
+  ],
+  "types": [],
+  "rejected": [],
+  "tokens": [
+    {
+      "range": {
+        "start": 0,
+        "end": 4
+      },
+      "kind": "syntax"
+    },
+    {
+      "range": {
+        "start": 5,
+        "end": 11
+      },
+      "kind": "funcname",
+      "declaration": "function"
+    },
+    {
+      "range": {
+        "start": 11,
+        "end": 12
+      },
+      "kind": "syntax"
+    },
+    {
+      "range": {
+        "start": 12,
+        "end": 14
+      },
+      "kind": "variable",
+      "variable": 0,
+      "declaration": "param"
+    },
+    {
+      "range": {
+        "start": 15,
+        "end": 20
+      },
+      "kind": "type",
+      "declaration": "param",
+      "ty": "int32"
+    },
+    {
+      "range": {
+        "start": 20,
+        "end": 21
+      },
+      "kind": "syntax"
+    },
+    {
+      "range": {
+        "start": 22,
+        "end": 28
+      },
+      "kind": "type",
+      "declaration": "return",
+      "ty": "uint64"
+    },
+    {
+      "range": {
+        "start": 29,
+        "end": 30
+      },
+      "kind": "syntax"
+    },
+    {
+      "range": {
+        "start": 31,
+        "end": 46
+      },
+      "kind": "comment",
+      "address": 4198409
+    },
+    {
+      "range": {
+        "start": 49,
+        "end": 51
+      },
+      "kind": "op"
+    },
+    {
+      "range": {
+        "start": 52,
+        "end": 58
+      },
+      "kind": "type",
+      "ty": "uint32"
+    },
+    {
+      "range": {
+        "start": 58,
+        "end": 59
+      },
+      "kind": "syntax"
+    },
+    {
+      "range": {
+        "start": 59,
+        "end": 61
+      },
+      "kind": "variable",
+      "address": 4198411,
+      "variable": 0
+    },
+    {
+      "range": {
+        "start": 61,
+        "end": 62
+      },
+      "kind": "syntax"
+    },
+    {
+      "range": {
+        "start": 63,
+        "end": 65
+      },
+      "kind": "op",
+      "address": 4198411
+    },
+    {
+      "range": {
+        "start": 66,
+        "end": 69
+      },
+      "kind": "value",
+      "address": 4198411,
+      "constant": {
+        "address": 4198411,
+        "value": 0,
+        "size": 4
+      }
+    },
+    {
+      "range": {
+        "start": 70,
+        "end": 71
+      },
+      "kind": "syntax"
+    },
+    {
+      "range": {
+        "start": 76,
+        "end": 82
+      },
+      "kind": "op",
+      "address": 4198420
+    },
+    {
+      "range": {
+        "start": 83,
+        "end": 86
+      },
+      "kind": "value",
+      "address": 4198420
+    },
+    {
+      "range": {
+        "start": 89,
+        "end": 90
+      },
+      "kind": "syntax"
+    },
+    {
+      "range": {
+        "start": 93,
+        "end": 99
+      },
+      "kind": "op",
+      "address": 4198420
+    },
+    {
+      "range": {
+        "start": 100,
+        "end": 104
+      },
+      "kind": "value",
+      "address": 4198420
+    },
+    {
+      "range": {
+        "start": 105,
+        "end": 106
+      },
+      "kind": "syntax"
+    }
+  ]
 }

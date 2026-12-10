@@ -355,7 +355,7 @@ mod tests {
     }
 
     fn result() -> DecompilerOutput {
-        DecompilerOutput {
+        crate::decompile::c_tokens(DecompilerOutput {
             tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),
@@ -375,7 +375,7 @@ mod tests {
                 variable("v1", None),
                 variable("i", None),
             ],
-        }
+        })
     }
 
     fn edit(result: &DecompilerOutput, region: &Region, text: &str) -> Result<Plan, String> {

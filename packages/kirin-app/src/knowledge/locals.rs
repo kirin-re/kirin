@@ -311,7 +311,7 @@ mod tests {
             line_numbers: vec![3],
             addresses: vec![0x1000 + index],
         };
-        let baseline = DecompilerOutput {
+        let baseline = crate::decompile::c_tokens(DecompilerOutput {
             tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),
@@ -339,7 +339,7 @@ mod tests {
                     addresses: vec![0x1002],
                 },
             ],
-        };
+        });
 
         for invalid in ["a1", "v1", "bad\nname", "not a name"] {
             assert!(
@@ -442,7 +442,7 @@ mod tests {
             line_numbers: vec![3],
             addresses: vec![0x1001],
         };
-        let baseline = DecompilerOutput {
+        let baseline = crate::decompile::c_tokens(DecompilerOutput {
             tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),
@@ -457,7 +457,7 @@ mod tests {
             warnings: vec![],
             comments: vec![],
             variables: vec![variable.clone()],
-        };
+        });
         let saved = empty
             .edit_local_name(0, &program, &baseline, &variable, "a0", "count")
             .unwrap();

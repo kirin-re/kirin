@@ -1,68 +1,274 @@
 {
-  "binary": "target/ui/annotation-fixture",
-  "language": "rust-language",
-  "count": 1,
-  "error": null,
-  "functions": [
+  "function": {
+    "image": "sha256:b4516e2338437e28ff26f63715ed0d9260f673e06ed9cdb74035e2f2472084ee",
+    "address_space": "ram",
+    "virtual_address": 4198409
+  },
+  "revision": 1,
+  "name": "helper",
+  "code": "#[allow(non_snake_case, unused_mut, unused_variables, unused_parens, dead_code)]\nunsafe fn helper(mut a0: i32) -> u64 // early-return\n{\n  if a0 == 0 {\n    return 0;\n  }\n  return 0x2a;\n}",
+  "language": "rust",
+  "mappings": [
     {
-      "name": "helper",
-      "address": 4198438,
-      "address_hex": "0x401026",
-      "aliases": [
-        "sub_401026"
-      ],
-      "object_location": null,
-      "size": 13,
-      "code": "#[allow(non_snake_case, unused_mut, unused_variables, unused_parens, dead_code)]\nunsafe fn helper(mut a0: i32) -> u64\n{\n  if a0 != 0 {\n    return 0x2a;\n  }\n  return 0;\n}",
-      "error": null,
-      "unstructured_gotos": 0,
-      "warnings": [],
-      "ranges": [
-        {
-          "start": 4198438,
-          "start_hex": "0x401026",
-          "end": 4198451,
-          "end_hex": "0x401033"
-        }
-      ],
-      "line_mappings": [
-        {
-          "line_number": 4,
-          "addresses": [
-            4198438
-          ]
-        },
-        {
-          "line_number": 5,
-          "addresses": [
-            4198447
-          ]
-        },
-        {
-          "line_number": 7,
-          "addresses": [
-            4198450
-          ]
-        }
-      ],
-      "variables": [
-        {
-          "name": "param_1",
-          "type": "i32",
-          "kind": "arg",
-          "arg_index": 0,
-          "stack_offset": null,
-          "size": 4,
-          "line_numbers": [
-            4
-          ],
-          "addresses": [
-            4198438
-          ]
-        }
-      ],
-      "types": []
+      "line": 4,
+      "addresses": [
+        4198411
+      ]
+    },
+    {
+      "line": 5,
+      "addresses": [
+        4198420
+      ]
+    },
+    {
+      "line": 7,
+      "addresses": [
+        4198420
+      ]
     }
   ],
-  "assertions": []
+  "body": [
+    {
+      "start": 4198409,
+      "end": 4198421
+    }
+  ],
+  "variables": [
+    {
+      "name": "param_1",
+      "kind": "arg",
+      "arg_index": 0,
+      "stack_offset": null,
+      "size": 4,
+      "line_numbers": [
+        4
+      ],
+      "addresses": [
+        4198411
+      ],
+      "type": "i32"
+    }
+  ],
+  "comments": [],
+  "warnings": [
+    "early-return: earlyreturn: hoisted 1 const-guard early-return(s) in helper · line 2 · 0x401009"
+  ],
+  "types": [],
+  "rejected": [],
+  "tokens": [
+    {
+      "range": {
+        "start": 0,
+        "end": 80
+      },
+      "kind": "syntax"
+    },
+    {
+      "range": {
+        "start": 81,
+        "end": 90
+      },
+      "kind": "syntax"
+    },
+    {
+      "range": {
+        "start": 91,
+        "end": 97
+      },
+      "kind": "funcname",
+      "declaration": "function"
+    },
+    {
+      "range": {
+        "start": 97,
+        "end": 98
+      },
+      "kind": "syntax"
+    },
+    {
+      "range": {
+        "start": 98,
+        "end": 101
+      },
+      "kind": "syntax"
+    },
+    {
+      "range": {
+        "start": 102,
+        "end": 104
+      },
+      "kind": "variable",
+      "variable": 0,
+      "declaration": "param"
+    },
+    {
+      "range": {
+        "start": 104,
+        "end": 105
+      },
+      "kind": "syntax"
+    },
+    {
+      "range": {
+        "start": 106,
+        "end": 109
+      },
+      "kind": "type",
+      "declaration": "param",
+      "ty": "i32"
+    },
+    {
+      "range": {
+        "start": 109,
+        "end": 110
+      },
+      "kind": "syntax"
+    },
+    {
+      "range": {
+        "start": 111,
+        "end": 113
+      },
+      "kind": "syntax"
+    },
+    {
+      "range": {
+        "start": 114,
+        "end": 117
+      },
+      "kind": "type",
+      "declaration": "return",
+      "ty": "u64"
+    },
+    {
+      "range": {
+        "start": 118,
+        "end": 133
+      },
+      "kind": "comment",
+      "address": 4198409
+    },
+    {
+      "range": {
+        "start": 134,
+        "end": 135
+      },
+      "kind": "syntax"
+    },
+    {
+      "range": {
+        "start": 138,
+        "end": 140
+      },
+      "kind": "op"
+    },
+    {
+      "range": {
+        "start": 141,
+        "end": 143
+      },
+      "kind": "variable",
+      "address": 4198411,
+      "variable": 0
+    },
+    {
+      "range": {
+        "start": 144,
+        "end": 146
+      },
+      "kind": "op",
+      "address": 4198411
+    },
+    {
+      "range": {
+        "start": 147,
+        "end": 148
+      },
+      "kind": "value",
+      "address": 4198411,
+      "constant": {
+        "address": 4198411,
+        "value": 0,
+        "size": 4
+      }
+    },
+    {
+      "range": {
+        "start": 149,
+        "end": 150
+      },
+      "kind": "syntax"
+    },
+    {
+      "range": {
+        "start": 155,
+        "end": 161
+      },
+      "kind": "op",
+      "address": 4198420
+    },
+    {
+      "range": {
+        "start": 162,
+        "end": 163
+      },
+      "kind": "value",
+      "address": 4198420,
+      "constant": {
+        "address": 4198420,
+        "value": 0,
+        "size": 8
+      }
+    },
+    {
+      "range": {
+        "start": 163,
+        "end": 164
+      },
+      "kind": "syntax"
+    },
+    {
+      "range": {
+        "start": 167,
+        "end": 168
+      },
+      "kind": "syntax"
+    },
+    {
+      "range": {
+        "start": 171,
+        "end": 177
+      },
+      "kind": "op",
+      "address": 4198420
+    },
+    {
+      "range": {
+        "start": 178,
+        "end": 182
+      },
+      "kind": "value",
+      "address": 4198420,
+      "constant": {
+        "address": 4198420,
+        "value": 42,
+        "size": 8
+      }
+    },
+    {
+      "range": {
+        "start": 182,
+        "end": 183
+      },
+      "kind": "syntax"
+    },
+    {
+      "range": {
+        "start": 184,
+        "end": 185
+      },
+      "kind": "syntax"
+    }
+  ]
 }

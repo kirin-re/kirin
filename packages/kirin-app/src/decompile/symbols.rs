@@ -15,8 +15,8 @@ pub struct Field {
 }
 
 /// Returns the external symbol spans in a result.
-pub fn fields(result: &DecompilerOutput, program: &Program, knowledge: &Knowledge) -> Vec<Field> {
-    super::references::resolve(result, program, Some(knowledge))
+pub fn fields(result: &DecompilerOutput, program: &Program) -> Vec<Field> {
+    super::references::resolve(result, program)
         .into_iter()
         .filter_map(|reference| match reference.target {
             super::references::Target::Address(address) => Some(Field {
@@ -40,26 +40,13 @@ pub(super) fn validate_local_reference_collisions(
     {
         return Err("That name is already used by this function");
     }
-    if fields(result, program, knowledge).iter().any(|field| {
+    if fields(result, program).iter().any(|field| {
         &result.code[field.range.clone()] == name
             || crate::symbols::user_name(program, Some(knowledge), field.address) == Some(name)
     }) {
         return Err("That name is already used by a referenced function or global");
     }
     Ok(())
-}
-
-fn bindings(
-    result: &DecompilerOutput,
-    program: &Program,
-    knowledge: &Knowledge,
-) -> std::collections::BTreeSet<String> {
-    result.identifiers.bindings.clone().unwrap_or_else(|| {
-        super::calls::resolve(result, program, |address| {
-            crate::symbols::user_name(program, Some(knowledge), address).map(str::to_owned)
-        })
-        .bindings
-    })
 }
 
 pub(super) fn validate(
@@ -69,8 +56,8 @@ pub(super) fn validate(
     address: u64,
     name: &str,
 ) -> Result<(), &'static str> {
-    let bindings = bindings(result, program, knowledge);
-    let fields = fields(result, program, knowledge);
+    let bindings = super::fields::bindings(result);
+    let fields = fields(result, program);
     validate_fields(
         result, program, knowledge, address, name, &fields, &bindings,
     )
@@ -117,8 +104,7 @@ pub(super) fn apply(
 ) {
     // Resolve against engine text before a label changes the source spelling.
     if result.identifiers.references.is_none() {
-        result.identifiers.references =
-            Some(super::references::resolve(result, program, Some(knowledge)));
+        result.identifiers.references = Some(super::references::resolve(result, program));
     }
     if result.identifiers.locals.is_none() {
         result.identifiers.locals = super::fields::local_fields(result).ok();
@@ -126,9 +112,8 @@ pub(super) fn apply(
     if result.identifiers.declaration.is_none() {
         result.identifiers.declaration = super::labels::declaration_name(result).ok();
     }
-    let fields = fields(result, program, knowledge);
-    let bindings = bindings(result, program, knowledge);
-    result.identifiers.bindings = Some(bindings.clone());
+    let fields = fields(result, program);
+    let bindings = super::fields::bindings(result);
     let mut replacements = Vec::new();
 
     for field in &fields {
@@ -165,17 +150,24 @@ pub(super) fn apply(
             }
             continue;
         }
-        replacements.push((field.range.clone(), name.to_owned()));
+        replacements.push((field.range.clone(), field.address, name.to_owned()));
     }
-    replacements.sort_by_key(|(range, _)| range.start);
+    replacements.sort_by_key(|(range, _, _)| range.start);
 
-    for (range, name) in replacements.into_iter().rev() {
+    for (range, address, name) in replacements.into_iter().rev() {
         if result
             .comments
             .iter()
             .any(|comment| comment.range.start < range.end && range.start < comment.range.end)
         {
             continue;
+        }
+        // A generated name such as `dat_2000` spells its address. Once relabelled, the
+        // token keeps the address as the global it names.
+        for token in &mut result.tokens {
+            if token.range == range && token.callee.is_none() {
+                token.global.get_or_insert(address);
+            }
         }
         result.identifiers.replace(range.clone(), name.len());
         result.shift_tokens(range.clone(), name.len());
@@ -364,8 +356,25 @@ mod tests {
         let knowledge = Knowledge::load_at(&program, None, path.clone()).unwrap();
         let code = "long main(long count) {\nreturn helper() + dat_2000; /* note */\n}";
         let start = code.find("note").unwrap();
+        let mut helper =
+            super::super::word_tokens(code, "helper", kirin_core::decompiler::TokenKind::Function);
+        helper[0].callee = Some(0x1040);
+        let mut count =
+            super::super::word_tokens(code, "count", kirin_core::decompiler::TokenKind::Variable);
+        count[0].declaration = Some(kirin_core::decompiler::Declaration::Param);
+        let mut tokens = [
+            count,
+            helper,
+            super::super::word_tokens(
+                code,
+                "dat_2000",
+                kirin_core::decompiler::TokenKind::Variable,
+            ),
+        ]
+        .concat();
+        tokens.sort_by_key(|token| token.range.start);
         let baseline = DecompilerOutput {
-            tokens: Vec::new(),
+            tokens,
             rejected: Vec::new(),
             types: Vec::new(),
             body: Vec::new(),
@@ -389,7 +398,7 @@ mod tests {
         };
 
         assert_eq!(
-            fields(&baseline, &program, &knowledge)
+            fields(&baseline, &program)
                 .iter()
                 .map(|field| field.address)
                 .collect::<Vec<_>>(),
@@ -480,18 +489,17 @@ mod tests {
                 .map(|mapping| (mapping.line, &mapping.addresses))
                 .collect::<Vec<_>>()
         );
-        assert_eq!(fields(&result, &program, &knowledge).len(), 2);
+        assert_eq!(fields(&result, &program).len(), 2);
 
-        // Folded global reads need not have their own line mapping. Their saved
-        // alias still resolves against native memory evidence in the function.
+        // Names resolve by their tokens, without a line mapping of their own.
         result.mappings.clear();
         result.identifiers.references = None;
         assert_eq!(
-            fields(&result, &program, &knowledge)
+            fields(&result, &program)
                 .iter()
                 .map(|field| field.address)
                 .collect::<Vec<_>>(),
-            [0x2000]
+            [0x1040, 0x2000]
         );
 
         apply(
@@ -531,7 +539,7 @@ mod tests {
             "helper.cold",
         ] {
             apply(&mut retained, &program, &knowledge, Some((0x1040, name)));
-            let field = fields(&retained, &program, &knowledge)
+            let field = fields(&retained, &program)
                 .into_iter()
                 .find(|field| field.address == 0x1040)
                 .unwrap();
@@ -542,12 +550,9 @@ mod tests {
                 "note"
             );
             super::super::comments::prepend_function(&mut retained, "Header\nSecond line");
-            assert!(
-                fields(&retained, &program, &knowledge)
-                    .iter()
-                    .any(|field| field.address == 0x1040
-                        && &retained.code[field.range.clone()] == name)
-            );
+            assert!(fields(&retained, &program).iter().any(
+                |field| field.address == 0x1040 && &retained.code[field.range.clone()] == name
+            ));
         }
 
         std::fs::remove_file(path).unwrap();
