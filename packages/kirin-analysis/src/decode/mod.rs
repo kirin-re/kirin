@@ -129,27 +129,23 @@ impl Engine {
         Ok(ranges)
     }
 
-    /// Decodes a bounded address range linearly, without inferring function boundaries.
+    /// Decodes a bounded address range linearly into `program`, without inferring function
+    /// boundaries.
     ///
-    /// Returns an updated copy of `program` and notes for the user.
+    /// Returns notes for the user. On an error, `program` may hold part of the change, so
+    /// the caller discards it.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::decode_range_mut`].
     pub fn decode_range(
         &self,
         input: &Path,
-        program: &Program,
+        program: &mut Program,
         requested: Range<u64>,
         cancel: &Cancellation,
-    ) -> Result<(Program, Vec<String>)> {
-        let mut updated = program.clone();
-        let notes = self.decode_range_mut(
-            input,
-            &mut updated,
-            requested,
-            cancel,
-            false,
-            Decoding::Linear,
-        )?;
-
-        Ok((updated, notes))
+    ) -> Result<Vec<String>> {
+        self.decode_range_mut(input, program, requested, cancel, false, Decoding::Linear)
     }
 
     /// Decodes `requested` into `program` in place, using the strategy in `mode`.
@@ -542,14 +538,14 @@ mod tests {
     use super::*;
     #[test]
     fn ranges_cannot_destroy_defined_data_or_split_existing_instructions() {
-        let program = kirin_core::program::sample();
         let engine = Engine::new("/nonexistent-kirin-range-test");
 
         for range in [0x2000..0x2004, 0x1002..0x1004, 0x1001..0x1003] {
+            let mut program = kirin_core::program::sample();
             let error = engine
                 .decode_range(
                     Path::new("unused"),
-                    &program,
+                    &mut program,
                     range,
                     &Cancellation::default(),
                 )

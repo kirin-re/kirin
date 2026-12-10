@@ -331,9 +331,11 @@ pub struct Program {
     pub references: InstructionReferences,
     pub data: Vec<DefinedData>,
 
-    /// User types from project knowledge.
+    /// Types of the program.
     ///
-    /// Never cached with analysis, because the project database is their only source.
+    /// An analysis holds its debug-info types (see [`Program::set_debug`]). Classification
+    /// composes the user types from project knowledge over them. Never cached with
+    /// analysis, because they derive from `debug` and the project database.
     #[serde(skip)]
     pub types: std::sync::Arc<crate::types::TypeTable>,
 
@@ -1998,6 +2000,15 @@ impl Program {
         }
 
         Some(result)
+    }
+
+    /// Sets the debug-info layer, whose types also become the program types.
+    ///
+    /// User knowledge composes over these types, so a program without user types needs no
+    /// composition.
+    pub fn set_debug(&mut self, debug: std::sync::Arc<crate::types::DebugInfo>) {
+        self.types = std::sync::Arc::new(debug.types.clone());
+        self.debug = debug;
     }
 
     /// Returns `address` as a location in this program's image and address space.

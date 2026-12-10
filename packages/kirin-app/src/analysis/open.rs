@@ -433,7 +433,7 @@ impl OpenRequest {
 
         match crate::types::debug::layer(&result.program, &result.input) {
             Ok(debug) => {
-                result.program.debug = std::sync::Arc::new(debug);
+                result.program.set_debug(std::sync::Arc::new(debug));
                 crate::types::debug::name_functions(&mut result.program);
             }
             Err(error) => result.notes.push(error),
@@ -575,8 +575,10 @@ fn read_cache(path: &Path, image: &str) -> Result<OpenedProgram, String> {
     let data = std::fs::read(path).map_err(|e| {
         format!("Cached analysis unavailable: {e}. Reopen the binary to rebuild it.")
     })?;
-    let (program, source, notes): (Program, PathBuf, Vec<String>) =
+    let (mut program, source, notes): (Program, PathBuf, Vec<String>) =
         postcard::from_bytes(&data).map_err(|e| format!("Invalid analysis cache: {e}"))?;
+    let debug = program.debug.clone();
+    program.set_debug(debug);
     if program.image != image {
         return Err("Cached analysis is for another image; reopen the binary to rebuild it".into());
     }

@@ -6,7 +6,10 @@ use crate::{
     memory::layout::Layout,
     program_view::ProgramView,
 };
-use kirin_core::{program::Program, types::TypeTable};
+use kirin_core::{
+    program::Program,
+    types::{TypeDef, TypeId},
+};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
@@ -27,7 +30,9 @@ struct Composition {
     ranges: Vec<ClassifiedRange>,
     functions: BTreeMap<u64, FunctionEdit>,
     layout: Option<Layout>,
-    types: TypeTable,
+
+    /// User type overrides. The debug-info types are part of the baseline.
+    types: BTreeMap<TypeId, Option<TypeDef>>,
 }
 
 impl Inputs {
@@ -37,7 +42,7 @@ impl Inputs {
                 ranges: knowledge.classifications(program)?,
                 functions: knowledge.function_edits(program)?,
                 layout: knowledge.memory_layout(program)?,
-                types: knowledge.types(program),
+                types: knowledge.user_types(program),
             },
             labels: knowledge.named_addresses(program),
         })

@@ -11,7 +11,7 @@ use kirin_core::{
     data::DataType,
     types::{TypeDef, TypeId, TypeTable},
 };
-use std::ops::Range;
+use std::{collections::BTreeMap, ops::Range};
 
 /// Address space of type assertions, which is never the address space of a program.
 pub const SPACE: &str = "kirin.types";
@@ -50,15 +50,31 @@ impl Knowledge {
     /// Returns the type table of `program`, with user types layered over debug-info types.
     ///
     /// The debug-info types come from `Program::debug`. User types replace or delete them
-    /// by ID. A record that no longer parses is skipped instead of making the whole
-    /// project unreadable.
+    /// by ID.
     pub fn types(&self, program: &Program) -> TypeTable {
-        let mut types: std::collections::BTreeMap<_, _> = program
+        let mut types: BTreeMap<_, _> = program
             .debug
             .types
             .iter()
             .map(|(id, def)| (id, def.clone()))
             .collect();
+
+        for (id, def) in self.user_types(program) {
+            match def {
+                Some(def) => types.insert(id, def),
+                None => types.remove(&id),
+            };
+        }
+
+        TypeTable::new(types)
+    }
+
+    /// Returns the types the user defined for `program`, by ID.
+    ///
+    /// `None` deletes a debug-info type. A record that no longer parses is skipped instead
+    /// of making the whole project unreadable.
+    pub fn user_types(&self, program: &Program) -> BTreeMap<TypeId, Option<TypeDef>> {
+        let mut types = BTreeMap::new();
 
         for (key, assertion) in self.project.assertions() {
             if key.property != PROPERTY
@@ -71,13 +87,13 @@ impl Knowledge {
                 continue;
             };
             if assertion.value == DELETED {
-                types.remove(&TypeId(id));
+                types.insert(TypeId(id), None);
             } else if let Ok(def) = serde_json::from_str::<TypeDef>(&assertion.value) {
-                types.insert(TypeId(id), def);
+                types.insert(TypeId(id), Some(def));
             }
         }
 
-        TypeTable::new(types)
+        types
     }
 
     /// Returns the other types that name `id` and the data ranges typed with `id`.

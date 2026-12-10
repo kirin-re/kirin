@@ -658,7 +658,7 @@ mod tests {
             kirin_analysis::Engine::discover()
                 .decode_range(
                     Path::new("missing"),
-                    &changed,
+                    &mut changed.clone(),
                     0x1000..0x1001,
                     &Default::default()
                 )

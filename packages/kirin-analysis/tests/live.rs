@@ -336,10 +336,11 @@ fn incremental_decode_reaches_beyond_startup_budget_and_preserves_existing_analy
     // Manual decoding does not require a symbol, function record, or DWARF.
     let mut unclassified = original.clone();
     unclassified.functions.retain(|f| f.start != distant.start);
-    let (manual, _) = engine
+    let mut manual = unclassified.clone();
+    engine
         .decode_range(
             &binary,
-            &unclassified,
+            &mut manual,
             distant.start..distant.end,
             &Cancellation::default(),
         )
@@ -350,10 +351,11 @@ fn incremental_decode_reaches_beyond_startup_budget_and_preserves_existing_analy
     assert!(manual.listing().is_ok());
 
     // A truncated last instruction must not consume bytes outside the range.
-    let (partial, notes) = engine
+    let mut partial = unclassified.clone();
+    let notes = engine
         .decode_range(
             &binary,
-            &unclassified,
+            &mut partial,
             distant.start - 1..distant.start + 1,
             &Cancellation::default(),
         )
@@ -370,7 +372,7 @@ fn incremental_decode_reaches_beyond_startup_budget_and_preserves_existing_analy
         assert!(matches!(
             Engine::new("/nonexistent-kirin-test-engine").decode_range(
                 &binary,
-                &unclassified,
+                &mut unclassified.clone(),
                 range,
                 &Cancellation::default()
             ),
@@ -859,8 +861,9 @@ fn archive_members_load_in_the_engine_layout_with_relocated_bytes() {
     assert!(target > greet.end);
 
     // The call's relocated displacement reaches the external.
-    let (decoded, _) = engine
-        .decode_range(&library, program, greet.start..greet.end, &cancel)
+    let mut decoded = program.clone();
+    engine
+        .decode_range(&library, &mut decoded, greet.start..greet.end, &cancel)
         .unwrap();
     let calls: Vec<_> = decoded
         .instructions

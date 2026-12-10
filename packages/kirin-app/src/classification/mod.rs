@@ -20,7 +20,7 @@ pub fn validate_decode(source: &Path, program: &Program, range: Range<u64>) -> R
     kirin_analysis::Engine::discover()
         .decode_range(
             source,
-            program,
+            &mut program.clone(),
             range,
             &kirin_analysis::Cancellation::default(),
         )
@@ -158,7 +158,7 @@ fn compose(
     baseline: &Program,
     mapped: Option<&Program>,
     knowledge: &Knowledge,
-    mut decode: impl FnMut(&Program, Range<u64>) -> Result<(Program, Vec<String>), String>,
+    mut decode: impl FnMut(&mut Program, Range<u64>) -> Result<Vec<String>, String>,
     cancelled: impl Fn() -> bool,
 ) -> Result<(Program, Vec<String>), String> {
     let ranges = knowledge.classifications(baseline)?;
@@ -202,9 +202,7 @@ fn compose(
                 ));
                 continue;
             }
-            let (decoded, diagnostics) = decode(&program, entry.range.clone())?;
-            program = decoded;
-            notes.extend(diagnostics);
+            notes.extend(decode(&mut program, entry.range.clone())?);
         }
     }
     let mut defined = false;
@@ -539,6 +537,50 @@ mod tests {
     }
 
     #[test]
+    fn debug_types_alone_publish_the_baseline_and_user_types_compose_over_them() {
+        use crate::{knowledge::types::TypeEdit, program_view::ProgramView};
+        use kirin_core::types::{DERIVED_BASE, DebugInfo, TypeDef, TypeId, TypeKind, TypeTable};
+        use std::sync::Arc;
+        let record = |name: &str| TypeDef {
+            name: name.into(),
+            kind: TypeKind::Opaque { size: None },
+            comment: String::new(),
+            provenance: Default::default(),
+        };
+        let (mut program, knowledge, _database) = fixture();
+        let mut types = TypeTable::default();
+        types.insert(TypeId(DERIVED_BASE), record("debug_record"));
+        program.set_debug(Arc::new(DebugInfo {
+            types,
+            ..Default::default()
+        }));
+        let baseline = ProgramView::new(program).unwrap();
+        let request = ClassificationRequest::default();
+
+        // Without user knowledge, the baseline is published as it is, debug types included.
+        let initial = request
+            .prepare(None, &baseline, vec![], &knowledge, None, Some(1))
+            .unwrap();
+        assert!(Arc::ptr_eq(&initial.view.program, &baseline.program));
+        assert!(initial.view.program.types.by_name("debug_record").is_some());
+
+        let typed = knowledge
+            .edit_types(
+                knowledge.revision(),
+                &baseline.program,
+                "Add type",
+                &[TypeEdit::Set(TypeId(1), record("user_record"))],
+            )
+            .unwrap();
+        let composed = request
+            .prepare(None, &baseline, vec![], &typed, Some(&initial), Some(2))
+            .unwrap();
+        let types = &composed.view.program.types;
+        assert!(types.by_name("debug_record").is_some());
+        assert!(types.by_name("user_record").is_some());
+    }
+
+    #[test]
     fn prepared_views_reject_reuse_for_types_functions_layout_and_other_baselines() {
         use crate::{
             knowledge::{FunctionEdit, types::TypeEdit},
@@ -815,16 +857,15 @@ mod tests {
                 knowledge,
                 |program, range| {
                     decoded.push(range.clone());
-                    let mut result = program.clone();
-                    result.instructions.extend(
+                    program.instructions.extend(
                         baseline
                             .instructions
                             .iter()
                             .filter(|i| range.contains(&i.address))
                             .cloned(),
                     );
-                    result.instructions.sort_by_key(|i| i.address);
-                    Ok((result, Vec::new()))
+                    program.instructions.sort_by_key(|i| i.address);
+                    Ok(Vec::new())
                 },
                 || false,
             )
@@ -883,13 +924,12 @@ mod tests {
             |program, range| {
                 calls.push(range.clone());
                 assert!(program.data.is_empty());
-                let mut result = program.clone();
                 let mut instruction = baseline.instructions[0].clone();
                 instruction.address = range.start;
                 instruction.bytes = [baseline.byte_at(range.start).unwrap()].into();
-                result.instructions.push(instruction);
-                result.instructions.sort_by_key(|i| i.address);
-                Ok((result, vec!["decoder diagnostic".into()]))
+                program.instructions.push(instruction);
+                program.instructions.sort_by_key(|i| i.address);
+                Ok(vec!["decoder diagnostic".into()])
             },
             || false,
         )
@@ -932,10 +972,10 @@ mod tests {
             &baseline,
             None,
             &restored,
-            |program, range| {
+            |_, range| {
                 assert_eq!(range, 0x1000..0x1001);
                 decoded = true;
-                Ok((program.clone(), Vec::new()))
+                Ok(Vec::new())
             },
             || false,
         )
