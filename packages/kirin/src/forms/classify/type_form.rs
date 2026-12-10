@@ -20,8 +20,8 @@ use zgui_ui::prelude::*;
 
 use super::{apply, target_ranges};
 use crate::forms::frame::{self, *};
-use crate::forms::knowledge;
 use crate::forms::style::*;
+use crate::project::knowledge;
 use crate::widgets::controls::ErrorLineProps;
 
 /// Opens the form, filled with `initial` or the type at the cursor.
@@ -146,63 +146,45 @@ fn TypeForm(
     let app = App::get();
     let window = frame::use_close();
     let value = RwSignal::new_local(initial);
-    let busy = RwSignal::new_local(false);
-    let error = RwSignal::new_local(None::<String>);
+    let submission = Submission::new();
+    let busy = submission.busy;
     let input = NodeRef::new();
     autofocus(input);
 
-    let finished = {
-        let window = window.clone();
-        move |failed: Option<String>| {
-            busy.try_set(false);
-            match failed {
-                None => window.close(),
-                Some(failed) => {
-                    error.try_set(Some(failed));
-                }
-            }
-        }
-    };
     let submit = {
         let context = context.clone();
-        let finished = finished.clone();
+        let window = window.clone();
         Rc::new(move || {
-            if busy.get_untracked() {
+            if submission.busy() {
                 return;
             }
             let image = context.program.image.clone();
-            if !crate::project::knowledge::ready_now(&image)
-                || crate::project::knowledge::snapshot(&image)
-                    .is_none_or(|current| current.revision() != document.revision())
-            {
-                error.set(Some(
-                    "Project changed or is busy; reopen this dialog.".into(),
-                ));
+            if let Err(error) = knowledge::require_revision(&image, document.revision()) {
+                submission.fail(error);
                 return;
             }
             let types = current_types(&context);
             let kind = match DataType::parse_with(&value.get_untracked(), &types) {
                 Ok(data) => Some(Classification::Data(data)),
                 Err(failed) => {
-                    error.set(Some(failed));
+                    submission.fail(failed);
                     return;
                 }
             };
             let ranges = match target_ranges(&context, kind) {
                 Ok(ranges) => ranges,
                 Err(failed) => {
-                    error.set(Some(failed));
+                    submission.fail(failed);
                     return;
                 }
             };
             let (document, program) = (Arc::clone(&document), Arc::clone(&context.program));
-            busy.set(true);
-            error.set(None);
-            let finished = finished.clone();
-            knowledge::commit(
-                image,
-                move || apply(&document, &program, None, &ranges, kind),
-                finished,
+            let window = window.clone();
+            submission.run(
+                knowledge::edit(&image, move || {
+                    apply(&document, &program, None, &ranges, kind)
+                }),
+                move || window.close(),
             );
         })
     };
@@ -228,25 +210,18 @@ fn TypeForm(
                 comment: String::new(),
                 provenance: Provenance::User,
             };
-            busy.set(true);
-            error.set(None);
             let edits = vec![
                 TypeEdit::Set(id, def),
                 TypeEdit::Apply(range, DataType::Typed { id, count: 1 }),
             ];
-            let finished = finished.clone();
+            let program = crate::windows::types::edit_program(app, &context.program);
+            let window = window.clone();
             let opened = context.clone();
-            knowledge::commit_types(
-                app,
-                &context,
-                format!("Create structure {name}"),
-                edits,
-                move |failed| {
-                    let created = failed.is_none();
-                    finished(failed);
-                    if created {
-                        crate::windows::types::open(app, opened, Some(id));
-                    }
+            submission.run(
+                crate::windows::types::commit(program, format!("Create structure {name}"), edits),
+                move || {
+                    window.close();
+                    crate::windows::types::open(app, opened, Some(id));
                 },
             );
         }
@@ -292,7 +267,7 @@ fn TypeForm(
                     Hint(text = Signal::derive_local(hint))
                 }
                 Hint(text = "Changes can be undone. Source bytes are not modified.".to_owned())
-                ErrorLine(error = error)
+                ErrorLine(error = submission.error)
             }
             FormFooter(start = move || {
                 let new_structure = new_structure.clone();
@@ -315,15 +290,13 @@ fn TypeForm(
                     }
                 })
             }) {
-                Button(
-                    variant = ButtonVariant::Ghost,
-                    size = ButtonSize::Sm,
-                    disabled = busy,
-                    on:click = move |_| window.close()
-                ) {"Cancel"}
-                Button(size = ButtonSize::Sm, disabled = busy, on:click = move |_| submit()) {
-                    {move || if busy.get() { "Applying…" } else { "Apply" }}
-                }
+                CancelButton(submission = submission)
+                SaveButton(
+                    submission = submission,
+                    on_save = UnsyncCallback::new(move |()| submit()),
+                    label = "Apply",
+                    running = "Applying…"
+                )
             }
         }
     }

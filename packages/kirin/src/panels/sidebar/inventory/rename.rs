@@ -89,7 +89,7 @@ fn commit(context: Context, refocus_after: bool) {
         }
     });
     let program = program.program.clone();
-    let saved = crate::project::knowledge::commit(&image, move || {
+    let saved = crate::project::knowledge::edit(&image, move || {
         document.edit(
             document.revision(),
             &program,

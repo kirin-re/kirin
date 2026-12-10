@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use crate::state::hub::{Project, WindowKey};
 use kirin_app::context::ProgramContext;
-use kirin_app::knowledge::{Knowledge, Property};
+use kirin_app::knowledge::Knowledge;
 use kirin_app::project::ProjectProgram;
 use kirin_core::program::Program;
 use zgui::prelude::*;
@@ -277,34 +277,99 @@ pub fn close(image: &str) {
     }
 }
 
-/// Ends an edit of the project of `image`, clearing busy and installing the knowledge of `result`.
+/// Output of the work of an edit: the next knowledge, with anything the caller wants back.
 ///
-/// When `report_error` is true, an error is shown where knowledge errors appear. The error is
-/// returned either way, for a form to show.
-pub fn finish(
+/// Work that returns more than the knowledge shares it in an `Arc`, so the caller can keep
+/// reading the knowledge it installed.
+pub trait Edited {
+    /// Value the edit resolves to besides the knowledge it installs.
+    type Output;
+
+    /// Splits the output into the next knowledge and the value for the caller.
+    fn into_parts(self) -> (Arc<Knowledge>, Self::Output);
+}
+
+impl Edited for Knowledge {
+    type Output = ();
+
+    fn into_parts(self) -> (Arc<Knowledge>, ()) {
+        (Arc::new(self), ())
+    }
+}
+
+impl<T> Edited for (Arc<Knowledge>, T) {
+    type Output = T;
+
+    fn into_parts(self) -> (Arc<Knowledge>, T) {
+        self
+    }
+}
+
+/// Edits the knowledge of the project holding `image` on a worker.
+///
+/// Marks the project busy while `work` runs, then installs the knowledge it returns. The edit and
+/// its bookkeeping finish even if the caller stops awaiting, such as when its window closes.
+///
+/// # Errors
+///
+/// Resolves to the error of `work`, for the caller to show. The error is not shown elsewhere.
+pub fn edit<E, W>(
     image: &str,
-    result: Result<Knowledge, String>,
-    report_error: bool,
-) -> Option<String> {
-    let error = result.as_ref().err().cloned();
-    hub().projects.update(|p| {
-        let state = p.get_or_default(image);
-        state.busy = false;
-        match result {
-            Ok(document) => {
-                state.document = Some(Arc::new(document));
-                state.error = None;
+    work: W,
+) -> impl Future<Output = Result<E::Output, String>> + use<E, W>
+where
+    E: Edited + Send + 'static,
+    E::Output: 'static,
+    W: FnOnce() -> Result<E, String> + Send + 'static,
+{
+    let image = image.to_owned();
+    set_busy(&image, true);
+    let reply = tasks::run_with_reply(async move {
+        let result = zgui::reactive::blocking(work).await.map(Edited::into_parts);
+        let (document, output) = match result {
+            Ok((document, output)) => (Some(document), Ok(output)),
+            Err(error) => (None, Err(error)),
+        };
+        hub().projects.update(|p| {
+            // A project closed during the edit drops its result.
+            if let Some(state) = p.get_mut(&image) {
+                state.busy = false;
+                if let Some(document) = document {
+                    state.document = Some(document);
+                    state.error = None;
+                }
             }
-            Err(error) => state.error = report_error.then_some(error),
-        }
+        });
+        output
     });
-    error
+    async move {
+        // There is no reply only when Kirin quit before the edit finished.
+        reply
+            .await
+            .unwrap_or_else(|| Err("Kirin quit before the edit was saved.".into()))
+    }
+}
+
+/// Returns an error unless the project holding `image` can take an edit made at `revision`.
+///
+/// A form checks this before saving, so an edit is never made against knowledge the user did not
+/// see.
+///
+/// # Errors
+///
+/// Returns why the form must be reopened: the project is busy, unavailable or changed.
+pub fn require_revision(image: &str, revision: u64) -> Result<(), String> {
+    match document(image) {
+        Some(document) if document.revision() == revision => Ok(()),
+        Some(_) => Err("The project changed; reopen this form.".into()),
+        None => Err("The project is busy or unavailable; reopen this form.".into()),
+    }
 }
 
 /// Applies `operation` to the current knowledge of the image on a worker.
 ///
-/// The edit is made at the current revision, and errors appear where knowledge errors do. Does
-/// nothing while the project is not [`ready`].
+/// The edit is made at the current revision. Its error is kept as the project error, where
+/// knowledge errors appear. Does nothing while the project is not [`ready`].
 pub fn change(
     image: &str,
     operation: impl FnOnce(&Knowledge, u64) -> Result<Knowledge, String> + Send + 'static,
@@ -312,12 +377,16 @@ pub fn change(
     let Some(document) = document(image) else {
         return;
     };
+    let edit = edit(image, move || operation(&document, document.revision()));
     let image = image.to_owned();
-    set_busy(&image, true);
     tasks::run(async move {
-        let result =
-            zgui::reactive::blocking(move || operation(&document, document.revision())).await;
-        finish(&image, result, true);
+        if let Err(error) = edit.await {
+            hub().projects.update(|p| {
+                if let Some(state) = p.get_mut(&image) {
+                    state.error = Some(error);
+                }
+            });
+        }
     });
 }
 
@@ -329,68 +398,6 @@ pub fn undo(context: &ProgramContext) {
 /// Redoes the last undone knowledge edit of the project holding the context's program.
 pub fn redo(context: &ProgramContext) {
     change(&context.program.image, Knowledge::redo);
-}
-
-/// Commits an edit from a form.
-///
-/// Marks the project busy, runs `work` on a worker and installs the result.
-/// The work and its bookkeeping finish even if the caller stops awaiting because its window
-/// closed.
-///
-/// # Errors
-///
-/// Resolves to the error of the edit, for the form to show. The error is not shown elsewhere.
-pub fn commit<W>(image: &str, work: W) -> impl Future<Output = Result<(), String>> + use<W>
-where
-    W: FnOnce() -> Result<Knowledge, String> + Send + 'static,
-{
-    let image = image.to_owned();
-    set_busy(&image, true);
-    let reply = tasks::run_with_reply(async move {
-        let result = zgui::reactive::blocking(work).await;
-        finish(&image, result, false)
-    });
-    async move {
-        match reply.await {
-            Some(Some(error)) => Err(error),
-            _ => Ok(()),
-        }
-    }
-}
-
-/// Saves a name or comment typed in the annotation editor for the address of the context.
-///
-/// `opened` is the knowledge that the form was opened with. A project that changed meanwhile is
-/// refused, so an edit is never made against knowledge the user did not see. Clearing the value
-/// removes the annotation.
-pub fn save_annotation(
-    context: &ProgramContext,
-    opened: Arc<Knowledge>,
-    property: Property,
-    value: String,
-) -> impl Future<Output = Result<(), String>> + 'static {
-    let image = context.program.image.clone();
-    let refused = if !ready_now(&image) {
-        Some("Project is busy or unavailable; reload annotations and reopen this form.")
-    } else if snapshot(&image).is_none_or(|current| current.revision() != opened.revision()) {
-        Some("Project changed; reopen the form before saving.")
-    } else {
-        None
-    };
-    let program = context.program.clone();
-    let location = program.location(context.address());
-    let work = refused.is_none().then(|| {
-        commit(&image, move || {
-            opened.edit(opened.revision(), &program, location, property, value)
-        })
-    });
-    async move {
-        match (refused, work) {
-            (Some(reason), _) => Err(reason.to_owned()),
-            (None, Some(work)) => work.await,
-            (None, None) => Ok(()),
-        }
-    }
 }
 
 /// Runs `operation` on the knowledge of the project holding `image` once it can take an edit.

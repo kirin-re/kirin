@@ -8,10 +8,10 @@ use kirin_app::knowledge::types::TypeEdit;
 use kirin_app::types::FieldTarget;
 use kirin_core::types::{Field as TypeField, TypeKind};
 use zgui::prelude::*;
+use zgui::reactive::UnsyncCallback;
 use zgui_ui::prelude::*;
 
 use crate::forms::frame::{self, *};
-use crate::forms::knowledge;
 use crate::forms::style::*;
 use crate::widgets::controls::ErrorLineProps;
 
@@ -106,52 +106,34 @@ fn FieldForm(
     let app = App::get();
     let window = frame::use_close();
     let value = RwSignal::new_local(initial);
-    let busy = RwSignal::new_local(false);
-    let error = RwSignal::new_local(None::<String>);
+    let submission = Submission::new();
+    let busy = submission.busy;
     let input = NodeRef::new();
     autofocus(input);
 
-    let submit = {
+    let submit = move || {
+        if submission.busy() {
+            return;
+        }
+        let Some(document) = crate::project::knowledge::snapshot(&context.program.image) else {
+            return;
+        };
+        let text = value.get_untracked().trim().to_owned();
+        let (label, edit) = match change(&context, &document, &target, part, text) {
+            Ok(change) => change,
+            Err(failed) => {
+                submission.fail(failed);
+                return;
+            }
+        };
+        let program = crate::windows::types::edit_program(app, &context.program);
         let window = window.clone();
-        move || {
-            if busy.get_untracked() {
-                return;
-            }
-            let Some(document) = crate::project::knowledge::snapshot(&context.program.image) else {
-                return;
-            };
-            let text = value.get_untracked().trim().to_owned();
-            let (label, edit) = match change(&context, &document, &target, part, text) {
-                Ok(change) => change,
-                Err(failed) => {
-                    error.set(Some(failed));
-                    return;
-                }
-            };
-            busy.set(true);
-            error.set(None);
-            let window = window.clone();
-            knowledge::commit_types(app, &context, label, vec![edit], move |failed| {
-                busy.try_set(false);
-                match failed {
-                    None => window.close(),
-                    Some(failed) => {
-                        error.try_set(Some(failed));
-                    }
-                }
-            });
-        }
+        submission.run(
+            crate::windows::types::commit(program, label, vec![edit]),
+            move || window.close(),
+        );
     };
-    let on_key = {
-        let submit = submit.clone();
-        move |ev: &mut EventCx<'_, events::KeyDown>| {
-            if is_enter(ev) {
-                ev.prevent_default();
-                ev.stop_propagation();
-                submit();
-            }
-        }
-    };
+    let on_key = on_enter(submit.clone());
     let placeholder = match part {
         Part::Name => "Field name",
         Part::Comment => "Comment",
@@ -168,18 +150,11 @@ fn FieldForm(
                     on:key_down = on_key
                 )
                 Hint(text = "Changes the type, so every item and function using it follows.".to_owned())
-                ErrorLine(error = error)
+                ErrorLine(error = submission.error)
             }
             FormFooter {
-                Button(
-                    variant = ButtonVariant::Ghost,
-                    size = ButtonSize::Sm,
-                    disabled = busy,
-                    on:click = move |_| window.close()
-                ) {"Cancel"}
-                Button(size = ButtonSize::Sm, disabled = busy, on:click = move |_| submit()) {
-                    {move || if busy.get() { "Saving…" } else { "Save" }}
-                }
+                CancelButton(submission = submission)
+                SaveButton(submission = submission, on_save = UnsyncCallback::new(move |()| submit()))
             }
         }
     }

@@ -345,7 +345,9 @@ impl Model {
         }
         self.busy.set(true);
         self.error.set(None);
-        project::commit(self.program(), label, edits, move |error| {
+        let edit = project::commit(self.program(), label, edits);
+        zgui::reactive::spawn_detached(async move {
+            let error = edit.await.err();
             // The window may have closed while the edit ran.
             if self.busy.try_set(false).is_some() {
                 return;

@@ -116,20 +116,18 @@ impl Decompiler {
         let table = document.types(&program);
         let (id, locals) = suggest::adoption(&baseline, &suggestion, &table, program.layout);
         let created = suggestion.existing.is_none();
-        knowledge::set_busy(&image, true);
         let def = suggestion.def;
         let here = self.here();
+        let edit = knowledge::edit(&image, move || {
+            document.adopt_type(document.revision(), &program, &baseline, id, def, &locals)
+        });
         self.spawn(async move {
-            let result = zgui::reactive::blocking(move || {
-                document.adopt_type(document.revision(), &program, &baseline, id, def, &locals)
-            })
-            .await;
-            match knowledge::finish(&image, result, false) {
-                None if created => {
+            match edit.await {
+                Ok(()) if created => {
                     crate::windows::types::open(App::get(), context, Some(id));
                 }
-                None => {}
-                Some(error) => App::get().toasts.show(
+                Ok(()) => {}
+                Err(error) => App::get().toasts.show(
                     here.map(|h| h.id()),
                     Tone::Error,
                     format!("Could not adopt the type: {error}"),

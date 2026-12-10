@@ -254,27 +254,23 @@ impl Manager {
             return;
         };
         let revision = self.revision.get_value();
-        let ready = crate::project::knowledge::ready_now(&image);
-        if !ready || document.revision() != revision {
-            self.editor
-                .finished(Err("The project changed. Cancel and try again.".into()));
+        if let Err(error) = crate::project::knowledge::require_revision(&image, revision) {
+            self.editor.finished(Err(error));
             return;
         }
         self.busy.set(true);
-        crate::project::knowledge::set_busy(&image, true);
         let source = self.source.get_value();
+        let edit = crate::project::knowledge::edit(&image, move || {
+            document.edit_memory_layout(revision, &baseline, source.as_deref(), layout)
+        });
         spawn_local(async move {
-            let result = zgui::reactive::blocking(move || {
-                document.edit_memory_layout(revision, &baseline, source.as_deref(), layout)
-            })
-            .await;
-            let error = crate::project::knowledge::finish(&image, result, false);
+            let result = edit.await;
             if self.busy.try_get_untracked().is_none() {
                 return;
             }
             self.busy.set(false);
             self.refresh();
-            self.editor.finished(error.map_or(Ok(()), Err));
+            self.editor.finished(result);
         });
     }
 
@@ -309,35 +305,30 @@ impl Manager {
             return;
         }
         self.busy.set(true);
-        crate::project::knowledge::set_busy(&image, true);
         let before = document.revision();
+        let edit = crate::project::knowledge::edit(&image, move || {
+            let (document, added) = kirin_app::project::add_source(&document, &path)?;
+            let document = Arc::new(document);
+            Ok((Arc::clone(&document), (document, added)))
+        });
         spawn_local(async move {
-            let result =
-                zgui::reactive::blocking(move || kirin_app::project::add_source(&document, &path))
-                    .await;
-            let alive = self.busy.try_get_untracked().is_some();
+            let result = edit.await;
+            if self.busy.try_get_untracked().is_none() {
+                return;
+            }
+            self.busy.set(false);
             match result {
                 Ok((document, added)) => {
-                    let program = alive.then(|| self.context.with_value(|c| c.program.clone()));
-                    let offered = program.map(|program| files(&document, &program));
+                    let program = self.context.with_value(|c| c.program.clone());
                     // Adding a file is not a layout change the page must reload for.
-                    if alive && self.revision.get_value() == before {
+                    if self.revision.get_value() == before {
                         self.revision.set_value(document.revision());
                     }
-                    crate::project::knowledge::finish(&image, Ok(document), false);
-                    if let Some(files) = offered {
-                        self.busy.set(false);
-                        self.editor.show_error(None);
-                        self.editor.set_files(files, Some(added.id));
-                    }
+                    self.editor.show_error(None);
+                    self.editor
+                        .set_files(files(&document, &program), Some(added.id));
                 }
-                Err(error) => {
-                    crate::project::knowledge::finish(&image, Err(error.clone()), false);
-                    if alive {
-                        self.busy.set(false);
-                        self.editor.show_error(Some(error));
-                    }
-                }
+                Err(error) => self.editor.show_error(Some(error)),
             }
         });
     }

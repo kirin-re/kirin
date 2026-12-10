@@ -1,11 +1,11 @@
 //! Reads the project knowledge that type edits go to, checks whether it can accept an edit, commits
 //! edits on a worker and undoes them, all through `crate::project::knowledge`.
 
+use std::future::Future;
 use std::sync::Arc;
 
 use crate::project::knowledge;
 use crate::state::App;
-use crate::state::tasks;
 use kirin_app::context::ProgramContext;
 use kirin_app::knowledge::{Knowledge, types::TypeEdit};
 use kirin_core::program::Program;
@@ -50,26 +50,31 @@ pub fn program_untracked(app: App, opened: &Arc<Program>) -> Arc<Program> {
     })
 }
 
-/// Applies `edits` as one transaction on the project holding `program`.
+/// Applies `edits` as one transaction on the project holding `program`, labelled `label` for undo.
 ///
-/// `label` names the undo step, and `done` receives the error, if any.
-/// `done` runs even when the window that asked has closed meanwhile.
+/// The edit finishes even if the caller stops awaiting, such as when its window closes.
+///
+/// # Errors
+///
+/// Resolves to the error of the edit, or a refusal when the project cannot take an edit now.
 pub fn commit(
     program: Arc<Program>,
     label: String,
     edits: Vec<TypeEdit>,
-    done: impl FnOnce(Option<String>) + 'static,
-) {
+) -> impl Future<Output = Result<(), String>> + 'static {
     let image = program.image.clone();
-    let Some(document) = knowledge::document(&image) else {
-        done(Some("The project is busy or its program is closed.".into()));
-        return;
-    };
-    let revision = document.revision();
-    let edit = knowledge::commit(&image, move || {
-        document.edit_types(revision, &program, &label, &edits)
+    let edit = knowledge::document(&image).map(|document| {
+        let revision = document.revision();
+        knowledge::edit(&image, move || {
+            document.edit_types(revision, &program, &label, &edits)
+        })
     });
-    tasks::run(async move { done(edit.await.err()) });
+    async move {
+        match edit {
+            Some(edit) => edit.await,
+            None => Err("The project is busy or its program is closed.".into()),
+        }
+    }
 }
 
 /// Undoes the project's last edit, the same as Edit ▸ Undo.

@@ -378,15 +378,14 @@ impl Decompiler {
         self.saving.set(true);
         app.hub.set_activity(self.id, Some(activity.into()));
         let here = self.here();
+        let edit = knowledge::edit(&image, move || work(&source, &program, &document, &request));
         self.spawn(async move {
-            let result =
-                zgui::reactive::blocking(move || work(&source, &program, &document, &request))
-                    .await;
+            let result = edit.await;
             self.inner.update_value(|inner| inner.request = None);
             self.pending.set(false);
             self.saving.set(false);
             app.hub.set_activity(self.id, None);
-            if let Some(error) = knowledge::finish(&image, result, false) {
+            if let Err(error) = result {
                 app.toasts.show(
                     here.map(|h| h.id()),
                     Tone::Error,

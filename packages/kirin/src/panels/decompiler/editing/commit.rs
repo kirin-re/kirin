@@ -126,97 +126,97 @@ impl Decompiler {
                 .into(),
             ),
         );
-        let worker_program = program.clone();
-        self.spawn(async move {
-            let program = worker_program;
-            let worker = program.clone();
-            let result = zgui::reactive::blocking(move || {
-                let program = worker;
-                let result = match target {
-                    EditTarget::Declaration { region, display } => request.edit_declaration(
-                        &source,
-                        &program,
-                        &knowledge,
-                        DeclarationEdit {
-                            baseline: &baseline,
-                            display: &display,
-                            region: &region,
-                            text: &name,
-                        },
-                    ),
-                    EditTarget::Function => {
-                        request.rename_function(&source, &program, &knowledge, &baseline, &name)
-                    }
-                    EditTarget::Symbol { address } => request.rename_symbol(
-                        &source,
-                        &program,
-                        &knowledge,
-                        SymbolRename {
-                            baseline: &baseline,
-                            address,
-                            name: &name,
-                        },
-                    ),
-                    EditTarget::Member {
+        let worker = program.clone();
+        let saved = knowledge::edit(&image, move || {
+            let program = worker;
+            let result = match target {
+                EditTarget::Declaration { region, display } => request.edit_declaration(
+                    &source,
+                    &program,
+                    &knowledge,
+                    DeclarationEdit {
+                        baseline: &baseline,
+                        display: &display,
+                        region: &region,
+                        text: &name,
+                    },
+                ),
+                EditTarget::Function => {
+                    request.rename_function(&source, &program, &knowledge, &baseline, &name)
+                }
+                EditTarget::Symbol { address } => request.rename_symbol(
+                    &source,
+                    &program,
+                    &knowledge,
+                    SymbolRename {
+                        baseline: &baseline,
+                        address,
+                        name: &name,
+                    },
+                ),
+                EditTarget::Member {
+                    owner,
+                    index,
+                    display,
+                    ..
+                } => request.rename_member(
+                    &source,
+                    &program,
+                    &knowledge,
+                    MemberRename {
+                        baseline: &baseline,
+                        display: &display,
                         owner,
                         index,
-                        display,
-                        ..
-                    } => request.rename_member(
-                        &source,
-                        &program,
-                        &knowledge,
-                        MemberRename {
-                            baseline: &baseline,
-                            display: &display,
-                            owner,
-                            index,
-                            name: &name,
-                        },
-                    ),
-                    EditTarget::Local { variable, selector } => request.rename_local(
-                        &source,
-                        &program,
-                        &knowledge,
-                        LocalRename {
-                            baseline: &baseline,
-                            variable: &variable,
-                            selector: &selector,
-                            name: &name,
-                        },
-                    ),
-                    EditTarget::Comment {
-                        local: Some(local), ..
-                    } => request.edit_local_comment(
-                        &source,
-                        &program,
-                        &knowledge,
-                        LocalCommentEdit {
-                            baseline: &baseline,
-                            variable: &local.variable,
-                            selector: &local.selector,
-                            text: &name,
-                        },
-                    ),
-                    EditTarget::Comment { function: true, .. } => request
-                        .edit_function_comment(&source, &program, &knowledge, &baseline, &name),
-                    EditTarget::Comment { address, .. } => request.edit_comment(
-                        &source,
-                        &program,
-                        &knowledge,
-                        CommentEdit {
-                            baseline: &baseline,
-                            address,
-                            text: &name,
-                        },
-                    ),
-                };
-                result.map(|(knowledge, output)| {
-                    let spans = semantic_style::spans(&output.display, Some(&program));
-                    (knowledge, output, spans)
-                })
+                        name: &name,
+                    },
+                ),
+                EditTarget::Local { variable, selector } => request.rename_local(
+                    &source,
+                    &program,
+                    &knowledge,
+                    LocalRename {
+                        baseline: &baseline,
+                        variable: &variable,
+                        selector: &selector,
+                        name: &name,
+                    },
+                ),
+                EditTarget::Comment {
+                    local: Some(local), ..
+                } => request.edit_local_comment(
+                    &source,
+                    &program,
+                    &knowledge,
+                    LocalCommentEdit {
+                        baseline: &baseline,
+                        variable: &local.variable,
+                        selector: &local.selector,
+                        text: &name,
+                    },
+                ),
+                EditTarget::Comment { function: true, .. } => {
+                    request.edit_function_comment(&source, &program, &knowledge, &baseline, &name)
+                }
+                EditTarget::Comment { address, .. } => request.edit_comment(
+                    &source,
+                    &program,
+                    &knowledge,
+                    CommentEdit {
+                        baseline: &baseline,
+                        address,
+                        text: &name,
+                    },
+                ),
+            };
+            result.map(|(knowledge, output)| {
+                let spans = semantic_style::spans(&output.display, Some(&program));
+                let knowledge = Arc::new(knowledge);
+                (Arc::clone(&knowledge), (knowledge, output, spans))
             })
-            .await;
+        });
+        self.spawn(async move {
+            let result = saved.await;
             if self.saving.try_get_untracked().is_none() {
                 return;
             }
@@ -263,9 +263,10 @@ impl Decompiler {
                 .min_by_key(|member| member.range.start.abs_diff(position))
                 .map(|member| member.range)
             });
+            // The draft stays open until the panel records the revision its output is for, so
+            // the installed knowledge does not decompile again.
             self.inner
                 .update_value(|inner| inner.annotation_revision = Some(knowledge.revision()));
-            knowledge::finish(&image, Ok(knowledge), false);
             let fields = decompile::fields::local_fields(&output.display).unwrap_or_default();
             let function_range = function_name
                 .then(|| decompile::labels::declaration_name(&output.display).ok())

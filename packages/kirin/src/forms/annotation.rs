@@ -9,12 +9,13 @@ use crate::state::App;
 use kirin_app::context::ProgramContext;
 use kirin_app::knowledge::{Knowledge, Property};
 use zgui::prelude::*;
+use zgui::reactive::UnsyncCallback;
 use zgui_ui::prelude::*;
 
 use crate::forms::field::{self, Part};
 use crate::forms::frame::{self, *};
-use crate::forms::knowledge;
 use crate::forms::style::*;
+use crate::project::knowledge;
 use crate::widgets::controls::ErrorLineProps;
 
 /// Opens the rename form for the item at the context's cursor.
@@ -96,64 +97,35 @@ fn AnnotationForm(
     let location = context.program.location(context.address());
     let initial = document.value(&location, property).unwrap_or("").to_owned();
     let value = RwSignal::new_local(initial);
-    let busy = RwSignal::new_local(false);
-    let error = RwSignal::new_local(None::<String>);
+    let submission = Submission::new();
+    let busy = submission.busy;
     let input = NodeRef::new();
     autofocus(input);
 
     let save = {
         let context = context.clone();
-        let window = window.clone();
         move || {
-            if busy.get_untracked() {
+            if submission.busy() {
                 return;
             }
             let image = context.program.image.clone();
-            if !crate::project::knowledge::ready_now(&image) {
-                error.set(Some(
-                    "Project is busy or unavailable; reload annotations and reopen this form."
-                        .into(),
-                ));
-                return;
-            }
-            let current = crate::project::knowledge::snapshot(&image);
-            if current.is_none_or(|current| current.revision() != document.revision()) {
-                error.set(Some(
-                    "Project changed; reopen the form before saving.".into(),
-                ));
+            if let Err(error) = knowledge::require_revision(&image, document.revision()) {
+                submission.fail(error);
                 return;
             }
             let (document, program) = (Arc::clone(&document), Arc::clone(&context.program));
             let location = location.clone();
             let text = value.get_untracked();
-            busy.set(true);
-            error.set(None);
             let window = window.clone();
-            knowledge::commit(
-                image,
-                move || document.edit(document.revision(), &program, location, property, text),
-                move |failed| {
-                    busy.try_set(false);
-                    match failed {
-                        None => window.close(),
-                        Some(failed) => {
-                            error.try_set(Some(failed));
-                        }
-                    }
-                },
+            submission.run(
+                knowledge::edit(&image, move || {
+                    document.edit(document.revision(), &program, location, property, text)
+                }),
+                move || window.close(),
             );
         }
     };
-    let on_key = {
-        let save = save.clone();
-        move |ev: &mut EventCx<'_, events::KeyDown>| {
-            if is_enter(ev) {
-                ev.prevent_default();
-                ev.stop_propagation();
-                save();
-            }
-        }
-    };
+    let on_key = on_enter(save.clone());
     let name = property == Property::Name;
     let subject = format!("{} at 0x{:x}", context.program.name, context.address());
     let tooltip = if name {
@@ -184,22 +156,13 @@ fn AnnotationForm(
                         )
                     }
                 }
-                ErrorLine(error = error)
+                ErrorLine(error = submission.error)
             }
             FormFooter {
-                Button(
-                    variant = ButtonVariant::Ghost,
-                    size = ButtonSize::Sm,
-                    disabled = busy,
-                    on:click = move |_| window.close()
-                ) {"Cancel"}
+                CancelButton(submission = submission)
                 Tooltip {
                     TooltipTrigger {
-                        Button(
-                            size = ButtonSize::Sm,
-                            disabled = busy,
-                            on:click = move |_| save()
-                        ) {{move || if busy.get() { "Saving…" } else { "Save" }}}
+                        SaveButton(submission = submission, on_save = UnsyncCallback::new(move |()| save()))
                     }
                     TooltipContent {{tooltip}}
                 }

@@ -8,9 +8,11 @@
 
 mod body;
 mod keys;
+mod submission;
 
 pub use body::{FormBodyProps, FormFooterProps};
-pub use keys::{autofocus, is_enter, is_escape};
+pub use keys::{autofocus, is_escape, on_enter};
+pub use submission::{CancelButtonProps, SaveButtonProps, Submission};
 
 use crate::state::App;
 use crate::widgets::dialogs::Form;

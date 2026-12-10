@@ -4,6 +4,8 @@
 //! The function is decompiled once more with the local typed as `void *`, and each offset the code
 //! reads or writes through it becomes a field.
 
+use std::sync::Arc;
+
 use crate::state::App;
 use crate::widgets::alerts::Tone;
 use kirin_app::decompile::DecompileRequest;
@@ -81,31 +83,28 @@ impl Decompiler {
             })
             .find(|name| table.by_name(name).is_none())
             .expect("an unused name");
-        knowledge::set_busy(&image, true);
         let here = self.here();
+        let edit = knowledge::edit(&image, move || {
+            let request = DecompileRequest::default();
+            let found = uses::measure(&request, &source, &program, &baseline, &selector, &table)?;
+            let def = uses::structure(&name, id, &found, &table, program.layout)
+                .ok_or("No fields were found")?;
+            let pointer = TypeExpr::Pointer(Box::new(TypeExpr::Named(id)));
+            document.adopt_type(
+                document.revision(),
+                &program,
+                &baseline,
+                id,
+                def,
+                &[(variable, selector, pointer)],
+            )
+        });
         self.spawn(async move {
-            let result = zgui::reactive::blocking(move || {
-                let request = DecompileRequest::default();
-                let found =
-                    uses::measure(&request, &source, &program, &baseline, &selector, &table)?;
-                let def = uses::structure(&name, id, &found, &table, program.layout)
-                    .ok_or("No fields were found")?;
-                let pointer = TypeExpr::Pointer(Box::new(TypeExpr::Named(id)));
-                document.adopt_type(
-                    document.revision(),
-                    &program,
-                    &baseline,
-                    id,
-                    def,
-                    &[(variable, selector, pointer)],
-                )
-            })
-            .await;
-            match knowledge::finish(&image, result, false) {
-                None => {
+            match edit.await {
+                Ok(()) => {
                     crate::windows::types::open(App::get(), context, Some(id));
                 }
-                Some(error) => App::get().toasts.show(
+                Err(error) => App::get().toasts.show(
                     here.map(|h| h.id()),
                     Tone::Error,
                     format!("Could not create the structure: {error}"),
@@ -136,43 +135,36 @@ impl Decompiler {
         };
         let program = context.program.clone();
         let table = document.types(&program);
-        knowledge::set_busy(&image, true);
         let function = baseline.name.clone();
         let here = self.here();
+        let edit = knowledge::edit(&image, move || {
+            let request = DecompileRequest::default();
+            let found = uses::measure(&request, &source, &program, &baseline, &selector, &table)?;
+            let fill = uses::fill(id, &found, &table, program.layout);
+            let knowledge = match &fill.def {
+                Some(def) => Arc::new(document.edit_types(
+                    document.revision(),
+                    &program,
+                    &format!("Auto fill {name} from {function}"),
+                    &[kirin_app::knowledge::types::TypeEdit::Set(id, def.clone())],
+                )?),
+                None => document,
+            };
+            Ok::<_, String>((knowledge, (fill.added, fill.conflicts)))
+        });
         self.spawn(async move {
-            let result = zgui::reactive::blocking(move || {
-                let request = DecompileRequest::default();
-                let found =
-                    uses::measure(&request, &source, &program, &baseline, &selector, &table)?;
-                let fill = uses::fill(id, &found, &table, program.layout);
-                let knowledge = match &fill.def {
-                    Some(def) => document.edit_types(
-                        document.revision(),
-                        &program,
-                        &format!("Auto fill {name} from {function}"),
-                        &[kirin_app::knowledge::types::TypeEdit::Set(id, def.clone())],
-                    )?,
-                    None => (*document).clone(),
-                };
-                Ok::<_, String>((knowledge, fill.added, fill.conflicts))
-            })
-            .await;
             let app = App::get();
             let window = here.as_ref().map(|h| h.id());
-            let (result, report) = match result {
-                Ok((knowledge, added, conflicts)) => (Ok(knowledge), Some((added, conflicts))),
-                Err(error) => (Err(error), None),
-            };
-            if let Some(error) = knowledge::finish(&image, result, false) {
-                app.toasts.show(
-                    window,
-                    Tone::Error,
-                    format!("Could not fill the structure: {error}"),
-                );
-                return;
-            }
-            let Some((added, conflicts)) = report else {
-                return;
+            let (added, conflicts) = match edit.await {
+                Ok(report) => report,
+                Err(error) => {
+                    app.toasts.show(
+                        window,
+                        Tone::Error,
+                        format!("Could not fill the structure: {error}"),
+                    );
+                    return;
+                }
             };
             let tone = if conflicts.is_empty() {
                 Tone::Info

@@ -92,13 +92,6 @@ impl Projects {
             .position(|state| state.images.iter().any(|i| i == image))?;
         Some(self.0.remove(index))
     }
-    /// Returns the project holding `image`, creating an empty project if there is no such project.
-    pub fn get_or_default(&mut self, image: &str) -> &mut State {
-        if !self.contains_key(image) {
-            self.insert(image.into(), State::default());
-        }
-        self.get_mut(image).unwrap()
-    }
     /// Returns the first image and the project of main window `window`.
     pub fn of_window(&self, window: u64) -> Option<(&String, &State)> {
         self.iter().find(|(_, state)| state.window == window)

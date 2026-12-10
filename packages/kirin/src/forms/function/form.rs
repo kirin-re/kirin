@@ -23,8 +23,8 @@ use zgui::reactive::{RenderEffect, UnsyncCallback};
 use zgui_ui::prelude::*;
 
 use crate::forms::frame::{self, *};
-use crate::forms::knowledge;
 use crate::forms::style::*;
+use crate::project::knowledge;
 use crate::widgets::controls::ErrorLineProps;
 
 /// Opens the form for the function that holds the cursor.
@@ -264,22 +264,21 @@ fn EditForm(
         Checked::No
     });
     let isa = RwSignal::new_local(initial_isa.iter().cloned().collect::<Vec<String>>());
-    let busy = RwSignal::new_local(false);
-    let error = RwSignal::new_local(None::<String>);
+    let submission = Submission::new();
+    let (busy, error) = (submission.busy, submission.error);
     let first = NodeRef::new();
     autofocus(first);
 
     let save = {
         let context = context.clone();
-        let window = window.clone();
         let initial_isa = initial_isa.clone();
         move || {
-            if busy.get_untracked() {
+            if submission.busy() {
                 return;
             }
             let image = context.program.image.clone();
-            let Some(document) = crate::project::knowledge::document(&image) else {
-                error.set(Some("Project knowledge is busy or unavailable.".into()));
+            let Some(document) = knowledge::document(&image) else {
+                submission.fail("Project knowledge is busy or unavailable.".into());
                 return;
             };
             let program = Arc::clone(&context.program);
@@ -304,7 +303,7 @@ fn EditForm(
             ) {
                 Ok(edit) => edit,
                 Err(failed) => {
-                    error.set(Some(failed));
+                    submission.fail(failed);
                     return;
                 }
             };
@@ -318,7 +317,7 @@ fn EditForm(
             ) {
                 Ok(signature) => signature,
                 Err(failed) => {
-                    error.set(Some(failed));
+                    submission.fail(failed);
                     return;
                 }
             };
@@ -326,36 +325,16 @@ fn EditForm(
             let known =
                 kirin_app::symbols::name(&program, Some(&document), start).map(str::to_owned);
             let renamed = (known.as_deref() != Some(typed.trim())).then_some(typed);
-            busy.set(true);
-            error.set(None);
             let window = window.clone();
-            knowledge::commit(
-                image,
-                move || {
-                    let edit = (edit != FunctionEdit::default()).then_some(edit);
-                    let prototype = Prototype {
-                        name: renamed,
-                        signature,
-                    };
-                    document.edit_function(
-                        document.revision(),
-                        &program,
-                        start,
-                        edit,
-                        prototype,
-                        &[],
-                    )
-                },
-                move |failed| {
-                    busy.try_set(false);
-                    match failed {
-                        None => window.close(),
-                        Some(failed) => {
-                            error.try_set(Some(failed));
-                        }
-                    }
-                },
-            );
+            let edit = knowledge::edit(&image, move || {
+                let edit = (edit != FunctionEdit::default()).then_some(edit);
+                let prototype = Prototype {
+                    name: renamed,
+                    signature,
+                };
+                document.edit_function(document.revision(), &program, start, edit, prototype, &[])
+            });
+            submission.run(edit, move || window.close());
         }
     };
     // Fit to code: the end after the last instruction reachable from the start.
@@ -393,16 +372,7 @@ fn EditForm(
         let save = save.clone();
         UnsyncCallback::new(move |()| save())
     };
-    let on_key = {
-        let save = save.clone();
-        move |ev: &mut EventCx<'_, events::KeyDown>| {
-            if is_enter(ev) {
-                ev.prevent_default();
-                ev.stop_propagation();
-                save();
-            }
-        }
-    };
+    let on_key = on_enter(save.clone());
     view! {
         FormFrame(title = title, busy = busy) {
             FormBody {
@@ -463,17 +433,10 @@ fn EditForm(
                 ErrorLine(error = error)
             }
             FormFooter {
-                Button(
-                    variant = ButtonVariant::Ghost,
-                    size = ButtonSize::Sm,
-                    disabled = busy,
-                    on:click = move |_| window.close()
-                ) {"Cancel"}
+                CancelButton(submission = submission)
                 Tooltip {
                     TooltipTrigger {
-                        Button(size = ButtonSize::Sm, disabled = busy, on:click = move |_| save()) {
-                            {move || if busy.get() { "Saving…" } else { "Save" }}
-                        }
+                        SaveButton(submission = submission, on_save = UnsyncCallback::new(move |()| save()))
                     }
                     TooltipContent {"Save (Enter)"}
                 }

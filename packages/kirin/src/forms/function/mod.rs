@@ -16,8 +16,6 @@ use kirin_app::context::ProgramContext;
 use kirin_app::knowledge::{FunctionEdit, Knowledge, Prototype};
 use zgui::prelude::*;
 
-use crate::forms::knowledge::{self, Edited};
-
 /// Returns the project's knowledge if it can take an edit now, otherwise shows a toast.
 pub(crate) fn document(
     app: App,
@@ -40,10 +38,11 @@ pub(crate) fn commit(
     app: App,
     image: String,
     at: Option<WindowId>,
-    work: impl FnOnce() -> Edited + Send + 'static,
+    work: impl FnOnce() -> Result<Knowledge, String> + Send + 'static,
 ) {
-    knowledge::commit(image, work, move |error| {
-        if let Some(error) = error {
+    let edit = crate::project::knowledge::edit(&image, work);
+    zgui::reactive::spawn_detached(async move {
+        if let Err(error) = edit.await {
             app.toasts.show(at, Tone::Error, error);
         }
     });

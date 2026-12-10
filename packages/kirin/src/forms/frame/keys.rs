@@ -18,8 +18,19 @@ pub fn is_escape(ev: &EventCx<'_, events::KeyDown>) -> bool {
 /// Returns true if the event is Enter without modifiers.
 ///
 /// Shift+Enter is a new line in a comment.
-pub fn is_enter(ev: &EventCx<'_, events::KeyDown>) -> bool {
+fn is_enter(ev: &EventCx<'_, events::KeyDown>) -> bool {
     ev.key == Key::Named(NamedKey::Enter) && !held(ev.modifiers) && !ev.modifiers.shift()
+}
+
+/// Returns a key handler that runs `submit` on Enter, for the fields of a form.
+pub fn on_enter(submit: impl Fn() + 'static) -> impl Fn(&mut EventCx<'_, events::KeyDown>) {
+    move |ev| {
+        if is_enter(ev) {
+            ev.prevent_default();
+            ev.stop_propagation();
+            submit();
+        }
+    }
 }
 
 fn held(modifiers: Modifiers) -> bool {

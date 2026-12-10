@@ -364,13 +364,13 @@ pub fn label_by_hand(image: String) {
         let Some(document) = crate::project::knowledge::when_ready(&image).await else {
             return;
         };
-        crate::project::knowledge::set_busy(&image, true);
         let worker = image.clone();
-        let result = zgui::reactive::blocking(move || {
+        let edit = crate::project::knowledge::edit(&image, move || {
             kirin_app::project::set_manual(&document, &worker, true)
-        })
-        .await;
-        crate::project::knowledge::finish(&image, result, false);
+        });
+        if let Err(error) = edit.await {
+            log::warn!(target: "kirin::project", "Could not record labelling by hand: {error}");
+        }
     });
 }
 
@@ -396,15 +396,16 @@ async fn record(image: String, program: Arc<Program>) {
     let hub = App::get().hub;
     hub.projects.update(|p| {
         if let Some(state) = p.get_mut(&image) {
-            state.busy = true;
             if let Some(options) = &program.analysis {
                 state.analyses.insert(image.clone(), options.clone());
             }
             state.manual.remove(&image);
         }
     });
-    let result =
-        zgui::reactive::blocking(move || kirin_app::project::record_analysis(&document, &program))
-            .await;
-    crate::project::knowledge::finish(&image, result, false);
+    let edit = crate::project::knowledge::edit(&image, move || {
+        kirin_app::project::record_analysis(&document, &program)
+    });
+    if let Err(error) = edit.await {
+        log::warn!(target: "kirin::project", "Could not record the analysis: {error}");
+    }
 }

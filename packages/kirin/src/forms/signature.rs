@@ -20,8 +20,8 @@ use zgui::reactive::UnsyncCallback;
 use zgui_ui::prelude::*;
 
 use crate::forms::frame::{self, *};
-use crate::forms::knowledge::{self, Edited};
 use crate::forms::style::*;
+use crate::project::knowledge;
 use crate::widgets::controls::ErrorLineProps;
 
 /// The item a signature form changes.
@@ -178,7 +178,7 @@ fn work(
     program: Arc<kirin_core::program::Program>,
     text: &str,
     clear: bool,
-) -> Result<Box<dyn FnOnce() -> Edited + Send>, String> {
+) -> Result<Box<dyn FnOnce() -> Result<Knowledge, String> + Send>, String> {
     let types = document.types(&program);
     let layout = program.layout;
     Ok(match target {
@@ -229,29 +229,23 @@ fn work(
 fn SignatureForm(context: ProgramContext, document: Arc<Knowledge>, form: Form) -> impl IntoView {
     let window = frame::use_close();
     let value = RwSignal::new_local(form.initial.clone());
-    let busy = RwSignal::new_local(false);
-    let error = RwSignal::new_local(None::<String>);
+    let submission = Submission::new();
+    let busy = submission.busy;
     let input = NodeRef::new();
     autofocus(input);
     let target = Rc::new(form.target.clone());
 
     let submit = {
         let context = context.clone();
-        let window = window.clone();
         let target = Rc::clone(&target);
         let document = Arc::clone(&document);
         Rc::new(move |clear: bool| {
-            if busy.get_untracked() {
+            if submission.busy() {
                 return;
             }
             let image = context.program.image.clone();
-            if !crate::project::knowledge::ready_now(&image)
-                || crate::project::knowledge::snapshot(&image)
-                    .is_none_or(|current| current.revision() != document.revision())
-            {
-                error.set(Some(
-                    "The project changed or is busy; reopen this form.".into(),
-                ));
+            if let Err(error) = knowledge::require_revision(&image, document.revision()) {
+                submission.fail(error);
                 return;
             }
             let text = value.get_untracked().trim().to_owned();
@@ -264,22 +258,12 @@ fn SignatureForm(context: ProgramContext, document: Arc<Knowledge>, form: Form) 
             ) {
                 Ok(edit) => edit,
                 Err(failed) => {
-                    error.set(Some(failed));
+                    submission.fail(failed);
                     return;
                 }
             };
-            busy.set(true);
-            error.set(None);
             let window = window.clone();
-            knowledge::commit(image, edit, move |failed| {
-                busy.try_set(false);
-                match failed {
-                    None => window.close(),
-                    Some(failed) => {
-                        error.try_set(Some(failed));
-                    }
-                }
-            });
+            submission.run(knowledge::edit(&image, edit), move || window.close());
         })
     };
     // The project's types as they were when the form opened, which the text is parsed against.
@@ -313,7 +297,7 @@ fn SignatureForm(context: ProgramContext, document: Arc<Knowledge>, form: Form) 
                     )
                     Hint(text = hint.to_owned())
                 }
-                ErrorLine(error = error)
+                ErrorLine(error = submission.error)
             }
             FormFooter {
                 if move || saved {
@@ -327,9 +311,7 @@ fn SignatureForm(context: ProgramContext, document: Arc<Knowledge>, form: Form) 
                         }
                     ) {{clear_label}}
                 }
-                Button(size = ButtonSize::Sm, disabled = busy, on:click = move |_| save(false)) {
-                    {move || if busy.get() { "Saving…" } else { "Save" }}
-                }
+                SaveButton(submission = submission, on_save = UnsyncCallback::new(move |()| save(false)))
             }
         }
     }

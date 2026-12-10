@@ -20,6 +20,7 @@ use kirin_core::program::Program;
 use kirin_core::types::TypeId;
 use zgui::prelude::*;
 
+pub use project::commit;
 pub use window::{create, open};
 
 /// The kind of type that New creates.
@@ -95,21 +96,11 @@ pub fn delete(app: App, context: ProgramContext, id: TypeId, window: Option<Wind
     } else {
         format!("Delete type {name} and untype {} items", uses.data.len())
     };
-    commit(app, program, label, vec![TypeEdit::Remove(id)], |_| {});
-}
-
-/// Applies `edits` as one transaction on the project holding `program`.
-///
-/// `label` names the undo step, and `done` receives the error, if any.
-/// `done` runs even when the window that asked has closed.
-pub fn commit(
-    _app: App,
-    program: Arc<Program>,
-    label: String,
-    edits: Vec<TypeEdit>,
-    done: impl FnOnce(Option<String>) + 'static,
-) {
-    project::commit(program, label, edits, done);
+    zgui::reactive::spawn_detached(async move {
+        if let Err(error) = project::commit(program, label, vec![TypeEdit::Remove(id)]).await {
+            app.toasts.show(window, Tone::Error, error);
+        }
+    });
 }
 
 /// Returns the program that edits of `opened`'s image compose over.
