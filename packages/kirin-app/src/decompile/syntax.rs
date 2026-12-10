@@ -1,12 +1,8 @@
 //! Tree-sitter parsing for decompiler output (C, Rust, Go).
 
 use kirin_core::decompiler::DecompilerOutput;
-use std::ops::Range;
 
-pub(super) fn parse<'a>(
-    result: &DecompilerOutput,
-    names: impl IntoIterator<Item = &'a str>,
-) -> Result<tree_sitter::Tree, &'static str> {
+pub(super) fn parse(result: &DecompilerOutput) -> Result<tree_sitter::Tree, &'static str> {
     let language = match result.language.as_str() {
         "c" => tree_sitter_c::LANGUAGE.into(),
         "rust" => tree_sitter_rust::LANGUAGE.into(),
@@ -21,19 +17,14 @@ pub(super) fn parse<'a>(
     // known names in the parser input, preserving every UTF-8 byte offset. The
     // actual document and all identity comparisons retain the original spelling.
     let source = if result.language == "c" {
-        let names: Vec<_> = names.into_iter().collect();
         project_c_names(
             &result.code,
-            names
-                .iter()
-                .map(|name| &name[..])
-                .chain([result.name.as_str()])
-                .chain(
-                    result
-                        .variables
-                        .iter()
-                        .map(|variable| variable.name.as_str()),
-                ),
+            [result.name.as_str()].into_iter().chain(
+                result
+                    .variables
+                    .iter()
+                    .map(|variable| variable.name.as_str()),
+            ),
         )
     } else {
         result.code.clone()
@@ -157,33 +148,6 @@ pub(super) fn function<'a>(
     Ok(function)
 }
 
-pub(super) fn declaration(
-    result: &DecompilerOutput,
-    tree: &tree_sitter::Tree,
-) -> Result<Range<usize>, &'static str> {
-    let function = function(result, tree)?;
-    let mut name = if result.language == "c" {
-        function.child_by_field_name("declarator")
-    } else {
-        function.child_by_field_name("name")
-    }
-    .ok_or("Missing function name")?;
-
-    while name.kind() != "identifier" {
-        name = name
-            .child_by_field_name("declarator")
-            .ok_or("Function name could not be resolved")?;
-    }
-    let range = name.byte_range();
-
-    // Rust/Go printers change linker spellings. Their sole definition is tied to
-    // the function address in the response, not required to repeat its raw name.
-    if result.language == "c" && result.code[range.clone()] != result.name {
-        return Err("Printed function name differs from engine identity");
-    }
-    Ok(range)
-}
-
 pub(super) fn c_identifier(mut node: tree_sitter::Node<'_>) -> Option<tree_sitter::Node<'_>> {
     loop {
         if node.kind() == "identifier" {
@@ -231,8 +195,10 @@ mod tests {
         ] {
             let program = kirin_core::program::sample();
             let mut result = super::super::fixture(json, &program);
-            let tree = parse(&result, []).unwrap();
-            assert_eq!(&result.code[declaration(&result, &tree).unwrap()], expected);
+            assert_eq!(
+                &result.code[super::super::labels::declaration_name(&result).unwrap()],
+                expected
+            );
             assert!(super::super::labels::matches_declaration_name(
                 &result, expected
             ));

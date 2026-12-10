@@ -383,16 +383,8 @@ impl DecompileRequest {
             })
             .collect();
         result.warnings.extend(declined);
-        let names = || {
-            program
-                .functions
-                .iter()
-                .map(|function| function.name.as_str())
-        };
         result.identifiers.locals = fields::local_fields(&result).ok();
-        result.identifiers.declaration = syntax::parse(&result, names())
-            .ok()
-            .and_then(|tree| syntax::declaration(&result, &tree).ok());
+        result.identifiers.declaration = labels::declaration_name(&result).ok();
         result.identifiers.references = Some(references::resolve(&result, program));
         Ok(result)
     }

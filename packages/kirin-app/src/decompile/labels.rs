@@ -1,7 +1,10 @@
 //! Applies user-defined project labels as display overrides in decompiler output.
 
 use crate::knowledge::{Knowledge, Property};
-use kirin_core::{decompiler::DecompilerOutput, program::Program};
+use kirin_core::{
+    decompiler::{Declaration, DecompilerOutput, TokenKind},
+    program::Program,
+};
 use std::ops::Range;
 
 pub(super) fn apply(result: &mut DecompilerOutput, program: &Program, knowledge: &Knowledge) {
@@ -40,16 +43,30 @@ pub(super) fn apply(result: &mut DecompilerOutput, program: &Program, knowledge:
     }
 }
 
-/// Resolves the definition's own identifier.
+/// Returns the range of the function name in its own definition.
 ///
-/// No textual search through comments, calls or local declarations identifies a function
-/// label.
+/// The range is the token that the engine marks as the function declaration. In C it
+/// must also spell the engine name, while Rust and Go print a linker name in their own
+/// spelling (`read_line_part_0`).
+///
+/// # Errors
+///
+/// Returns an error if the engine marked no single name, or the C name differs from the
+/// engine identity.
 pub fn declaration_name(result: &DecompilerOutput) -> Result<Range<usize>, &'static str> {
     if let Some(range) = &result.identifiers.declaration {
         return Ok(range.clone());
     }
-    let tree = super::syntax::parse(result, [])?;
-    super::syntax::declaration(result, &tree)
+    let mut names = result.tokens.iter().filter(|token| {
+        token.kind == TokenKind::Function && token.declaration == Some(Declaration::Function)
+    });
+    let (Some(name), None) = (names.next(), names.next()) else {
+        return Err("The engine marked no single function name");
+    };
+    if result.language == "c" && result.code[name.range.clone()] != result.name {
+        return Err("Printed function name differs from engine identity");
+    }
+    Ok(name.range.clone())
 }
 
 pub(super) fn matches_declaration_name(result: &DecompilerOutput, name: &str) -> bool {
@@ -133,7 +150,7 @@ mod tests {
         let code =
             "/* helper */\nint *helper(int value) {\n  /* α note */\n  return helper(value);\n}";
         let start = code.find("α note").unwrap();
-        DecompilerOutput {
+        crate::decompile::c_tokens(DecompilerOutput {
             tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),
@@ -155,7 +172,7 @@ mod tests {
             }],
             variables: vec![],
             warnings: vec![],
-        }
+        })
     }
 
     #[test]
@@ -208,7 +225,8 @@ mod tests {
         let mut result = fixture();
         result.name = "another".into();
         assert!(declaration_name(&result).is_err());
-        result.language = "unsupported".into();
+        result.name = "helper".into();
+        result.tokens.clear();
         assert!(declaration_name(&result).is_err());
     }
 }

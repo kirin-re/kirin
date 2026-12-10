@@ -362,7 +362,11 @@ mod tests {
         let mut count =
             super::super::word_tokens(code, "count", kirin_core::decompiler::TokenKind::Variable);
         count[0].declaration = Some(kirin_core::decompiler::Declaration::Param);
+        let mut main =
+            super::super::word_tokens(code, "main", kirin_core::decompiler::TokenKind::Function);
+        main[0].declaration = Some(kirin_core::decompiler::Declaration::Function);
         let mut tokens = [
+            main,
             count,
             helper,
             super::super::word_tokens(

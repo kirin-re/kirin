@@ -71,7 +71,7 @@ pub fn regions(result: &DecompilerOutput) -> Vec<Region> {
         return Vec::new();
     }
 
-    let Ok(tree) = super::syntax::parse(result, []) else {
+    let Ok(tree) = super::syntax::parse(result) else {
         return Vec::new();
     };
     let Ok(function) = super::syntax::function(result, &tree) else {
