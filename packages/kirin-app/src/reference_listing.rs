@@ -86,16 +86,10 @@ pub fn rows(
                     })
                 })
                 .unwrap_or_default();
-            let mnemonic = match reference.origin {
-                crate::references::Origin::Instruction(index) => {
-                    Some(program.instructions[index].mnemonic.len())
-                }
-                crate::references::Origin::Data(_) => None,
-            };
-            let instruction = match reference.origin {
-                crate::references::Origin::Instruction(index) => {
+            let (mnemonic, instruction) = match reference.origin {
+                crate::references::Origin::Instruction(Some(index)) => {
                     let instruction = &program.instructions[index];
-                    format!(
+                    let text = format!(
                         "{} {}",
                         instruction.mnemonic,
                         symbols::operands(
@@ -105,9 +99,11 @@ pub fn rows(
                             &instruction.operands,
                             instruction.target
                         )
-                    )
+                    );
+                    (Some(instruction.mnemonic.len()), text)
                 }
-                crate::references::Origin::Data(_) => reference.source_text(program),
+                crate::references::Origin::Instruction(None)
+                | crate::references::Origin::Data(_) => (None, reference.source_text(program)),
             };
             let mut kind = reference.label(program);
             if incoming && reference.target != selected {
@@ -151,7 +147,7 @@ mod tests {
 
     #[test]
     fn data_items_list_interior_references_as_offcut() {
-        use kirin_core::program::{MemoryReference, ReferenceKind};
+        use kirin_core::program::{InstructionReference, MemoryReference, ReferenceKind};
         let mut program = kirin_core::program::sample();
         let access = |address, kind| MemoryReference {
             address,
@@ -164,6 +160,17 @@ mod tests {
             access(0x2003, ReferenceKind::Read),
         ]
         .into();
+        program.references.extend(
+            program.instructions[0]
+                .memory_references
+                .iter()
+                .map(|access| InstructionReference {
+                    source: 0x1000,
+                    target: access.address,
+                    kind: access.kind,
+                })
+                .collect(),
+        );
 
         let index = Index::new(&program);
         let greeting = rows(&program, &index, 0x2000, false, None);
@@ -182,7 +189,7 @@ mod tests {
 
     #[test]
     fn reads_and_writes_to_one_destination_remain_distinct_and_unmapped_targets_remain_visible() {
-        use kirin_core::program::{MemoryReference, ReferenceKind};
+        use kirin_core::program::{InstructionReference, MemoryReference, ReferenceKind};
         let mut program = kirin_core::program::sample();
         let instruction = &mut program.instructions[0];
         let address = instruction.address;
@@ -201,6 +208,15 @@ mod tests {
             },
         ]
         .into();
+        let walked = |kind| InstructionReference {
+            source: address,
+            target: 0xdeadbeef,
+            kind,
+        };
+        program.references.extend(vec![
+            walked(ReferenceKind::Read),
+            walked(ReferenceKind::Write),
+        ]);
 
         let index = Index::new(&program);
         let outgoing = rows(&program, &index, address, true, None);

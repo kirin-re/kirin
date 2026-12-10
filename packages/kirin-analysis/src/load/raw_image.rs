@@ -100,6 +100,7 @@ pub(crate) fn inspect(
         load_fixups: vec![],
         functions: vec![].into(),
         instructions: Default::default(),
+        references: Default::default(),
         data: vec![],
     })
     .map(|program| {

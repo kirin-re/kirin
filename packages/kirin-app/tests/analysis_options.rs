@@ -210,11 +210,13 @@ fn programs_load_then_analyze_with_their_options() {
     let started = std::time::Instant::now();
 
     while !analysis.idle() {
-        program = analysis
+        if let Some(view) = analysis
             .run_batch(&stripped, &program, &[], &Default::default(), &created)
             .unwrap()
             .view
-            .program;
+        {
+            program = view.program;
+        }
         assert!(started.elapsed() < std::time::Duration::from_secs(60));
     }
 
@@ -325,7 +327,7 @@ fn programs_load_then_analyze_with_their_options() {
     let started = std::time::Instant::now();
 
     while !analysis.idle() {
-        program = analysis
+        if let Some(view) = analysis
             .run_batch(
                 &input,
                 &program,
@@ -335,7 +337,9 @@ fn programs_load_then_analyze_with_their_options() {
             )
             .unwrap()
             .view
-            .program;
+        {
+            program = view.program;
+        }
         assert!(started.elapsed() < std::time::Duration::from_secs(120));
     }
 

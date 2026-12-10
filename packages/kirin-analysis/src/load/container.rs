@@ -132,6 +132,7 @@ pub fn inspect_at(path: &Path, bytes: &Bytes, offset: u64) -> Result<(Program, u
         linkage,
         functions: vec![].into(),
         instructions: Default::default(),
+        references: Default::default(),
         data: vec![],
     };
 
@@ -206,6 +207,7 @@ fn relocatable(
         linkage,
         functions: vec![].into(),
         instructions: Default::default(),
+        references: Default::default(),
         data: vec![],
     };
     program

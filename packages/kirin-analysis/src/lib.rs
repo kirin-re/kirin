@@ -7,6 +7,7 @@
 
 pub mod identifier;
 pub mod paths;
+pub mod references;
 pub mod signatures;
 pub mod source;
 
@@ -18,12 +19,12 @@ mod load;
 mod peripherals;
 
 pub use analyze::Analysis;
-pub use decode::{DecodeSession, free_seeds, isa};
+pub use decode::{DecodeSession, Decoded, free_seeds, isa};
 pub use engine::{
     Engine,
     gate::{EngineCount, background_parallelism, engine_ceiling, set_engine_count},
     memory::{MINIMUM_LIMIT, Memory, MemoryPolicy, automatic_limit, memory_now, set_memory_policy},
-    process::Cancellation,
+    process::{Cancellation, yield_thread_to_foreground},
     server, set_engine_path,
 };
 pub use load::archive;

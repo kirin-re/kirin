@@ -188,6 +188,7 @@ mod tests {
         let name = program.functions[0].name.clone();
 
         program.linkage = Linkage {
+            noreturn: Vec::new(),
             imports: vec![
                 import(&name, Some(0x9000)),
                 import("environ", Some(0x9008)),

@@ -7,7 +7,7 @@ use kirin_core::{
         CallSite, Constant, Declaration, EngineType, LineMapping, Split, TokenKind, UnionEdge,
         UnionField, Variable,
     },
-    program::LoadFixup,
+    program::{InstructionReference, LoadFixup, WalkedInstruction, WalkedTable},
     types::EngineTypes,
 };
 use serde::{Deserialize, Serialize};
@@ -202,6 +202,12 @@ pub enum Purpose {
 
     /// Lifting code windows. The load skips the whole-image discovery walk.
     Decode,
+
+    /// Walking every function of the program for the references of its instructions.
+    ///
+    /// The server walks once, starting when the program is opened, and answers [`Request::References`] with
+    /// what the walk found so far.
+    References,
 }
 
 /// Answer to [`Open`].
@@ -226,6 +232,14 @@ pub enum Request {
     /// Lists instructions as plain disassembly shows them.
     Disassemble(Window),
 
+    /// Returns what the walk found since the previous request.
+    ///
+    /// The answer waits until the walk finishes another function, or ends.
+    References {
+        /// Function entry that the walk takes up next if it still waits in the queue.
+        first: Option<u64>,
+    },
+
     /// Stops the request with this envelope id.
     Cancel,
 }
@@ -239,7 +253,39 @@ pub enum Answer {
     SignaturesWritten(SignaturesWritten),
     Lifted(Lifted),
     Disassembled(Vec<PlainInstruction>),
+    References(WalkedReferences),
     Failed(Failure),
+}
+
+//
+// MARK: References
+//
+
+/// References that the walk of a [`Purpose::References`] server found.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct WalkedReferences {
+    /// References of the functions walked since the previous answer, or of the whole
+    /// program if `complete`.
+    pub references: Vec<InstructionReference>,
+
+    /// If true, the walk ended and `references` replaces those of earlier answers.
+    ///
+    /// The walk settles some references only after it walked every function, and on
+    /// 32-bit ARM it can walk a function again with another start, so earlier answers are
+    /// provisional.
+    pub complete: bool,
+
+    /// Entries of the functions walked since the previous answer.
+    pub entries: Vec<u64>,
+
+    /// Instructions decoded since the previous answer.
+    ///
+    /// The walk decodes each instruction once, so when it has walked a function, every
+    /// instruction reachable from its entry was in this or an earlier answer.
+    pub instructions: Vec<WalkedInstruction>,
+
+    /// Jump tables read since the previous answer.
+    pub tables: Vec<WalkedTable>,
 }
 
 //
@@ -497,6 +543,15 @@ pub struct Lifted {
     pub spaces: Vec<String>,
     pub instructions: Vec<Instruction>,
 
+    /// P-code operations of all instructions, in order.
+    ///
+    /// A window lists them once instead of per instruction, so that a window of thousands of
+    /// instructions does not take two allocations for each operation to send and receive.
+    pub ops: Vec<Op>,
+
+    /// Inputs of all operations in `ops`, in order.
+    pub inputs: Vec<crate::Varnode>,
+
     /// Code units skipped by [`Lift::past_undecodable`].
     pub skipped: Vec<DecodeError>,
 
@@ -532,7 +587,11 @@ pub struct Instruction {
     pub bytes: Vec<u8>,
     pub mnemonic: String,
     pub operands: String,
-    pub ops: Vec<Op>,
+
+    /// Number of p-code operations of the instruction in [`Lifted::ops`].
+    ///
+    /// The operations of each instruction follow those of the instruction before it.
+    pub ops: u32,
 
     /// Context writes the lift committed, such as a Thumb `it` setting the condition of the
     /// next instructions. An instruction with no p-code and no commits does nothing.

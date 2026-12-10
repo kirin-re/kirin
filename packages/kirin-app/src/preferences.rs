@@ -60,8 +60,8 @@ pub enum AnalysisMemory {
 
 impl AnalysisMemory {
     /// Returns the background decoding allowance, with a limit of at least 0.5 GiB.
-    pub fn allowance(self) -> crate::analysis::decode::background::Allowance {
-        use crate::analysis::decode::background::Allowance;
+    pub fn allowance(self) -> crate::analysis::decode::background::allowance::Allowance {
+        use crate::analysis::decode::background::allowance::Allowance;
 
         match self {
             Self::Automatic => Allowance::Automatic,
@@ -73,7 +73,7 @@ impl AnalysisMemory {
 
 /// Returns the automatic analysis memory allowance on this machine, in bytes.
 pub fn automatic_analysis_memory() -> Option<u64> {
-    crate::analysis::decode::background::automatic_allowance()
+    crate::analysis::decode::background::allowance::automatic_allowance()
 }
 
 /// Number of analysis engines that decode in the background at once.
@@ -157,7 +157,9 @@ pub fn apply(preferences: &Preferences) {
     kirin_analysis::set_engine_path(preferences.engine_path.clone());
     kirin_analysis::set_memory_policy(preferences.engine_memory.policy());
     kirin_analysis::set_engine_count(preferences.background_engines.count());
-    crate::analysis::decode::background::set_allowance(preferences.analysis_memory.allowance());
+    crate::analysis::decode::background::allowance::set_allowance(
+        preferences.analysis_memory.allowance(),
+    );
 }
 
 /// Returns the path of the preferences file.

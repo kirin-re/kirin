@@ -121,7 +121,7 @@ fn raw_images_type_data_from_instruction_references() {
     let background = kirin_app::analysis::decode::background::BackgroundAnalysis::default();
     let mut shared = std::sync::Arc::new(program);
     while !background.idle() {
-        shared = background
+        if let Some(view) = background
             .run_batch(
                 &input,
                 &shared,
@@ -131,7 +131,9 @@ fn raw_images_type_data_from_instruction_references() {
             )
             .unwrap()
             .view
-            .program;
+        {
+            shared = view.program;
+        }
     }
     let mut program = std::sync::Arc::unwrap_or_clone(shared);
 

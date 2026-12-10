@@ -11,6 +11,7 @@ mod decompile;
 mod input;
 mod output;
 mod query;
+mod references;
 mod server;
 mod signatures;
 

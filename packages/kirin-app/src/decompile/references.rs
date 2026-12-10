@@ -220,32 +220,36 @@ pub fn resolve(
                         && node.end_byte() <= reference.range.end
                 })
             {
+                let names = |address: u64| {
+                    symbols::name(program, None, address).is_some_and(|name| {
+                        kirin_analysis::identifier::reference_matches(
+                            &result.language,
+                            name,
+                            &result.name,
+                            printed,
+                        )
+                    }) || symbols::user_name(program, knowledge, address) == Some(printed)
+                        || generated_address(printed) == Some(address)
+                };
                 let mut candidates_on_line = targets
                     .get(&(node.start_position().row + 1))
                     .cloned()
                     .unwrap_or_default();
-                if let Some(address) =
-                    generated_address(printed).filter(|address| function_targets.contains(address))
-                {
-                    candidates_on_line.insert(address);
-                }
+                // Some names are trusted from anywhere in the function, because the engine may
+                // fold the instruction that references them into another statement's mapping:
+                // generated data names, user names, and the start of a function, such as one
+                // whose address is passed as a call argument.
                 candidates_on_line.extend(function_targets.iter().copied().filter(|address| {
-                    symbols::user_name(program, knowledge, *address) == Some(printed)
+                    generated_address(printed) == Some(*address)
+                        || symbols::user_name(program, knowledge, *address) == Some(printed)
+                        || program.functions.starting_at(*address).is_some()
                 }));
                 let mut candidates = candidates_on_line.iter().copied().filter(|address| {
                     program
                         .regions
                         .iter()
                         .any(|region| region.contains(*address))
-                        && (symbols::name(program, None, *address).is_some_and(|name| {
-                            kirin_analysis::identifier::reference_matches(
-                                &result.language,
-                                name,
-                                &result.name,
-                                printed,
-                            )
-                        }) || symbols::user_name(program, knowledge, *address) == Some(printed)
-                            || generated_address(printed) == Some(*address))
+                        && names(*address)
                 });
                 if let Some(address) = candidates.next()
                     && candidates.next().is_none()
@@ -418,6 +422,35 @@ mod tests {
 
         let ambiguous = output(&program, "long main() {\n return greeting;\n}");
         assert!(resolve(&ambiguous, &program, None).is_empty());
+    }
+
+    #[test]
+    fn function_addresses_link_without_evidence_on_their_line() {
+        let mut program = kirin_core::program::sample();
+        program
+            .instructions
+            .iter_mut()
+            .find(|instruction| instruction.address == 0x1009)
+            .unwrap()
+            .memory_references
+            .push(MemoryReference {
+                address: 0x1040,
+                kind: ReferenceKind::Address,
+                size: 0,
+            });
+        // The engine folded the load of the address into the call, so no line maps it.
+        let mut result = output(&program, "long main() {\n start(helper);\n}");
+        result.mappings.clear();
+        let start = result.code.find("helper").unwrap();
+        assert_eq!(
+            resolve(&result, &program, None),
+            [Reference {
+                range: start..start + 6,
+                target: Target::Address(0x1040),
+            }]
+        );
+        let shadowed = output(&program, "long main(long helper) {\n start(helper);\n}");
+        assert!(resolve(&shadowed, &program, None).is_empty());
     }
 
     #[test]

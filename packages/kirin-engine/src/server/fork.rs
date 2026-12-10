@@ -30,7 +30,11 @@ pub fn serve(
     loop {
         while let Some((request, used)) = take_frame::<Envelope<Request>>(&input) {
             input.drain(..used);
-            let Envelope { id, body } = match request {
+            let Envelope {
+                id,
+                body,
+                background,
+            } = match request {
                 Ok(envelope) => envelope,
                 Err(error) => {
                     eprintln!("error: unreadable request: {error}");
@@ -45,7 +49,7 @@ pub fn serve(
                         unsafe { libc::kill(*pid, libc::SIGKILL) };
                     }
                 }
-                request => match spawn(id, memory, || answer(&mut loaded, request)) {
+                request => match spawn(id, memory, background, || answer(&mut loaded, request)) {
                     Ok((pid, child)) => {
                         children.insert(pid, child);
                     }
@@ -121,9 +125,7 @@ fn settle(pid: libc::pid_t, child: Child, limited: bool) -> Vec<u8> {
     // SAFETY: `pid` is a child of this process, and `status` is a valid out pointer.
     unsafe { libc::waitpid(pid, &mut status, 0) };
     let exited = libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0;
-    if exited
-        && take_frame::<Envelope<Answer>>(&child.answer).is_some_and(|(answer, _)| answer.is_ok())
-    {
+    if exited && whole_frame(&child.answer) {
         return child.answer;
     }
     let failure = if child.cancelled {
@@ -142,11 +144,25 @@ fn settle(pid: libc::pid_t, child: Child, limited: bool) -> Vec<u8> {
     envelope(child.id, Answer::Failed(failure))
 }
 
+// Returns `true` if `bytes` hold exactly one whole frame.
+//
+// A child writes its answer frame and then exits, so the whole frame of a child that exited
+// cleanly is its answer. The server relays it without decoding it, because every other
+// answer waits while the single-threaded server decodes one.
+fn whole_frame(bytes: &[u8]) -> bool {
+    frame_length(bytes).is_some_and(|length| bytes.len() == length)
+}
+
 // Returns the first whole frame of `bytes`, decoded, with the number of bytes it takes.
 fn take_frame<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Option<(std::io::Result<T>, usize)> {
-    let length = u32::from_le_bytes(bytes.get(..4)?.try_into().expect("four bytes")) as usize;
-    let body = bytes.get(4..4 + length)?;
-    Some((frame::decode(body), 4 + length))
+    let length = frame_length(bytes)?;
+    Some((frame::decode(bytes.get(4..length)?), length))
+}
+
+// Returns the length of the frame that starts `bytes`, its length prefix included.
+fn frame_length(bytes: &[u8]) -> Option<usize> {
+    let prefix = bytes.get(..4)?.try_into().expect("four bytes");
+    Some(4 + u32::from_le_bytes(prefix) as usize)
 }
 
 fn send(frames: &mut File, bytes: &[u8]) {
@@ -163,10 +179,11 @@ fn send(frames: &mut File, bytes: &[u8]) {
 // Forks a child that writes the answer `work` gives to a pipe.
 //
 // With `memory`, the child may allocate that many bytes beyond what the server holds now
-// (Linux `RLIMIT_DATA`).
+// (Linux `RLIMIT_DATA`). A `background` child runs at background niceness.
 fn spawn(
     id: u64,
     memory: Option<u64>,
+    background: bool,
     work: impl FnOnce() -> Answer,
 ) -> Result<(libc::pid_t, Child), String> {
     let mut fds = [0; 2];
@@ -192,6 +209,16 @@ fn spawn(
         0 => {
             // SAFETY: the read end belongs to the server; the child only writes.
             unsafe { libc::close(fds[0]) };
+            if background {
+                // SAFETY: a plain process attribute call on this process.
+                unsafe {
+                    libc::setpriority(
+                        libc::PRIO_PROCESS,
+                        0,
+                        kirin_engine_protocol::BACKGROUND_NICENESS,
+                    )
+                };
+            }
             #[cfg(target_os = "linux")]
             // SAFETY: plain process attribute calls on this process.
             unsafe {

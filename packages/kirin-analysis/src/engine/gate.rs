@@ -9,18 +9,13 @@ use super::{
     process::Cancellation,
 };
 use crate::{Error, Result};
-use std::{thread, time::Duration};
+use std::{sync::Condvar, thread, time::Duration};
 
 #[derive(Default)]
 struct Slots {
     foreground: usize,
     background: usize,
     foreground_waiters: usize,
-
-    /// Background runs that a current job waits for or soon will.
-    ///
-    /// These start before windows fetched ahead for later jobs (`fetch_ahead_here`).
-    urgent_waiters: usize,
 
     /// If true, a background engine runs alone with the whole background budget.
     exclusive: bool,
@@ -30,21 +25,11 @@ static SLOTS: std::sync::Mutex<Slots> = std::sync::Mutex::new(Slots {
     foreground: 0,
     background: 0,
     foreground_waiters: 0,
-    urgent_waiters: 0,
     exclusive: false,
 });
 
-thread_local! {
-    /// If true, this thread fetches windows ahead for later jobs.
-    static AHEAD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// Marks the calling thread as fetching windows ahead for later jobs.
-///
-/// Engines started from this thread wait until no other background run is waiting.
-pub(crate) fn fetch_ahead_here() {
-    AHEAD.set(true);
-}
+/// Wakes runs that wait for a slot when a permit frees one.
+static FREED: Condvar = Condvar::new();
 
 /// Engine slot held for the life of a run, with the memory cap its engine runs under.
 ///
@@ -69,6 +54,7 @@ impl Drop for Permit {
         } else {
             slots.foreground -= 1;
         }
+        FREED.notify_all();
     }
 }
 
@@ -89,22 +75,15 @@ pub(super) fn acquire_slot(
     background: bool,
     exclusive: bool,
 ) -> Result<Permit> {
-    let urgent = background && !AHEAD.get();
+    let mut slots = SLOTS.lock().unwrap();
     if !background {
-        SLOTS.lock().unwrap().foreground_waiters += 1;
-    }
-    if urgent {
-        SLOTS.lock().unwrap().urgent_waiters += 1;
+        slots.foreground_waiters += 1;
     }
 
     loop {
-        let mut slots = SLOTS.lock().unwrap();
         if cancel.is_cancelled() {
             if !background {
                 slots.foreground_waiters -= 1;
-            }
-            if urgent {
-                slots.urgent_waiters -= 1;
             }
             return Err(Error::Cancelled);
         }
@@ -112,7 +91,6 @@ pub(super) fn acquire_slot(
         if !background && slots.foreground < 2 {
             slots.foreground += 1;
             slots.foreground_waiters -= 1;
-            drop(slots);
             return Ok(Permit {
                 background,
                 exclusive,
@@ -125,7 +103,6 @@ pub(super) fn acquire_slot(
             && slots.foreground == 0
             && slots.foreground_waiters == 0
             && !slots.exclusive
-            && (urgent || slots.urgent_waiters == 0)
             && (if exclusive {
                 slots.background == 0
             } else {
@@ -134,9 +111,6 @@ pub(super) fn acquire_slot(
         {
             slots.background += 1;
             slots.exclusive = exclusive;
-            if urgent {
-                slots.urgent_waiters -= 1;
-            }
             let running = slots.background;
             drop(slots);
 
@@ -154,15 +128,19 @@ pub(super) fn acquire_slot(
                 limit,
             });
         }
-        drop(slots);
-        thread::sleep(Duration::from_millis(10));
+
+        // Cancellation does not signal `FREED`, so the wait also ends now and then to check it.
+        slots = FREED
+            .wait_timeout(slots, Duration::from_millis(50))
+            .unwrap()
+            .0;
     }
 }
 
 /// User setting for how many background engines run at once.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum EngineCount {
-    /// Count adjusted while decoding runs (`adjust_background`).
+    /// Every core but one, as memory allows.
     #[default]
     Automatic,
 
@@ -171,18 +149,6 @@ pub enum EngineCount {
 }
 
 static COUNT: std::sync::RwLock<EngineCount> = std::sync::RwLock::new(EngineCount::Automatic);
-
-// Current automatic engine count, moved by `adjust_background`. Zero means unset, and
-// `target` then uses half the ceiling.
-static TARGET: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-fn target() -> usize {
-    match TARGET.load(std::sync::atomic::Ordering::Relaxed) {
-        0 => (engine_ceiling() / 2).max(2),
-        target => target,
-    }
-    .clamp(1, engine_ceiling())
-}
 
 /// Sets the background engine count for engines started after this call.
 pub fn set_engine_count(count: EngineCount) {
@@ -206,31 +172,11 @@ pub fn engine_ceiling() -> usize {
 pub fn background_parallelism() -> usize {
     let wanted = match *COUNT.read().unwrap() {
         EngineCount::Fixed(count) => count.max(1),
-        EngineCount::Automatic => target(),
+        EngineCount::Automatic => engine_ceiling(),
     };
     if wanted == 1 {
         return 1;
     }
 
     wanted.min(memory_fit())
-}
-
-/// Moves the automatic engine count based on the last stretch of decoding.
-///
-/// - If fetched windows waited for analysis to read them, the count drops by one, since
-///   more engines would only wait as well.
-/// - Otherwise, if analysis waited for engines, the count rises by one.
-pub fn adjust_background(analysis_waited: bool, windows_waited: bool) {
-    use std::sync::atomic::Ordering;
-    let current = target();
-    let next = if windows_waited {
-        current.saturating_sub(1).max(1)
-    } else if analysis_waited {
-        (current + 1)
-            .min(engine_ceiling())
-            .min(memory_fit().max(current))
-    } else {
-        current
-    };
-    TARGET.store(next, Ordering::Relaxed);
 }

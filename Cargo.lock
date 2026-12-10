@@ -227,7 +227,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
  "x11rb",
 ]
 
@@ -1258,7 +1258,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -2223,6 +2223,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "smallvec",
  "sysinfo",
  "tempfile",
 ]
@@ -2303,7 +2304,7 @@ dependencies = [
 [[package]]
 name = "kirin-specs"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1016.4#13c95016d6becfb479e0dc4213d1ae6d81f81231"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1017.1#f5464083c4baeaddcd5b824e852fa8f8280f0cc5"
 dependencies = [
  "kuna-slacomp",
 ]
@@ -2311,7 +2312,7 @@ dependencies = [
 [[package]]
 name = "kuna-analysis"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1016.4#13c95016d6becfb479e0dc4213d1ae6d81f81231"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1017.1#f5464083c4baeaddcd5b824e852fa8f8280f0cc5"
 dependencies = [
  "cpp_demangle",
  "flate2",
@@ -2334,7 +2335,7 @@ dependencies = [
 [[package]]
 name = "kuna-base"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1016.4#13c95016d6becfb479e0dc4213d1ae6d81f81231"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1017.1#f5464083c4baeaddcd5b824e852fa8f8280f0cc5"
 dependencies = [
  "flate2",
  "thiserror 2.0.21",
@@ -2343,7 +2344,7 @@ dependencies = [
 [[package]]
 name = "kuna-cli"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1016.4#13c95016d6becfb479e0dc4213d1ae6d81f81231"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1017.1#f5464083c4baeaddcd5b824e852fa8f8280f0cc5"
 dependencies = [
  "kuna-analysis",
  "kuna-base",
@@ -2368,7 +2369,7 @@ dependencies = [
 [[package]]
 name = "kuna-console"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1016.4#13c95016d6becfb479e0dc4213d1ae6d81f81231"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1017.1#f5464083c4baeaddcd5b824e852fa8f8280f0cc5"
 dependencies = [
  "kuna-analysis",
  "kuna-base",
@@ -2382,7 +2383,7 @@ dependencies = [
 [[package]]
 name = "kuna-decomp"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1016.4#13c95016d6becfb479e0dc4213d1ae6d81f81231"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1017.1#f5464083c4baeaddcd5b824e852fa8f8280f0cc5"
 dependencies = [
  "kuna-base",
  "kuna-num",
@@ -2397,12 +2398,12 @@ dependencies = [
 [[package]]
 name = "kuna-dex"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1016.4#13c95016d6becfb479e0dc4213d1ae6d81f81231"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1017.1#f5464083c4baeaddcd5b824e852fa8f8280f0cc5"
 
 [[package]]
 name = "kuna-jvm"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1016.4#13c95016d6becfb479e0dc4213d1ae6d81f81231"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1017.1#f5464083c4baeaddcd5b824e852fa8f8280f0cc5"
 dependencies = [
  "flate2",
  "kuna-dex",
@@ -2415,12 +2416,12 @@ dependencies = [
 [[package]]
 name = "kuna-managed"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1016.4#13c95016d6becfb479e0dc4213d1ae6d81f81231"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1017.1#f5464083c4baeaddcd5b824e852fa8f8280f0cc5"
 
 [[package]]
 name = "kuna-num"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1016.4#13c95016d6becfb479e0dc4213d1ae6d81f81231"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1017.1#f5464083c4baeaddcd5b824e852fa8f8280f0cc5"
 dependencies = [
  "kuna-base",
 ]
@@ -2428,7 +2429,7 @@ dependencies = [
 [[package]]
 name = "kuna-slacomp"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1016.4#13c95016d6becfb479e0dc4213d1ae6d81f81231"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1017.1#f5464083c4baeaddcd5b824e852fa8f8280f0cc5"
 dependencies = [
  "kuna-base",
  "kuna-num",
@@ -2438,7 +2439,7 @@ dependencies = [
 [[package]]
 name = "kuna-sleigh"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1016.4#13c95016d6becfb479e0dc4213d1ae6d81f81231"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1017.1#f5464083c4baeaddcd5b824e852fa8f8280f0cc5"
 dependencies = [
  "kuna-base",
  "kuna-num",
@@ -3924,7 +3925,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4630,10 +4631,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.6",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -5553,7 +5554,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

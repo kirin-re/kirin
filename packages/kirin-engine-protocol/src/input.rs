@@ -19,6 +19,8 @@ pub struct Input {
     pub memory_map: Option<MemoryMap>,
 
     /// Instruction set of a 32-bit ARM program: `arm` or `thumb`.
+    ///
+    /// It applies to the file and to `memory_map` alike.
     pub isa: Option<String>,
 
     /// Engine `--mode` preset.
@@ -53,9 +55,6 @@ impl Input {
 pub struct MemoryMap {
     /// SLEIGH language id, such as `ARM:LE:32:Cortex:default`.
     pub target: String,
-
-    /// Instruction set of a 32-bit ARM target: `arm` or `thumb`.
-    pub isa: Option<String>,
     pub regions: Vec<Region>,
 }
 

@@ -22,9 +22,9 @@
 //! listing, an unconditional transfer or a call starts over. A conditional
 //! branch keeps them, since its fall-through continues the run.
 
-use super::pcode::{Instruction, Varnode};
+use super::pcode::{Instruction, Space, Varnode};
 use kirin_engine_protocol::Opcode;
-use std::{collections::HashMap, ops::Range, rc::Rc};
+use std::{collections::HashMap, rc::Rc};
 
 /// A computed transfer the propagated values resolve.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,14 +36,8 @@ pub enum Resolved {
     /// as ARM's `mov lr, pc; b f`.
     LinkedJump(u64),
 
-    /// A dispatch through a table: every target, and the runs of bytes its
-    /// entries occupy (none when the targets are computed without one). A
-    /// two-level dispatch, an index byte selecting a pointer, reads two
-    /// tables that may lie far apart, with code between them.
-    Table {
-        targets: Vec<u64>,
-        bytes: Vec<Range<u64>>,
-    },
+    /// A dispatch through a table, with every target.
+    Table(Vec<u64>),
 
     /// A jump through a pointer read from a fixed address, such as an import slot.
     ///
@@ -63,21 +57,6 @@ pub enum Formed {
 
     /// Computed into a register (`add x1, x1, #0x9c3` after an `adrp`).
     Address(u64),
-}
-
-// Returns `loads` as sorted runs, joining only those that touch or overlap.
-fn runs(mut loads: Vec<Range<u64>>) -> Vec<Range<u64>> {
-    loads.sort_unstable_by_key(|r| r.start);
-    let mut runs: Vec<Range<u64>> = Vec::new();
-
-    for load in loads {
-        match runs.last_mut() {
-            Some(last) if load.start <= last.end => last.end = last.end.max(load.end),
-            _ => runs.push(load),
-        }
-    }
-
-    runs
 }
 
 /// Maximum number of entries that a table is read for.
@@ -310,13 +289,7 @@ fn apply(code: Code, size: u64, args: &[(u64, u64)], memory: Option<Memory>) -> 
 }
 
 /// Evaluates `expr` with `index` standing for `value`.
-fn evaluate(
-    expr: &Rc<Expr>,
-    index: &Rc<Expr>,
-    value: u64,
-    memory: Memory,
-    loads: &mut Vec<Range<u64>>,
-) -> Option<u64> {
+fn evaluate(expr: &Rc<Expr>, index: &Rc<Expr>, value: u64, memory: Memory) -> Option<u64> {
     if Rc::ptr_eq(expr, index) || **expr == **index {
         return Some(mask(value, expr.size()));
     }
@@ -328,15 +301,9 @@ fn evaluate(
         } => {
             let values = args
                 .iter()
-                .map(|arg| Some((evaluate(arg, index, value, memory, loads)?, arg.size())))
+                .map(|arg| Some((evaluate(arg, index, value, memory)?, arg.size())))
                 .collect::<Option<Vec<_>>>()?;
-            let result = apply(*code, *size, &values, Some(memory))?;
-            if *code == Code::Load {
-                let address = values[0].0;
-                loads.push(address..address.saturating_add(*size));
-            }
-
-            Some(result)
+            apply(*code, *size, &values, Some(memory))
         }
     }
 }
@@ -378,9 +345,7 @@ fn compared(expr: &Rc<Expr>, out: &mut Vec<Rc<Expr>>) {
 // Returns `n` when exactly `0..n` values do, or `None` when the condition depends on
 // anything else or does not bound the index from above.
 fn bound(condition: &Rc<Expr>, index: &Rc<Expr>, memory: Memory) -> Option<u64> {
-    let mut loads = Vec::new();
-    let mut taken =
-        |value: u64| evaluate(condition, index, value, memory, &mut loads).map(|r| r != 0);
+    let taken = |value: u64| evaluate(condition, index, value, memory).map(|r| r != 0);
     if taken(0)? || !taken(MAX_ENTRIES)? {
         return None;
     }
@@ -520,16 +485,16 @@ impl Propagator {
     fn read(&mut self, varnode: &Varnode, unique: &HashMap<(u64, u64), Rc<Expr>>) -> Rc<Expr> {
         let key = (varnode.offset, varnode.size);
 
-        match varnode.space.as_str() {
-            "const" => Rc::new(Expr::Const(
+        match varnode.space {
+            Space::Const => Rc::new(Expr::Const(
                 mask(varnode.offset, varnode.size),
                 varnode.size,
             )),
-            "unique" => unique
+            Space::Unique => unique
                 .get(&key)
                 .cloned()
                 .unwrap_or_else(|| self.symbol(varnode.size)),
-            "register" => {
+            Space::Register => {
                 if let Some(value) = self.registers.get(&key) {
                     if let Some(constant) = value.constant() {
                         self.read_constants.push(constant);
@@ -566,7 +531,7 @@ impl Propagator {
             }
 
             // Memory at a fixed address, as x86 `jmp qword ptr [0x2fc8]` reads its slot.
-            "ram" => self.op(
+            Space::Ram => self.op(
                 Code::Load,
                 varnode.size,
                 vec![Rc::new(Expr::Const(varnode.offset, 8))],
@@ -583,11 +548,11 @@ impl Propagator {
     ) {
         let key = (output.offset, output.size);
 
-        match output.space.as_str() {
-            "unique" => {
+        match output.space {
+            Space::Unique => {
                 unique.insert(key, value);
             }
-            "register" => {
+            Space::Register => {
                 // A write replaces every value it overlaps.
                 let end = output.offset + output.size;
                 self.registers
@@ -609,14 +574,10 @@ impl Propagator {
                 let Some(count) = bound(condition, index, memory) else {
                     continue;
                 };
-                let mut loads = Vec::new();
                 let targets = (0..count)
-                    .map(|value| evaluate(target, index, value, memory, &mut loads))
+                    .map(|value| evaluate(target, index, value, memory))
                     .collect::<Option<Vec<_>>>()?;
-                return Some(Resolved::Table {
-                    targets,
-                    bytes: runs(loads),
-                });
+                return Some(Resolved::Table(targets));
             }
         }
 
@@ -663,7 +624,7 @@ impl Propagator {
                     None
                 }
                 (Opcode::Cbranch, [target, condition]) => {
-                    if target.space != "ram" || target.offset == next {
+                    if target.space != Space::Ram || target.offset == next {
                         predicated = true;
                     } else {
                         let condition = self.read(condition, &unique);
@@ -690,7 +651,7 @@ impl Propagator {
 
                     None
                 }
-                (Opcode::Branch, [target]) if target.space == "ram" => {
+                (Opcode::Branch, [target]) if target.space == Space::Ram => {
                     transfers = true;
 
                     // A register holding the address after this branch is
@@ -726,7 +687,7 @@ impl Propagator {
                     Some(value) if !predicated => value,
                     _ => self.symbol(output.size),
                 };
-                if output.space == "register" {
+                if output.space == Space::Register {
                     let key = (output.offset, output.size);
                     written.retain(|(k, _)| *k != key);
                     written.push((key, value.clone()));
@@ -785,7 +746,7 @@ mod tests {
                 ),
                 op(
                     "INT_ADD",
-                    Some(ra.clone()),
+                    Some(ra),
                     vec![v("unique", 0x1100, 8), v("const", 0x10032, 8)],
                 ),
             ],
@@ -803,7 +764,7 @@ mod tests {
                 op(
                     "INT_ADD",
                     Some(v("unique", 0x4200, 8)),
-                    vec![ra.clone(), v("unique", 0xd00, 8)],
+                    vec![ra, v("unique", 0xd00, 8)],
                 ),
                 op(
                     "INT_NEGATE",
@@ -831,11 +792,7 @@ mod tests {
             insn(
                 address,
                 4,
-                vec![op(
-                    "COPY",
-                    Some(register.clone()),
-                    vec![v("const", 0x4000, 8)],
-                )],
+                vec![op("COPY", Some(*register), vec![v("const", 0x4000, 8)])],
             )
         };
 
@@ -856,14 +813,14 @@ mod tests {
                 op(
                     "INT_CARRY",
                     Some(v("register", 0x105, 1)),
-                    vec![x1.clone(), v("unique", 0x100, 8)],
+                    vec![x1, v("unique", 0x100, 8)],
                 ),
                 op(
                     "INT_ADD",
                     Some(v("unique", 0x200, 8)),
-                    vec![x1.clone(), v("unique", 0x100, 8)],
+                    vec![x1, v("unique", 0x100, 8)],
                 ),
-                op("COPY", Some(x1.clone()), vec![v("unique", 0x200, 8)]),
+                op("COPY", Some(x1), vec![v("unique", 0x200, 8)]),
             ],
         );
         p.step(&add, &no_memory);
@@ -871,11 +828,7 @@ mod tests {
 
         // mov x0, x1 copies it: nothing new.
         p.step(
-            &insn(
-                0x108,
-                4,
-                vec![op("COPY", Some(x0.clone()), vec![x1.clone()])],
-            ),
+            &insn(0x108, 4, vec![op("COPY", Some(x0), vec![x1])]),
             &no_memory,
         );
         assert_eq!(p.formed(), []);
@@ -889,7 +842,7 @@ mod tests {
                 op(
                     "INT_ADD",
                     Some(v("unique", 0x300, 8)),
-                    vec![x0.clone(), v("const", 0x80, 8)],
+                    vec![x0, v("const", 0x80, 8)],
                 ),
                 op(
                     "LOAD",
@@ -924,7 +877,7 @@ mod tests {
             &insn(
                 0x2000,
                 4,
-                vec![op("COPY", Some(x16.clone()), vec![v("const", 0x30000, 8)])],
+                vec![op("COPY", Some(x16), vec![v("const", 0x30000, 8)])],
             ),
             &no_memory,
         );
@@ -940,7 +893,7 @@ mod tests {
                     ),
                     op(
                         "LOAD",
-                        Some(x17.clone()),
+                        Some(x17),
                         vec![v("const", 0, 8), v("unique", 0x200, 8)],
                     ),
                 ],
@@ -968,7 +921,7 @@ mod tests {
                 ),
                 op(
                     "LOAD",
-                    Some(target.clone()),
+                    Some(target),
                     vec![v("const", 0, 8), v("unique", 0x308, 8)],
                 ),
                 op("BRANCHIND", None, vec![target]),
@@ -985,7 +938,7 @@ mod tests {
             &insn(
                 0x100,
                 4,
-                vec![op("COPY", Some(r.clone()), vec![v("const", 0x2000, 4)])],
+                vec![op("COPY", Some(r), vec![v("const", 0x2000, 4)])],
             ),
             &no_memory,
         );
@@ -1001,7 +954,7 @@ mod tests {
             &insn(
                 0x100,
                 4,
-                vec![op("COPY", Some(wide.clone()), vec![v("const", 0x2000, 8)])],
+                vec![op("COPY", Some(wide), vec![v("const", 0x2000, 8)])],
             ),
             &no_memory,
         );
@@ -1057,69 +1010,38 @@ mod tests {
         step(insn(
             0x100,
             2,
-            vec![op("COPY", Some(a3.clone()), vec![v("const", 9, 8)])],
+            vec![op("COPY", Some(a3), vec![v("const", 9, 8)])],
         ));
         step(insn(
             0x102,
             4,
             vec![
-                op("INT_LESS", Some(v("unique", 1, 1)), vec![a3, a2.clone()]),
+                op("INT_LESS", Some(v("unique", 1, 1)), vec![a3, a2]),
                 op("CBRANCH", None, vec![v("ram", 0x200, 8), v("unique", 1, 1)]),
             ],
         ));
         step(insn(
             0x106,
             2,
-            vec![op(
-                "INT_LEFT",
-                Some(a2.clone()),
-                vec![a2.clone(), v("const", 2, 4)],
-            )],
+            vec![op("INT_LEFT", Some(a2), vec![a2, v("const", 2, 4)])],
         ));
         step(insn(
             0x108,
             4,
-            vec![op(
-                "INT_ADD",
-                Some(a2.clone()),
-                vec![a2.clone(), v("const", table, 8)],
-            )],
+            vec![op("INT_ADD", Some(a2), vec![a2, v("const", table, 8)])],
         ));
         step(insn(
             0x10c,
             2,
             vec![
-                op(
-                    "LOAD",
-                    Some(v("unique", 2, 4)),
-                    vec![v("const", 0, 8), a2.clone()],
-                ),
-                op("INT_SEXT", Some(a2.clone()), vec![v("unique", 2, 4)]),
+                op("LOAD", Some(v("unique", 2, 4)), vec![v("const", 0, 8), a2]),
+                op("INT_SEXT", Some(a2), vec![v("unique", 2, 4)]),
             ],
         ));
         let resolved = step(insn(0x10e, 2, vec![op("BRANCHIND", None, vec![a2])]));
         assert_eq!(
             resolved,
-            Some(Resolved::Table {
-                targets: (0..10).map(|i| 0x1000 + i * 8).collect(),
-                bytes: std::iter::once(table..table + 40).collect(),
-            })
-        );
-    }
-
-    #[test]
-    fn table_bytes_keep_distant_tables_apart() {
-        // glibc's vfprintf: an index byte table in .rodata selects an entry
-        // of a pointer table in .data.rel.ro, with all the code between.
-        assert_eq!(
-            runs(vec![
-                0x112ec8..0x112ed0,
-                0x20221..0x20222,
-                0x20220..0x20221,
-                0x112ec0..0x112ec8,
-                0x20224..0x20225,
-            ]),
-            vec![0x20220..0x20222, 0x20224..0x20225, 0x112ec0..0x112ed0]
+            Some(Resolved::Table((0..10).map(|i| 0x1000 + i * 8).collect()))
         );
     }
 }

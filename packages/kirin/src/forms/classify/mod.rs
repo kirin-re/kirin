@@ -144,8 +144,8 @@ pub fn define(app: App, context: ProgramContext, kind: DataType, at: Option<Wind
 
 /// Starts automatic analysis at the cursor, in the chosen `isa` on ARM images.
 ///
-/// Analysis follows the flow from there, adds functions at its calls and crawls on, as from an
-/// entry point.
+/// Analysis follows the flow from there and adds functions at its calls, as from an entry
+/// point.
 pub fn seed(
     app: App,
     context: ProgramContext,

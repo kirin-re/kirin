@@ -1,12 +1,13 @@
-//! Lifted instructions as decoding reads them: the engine's raw p-code, with each address
-//! space named.
+//! Lifted instructions as decoding reads them: the engine's raw p-code, with the kind of each
+//! address space.
 //!
-//! The engine sends the space of a varnode as an index into the space names of its window.
-//! An instruction here carries the names, so it keeps its meaning outside its window, such
+//! The engine sends the space of a varnode as an index into the space names of its window,
+//! and the operations of a window in a single list. An instruction here carries its own
+//! operations with the kind of each space, so it keeps its meaning outside its window, such
 //! as in a window kept for later resumes (`window::Window::serve`).
 
 use kirin_engine_protocol::{Lifted, Opcode};
-use std::sync::Arc;
+use smallvec::SmallVec;
 
 /// Lifted instruction with its raw p-code.
 #[derive(Clone, Debug)]
@@ -27,46 +28,45 @@ pub(crate) struct Instruction {
 pub(crate) struct Op {
     pub opcode: Opcode,
     pub output: Option<Varnode>,
-    pub inputs: Vec<Varnode>,
+
+    // Nearly every operation takes at most three inputs, which then need no allocation.
+    pub inputs: SmallVec<[Varnode; 3]>,
 }
 
 /// Input or output of a p-code operation.
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Varnode {
     pub space: Space,
     pub offset: u64,
     pub size: u64,
 }
 
-/// Name of an address space, such as `ram`, `register`, `unique` or `const`.
-///
-/// A window names a few spaces over thousands of varnodes, so each name is allocated once
-/// per window and shared.
-#[derive(Clone, PartialEq, Eq, Hash)]
-pub(crate) struct Space(Arc<str>);
+/// Kind of address space that decoding tells apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Space {
+    Const,
+
+    /// Temporaries of a single instruction.
+    Unique,
+    Register,
+
+    /// The `ram` space, where code and data have their addresses.
+    Ram,
+
+    /// Any other space, such as the separate code or I/O spaces of some processors.
+    Other,
+}
 
 impl Space {
-    /// Returns the name as a string slice.
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl From<&str> for Space {
-    fn from(text: &str) -> Self {
-        Space(text.into())
-    }
-}
-
-impl PartialEq<&str> for Space {
-    fn eq(&self, other: &&str) -> bool {
-        &*self.0 == *other
-    }
-}
-
-impl std::fmt::Debug for Space {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.0.fmt(f)
+    /// Returns the kind of the space named `name`.
+    pub fn named(name: &str) -> Self {
+        match name {
+            "const" => Space::Const,
+            "unique" => Space::Unique,
+            "register" => Space::Register,
+            "ram" => Space::Ram,
+            _ => Space::Other,
+        }
     }
 }
 
@@ -84,44 +84,48 @@ pub(crate) struct Listing {
 }
 
 impl Listing {
-    /// Converts a lifted window, naming the space of each varnode.
+    /// Converts a lifted window, giving each instruction its operations.
     ///
     /// # Errors
     ///
-    /// Returns `Error::Protocol` if a varnode names a space the window does not list.
+    /// Returns `Error::Protocol` if a varnode names a space the window does not list, or if
+    /// the window lists other numbers of operations or inputs than its instructions count.
     pub fn of(lifted: Lifted) -> crate::Result<Self> {
+        let malformed = |message: &str| crate::Error::Protocol(message.into());
         let spaces: Vec<Space> = lifted
             .spaces
             .iter()
-            .map(|name| Space::from(name.as_str()))
+            .map(|name| Space::named(name))
             .collect();
-        let varnode = |varnode: kirin_engine_protocol::Varnode| {
+        let varnode = |varnode: &kirin_engine_protocol::Varnode| {
             Ok(Varnode {
-                space: spaces
+                space: *spaces
                     .get(usize::from(varnode.space))
-                    .ok_or_else(|| {
-                        crate::Error::Protocol("A varnode names an unlisted address space".into())
-                    })?
-                    .clone(),
+                    .ok_or_else(|| malformed("A varnode names an unlisted address space"))?,
                 offset: varnode.offset,
                 size: u64::from(varnode.size),
             })
         };
+        let mut ops = lifted.ops.iter();
+        let mut inputs = lifted.inputs.iter();
         let instructions = lifted
             .instructions
             .into_iter()
             .map(|instruction| {
-                let ops = instruction
-                    .ops
-                    .into_iter()
-                    .map(|op| {
+                let ops = (0..instruction.ops)
+                    .map(|_| {
+                        let op = ops
+                            .next()
+                            .ok_or_else(|| malformed("The engine listed too few operations"))?;
                         Ok(Op {
                             opcode: op.opcode,
-                            output: op.output.map(varnode).transpose()?,
-                            inputs: op
-                                .inputs
-                                .into_iter()
-                                .map(varnode)
+                            output: op.output.as_ref().map(varnode).transpose()?,
+                            inputs: (0..op.inputs)
+                                .map(|_| {
+                                    varnode(inputs.next().ok_or_else(|| {
+                                        malformed("The engine listed too few inputs")
+                                    })?)
+                                })
                                 .collect::<crate::Result<_>>()?,
                         })
                     })
@@ -137,6 +141,9 @@ impl Listing {
                 })
             })
             .collect::<crate::Result<_>>()?;
+        if ops.next().is_some() || inputs.next().is_some() {
+            return Err(malformed("The engine listed too many operations or inputs"));
+        }
         Ok(Listing {
             instructions,
             error: lifted.error.map(|error| (error.address, error.message)),
@@ -187,9 +194,9 @@ impl Instruction {
                 && op
                     .output
                     .as_ref()
-                    .is_some_and(|out| out.space == "register")
+                    .is_some_and(|out| out.space == Space::Register)
                 && let [input] = op.inputs.as_slice()
-                && input.space == "const"
+                && input.space == Space::Const
             {
                 push(input.offset, ReferenceKind::Address, 0);
             }
@@ -197,13 +204,13 @@ impl Instruction {
             for (index, input) in op.inputs.iter().enumerate() {
                 let control_target = index == 0
                     && matches!(op.opcode, Opcode::Call | Opcode::Branch | Opcode::Cbranch);
-                if input.space == "ram" && !control_target {
+                if input.space == Space::Ram && !control_target {
                     push(input.offset, ReferenceKind::Read, input.size);
                 }
             }
 
             if let Some(output) = &op.output
-                && output.space == "ram"
+                && output.space == Space::Ram
             {
                 push(output.offset, ReferenceKind::Write, output.size);
             }
@@ -228,7 +235,7 @@ impl Instruction {
                 let skip = usize::from(matches!(op.opcode, Opcode::Load | Opcode::Store));
                 op.inputs.iter().skip(skip)
             })
-            .filter(|input| input.space == "const" && input.offset != next)
+            .filter(|input| input.space == Space::Const && input.offset != next)
             .map(|input| input.offset)
             .collect();
         constants.sort_unstable();
@@ -247,18 +254,18 @@ impl Instruction {
 
         for op in &self.ops {
             match (op.opcode, op.inputs.as_slice(), &op.output) {
-                (Opcode::IntAdd, [a, b], Some(out)) if out.space == "unique" => {
+                (Opcode::IntAdd, [a, b], Some(out)) if out.space == Space::Unique => {
                     // Tracks a constant plus a computed offset, or such a sum plus more
                     // computed offset, as in `[base + i + i*1]`.
                     let carried = |v: &Varnode| {
-                        (v.space == "unique")
+                        (v.space == Space::Unique)
                             .then(|| sums.get(&v.offset).copied())
                             .flatten()
                     };
-                    let constant = match (a.space.as_str(), b.space.as_str()) {
-                        ("const", "const") => None,
-                        ("const", _) => Some(a.offset),
-                        (_, "const") => Some(b.offset),
+                    let constant = match (a.space, b.space) {
+                        (Space::Const, Space::Const) => None,
+                        (Space::Const, _) => Some(a.offset),
+                        (_, Space::Const) => Some(b.offset),
                         _ => match (carried(a), carried(b)) {
                             (Some(base), None) | (None, Some(base)) => Some(base),
                             _ => None,
@@ -270,17 +277,17 @@ impl Instruction {
                         None => sums.remove(&out.offset),
                     };
                 }
-                (Opcode::Load, [_, address], Some(out)) if address.space == "unique" => {
+                (Opcode::Load, [_, address], Some(out)) if address.space == Space::Unique => {
                     if let Some(base) = sums.get(&address.offset) {
                         accesses.push((*base, false, out.size));
                     }
                 }
-                (Opcode::Store, [_, address, value], _) if address.space == "unique" => {
+                (Opcode::Store, [_, address, value], _) if address.space == Space::Unique => {
                     if let Some(base) = sums.get(&address.offset) {
                         accesses.push((*base, true, value.size));
                     }
                 }
-                (_, _, Some(out)) if out.space == "unique" => {
+                (_, _, Some(out)) if out.space == Space::Unique => {
                     sums.remove(&out.offset);
                 }
                 _ => {}
@@ -305,12 +312,12 @@ impl Instruction {
                 && op
                     .inputs
                     .first()
-                    .is_some_and(|input| input.space != "ram" || input.offset == next)
+                    .is_some_and(|input| input.space != Space::Ram || input.offset == next)
         });
         let target = |op: &Op| {
             op.inputs
                 .first()
-                .filter(|input| input.space == "ram")
+                .filter(|input| input.space == Space::Ram)
                 .map(|input| input.offset)
         };
 
@@ -352,7 +359,7 @@ pub(crate) mod build {
     /// Returns a varnode in `space`.
     pub fn v(space: &str, offset: u64, size: u64) -> Varnode {
         Varnode {
-            space: space.into(),
+            space: Space::named(space),
             offset,
             size,
         }
@@ -363,7 +370,7 @@ pub(crate) mod build {
         Op {
             opcode: Opcode::from_name(opcode).expect("a p-code opcode"),
             output,
-            inputs,
+            inputs: inputs.into(),
         }
     }
 
@@ -496,7 +503,7 @@ mod tests {
         instruction.mnemonic = "MOV".into();
         assert!(instruction.memory_references("X86_64").is_empty());
         instruction.mnemonic = "LEA".into();
-        instruction.ops[0].inputs[0].space = "unique".into();
+        instruction.ops[0].inputs[0].space = Space::Unique;
         assert!(instruction.memory_references("X86_64").is_empty());
     }
 
@@ -536,27 +543,31 @@ mod tests {
     }
 
     #[test]
-    fn listings_name_the_space_of_each_varnode() {
+    fn listings_give_each_instruction_its_operations_with_their_spaces() {
         use kirin_engine_protocol as protocol;
         let varnode = |space, offset| protocol::Varnode {
             space,
             offset,
             size: 4,
         };
+        let instruction = |address, ops| protocol::Instruction {
+            address,
+            bytes: vec![0x90, 0x90],
+            mnemonic: "MOV".into(),
+            operands: String::new(),
+            ops,
+            context_commits: 0,
+        };
+        let op = |inputs| protocol::Op {
+            opcode: Opcode::Copy,
+            output: Some(varnode(1, 8)),
+            inputs,
+        };
         let lifted = |space| Lifted {
             spaces: vec!["ram".into(), "register".into()],
-            instructions: vec![protocol::Instruction {
-                address: 0x1000,
-                bytes: vec![0x90, 0x90],
-                mnemonic: "MOV".into(),
-                operands: String::new(),
-                ops: vec![protocol::Op {
-                    opcode: Opcode::Copy,
-                    output: Some(varnode(1, 8)),
-                    inputs: vec![varnode(space, 0x2000)],
-                }],
-                context_commits: 0,
-            }],
+            instructions: vec![instruction(0x1000, 1), instruction(0x1002, 2)],
+            ops: vec![op(1), op(0), op(2)],
+            inputs: vec![varnode(space, 0x2000), varnode(1, 0), varnode(0, 0x3000)],
             skipped: vec![],
             error: None,
             stop: protocol::Stop::RangeEnd,
@@ -564,10 +575,30 @@ mod tests {
             notes: vec![],
         };
         let listing = Listing::of(lifted(0)).unwrap();
-        let instruction = &listing.instructions[0];
-        assert_eq!(instruction.size, 2);
-        assert!(instruction.ops[0].inputs[0].space == "ram");
-        assert!(instruction.ops[0].output.as_ref().unwrap().space == "register");
+        let [first, second] = listing.instructions.as_slice() else {
+            panic!("two instructions");
+        };
+        assert_eq!(first.size, 2);
+        assert_eq!(first.ops.len(), 1);
+        assert_eq!(first.ops[0].inputs[0].space, Space::Ram);
+        assert_eq!(first.ops[0].output.unwrap().space, Space::Register);
+        assert_eq!(second.ops.len(), 2);
+        assert!(second.ops[0].inputs.is_empty());
+        assert_eq!(
+            second.ops[1].inputs.as_slice(),
+            [
+                Varnode {
+                    space: Space::Register,
+                    offset: 0,
+                    size: 4
+                },
+                Varnode {
+                    space: Space::Ram,
+                    offset: 0x3000,
+                    size: 4
+                }
+            ]
+        );
         assert!(Listing::of(lifted(2)).is_err());
     }
 }

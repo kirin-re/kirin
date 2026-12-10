@@ -4,7 +4,7 @@
 //! nothing, and traps that stop execution. The rule reads only p-code, so an instruction set
 //! needs no list of its padding instructions.
 
-use super::pcode::{Instruction, Op, Varnode};
+use super::pcode::{Instruction, Op, Space, Varnode};
 use kirin_engine_protocol::Opcode;
 
 /// Returns `true` if `instruction` only fills space, judged from its p-code.
@@ -51,10 +51,10 @@ enum SpaceKind {
 
 impl Key {
     fn of(varnode: &Varnode) -> Option<Self> {
-        let space = match varnode.space.as_str() {
-            "const" => return None,
-            "unique" => SpaceKind::Unique,
-            "register" => SpaceKind::Register,
+        let space = match varnode.space {
+            Space::Const => return None,
+            Space::Unique => SpaceKind::Unique,
+            Space::Register => SpaceKind::Register,
             _ => SpaceKind::Memory,
         };
         Some(Key {
@@ -194,7 +194,7 @@ mod tests {
             let space = parts.next().unwrap();
             let offset = u64::from_str_radix(parts.next().unwrap().trim_start_matches("0x"), 16);
             Varnode {
-                space: space.into(),
+                space: Space::named(space),
                 offset: offset.unwrap(),
                 size: parts.next().unwrap().parse().unwrap(),
             }

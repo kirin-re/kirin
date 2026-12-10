@@ -8,10 +8,12 @@
 //! program that is discarded with it (`fork`), so answers match a fresh load, requests run
 //! in parallel, `Cancel` kills one child, and a crash or allocation failure loses only its
 //! own request. Elsewhere requests run in the server itself, one at a time (`serial`).
+//!
+//! A reference server walks the program on a thread of its own, which a fork would not
+//! copy, so it answers in the server itself on every platform.
 
 #[cfg(unix)]
 mod fork;
-#[cfg(not(unix))]
 mod serial;
 
 use kirin_engine_protocol::{
@@ -23,6 +25,7 @@ use std::process::ExitCode;
 pub enum Loaded {
     Decompile(Box<crate::decompile::Session>),
     Decode(Box<crate::decode::Decoder>),
+    References(Box<crate::references::Walk>),
 }
 
 /// Serves the program that the first frame on stdin opens.
@@ -49,10 +52,13 @@ pub fn run() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    #[cfg(unix)]
-    return fork::serve(loaded, open.memory, frames, stdin);
-    #[cfg(not(unix))]
-    return serial::serve(loaded, frames, stdin);
+    match loaded {
+        Loaded::References(_) => serial::serve(loaded, frames, stdin),
+        #[cfg(unix)]
+        _ => fork::serve(loaded, open.memory, frames, stdin),
+        #[cfg(not(unix))]
+        _ => serial::serve(loaded, frames, stdin),
+    }
 }
 
 // Returns stdin, unbuffered on Unix: the server polls the descriptor, and bytes held in a
@@ -83,6 +89,10 @@ fn open_program(open: &Open) -> Result<(Loaded, Opened), String> {
         }
         Purpose::Decode => (
             Loaded::Decode(Box::new(crate::decode::Decoder::open(&open.input)?)),
+            Vec::new(),
+        ),
+        Purpose::References => (
+            Loaded::References(Box::new(crate::references::Walk::open(&open.input)?)),
             Vec::new(),
         ),
     };
@@ -116,6 +126,9 @@ pub fn answer(loaded: &mut Loaded, request: Request) -> Answer {
         (Loaded::Decode(decoder), Request::Disassemble(window)) => {
             decoder.disassemble(&window).map(Answer::Disassembled)
         }
+        (Loaded::References(walk), Request::References { first }) => {
+            walk.next(first).map(Answer::References)
+        }
         (_, Request::Cancel) => Err("nothing to cancel".into()),
         (_, _) => Err("the server's program was opened for other requests".into()),
     });
@@ -124,7 +137,11 @@ pub fn answer(loaded: &mut Loaded, request: Request) -> Answer {
 
 /// Encodes the envelope that answers `id`.
 pub fn envelope(id: u64, body: Answer) -> Vec<u8> {
-    frame::encode(&Envelope { id, body })
+    frame::encode(&Envelope {
+        id,
+        body,
+        background: false,
+    })
 }
 
 /// Runs `work` and turns a panic into an error.

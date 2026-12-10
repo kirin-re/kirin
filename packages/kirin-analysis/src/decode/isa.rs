@@ -46,13 +46,6 @@ fn of_function(program: &Program, address: u64) -> String {
     }
 }
 
-/// Returns the mode that the bytes at `start` suggest for a function that may run to `end`.
-///
-/// Returns `None` if `program` is not modal or the bytes are not clear.
-pub(crate) fn guess_at(program: &Program, start: u64, end: u64) -> Option<String> {
-    modal(program).then(|| guess(program, start, end)).flatten()
-}
-
 // Returns the mode that the bytes of a function suggest, when they are clear.
 fn guess(program: &Program, start: u64, end: u64) -> Option<String> {
     let length = (end.saturating_sub(start) / 4).clamp(1, 16) * 4;
@@ -96,13 +89,14 @@ pub fn call_target(program: &Program, call: &Instruction) -> Option<String> {
     })
 }
 
-/// Sets the load options of a decode server for `program` on `input`.
+/// Sets load options on `input` that skip the function discovery the engine runs at load.
 ///
-/// Decoding needs none of the function discovery that the engine runs at load. The `fast`
-/// mode skips that discovery, which leaves the lift unchanged and makes the load about a
-/// quarter quicker. 32-bit ARM is the exception, because its ARM/Thumb decoding depends on
-/// what that discovery finds.
-pub(crate) fn decode_load(program: &Program, input: &mut kirin_engine_protocol::Input) {
+/// Decode servers lift only the ranges they are asked for, and the reference walk finds
+/// code itself, so neither needs that discovery. Its walk over the whole program would decode the program a second time, and
+/// on a large library it delays the start of the reference walk by tens of seconds.
+/// The `fast` mode skips it and leaves the lift unchanged. 32-bit ARM is the exception,
+/// because its ARM/Thumb decoding depends on what that discovery finds.
+pub(crate) fn without_discovery(program: &Program, input: &mut kirin_engine_protocol::Input) {
     if !program.arm32() {
         // The engine loads a windowed program only when the window starts at a named entry.
         // Elsewhere, including any window of a container without symbols, it falls back to

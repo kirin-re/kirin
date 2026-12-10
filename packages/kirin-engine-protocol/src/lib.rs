@@ -48,4 +48,13 @@ impl Hello {
 pub struct Envelope<T> {
     pub id: u64,
     pub body: T,
+
+    /// If true, the request runs at [`BACKGROUND_NICENESS`] where the server forks for it.
+    ///
+    /// Background work then leaves its cores to the interface and to the reference walk,
+    /// which every background decode waits on. Answers leave it false.
+    pub background: bool,
 }
+
+/// Unix niceness of background engine work.
+pub const BACKGROUND_NICENESS: i32 = 10;
