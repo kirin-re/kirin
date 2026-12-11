@@ -58,4 +58,4 @@ pub mod text;
 pub mod types;
 
 /// Folders where Kirin keeps its files.
-pub use kirin_analysis::paths;
+pub use kirin_analysis::{paths, raw_guess};

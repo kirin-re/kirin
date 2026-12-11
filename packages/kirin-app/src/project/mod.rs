@@ -607,13 +607,13 @@ pub fn open_in(dirs: &Directories, file: &Path) -> Result<Opened, String> {
             // A PDB is found by the GUID that its program names, and a separate debug
             // file by its build ID, wherever they are.
             if source.name.to_ascii_lowercase().ends_with(".pdb") {
-                crate::types::pdb::register(&path);
+                kirin_analysis::debug_info::pdb::register(&path);
             } else if !snapshot
                 .images
                 .iter()
                 .any(|image| image.primary_source.as_deref() == Some(source.id.as_str()))
             {
-                crate::types::separate::register(&path);
+                kirin_analysis::debug_info::separate::register(&path);
             }
             located.insert(source.id.clone(), path);
         }

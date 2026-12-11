@@ -1461,12 +1461,12 @@ fn base(die: &Die) -> Option<String> {
 ///
 /// Returns an error if the file or member cannot be read, or if it has no readable DWARF.
 pub fn from_source(path: &std::path::Path, member: Option<&str>) -> Result<Declarations, String> {
-    let source = kirin_analysis::source::open(path, &kirin_analysis::Cancellation::default())
-        .map_err(|e| e.to_string())?;
+    let source =
+        crate::source::open(path, &crate::Cancellation::default()).map_err(|e| e.to_string())?;
     match member {
         Some(selector) => {
-            let (bytes, _) = kirin_analysis::archive::member_bytes(&source.bytes, selector)
-                .map_err(|e| e.to_string())?;
+            let (bytes, _) =
+                crate::archive::member_bytes(&source.bytes, selector).map_err(|e| e.to_string())?;
             declarations(&bytes)
         }
         None => declarations(&source.bytes),

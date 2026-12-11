@@ -1043,7 +1043,6 @@ mod tests {
     }
 
     use super::*;
-    use crate::program_view::linear::Listing;
     use kirin_core::{
         data::{DataSymbol, Encoding, StringEvidence},
         program::{MemoryBlock, MemoryReference},
@@ -1209,15 +1208,12 @@ mod tests {
         .map(|(a, l, k)| (a, l.to_owned(), k.to_owned()));
         assert_eq!(summary(&program), expected);
         assert_eq!(program.data[1].display, "u32 0x7");
-        Listing::new(&program).unwrap();
+        program.check().unwrap();
 
         // Rebuilding is idempotent and replaces the previous derived items.
         let before = summary(&program);
         infer(&mut program);
         assert_eq!(summary(&program), before);
-        let index = crate::references::Index::new(&program);
-        assert_eq!(index.incoming(0x1009).len(), 7);
-        assert_eq!(index.incoming(0x2048).len(), 1);
     }
 
     #[test]
@@ -1300,7 +1296,7 @@ mod tests {
             .filter(|a| ![0x2048, 0x2050, 0x2058].contains(a))
             .collect();
         assert_eq!(typed(&program), expected);
-        Listing::new(&program).unwrap();
+        program.check().unwrap();
     }
 
     #[test]
@@ -1418,6 +1414,6 @@ mod tests {
         assert_eq!(at(0x2068), Some(("utf16".into(), 10)));
         assert_eq!(at(0x2058), Some(("ptr".into(), 8)));
         assert_eq!(at(0x2020), None);
-        Listing::new(&program).unwrap();
+        program.check().unwrap();
     }
 }

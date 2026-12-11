@@ -6,7 +6,7 @@
 //! and the right base stands out. A guess is offered only when one base clearly beats
 //! every other. Images whose code addresses itself relatively give no guess.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, io::Read, path::Path};
 
 /// Kind of evidence a load-address guess rests on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,8 +34,8 @@ pub struct LoadAddressGuess {
     pub evidence: Evidence,
 }
 
-/// Maximum number of bytes read from a file when guessing its load address.
-pub const READ_LIMIT: usize = 64 << 20;
+// Maximum number of bytes read from a file when guessing its load address.
+const READ_LIMIT: u64 = 64 << 20;
 
 // Fewest matches beyond chance that make a guess.
 const MIN_EXCESS: f64 = 8.0;
@@ -49,15 +49,28 @@ const VOTES: u64 = 4 << 20;
 // Number of top-ranked bases offered to `keep` before the margin is judged.
 const RANKED: usize = 64;
 
-/// Guesses where the file holding `bytes` is loaded for `target`.
+/// Guesses where the raw image at `path` is loaded for `target`.
 ///
-/// `target` is a target id of the form `processor:endian:size:variant:compiler`.
+/// `target` is a target id of the form `processor:endian:size:variant:compiler`. Reads at
+/// most the first 64 MiB of the file.
 ///
 /// # Returns
 ///
-/// Returns `None` when no base clearly beats every other base, or when the target has no
-/// supported heuristic.
-pub fn guess(bytes: &[u8], target: &str) -> Option<LoadAddressGuess> {
+/// Returns `None` if the file cannot be read, when no base clearly beats every other base,
+/// or when the target has no supported heuristic.
+pub fn load_address(path: &Path, target: &str) -> Option<LoadAddressGuess> {
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(READ_LIMIT)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    guess(&bytes, target)
+}
+
+// Guesses where the file holding `bytes` is loaded for `target`, a target id of the form
+// `processor:endian:size:variant:compiler`.
+fn guess(bytes: &[u8], target: &str) -> Option<LoadAddressGuess> {
     let mut parts = target.split(':');
     let processor = parts.next()?;
 

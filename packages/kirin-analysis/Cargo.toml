@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Container loading, flow analysis and decompilation through kirin-engine"
+description = "Container loading, flow and data analysis, debug info and decompilation through kirin-engine"
 
 [dependencies]
 log = "0.4"
@@ -15,7 +15,10 @@ kirin-engine-protocol.workspace = true
 dirs.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-object = { version = "0.39", default-features = false, features = ["read", "std", "elf"] }
+object = { version = "0.39", default-features = false, features = ["read", "std", "compression"] }
+gimli = { version = "0.34", default-features = false, features = ["read", "std"] }
+pdb = "0.8"
+crc32fast = "1.5"
 sha2 = "0.10"
 smallvec = "1"
 

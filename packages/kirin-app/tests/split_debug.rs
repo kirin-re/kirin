@@ -3,10 +3,12 @@
 //! and dwz's supplementary file. Needs gcc, objcopy, dwz and the pinned
 //! Kuna (`KIRIN_ENGINE`).
 
-use kirin_analysis::{Cancellation, Engine};
-use kirin_app::types::{
-    debug::{Available, DebugFile, available, choose_debug_file, declarations, layer},
-    separate::{self, Located},
+use kirin_analysis::{
+    Cancellation, Engine,
+    debug_info::separate::{self, Located},
+};
+use kirin_app::types::debug::{
+    Available, DebugFile, available, choose_debug_file, declarations, layer,
 };
 use std::{
     path::{Path, PathBuf},

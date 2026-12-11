@@ -6,7 +6,7 @@ Kirin is a Rust workspace of five core crates, the engine and a desktop frontend
 
 - `packages/kirin-core`: Pure domain types and immutable snapshots (`Program`, `Location`, `Selection`, `TypeTable`, `DecompilerOutput`).
 - `packages/kirin-project`: SQLite-backed project storage (`Store`, `Project`, `Assertion`, undo/redo transactions).
-- `packages/kirin-analysis`: Loader integration, flow decoding, and out-of-process engine orchestration.
+- `packages/kirin-analysis`: Loader integration, flow decoding, data inference, debug-info readers, raw-import guesses, and out-of-process engine orchestration.
 - `packages/kirin-engine-protocol`: The postcard messages between Kirin and the engine.
 - `packages/kirin-app`: Headless application state (navigation, listing/graph view models, knowledge layering, decompile coordination).
 - `packages/kirin-engine`: The analysis engine, which builds the `kirin-engine` executable on the Kuna crates of `kirin-re/kuna`. Read `agents/docs/engine.md` before changing it, the protocol, or the pinned Kuna tag.

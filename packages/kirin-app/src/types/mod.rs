@@ -1,14 +1,12 @@
 //! Owns user-type workflows beyond the domain model.
 //!
-//! This covers C declaration text in and out, debug-info import (DWARF and PDB),
+//! This covers C declaration text in and out, debug-info import (DWARF and PDB, read by
+//! `kirin_analysis::debug_info`),
 //! engine type suggestions, and lookups of the typed field at an address.
 
 pub mod c;
 pub mod complete;
 pub mod debug;
-pub mod dwarf;
-pub mod pdb;
-pub mod separate;
 pub mod suggest;
 pub mod uses;
 

@@ -3,7 +3,8 @@
 //! object (whose DWARF needs its relocations).
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use kirin_app::types::{c, dwarf};
+use kirin_analysis::debug_info::dwarf;
+use kirin_app::types::c;
 use kirin_core::{
     data::{DataLayout, Scalar},
     types::*,

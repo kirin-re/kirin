@@ -16,7 +16,7 @@ fn installed_binaries_gain_typed_data_without_breaking_the_listing() {
         let mut program = analysis.program;
         let strings_only = program.data.len();
         let started = std::time::Instant::now();
-        kirin_app::analysis::data::infer(&mut program);
+        kirin_analysis::data::infer(&mut program);
         let seconds = started.elapsed().as_secs_f64();
         Listing::new(&program).unwrap();
         let mut kinds = std::collections::BTreeMap::<String, usize>::new();
@@ -139,8 +139,8 @@ fn raw_images_type_data_from_instruction_references() {
     let mut program = std::sync::Arc::unwrap_or_clone(shared);
 
     // As raw open does: Kuna has no string inventory without object metadata.
-    program.evidence.strings = kirin_app::analysis::data::scan_strings(&program);
-    kirin_app::analysis::data::infer(&mut program);
+    program.evidence.strings = kirin_analysis::data::scan_strings(&program);
+    kirin_analysis::data::infer(&mut program);
     Listing::new(&program).unwrap();
     let data: Vec<_> = program
         .data
@@ -234,7 +234,7 @@ int main(int argc, char **argv) {
     let (mut program, _) = engine
         .decode_function(&binary, &program, address("pick"), &cancel)
         .unwrap();
-    kirin_app::analysis::data::infer(&mut program);
+    kirin_analysis::data::infer(&mut program);
     let kind = |address| {
         program
             .data

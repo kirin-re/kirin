@@ -10,7 +10,7 @@ A program on screen is built from five layers. Each layer has one owner and one 
 | --- | --- | --- | --- |
 | Source bytes | The files that back memory, unchanged. | `kirin_analysis::source` | The original file, and a copy embedded in the project. |
 | Loader interpretation | Architecture, memory regions, imports, exports and loader symbols. | `kirin_analysis` (`load/`) | Part of the `Program` snapshot. |
-| Derived analysis | Functions, instructions, data, strings, debug information and library matches. | `kirin_analysis` and `kirin_app::analysis` | The analysis cache. |
+| Derived analysis | Functions, instructions, data, strings, debug information and library matches. | `kirin_analysis`, run and cached by `kirin_app::analysis` | The analysis cache. |
 | User knowledge | Names, comments, types, classifications, function edits and decompiler annotations. | `kirin_project` and `kirin_app::knowledge` | The project file. |
 | View state | Window layout, open panels, cursor, zoom and collapsed rows. | `kirin_app::session` and the desktop | `workspace.json` in the state folder. |
 

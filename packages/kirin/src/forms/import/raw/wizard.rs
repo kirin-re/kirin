@@ -6,7 +6,7 @@ use std::rc::Rc;
 use crate::widgets::dialogs::pick_file;
 use crate::widgets::dialogs::{Modal, PickFile};
 use kirin_app::memory::layout::Layout;
-use kirin_core::load_address_guess::LoadAddressGuess;
+use kirin_app::raw_guess::LoadAddressGuess;
 use kirin_core::raw_image::{RawImage, Target, Targets};
 use zgui::prelude::*;
 
@@ -243,17 +243,9 @@ impl Wizard {
         // The step change that starts the guess also unmounts the processor step it was started
         // from, which would cancel a task spawned under that step.
         self.spawn(async move {
-            let found = zgui::reactive::blocking(move || {
-                use std::io::Read;
-                let mut bytes = Vec::new();
-                std::fs::File::open(&path)
-                    .ok()?
-                    .take(kirin_core::load_address_guess::READ_LIMIT as u64)
-                    .read_to_end(&mut bytes)
-                    .ok()?;
-                kirin_core::load_address_guess::guess(&bytes, &id)
-            })
-            .await;
+            let found =
+                zgui::reactive::blocking(move || kirin_app::raw_guess::load_address(&path, &id))
+                    .await;
             if self.guessing.try_get_value().is_none() {
                 return;
             }

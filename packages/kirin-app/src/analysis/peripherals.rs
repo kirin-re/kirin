@@ -20,7 +20,7 @@ pub fn set_options(program: &mut Program, options: &AnalysisOptions) -> Result<(
         .map_err(|e| e.to_string())?;
 
     if program.peripheral_registers != before {
-        super::data::infer(program);
+        kirin_analysis::data::infer(program);
     }
     Ok(())
 }

@@ -84,44 +84,11 @@ pub fn settings(
     let sets = &target.instruction_sets;
     raw.isa = match mode {
         _ if sets.is_empty() => None,
-        0 => Some(automatic_mode(path, &raw).into()),
+        0 => Some(kirin_app::raw_guess::arm_mode(path, &raw).into()),
         mode => sets.get(mode - 1).cloned(),
     };
     raw.validate_with(length, others)?;
     Ok(raw)
-}
-
-/// Returns the instruction set that the first code in the file looks like.
-///
-/// When the code gives no clear sign, it falls back to the processor's usual instruction set. It
-/// reads at most 64 bytes of the file. Analysis still works out each function's mode, and this is
-/// only where it starts.
-fn automatic_mode(path: &Path, raw: &RawImage) -> &'static str {
-    let code = raw
-        .regions
-        .iter()
-        .filter(|region| region.executable && region.source.is_none())
-        .filter(|region| region.file_length() > 0)
-        .min_by_key(|region| region.address);
-    let bytes = code.and_then(|region| {
-        use std::io::{Read, Seek};
-        let mut file = std::fs::File::open(path).ok()?;
-        file.seek(std::io::SeekFrom::Start(region.offset)).ok()?;
-        let mut bytes = Vec::with_capacity(64);
-        file.take(64.min(region.file_length()))
-            .read_to_end(&mut bytes)
-            .ok()?;
-        Some((bytes, region.address))
-    });
-    bytes
-        .and_then(|(bytes, address)| {
-            kirin_core::raw_image::guess_arm_mode(
-                &bytes,
-                address,
-                raw.target.starts_with("ARM:BE:"),
-            )
-        })
-        .unwrap_or_else(|| kirin_core::raw_image::default_arm_mode(&raw.target))
 }
 
 /// Returns true if the map is still the one it opened with: the whole file at zero.

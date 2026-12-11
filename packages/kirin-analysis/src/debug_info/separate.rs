@@ -95,10 +95,16 @@ fn build_id_path(root: &Path, id: &[u8]) -> PathBuf {
         .join(format!("{rest}.debug"))
 }
 
-/// Returns `true` if `file` carries DWARF of its own.
+/// Returns `true` if the object file in `bytes` carries DWARF of its own.
 ///
-/// Stripped binaries can keep empty or NOBITS `.debug_info` placeholders, which do not count.
-pub fn has_dwarf(file: &object::File) -> bool {
+/// Returns `false` if `bytes` is not an object file.
+pub fn carries_dwarf(bytes: &[u8]) -> bool {
+    object::File::parse(bytes).is_ok_and(|file| has_dwarf(&file))
+}
+
+// Returns `true` if `file` carries DWARF of its own. Stripped binaries can keep empty or
+// NOBITS `.debug_info` placeholders, which do not count.
+fn has_dwarf(file: &object::File) -> bool {
     [".debug_info", ".zdebug_info"].iter().any(|name| {
         file.section_by_name(name).is_some_and(|section| {
             section.size() > 0 && section.kind() != object::SectionKind::UninitializedData
@@ -136,7 +142,7 @@ pub fn register(path: &Path) {
         return;
     }
 
-    let Ok(bytes) = kirin_analysis::source::read(path) else {
+    let Ok(bytes) = crate::source::read(path) else {
         return;
     };
     let Ok(file) = object::File::parse(&*bytes) else {
@@ -215,7 +221,7 @@ pub fn locate_in(object: &[u8], source: &Path, roots: &[PathBuf]) -> Option<Loca
         if path.as_path() == source {
             return None;
         }
-        let bytes = kirin_analysis::source::read(&path).ok()?;
+        let bytes = crate::source::read(&path).ok()?;
         wanted.matches(&bytes).then_some((path, bytes))
     }) else {
         // Only a debug link shows that the program was split. A build ID alone is
@@ -268,7 +274,7 @@ pub fn supplementary(
     candidates
         .into_iter()
         .find_map(|candidate| {
-            let bytes = kirin_analysis::source::read(&candidate).ok()?;
+            let bytes = crate::source::read(&candidate).ok()?;
             wanted.matches(&bytes).then_some((candidate, bytes))
         })
         .map(Some)
@@ -294,8 +300,7 @@ pub fn choose(object: &[u8], path: &Path) -> Result<(), String> {
         .into_owned();
     let file = object::File::parse(object).map_err(|e| e.to_string())?;
     let wanted = Wanted::of(&file).ok_or("This program names no separate debug file.")?;
-    let bytes =
-        kirin_analysis::source::read(path).map_err(|e| format!("{name} could not be read: {e}"))?;
+    let bytes = crate::source::read(path).map_err(|e| format!("{name} could not be read: {e}"))?;
     let Ok(chosen) = object::File::parse(&*bytes) else {
         return Err(format!("{name} is not a debug file."));
     };

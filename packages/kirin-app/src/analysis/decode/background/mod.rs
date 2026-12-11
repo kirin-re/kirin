@@ -594,8 +594,8 @@ impl BackgroundAnalysis {
                     .is_none_or(|(at, took)| at.elapsed() >= Duration::from_secs(2).max(took * 8)))
         {
             let started = Instant::now();
-            crate::analysis::data::infer(program);
-            crate::analysis::noreturn::infer(program);
+            kirin_analysis::data::infer(program);
+            kirin_analysis::noreturn::infer(program);
             *inferred = Some((Instant::now(), started.elapsed()));
 
             // Pointers typed by inference may determine the ISA mode of functions.

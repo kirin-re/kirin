@@ -2213,13 +2213,16 @@ dependencies = [
 name = "kirin-analysis"
 version = "0.0.1-alpha.3"
 dependencies = [
+ "crc32fast",
  "dirs",
+ "gimli 0.34.0",
  "kirin-core",
  "kirin-engine-protocol",
  "libc",
  "log",
  "memmap2",
  "object",
+ "pdb",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -2233,16 +2236,13 @@ name = "kirin-app"
 version = "0.0.1-alpha.3"
 dependencies = [
  "chrono",
- "crc32fast",
  "dirs",
  "flexi_logger",
- "gimli 0.34.0",
  "kirin-analysis",
  "kirin-core",
  "kirin-project",
  "log",
  "object",
- "pdb",
  "postcard",
  "serde",
  "serde_json",

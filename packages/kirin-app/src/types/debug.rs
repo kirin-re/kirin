@@ -12,7 +12,8 @@
 //! the engine reads the debug info itself and these types are reference only
 //! (`DebugInfo::engine_language`).
 
-use super::{c, dwarf};
+use super::c;
+use kirin_analysis::debug_info::{dwarf, pdb, separate};
 use kirin_core::{
     program::Program,
     types::{DERIVED_BASE, DebugInfo, Provenance, TypeExpr, TypeId, TypeTable},
@@ -193,8 +194,8 @@ pub struct Available {
 
 /// Location of a separate debug file.
 ///
-/// The file is a PE PDB ([`super::pdb::locate`]) or ELF split DWARF
-/// ([`super::separate::locate`]).
+/// The file is a PE PDB ([`pdb::locate`]) or ELF split DWARF
+/// ([`separate::locate`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DebugFile {
     Found(std::path::PathBuf),
@@ -228,35 +229,35 @@ pub fn available(program: &Program, source: &Path) -> Available {
         },
         None => file.bytes.clone(),
     };
-    let dwarf =
-        object::File::parse(&*bytes).is_ok_and(|object| super::separate::has_dwarf(&object));
+    let dwarf = separate::carries_dwarf(&bytes);
 
     // Archive members are not searched for a separate debug file.
     let dwarf_file = member
         .is_none()
-        .then(|| super::separate::locate(&bytes, source))
+        .then(|| separate::locate(&bytes, source))
         .flatten()
         .map(|located| match located {
-            super::separate::Located::Found(found) => DebugFile::Found(found.path),
-            super::separate::Located::Missing(name) => DebugFile::Missing { name },
+            separate::Located::Found(found) => DebugFile::Found(found.path),
+            separate::Located::Missing(name) => DebugFile::Missing { name },
         });
 
     // Archive members are not searched for a PDB, matching `read`.
-    let pdb = member
-        .is_none()
-        .then(|| super::pdb::record(&bytes))
-        .flatten()
-        .map(|record| match super::pdb::locate(&bytes, source) {
-            Some((path, _)) => DebugFile::Found(path),
-            None => DebugFile::Missing {
-                name: record
-                    .path
-                    .rsplit(['\\', '/'])
-                    .next()
-                    .unwrap_or_default()
-                    .to_owned(),
-            },
-        });
+    let pdb =
+        member
+            .is_none()
+            .then(|| pdb::record(&bytes))
+            .flatten()
+            .map(|record| match pdb::locate(&bytes, source) {
+                Some((path, _)) => DebugFile::Found(path),
+                None => DebugFile::Missing {
+                    name: record
+                        .path
+                        .rsplit(['\\', '/'])
+                        .next()
+                        .unwrap_or_default()
+                        .to_owned(),
+                },
+            });
 
     Available {
         dwarf,
@@ -270,11 +271,11 @@ pub fn available(program: &Program, source: &Path) -> Available {
 /// # Errors
 ///
 /// Returns a user-facing message if `source` cannot be opened or `file` does not match
-/// (see [`super::separate::choose`]).
+/// (see [`separate::choose`]).
 pub fn choose_debug_file(source: &Path, file: &Path) -> Result<(), String> {
     let cancel = kirin_analysis::Cancellation::default();
     let program = kirin_analysis::source::open(source, &cancel).map_err(|e| e.to_string())?;
-    super::separate::choose(&program.bytes, file)
+    separate::choose(&program.bytes, file)
 }
 
 /// Registers `pdb`, chosen by the user, as the PDB for `source`.
@@ -282,11 +283,11 @@ pub fn choose_debug_file(source: &Path, file: &Path) -> Result<(), String> {
 /// # Errors
 ///
 /// Returns a user-facing message if `source` cannot be opened or `pdb` does not match
-/// (see [`super::pdb::choose`]).
+/// (see [`pdb::choose`]).
 pub fn choose_pdb(source: &Path, pdb: &Path) -> Result<(), String> {
     let cancel = kirin_analysis::Cancellation::default();
     let file = kirin_analysis::source::open(source, &cancel).map_err(|e| e.to_string())?;
-    super::pdb::choose(&file.bytes, pdb)
+    pdb::choose(&file.bytes, pdb)
 }
 
 /// Reads the debug info of the program in `source` as C declarations.
@@ -344,10 +345,10 @@ fn read(
     }
     let cancel = kirin_analysis::Cancellation::default();
     let object = kirin_analysis::source::open(source, &cancel).map_err(|e| e.to_string())?;
-    let Some(record) = super::pdb::record(&object.bytes) else {
+    let Some(record) = pdb::record(&object.bytes) else {
         return Err(error);
     };
-    let Some((path, bytes)) = super::pdb::locate(&object.bytes, source) else {
+    let Some((path, bytes)) = pdb::locate(&object.bytes, source) else {
         let name = record
             .path
             .rsplit(['\\', '/'])
@@ -358,7 +359,7 @@ fn read(
             "This program has no debug info here: its PDB ({name}) was not found beside it"
         ));
     };
-    let declarations = super::pdb::declarations(&object.bytes, &bytes)?;
+    let declarations = pdb::declarations(&object.bytes, &bytes)?;
     let identity = kirin_analysis::source::identity(&path, &cancel).map_err(|e| e.to_string())?;
     kirin_analysis::source::register(&identity, &path);
     Ok((declarations, vec![identity]))
@@ -369,10 +370,10 @@ fn read(
 fn own_dwarf(source: &Path) -> Result<(dwarf::Declarations, Vec<String>), String> {
     let cancel = kirin_analysis::Cancellation::default();
     let object = kirin_analysis::source::open(source, &cancel).map_err(|e| e.to_string())?;
-    let sup = super::separate::supplementary(
+    let sup = separate::supplementary(
         &object.bytes,
         source,
-        &super::separate::roots(),
+        &separate::roots(),
     )
     .map_err(|name| {
         format!(
@@ -400,14 +401,14 @@ fn separate_dwarf(source: &Path) -> Result<Option<(dwarf::Declarations, Vec<Stri
     let cancel = kirin_analysis::Cancellation::default();
     let object = kirin_analysis::source::open(source, &cancel).map_err(|e| e.to_string())?;
 
-    let found = match super::separate::locate(&object.bytes, source) {
+    let found = match separate::locate(&object.bytes, source) {
         None => return Ok(None),
-        Some(super::separate::Located::Missing(name)) => {
+        Some(separate::Located::Missing(name)) => {
             return Err(format!(
                 "This program has no debug info here: its separate debug file ({name}) was not found"
             ));
         }
-        Some(super::separate::Located::Found(found)) => found,
+        Some(separate::Located::Found(found)) => found,
     };
     let declarations = dwarf::declarations_with(
         &found.bytes,

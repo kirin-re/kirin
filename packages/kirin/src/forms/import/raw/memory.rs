@@ -2,7 +2,7 @@
 //! offers the guessed load address.
 
 use crate::widgets::alerts::{AlertStripProps, Density, Tone};
-use kirin_core::load_address_guess::Evidence;
+use kirin_app::raw_guess::Evidence;
 use zgui::prelude::*;
 use zgui_ui::prelude::*;
 

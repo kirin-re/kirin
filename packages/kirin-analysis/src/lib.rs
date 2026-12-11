@@ -1,12 +1,16 @@
 //! Turns a file into a `Program` through `kirin-engine`, Kirin's analysis engine built on Kuna.
 //!
-//! The crate covers container loading, flow analysis and decompilation. The engine runs as
-//! a separate process so that cancellation and crashes stay out of the application. This is
-//! isolation, not sandboxing. The engine messages (`kirin-engine-protocol`) are private to
-//! this crate.
+//! The crate covers container loading, flow and data analysis, debug-info reading and
+//! decompilation. The engine runs as a separate process so that cancellation and crashes
+//! stay out of the application. This is isolation, not sandboxing. The engine messages
+//! (`kirin-engine-protocol`) are private to this crate.
 
+pub mod data;
+pub mod debug_info;
 pub mod identifier;
+pub mod noreturn;
 pub mod paths;
+pub mod raw_guess;
 pub mod references;
 pub mod signatures;
 pub mod source;

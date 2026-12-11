@@ -52,8 +52,7 @@ fn guess(program: &Program, start: u64, end: u64) -> Option<String> {
     let bytes: Vec<u8> = (0..length)
         .map_while(|offset| program.byte_at(start + offset))
         .collect();
-    kirin_core::raw_image::guess_arm_mode(&bytes, start, program.layout.big_endian)
-        .map(str::to_owned)
+    crate::raw_guess::guess_arm_mode(&bytes, start, program.layout.big_endian).map(str::to_owned)
 }
 
 /// Returns the mode of a function at `start` if one of the code pointers in `seeds` names it.
