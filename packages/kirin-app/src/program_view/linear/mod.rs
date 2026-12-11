@@ -26,6 +26,7 @@ pub use rows::{Fill, Fold, FoldKind, ItemKind, Row};
 use kirin_core::data::DataLayout;
 use kirin_core::program::{AnalysisObject, Instructions, Program, ReferenceKind};
 use rows::{InstructionRun, Span, data_span};
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 //
@@ -36,6 +37,10 @@ use std::ops::Range;
 pub struct Listing {
     spans: Vec<(u64, Span)>,
     rows: u64,
+    // Padding starts collapsed and items start expanded, so the folds are kept as the
+    // exceptions. They outlive a rebuild through `keep_folds`.
+    expanded_padding: BTreeSet<u64>,
+    collapsed_items: BTreeSet<u64>,
 }
 
 /// Category of a semantic run in a listing.
@@ -49,6 +54,15 @@ pub enum ListingKind {
 }
 
 impl Listing {
+    fn empty() -> Self {
+        Self {
+            spans: Vec::new(),
+            rows: 0,
+            expanded_padding: BTreeSet::new(),
+            collapsed_items: BTreeSet::new(),
+        }
+    }
+
     /// Iterates over semantic runs, without expanding large undecoded spans into individual rows.
     pub fn runs(&self) -> impl Iterator<Item = (u64, u64, ListingKind)> + '_ {
         self.spans.iter().map(|(start, span)| {
@@ -390,13 +404,17 @@ impl Listing {
     ///
     /// Shifts subsequent spans' row offsets in place and returns `true` if the state changed.
     pub fn set_padding_expanded(&mut self, start: u64, expand: bool) -> bool {
-        self.reshape(start, |span| match span {
+        let changed = self.reshape(start, |span| match span {
             Span::Padding { expanded, .. } if *expanded != expand => {
                 *expanded = expand;
                 true
             }
             _ => false,
-        })
+        });
+        if changed {
+            record(&mut self.expanded_padding, start, expand);
+        }
+        changed
     }
 
     /// Returns the byte range and expansion state of the array or user-typed item that
@@ -433,7 +451,7 @@ impl Listing {
 
     /// Expands or collapses the array or user-typed item starting at `start`, like padding.
     pub fn set_item_expanded(&mut self, start: u64, expand: bool) -> bool {
-        self.reshape(start, |span| match span {
+        let changed = self.reshape(start, |span| match span {
             Span::Array { collapsed, .. } | Span::Composite { collapsed, .. }
                 if *collapsed == expand =>
             {
@@ -441,17 +459,70 @@ impl Listing {
                 true
             }
             _ => false,
-        })
+        });
+        if changed {
+            record(&mut self.collapsed_items, start, !expand);
+        }
+        changed
     }
 
-    /// Restores view expansion choices in one pass.
+    /// Expands or collapses many folds, moving row offsets once.
     ///
-    /// Repeated single-item reshapes would shift the same suffix once for each saved choice.
-    pub fn restore_expansion(
-        &mut self,
-        padding: &std::collections::BTreeSet<u64>,
-        items: &std::collections::BTreeSet<u64>,
-    ) -> bool {
+    /// Each key is the kind and start address of a fold, and each value is true to expand
+    /// it. Keys that do not name the start of a fold are ignored. Returns `true` if the
+    /// listing changed.
+    pub fn set_folds(&mut self, choices: &BTreeMap<(FoldKind, u64), bool>) -> bool {
+        for (&(kind, start), &expand) in choices {
+            if self
+                .fold_at(kind, start)
+                .is_none_or(|(range, _)| range.start != start)
+            {
+                continue;
+            }
+            match kind {
+                FoldKind::Item => record(&mut self.collapsed_items, start, !expand),
+                FoldKind::Padding => record(&mut self.expanded_padding, start, expand),
+            }
+        }
+        self.apply_folds()
+    }
+
+    /// Takes over the folds of `previous`, a listing of an earlier version of the program.
+    ///
+    /// Folds whose padding run or item no longer starts at the same address are dropped.
+    /// Returns `true` if the listing changed.
+    pub fn keep_folds(&mut self, previous: &Listing) -> bool {
+        self.expanded_padding = previous
+            .expanded_padding
+            .iter()
+            .copied()
+            .filter(|start| {
+                self.padding_at(*start)
+                    .is_some_and(|(range, _)| range.start == *start)
+            })
+            .collect();
+        self.collapsed_items = previous
+            .collapsed_items
+            .iter()
+            .copied()
+            .filter(|start| {
+                self.item_at(*start)
+                    .is_some_and(|(range, _)| range.start == *start)
+            })
+            .collect();
+        self.apply_folds()
+    }
+
+    /// Returns `true` if any padding run is expanded or any item is collapsed.
+    pub fn has_changed_folds(&self) -> bool {
+        !self.expanded_padding.is_empty() || !self.collapsed_items.is_empty()
+    }
+
+    // Sets every fold from the recorded exceptions in one pass. Folding each span on its own
+    // would move the rows after it once per fold.
+    fn apply_folds(&mut self) -> bool {
+        let padding = &self.expanded_padding;
+        let items = &self.collapsed_items;
         let mut changed = false;
         let mut rows = 0;
 
@@ -576,6 +647,15 @@ fn branch_targets(program: &Program) -> impl Iterator<Item = u64> + '_ {
         .filter_map(|instruction| instruction.target)
 }
 
+// Adds `start` to the fold exceptions if `exception` is true, and removes it otherwise.
+fn record(exceptions: &mut BTreeSet<u64>, start: u64, exception: bool) {
+    if exception {
+        exceptions.insert(start);
+    } else {
+        exceptions.remove(&start);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -605,10 +685,7 @@ mod tests {
                 (0x1030, 0x1033)
             ]
         );
-        let mut listing = Listing {
-            spans: vec![],
-            rows: 0,
-        };
+        let mut listing = Listing::empty();
         listing.push(span);
         assert_eq!(listing.row_for_address(0x1003), Some(0));
         assert_eq!(listing.row_for_address(0x100f), Some(0));
@@ -747,10 +824,7 @@ mod tests {
 
     #[test]
     fn batch_expansion_matches_individual_changes_and_restores_defaults() {
-        let mut original = Listing {
-            spans: Vec::new(),
-            rows: 0,
-        };
+        let mut original = Listing::empty();
         let mut padding = std::collections::BTreeSet::new();
         let mut arrays = std::collections::BTreeSet::new();
 
@@ -795,13 +869,26 @@ mod tests {
             assert!(individual.set_item_expanded(*start, false));
         }
 
-        // Removed or reclassified items have no effect.
-        padding.insert(0x1001);
-        arrays.insert(u64::MAX);
+        // Choices for addresses that start no fold have no effect.
+        let choices = |expand_padding: bool| -> BTreeMap<(FoldKind, u64), bool> {
+            padding
+                .iter()
+                .chain([&0x1001])
+                .map(|start| ((FoldKind::Padding, *start), expand_padding))
+                .chain(
+                    arrays
+                        .iter()
+                        .chain([&u64::MAX])
+                        .map(|start| ((FoldKind::Item, *start), !expand_padding)),
+                )
+                .collect()
+        };
         let mut batch = original.clone();
-        assert!(batch.restore_expansion(&padding, &arrays));
-        assert!(!batch.restore_expansion(&padding, &arrays));
+        assert!(batch.set_folds(&choices(true)));
+        assert!(!batch.set_folds(&choices(true)));
         assert_eq!(batch.len(), individual.len());
+        assert_eq!(batch.expanded_padding, individual.expanded_padding);
+        assert_eq!(batch.collapsed_items, individual.collapsed_items);
 
         for (row, span) in &individual.spans {
             assert_eq!(batch.row(*row), individual.row(*row));
@@ -812,7 +899,8 @@ mod tests {
             let last = row + span.rows() - 1;
             assert_eq!(batch.row(last), individual.row(last));
         }
-        assert!(batch.restore_expansion(&Default::default(), &Default::default()));
+        assert!(batch.set_folds(&choices(false)));
+        assert!(!batch.has_changed_folds());
         assert_eq!(batch.len(), original.len());
 
         for (row, _) in &original.spans {
@@ -1222,10 +1310,7 @@ mod tests {
             address += length;
         }
         let code = Instructions::from(instructions);
-        let mut listing = Listing {
-            spans: Vec::new(),
-            rows: 0,
-        };
+        let mut listing = Listing::empty();
         let mut expected = Vec::new();
         let mut entries = Vec::new();
 

@@ -1,11 +1,14 @@
 //! Compare repeated expansion changes with one batched restore on synthetic arrays.
 
-use kirin_app::program_view::linear::Listing;
+use kirin_app::program_view::linear::{FoldKind, Listing};
 use kirin_core::{
     data::{DataType, Scalar},
     program::{DefinedData, Region},
 };
-use std::{collections::BTreeSet, time::Instant};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    time::Instant,
+};
 
 fn main() {
     let count = 10_000u64;
@@ -49,7 +52,11 @@ fn main() {
     let mut batch = original.clone();
     let start = Instant::now();
 
-    assert!(batch.restore_expansion(&BTreeSet::new(), &arrays));
+    let choices: BTreeMap<_, _> = arrays
+        .iter()
+        .map(|address| ((FoldKind::Item, *address), false))
+        .collect();
+    assert!(batch.set_folds(&choices));
     let batch_time = start.elapsed();
     assert_eq!(individual.len(), batch.len());
 

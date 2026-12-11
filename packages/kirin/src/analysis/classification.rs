@@ -126,7 +126,7 @@ pub async fn project(
     still_current: impl Fn() -> bool + 'static,
 ) -> Option<ProgramView> {
     let mut view = prepared.view.clone();
-    if previous.expanded_padding.is_empty() && previous.collapsed_items.is_empty() {
+    if !previous.listing.has_changed_folds() {
         return Some(view);
     }
     let image = previous.program.image.clone();
@@ -134,7 +134,7 @@ pub async fn project(
     let knowledge = crate::project::knowledge::snapshot(&image).map(|k| k.revision());
     let expected = Arc::downgrade(&prepared.0);
     let view = zgui::reactive::blocking(move || {
-        view.keep_padding(&previous);
+        view.keep_folds(&previous);
         // Even an abandoned result must be freed off the UI thread.
         crate::state::retire::retire(crate::state::retire::parts(view.clone()));
         view

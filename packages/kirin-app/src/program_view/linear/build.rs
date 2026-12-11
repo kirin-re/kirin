@@ -172,11 +172,8 @@ impl Listing {
             labels.next_if_eq(&address).is_some()
         };
 
-        let mut listing = Listing {
-            // Instructions share compact runs; headings and data split them.
-            spans: Vec::new(),
-            rows: 0,
-        };
+        // Instructions share compact runs; headings and data split them.
+        let mut listing = Listing::empty();
         let code = &program.instructions;
         let mut objects = program.objects().peekable();
         let mut previous_end = None;

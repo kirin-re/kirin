@@ -50,12 +50,6 @@ pub struct ProgramView {
     pub overview: Arc<crate::program_view::linear::minimap::Overview>,
     pub navigation: Navigation,
 
-    /// Starts of the padding runs the user expanded. This is view state only.
-    pub expanded_padding: Arc<std::collections::BTreeSet<u64>>,
-
-    /// Starts of the arrays and user-typed items the user collapsed. This is view state only.
-    pub collapsed_items: Arc<std::collections::BTreeSet<u64>>,
-
     /// Cached destinations of jumps that walk a run of code, keyed by jump and address.
     ///
     /// Menus ask for these destinations every time they draw, and a run in a large program
@@ -118,8 +112,6 @@ impl ProgramView {
             program: Arc::new(program),
             listing: Arc::new(listing),
             navigation,
-            expanded_padding: Default::default(),
-            collapsed_items: Default::default(),
             walks: Default::default(),
         })
     }
@@ -133,11 +125,6 @@ impl ProgramView {
         };
         if !Arc::make_mut(&mut self.listing).set_item_expanded(range.start, expand) {
             return false;
-        }
-        if expand {
-            Arc::make_mut(&mut self.collapsed_items).remove(&range.start);
-        } else {
-            Arc::make_mut(&mut self.collapsed_items).insert(range.start);
         }
         self.overview = Arc::new(crate::program_view::linear::minimap::Overview::new(
             &self.listing,
@@ -155,11 +142,6 @@ impl ProgramView {
         };
         if !Arc::make_mut(&mut self.listing).set_padding_expanded(range.start, expand) {
             return false;
-        }
-        if expand {
-            Arc::make_mut(&mut self.expanded_padding).insert(range.start);
-        } else {
-            Arc::make_mut(&mut self.expanded_padding).remove(&range.start);
         }
         self.overview = Arc::new(crate::program_view::linear::minimap::Overview::new(
             &self.listing,
@@ -199,34 +181,9 @@ impl ProgramView {
 
     /// Applies coalesced expansion choices, rebuilding row offsets and the overview once.
     ///
-    /// Each key is the kind and start address of a fold, and each value is true to expand
-    /// it. Keys that do not name the start of a fold are ignored. Meant to run on a worker.
+    /// See [`Listing::set_folds`]. Meant to run on a worker.
     pub fn set_expansions(&mut self, choices: &std::collections::BTreeMap<(FoldKind, u64), bool>) {
-        for (&(kind, address), &expand) in choices {
-            let Some((range, _)) = self
-                .listing
-                .fold_at(kind, address)
-                .filter(|(range, _)| range.start == address)
-            else {
-                continue;
-            };
-
-            // Items start expanded and padding starts collapsed, so each set holds the
-            // exceptions.
-            let (exceptions, exception) = match kind {
-                FoldKind::Item => (Arc::make_mut(&mut self.collapsed_items), !expand),
-                FoldKind::Padding => (Arc::make_mut(&mut self.expanded_padding), expand),
-            };
-            if exception {
-                exceptions.insert(range.start);
-            } else {
-                exceptions.remove(&range.start);
-            }
-        }
-
-        if Arc::make_mut(&mut self.listing)
-            .restore_expansion(&self.expanded_padding, &self.collapsed_items)
-        {
+        if Arc::make_mut(&mut self.listing).set_folds(choices) {
             self.overview = Arc::new(crate::program_view::linear::minimap::Overview::new(
                 &self.listing,
                 &self.program.regions,
@@ -234,46 +191,15 @@ impl ProgramView {
         }
     }
 
-    /// Carries expanded padding and collapsed arrays over from the `previous` view.
-    ///
-    /// Choices for items that no longer exist are dropped.
-    pub fn keep_padding(&mut self, previous: &ProgramView) {
-        if previous.expanded_padding.is_empty() && previous.collapsed_items.is_empty() {
-            return;
+    /// Carries the folds of the `previous` view over, dropping those of items that no
+    /// longer exist.
+    pub fn keep_folds(&mut self, previous: &ProgramView) {
+        if Arc::make_mut(&mut self.listing).keep_folds(&previous.listing) {
+            self.overview = Arc::new(crate::program_view::linear::minimap::Overview::new(
+                &self.listing,
+                &self.program.regions,
+            ));
         }
-
-        let listing = Arc::make_mut(&mut self.listing);
-        listing.restore_expansion(&previous.expanded_padding, &previous.collapsed_items);
-        self.expanded_padding = Arc::new(
-            previous
-                .expanded_padding
-                .iter()
-                .copied()
-                .filter(|start| {
-                    listing
-                        .padding_at(*start)
-                        .is_some_and(|(range, expanded)| range.start == *start && expanded)
-                })
-                .collect(),
-        );
-
-        self.collapsed_items = Arc::new(
-            previous
-                .collapsed_items
-                .iter()
-                .copied()
-                .filter(|start| {
-                    listing
-                        .item_at(*start)
-                        .is_some_and(|(range, expanded)| range.start == *start && !expanded)
-                })
-                .collect(),
-        );
-
-        self.overview = Arc::new(crate::program_view::linear::minimap::Overview::new(
-            &self.listing,
-            &self.program.regions,
-        ));
     }
 
     /// Installs `navigation` from an earlier view, dropping visits that are no longer valid.
@@ -619,29 +545,30 @@ mod tests {
             .collect(),
         );
 
+        let folds = |view: &ProgramView| {
+            (
+                view.listing.padding_at(0x1000).unwrap().1,
+                view.listing.item_at(0x1040).unwrap().1,
+            )
+        };
         assert_eq!(batch.listing.len(), previous.listing.len());
-        assert_eq!(batch.expanded_padding, previous.expanded_padding);
-        assert_eq!(batch.collapsed_items, previous.collapsed_items);
-        assert!(untouched.expanded_padding.is_empty());
-        assert!(untouched.collapsed_items.is_empty());
-        assert!(!untouched.listing.padding_at(0x1000).unwrap().1);
-        assert!(untouched.listing.item_at(0x1040).unwrap().1);
+        assert_eq!(folds(&batch), (true, false));
+        assert_eq!(folds(&untouched), (false, true));
+        assert!(!untouched.listing.has_changed_folds());
         let mut replacement = ProgramView::new(program.clone()).unwrap();
-        replacement.keep_padding(&previous);
-        assert_eq!(replacement.expanded_padding, previous.expanded_padding);
-        assert_eq!(replacement.collapsed_items, previous.collapsed_items);
+        replacement.keep_folds(&previous);
+        assert_eq!(folds(&replacement), (true, false));
         assert_eq!(replacement.listing.len(), previous.listing.len());
 
         // Reapplying to an already-shaped listing must retain the choices.
-        replacement.keep_padding(&previous);
-        assert_eq!(replacement.expanded_padding, previous.expanded_padding);
-        assert_eq!(replacement.collapsed_items, previous.collapsed_items);
+        replacement.keep_folds(&previous);
+        assert_eq!(folds(&replacement), (true, false));
+        assert_eq!(replacement.listing.len(), previous.listing.len());
         program.data.clear();
         program.memory.clear();
         let mut reclassified = ProgramView::new(program).unwrap();
-        reclassified.keep_padding(&previous);
-        assert!(reclassified.expanded_padding.is_empty());
-        assert!(reclassified.collapsed_items.is_empty());
+        reclassified.keep_folds(&previous);
+        assert!(!reclassified.listing.has_changed_folds());
     }
 
     #[test]

@@ -122,11 +122,6 @@ impl ProgramModel {
                     old = Some((
                         std::mem::replace(&mut v.listing, reshaped.listing.clone()),
                         std::mem::replace(&mut v.overview, reshaped.overview.clone()),
-                        std::mem::replace(
-                            &mut v.expanded_padding,
-                            reshaped.expanded_padding.clone(),
-                        ),
-                        std::mem::replace(&mut v.collapsed_items, reshaped.collapsed_items.clone()),
                     ));
                 });
                 crate::state::retire::one(old);

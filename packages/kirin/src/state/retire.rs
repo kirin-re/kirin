@@ -75,15 +75,8 @@ fn sweep(receiver: mpsc::Receiver<Vec<Shared>>) {
 }
 
 /// Returns the shared parts of `view`, to retire them.
-pub fn parts(view: kirin_app::program_view::ProgramView) -> [Shared; 6] {
-    [
-        view.program,
-        view.references,
-        view.listing,
-        view.overview,
-        view.expanded_padding,
-        view.collapsed_items,
-    ]
+pub fn parts(view: kirin_app::program_view::ProgramView) -> [Shared; 4] {
+    [view.program, view.references, view.listing, view.overview]
 }
 
 #[cfg(test)]
